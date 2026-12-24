@@ -20,14 +20,19 @@ There is one chain and two ways down it; nothing else starts an agent (`tools/re
 
 The first six run through the bot's actor (`agent/bot/fallback.rs`), the last three through `fallback::jobs`
 (`chat::oneshot`): a job is one prompt that already holds all there is to know, so another agent starts it from the
-beginning. Both skip an agent that rests, rest one that fails by the same rule (`fallback::failed`), and leave the
-others alone while the computer is offline. A job's agents:
+beginning. Both skip an agent that rests, move on for the same reasons, and leave the others alone while the computer
+is offline. What is a job's own:
 
-- **Dreaming** waits only when every agent rests or, with the bot's brake for background work on, is near its limit:
-  the brake is read for the agent about to run, not the first in the list.
-- **No agent is freer than the first.** A background job has no tools, keeps no session and runs in the bot's sandbox
-  on each of them. A side question keeps the read-only sandbox, the bot's permission mode and the ceiling its chat had
-  when it was asked; an agent that can't be held so is passed over (`Unfit`), without a rest.
+- **It rests an agent only for its account**: out of usage or credits (`Reason::of_account`), by the turn's rule
+  (`fallback::failed`). A job starts its agent its own way (a sandbox, an empty folder, a cheaper model), so any other
+  failure (a start, a sign-in, a busy provider, a hang) only hands that job on: a rest would move every chat on the
+  login.
+- **Codync's own jobs wait** while every agent rests; dreaming also while the others are near their limits, with the
+  bot's brake for background work on, read for the agent about to run, not the first in the list.
+- **A side question never waits**: with every agent resting it goes to the one that recovers first, as a message does.
+- **No agent is freer than the first.** A background job is refused whatever its agent asks for, keeps no session and
+  runs in the bot's sandbox, on each of them. A side question keeps the read-only sandbox, the bot's permission mode and
+  the ceiling its chat had when it was asked; an agent that can't be held so is passed over (`Unfit`).
 - **`/side` says who answered** when it wasn't the bot's own agent, on a line above the answer.
 - `job_fell_back` counts them ([analytics](../../reference/analytics-events.md)).
 

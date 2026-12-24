@@ -358,6 +358,16 @@ fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
+/// `report` says which agent the run is on, and on which of its models.
+fn runs_on(report: &mut serde_json::Value, job: &BotConfig, model: JobModel) {
+    report["agent"] = codync_agent::backends::agent_id(&job.backend).into();
+    report["model"] = match model {
+        JobModel::Cheapest => "cheapest",
+        JobModel::AsSet => job.model.as_deref().filter(|m| !m.is_empty()).unwrap_or("default"),
+    }
+    .into();
+}
+
 /// The run waits for its agents, as `report` says.
 fn waited(hub: &Hub, report: &mut serde_json::Value, waits: Waits) -> Ran {
     report["outcome"] = "waited".into();
@@ -384,16 +394,10 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
         if cfg.dream_agent.is_some() { "fixed".into() } else { serde_json::to_value(cfg.dream_model_rule)? };
     // Every agent it could run on rests, or is near its limit (dreaming never spends the user's last headroom): a run
     // now would only fail, so nothing is read for one.
-    let (job, model) = match jobs.ready(hub) {
-        Ok(ready) => ready,
+    match jobs.ready(hub) {
+        Ok((job, model)) => runs_on(report, &job, model),
         Err(waits) => return Ok(waited(hub, report, waits)),
-    };
-    report["agent"] = codync_agent::backends::agent_id(&job.backend).into();
-    report["model"] = match model {
-        JobModel::Cheapest => "cheapest",
-        JobModel::AsSet => job.model.as_deref().filter(|m| !m.is_empty()).unwrap_or("default"),
     }
-    .into();
     let shared = super::shared(&cfg);
     let _turn = if shared { Some(SHARED.lock().await) } else { None };
     let after = bookmark(&hub.store, bot_id);
@@ -431,7 +435,7 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
             None => return Err(error),
         },
     };
-    report["agent"] = codync_agent::backends::agent_id(&answer.on.backend).into();
+    runs_on(report, &answer.on, answer.model);
     let plan = dream::parse(&answer.text).ok_or(NoPlan)?;
     let (mut kept, mut rejected) = dream::audit(&snapshot, &messages, plan);
     rejected.extend(keep_rooms_add_only(&mut kept, &messages, read, bot_id));

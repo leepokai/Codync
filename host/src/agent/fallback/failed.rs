@@ -19,8 +19,14 @@ pub struct Failing<'a> {
 }
 
 impl Failing<'_> {
-    /// Rests what failed for `reason` at `now`, and what the turn passes over from here: the login, or its step when
-    /// the failure is its model's alone. `passed`: what it passed over before. No rest for a reason that rests nothing.
+    /// What a failure for `reason` at `now` passes over from here, with nothing rested: the login, or its step when the
+    /// failure is its model's alone. `passed`: what was passed over before.
+    pub fn passes_over(&self, reason: Reason, now: i64, passed: impl Fn(&str) -> bool) -> String {
+        if self.model_scoped(reason, now, passed) { super::key_of(self.on) } else { login::of(self.on) }
+    }
+
+    /// Rests what failed for `reason` at `now`, and what the turn passes over from here ([`Self::passes_over`]). No
+    /// rest for a reason that rests nothing.
     pub fn rest(
         &self,
         reason: Reason,

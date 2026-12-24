@@ -202,13 +202,6 @@ impl Actor {
         self.relay.tried.iter().chain(&self.relay.skipped).any(|l| l == key)
     }
 
-    /// Whether this turn passed over step `step`, by its login or by the model it runs.
-    fn passed_step(&self, step: usize, now: i64) -> bool {
-        let login = fallback::login(&self.base, step);
-        let model = fallback::model_for(&self.hub.store, &self.base, step, now);
-        self.passed(&login) || self.passed(&fallback::step_key(&login, model.as_deref()))
-    }
-
     /// The first step, in order, whose agent this turn hasn't failed on and that isn't resting. A signed-out agent
     /// rests too: the sign-in state an app last checked can be stale.
     fn next_step(&self, now: i64) -> Option<usize> {
@@ -282,7 +275,8 @@ impl Actor {
 
     /// The step this turn starts on: the first, from the top of the chain, that isn't resting and this turn hasn't
     /// failed on. Going back to an agent whose rest ended, its usage is read again first: one still used up rests
-    /// until its reset instead. When every step rests, the one that recovers first (`earliest_step`).
+    /// until its reset instead. When every step rests, the one that recovers first (the bot's own agent when none is
+    /// left).
     fn pick_step(&mut self, now: i64) -> usize {
         while let Some(step) = self.next_step(now) {
             let login = fallback::login(&self.base, step);
@@ -302,15 +296,7 @@ impl Actor {
             rest::record(&self.hub.store, &login, Reason::UsageLimit, now, Some(resets));
             fallback::tell_bots(&self.hub, &login);
         }
-        self.earliest_step(now)
-    }
-
-    /// Of the steps this turn hasn't failed on, the one whose rest ends first (the bot's own agent when none is left).
-    fn earliest_step(&self, now: i64) -> usize {
-        (0..fallback::steps(&self.base))
-            .filter(|&s| !self.passed_step(s, now))
-            .min_by_key(|&s| fallback::step_rest(&self.hub.store, &self.base, s, now).map_or(i64::MAX, |r| r.until))
-            .unwrap_or(0)
+        fallback::earliest_step(&self.hub.store, &self.base, now, |key| self.passed(key)).unwrap_or(0)
     }
 
     /// Why the agent `cfg` runs on rests at `now` and until when: its login, else the model its step runs.
@@ -407,17 +393,9 @@ impl Actor {
         history
     }
 
-    /// What the chat calls the agent `cfg` runs: its name, with the login profile it runs on ("Claude Code
-    /// (Work)"), and its model when the chain has another step on that login ("Claude Code · Opus"): what tells two
-    /// steps on one agent apart.
+    /// What the chat calls the agent `cfg` runs, a step of the bot's chain (`fallback::called`).
     fn called(&self, cfg: &BotConfig) -> String {
-        let name = self.named(&cfg.backend, cfg.login_profile.as_deref());
-        let login = fallback::login::of(cfg);
-        let shared = (0..fallback::steps(&self.base)).filter(|&s| fallback::login(&self.base, s) == login).count() > 1;
-        match cfg.model.as_deref().filter(|_| shared) {
-            Some(model) => format!("{name} · {}", Family::of(&cfg.backend, Some(model)).map_or(model, |f| f.name())),
-            None => name,
-        }
+        fallback::called(&self.hub.store, &self.base, cfg)
     }
 
     /// What the chat calls agent `backend` on `login_profile` (the computer's own login: none).

@@ -1,6 +1,7 @@
 //! The chain of a one-shot job (`chat::oneshot`: a bot's name, a call's title, dreaming, a side question): the same
 //! steps, rests and reasons as the bot's own turn. A job holds nothing to hand over: every agent gets the whole
-//! request, which is all there is to know, and starts it from the beginning.
+//! request, which is all there is to know, and starts it from the beginning. What it finds out moves the bot's chats
+//! only where it holds for them too (`Reason::of_account`): an agent that fails just this job rests nothing.
 
 use super::failed::Failing;
 use super::{Reason, network, reason};
@@ -17,13 +18,25 @@ struct Step {
     model: JobModel,
 }
 
+/// Whose work a job is, which says what holds it back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum For {
+    /// The user's question: nothing does. With every agent resting it is asked of the one that recovers first, as a
+    /// message would be.
+    User,
+    /// Codync's own: it waits while every agent rests.
+    Codync,
+    /// Dreaming: it also waits while the ones that don't rest are near their usage limits, with the bot's brake for
+    /// that on (`usage::background_waits`).
+    Dreaming,
+}
+
 /// A job's agents, in order.
 pub struct Jobs {
     steps: Vec<Step>,
     /// The same steps as a chain of the models they run, for what rests.
     chain: BotConfig,
-    /// The bot's brake on background work near its usage limit holds this job (`usage::background_waits`).
-    brake: bool,
+    whose: For,
 }
 
 /// This agent can't run the job as it must be run (its sandbox, or no mode careful enough): the next one is tried, and
@@ -39,7 +52,7 @@ impl std::fmt::Display for Unfit {
 
 impl std::error::Error for Unfit {}
 
-/// Why no agent could take a job now, with none of them tried.
+/// Why no agent could take one of Codync's own jobs now, with none of them tried.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Waits {
     /// Every one rests.
@@ -62,43 +75,56 @@ impl std::error::Error for Waits {}
 /// The agent a job was meant for, when another one answered it.
 pub struct Left {
     pub from: BotConfig,
-    /// Why, and when it comes back; none for one that couldn't run the job as it must be run.
+    /// Why, and when it comes back where it rests; none for one near its limit, or that couldn't run the job as it must
+    /// be run.
     pub stopped: Option<(Reason, Option<i64>)>,
 }
 
-/// A job's answer: its text, the bot as it ran on the agent that gave it, and the first agent left for that one.
+/// A job's answer: its text, the bot as it ran on the agent that gave it and on which model, and the first agent left
+/// for that one.
 pub struct Answer {
     pub text: String,
     pub on: BotConfig,
+    pub model: JobModel,
     pub left: Option<Left>,
 }
 
-/// What a failed attempt says about its agent.
+/// Why the next agent may do what a failed attempt couldn't.
 enum Move {
-    /// It can't answer for this reason: it rests, and the next one goes on.
-    Rests(Reason),
-    /// It can't do this job; the next one may.
+    /// Its agent can't answer.
+    Failed(Reason),
+    /// Its agent can't do this job as it must be done ([`Unfit`]).
     Unfit,
 }
 
 impl Move {
-    /// `None`: another agent wouldn't do better (the user's ceiling came, a card expired, the job itself is wrong).
+    /// `None`: another agent wouldn't do better (the user's ceiling came, a card expired, it was at work all its time,
+    /// the job itself is wrong).
     fn of(error: &anyhow::Error) -> Option<Self> {
         if error.downcast_ref::<Unfit>().is_some() {
             return Some(Self::Unfit);
         }
-        if error.downcast_ref::<JobEnded>() == Some(&JobEnded::Exited) {
-            return Some(Self::Rests(Reason::NotStarting));
+        if matches!(error.downcast_ref::<JobEnded>(), Some(JobEnded::Exited | JobEnded::Hung)) {
+            return Some(Self::Failed(Reason::NotStarting));
         }
-        reason::of(error).map(Self::Rests)
+        reason::of(error).map(Self::Failed)
     }
 }
 
 impl Jobs {
-    /// The bot's own chain, each agent on its cheapest model.
+    /// One of Codync's own small jobs: the bot's own chain, each agent on its cheapest model.
     pub fn of(cfg: &BotConfig) -> Self {
+        Self::cheapest(cfg, For::Codync)
+    }
+
+    /// The user's side question (`chat::side`): the same agents and models.
+    pub fn side(cfg: &BotConfig) -> Self {
+        Self::cheapest(cfg, For::User)
+    }
+
+    fn cheapest(cfg: &BotConfig, whose: For) -> Self {
         let step = |s| Step { cfg: super::effective(cfg, s), model: JobModel::Cheapest };
-        Self::new((0..super::steps(cfg)).map(step), false)
+        Self::new((0..super::steps(cfg)).map(step), whose)
     }
 
     /// Dreaming's: the agent the user picked for it first (`dream_agent`, on its login and model, without Fast mode),
@@ -108,16 +134,17 @@ impl Jobs {
             .dream_agent
             .as_ref()
             .map(|agent| Step { cfg: BotConfig { fast_mode: false, ..super::on(cfg, agent) }, model: JobModel::AsSet });
-        Self::new(picked.into_iter().chain((0..super::steps(cfg)).map(|s| dreams(super::effective(cfg, s)))), true)
+        let own = (0..super::steps(cfg)).map(|s| dreams(super::effective(cfg, s)));
+        Self::new(picked.into_iter().chain(own), For::Dreaming)
     }
 
-    fn new(steps: impl Iterator<Item = Step>, brake: bool) -> Self {
+    fn new(steps: impl Iterator<Item = Step>, whose: For) -> Self {
         let mut seen = HashSet::new();
         // Two steps on one login that only differed in a model the job doesn't run are one.
         let steps: Vec<Step> = steps.filter(|s| seen.insert(super::key_of(&s.runs()))).collect();
         let runs = steps.iter().map(|s| super::chain::own_step(&s.runs()));
         let chain = BotConfig { fallbacks: runs.skip(1).collect::<Vec<Fallback>>(), ..steps[0].runs() };
-        Self { steps, chain, brake }
+        Self { steps, chain, whose }
     }
 
     /// The bot with this job's agents as its chain, on the models they run.
@@ -130,7 +157,8 @@ impl Jobs {
         self.pick(hub, now_ms(), &[]).map(|(_, step)| (step.cfg, step.model))
     }
 
-    /// The first agent at `now` that isn't resting, near its limit under the brake, or `passed` over.
+    /// The first agent at `now` that isn't resting, near its limit under the brake, or `passed` over; for the user's
+    /// question, with every one resting and none tried, the one that recovers first.
     fn pick(&self, hub: &Hub, now: i64, passed: &[String]) -> Result<(usize, Step), Waits> {
         let mut near = Vec::new();
         while let Some(at) =
@@ -138,10 +166,16 @@ impl Jobs {
         {
             let step = self.at(&hub.store, at, now);
             let runs = step.runs();
-            if !self.brake || !crate::usage::background_waits(hub, &runs) {
+            if self.whose != For::Dreaming || !crate::usage::background_waits(hub, &runs) {
                 return Ok((at, step));
             }
             near.push(super::key_of(&runs));
+        }
+        if self.whose == For::User
+            && passed.is_empty()
+            && let Some(at) = super::earliest_step(&hub.store, &self.chain, now, |_| false)
+        {
+            return Ok((at, self.at(&hub.store, at, now)));
         }
         Err(if near.is_empty() { Waits::Rest } else { Waits::NearLimit })
     }
@@ -158,9 +192,10 @@ impl Jobs {
         step
     }
 
-    /// Runs `work` for one job, `attempt` on each agent in turn until one answers. An agent that fails for a reason
-    /// that moves a turn on rests as it would there. When none answers, the error is the first agent's that the user
-    /// needn't set up, else the first's; [`Waits`] when none was tried.
+    /// Runs `work` for one job, `attempt` on each agent in turn until one answers. One that fails for a reason that
+    /// moves a turn on hands the job to the next, and rests as it would there when its account is what said no
+    /// (`Reason::of_account`). When none answers, the error is the first agent's that the user needn't set up, else the
+    /// first's; [`Waits`] when none was tried.
     pub async fn run<F>(
         &self,
         hub: &Hub,
@@ -194,19 +229,24 @@ impl Jobs {
                     if left.is_some() {
                         crate::analytics::job_fell_back(hub, work, &self.chain.backend, Some(&step.cfg.backend));
                     }
-                    return Ok(Answer { text, on: step.cfg, left });
+                    return Ok(Answer { text, on: step.cfg, model: step.model, left });
                 }
                 Err(error) => error,
             };
             let on = step.runs();
+            let before = |key: &str| passed.iter().any(|p| p == key);
             let (key, stopped) = match Move::of(&error) {
                 None => return Err(error),
                 Some(Move::Unfit) => (super::key_of(&on), None),
                 // With the computer offline every agent fails the same way, and none of them is to blame.
-                Some(Move::Rests(reason)) if reason.may_be_network() && !network::online().await => return Err(error),
-                Some(Move::Rests(reason)) => {
+                Some(Move::Failed(reason)) if reason.may_be_network() && !network::online().await => return Err(error),
+                Some(Move::Failed(reason)) => {
                     let failing = Failing { hub, chain: &self.chain, on: &on };
-                    let (key, rest) = failing.rest(reason, &error, now_ms(), |k| passed.iter().any(|p| p == k));
+                    let (key, rest) = if reason.of_account() {
+                        failing.rest(reason, &error, now_ms(), before)
+                    } else {
+                        (failing.passes_over(reason, now_ms(), before), None)
+                    };
                     (key, Some((reason, rest.map(|r| r.until))))
                 }
             };
@@ -348,8 +388,10 @@ pub(crate) mod tests {
         assert!(agent == "claude" && model.as_deref() != Some("opus"), "the next model there: {model:?}");
         rest::record(&hub.store, "claude", Reason::UsageLimit, now, soon);
         assert_eq!(ready(), Ok(("codex".into(), None)));
-        rest::record(&hub.store, "codex", Reason::UsageLimit, now, soon);
+        rest::record(&hub.store, "codex", Reason::UsageLimit, now, Some(now + 60_000));
         assert_eq!(ready(), Err(Waits::Rest));
+        let (on, _) = Jobs::side(&cfg).ready(&hub).expect("the user's own question goes out all the same");
+        assert_eq!(on.backend, "codex", "to the one that recovers first");
     }
 
     /// The first agent rests as after a turn, so the next job doesn't ask it again.
@@ -366,5 +408,26 @@ pub(crate) mod tests {
             assert_eq!(reason, Reason::UsageLimit);
         }
         assert_eq!((asked(&own), asked(&next)), (1, 2));
+    }
+
+    /// A rest moves every chat on that login, so a failure that may be the job's own leaves none.
+    #[tokio::test]
+    async fn an_agent_that_fails_only_a_job_hands_it_on_without_a_rest() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let (cfg, [own, next]) = limited("job-fails", "Done.");
+        let busy = json!({"code": -32603, "message": "Internal error: 429", "data": {"errorKind": "rate_limit"}});
+        std::fs::write(background().join(format!("{own}.error.json")), busy.to_string()).expect("write its error");
+        let answer =
+            crate::chat::oneshot::one_shot(&hub, &Jobs::of(&cfg), "name", "Name it.", "hello").await.expect("answered");
+        assert_eq!(answer.left.and_then(|left| left.stopped), Some((Reason::RateLimited, None)));
+        assert_eq!((asked(&own), asked(&next)), (1, 1));
+        assert_eq!(rest::get(&hub.store, &crate::agent::fallback::login::of(&cfg), now_ms()), None);
+    }
+
+    #[test]
+    fn an_agent_that_hangs_or_quits_hands_the_job_on_and_a_slow_one_keeps_it() {
+        let moves = |ended: JobEnded| Move::of(&ended.into()).is_some();
+        assert!(moves(JobEnded::Hung) && moves(JobEnded::Exited));
+        assert!(!moves(JobEnded::TimedOut) && !moves(JobEnded::Held));
     }
 }

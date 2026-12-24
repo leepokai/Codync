@@ -14,7 +14,7 @@
 pub mod cards;
 
 use crate::agent::bot::NoticeStyle;
-use crate::agent::fallback::jobs::{Answer, Left, Unfit};
+use crate::agent::fallback::jobs::{Answer, Jobs, Left, Unfit};
 use crate::agent::fallback::{self, Reason};
 use crate::analytics::{SideEnd, SideUnavailable};
 use crate::hub::Hub;
@@ -139,23 +139,23 @@ fn prompt(snapshot: &str, question: &str, quote: Option<&str>) -> String {
     [Some(snapshot.to_string()), quote, Some(question)].into_iter().flatten().collect::<Vec<_>>().join("\n\n")
 }
 
-/// Asks the side agent `question` about the chat's snapshot, each agent of the bot's chain under the sandbox profile
-/// `held` gives for it: one the sandbox can't hold here is passed over.
+/// Asks the side agent `question` about the chat's snapshot, each of `jobs` under the sandbox profile `held` gives for
+/// it: one the sandbox can't hold here is passed over.
 async fn ask(
     hub: &Arc<Hub>,
-    cfg: &BotConfig,
+    jobs: &Jobs,
     held: impl Fn(&BotConfig) -> Result<Profile>,
     question: &str,
     quote: Option<&str>,
 ) -> Result<Answer> {
-    let snapshot = snapshot(&hub.store, &cfg.id)?;
-    crate::chat::oneshot::side(hub, cfg, SYSTEM, &prompt(&snapshot, question, quote), held).await
+    let snapshot = snapshot(&hub.store, &jobs.chain().id)?;
+    crate::chat::oneshot::side(hub, jobs, SYSTEM, &prompt(&snapshot, question, quote), held).await
 }
 
-/// The line above an answer another agent of the bot's list gave than its own: "Claude Code reached its usage limit
-/// (resets in 2 h). Codex answered this side question."
-fn moved_line(store: &Store, left: &Left, on: &BotConfig) -> String {
-    let name = |cfg: &BotConfig| fallback::named(store, &cfg.backend, cfg.login_profile.as_deref());
+/// The line above an answer that `on`, another agent of `chain` than its first, gave: "Claude Code reached its usage
+/// limit (resets in 2 h). Codex answered this side question."
+fn moved_line(store: &Store, chain: &BotConfig, left: &Left, on: &BotConfig) -> String {
+    let name = |cfg: &BotConfig| fallback::called(store, chain, cfg);
     let why = left.stopped.map_or("can't answer it here", |(reason, _)| reason.phrase());
     let when = left
         .stopped
@@ -175,8 +175,9 @@ fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
     crate::analytics::side_asked(&hub, &cfg.backend);
     tokio::spawn(async move {
         let started = std::time::Instant::now();
+        let jobs = Jobs::side(&cfg);
         let held = |on: &BotConfig| profile(&hub.store, on).map_err(|(text, _)| Unfit(text).into());
-        let answer = ask(&hub, &cfg, held, &question, quote.as_deref()).await;
+        let answer = ask(&hub, &jobs, held, &question, quote.as_deref()).await;
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let (text, style, end) = match &answer {
             Ok(Answer { text, .. }) if !text.trim().is_empty() => {
@@ -197,8 +198,8 @@ fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
         if hub.store.bot(&cfg.id).ok().flatten().is_none_or(|r| r.deleted) {
             return;
         }
-        if let Ok(Answer { on, left: Some(left), .. }) = &answer {
-            notice(&hub, &cfg, &moved_line(&hub.store, left, on), NoticeStyle::Info);
+        if let (SideEnd::Answered, Ok(Answer { on, left: Some(left), .. })) = (&end, &answer) {
+            notice(&hub, &cfg, &moved_line(&hub.store, jobs.chain(), left, on), NoticeStyle::Info);
         }
         notice(&hub, &cfg, &text, style);
     });

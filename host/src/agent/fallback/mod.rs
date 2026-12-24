@@ -109,14 +109,25 @@ pub fn step_rest(store: &Store, cfg: &BotConfig, step: usize, now: i64) -> Optio
     })
 }
 
-/// The first step, in order, that `passed` doesn't pass over (by its login, or its `step_key` on the model it runs)
-/// and that isn't resting at `now` (`step_rest`).
-pub fn first_step(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> Option<usize> {
-    (0..steps(cfg)).find(|&s| {
+/// The steps, in order, that `passed` doesn't pass over: by their login, or their `step_key` on the model they run at
+/// `now`.
+fn remaining(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> impl Iterator<Item = usize> {
+    (0..steps(cfg)).filter(move |&s| {
         let on = login(cfg, s);
-        let key = step_key(&on, model_for(store, cfg, s, now).as_deref());
-        !passed(&on) && !passed(&key) && step_rest(store, cfg, s, now).is_none()
+        !passed(&on) && !passed(&step_key(&on, model_for(store, cfg, s, now).as_deref()))
     })
+}
+
+/// The first step, in order, that `passed` doesn't pass over (`remaining`) and that isn't resting at `now`
+/// (`step_rest`).
+pub fn first_step(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> Option<usize> {
+    remaining(store, cfg, now, passed).find(|&s| step_rest(store, cfg, s, now).is_none())
+}
+
+/// Of the steps `passed` doesn't pass over (`remaining`), the one whose rest ends first: where what the user asked for
+/// goes when every one rests.
+pub fn earliest_step(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> Option<usize> {
+    remaining(store, cfg, now, passed).min_by_key(|&s| step_rest(store, cfg, s, now).map_or(i64::MAX, |r| r.until))
 }
 
 /// The bot as a new turn of its starts at `now`: on the first step that isn't resting (its own agent when every one
@@ -320,6 +331,19 @@ pub(crate) fn named(store: &Store, backend: &str, login_profile: Option<&str>) -
     match crate::agent::login_profiles::name_of(store, backend, login_profile) {
         Some(profile) => format!("{agent} ({profile})"),
         None => agent,
+    }
+}
+
+/// What the chat calls the agent `cfg` runs, a step of `chain`: its name, with the login profile it runs on ("Claude
+/// Code (Work)"), and its model when the chain has another step on that login ("Claude Code · Opus"): what tells two
+/// steps on one agent apart.
+pub(crate) fn called(store: &Store, chain: &BotConfig, cfg: &BotConfig) -> String {
+    let name = named(store, &cfg.backend, cfg.login_profile.as_deref());
+    let on = login::of(cfg);
+    let shared = (0..steps(chain)).filter(|&s| login(chain, s) == on).count() > 1;
+    match cfg.model.as_deref().filter(|_| shared) {
+        Some(model) => format!("{name} · {}", Family::of(&cfg.backend, Some(model)).map_or(model, |f| f.name())),
+        None => name,
     }
 }
 

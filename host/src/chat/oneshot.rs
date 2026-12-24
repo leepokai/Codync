@@ -40,30 +40,30 @@ enum Job {
 /// the user's own history (#346).
 ///
 /// It runs down `jobs`, the bot's fallback chain for it, as every agent Codync starts does
-/// (`docs/features/agent-fallback.md`); on each agent the same way: no tools, nothing kept, the bot's sandbox. `work`
-/// names the job for analytics.
+/// (`docs/features/agent-fallback.md`), on each agent the same way: nothing it asks for is allowed, nothing is kept,
+/// and it runs in the bot's sandbox. `work` names the job for analytics.
 pub async fn one_shot(hub: &Arc<Hub>, jobs: &Jobs, work: &'static str, system: &str, user: &str) -> Result<Answer> {
     let attempt = |cfg, model| async move { job(hub, &cfg, system, user, Job::Background(model)).await };
     jobs.run(hub, work, attempt).await
 }
 
-/// A side question (`chat::side`) on the bot's agent, or the next in its list that can answer: in its folder, in the
-/// bot's own permission mode, inside the OS sandbox under the profile `profile` gives for that agent, with no MCP
-/// servers and nothing kept. What its mode asks about is a card the user answers. No agent works freer than the bot's
-/// chat was held to when the question came: one that can't be held so is passed over ([`Unfit`]).
+/// A side question (`chat::side`) on the first of `jobs` that can answer: in the bot's folder and its own permission
+/// mode, inside the OS sandbox under the profile `profile` gives for that agent, with no MCP servers and nothing kept.
+/// What its mode asks about is a card the user answers. No agent works freer than the bot's chat was held to when the
+/// question came: one that can't be held so is passed over ([`Unfit`]).
 pub async fn side(
     hub: &Arc<Hub>,
-    cfg: &BotConfig,
+    jobs: &Jobs,
     system: &str,
     user: &str,
     profile: impl Fn(&BotConfig) -> Result<Profile>,
 ) -> Result<Answer> {
-    let ceiling = hub.ceilings.access(&cfg.id);
+    let ceiling = hub.ceilings.access(&jobs.chain().id);
     let attempt = |cfg: BotConfig, _| {
         let profile = profile(&cfg);
         async move { job(hub, &cfg, system, user, Job::Side(profile?, ceiling)).await }
     };
-    Jobs::of(cfg).run(hub, "side", attempt).await
+    jobs.run(hub, "side", attempt).await
 }
 
 /// How a job ended without an answer from its agent, for analytics' `failure` (`analytics::turns::failure_kind`).

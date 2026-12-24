@@ -125,8 +125,9 @@ impl Agy {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         };
+        let jobs = Jobs::side(&self.cfg);
         tokio::select! {
-            answer = ask(&self.hub, &self.cfg, |_| Ok(Profile::Off), question, None) => answer.map(|answer| answer.text),
+            answer = ask(&self.hub, &jobs, |_| Ok(Profile::Off), question, None) => answer.map(|answer| answer.text),
             () = allowing => unreachable!("it goes on until the question ends"),
         }
     }
@@ -261,7 +262,7 @@ async fn a_side_question_that_moves_on_stays_under_the_chats_ceiling() {
 #[tokio::test]
 async fn a_background_job_of_a_bot_in_turbo_never_runs_in_turbo() {
     let agy = Agy::new(Some(BYPASS), None);
-    let jobs = fallback::jobs::Jobs::of(&agy.cfg);
+    let jobs = Jobs::of(&agy.cfg);
     let answer = oneshot::one_shot(&agy.hub, &jobs, "name", "Name this chat.", "hello").await.unwrap();
     assert_eq!(answer.text, "turbo: False mode: default switches: 0 asked: cancelled");
     assert!(agy.cards().is_empty() && agy.launches().is_empty());

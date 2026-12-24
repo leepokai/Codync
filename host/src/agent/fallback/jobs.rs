@@ -433,6 +433,21 @@ pub(crate) mod tests {
         assert_eq!(rest::get(&hub.store, &crate::agent::fallback::login::of(&cfg), now_ms()), None);
     }
 
+    #[tokio::test]
+    async fn a_job_that_moved_on_is_counted_with_who_answered_or_that_none_did() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let (cfg, [_, next]) = limited("job-counted", "Done.");
+        let jobs = Jobs::naming(&cfg);
+        crate::chat::oneshot::one_shot(&hub, &jobs, "Name it.", "hello").await.expect("answered");
+        std::fs::write(background().join(format!("{next}.limit")), "").expect("write the flag file");
+        assert!(crate::chat::oneshot::one_shot(&hub, &jobs, "Name it.", "hello").await.is_err());
+        let events = hub.analytics.take_events();
+        let moved = events.iter().filter(|e| e["event"] == "job_fell_back").map(|e| {
+            ["work", "agent", "to", "outcome"].map(|key| e["properties"][key].as_str().unwrap_or("none")).join(" ")
+        });
+        assert_eq!(moved.collect::<Vec<_>>(), ["name custom codex answered", "name custom none failed"]);
+    }
+
     #[test]
     fn an_agent_that_hangs_or_quits_hands_the_job_on_and_a_slow_one_keeps_it() {
         let moves = |ended: JobEnded| Move::of(&ended.into()).is_some();

@@ -1,8 +1,12 @@
 package com.codync.android
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.*
@@ -82,7 +86,13 @@ class ComposerRowTest {
     private fun open() {
         compose.mainClock.autoAdvance = false
         val store = previewStore()
-        compose.setContent { Hosted { MessageComposer(bot, state, store, onCall, onInterrupt, about = about) } }
+        compose.setContent {
+            Hosted {
+                // A chat's messages go on under its box and take each tap it doesn't.
+                Box(Modifier.fillMaxSize().clickable {})
+                MessageComposer(bot, state, store, onCall, onInterrupt, about = about)
+            }
+        }
         compose.mainClock.advanceTimeBy(1_000)
     }
 

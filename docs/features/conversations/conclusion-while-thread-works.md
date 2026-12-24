@@ -14,7 +14,9 @@ waited for the report. The rest is as for every [conclusion](../conversations.md
 - **The exchange goes on.** The thread's next question, and its report, reach the same side session, which knows what it
   answered before. The exchange ends as the thread's work does (`Delivery::Ahead`).
 - **It has a card of its own** on the conversation's page, under the message it came after; what the report's turn
-  submits gets another. So such an exchange can have more than one [card](../conversations.md#conclusion-cards).
+  submits gets another. So such an exchange can have more than one [card](../conversations.md#conclusion-cards), and the
+  chat a [capsule](../conversations.md#what-the-capsule-says) for each: the work's own (**Done** once it ends), then the
+  report's (**Settled**). Its topic names the conversation's tab from then on.
 - **Only the bot's chat gets it.** The thread's answers went to it already.
 - **What wasn't submitted waits for the report.** A side that submits nothing doesn't wake its chat.
 

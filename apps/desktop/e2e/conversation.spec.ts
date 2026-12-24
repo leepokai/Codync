@@ -330,6 +330,8 @@ test("what a bot's side concludes on its thread's question reaches the chat whil
     await expect(report).toHaveCount(1, { timeout: 30_000 })
     expect(await status()).toBe('done')
     await expect(answer).toHaveCount(1)
+    // The answer's conclusion closed the work's capsule, so the report's has one of its own.
+    await expect(capsules).toHaveText([/Ship it.*Done/, /Ship it.*Settled/])
     await expect(capsules.getByRole('img', { name: 'Working' })).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('reported.png'), animations: 'disabled' })
   } finally {

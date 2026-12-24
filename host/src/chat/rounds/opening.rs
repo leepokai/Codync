@@ -8,7 +8,7 @@
 use crate::access::stricter;
 use crate::chat::group::{self, HISTORY_LINES, LINE_CHARS, MESSAGE_IDS, PASS, REACTIONS, WITHHELD, chats};
 use crate::chat::team::{self, BotReply, Hold, conversation};
-use crate::chat::work;
+use crate::chat::{memory, work};
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag, note};
 use crate::store::rounds::records::{CARRIED, stands};
@@ -38,16 +38,25 @@ you were asked: your final message is the answer. If it takes longer work, hand 
 under way: its report comes back to you here, and your answer then goes to whoever asked. To ask someone else, call \
 send_message with their address: once everyone you asked has answered or failed, you get one turn with all of it.";
 
-/// What a bot's fork hands its home, and when.
-const HAND_ON: &str = "Your own chat hears only what you hand it with report_conclusion: one call for each thing it \
-should know, as soon as you know it, with a short topic. Say what was found or settled, what was ruled out and how \
-certain it is. now: true makes your chat read it at once, as when it or the user waits for it; leave it out when it \
-can wait for the next turn there. When work your chat handed out is done, work_status shows whether it was the last \
-piece, which is usually worth now. From a report, hand on what your chat needs and say where the original is \
-(thread:<id>), so it can look up a detail with search_history. What the user should know goes there too: they most \
-likely won't see what you post on this page. Whoever started this talk takes its outcome home: if that wasn't your \
-side, hand yours only what it needs to know and won't hear otherwise. What you hand on is kept with this conversation, \
-where the other side reads it too.";
+/// What a bot's fork hands its home, and when. `searches`: its home can look up more (`memory::on`).
+fn hand_on(searches: bool) -> String {
+    let look_up = if searches {
+        " and say where the original is (thread:<id>), so it can look up a detail with search_history"
+    } else {
+        ""
+    };
+    format!(
+        "Your own chat hears only what you hand it with report_conclusion: one call for each thing it \
+         should know, as soon as you know it, with a short topic. Say what was found or settled, what was ruled out and \
+         how certain it is. now: true makes your chat read it at once, as when it or the user waits for it; leave it \
+         out when it can wait for the next turn there. When work your chat handed out is done, work_status shows \
+         whether it was the last piece, which is usually worth now. From a report, hand on what your chat \
+         needs{look_up}. What the user should know goes there too: they most likely won't see what you post on this \
+         page. Whoever started this talk takes its outcome home: if that wasn't your side, hand yours only what it \
+         needs to know and won't hear otherwise. What you hand on is kept with this conversation, where the other side \
+         reads it too."
+    )
+}
 
 /// How a thread's fork talks: it answers, and its thread works on.
 const ANSWER: &str = "Answer from what you know of your thread's work: your final message is the answer. Your thread \
@@ -311,7 +320,7 @@ fn opening(hub: &Hub, talk: &BotConfig, me: &BotConfig, name: &str, with: &str) 
         out.push(ANSWER.to_owned());
     } else {
         out.push(TALK.to_owned());
-        out.push(HAND_ON.to_owned());
+        out.push(hand_on(memory::on(me)));
         out.push(format!(
             "You may answer from what you know of your own chat with the user: share what is needed here and no more. \
              {REACTIONS}"

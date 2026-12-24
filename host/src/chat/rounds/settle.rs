@@ -87,8 +87,8 @@ fn close(
     for (side, state) in &mut round.sides {
         for owed in state.goes_home(open) {
             let of = conclusion::Of { round: owed.round, about: Some(owed.about).filter(|about| !about.is_empty()) };
-            let reported = state.reported.as_ref().filter(|_| owed.report);
-            originals.extend(conclusion::coming(hub, &talk, side, of, How::Original, &owed.said, reported));
+            let report = owed.report.as_ref();
+            originals.extend(conclusion::coming(hub, &talk, side, of, How::Original, &owed.said, report));
         }
     }
     round.state = how;
@@ -234,7 +234,8 @@ pub struct Handing {
 }
 
 /// The running turn of `chat`, a side's fork, hands its home something: it is on the page and in the round's record, and
-/// goes home, in one write. The same words again add nothing, though they may be wanted at once now.
+/// goes home, in one write. The same words again add nothing, though they stand for what this turn read too, and may be
+/// wanted at once now.
 pub fn submit(hub: &Hub, chat: &str, handing: Handing) -> Result<()> {
     let (page, side) = chats::place(chat).ok_or_else(|| anyhow!("requires a conversation side"))?;
     let talk = conversation::get(&hub.store, page).ok_or_else(|| anyhow!("not a conversation"))?;
@@ -266,7 +267,11 @@ pub fn submit(hub: &Hub, chat: &str, handing: Handing) -> Result<()> {
             },
         });
         hub.change_rounds(|c| {
+            if let Some(state) = round.sides.get_mut(side) {
+                state.hands_on(of);
+            }
             if again {
+                c.save_round(&round)?;
                 return coming.as_ref().filter(|_| now).map_or(Ok(()), |coming| coming.sooner(c));
             }
             c.add(&Lane::main(page), EntryKind::Notice, c.max_turn(page)?, &shown)?;
@@ -275,9 +280,6 @@ pub fn submit(hub: &Hub, chat: &str, handing: Handing) -> Result<()> {
                 round.topic = Some(topic.clone());
             }
             round.conclusions.push(Concluded { by: side.to_owned(), text: said.text.clone(), level: said.stamp });
-            if let Some(state) = round.sides.get_mut(side) {
-                state.hands_on(of);
-            }
             c.save_round(&round)?;
             coming.as_ref().map_or(Ok(()), |coming| coming.keep(c))
         })?;

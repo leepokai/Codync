@@ -11,6 +11,7 @@ use crate::chat::team::conversation::Side;
 use crate::chat::work;
 use crate::chat::work::thread_reply::Asker;
 use crate::hub::BotStatus;
+use crate::store::rounds::records::How;
 use crate::store::rounds::{Back, Concluded, Lead, Letter, Reason, RoundState, State, UnderWay, Via};
 use crate::store::{INTERRUPTED, PeerRule};
 use codync_network::Access;
@@ -1030,6 +1031,51 @@ async fn what_a_side_hands_on_goes_home_at_once_each_thing_once() {
     let of_bo = |text: &str| Concluded { by: "b".into(), text: text.into(), level: Access::Allow };
     assert_eq!((record.state, record.topic.as_deref()), (RoundState::Settled, Some("The shop")));
     assert_eq!(record.conclusions, [of_bo("Ada asked."), of_bo("We sell shoes.")]);
+}
+
+/// The same words again, for another report that the fork read in a later turn: they stand for that one too, and what
+/// still waits is read at once when they are wanted so, whichever record it waits in.
+#[tokio::test]
+async fn the_same_words_again_stand_for_what_the_later_turn_read_and_can_be_wanted_now() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    for (task, now) in [("first", false), ("second", true)] {
+        talk.works("a", task, None, Some(Ok("It builds.")));
+        talk.reports("a", page, task);
+        let (side, turn) = talk.begins(page);
+        let handing = Handing { text: "All good.".to_owned(), topic: None, now };
+        submit(&talk.hub, &chats::id(page, &side), handing).unwrap();
+        talk.ends(&side, &turn, Ok(None), false);
+    }
+    let waits = talk.hub.store.unread_records("a").unwrap().into_iter().flat_map(|record| record.news);
+    let waits: Vec<_> = waits.map(|news| (news.text, news.how)).collect();
+    assert_eq!(waits, [("All good.".to_owned(), How::Now)]);
+    assert!(talk.settles(page));
+    assert_eq!(talk.homes_hear(), ["a: All good."], "and no report comes as it was beside them");
+}
+
+/// Two tasks report in one round and their fork hands on nothing: each goes home under its own name.
+#[tokio::test]
+async fn each_report_that_comes_as_it_came_goes_by_its_own_task() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    let page = conversation::handed(&talk.hub, "a", "t", "one").unwrap().id;
+    for (task, title, came) in [("one", "Icons", "Drawn."), ("two", "Docs", "Written.")] {
+        talk.works("a", task, None, Some(Ok(came)));
+        let mut tasks: Vec<Value> = talk.hub.store.kv_get_json("work.a").unwrap();
+        for of in tasks.iter_mut().filter(|of| of["id"] == task) {
+            (of["title"], of["report"]["title"]) = (title.into(), title.into());
+        }
+        talk.hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
+        talk.reports("a", &page, task);
+        talk.runs(&page, Ok(None));
+    }
+    assert!(talk.settles(&page));
+    let records = talk.hub.store.unread_records("a").unwrap();
+    let mut heard: Vec<_> = records.into_iter().flat_map(|r| r.news).map(|news| (news.from, news.text)).collect();
+    heard.sort();
+    let said = |from: &str, text: &str| (from.to_owned(), text.to_owned());
+    assert_eq!(heard, [said("Docs", "Written."), said("Icons", "Drawn.")]);
 }
 
 /// What both sides took home stands in the order the page names them in, whatever their ids: whoever first asked there,

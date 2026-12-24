@@ -13,7 +13,9 @@ everywhere. How it works: [records](../../features/conversations/records.md).
 | A late answer's fork names what it was about: which round shows it? | The one that was asked, on its capsules and its divider, if it had no topic. What later rounds read of that round stays as it was | The capsule is what the user sees, and those words may be held to more than that round was |
 | When is an outcome owed? | From when it came until its fork hands something on in that round, or the round ends | The fork has its turn first, and the home still hears when it says nothing |
 | Does the side that was asked hear something too? | Only what its fork hands on | It started nothing, so it is owed nothing |
-| The same words handed on twice? | Add nothing. With `now` they come sooner | A fork may repeat itself, and may find later that it is urgent |
+| The same words handed on twice? | Add nothing, and stand for what that turn read too. With `now` they come sooner, whichever of the talk's records they wait in | A fork may repeat itself, may mean two reports by the same words, and may find later that it is urgent |
+| Whose name does a report have that comes as it came? | Its own task's, also where one round read several | The home must know which work it is |
+| Where does the capsule of work that is tried again lead? | To the new thread's page, and no longer to a place on the old one | It follows the work |
 | What has a home read? | What a turn had that answered or that the user stopped. A failed one leaves it | Nothing is lost, and nothing is told twice |
 | May a turn that starts and a hand-over both take the same news to a thread? | No. What a starting turn's prompt has is left to that turn, and what a thread was given as words is never of its turn | Each thing is read once, and none goes with a turn that never had it |
 | A user's Stop in a chat? | Drops nothing that waits. It goes with the chat's next turn | The user stopped that turn, not the talk |

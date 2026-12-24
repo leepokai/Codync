@@ -490,7 +490,9 @@ order its events arrive.
   hold.
 - `npm run build:demo` once, since the website's demo is built from the desktop app, and the parts of the site that
   picture a chat.
-- `minApp` and `minHost`, 2.66.0, `WhatsNew.md` of both phone apps, the PostHog dashboards.
+- `minApp` and every client's `minHost` to 2.66.0, `WhatsNew.md` of both phone apps, the PostHog dashboards. Neither can
+  rise before the version does: no build may ask for one newer than itself. An older host's capsules have `status` in
+  place of `state`, so a client that took it would fold a talk that still waits.
 - Every page this plan names is read once more against the code. The plan itself shrinks to what is still open.
 
 ## Analytics

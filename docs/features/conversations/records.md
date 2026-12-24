@@ -47,7 +47,8 @@ JWTs for an hour. Ruled out opaque tokens: every service would have to call back
 </record>
 ```
 
-- `where` is what `search_history` takes to look the talk up. A home finds only pages it is a side of.
+- `where` is what `search_history` takes to look the talk up. A home finds only pages it is a side
+  of, and on a thread's page its briefs and reports too. A home without Codync's memory tools isn't told to look there.
 - `as_it_came` marks an outcome: the other side's words, since the fork handed on nothing.
 - The level is the stricter of the conversation's and the fork's own turn. Below Allow the topic is left out, and the
   home is told these are that party's words ([below Allow](../conversations.md#below-allow-framed-not-held)).

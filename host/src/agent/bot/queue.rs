@@ -823,6 +823,8 @@ impl Actor {
         self.set_inflight(false);
         self.resume_chain(inflight.map_or(0, |turn| turn.hops));
         if self.session_id.is_none() {
+            // Its next turn reads what this one had of its records.
+            crate::chat::team::conclusion::read_over(&self.hub, &self.cfg.id, false);
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             return;
         }

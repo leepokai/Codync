@@ -543,8 +543,8 @@ impl Store {
         )
     }
 
-    /// Chat-visible messages (the user's, final replies) in `chats` that contain every term (case-insensitive for
-    /// ASCII), newest first across them (every chat shares one `seq`), from `from` (a `seq`) back.
+    /// Chat-visible messages (the user's, final replies, what a page shows of work: `chat::work::exchange`) in `chats`
+    /// that contain every term (case-insensitive for ASCII), newest first across them (every chat shares one `seq`), from `from` (a `seq`) back.
     // ponytail: substring scan, no index (CJK needs no tokenizer this way): 0.6 s over 180k messages of one bot.
     // An FTS5 trigram table once a bot's search passes a second.
     pub fn search_messages(
@@ -556,7 +556,8 @@ impl Store {
     ) -> Result<Vec<Entry>> {
         let mut sql = format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq <= ?3 AND {NOT_REMOVED} AND {NOT_SIDE} AND
-               (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))"
+               (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)
+                  OR (kind = 'notice' AND json_extract(data, '$.exchange') IS NOT NULL))"
         );
         for i in 0..terms.len() {
             let _ = write!(sql, " AND instr(lower(json_extract(data, '$.text')), ?{}) > 0", i + 4);
@@ -887,6 +888,18 @@ mod tests {
         assert_eq!(texts(&["SWIFT", "6"]), ["Swift 6 strict mode is on", "我們用 Swift 6 寫 Codync"]);
         assert_eq!(texts(&["codync", "寫"]), ["我們用 Swift 6 寫 Codync"]);
         assert_eq!(texts(&["narration"]).len(), 0);
+    }
+
+    /// What a page shows of work handed out there: its brief, what was passed on, its report.
+    #[test]
+    fn history_search_finds_a_report_on_the_page_of_its_thread() {
+        let s = temp_store();
+        let page = Lane::main("p");
+        let report = json!({"text": "Built: 42 files.", "exchange": "report", "author": "t1"});
+        let report = s.insert_entry(&page, EntryKind::Notice, 1, &report).unwrap();
+        s.insert_entry(&page, EntryKind::Notice, 1, &json!({"text": "42 files changed."})).unwrap();
+        let found = s.search_messages(&["p"], &["files".to_owned()], None, 10).unwrap();
+        assert_eq!(found.iter().map(|e| &e.id).collect::<Vec<_>>(), [&report.id], "no other notice");
     }
 
     #[test]

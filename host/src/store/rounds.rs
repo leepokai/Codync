@@ -2,7 +2,7 @@
 //! (docs/features/conversations.md#data-model): the one record of whose turn it is, what was asked and what became of
 //! it. Each step of a round ([`Change`]) is one transaction, so a host that dies leaves it before or after the step,
 //! never between. What the clients read of a question (its message's `data.request`, its capsules'
-//! `data.conversation.status`) is a copy written with it.
+//! `data.conversation.state`) is a copy written with it.
 
 use super::entries::{ENTRY_COLS, insert, row_entry};
 use super::model::{Entry, EntryKind, Lane};
@@ -157,14 +157,14 @@ impl SideState {
     }
 
     /// Its home is owed `said`, a report's words that a turn in round `n` read, in its record `about`.
-    pub fn owe_report(&mut self, n: i64, about: String, said: Said) {
-        self.owed.push(Owed { said, round: n, about, report: true, asked_on: Vec::new() });
+    pub fn owe_report(&mut self, n: i64, about: String, said: Said, report: Reported) {
+        self.owed.push(Owed { said, round: n, about, report: Some(report), asked_on: Vec::new() });
     }
 
     /// Its home is owed `said`, which a turn in round `n` read as the answers to `questions`, with what waited for these,
     /// in its record `about`.
     pub fn owe(&mut self, n: i64, about: String, questions: &[String], said: Said) {
-        let mut owed = Owed { said, round: n, about, report: false, asked_on: Vec::new() };
+        let mut owed = Owed { said, round: n, about, report: None, asked_on: Vec::new() };
         let mut before = None;
         for waited in self.owed.extract_if(.., |owed| owed.asked_on.iter().any(|id| questions.contains(id))) {
             owed.asked_on.extend(waited.asked_on.into_iter().filter(|id| !questions.contains(id)));
@@ -192,9 +192,9 @@ pub struct Owed {
     /// The home's record it is of ([`records`]).
     #[serde(default)]
     pub about: String,
-    /// It is a report, which waits for nothing its fork asks. Else an answer.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub report: bool,
+    /// The report it is, which waits for nothing its fork asks. Else it is an answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<Reported>,
     /// What its fork asked on about that answer: the home hears both at once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asked_on: Vec<String>,
@@ -203,7 +203,7 @@ pub struct Owed {
 impl Owed {
     /// Whether it is an answer that was read in round `n`.
     fn is_answer(&self, n: i64) -> bool {
-        self.round == n && !self.report
+        self.round == n && self.report.is_none()
     }
 }
 
@@ -1119,6 +1119,29 @@ mod tests {
         assert!(quiet.shown.is_empty(), "nothing the clients see changed");
         assert!(store.open_questions().unwrap().is_empty());
         assert_eq!(store.questions_of("p", 1).unwrap().len(), 1, "and kept for the record");
+    }
+
+    /// A task tried again gets another thread, on another page: its capsule leads there, not to where the last one was.
+    #[test]
+    fn a_capsule_that_goes_to_another_page_leaves_its_old_place() {
+        let store = temp_store();
+        let id = records::of_work("t");
+        let leads = |page: &str| {
+            let to = json!({"id": page, "name": "Build", "work": true});
+            store.change_rounds(|c| c.capsule("a", &id, page, 1, &to)).unwrap();
+            store.entry(&store.record("a", &id).unwrap().unwrap().capsule.unwrap()).unwrap().data
+        };
+        let ((), _) = store
+            .change_rounds(|c| {
+                let (mut round, _) = c.join("p", "a", &Levels::default())?;
+                round.work = Some(Reported { title: "Build".into(), failed: false });
+                c.save_round(&round)
+            })
+            .unwrap();
+        let divider = store.open_round("p").unwrap().unwrap().divider;
+        assert_eq!(leads("p")["conversationAnchor"], json!(divider), "where its report came");
+        let again = leads("p2");
+        assert_eq!((&again["conversation"]["id"], &again["conversationAnchor"]), (&json!("p2"), &json!(null)));
     }
 
     #[test]

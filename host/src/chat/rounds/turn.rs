@@ -455,12 +455,13 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let said = result.as_ref().ok().and_then(Option::clone).map(|text| conclusion::outward(&text));
     // Whoever asked for the work hears what came of it; else its home does as the round ends, unless this turn handed it
     // something on.
-    let owed: Vec<(String, Said)> = reports
+    let owed: Vec<(String, Said, Reported)> = reports
         .iter()
         .filter(|_| question.is_none())
         .filter_map(|report| {
             let about = of_report(hub, side, report, page).unwrap_or_else(|| of_round(page, of.round));
-            Some((about, Said::of(came(std::slice::from_ref(report)), report.access(), turn.asked.hops)?))
+            let said = Said::of(came(std::slice::from_ref(report)), report.access(), turn.asked.hops)?;
+            Some((about, said, Reported::of(report)))
         })
         .collect();
     let mut told = result.is_ok();
@@ -470,8 +471,8 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
             told |= question.is_none() && state.handed_on;
             state.turn = runs;
             if told && !state.handed_on {
-                for (about, said) in owed {
-                    state.owe_report(round.n, about, said);
+                for (about, said, report) in owed {
+                    state.owe_report(round.n, about, said, report);
                 }
             }
         })?;

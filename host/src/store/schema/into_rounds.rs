@@ -452,17 +452,15 @@ fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>, n: i
         let hops = ready["hops"].as_u64().and_then(|hops| u8::try_from(hops).ok()).unwrap_or_default();
         let held = level(ready["held"].as_str());
         let words = said(&ready["text"][0], &ready["topic"], (held, held), hops);
-        let title = word(&ready["title"]);
+        let report = word(&ready["title"]).map(|title| Reported { title, failed: ready["failed"] == true });
         // Else a report's own words, or an answer's, stand in.
-        match words {
-            Some(words) if ready["text"][1] == true => handed.push(words),
-            Some(words) if title.is_some() => side.owe_report(n, about.clone(), words),
-            Some(words) => side.owe(n, about.clone(), &[], words),
-            None => {}
+        match (words, &report) {
+            (Some(words), _) if ready["text"][1] == true => handed.push(words),
+            (Some(words), Some(report)) => side.owe_report(n, about.clone(), words, report.clone()),
+            (Some(words), None) => side.owe(n, about.clone(), &[], words),
+            (None, _) => {}
         }
-        if let Some(title) = title {
-            side.reported = Some(Reported { title, failed: ready["failed"] == true });
-        }
+        side.reported = report.or(side.reported);
     }
     if let Some(turn) = turn {
         let held = stricter(turn.carried.ceiling(), turn.row.ceiling());
@@ -1274,7 +1272,8 @@ mod tests {
         let round = store.open_round(PAGE).expect("read").expect("open");
         assert_eq!(kept(&store, "a"), [("Blue.", Access::Auto), ("Green.", Access::Allow)].map(own));
         let side = round.side("b");
-        let report = Owed { report: true, ..owed(words("Built: 42.", Access::Allow, 1)) };
+        let build = Some(Reported { title: "Build".into(), failed: false });
+        let report = Owed { report: build, ..owed(words("Built: 42.", Access::Allow, 1)) };
         assert_eq!(side.owed, [report, owed(words("Bo replied: 7.", Access::Auto, 1))]);
         assert_eq!(side.reported.map(|report| report.title).as_deref(), Some("Build"));
         assert_eq!(store.kv_prefix("conversation.ready."), [""; 0]);
@@ -1506,7 +1505,7 @@ mod tests {
 
     /// `said`, an answer, as a page's first round owes it a home.
     fn owed(said: Said) -> Owed {
-        Owed { said, round: 1, about: of_round(PAGE, 1), report: false, asked_on: vec![] }
+        Owed { said, round: 1, about: of_round(PAGE, 1), report: None, asked_on: vec![] }
     }
 
     /// What waits for `home` of the page's first round, and at which level it is read there, in the words' order.

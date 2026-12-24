@@ -269,12 +269,14 @@ impl Change<'_> {
     }
 
     /// `home`'s capsule of record `id` on `page`, which `to` (`data.conversation`: `id`, `name`, a thread's `app` or
-    /// `work`) says who it is with: put on `turn` when it has none, else it stays where it is and leads there.
+    /// `work`) says who it is with: put on `turn` when it has none, else it stays where it is and leads there, to where
+    /// that page has it.
     pub fn capsule(&mut self, home: &str, id: &str, page: &str, turn: i64, to: &Value) -> Result<()> {
         let mut record = self.record(home, id)?.unwrap_or_else(|| Record::new(home, id));
         page.clone_into(&mut record.page);
         if let Some(entry) = &record.capsule {
-            self.edit(entry, |data| put(&mut data["conversation"], to))?;
+            let opens_at = json!({"conversationAnchor": self.opens_at(&record)?});
+            self.edit(entry, |data| put(&mut data["conversation"], to) | put(data, &opens_at))?;
         } else {
             record.capsule = Some(self.add_capsule(&record, turn, to.clone(), false)?);
         }
@@ -342,13 +344,17 @@ impl Change<'_> {
         }
     }
 
-    /// What `home` was handed as `text` in its record `id` is to be read at once, where it wasn't yet.
-    pub fn sooner(&mut self, home: &str, id: &str, text: &str) -> Result<()> {
-        let Some(mut record) = self.record(home, id)? else { return Ok(()) };
-        for news in record.news.iter_mut().filter(|news| news.how == How::Quiet && news.text == text) {
-            news.how = How::Now;
+    /// What `home` was handed as `text` in a record of `page` is to be read at once, where it wasn't yet.
+    pub fn sooner(&mut self, home: &str, page: &str, text: &str) -> Result<()> {
+        for mut record in rows(self.tx, "SELECT data FROM records WHERE home = ?1 AND page = ?2", [home, page])? {
+            let mut waits =
+                record.news.iter_mut().filter(|news| news.how == How::Quiet && news.text == text).peekable();
+            if waits.peek().is_some() {
+                waits.for_each(|news| news.how = How::Now);
+                self.save_record(&record)?;
+            }
         }
-        self.save_record(&record)
+        Ok(())
     }
 
     /// The capsule of `record` goes to the newest spot of its home, as it stands and with what `to` has of it.

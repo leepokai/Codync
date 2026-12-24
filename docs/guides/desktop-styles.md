@@ -33,6 +33,7 @@ How the desktop renderer (`apps/desktop/src/renderer/`) styles its views. Views 
 | Reorder by dragging | `pointerDrag` (`lib/pointer-drag.ts`), not native drag and drop: the pointer holds a closed hand, and a roster row lifts as a smaller, translucent copy that settles into its slot |
 | A sheet's content | `<SheetPage>` with a `ModalHeader` (`Overlay.tsx`); `ModalHeader` takes an `icon` (an SF Symbol name on a tile, or a logo element), a title that wraps to two lines, a `subtitle` (up to two lines, the rest in its tooltip), and `onClose` when it heads a panel instead of a modal. A `Sheet` without `height` fits its content up to `maxHeight` (and the window); `FormSheet` does that unless `fixed` (content that fills the card or slides in pages that do: a terminal, an agent sheet) |
 | One line with an ellipsis on an element that isn't `Text` | `.truncate` |
+| A title beside buttons, as in the window's bar | `.title-pill`: its picture and its texts are its own children (an `HStack` around them without `shrink` never goes narrower than its text), each text with `truncate` and its words in `title`. What follows the name (a dev server, the connection, who started a thread) also takes `.title-detail`, so it gives way before the name does. `e2e/title-bar.spec.ts` measures the title bars with long names (`titleProblems`): a new one gets a line there |
 | A page whose content scrolls under a header or a message box | `PageFrame`, `ListFrame` or `ScrollPage` (`PageFrame.tsx`): [pages](#pages) |
 | Controls | `Controls.tsx`, `Overlay.tsx`, `Menu.tsx`, `Icon.tsx`; `Hairline`, `Pill`, `Switch` and `ProgressBar` take a `className` for a view's own sizing, a menu beside an anchor is an `AnchoredMenu` (rows from `items`) and a panel of its own an `AnchoredPanel` (`children`), both in `Menu.tsx` |
 
@@ -42,7 +43,7 @@ What scrolls blurs and fades out where it meets chrome, on every page. There is 
 
 | Page | Use |
 | --- | --- |
-| The header and the message box float over the content, which scrolls under both: the chat, a conversation in the side panel, a thread, a new thread, an artifact | `<PageFrame header={…} composer={…} over={…}>` with the content as `children`. The content leaves `--composer-height` (the frame measures it) under its end. `composerBelow` gives the box a row of its own under content that can't leave that room (an artifact's own page); `over` covers the whole page (a call, an artifact) |
+| The header and the message box float over the content, which scrolls under both: the chat, a conversation in the side panel, a thread, a new thread, an artifact | `<PageFrame header={…} composer={…} over={…}>` with the content as `children`. The content leaves `--composer-height` (the frame measures it) under its end. Content that can't read that height (an artifact's own page) is told it by `onComposerHeight`; it then shows whole around the box, with no edge under it, and takes the clicks beside it. `over` covers the whole page (a call, an artifact) |
 | A list under its own header, in the window's sidebar | `<ListFrame header={…}>` around the `.roster` |
 | The content scrolls beside its header: a sheet's title, the panel's tabs, a settings page, a search field over its matches | `<ScrollPage className="…">` as the scroller; `gap` and `align` stack its children. `CardForm` and `Results` are one already |
 

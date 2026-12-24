@@ -34,7 +34,7 @@ async fn a_turn_the_agent_begins_by_itself_shows_in_the_bots_chat() {
     idle_after_prompt(&host, &bot, "run it in the background").await;
     let asks = &host.log(&bot, "calls.jsonl")[0]["asks"];
     assert_eq!(asks["codync"], json!({"ownTurns": true}), "a chat asks for its agent's own turns: {asks}");
-    assert!(asks["jetbrains"].is_null(), "and for no list of its background work: {asks}");
+    assert!(asks["jetbrains"].is_null(), "not for a prompt to go on with them, as a thread does: {asks}");
 
     wake(&host, &bot, "The tests passed.");
     common::eventually("the agent's own turn shows", WITHIN, async || shown(&host, &bot).await.len() == 2).await;

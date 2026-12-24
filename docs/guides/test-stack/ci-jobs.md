@@ -11,6 +11,8 @@ description: Read when *Prove*, *burn-in* or a nightly run fails, a red check lo
 - [Burn-in: limits, result and cost](#burn-in-limits-result-and-cost)
 - [Downloads and reruns](#downloads-and-reruns)
 - [macOS only on release pull requests](#macos-only-on-release-pull-requests)
+- [Keeping the five macOS runners busy](#keeping-the-five-macos-runners-busy)
+- [Phone shards that end together](#phone-shards-that-end-together)
 - [The nightly runs](#the-nightly-runs)
 
 ## The Prove check
@@ -90,7 +92,30 @@ A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the 
 
 ### Accepted: the iPhone's unit tests don't hold a pull request into dev
 
-**Decided by the maintainer (2026-12-23).** A pull request into `dev` neither runs nor waits for the iPhone's unit tests (`kit.yml`), because GitHub gives this account only five macOS runners at once and they jam easily. The cost is that an iPhone regression may reach `dev` and be found only by the next nightly run (05:00 in Taipei) or by the release pull request; the maintainer accepts it. This is not a gap to close: reviewers and agents don't report it, and don't propose the check again (it was tried in #1537 and taken out the same day).
+**Decided by the maintainer (2026-12-23).** A pull request into `dev` neither runs nor waits for the iPhone's unit tests (`kit.yml`), because GitHub gives this account only five macOS runners at once and they jam easily. The cost is that an iPhone regression may reach `dev` and be found only by the next nightly run or by the release pull request; the maintainer accepts it. This is not a gap to close: reviewers and agents don't report it, and don't propose the check again (it was tried in #1537 and taken out the same day).
+
+## Keeping the five macOS runners busy
+
+The five are shared by every label: the iPhone's `xcode-27` runners and the `macos-*` ones were never more than five together, and with five at work the next job waits, whichever label it asks for. GitHub picks among the waiting jobs in no order we can set (on 2026-12-23 a desktop shard went before iPhone shards that had waited ten minutes longer). So at night and on a release pull request:
+
+- **The nightly suites start together** (19:00 UTC): the builds, `iphone-reconnect`, the Kit tests and the desktop's host take the five first, and the shards follow as each one ends. Two hours apart, as before, three runners stood idle under the desktop suite, and all five until the iPhone's began.
+- **The iPhone's shards end together**, as below.
+- **No more shards than five.** On the times of December 2026, 6 to 10 iPhone shards end the night or the release at most three minutes sooner: each adds its setup, and the runners are full anyway.
+
+What still takes from the five: each push to `dev` that touches the host builds two macOS archives for the dev channel (`host.yml`, 20 minutes each), at night too.
+
+## Phone shards that end together
+
+Both phones' suites are split by how long each flow took before, and nobody edits a number.
+
+- **The split.** The job that builds the app plans it once per run (`tools/ci-burn-in.mjs`, `split` in `tools/maestro-times.mjs`): the longest flow first, each to the shard with the least so far. Each shard gets its flows by name, so all of them come from one plan and "Re-run failed jobs" repeats the same flows.
+- **The times.** `maestro-run.mjs --results` writes each flow's seconds, and after the shards the `times` job adds them to those of the runs before and uploads one small file, `flow-times.json` (artifact `flow-times-ios`, `flow-times-android`, kept 30 days). The next run's plan reads the newest from `dev`, `main` or its own branch (`tools/ci-e2e-times.sh`). The file keeps the last five runs and only what passed; a flow counts with its median, so one slow machine doesn't move it. The nightly, pushes to `dev` and manual runs write it, pull requests only read it.
+- **A new flow** counts as a middling one until a run has timed it.
+- **No times** (no artifact yet, or an unreadable one): the flows are dealt out in turn and the whole suite runs.
+
+An artifact and not GitHub's cache: the repository's 10 GB of caches fill up so fast that one saved at 19:53 UTC was gone by 22:00 (2026-12-23). The job's token reads it without the `actions: read` permission as long as the repository is public; asking for that permission would stop the whole night at startup, since `main`'s nightly file doesn't grant it.
+
+**What a split can't even out**: a flow that fails runs once more, after the simulator boots again. `tasks.yaml` alone takes 20 minutes on an iPhone, so its retry made one shard last 100 minutes on 2026-12-23. When a shard is late, look for a retry in its log first.
 
 ## The nightly runs
 
@@ -98,11 +123,13 @@ GitHub starts a schedule only from the default branch, `main`, and runs `main`'s
 
 So each of the phones' nightlies is a small file, the same on both branches, that calls `dev`'s workflow with `ref: dev`:
 
-| Nightly (21:00 UTC) | Calls |
+| Nightly (19:00 UTC) | Calls |
 |---|---|
 | `android-e2e-nightly.yml` | `android-e2e.yml@dev` |
 | `ios-e2e-nightly.yml` | `ios-e2e.yml@dev` |
 | `kit-nightly.yml` | `kit.yml@dev` |
+
+They start at the same minute as the desktop's ([why](#keeping-the-five-macos-runners-busy)); GitHub really starts a schedule three to five hours late, whatever minute it names, and those named for one time within about 20 minutes of each other.
 
 It grants every permission the called jobs ask for, or GitHub refuses the run at startup.
 

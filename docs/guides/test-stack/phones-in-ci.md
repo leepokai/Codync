@@ -19,6 +19,7 @@ The phones' [UI screenshots](../ui-screenshots.md#in-ci) run apart from these: A
 | When you | Read |
 |---|---|
 | See only the nightly fail | [Nightly runs](ci-jobs.md#the-nightly-runs) |
+| See one shard take much longer than the others | [Even shards](ci-jobs.md#phone-shards-that-end-together) |
 
 ## The flows CI runs
 
@@ -39,7 +40,7 @@ A flow that needs the computer to stand something up first names a script beside
 **Android** (`android-e2e.yml`, on every pull request and push to `dev` that touches the phones, `apps/maestro`, `host/` or the runner, and [every night](ci-jobs.md#the-nightly-runs); on a pull request into `dev`, on its [final run](../pr-loops.md#the-outer-loop-final-gate)). One job builds the debug app and its instrumented tests and another the Linux debug host, once per run (each emulator job used to build its own, and a plugin repository that didn't answer failed one in three); the emulator jobs download both (artifacts `android-e2e-apks`, `android-e2e-host`, kept 7 days so "Re-run failed jobs" reuses them):
 
 - `android-instrumented`: the instrumented suite (`apps/android/app/src/androidTest`) through `am instrument` (`tools/ci-android-instrumented.sh`) on an emulator with a hardware keyboard, about 10 minutes; the `Live*` suites skip themselves without a fixture host, and the tests `tools/ci-android-instrumented-skip.txt` lists are left out, each with why it can't run there (none at the moment: the 17 the suite's first CI run left out on 2026-12-11 were brought up to date or fixed).
-- `Android emulator · i of 6` (job `android`, 6 shards): every Maestro flow CI can run, `--all --shard i/6`. Each shard starts the downloaded host the way a sandbox does (`tools/ci-e2e-host.sh` writes the `sandbox.json` that `tools/maestro-run.mjs` reads), and its emulator, like the iPhone shards' simulator, has the name that sandbox's would (`codync-Codync`, `Codync Codync`), so `maestro-run.mjs` finds it as it does on a developer's computer.
+- `Android emulator · i of 6` (job `android`, 6 shards): every Maestro flow CI can run, [split by time](ci-jobs.md#phone-shards-that-end-together). Each shard starts the downloaded host the way a sandbox does (`tools/ci-e2e-host.sh` writes the `sandbox.json` that `tools/maestro-run.mjs` reads), and its emulator, like the iPhone shards' simulator, has the name that sandbox's would (`codync-Codync`, `Codync Codync`), so `maestro-run.mjs` finds it as it does on a developer's computer.
 
   `tools/ci-e2e-flows.sh` runs the flows that clear the app, pairs the signed-out phone (`tools/ci-e2e-pair.sh`: it tries pairing up to three times; `signed-out-pairing.js` asks the host for a new link right before the flow types it, and a link's code lasts ten minutes), then runs the flows that need that computer; a flow that fails runs once more.
 
@@ -57,9 +58,11 @@ Before any test, both Android jobs run `tools/ci-android-no-error-dialog.sh`: on
 
 **iPhone** (`ios-e2e.yml` and `kit.yml`, macOS runners): only on release pull requests (`dev` into `main`), whatever they change, and every night on `dev`, [an accepted trade-off](ci-jobs.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev) ([`ios-e2e-nightly.yml` and `kit-nightly.yml`](ci-jobs.md#the-nightly-runs)).
 
-`ios-e2e.yml` builds the iOS Dev app (`ios-app`, its bundle tarred, artifact `ios-e2e-app`) and the macOS debug host (`ios-host`, `ios-e2e-host`) once, side by side, and five `iPhone simulator · i of 5` jobs (job `iphone`) each download both, boot a simulator and run `tools/ci-e2e-flows.sh --all --shard i/5`, the same runner, results and job summary as Android's shards.
+`ios-e2e.yml` builds the iOS Dev app (`ios-app`, its bundle tarred, artifact `ios-e2e-app`) and the macOS debug host (`ios-host`, `ios-e2e-host`) once, side by side, and five `iPhone simulator · i of 5` jobs (job `iphone`) each download both, boot a simulator and run `tools/ci-e2e-flows.sh` on [their share](ci-jobs.md#phone-shards-that-end-together), the same runner, results and job summary as Android's shards.
 
-The whole suite on one simulator ran past its 280-minute limit on 2026-12-12 (the app froze more the longer it ran, and every failed flow ran twice); that run's timings give each of five shards 35 to 40 minutes of flows (round-robin, as Android's) plus about 8 minutes of setup, and the two build jobs take about 20 minutes side by side.
+The whole suite on one simulator ran past its 280-minute limit on 2026-12-12 (the app froze more the longer it ran, and every failed flow ran twice). In December 2026 each of five shards has about 39 minutes of flows, 9 of setup and 8 of Maestro starting.
+
+**Every shard installs ffmpeg, though only `remote-screen.yaml` needs it.** A simulator booted for the first time keeps the Mac busy for 6 to 7 minutes more. After a pause of over 4 minutes Maestro's driver came up in 1 to 3; after 3 to 4 it often took 5 and once never came up; with no pause it took 3.5 minutes on three shards and ran into its ten-minute limit on a fourth (15 shards of three nights, and 2026-12-23). Waiting for an idle CPU doesn't work: that Mac never has one.
 
 A shard's flows have a 105-minute step limit inside its 2-hour job (90 cut off a slow runner's retry run), so a cut-off shard still writes its summary and uploads its report (`ios-e2e-shard-<shard>`); whenever Maestro's driver stops answering, `tools/ci-ios-hang-samples.sh` samples the app for 5 seconds into `~/.maestro/tests/hangs/`, uploaded with the report, so a "main thread busy for 30.0s" failure comes with the app's stacks; `iphone-reconnect` runs the [reconnect test](host-tests.md#the-iphone-reconnect-test); `kit.yml` runs the Kit's Swift tests.
 

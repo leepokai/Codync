@@ -36,7 +36,8 @@ manual, and on a PR into `main` the [length of the store notes](phone-releases.m
 Maestro flow on 5 simulators, the reconnect test), run only on the release PR into `main`, where `tools/pr-gate.py`
 requires them, and every night ([phones in CI](../test-stack/phones-in-ci.md), [why not on a PR into `dev`](../test-stack/ci-jobs.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev)). `host.yml` and `release-desktop.yml` also run for changes to the interface catalogs
 (`apps/ios/Kit/Sources/CodyncKit/Resources/Languages/`) and What's new announcements
-(`apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/`).
+(`apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/`), and `release-desktop.yml` and `desktop-e2e.yml` for the
+[artifact page script](../../features/artifacts/page-script.md).
 
 CI on a pull request: the host runs `cargo nextest run` with retries (a test that passes only on a
 retry shows as FLAKY), iOS Kit retries a failing test up to twice (in the same process, and with Xcode

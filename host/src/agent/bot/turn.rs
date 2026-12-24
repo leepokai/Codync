@@ -294,7 +294,7 @@ impl Actor {
         self.hub.set_runtime(&self.id(), |r| {
             r.status = BotStatus::Working;
             r.activity = match (self.compacting.is_some(), hidden) {
-                (true, _) => "Summarizing the earlier conversation…",
+                (true, _) => super::compaction::SUMMARIZING,
                 (false, true) => "Picking up where it left off…",
                 (false, false) => "Starting…",
             }
@@ -612,6 +612,11 @@ impl Actor {
             self.requeue_unheard();
         }
         let stopped = self.stop_requested || cancelled;
+        if let Some(conn) = self.conn.as_mut()
+            && (stopped || done.is_ok())
+        {
+            conn.stopped_last = stopped;
+        }
         self.close_attempt(stopped || done.is_err());
         let mut final_text = None;
         let grouped = self.active_group.is_some() || self.active_workflow.is_some();
@@ -1108,6 +1113,7 @@ mod tests {
             buf: String::new(),
             flushed: Instant::now(),
             dirty: false,
+            parted: false,
         };
         assert_eq!(activity(&tools[..1], &thought), (None, Some(SegKind::Thought)));
     }

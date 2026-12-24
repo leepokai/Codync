@@ -1,5 +1,5 @@
 ---
-description: "Read before you change a fixture that several apps read: the demo's story, the cryptographic vectors or the bare web addresses."
+description: "Read before you change a fixture that several apps read: the demo's story, the kinds of artifact pages, the cryptographic vectors or the bare web addresses."
 ---
 
 # Shared fixtures
@@ -38,3 +38,8 @@ their bare `http(s)` addresses, as `[label, url]` ([chat messages](../../feature
 Consumers: `apps/desktop/src/renderer/views/chat/markdown-inline.test.ts`, `apps/android/app/src/test/kotlin/com/codync/android/MarkdownLinkTest.kt`
 (path from `app/build.gradle.kts`), `apps/ios/Kit/Tests/CodyncUITests/MarkdownBareLinksTests.swift` (through the link
 `bare-links.json` beside it) and `host/src/tui/md.rs` (labels only).
+
+## Artifact pages
+
+[artifact-pages.json](artifact-pages.json) lists the ways a page can be built, which must all stay clear of what an
+artifact's viewer lays over them: its fields and who runs it are in [the page's script](../../features/artifacts/page-script.md#the-script).

@@ -35,6 +35,7 @@ mod folder_trust;
 mod fork;
 mod handover;
 mod held;
+mod in_place;
 mod inflight;
 mod kept_cards;
 mod launch;
@@ -164,6 +165,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         unfiled: codex_section::Unfiled::default(),
         compacted_away: HashSet::new(),
         compacting: None,
+        in_place: None,
         rebase_ended: None,
         settings_waiting: false,
         ticked_at: 0,
@@ -314,6 +316,10 @@ pub(crate) struct Conn {
     /// An idle stop was held by detached work and `agent_idle_held` sent, once per process.
     #[handoff(derived = "sent once per process: a taken-over one may send it again")]
     idle_held: bool,
+    /// The last turn it ended was stopped, and it has answered none since: a refusal as busy then means it lost track
+    /// of that turn (`retry_refused_as_busy`).
+    #[handoff(derived = "not handed over: a taken-over agent's refusal fails the message, as another agent's does")]
+    stopped_last: bool,
     #[handoff(derived = "the kept session's last turn")]
     started: Instant,
     /// A `session/new` or `session/load` is waiting for its answer. Still set when a time limit cut it short:
@@ -442,7 +448,15 @@ impl SegKind {
 
 enum Seg {
     None,
-    Open { kind: SegKind, entry_id: String, buf: String, flushed: Instant, dirty: bool },
+    Open {
+        kind: SegKind,
+        entry_id: String,
+        buf: String,
+        flushed: Instant,
+        dirty: bool,
+        /// What comes next is of another of the agent's turns, so it starts a paragraph (`Actor::part_text`).
+        parted: bool,
+    },
 }
 
 #[derive(codync_handoff_derive::Handoff)]
@@ -500,6 +514,11 @@ struct Actor {
     /// The running turn is a rebase's compaction (`rebase`): the host's, or the user's own `/compact`.
     #[handoff(live = "a compaction ties the agent to the host (`Tie::Compaction`)")]
     compacting: Option<rebase::Rebase>,
+    /// The compaction that runs in place, beside the work the agent runs, while no turn does (`in_place`).
+    #[handoff(
+        derived = "not handed over: the next host hears the rest of it as a compaction the agent runs by itself"
+    )]
+    in_place: Option<in_place::InPlace>,
     /// The rebase whose compaction turn just ended, and whether it went through: the agent stops and the session
     /// starts over once the turn is over (`finish_rebase`).
     #[handoff(derived = "set and read as one turn ends")]
@@ -741,8 +760,9 @@ struct Actor {
     /// When idle sessions and agents were last looked for.
     #[handoff(derived = "this process's clock")]
     idle_checked: Instant,
-    /// Work its agent reported running in the background ended with nothing else left: when the thread is asked for its
-    /// report unless the agent begins a turn by itself first (`background_tasks::own_turn_wait`).
+    /// Work its agent reported running in the background ended, a thread's with nothing else left: until when the agent
+    /// is given to begin a turn by itself about it (`background_tasks::own_turn_wait`), before a thread is asked for its
+    /// report and a chat is free for its rebase.
     #[handoff(derived = "not handed over: the thread is asked for its report through its task (`work::pick_up`)")]
     own_turn_due: Option<Instant>,
     /// The agent began a turn by itself on a held side session: its live session takes the hold before anything else
@@ -821,7 +841,7 @@ impl Actor {
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()));
         if let Err(error) = &done
-            && self.fall_back(error, done_tx).await
+            && (self.fall_back(error, done_tx).await || self.retry_refused_as_busy(error, done_tx).await)
         {
             return;
         }
@@ -897,6 +917,7 @@ impl Actor {
                     }
                 }
                 Some(done) = done_rx.recv() => self.turn_ended(done, &done_tx).await,
+                done = in_place::answer(&mut self.in_place) => self.in_place_answered(done, &done_tx).await,
                 _ = flush_tick.tick() => {
                     self.flush(false);
                     // The actor row as things stand; then the agent's shim holds only what this host hasn't handled.
@@ -914,12 +935,14 @@ impl Actor {
                         self.report_stop_forced();
                         self.kill_agent().await;
                     }
+                    self.tend_in_place();
                     self.tend_own_turn().await;
                     self.tend_detached().await;
                     self.tend_wake(&done_tx).await;
                     self.release_idle().await;
-                    // The idle check may have queued a rebase.
-                    if self.turn.is_none() && !self.queue.is_empty() {
+                    // The idle check may have queued a rebase; a compaction in place that ended without its answer
+                    // leaves what waited for it.
+                    if self.turn.is_none() && (!self.queue.is_empty() || self.rewinding.is_some()) {
                         self.next_in_queue(&done_tx).await;
                     }
                 },
@@ -1241,6 +1264,7 @@ for line in sys.stdin:
             unfiled: super::codex_section::Unfiled::default(),
             compacted_away: std::collections::HashSet::new(),
             compacting: None,
+            in_place: None,
             rebase_ended: None,
             settings_waiting: false,
             ticked_at: 0,

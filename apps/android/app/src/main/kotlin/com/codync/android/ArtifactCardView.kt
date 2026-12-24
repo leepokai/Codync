@@ -50,7 +50,7 @@ import com.kyant.shapes.RoundedRectangle
         BoxWithConstraints(Modifier.fillMaxWidth().height(PREVIEW_HEIGHT).clipToBounds(), contentAlignment = Alignment.Center) {
             when {
                 gone -> Unit
-                html != null -> ArtifactWebView(card.id, html, interactive = false, gone = { gone = true },
+                html != null -> ArtifactWebView(card.id, html, gone = { gone = true },
                     Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
                         .requiredSize(maxWidth / PREVIEW_SCALE, PREVIEW_HEIGHT / PREVIEW_SCALE)
                         .graphicsLayer { scaleX = PREVIEW_SCALE; scaleY = PREVIEW_SCALE; transformOrigin = TransformOrigin(0f, 0f) })

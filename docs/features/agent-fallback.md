@@ -152,7 +152,8 @@ move on (no `Reason`): only an overload, a sign-in or a start failure may be the
   back online." with no `resend` (there is no time to show), and the turn waits (`fallback::resend::for_network`, `kv`
   `fallback.resend.<bot>` with `since`, when the outage was found; armed again after a host restart).
   A thread's task waits with it, reading working, not needs you (`Held::Network`, activity "Waiting for the network to come back", no push); stopping the task
-  lets the wait go. *Resend when the limit resets* doesn't govern it: a turn that failed offline always waits.
+  lets the wait go. *Resend when the limit resets* doesn't govern it: a turn that failed offline waits if
+  it has something to send again.
 - Every 5 s it looks again; once online, the rests the outage caused end (`rest::end_outage`: an overload or a start
   failure from 30 min before it was found on), and the messages go out again from the top of the chain, so the
   conversation is back on its head. `network_wait {outcome: waiting | resent | cancelled}`.
@@ -227,8 +228,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   since. A turn that waits to go out again (for a limit's reset or the network) is not resumed too: the write that keeps
   it also clears its running turn's row (`Inflight`), before its notice shows, so a host killed there sends it once.
 - **A turn the agent began by itself** (about work it left in the background) has no prompt of its own: when it fails
-  with a reason, the next agent is asked to check what was left and report, held to what held it. Codync's Claude adapter puts the reason on
-  that turn's end (`error` on `async_task_state_update`, as a prompt's error answer).
+  with a reason, the next agent is asked to check what was left and report, under the same permission ceiling and count
+  of bot rounds. Codync's Claude adapter puts the reason on that turn's end (`error` on `async_task_state_update`).
 - **Sessions per agent.** `bots.session_id` is always the session of the agent the bot is on. Moving to another agent
   parks it (`kv` `fallback.session.<bot>.<agent>`) and resumes that agent's own parked session, if any. `newSession`
   clears them all, and no agent is told what was said before it (`kv` `fallback.fresh.<bot>`); changing a step's agent
@@ -285,8 +286,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   {at, state}` ("Will resend at 3:00 PM", with Cancel → `cancelResend`; `sent`, `cancelled` after), and a thread's task
   waits, needing the user (its row's `wait: {kind: "limitReset", at}`), until then or until Cancel or Stop ends it
   (stopping the task lets the resend go; one whose task ended by then doesn't go out). A turn a thread's agent
-  began by itself waits too, the host's request to go on with it in place of messages (`Turn::own_turn`); one the host
-  started in the bot's chat (a report, a follow-up), or its agent began there, fails then. A later turn of the same chat that waits too takes in the
+  began by itself waits too, the host's request to go on with it in place of messages (`Turn::own_turn`). One the host
+  started in the bot's chat (a report, a follow-up), or its agent began there, ends as failed, offline too. A later turn of the same chat that waits too takes in the
   earlier one's messages, sent first, and every notice of them follows the one resend. A
   rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages (or,
   for a wait for a time, none of its notices) remain, and goes out without the removed ones otherwise. No push.

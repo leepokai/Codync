@@ -14,7 +14,7 @@ export function interruptible() {
   return running.signal
 }
 
-/** Runs a command in the folder `cwd`, with `env` beside this process's own; when it fails, prints of its output what `said` leaves. */
+/** Runs a command in the folder `cwd`, with `env` beside this process's own, and returns what it printed; when it fails, prints of that what `said` leaves. */
 export async function command(file, args, { cwd, signal, env, maxBuffer = 1 << 26, said = (output) => output }) {
   signal?.throwIfAborted()
   const group = process.platform !== 'win32'
@@ -52,6 +52,7 @@ export async function command(file, args, { cwd, signal, env, maxBuffer = 1 << 2
       console.error(said(output))
       throw new Error(`${file} ${args.join(' ')} failed in ${cwd}: ${failure?.message ?? `it exited with ${status}`}`)
     }
+    return output
   } finally {
     clearTimeout(escalation)
     signal?.removeEventListener('abort', stop)

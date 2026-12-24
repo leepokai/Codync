@@ -88,8 +88,12 @@ async function walk(root, out, head, tests, { signal = new AbortController().sig
   const own = mkdtempSync(join(tmpdir(), 'ui-screenshots-ios-'))
   const simulator = `${iosSimulator.prefix}${sandboxName(basename(head))}-pictures`
   let turn
-  const run = (file, args, env) => command(file, args, { cwd: root, maxBuffer: 1 << 28, signal, env,
-    said: (output) => output.match(/^.*error: .*$/gm)?.join('\n') ?? output })
+  const run = async (file, args, env) => {
+    const output = await command(file, args, { cwd: root, maxBuffer: 1 << 28, signal, env,
+      said: (output) => output.match(/^.*error: .*$/gm)?.join('\n') ?? output })
+    // A screen that needed a second try (Screenshots.swift).
+    for (const line of output.match(/^Tried again: .*$/gm) ?? []) console.error(line)
+  }
   try {
     const clock = join(own, 'clock.dylib')
     await run('xcrun', ['--sdk', 'iphonesimulator', 'clang', '-target', 'arm64-apple-ios26.0-simulator', '-dynamiclib', '-framework', 'CoreFoundation', '-lobjc', '-o', clock, CLOCK])

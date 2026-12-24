@@ -287,11 +287,13 @@ private chat, or a thread's own session.
 - **When.** The host watches state, it imposes no step on the agents: a round is over when nobody has a turn left to
   take ([when a round is over](conversations/rounds.md#when-a-round-is-over)). What comes later opens the next one, which hands on its own
   conclusions. Work holds no round, so a talk about a task and the task's report are usually two rounds, and a report
-  goes home though its thread already works on its next task. When the user
+  goes home though its thread already works on its next task, and what a side hands on as it answers a thread [while the
+  thread works](conversations/rounds.md#while-a-thread-works). When the user
   writes directly to an ended task, the answer stays in its thread. It creates no report or fallback conclusion. A new
   `send_message` with `intent:"resume"` from the bot delegates again.
 - **Who writes it.** A side calls `report_conclusion` with `text` and an optional short `topic`, which names the
-  conversation. All chat sessions share the tool list. The host accepts calls only from a running side belonging to this
+  conversation. It is told that what the user should know goes there too: the user most likely won't see what it posts on
+  the page. All chat sessions share the tool list. The host accepts calls only from a running side belonging to this
   conversation. It chooses the home from that identity. A closed turn or an arbitrary recipient is refused. Submitting
   does not send a message, start a turn or end the round.
 - **Nothing handed on is lost.** Each call adds to what the side handed on before in the round, also from a later turn;

@@ -22,17 +22,18 @@ onFlowComplete:
     timeout: 30000
 - takeScreenshot: thread-sources-chat
 - tapOn: ".*Keep it ${output.run}.*Done.*"
-# Their conversation: the question is the thread's, whose name leads on to it.
+# Their conversation: the thread's name leads on to it. The one over its report, under the answer: a longer page pushes
+# the day's heading and the question up behind the page's title.
 - extendedWaitUntil:
     visible:
       text: "Keep it ${output.run}"
-      below: "Today.*"
+      below: "Chat: Keep it\\?"
     timeout: 20000
 - takeScreenshot: thread-sources-conversation
-# Not the page's title, which names it too.
+# Under the answer, so not the page's title, which names it too.
 - tapOn:
     text: "Keep it ${output.run}"
-    below: "Today.*"
+    below: "Chat: Keep it\\?"
 - extendedWaitUntil:
     visible: ".*From,? ${output.bot.name}.*"
     timeout: 20000

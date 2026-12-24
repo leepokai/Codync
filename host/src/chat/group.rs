@@ -199,8 +199,9 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
     });
 }
 
-/// What an overdue member's turn comes to: dropped without a word when the turn never runs.
-type LateAnswer = oneshot::Receiver<Result<Option<String>>>;
+/// What comes of the turn of a member the room stopped waiting for; an error when it never runs. It is waited for however
+/// long that takes, also where this is dropped: a turn nobody waits for is skipped (`Actor::next_in_queue`).
+type LateAnswer = tokio::task::JoinHandle<Result<Option<String>>>;
 
 /// How a member's turn in a room went ([`ask_member`]).
 enum Answer {
@@ -266,7 +267,7 @@ async fn ask_member(
         // Its turn failed, or its group chat skipped or dropped it.
         Ok(_) => Answer::Unheard,
         // The room stops waiting, but the member's answer still lands in the lane.
-        Err(_) => Answer::Overdue(answer),
+        Err(_) => Answer::Overdue(tokio::spawn(async move { answer.await? })),
     })
 }
 

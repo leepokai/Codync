@@ -8,7 +8,8 @@
 //! cancelled. The member speaks first; who its words @-mention answer once, each, and what they say pulls nobody else
 //! in. When the member passes on a report, or the report went elsewhere, the group gets the host's line with how the
 //! task ended (`chat::group::work::ended`), so the room still sees it end; a report whose turn failed or never ran goes
-//! to the member's own chat too. A follow-up whose member left the group runs in its own chat.
+//! to the member's own chat too. All of that also for one whose turn the room stopped waiting for, once that is over. A
+//! follow-up whose member left the group runs in its own chat.
 
 use super::{Answer, Asked, Reply, TurnKind, ask_member, members};
 use crate::analytics::{self, Event};
@@ -71,7 +72,7 @@ impl Speak {
 enum Outcome {
     /// It said something to the room.
     Spoke,
-    /// It passed, or ran past the room's wait.
+    /// It passed.
     Silent,
     /// Its turn failed or never ran, or a follow-up's couldn't begin.
     Failed,
@@ -200,43 +201,54 @@ pub(super) async fn run(
     };
     let (access, hops) = (what.hold.without_row(), what.hops);
     let since = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
-    let answer = ask_member(hub, &group, lane, epoch, &member, what, asked).await;
-    let outcome = match &answer {
-        Ok(Answer::Spoke(_)) => Outcome::Spoke,
-        Ok(Answer::Silent | Answer::Overdue(_)) => Outcome::Silent,
-        Ok(Answer::Unheard) | Err(_) => Outcome::Failed,
-    };
     let kind = speak.kind();
-    match speak.why {
-        Why::Reports(reports) => match &answer {
-            // Its turn failed or never ran: it may never have seen them, so its own chat gets them.
-            _ if outcome == Outcome::Failed => hand_home(hub, &member.id, group_id, &reports),
-            // It passed: the room still sees each task end. One overdue still answers in the room, late.
-            Ok(Answer::Silent) => {
-                for report in &reports {
-                    ended_line(hub, &member.id, group_id, report);
-                }
-                work::reported(hub, &member.id, &task_ids(&reports));
-            }
-            _ => work::reported(hub, &member.id, &task_ids(&reports)),
-        },
-        Why::FollowUp(_) => {}
-    }
-    let Ok(Answer::Spoke(text)) = answer else {
-        let fell_back = outcome == Outcome::Failed && kind == Why::REPORT;
-        captured(hub, kind, outcome, fell_back, 0);
-        // The room stopped waiting, its member didn't: a turn that still waits for the member's chat to be free runs too,
-        // which skips one nobody waits for.
-        if let Ok(Answer::Overdue(late)) = answer {
-            tokio::spawn(late);
+    let text = match ask_member(hub, &group, lane, epoch, &member, what, asked).await {
+        Ok(Answer::Spoke(text)) => text,
+        // The room stopped waiting, its member didn't: how it went is known once its turn is over, or never came.
+        Ok(Answer::Overdue(late)) => {
+            let (hub, group) = (hub.clone(), group_id.to_owned());
+            tokio::spawn(async move {
+                let outcome = match late.await {
+                    Ok(Ok(Some(_))) => Outcome::Spoke,
+                    Ok(Ok(None)) => Outcome::Silent,
+                    Ok(Err(_)) | Err(_) => Outcome::Failed,
+                };
+                let fell_back = settled(&hub, &group, &speak, outcome);
+                captured(&hub, kind, outcome, fell_back, 0);
+            });
             return Ok(());
         }
-        return answer.map(drop);
+        unspoken => {
+            let outcome = if matches!(unspoken, Ok(Answer::Silent)) { Outcome::Silent } else { Outcome::Failed };
+            let fell_back = settled(hub, group_id, &speak, outcome);
+            captured(hub, kind, outcome, fell_back, 0);
+            return unspoken.map(drop);
+        }
     };
+    settled(hub, group_id, &speak, Outcome::Spoke);
     let (named, last) = answer_once(hub, &group, lane, epoch, &member, (since, access, hops), asked).await?;
-    captured(hub, kind, outcome, false, named);
+    captured(hub, kind, Outcome::Spoke, false, named);
     let source = if kind == Why::REPORT { AlertSource::Report } else { AlertSource::Unprompted };
     last.unwrap_or_else(|| Reply::of(&member, text)).alert(hub, group_id, source)
+}
+
+/// The turn `speak` had in `group` is over, as `outcome` says, and with it the reports it was about. Whether they went to
+/// the member's own chat.
+fn settled(hub: &Hub, group: &str, speak: &Speak, outcome: Outcome) -> bool {
+    let Why::Reports(reports) = &speak.why else { return false };
+    // Its turn failed or never ran: it may never have seen them.
+    if outcome == Outcome::Failed {
+        hand_home(hub, &speak.member, group, reports);
+        return true;
+    }
+    // It passed: the room still sees each task end.
+    if outcome == Outcome::Silent {
+        for report in reports {
+            ended_line(hub, &speak.member, group, report);
+        }
+    }
+    work::reported(hub, &speak.member, &task_ids(reports));
+    false
 }
 
 pub(in crate::chat) fn task_ids(reports: &[Report]) -> Vec<String> {

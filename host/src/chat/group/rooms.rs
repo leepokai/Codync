@@ -31,8 +31,10 @@ pub(super) struct Turn {
 
 #[derive(Default)]
 struct Room {
-    /// Moves with every room turn and with Stop: a turn whose epoch isn't current ends before its next speaker.
+    /// Moves with every room turn and with Stop.
     epoch: u64,
+    /// Where the user's last message or Stop moved it to: a turn from before that ends before its next speaker.
+    users: u64,
     /// The epoch of the room turn running now.
     running: Option<u64>,
     /// The oldest late answer (its `seq`) no room turn has followed up yet.
@@ -92,7 +94,9 @@ impl Rooms {
         room.pending = None;
         room.late_turns = 0;
         let dropped = room.speaking.drain(..).collect();
-        (room.begin(None, None), dropped)
+        let turn = room.begin(None, None);
+        room.users = turn.epoch;
+        (turn, dropped)
     }
 
     /// A member speaks up in `lane` by itself: its room turn to run now, or `None` when one runs (it follows as that
@@ -139,8 +143,11 @@ impl Rooms {
         self.start(lane).0.epoch
     }
 
+    /// Whether what the room turn `epoch` asks of its members still counts: the user neither wrote there nor pressed Stop
+    /// since. The turns that follow it by themselves (a late one, a member's own words) end nothing of it, so a member
+    /// whose chat is busy past the room's wait has its turn there after all.
     pub fn current(&self, lane: &Lane, epoch: u64) -> bool {
-        self.rooms.locked().get(&lane.chat).is_some_and(|room| room.epoch == epoch)
+        self.rooms.locked().get(&lane.chat).is_some_and(|room| room.users <= epoch)
     }
 
     /// Stop in `group`: ends its room turn, and late answers start none until the user writes again; the members'
@@ -149,6 +156,7 @@ impl Rooms {
         let mut rooms = self.rooms.locked();
         let room = rooms.get_mut(group)?;
         room.epoch += 1;
+        room.users = room.epoch;
         room.pending = None;
         room.late_turns = MAX_LATE_TURNS;
         Some(room.speaking.drain(..).collect())
@@ -226,8 +234,9 @@ mod tests {
         assert!(rooms.speak(&main, report("b", "t4")).is_none());
         let next = rooms.ended(&main, now.epoch).expect("its end starts the next");
         assert_eq!(next.speak.as_ref().map(tasks), Some(vec!["t2".to_owned(), "t3".to_owned()]), "a's join");
+        assert!(rooms.current(&main, now.epoch), "what the first asked still counts");
         let (_, dropped) = rooms.start(&main);
         assert_eq!(dropped.iter().map(tasks).collect::<Vec<_>>(), [["t4".to_owned()]], "the user's message drops b's");
-        assert!(!rooms.current(&main, next.epoch), "and ends the running one");
+        assert!([now, next].iter().all(|turn| !rooms.current(&main, turn.epoch)), "and ends what both asked");
     }
 }

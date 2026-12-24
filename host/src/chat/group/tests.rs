@@ -886,25 +886,67 @@ async fn a_group_follow_ups_turn_that_outlives_the_room_is_still_the_follow_ups(
     room.shutdown().await;
 }
 
-/// One due while an earlier one's turn there still runs, past what the room waits for either, has its turn after it.
+/// Those due while an earlier one's turn there still runs, past what the room waits for any of them, have their turns after
+/// it.
 #[tokio::test]
-async fn a_group_follow_up_behind_a_long_turn_has_its_turn_after_it() {
+async fn group_follow_ups_behind_a_long_turn_have_their_turns_after_it() {
     let room = Room::new();
     let (hub, main) = (&room.hub, Lane::main(&room.group));
     hub.groups.set_member_timeout(Duration::from_millis(50));
-    for note in ["BLOCK", "Check the build"] {
+    for note in ["BLOCK", "Check the build", "Check the deploy"] {
         hub.routines.due_for_test(hub, "a", Some(&room.group), note);
     }
     let begun = || {
         let lines = hub.store.history(&room.group, i64::MAX, 100).unwrap();
-        lines.iter().any(|e| e.data["text"] == "Follow-up · Check the build")
+        lines.iter().any(|e| e.data["text"] == "Follow-up · Check the deploy")
     };
-    room.until(begun, "the room gave up on the first").await;
-    // On the second too, which hasn't begun.
+    room.until(begun, "the room gave up on the first two").await;
+    // On the last too, which hasn't begun either.
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(room.replies(&main).is_empty(), "a is still at the first");
     std::fs::write(room.dir.join("a").join("release"), "").unwrap();
-    room.until(|| room.replies(&main).len() == 2, "both were heard").await;
+    room.until(|| room.replies(&main).len() == 3, "all were heard").await;
+    room.shutdown().await;
+}
+
+/// So are reports, whose task counts as told only then. The user's next message sends one that still waits to the member's
+/// own chat.
+#[tokio::test]
+async fn a_report_behind_a_long_turn_is_told_after_it_or_at_home_once_the_user_writes() {
+    let room = Room::new();
+    let (hub, main) = (&room.hub, Lane::main(&room.group));
+    let crew = crate::chat::work::FromGroup { id: room.group.clone(), name: "Crew".into() };
+    hub.groups.set_member_timeout(Duration::from_millis(50));
+    let release = room.dir.join("a").join("release");
+    let works = || hub.runtime(&room.thread("a")).status == BotStatus::Working;
+    // More than the room waits.
+    let gives_up = || tokio::time::sleep(Duration::from_millis(300));
+    let at_home = || hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap();
+
+    hub.routines.due_for_test(hub, "a", Some(&room.group), "BLOCK");
+    room.until(works, "a works").await;
+    for task in ["t1", "t2"] {
+        speak::report(hub, "a", &crew, report(task, "Fixed it"));
+        gives_up().await;
+    }
+    assert!(room.replies(&main).is_empty(), "a is still at the first");
+    std::fs::write(&release, "").unwrap();
+    room.until(|| room.replies(&main).len() == 3, "both reports were heard after it").await;
+    room.settle().await;
+    assert!(at_home().is_empty(), "its own chat got neither");
+
+    std::fs::remove_file(&release).unwrap();
+    hub.routines.due_for_test(hub, "a", Some(&room.group), "BLOCK");
+    room.until(works, "a works").await;
+    speak::report(hub, "a", &crew, report("t3", "Fixed that too"));
+    gives_up().await;
+    assert!(at_home().is_empty(), "it waits for its turn there");
+    room.send("@b hello", None).await;
+    std::fs::write(&release, "").unwrap();
+    room.until(|| !at_home().is_empty(), "a's own chat").await;
+    let lines = hub.store.messages_after(&main, 0, 100).unwrap();
+    assert!(lines.iter().any(|e| e.data["groupTask"]["task"] == "t3" && e.data["groupTask"]["status"] == "done"));
+    room.settle().await;
     room.shutdown().await;
 }
 

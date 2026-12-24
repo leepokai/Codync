@@ -205,11 +205,12 @@ due.
   cancelled ("Follow-up cancelled").
 - The member speaks first. The members its words @-mention each answer once, and what they say pulls nobody else in.
   The group's Limits (rounds, replies) apply.
-- A report the member passes on gets the host's end line in the group. One whose turn failed or never ran (its group
-  chat couldn't start, a usage limit, the user wrote or pressed Stop before it began there) goes to the member's own
-  chat, with the end line in the group. One the room stopped waiting for (overdue) gets no end line: the member's
-  answer lands late. A task its report's turn adds carries the report's chain on, so the bot's pause near the usage
-  limit applies there too, its Continue notice in the group.
+- A report the member passes on gets the host's end line in the group. One whose turn failed or never ran (its
+  group chat couldn't start, a usage limit, the user wrote or pressed Stop before it began there) goes to the
+  member's own chat, with the end line in the group. A turn the room stopped waiting for (overdue) still comes,
+  however long the member's chat there is busy, and its report counts the same once it is over. A task its
+  report's turn adds carries the report's chain on, so the bot's pause near the usage limit applies there too,
+  its Continue notice in the group.
 - A follow-up due after the member left the group, or the group was deleted, runs in the bot's own chat, its lines
   there.
 - As in any room turn: the 10-minute member wait, the group's Stop, one "done" push. For analytics (`turn_finished`'s `source`) a

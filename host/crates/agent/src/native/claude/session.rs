@@ -830,6 +830,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_command_line_the_system_refused_has_a_category_of_its_own() {
+        let kind = |error: std::io::Error| {
+            not_started(anyhow::Error::from(error).context("starting claude.cmd")).data.map(|d| d["errorKind"].clone())
+        };
+        let batch = std::io::Error::new(std::io::ErrorKind::InvalidInput, "batch file arguments are invalid");
+        assert_eq!(kind(batch), Some(json!("launch_arguments")));
+        assert_eq!(kind(std::io::ErrorKind::ArgumentListTooLong.into()), Some(json!("launch_arguments")));
+        // What Windows answers to a command line past its limit (ERROR_FILENAME_EXCED_RANGE).
+        #[cfg(windows)]
+        assert_eq!(kind(std::io::Error::from_raw_os_error(206)), Some(json!("launch_arguments")));
+        assert_eq!(kind(std::io::ErrorKind::NotFound.into()), None);
+    }
+
+    #[test]
     fn a_cancelled_turn_ends_at_its_result_with_messages_claude_code_never_read() {
         let mut turn = Turn::default();
         let (tx, _rx) = oneshot::channel();

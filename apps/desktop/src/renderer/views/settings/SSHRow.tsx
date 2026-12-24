@@ -1,3 +1,4 @@
+import { fill } from '@shared/fill'
 import { SSH_LINGER_COMMAND, isWindowsShell, type SSHProfile, type SSHStatus } from '@shared/ssh'
 import { Button, IconButton, Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -32,6 +33,8 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
         return sshStatusDetail(status, attached, tr)
     }
   })()
+  const firstConnection = tr("First connection to {name}. Check that its host key fingerprint matches what the computer's owner sees ({command}).").split('{command}')
+    .map((part) => fill(part, { name: status.kind === 'confirmHostKey' ? status.name : '' }))
   const problem = status.kind === 'retrying' || status.kind === 'failed' || status.kind === 'notInstalled'
   const active = status.kind === 'connected' || status.kind === 'connecting' || status.kind === 'retrying' || status.kind === 'installing'
   return (
@@ -57,8 +60,7 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
         {status.kind === 'confirmHostKey' ? (
           <VStack gap={6}>
             <Text size="caption" tone="secondary">
-              First connection to {status.name}. Check that its host key fingerprint matches what the computer's owner sees (
-              <code className="settings-mono">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>).
+              {firstConnection[0]}<code className="settings-mono">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>{firstConnection[1]}
             </Text>
             {status.fingerprints.map((f) => (
               <Text key={f} size="caption" mono className="selectable">{f}</Text>
@@ -82,7 +84,7 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
         <VStack gap={6}>
           <Text size="caption" tone="secondary">{named('To keep codync-host running on {name} after you log out, run this there:')}</Text>
           <HStack gap={6}>
-            <span className="settings-code selectable">{SSH_LINGER_COMMAND}</span>
+            <code className="settings-code selectable">{SSH_LINGER_COMMAND}</code>
             <IconButton title="Copy command" icon="doc.on.doc" onClick={() => { analytics.track({ event: 'link_opened', link: 'install_command' }); window.codync.app.copy(SSH_LINGER_COMMAND) }} />
           </HStack>
         </VStack>

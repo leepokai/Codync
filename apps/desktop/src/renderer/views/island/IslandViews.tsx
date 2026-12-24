@@ -1,5 +1,6 @@
 import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useRef } from 'react'
+import { fill } from '@shared/fill'
 import type { IslandBot, IslandPermission } from '@shared/island'
 import { CharacterAvatar } from '../../components/Avatar'
 import { Button, Spinner } from '../../components/Controls'
@@ -21,6 +22,7 @@ const veil = (color: string, alpha: number) => `radial-gradient(120% 90% at 50% 
  * right. With no notch to hide, the middle says what's going on.
  */
 export function Wings({ model, peek }: { model: IslandModel; peek: boolean }) {
+  const tr = useTr()
   const focus = model.focus
   const others = model.others(4)
   const swap = useSwap(focus?.ref)
@@ -28,7 +30,7 @@ export function Wings({ model, peek }: { model: IslandModel; peek: boolean }) {
   const cluster = useRef<HTMLSpanElement>(null)
   useFlip(cluster)
   if (!focus) return null
-  const label = focus.status === 'needsYou' ? 'Needs you' : `${model.activeCount} working`
+  const label = focus.status === 'needsYou' ? tr('Needs you') : fill(tr('{count} working'), { count: String(model.activeCount) })
   return (
     <div className={`island-wings ${peek ? 'peeking' : ''}`}>
       {model.screen.notch || peek ? null : <span className="island-wings-label">{label}</span>}
@@ -173,7 +175,7 @@ export function Notice({ model, bot, failed }: { model: IslandModel; bot: Island
             {failed ? (
               <>
                 <div className="island-title">{tr('{name} stopped.').replaceAll('{name}', () => bot.name)}</div>
-                <div className="island-error">{bot.error ?? bot.detail}</div>
+                <div className="island-error">{bot.error ? tr(bot.error) : bot.detail}</div>
               </>
             ) : (
               <div className="island-title truncate">{bot.detail}</div>

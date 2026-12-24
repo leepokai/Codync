@@ -1,4 +1,5 @@
 import { Action } from '../../components/Primitives'
+import { fill } from '@shared/fill'
 import { multiView, planTab, showChooser, threadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
@@ -174,6 +175,7 @@ function PaneOpener({ show, bot, shared, from, plan, children }: {
 
 /** The bot's avatar and name, and what runs it (a group: how many bots it has). */
 function Identity({ bot }: { bot: Bot }) {
+  const tr = useTr()
   const store = useStore()
   const group = isGroup(bot)
   return (
@@ -182,7 +184,7 @@ function Identity({ bot }: { bot: Bot }) {
       <span className="details-name">{bot.name}</span>
       <span className="details-subtitle">
         {group ? (
-          `${bot.members.length} ${bot.members.length === 1 ? 'bot' : 'bots'}`
+          bot.members.length === 1 ? tr('1 bot') : fill(tr('{count} bots'), { count: String(bot.members.length) })
         ) : (
           <>
             <AgentIcon registry={store.agentRegistry(bot.backend)} size={12} />

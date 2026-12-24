@@ -401,7 +401,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       ) : selected ? <div className="workflow-viewport" /> : (
         <div className="workflow-empty">
           <VStack gap={8} align="center">
-            {notice ? <Text tone="secondary">{notice}</Text> : null}
+            {notice ? <Text tone="secondary">{tr(notice)}</Text> : null}
             {store.workflows.length === 0 ? <Text weight="semibold">{tr('No workflows yet')}</Text> : null}
             {store.workflows.length === 0 ? <Button onClick={() => void create()}>New workflow</Button> : null}
           </VStack>
@@ -424,10 +424,10 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
           ))}
         </div>
       ) : null}
-      <Dialog open={renaming} title="Rename" actions={[{ title: 'Rename', action: () => void rename() }]} onClose={() => setRenaming(false)}>
+      <Dialog open={renaming} title={tr('Rename')} actions={[{ title: 'Rename', action: () => void rename() }]} onClose={() => setRenaming(false)}>
         <TextInput className="workflow-input" data-autofocus aria-label={tr('Name')} value={name} onChange={(event) => setName(event.target.value)} />
       </Dialog>
-      <Dialog open={confirmDelete} title="Delete workflow" actions={[{ title: 'Delete workflow', destructive: true, action: () => void remove() }]} onClose={() => setConfirmDelete(false)} />
+      <Dialog open={confirmDelete} title={tr('Delete workflow')} actions={[{ title: 'Delete workflow', destructive: true, action: () => void remove() }]} onClose={() => setConfirmDelete(false)} />
       <Dialog open={scriptOpen} cardClassName="workflow-script-dialog" title={tr('Script')} actions={[{ title: 'Save', action: () => void saveScript() }]} onClose={() => setScriptOpen(false)}>
         <TextArea className="workflow-input workflow-script" aria-label={tr('Script')} value={scriptText} onChange={(event) => { scriptDirty.current = true; setScriptText(event.target.value) }} />
       </Dialog>
@@ -501,7 +501,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     if (!selected || !summary) return
     try {
       const script = source === 'script' ? scriptText : undefined
-      const { workflow } = await createWorkflow(await store.ready(), copyTitle(summary.title), cloneGraphNewIds(graphRef.current), script)
+      const { workflow } = await createWorkflow(await store.ready(), copyTitle(tr('Copy of {title}'), summary.title), cloneGraphNewIds(graphRef.current), script)
       store.upsertWorkflow(workflow)
       open(workflow.id)
     } catch (error) {

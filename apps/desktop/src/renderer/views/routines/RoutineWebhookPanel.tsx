@@ -66,7 +66,7 @@ export function RoutineWebhookPanel({ botId, routineId }: { botId: string; routi
           footer={
             webhook.url
               ? 'POST with Authorization: Bearer <key>. For GitHub, use content type application/json and the key as the secret. ' +
-                tr('Deliveries wait up to 72 hours while this computer is off. They pass through the Codync cloud, which can read them.')
+                'Deliveries wait up to 72 hours while this computer is off. They pass through the Codync cloud, which can read them.'
               : webhook.needsAccount
                 ? "This computer isn't in an account, so only it can send to this address. Add it to your account for a public one."
                 : 'The Codync cloud is off, so only this computer can send to it.'
@@ -84,7 +84,7 @@ export function RoutineWebhookPanel({ botId, routineId }: { botId: string; routi
           )}
         </CardSection>
       ) : error ? (
-        <Text size="caption" tone="danger" className="routine-caption">{error}</Text>
+        <Text size="caption" tone="danger" className="routine-caption">{tr(error)}</Text>
       ) : (
         <Text size="caption" tone="secondary" className="routine-caption">{tr(`Loading webhook…`)}</Text>
       )}

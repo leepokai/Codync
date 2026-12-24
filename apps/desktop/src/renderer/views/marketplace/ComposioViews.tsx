@@ -113,7 +113,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
   const waitingRow = (text: string) => (
     <HStack gap={8}>
       <Spinner />
-      <Text tone="secondary">{text}</Text>
+      <Text tone="secondary">{tr(text)}</Text>
     </HStack>
   )
 
@@ -134,7 +134,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
           <CardSection footer={tr("Turn {name} on for a bot in the bot's settings, under Connectors.").replaceAll('{name}', () => app.name)}>
             <HStack as="span" gap={6} className="composio-connected">
               <Icon name="checkmark.circle.fill" size={12} />
-              Connected
+              {tr('Connected')}
             </HStack>
           </CardSection>
         ) : needsFields ? (

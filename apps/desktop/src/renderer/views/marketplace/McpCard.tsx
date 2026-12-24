@@ -43,8 +43,9 @@ function McpRow({ server }: { server: AgentMcpServer }) {
 }
 
 function Skeleton() {
+  const tr = useTr()
   return (
-    <VStack gap={10} className="mcp-skeleton" aria-label="Loading">
+    <VStack gap={10} className="mcp-skeleton" aria-label={tr('Loading')}>
       {[0, 1, 2].map((i) => (
         <VStack key={i} gap={6} className="skeleton">
           <span className="skeleton-title" />

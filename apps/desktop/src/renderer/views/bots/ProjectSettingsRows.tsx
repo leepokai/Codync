@@ -130,7 +130,7 @@ function ProjectFileRow({ file }: { file: ProjectSettingsFile }) {
           {s.as ? `${s.name} · ${fill(tr('runs as {name}'), { name: s.as })}` : s.name}
         </Text>
       ))}
-      {file.error ? <Text size="caption" tone="danger">{file.error}</Text> : null}
+      {file.error ? <Text size="caption" tone="danger">{tr(file.error)}</Text> : null}
     </VStack>
   )
 }

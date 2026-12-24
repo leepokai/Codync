@@ -33,7 +33,7 @@ export function TerminalTab({ bot, thread, tab }: { bot: Bot; thread?: string | 
       <div ref={surface} className="terminal-tab-surface" />
       {error || exitCode !== null ? (
         <div className="terminal-tab-ended">
-          <Text size="caption" tone={error ? 'danger' : 'tertiary'} grow lines={2}>{error ?? (exitCode === 0 ? tr('Finished.') : tr('Ended with an error ({code}).').replaceAll('{code}', () => String(exitCode)))}</Text>
+          <Text size="caption" tone={error ? 'danger' : 'tertiary'} grow lines={2}>{error ? tr(error) : (exitCode === 0 ? tr('Finished.') : tr('Ended with an error ({code}).').replaceAll('{code}', () => String(exitCode)))}</Text>
           <IconButton title="New terminal" icon="arrow.clockwise" size={24} onClick={() => setRun((n) => n + 1)} />
         </div>
       ) : null}

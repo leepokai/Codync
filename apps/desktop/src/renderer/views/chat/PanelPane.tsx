@@ -86,7 +86,7 @@ export function PanelPane({ pane, reorder, views, show, close, choose, flush, fi
           className="panel-tabs-row" label={tr('Conversation details')} style={{ '--tabs': pane.tabs.length } as CSSProperties}>
           {tabs.flatMap((id) => views.find((v) => v.id === id) ?? []).map((v) => (
             <span key={v.id} {...drag(v.id)} className={v.id === pane.shown ? 'panel-tab on' : 'panel-tab'}>
-              <Tab value={v.id} className="panel-tab-pick" title={v.verbatim ? v.label : undefined}>
+              <Tab value={v.id} className="panel-tab-pick" title={v.verbatim ? name(v) : undefined}>
                 {v.bot ? <PartyMark bot={v.bot} agent={v.agent} size={16} className="panel-tab-icon" /> : v.verbatim ? <Icon name={v.icon} size={11} color="var(--secondary)" className="panel-tab-icon" /> : null}
                 <span className="panel-tab-name">{name(v)}</span>
               </Tab>

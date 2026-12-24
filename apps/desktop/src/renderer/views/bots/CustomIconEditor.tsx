@@ -60,12 +60,12 @@ export function CustomIconEditor({ target }: { target: string }) {
       <Text size="caption" tone="secondary">{tr('PNG, JPEG, WebP up to 5 MiB; SVG up to 256 KiB.')}</Text>
       <Text size="caption" tone="secondary">{tr('Saved immediately. Custom images stay still.')}</Text>
     </VStack>
-    <Dialog open={needsSignIn} title="Sign in required" message="Sign in to use custom images."
+    <Dialog open={needsSignIn} title={tr('Sign in required')} message={tr('Sign in to use custom images.')}
       onClose={() => setNeedsSignIn(false)} actions={[
         { title: 'Continue with Apple', action: () => { setNeedsSignIn(false); void account.signIn('apple') } },
         { title: 'Continue with Google', action: () => { setNeedsSignIn(false); void account.signIn('google') } },
         { title: 'Continue with GitHub', action: () => { setNeedsSignIn(false); void account.signIn('github') } },
       ]} />
-    {(editor.error || session.errorMessage) && <Text size="caption" tone="danger">{editor.error || session.errorMessage}</Text>}
+    {(editor.error || session.errorMessage) && <Text size="caption" tone="danger">{tr(editor.error || session.errorMessage || '')}</Text>}
   </VStack>
 }

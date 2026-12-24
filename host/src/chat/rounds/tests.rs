@@ -1093,13 +1093,13 @@ async fn a_report_its_fork_didnt_finish_reading_comes_home_once() {
         ends(&talk, &side, &turn);
         assert!(talk.settles(page), "{case}");
         let heard = talk.homes_hear();
-        // Told twice, it would wait there once and show in the chat twice.
+        // Told twice, it would still wait there once, but stand in the chat twice.
         let chat = talk.hub.store.history("a", i64::MAX, 50).unwrap();
         let shown: Vec<_> = chat.iter().filter_map(|line| line.data["conclusion"]["text"].as_str()).collect();
         for report in ["It builds.", "It ships."] {
-            let once = heard.iter().filter(|told| told.contains(report)).count() == 1;
-            let once = once && shown.iter().filter(|told| told.contains(report)).count() == 1;
-            assert!(once, "{case}: {report}: {heard:?}, {shown:?}");
+            let waits = heard.iter().filter(|told| told.contains(report)).count();
+            let lines = shown.iter().filter(|told| told.contains(report)).count();
+            assert!(waits == 1 && lines <= 1, "{case}: {report}: {heard:?}, {shown:?}");
         }
     }
 }

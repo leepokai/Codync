@@ -12,7 +12,7 @@ as the end of the turn it stopped. `FAKE_CLAUDE_MODELS`: `initialize` answers wi
 `set_model` takes a model the list names by value or `resolvedModel`, or an alias of `FAKE_CLAUDE_ALIASES` (JSON, alias
 to model id), answering with the model it runs, and refuses any other as Claude Code does; `FAKE_CLAUDE_QUITS_ON`: it
 exits at `set_model` of that model, unanswered. `FAKE_CLAUDE_LAUNCHES`: each start adds its arguments to that file in the
-folder it starts in, a JSON line each. `claude auth status` says signed out. Every other control request is answered with
+folder it starts in, a JSON line each, with the text of each file it was given in place of the file's path. `claude auth status` says signed out. Every other control request is answered with
 an empty success.
 """
 
@@ -27,9 +27,24 @@ if "auth" in sys.argv[1:]:
     print(json.dumps({"loggedIn": False}))
     sys.exit(0)
 
+FILE_FLAGS = ("--system-prompt-file", "--append-system-prompt-file", "--settings", "--mcp-config")
+
+
+def read_files(args):
+    """`args` with the file each of `FILE_FLAGS` names replaced by its text; Claude Code reads them as it starts."""
+    said = []
+    for flag, arg in zip([None, *args], args):
+        if flag in FILE_FLAGS:
+            with open(arg, encoding="utf-8", newline="") as file:
+                arg = file.read()
+        said.append(arg)
+    return said
+
+
+ARGS = read_files(sys.argv[1:])
 if "FAKE_CLAUDE_LAUNCHES" in os.environ:
     with open(os.environ["FAKE_CLAUDE_LAUNCHES"], "a", encoding="utf-8") as launches:
-        launches.write(json.dumps(sys.argv[1:]) + "\n")
+        launches.write(json.dumps(ARGS) + "\n")
 
 with open(os.environ["FAKE_CLAUDE_LINES"], encoding="utf-8") as f:
     LINES = f.read().splitlines()[:int(os.environ.get("FAKE_CLAUDE_FIRST", "0")) or None]

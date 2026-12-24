@@ -4,6 +4,7 @@
 
 use super::config::{self, Config};
 use super::launch::{self, Start};
+use super::launch_files::{self, Files};
 use super::process::{Out, Process, Refused};
 use super::{Reader, tool_call};
 use crate::acp::{AUTH_REQUIRED, NO_ANSWER};
@@ -178,7 +179,11 @@ impl Session {
         let cwd = params["cwd"].as_str().map(PathBuf::from).ok_or_else(|| RpcError::new(INVALID_PARAMS, "no cwd"))?;
         let env = launch::env(params);
         let bypass = bypass_allowed(&env);
-        let (process, mut rx) = Process::spawn(bin, &launch::args(id, start, params, bypass), &env, &cwd)?;
+        let mut args = launch::args(id, start, params, bypass);
+        let (files, named) = Files::write(&launch_files::dir(), &launch::files(params, bypass))
+            .map_err(|e| RpcError::kind("launch_files", format!("Claude Code didn't start: {e:#}")))?;
+        args.extend(named);
+        let (process, mut rx) = Process::spawn(bin, &args, files, &env, &cwd).map_err(not_started)?;
         let init = match process.control(json!({"subtype": "initialize"})).await {
             Ok(init) => init,
             Err(e) => {
@@ -744,6 +749,20 @@ async fn start_error(start: Start<'_>, id: &str, e: &anyhow::Error, rx: &mut mps
         }
     }
     RpcError::new(INTERNAL_ERROR, format!("Claude Code didn't start: {e:#}"))
+}
+
+/// The answer to a session whose Claude Code the system didn't start: its own category when the command line is what it
+/// refused (a line break in an argument to a `.cmd`, or more than it takes), which no user can fix.
+fn not_started(e: anyhow::Error) -> RpcError {
+    use std::io::ErrorKind::{ArgumentListTooLong, InvalidFilename, InvalidInput};
+    let refused = e.downcast_ref::<std::io::Error>().map(std::io::Error::kind);
+    match refused {
+        // `InvalidFilename` is what Windows answers to a command line past its limit.
+        Some(ArgumentListTooLong | InvalidFilename | InvalidInput) => {
+            RpcError::kind("launch_arguments", format!("Claude Code didn't start: {e:#}"))
+        }
+        _ => e.into(),
+    }
 }
 
 /// The `/` commands Claude Code's `initialize` answer lists, as `available_commands_update`.

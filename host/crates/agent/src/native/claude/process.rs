@@ -1,6 +1,7 @@
 //! One Claude Code process in `stream-json` mode: lines written to its stdin, lines read from its stdout, and the
 //! control channel on both (`control_request` / `control_response`, either side asking).
 
+use super::launch_files::Files;
 use crate::LockExt;
 use crate::acp::exit::{STDERR_FLUSH, STDERR_TAIL_LINES, push_tail};
 use anyhow::{Context, Result, bail};
@@ -53,11 +54,12 @@ pub struct Process {
 }
 
 impl Process {
-    /// Starts `bin` with `args` and `env` added to its environment in `cwd`. Its lines arrive on the receiver, which
-    /// ends after [`Out::Exited`].
+    /// Starts `bin` with `args` and `env` added to its environment in `cwd`; `files`, which the arguments name, stay
+    /// until it exited. Its lines arrive on the receiver, which ends after [`Out::Exited`].
     pub fn spawn(
         bin: &Path,
         args: &[String],
+        files: Files,
         env: &[(String, String)],
         cwd: &Path,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Out>)> {
@@ -124,6 +126,7 @@ impl Process {
             }
             let _ = tokio::time::timeout(STDERR_FLUSH, stderr_read).await;
             let code = reader.tree.lock().await.exit_code();
+            drop(files);
             reader.controls.lock().await.clear();
             let stderr = tail.locked().iter().cloned().collect::<Vec<_>>();
             let _ = tx.send(Out::Exited { code, stderr: stderr.join("\n") });

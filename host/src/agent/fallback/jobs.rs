@@ -276,7 +276,9 @@ impl Jobs {
             if at > 0 && left.is_none() {
                 left = Some(self.head_left(hub, now));
             }
-            let error = match attempt(step.cfg.clone(), step.model).await {
+            // Boxed: what a job holds while it runs would make each caller's future too big (clippy's `large_futures`, on
+            // Windows first).
+            let error = match Box::pin(attempt(step.cfg.clone(), step.model)).await {
                 Ok(text) => return (Ok((text, step)), left),
                 Err(error) => error,
             };

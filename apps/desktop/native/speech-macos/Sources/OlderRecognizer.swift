@@ -17,23 +17,33 @@ enum OlderRecognizer {
         }
     }
 
-    /// Apple's servers hear a minute of sound in one go, and nothing after it: a stretch for them, with the quiet around it
-    /// (`feed`), stays below that.
-    static func longest(in locale: Locale) -> TimeInterval {
-        SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition == true ? .infinity : 56
+    /// Where it hears a language, which decides what it needs to miss no words.
+    enum Place {
+        case mac, servers
+
+        init(_ recognizer: SFSpeechRecognizer?) { self = recognizer?.supportsOnDeviceRecognition == true ? .mac : .servers }
+
+        /// How much sound it hears in one go. The servers hear a minute, and nothing after it: a stretch for them, with the quiet
+        /// around it (`feed`), stays below that.
+        var longest: TimeInterval { self == .servers ? 56 : .infinity }
+
+        /// The seconds of quiet it hears first. The servers miss the fewest first words with 2.5; an Intel Mac would take a
+        /// second more to hear that itself.
+        var quiet: TimeInterval { self == .servers ? 2.5 : 0.5 }
     }
+
+    static func longest(in locale: Locale) -> TimeInterval { Place(SFSpeechRecognizer(locale: locale)).longest }
 
     static func recognize(in locale: Locale) -> SpeechListener.Recognize {
         { sound in recognize(sound, in: locale) }
     }
 
-    /// Gives the recognizer `sound` with seconds of quiet `before` it and half a second after. It misses words where a voice
-    /// starts right with the sound, as when someone speaks at once or goes on after a cut, and the end of the last one where it
-    /// stops with it.
-    static func feed(_ sound: AsyncStream<Data>, before: TimeInterval, to append: (AVAudioPCMBuffer) -> Void) async {
+    /// Gives the recognizer `sound` with quiet before it and half a second after. It misses words where a voice starts right
+    /// with the sound, as when someone speaks at once or goes on after a cut, and the end of the last one where it stops with it.
+    static func feed(_ sound: AsyncStream<Data>, at place: Place, to append: (AVAudioPCMBuffer) -> Void) async {
         func hear(_ pcm: Data) { MicTap.buffer(pcm).map(append) }
         func beQuiet(for seconds: TimeInterval) { hear(Data(count: Int(seconds * Double(MicTap.bytesPerSecond)))) }
-        beQuiet(for: before)
+        beQuiet(for: place.quiet)
         for await pcm in sound { hear(pcm) }
         beQuiet(for: 0.5)
     }
@@ -43,11 +53,12 @@ enum OlderRecognizer {
             guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
                 return results.finish(throwing: SpeechFailure.language)
             }
+            let place = Place(recognizer)
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
             request.addsPunctuation = true
-            request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
-            let segments = OSAllocatedUnfairLock(initialState: SpeechSegments(startingOver: request.requiresOnDeviceRecognition))
+            request.requiresOnDeviceRecognition = place == .mac
+            let segments = OSAllocatedUnfairLock(initialState: SpeechSegments(from: place))
             let task = recognizer.recognitionTask(with: request) { result, error in
                 if let result {
                     let ends = result.isFinal || result.speechRecognitionMetadata != nil
@@ -58,10 +69,8 @@ enum OlderRecognizer {
                 if let error { results.finish(throwing: isDictationOff(error) ? SpeechFailure.dictationOff : error) }
                 if result?.isFinal == true { results.finish() }
             }
-            // Apple's servers miss the fewest first words with 2.5 s. An Intel Mac would take a second more to hear that itself.
-            let quiet = request.requiresOnDeviceRecognition ? 0.5 : 2.5
             let feeding = Task {
-                await feed(sound, before: quiet, to: request.append)
+                await feed(sound, at: place, to: request.append)
                 request.endAudio()
             }
             results.onTermination = { _ in
@@ -78,7 +87,7 @@ enum OlderRecognizer {
     }
 }
 
-/// SFSpeechRecognizer's results as one transcript. After a pause of a second or two, on the device (macOS 15), it starts
+/// SFSpeechRecognizer's results as one transcript. After a pause of a second or two, on the Mac itself (macOS 15), it starts
 /// its transcript over with only the new words and no final result; the words before stay, and the new ones go after them.
 struct SpeechSegments {
     /// A result this long after the one before follows a pause; revisions come while the words are still being said.
@@ -94,7 +103,7 @@ struct SpeechSegments {
     /// When `current` came.
     private var last = Date.distantPast
 
-    init(startingOver: Bool) { self.startingOver = startingOver }
+    init(from place: OlderRecognizer.Place) { startingOver = place == .mac }
 
     /// Everything heard so far, given the recognizer's latest result.
     mutating func heard(_ text: String, ends: Bool, at time: Date = .now) -> String {

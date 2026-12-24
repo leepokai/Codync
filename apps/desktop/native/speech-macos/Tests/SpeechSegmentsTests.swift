@@ -3,8 +3,8 @@ import Testing
 @testable import codync_speech
 
 /// What's shown after `results`, as (text, ends, seconds since the one before); a pause is a second or more.
-private func heard(startingOver: Bool = true, _ results: [(String, Bool, TimeInterval)]) -> String {
-    var segments = SpeechSegments(startingOver: startingOver)
+private func heard(from place: OlderRecognizer.Place = .mac, _ results: [(String, Bool, TimeInterval)]) -> String {
+    var segments = SpeechSegments(from: place)
     var time = Date(timeIntervalSince1970: 0)
     return results.map { text, ends, gap in
         time += gap
@@ -43,12 +43,12 @@ private func heard(startingOver: Bool = true, _ results: [(String, Bool, TimeInt
 /// Apple's servers send the whole transcript each time: a sentence they hear otherwise after a pause, or send again from its
 /// first word once the network is back, isn't there twice.
 @Test func wordsFromTheServersArentDoubled() {
-    #expect(heard(startingOver: false, [
+    #expect(heard(from: .servers, [
         ("Kun je de test nog een keer uitvoeren?", false, 0.1),
         ("Kun je de tekst nog een keer uitvoeren, vertel", false, 2.8),
         ("Kun je de test nog een keer uitvoeren vertel me", false, 0.2),
     ]) == "Kun je de test nog een keer uitvoeren vertel me")
-    #expect(heard(startingOver: false, [
+    #expect(heard(from: .servers, [
         ("請幫我把測試重新跑一次，然後", false, 0.2), ("請", false, 5.2), ("請幫我把", false, 0.1),
         ("請幫我把測試重新跑一次，然後告訴我", false, 0.1),
     ]) == "請幫我把測試重新跑一次，然後告訴我")

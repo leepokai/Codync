@@ -135,10 +135,12 @@ import Testing
     }
 }
 
-/// A Mac without the newest model, as every one with Intel, has the older recognizer hear all of it: it can't install what
-/// the newer ones need, though they list languages there.
-@Test(arguments: ["en-US", "zh_TW", "nl_NL"]) func aMacWithoutTheNewestModelKeepsTheOlderRecognizer(language: String) async {
-    #expect(await Recognizers.catalog(hasNewest: false).language(setting: language)?.engine == .speechRecognizer)
+/// A Mac without the newest model, as every one with Intel, has the older recognizer hear all of it, in goes as long as that
+/// one takes: it can't install what the newer ones need, though they list languages there.
+@Test(arguments: ["en-US", "zh_TW", "nl_NL"]) func aMacWithoutTheNewestModelKeepsTheOlderRecognizer(setting: String) async throws {
+    let language = try #require(await Recognizers.catalog(hasNewest: false).language(setting: setting))
+    #expect(language.engine == .speechRecognizer)
+    #expect(Recognizers.installed.longest(language) == OlderRecognizer.longest(in: language.locale))
 }
 
 /// A microphone that's gone for good ends it.

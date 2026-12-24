@@ -122,7 +122,7 @@ async fn whatever_else_holds_a_fork_stays_with_it() {
         ("a report on work that read held words", false, |talk, page| {
             talk.works("a", "task", None, Some(Ok("It builds.")));
             talk.holds_report("a");
-            talk.reports("a", page, "task", None);
+            talk.reports("a", page, "task");
         }),
         ("an agent elsewhere that answers", false, |talk, page| {
             talk.writes("size", "a", &With::from(page, None));
@@ -500,7 +500,7 @@ async fn an_answer_waits_for_what_its_fork_asked_on_about_also_beside_a_report()
         let page = talk.question(&asked).page;
         talk.works("a", "task", None, Some(Ok("It builds.")));
         let comes = |report: bool| {
-            if report { talk.reports("a", &page, "task", None) } else { talk.answered(&asked, "One is missing.") }
+            if report { talk.reports("a", &page, "task") } else { talk.answered(&asked, "One is missing.") }
         };
         comes(report_first);
         let (side, turn) = talk.begins(&page);
@@ -527,7 +527,7 @@ async fn a_report_waits_for_nothing_its_fork_asks() {
     let talk = Talk::new();
     let (ab, to) = (&talk.page, session(&talk.hub, "codex-1").address);
     talk.works("a", "task", None, Some(Ok("It builds.")));
-    talk.reports("a", ab, "task", None);
+    talk.reports("a", ab, "task");
     talk.runs(ab, Ok(None));
     let row = conversation::get(&talk.hub.store, ab).unwrap();
     user_says(&talk.hub, &row, &json!({"text": "@Ada is it fixed?"})).unwrap();

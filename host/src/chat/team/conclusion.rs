@@ -338,10 +338,10 @@ fn waiting(hub: &Hub, home: &str) -> Vec<String> {
 
 /// Hands `home` the conclusions waiting for it: a bot's chat is woken for them; a thread is given them as words.
 fn home(hub: &Hub, home: &str) {
-    let thread = hub.store.bot(home).ok().flatten().map(|row| row.config).filter(BotConfig::in_box);
-    if let Some(thread) = thread {
+    let Some(row) = hub.store.bot(home).ok().flatten().filter(|row| !row.deleted) else { return };
+    if row.config.in_box() {
         let Some(hub) = hub.me() else { return };
-        to_thread(&hub, &thread);
+        to_thread(&hub, &row.config);
     } else if let Err(error) = hub.send_cmd(home, Cmd::Conclusions) {
         tracing::warn!(bot = home, error = format!("{error:#}"), "couldn't hand a conclusion home");
     }
@@ -608,6 +608,7 @@ mod tests {
             level: Some(crate::access::Level::Ask),
             stayed_done: false,
             at: 0,
+            question: None,
         };
         report_home(&hub, "b1", None, &report);
         let shown = hub.store.history("b1", i64::MAX, 10).expect("read");

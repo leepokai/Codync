@@ -317,7 +317,6 @@ impl Hub {
         }
         self.dev_servers.forget_bot(&self.store, id);
         crate::chat::work::forget(self, id);
-        crate::chat::team::conclusion::forget(self, id);
         if had_rows {
             crate::access::api::applied(self);
         } else {
@@ -344,7 +343,10 @@ impl Hub {
             }
         });
         crate::usage::bots_changed(self);
-        self.leave_groups(id)
+        let left = self.leave_groups(id);
+        // Last: its pages closed there, each with what it still had for this one.
+        crate::chat::team::conclusion::forget(self, id);
+        left
     }
 }
 

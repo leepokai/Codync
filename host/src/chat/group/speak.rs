@@ -9,8 +9,8 @@
 //! in. When the member passes on a report, or the report went elsewhere, the group gets the host's line with how the
 //! task ended (`chat::group::work::ended`), so the room still sees it end; a report whose turn failed or never ran goes
 //! to the member's own chat too. All of that also for one whose turn the room stopped waiting for, once that is over.
-//! What a task came to before the user has it start over, or removes it, is told nowhere any more. A follow-up whose
-//! member left the group runs in its own chat.
+//! What went wrong before the user has a task start over, and whatever one they remove came to, is told nowhere any
+//! more. A follow-up whose member left the group runs in its own chat.
 
 use super::{Answer, Asked, Reply, TurnKind, ask_member, members};
 use crate::analytics::{self, Event};

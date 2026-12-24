@@ -685,6 +685,9 @@ fn give_work(c: &Connection, page: &Page, question: &Question) -> Result<bool> {
         let since = task["createdAt"].as_i64().is_some_and(|at| at >= question.asked_at);
         if open && since && task["chat"]["group"]["id"] == page.id.as_str() && task["question"].is_null() {
             task["question"] = question.id.as_str().into();
+            if task["report"].is_object() {
+                task["report"]["question"] = question.id.as_str().into();
+            }
             any = true;
         }
     }
@@ -1000,6 +1003,8 @@ mod tests {
                 {"id": "u", "status": "working", "createdAt": 9000},
                 {"id": "v", "status": "done", "createdAt": 9000, "chat": {"group": {"id": PAGE, "name": "x"}}},
                 {"id": "w", "status": "done", "createdAt": 1000, "endedAt": 1500, "report": {"task": "w", "hops": 1}},
+                {"id": "x", "status": "done", "createdAt": 2000, "chat": {"group": {"id": PAGE, "name": "x"}},
+                    "report": {"task": "x", "hops": 1}},
             ]),
         )
         .keep("reply.relaying.told", &json!("Green."))
@@ -1023,6 +1028,9 @@ mod tests {
             (&json!("worked"), &Value::Null, &Value::Null)
         );
         assert_eq!(tasks[3]["report"]["at"], 1500, "what nobody has read yet was made as its task ended");
+        let questions = |task: &Value| (task["question"].clone(), task["report"]["question"].clone());
+        assert_eq!(questions(&tasks[3]), (Value::Null, Value::Null));
+        assert_eq!(questions(&tasks[4]), (json!("worked"), json!("worked")), "and was made for it");
 
         let lost = question("lost");
         assert_eq!((lost.state, lost.reason, lost.heard), (State::Failed, Some(Reason::Restart), false));

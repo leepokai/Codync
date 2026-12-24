@@ -124,7 +124,7 @@ async fn a_report_no_turn_could_read_answers_held_as_it_was() {
     talk.ends(&side, &turn, Ok(Some("It takes a build.")), false);
     talk.works("b", "task", Some("q"), Some(Ok("Built: 42.")));
     talk.holds_report("b");
-    talk.reports("b", page, "task", Some("q"));
+    talk.reports("b", page, "task");
     let (side, _, turn) = talk.takes_up(page);
     talk.ends(&side, &turn, Err("its agent isn't installed"), false);
     let q = talk.question("q");

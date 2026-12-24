@@ -537,7 +537,8 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
-    /// The question the turn that handed it out was answering (`store::rounds`), which waits for its report.
+    /// The question it is for now (`store::rounds`), which waits for its next report: the one that the turn that handed
+    /// it out, or had its thread go on last, was answering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<String>,
     /// Its capsule in the bot's chat, or for an outside app's thread in the thread (`dispatch::begin`), which follows its

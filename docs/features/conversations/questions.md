@@ -29,7 +29,8 @@ Ada asks Bo ─▶ Bo asks Cy ─▶ Cy asks Ada ─▶ Ada asks Bo again
 **Longer work.** When all that is left is work the user can see (a task, its report on the way, a follow-up), nobody has
 a turn left. The question stays `waiting`, a fork that asked gets one turn with what was said so far ("under way"), and
 the round settles. What comes back opens a round, the fork that handed it out answers there, and that answer goes to
-whoever asked. A report its fork has nothing to add to answers with its own words.
+whoever asked. A report its fork has nothing to add to answers with its own words, and each answers the question it was
+made for, whatever its thread goes on with since.
 
 - A computer that is away, or hasn't answered within a day, and a coding agent's session, which reads its mail by
   itself, are the same: no turn left. After a week without an answer the question ends as `expired`.

@@ -465,7 +465,6 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
 
     match saved {
         Ok(Some(question)) if !question.waits() => ask::over(hub, &question),
-        Ok(Some(question)) if matches!(fate, Some(Fate::UnderWay)) => ask::left_to_wait(hub, &question),
         Ok(_) => {}
         Err(error) => {
             crate::analytics::errors::host_error!(hub, "couldn't note how a side's turn ended", error: &error, page);
@@ -480,8 +479,10 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         // It couldn't read them, or a Stop closed its round first.
         let_go(hub, page, side, &of.why, of.question.as_deref(), of.begun);
     }
-    if let Some(question) = waited {
-        ask::work_over(hub, &question, None);
+    // With its reports read: the user may have stopped the work it waits for since.
+    let under_way = of.question.as_ref().filter(|_| matches!(fate, Some(Fate::UnderWay)));
+    for question in waited.iter().chain(under_way) {
+        ask::work_over(hub, question, None);
     }
     if let Some((side, text)) = alert {
         settle::alert(hub, page, &side, &text);

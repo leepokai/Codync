@@ -475,10 +475,10 @@ pub fn user_wrote(hub: &Hub, page: &BotConfig) {
     go(hub, &mut hub.rounds.locked(), &page.id);
 }
 
-/// `report`, on work `side` handed out from `page` for `question`, comes back to its fork there. False when it can't
-/// ([`wake`]): its home takes it.
-pub fn report(hub: &Hub, side: &str, page: &str, question: Option<String>, report: &Report) -> bool {
-    let due = Due::new(side, Cause::Report(vec![report.clone()]), question);
+/// `report`, on work `side` handed out from `page`, comes back to its fork there. False when it can't ([`wake`]): its
+/// home takes it.
+pub fn report(hub: &Hub, side: &str, page: &str, report: &Report) -> bool {
+    let due = Due::new(side, Cause::Report(vec![report.clone()]), report.question.clone());
     wake(hub, page, &Levels::of_others(report.access()), due)
 }
 

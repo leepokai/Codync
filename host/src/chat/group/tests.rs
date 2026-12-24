@@ -825,8 +825,8 @@ async fn the_groups_stop_sends_a_waiting_report_home() {
     room.shutdown().await;
 }
 
-/// The user has a task start over, or removes it, while its report waits for the running room turn: nobody hears what
-/// it came to before, also when their next message sends what waits home.
+/// The user removes a task while its report waits for the running room turn: nobody hears what it came to, also when
+/// their next message sends what waits home.
 #[tokio::test]
 async fn a_waiting_report_that_was_taken_back_is_told_nowhere() {
     let room = Room::new();
@@ -839,11 +839,15 @@ async fn a_waiting_report_that_was_taken_back_is_told_nowhere() {
         if user_writes {
             room.send("@b hello", None).await;
         }
-        release().iter().for_each(|file| std::fs::write(file, "").unwrap());
+        for file in release() {
+            std::fs::write(file, "").unwrap();
+        }
         room.settle().await;
         let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
         assert!(!prompts.contains("Fixed it") && room.task_lines("t1").is_empty(), "{prompts}");
-        release().iter().for_each(|file| std::fs::remove_file(file).unwrap());
+        for file in release() {
+            std::fs::remove_file(file).unwrap();
+        }
     }
     assert!(room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().is_empty(), "nor does its own chat");
     room.shutdown().await;

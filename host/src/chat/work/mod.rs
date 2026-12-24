@@ -145,6 +145,10 @@ pub struct Report {
     /// When it was made (ms).
     #[serde(default)]
     pub at: i64,
+    /// The question it was made for (`Task::question` then), which waits until it was read, whatever its thread goes on
+    /// with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
 }
 
 impl PartialEq for Report {
@@ -354,10 +358,10 @@ pub fn unread(store: &Store, bot: &str, reports: &[Report]) -> Vec<Report> {
 /// beside those in `read`, which the turn that asks has in hand. Once the user took a thread over, what it does for them
 /// owes none.
 pub fn works_for(store: &Store, bot: &str, question: &str, read: &[Report]) -> bool {
-    let owes = |task: &Task| !task.status.ended() && task.reply_to == tasks::ReplyTo::Source;
-    let unread = |task: &Task| task.unread().any(|report| !read.contains(report));
-    let of = |task: &&Task| task.question.as_deref() == Some(question);
-    tasks::load(store, bot).iter().filter(of).any(|task| unread(task) || owes(task))
+    let of = |asked: &Option<String>| asked.as_deref() == Some(question);
+    let owes = |task: &Task| of(&task.question) && !task.status.ended() && task.reply_to == tasks::ReplyTo::Source;
+    let unread = |task: &Task| task.unread().any(|report| of(&report.question) && !read.contains(report));
+    tasks::load(store, bot).iter().any(|task| unread(task) || owes(task))
 }
 
 /// `bot`'s thread bots, without its group chats (`chat::group::chats`), which aren't the box's.
@@ -1115,6 +1119,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
                 level: None,
                 stayed_done: true,
                 at: now_ms(),
+                question: task.question.clone(),
             };
             task.came_to(Some(report));
             return Some(task.clone());
@@ -1179,6 +1184,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
         level: None,
         stayed_done: false,
         at: now_ms(),
+        question: task.question.clone(),
     });
     task.came_to(report);
     Some(task.clone())
@@ -1287,7 +1293,7 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
             tracing::warn!(error = format!("{error:#}"), "couldn't record the thread report");
             return;
         }
-        if rounds::report(hub, bot, page, task.question.clone(), &report) {
+        if rounds::report(hub, bot, page, &report) {
             return;
         }
     }
@@ -1671,11 +1677,18 @@ mod tests {
         assert!(waits("q") && !waits("other"));
         save(json!({"status": "working", "replyTo": "thread"}));
         assert!(!waits("q"), "it answers the user in its thread");
-        let report = |at: i64| json!({"task": "a", "title": "a", "outcome": {"Ok": "done"}, "hops": 0, "at": at});
+        let report = |at: i64| {
+            let outcome = json!({"Ok": "done"});
+            json!({"task": "a", "title": "a", "outcome": outcome, "hops": 0, "at": at, "question": "q"})
+        };
         save(json!({"status": "working", "replyTo": "thread", "report": report(1)}));
         assert!(waits("q"), "the report from before they did is still on its way");
         save(json!({"status": "stopped", "earlier": [report(1)]}));
         assert!(waits("q"), "so is the one from before they stopped it");
+        save(json!({"status": "working", "question": "next", "report": report(1)}));
+        assert!(waits("q") && waits("next"), "the thread goes on for another, which gets a report of its own");
+        save(json!({"status": "stopped", "question": "next", "earlier": [report(1)]}));
+        assert!(waits("q") && !waits("next"), "none comes once the user stopped it");
         save(json!({"status": "done", "report": report(1)}));
         assert!(waits("q"));
         let read = [report_of(&hub.store, "b1", "a").expect("a report")];
@@ -1699,10 +1712,12 @@ mod tests {
             hub.store.save_bot(cfg).expect("saved");
         }
         let mut done = working("a", "t1");
-        for (at, words) in [(1, "It builds."), (2, "It passes.")] {
-            done.status = Status::Working;
+        for (at, words, question) in [(1, "It builds.", None), (2, "It passes.", Some("q"))] {
+            (done.status, done.question) = (Status::Working, question.map(str::to_owned));
             end(std::slice::from_mut(&mut done), "t1", Outcome::Done(Some(words.into()))).expect("ended");
-            done.report.as_mut().expect("a report").at = at;
+            let report = done.report.as_mut().expect("a report");
+            assert_eq!(report.question.as_deref(), question, "it says what it was made for");
+            report.at = at;
         }
         hub.store.kv_set_json(&tasks::key("b1"), &[done]).expect("saved");
         for _host in 0..2 {

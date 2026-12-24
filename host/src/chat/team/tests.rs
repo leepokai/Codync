@@ -1008,13 +1008,14 @@ async fn a_report_the_fork_says_nothing_to_comes_home() {
         level: None,
         stayed_done: false,
         at: 0,
+        question: None,
     };
     let mut tasks: Value = serde_json::from_str(&f.hub.store.kv_get("work.a").unwrap()).unwrap();
     tasks[0]["status"] = json!("done");
     tasks[0]["report"] = json!(report);
     f.hub.store.kv_set("work.a", &tasks.to_string()).unwrap();
     let kept = || f.hub.store.kv_get("work.a").unwrap().contains("SILENT REPORT");
-    assert!(rounds::report(&f.hub, "a", &talk.id, None, &report));
+    assert!(rounds::report(&f.hub, "a", &talk.id, &report));
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("SILENT REPORT"))).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(kept(), "its turn still runs: the report isn't delivered yet");
@@ -1050,10 +1051,11 @@ async fn a_report_comes_home_though_its_thread_works_on() {
             level: None,
             stayed_done: false,
             at: 0,
+            question: None,
         };
         let tasks = [&[task(id, "done", Some(&report))], others].concat();
         f.hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
-        assert!(rounds::report(&f.hub, "a", page, None, &report));
+        assert!(rounds::report(&f.hub, "a", page, &report));
     };
     comes(&talk.id, "one", "FIRST", &[task("two", "working", None)]);
     f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("FIRST"))).await;

@@ -413,7 +413,7 @@ fn count(hub: &Hub, question: &Question) {
 
 /// Nobody has a turn left to take for `question`, which still waits: for work, or an answer that waits for work. A fork
 /// that asked it is told so once ([`tell`]).
-pub(super) fn left_to_wait(hub: &Hub, question: &Question) {
+fn left_to_wait(hub: &Hub, question: &Question) {
     if question.under_way.as_ref().is_some_and(|so_far| so_far.told) {
         steps_aside(hub, question);
     } else {

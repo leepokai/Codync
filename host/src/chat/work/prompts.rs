@@ -456,6 +456,7 @@ mod tests {
             level: None,
             stayed_done: false,
             at: 0,
+            question: None,
         };
         let done = report("i1", "Fix login", Ok("All green."));
         let failed = report("i2", "Docs", Err("it was cut off"));
@@ -490,6 +491,7 @@ mod tests {
             level: None,
             stayed_done: false,
             at: 0,
+            question: None,
         };
         let prompt = report_prompt(&[report]);
         assert!(prompt.contains(&format!(

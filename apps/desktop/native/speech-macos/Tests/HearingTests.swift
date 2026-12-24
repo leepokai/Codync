@@ -7,6 +7,10 @@ import Testing
 /// given as text.
 @MainActor private final class FakeMac {
     var allowsMicrophone = true, allowsSpeech = true
+    /// How much sound its recognizer hears in one go.
+    var longest = TimeInterval.infinity
+    /// Its recognizer never gives the last words.
+    var losesLastWords = false
     /// The model's download: its shares, then this failure, if any; `stalls` until it's cancelled.
     var download: [Double?] = [], downloadFailure: SpeechFailure?, stalls = false
     private(set) var events: [[String: Any]] = []
@@ -19,7 +23,8 @@ import Testing
             catalog: SpeechCatalog([SpeechCatalog.Recognizer(.speechTranscriber, locales: { [Locale(identifier: "en_US")] }, match: { _ in Locale(identifier: "en_US") })]),
             allowed: { _ in await self.allowsSpeech },
             prepare: { _, downloading in try await self.prepare(downloading) },
-            recognize: { _ in Self.recognize }),
+            recognize: { [losesLastWords] _ in { Self.recognize($0, losingLast: losesLastWords) } },
+            longest: { [longest] _ in longest }),
         Microphone(allowed: { self.allowsMicrophone },
                    open: { heard, onLost in (self.heard, self.lose, self.isOpen) = (heard, onLost, true) },
                    close: { self.isOpen = false }),
@@ -32,7 +37,7 @@ import Testing
     }
 
     /// Each sound is a word, final once the sound ends.
-    nonisolated private static func recognize(_ sound: AsyncStream<Data>) -> AsyncThrowingStream<SpeechResult, any Error> {
+    nonisolated private static func recognize(_ sound: AsyncStream<Data>, losingLast: Bool) -> AsyncThrowingStream<SpeechResult, any Error> {
         AsyncThrowingStream { results in
             Task {
                 var words = ""
@@ -40,6 +45,7 @@ import Testing
                     words += (words.isEmpty ? "" : " ") + String(decoding: word, as: UTF8.self)
                     results.yield(SpeechResult(text: words, isFinal: false))
                 }
+                if losingLast { return }
                 results.yield(SpeechResult(text: words + ".", isFinal: true))
                 results.finish()
             }
@@ -55,9 +61,9 @@ import Testing
         }
     }
 
-    /// Waits (2 s at most) until the last event is `event`.
-    func tells(_ event: String) async -> Bool {
-        for _ in 0..<400 where told.last != event { try? await Task.sleep(for: .milliseconds(5)) }
+    /// Waits (`limit` seconds at most) until the last event is `event`.
+    func tells(_ event: String, within limit: Int = 2) async -> Bool {
+        for _ in 0..<limit * 200 where told.last != event { try? await Task.sleep(for: .milliseconds(5)) }
         return told.last == event
     }
 
@@ -84,6 +90,29 @@ import Testing
     #expect(mac.told.last == "said Run the tests.")
 }
 
+/// Last words that never come are told, and what was heard is said without them.
+@MainActor @Test func missingLastWordsAreTold() async {
+    let mac = FakeMac()
+    mac.losesLastWords = true
+    await mac.hearing.start(in: nil, pause: nil)
+    mac.say("Run", "the")
+    mac.hearing.finish()
+    #expect(await mac.tells("said Run the", within: 6))
+    #expect(mac.told.filter { $0 == "last_words_missing" }.count == 1)
+    #expect(await mac.ends())
+}
+
+/// What's said for longer than its recognizer hears in one go reaches it in more, here a word each.
+@MainActor @Test func aRecognizerGetsNoMoreThanItHearsInOneGo() async {
+    let mac = FakeMac()
+    mac.longest = 0
+    await mac.hearing.start(in: nil, pause: nil)
+    mac.say("Run", "the", "tests")
+    mac.hearing.finish()
+    #expect(await mac.ends())
+    #expect(mac.told.last == "said Run. the. tests.")
+}
+
 /// Why it can't hear reaches the app as the failure's name, once, before the microphone opens.
 @MainActor @Test func whyItCantHearIsTold() async {
     let failures: [(kind: String, breaks: (FakeMac) -> Void)] = [
@@ -106,10 +135,12 @@ import Testing
     }
 }
 
-/// A Mac without the newest model, as every one with Intel, has the older recognizer hear all of it: it can't install what
-/// the newer ones need, though they list languages there.
-@Test(arguments: ["en-US", "zh_TW", "nl_NL"]) func aMacWithoutTheNewestModelKeepsTheOlderRecognizer(language: String) async {
-    #expect(await Recognizers.catalog(hasNewest: false).language(setting: language)?.engine == .speechRecognizer)
+/// A Mac without the newest model, as every one with Intel, has the older recognizer hear all of it, in goes as long as that
+/// one takes: it can't install what the newer ones need, though they list languages there.
+@Test(arguments: ["en-US", "zh_TW", "nl_NL"]) func aMacWithoutTheNewestModelKeepsTheOlderRecognizer(setting: String) async throws {
+    let language = try #require(await Recognizers.catalog(hasNewest: false).language(setting: setting))
+    #expect(language.engine == .speechRecognizer)
+    #expect(Recognizers.installed.longest(language) == OlderRecognizer.longest(in: language.locale))
 }
 
 /// A microphone that's gone for good ends it.

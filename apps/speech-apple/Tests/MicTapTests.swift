@@ -19,3 +19,19 @@ import Testing
     #expect(throws: MicTap.Unavailable.self) { try MicTap.format(node: node, hardwareRate: 0) }
     #expect(throws: MicTap.Unavailable.self) { try MicTap.format(node: AVAudioFormat(), hardwareRate: 48000) }
 }
+
+/// An audio interface has the microphone in either of two inputs, or in the first of many.
+@Test(arguments: [(1, 0), (2, 0), (2, 1), (4, 0), (16, 0)]) func aMicrophoneInAnAudioInterfaceIsHeard(inputs: Int, plugged: Int) async throws {
+    let many = try #require(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | UInt32(inputs)))
+    let format = inputs > 2 ? AVAudioFormat(standardFormatWithSampleRate: 48000, channelLayout: many)
+        : try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: AVAudioChannelCount(inputs)))
+    let sound = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
+    sound.frameLength = 4800
+    let channels = try #require(sound.floatChannelData)
+    for input in 0..<inputs { for i in 0..<4800 { channels[input][i] = input == plugged ? 0.5 * sin(Float(i) * 0.05) : 0 } }
+
+    let level = await withCheckedContinuation { heard in
+        MicTap.pcm16k(from: format) { heard.resume(returning: $1) }(sound, AVAudioTime(hostTime: 0))
+    }
+    #expect(level > 0.5)
+}

@@ -49,8 +49,8 @@ struct OnDeviceSpeech {
 
     /// Speech is over, or couldn't go on: for analytics.
     @MainActor
-    func ended(_ use: AnalyticsEvent.SpeechUse, by engine: SpeechEngine?, _ failure: SpeechFailure?) {
-        capture(.onDeviceSpeech(use, engine: engine?.rawValue, failure: failure?.rawValue))
+    func ended(_ use: AnalyticsEvent.SpeechUse, by engine: SpeechEngine?, _ failure: SpeechFailure?, lastWordsMissing: Bool) {
+        capture(.onDeviceSpeech(use, engine: engine?.rawValue, failure: failure?.rawValue, lastWordsMissing: lastWordsMissing))
     }
 
     /// The call settings' languages: the system's, then every one the phone hears, by name; and which of them is `saved`,

@@ -173,9 +173,10 @@ export type AnalyticsEvent =
   /** Dictation with a provider: the open microphone's first sound came late (`SOUND_LATE_MS`). `pill_shown`: the pill already
    * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the pill waited for the sound. */
   | { event: 'dictation_sound_late'; delay_ms: number; pill_shown: boolean }
-  /** On-device speech ended, or couldn't start (macOS); `engine` is left out when it didn't get that far. */
-  | { event: 'on_device_speech'; use: SpeechUse; engine?: SpeechEngine; outcome: 'done' }
-  | { event: 'on_device_speech'; use: SpeechUse; engine?: SpeechEngine; outcome: 'failed'; error: SpeechFailure }
+  /** On-device speech ended, or couldn't start (macOS); `engine` is left out when it didn't get that far. `last_words_missing`: the
+   * recognizer never gave the last words of something said in it. */
+  | { event: 'on_device_speech'; use: SpeechUse; engine?: SpeechEngine; last_words_missing?: true; outcome: 'done' }
+  | { event: 'on_device_speech'; use: SpeechUse; engine?: SpeechEngine; last_words_missing?: true; outcome: 'failed'; error: SpeechFailure }
   /** A language's speech model was downloaded, for the first dictation or call in that language (macOS); `cancelled`: nobody waited for it. */
   | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'installed' | 'cancelled'; seconds: number }
   | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'failed'; error: SpeechFailure; seconds: number }

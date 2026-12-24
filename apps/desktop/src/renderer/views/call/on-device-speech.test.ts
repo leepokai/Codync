@@ -41,6 +41,13 @@ test('speech that began reports its end, and one that never did reports nothing'
   assert.deepEqual(reported(), [])
 })
 
+test('last words that never came are reported once, however it ended', () => {
+  const missing = { type: 'last_words_missing' } as const
+  const speech = { event: 'on_device_speech', use: 'call', engine: 'dictation_transcriber', last_words_missing: true } as const
+  assert.deepEqual(reported(started, missing, { type: 'said', text: 'Run the' }, missing), [{ ...speech, outcome: 'done' }])
+  assert.deepEqual(reported(started, missing, { type: 'error', kind: 'recognition' }), [{ ...speech, outcome: 'failed', error: 'recognition' }])
+})
+
 test("a download's line names the language, and its share once that's known", () => {
   assert.equal(downloadLine({ language: 'el-GR', share: null }), 'Getting Greek (Greece) speech ready…')
   assert.equal(downloadLine({ language: 'el-GR', share: 0.429 }), 'Getting Greek (Greece) speech ready… 42%')

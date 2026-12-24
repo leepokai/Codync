@@ -131,8 +131,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// meanwhile was lost.
     case dictationSoundLate(Int)
     /// On-device speech ended, or couldn't start: in what, which of Apple's recognizers heard it (nil: it didn't get that
-    /// far) and what went wrong (nil: nothing), both as CodyncSpeech names them.
-    case onDeviceSpeech(SpeechUse, engine: String?, failure: String?)
+    /// far) and what went wrong (nil: nothing), both as CodyncSpeech names them; and whether the recognizer never gave the
+    /// last words of something said in it.
+    case onDeviceSpeech(SpeechUse, engine: String?, failure: String?, lastWordsMissing: Bool = false)
     /// A language's speech model was downloaded, for the first dictation or call in that language: how it ended, after
     /// how many seconds.
     case speechModelDownload(engine: String, SpeechDownload, seconds: Int)
@@ -672,10 +673,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .reviewLinkOpened: return ["source": .string("settings")]
         case let .devServerAction(use): return ["action": .string(use.rawValue)]
         case let .dictationSoundLate(delay): return ["delay_ms": .int(delay), "pill_shown": .bool(true)]
-        case let .onDeviceSpeech(use, engine, failure):
+        case let .onDeviceSpeech(use, engine, failure, lastWordsMissing):
             var p: [String: Analytics.Value] = ["use": .string(use.rawValue), "outcome": .string(failure == nil ? "done" : "failed")]
             p["engine"] = engine.map(Analytics.Value.string)
             p["error"] = failure.map(Analytics.Value.string)
+            if lastWordsMissing { p["last_words_missing"] = .bool(true) }
             return p
         case let .speechModelDownload(engine, outcome, seconds):
             var p: [String: Analytics.Value] = ["engine": .string(engine), "seconds": .int(seconds)]

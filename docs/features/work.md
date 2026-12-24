@@ -470,7 +470,7 @@ conversation (`work::deliver`): the bot's side session there reads it, in the [r
 open there or a new one, though the thread may already work on its next task. Once that round is over, what the side
 session handed on, or else the report as it came, is a turn of the chat, named after the task it reports on
 (`Cmd::Conclusions`; conclusions that wait together are one turn, [conversations](conversations.md#conclusions)).
-A report on work the side session handed out to answer somebody's question goes into that answer instead. A routine's run reopened by the bot reports the same way. Direct follow-ups to ended tasks stay in the thread.
+A report on work the side session handed out to answer somebody goes into that answer instead, or is it if no turn read it. A routine's run reopened by the bot reports the same way. Direct follow-ups to ended tasks stay in the thread.
 A task added from the bot's chat in a group reports back there instead, where the bot speaks up in the room
 ([groups](groups-and-replies.md#speaking-up-by-itself)). A report with no conversation to take it (the conversation
 couldn't be opened, the bot left the group, or its side session's turn there never ran, failed or was stopped) comes

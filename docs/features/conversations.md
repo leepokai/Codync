@@ -559,7 +559,8 @@ behave there, and what a talk costs them: [`tools/conversation-eval`](../../tool
   (`steer_task`'s `replace`, or one that gave way to `now`) gets a new thread and so a new conversation.
 - **A thread's `send_message` to `bot:<id>` opens (thread, other)**, not (its bot, other).
 - **A report no fork takes** (its conversation couldn't be opened, the bot left it, its turn never ran, failed or was
-  stopped) is a conclusion of its own (`conclusion::report_home`), at the level the report was held to.
+  stopped) answers what its work was for, once nothing else is left for that. Else it is a conclusion of its own
+  (`conclusion::report_home`), at the level the report was held to.
 - **An answer no fork takes** goes to the bot's own chat: at Allow as the answer itself, below it as a conclusion of its
   own at the answer's level (`conclusion::answer_home`).
 - **A conclusion for a thread that has ended** is kept in the round's record only, and counted (`conclusion_lost`,

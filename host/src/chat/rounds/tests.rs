@@ -605,7 +605,7 @@ async fn work_that_ends_without_a_report_ends_its_question_too() {
         talk
     };
     let stopped = under_way();
-    work_over(&stopped.hub, "q", Some((&Err("its thread was stopped".into()), Access::Allow)));
+    work_over(&stopped.hub, "q", Some("its thread was stopped"));
     assert_eq!(stopped.question("q").reason, Some(Reason::Error));
     let cancelled = under_way();
     work_over(&cancelled.hub, "q", None);
@@ -650,7 +650,8 @@ async fn a_report_answers_only_the_question_it_was_made_for() {
     }
 }
 
-/// A thread that goes on for the question its unread report was made for, and is stopped: the report still answers it.
+/// A thread that goes on for the question its unread report was made for, and is stopped: the report still answers it,
+/// and is told nowhere else.
 #[tokio::test]
 async fn work_stopped_after_its_report_leaves_that_as_the_answer() {
     for reads in [Some(Ok(None)), Some(Err("the agent crashed")), None] {
@@ -674,8 +675,37 @@ async fn work_stopped_after_its_report_leaves_that_as_the_answer() {
         }
         let (question, said) = (talk.question("q"), talk.hub.store.messages_after(&Lane::main(page), 0, 50).unwrap());
         assert_eq!(question.state, State::Answered, "{reads:?}: {:?}", question.detail);
-        assert!(said.iter().any(|line| line.data["text"] == "It builds."), "{reads:?}: the page has it");
+        assert_eq!(said.last().expect("the answer").data["text"], "It builds.", "{reads:?}: the page has it");
+        assert!(!work::works_for(&talk.hub.store, "b", "q", &[]), "{reads:?}: read");
+        assert_eq!(talk.homes_hear(), Vec::<String>::new(), "{reads:?}");
     }
+}
+
+/// Two threads work for Ada's question, and Bo's agent crashes on each report. The first goes home, for the other one is
+/// still at it. The second is the answer, and goes nowhere else.
+#[tokio::test]
+async fn a_report_no_turn_told_of_goes_home_unless_it_is_the_answer() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.asks("q", "a", "b", &With::default());
+    let (side, turn) = talk.begins(page);
+    for task in ["parser", "lexer"] {
+        talk.works("b", task, Some("q"), None);
+    }
+    talk.ends(&side, &turn, Ok(Some("It takes two builds.")), false);
+    for (task, words) in [("parser", "It parses."), ("lexer", "It lexes.")] {
+        assert!(talk.question("q").waits(), "{task}");
+        talk.works("b", task, Some("q"), Some(Ok(words)));
+        talk.reports("b", page, task);
+        talk.runs(page, Err("the agent crashed"));
+        assert!(work::report_of(&talk.hub.store, "b", task).is_none(), "{task}: told");
+    }
+    assert_eq!(talk.question("q").state, State::Answered);
+    let said = talk.hub.store.messages_after(&Lane::main(page), 0, 50).unwrap();
+    let said: Vec<_> = said.iter().filter_map(|line| line.data["text"].as_str()).collect();
+    assert_eq!(said, ["q", "It takes two builds.", "Finished: Build\n\nIt parses.", "It lexes."]);
+    let heard = talk.homes_hear();
+    assert!(heard.len() == 1 && heard[0].starts_with("b: ") && heard[0].contains("It parses."), "{heard:?}");
 }
 
 #[tokio::test]

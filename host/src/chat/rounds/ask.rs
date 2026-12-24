@@ -287,8 +287,13 @@ impl End {
     pub(super) fn of_work(outcome: &std::result::Result<String, String>, held: Levels) -> Self {
         match outcome {
             Ok(text) => Self::Answered { text: text.clone(), held, shown: false },
-            Err(why) => Self::failed(Reason::Error, team::no_reply::did_not_finish(why)),
+            Err(why) => Self::unfinished(why),
         }
+    }
+
+    /// Work handed out for a question didn't finish, for `why`.
+    fn unfinished(why: &str) -> Self {
+        Self::failed(Reason::Error, team::no_reply::did_not_finish(why))
     }
 
     /// What the page shows of it on `question`: the recipient's words, or why there are none.
@@ -840,10 +845,9 @@ pub fn gone(hub: &Hub, id: &str) {
 }
 
 /// Something started for question `id` is over with no turn to tell of it. With only work left, whoever asked waits for
-/// that alone ([`left_to_wait`]). With nothing else left, the question ends with what that came to, at its level
-/// (`outcome`: work that was stopped, or whose report went home), or, where there is nothing of it to tell, with what
-/// its recipient said last.
-pub fn work_over(hub: &Hub, id: &str, outcome: Option<(&std::result::Result<String, String>, Access)>) {
+/// that alone ([`left_to_wait`]). With nothing else left, the question ends: with why its work was `stopped`, or, where
+/// there is nothing of it to tell, with what its recipient said last.
+pub fn work_over(hub: &Hub, id: &str, stopped: Option<&str>) {
     if hub.routines.stopping() {
         return;
     }
@@ -854,8 +858,16 @@ pub fn work_over(hub: &Hub, id: &str, outcome: Option<(&std::result::Result<Stri
         Coming::Turn => {}
         Coming::Work => left_to_wait(hub, question),
         Coming::Nothing => {
-            let of_work = |(outcome, level)| End::of_work(outcome, Levels::of_others(level));
-            end(hub, id, &outcome.map_or_else(|| End::said_last(question), of_work));
+            end(hub, id, &stopped.map_or_else(|| End::said_last(question), End::unfinished));
         }
     }
+}
+
+/// `reports` on work for question `id`, which no turn of its recipient's tells of, end it as `end` says when nothing
+/// else is left for it. Whether they did.
+pub(super) fn ends_with(hub: &Hub, id: &str, reports: &[work::Report], end: &End) -> bool {
+    let open = open_questions(hub);
+    let Some(question) = open.iter().find(|q| q.id == id && q.waits()) else { return false };
+    let coming = hub.rounds.locked().coming(hub, &open, question, reports);
+    coming == Coming::Nothing && self::end(hub, id, end)
 }

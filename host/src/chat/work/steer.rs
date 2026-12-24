@@ -402,7 +402,7 @@ pub fn drop_task(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
             let line = crate::chat::group::work::Line::Stopped;
             crate::chat::group::work::ended(hub, bot, group, &dropped.id, &dropped.title, line, None);
         }
-        super::called_off(hub, &dropped, format!("its task \"{}\" was dropped before it started", dropped.title));
+        super::called_off(hub, &dropped, &format!("its task \"{}\" was dropped before it started", dropped.title));
     }
     // A worktree it had from before it gave way goes with it, if nothing was done there; so does a thread's own folder.
     super::worktree::leave(Some(hub), std::slice::from_ref(&dropped));

@@ -134,7 +134,7 @@ fn side_of(hub: &Hub, talk: &BotConfig, side: &str) -> Result<BotConfig> {
 }
 
 /// The turn `due` stood for never ran, so nobody waits for it: what it was to read goes home, and its question fails,
-/// unless a report answered it there ([`hand_home`]).
+/// unless there were reports to read, which may answer it ([`hand_home`]).
 fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
     let_go(hub, page, &due.side, &due.why, due.question.as_deref(), false);
     if let Some(id) = due.question.as_ref().filter(|_| due.why.reports().is_empty()) {
@@ -143,8 +143,8 @@ fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
 }
 
 /// `side` lets go of a turn it had on `page` for `why`, part of answering `question`: it never ran, was stopped or
-/// failed. What it was to read goes to its home, whoever asked for it: the reports, and, where it hadn't `begun`, the
-/// answers. A follow-up that hadn't begun is cancelled.
+/// failed. What it was to read goes to its home: the reports, unless they answer `question` ([`hand_home`]), and, where
+/// it hadn't `begun`, the answers, whoever asked for them. A follow-up that hadn't begun is cancelled.
 pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: Option<&str>, begun: bool) {
     match why {
         Cause::Report(reports) => hand_home(hub, side, page, question, &work::unread(&hub.store, side, reports)),
@@ -163,12 +163,20 @@ pub(super) fn home_with_answers(hub: &Hub, page: &str, side: &str, question: Opt
     }
 }
 
-/// `reports` go to `side`'s chat ([`speak::hand_home`]), and `question` ends with them when nothing else is left for it.
+/// `reports` that no turn of `side`'s on `page` tells of end `question` as they came, when nothing else is left for it.
+/// Else they go to `side`'s chat ([`speak::hand_home`]).
 fn hand_home(hub: &Hub, side: &str, page: &str, question: Option<&str>, reports: &[Report]) {
+    let came = came_to(reports).map(|came| End::of_work(&came, Levels::of_others(strictest(reports))));
+    if let Some((question, end)) = question.zip(came)
+        && ask::ends_with(hub, question, reports, &end)
+    {
+        // Once that is kept: a host that goes in between has them told again, not lost.
+        work::reported(hub, side, reports);
+        return;
+    }
     speak::hand_home(hub, side, page, reports);
     if let Some(question) = question {
-        let came = came_to(reports);
-        ask::work_over(hub, question, came.as_ref().map(|outcome| (outcome, strictest(reports))));
+        ask::work_over(hub, question, None);
     }
 }
 
@@ -464,9 +472,14 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     drop(pages);
 
     match saved {
-        Ok(Some(question)) if !question.waits() => ask::over(hub, &question),
+        Ok(Some(question)) if !question.waits() => {
+            // With the reports, as the turn told of them or, where it couldn't, as they came.
+            told |= !reports.is_empty();
+            ask::over(hub, &question);
+        }
         Ok(_) => {}
         Err(error) => {
+            told = false;
             crate::analytics::errors::host_error!(hub, "couldn't note how a side's turn ended", error: &error, page);
         }
     }

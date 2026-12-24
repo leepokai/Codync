@@ -1390,14 +1390,13 @@ fn ended_with(hub: &Hub, bot: &str, task: &Task, close_thread: bool) {
     if let (Some(from), Some(line)) = (task.chat.group(), group::work::line_of(task.status)) {
         group::work::ended(hub, bot, from, &task.id, &task.title, line, None);
     }
-    let stopped = format!("its thread \"{}\" was stopped", task.title);
-    called_off(hub, task, stopped);
+    called_off(hub, task, &format!("its thread \"{}\" was stopped", task.title));
 }
 
 /// `task` ended without a report (`why`): the question it was for doesn't wait for it any more.
-fn called_off(hub: &Hub, task: &Task, why: String) {
+fn called_off(hub: &Hub, task: &Task, why: &str) {
     if let Some(question) = &task.question {
-        rounds::work_over(hub, question, Some((&Err(why), codync_network::Access::Allow)));
+        rounds::work_over(hub, question, Some(why));
     }
 }
 

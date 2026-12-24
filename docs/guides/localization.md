@@ -28,6 +28,7 @@ is not translated.
 
 - [Writing a text](#writing-a-text)
 - [What is checked](#what-is-checked)
+- [Limits](#limits)
 - [Filling in](#filling-in)
 - [The languages](#the-languages)
 
@@ -40,7 +41,7 @@ A new one goes in all ten catalogs in the same change. Then give it to the clien
 |---|---|---|
 | Android | `tr("New bot")` in a composable; `val tr = translator()` for a callback; `context.translated("New bot")` in a service or a notification | `fill(tr("Connect {host} first."), "host" to name)` |
 | iPhone | `L10n.tr("New bot")` | `L10n.fill(L10n.tr("Connect {host} first."), ["host": name])` |
-| Desktop | `const tr = useTr()`, then `tr('New bot')`; `trNow('New bot')` outside React | `fill(tr('Connect {host} first.'), { host: name })` |
+| Desktop | `const tr = useTr()`, then `tr('New bot')`; `trNow('New bot')` outside React, for it doesn't follow a language switch by itself | `fill(tr('Connect {host} first.'), { host: name })` |
 | Terminal | `tr("New bot")` | `l10n::fill(&tr("Connect {host} first."), &[("host", name)])` |
 
 - A component that shows a label translates it itself, unless it may be someone's own words (a bot's name, a title), which
@@ -72,6 +73,9 @@ A new one goes in all ten catalogs in the same change. Then give it to the clien
   4. a value named `error` or `failure` (or `…Error`, `…Failure`) shown without the translator;
   5. in Android's package, a label or a string that isn't a phrase.
 - **The terminal**, by the catalog test: each `tr("…")` in `host/src/tui` is a phrase. A text without `tr` isn't found there.
+- **Texts outside the apps' own screens**, by a test each: `PackageTextTest` reads what Android takes from the package on phones set to
+  other languages (an instrumented test, so [CI's Android e2e](test-stack/phones-in-ci.md) runs it), and `RoundWidgetWordsTests` draws the
+  iPhone's round Lock Screen widget in every language and fails when a word leaves its circle.
 
 A text that must stay as it is (each language's own name in the language menu, sample data) says why: `// interface-text-ok: <reason>` on
 its line or the line above on the phones, `// eslint-disable-next-line interface/text -- <reason>` on the desktop. Names of
@@ -81,6 +85,25 @@ It can't see what the computer says (the host writes English, and a client trans
 without a period that goes through a callback or an object without a type, and a value whose name says it holds
 someone's name. So look at a new screen once in another language too: the iPhone takes it as a launch argument
 (`-appLanguage zh-Hant`), a debug build of the Android app as the launch intent's extra `appLanguage`, the desktop in Settings.
+
+## Limits
+
+- **Dates and times** are mostly in the system's language, and on the iPhone in English, the only language of its app bundle
+  (`RelativeTime` on both phones, `Intl.DateTimeFormat(undefined, …)` on the desktop). A routine's timeout and a bot's follow-ups are in
+  the app's (`appLocale()` on Android, SwiftUI's `locale` on the iPhone, `useIntlLocale()` on the desktop).
+- **What iOS reads from the app's bundle** is in English for the same reason: why the app asks for a permission
+  (`INFOPLIST_KEY_NS…UsageDescription` in `apps/project.yml`), the actions in Shortcuts (`BotShortcuts.swift`) and the options under Edit
+  Widget (`CodyncWidgets.swift`). The catalogs have nearly all of those phrases, but iOS doesn't look there.
+- **What the computer says** (its notices, cards and errors) is in English where the catalogs don't have it.
+- **Someone's own words are translated where they are given to the translator** and are a phrase, or fit one with places: a message
+  “The user wants to use pnpm” fits `{name} wants to use {other}`. Four places still do that: a quoted message (`ChatRows.swift`) and what
+  dreaming added or archived (`MemoryView.swift`) on the iPhone, a workflow step's line on Android, such as the name of a bot called
+  Reviewer (`WorkflowDetailView.kt`), and an idle bot's last message in the desktop's tray menu (`tray.ts`).
+- **The iPhone's round Lock Screen widget** gives a long word a second line or smaller letters (`RoundWidgetCount`), since iOS cuts the
+  widget to a circle. With one bot waiting it still says the plural *Need you*, while the rectangular one uses the singular
+  (`AccessoryWidgetCard.swift`). It hasn't been looked at on a real Lock Screen.
+- **A choice card on the desktop** (`DecisionCard.tsx`) uses `trNow`, so after a language switch it keeps the old words until the chat
+  draws it again.
 
 ## Filling in
 
@@ -106,14 +129,17 @@ as **Italiano** after Russian. The catalog began as a machine translation and
 every entry was then corrected against a fixed glossary (bot, agente, agente
 principale, routine, connettore); no native speaker has reviewed it yet.
 
-The five additional catalogs began as machine translations of public interface
-copy, with reviewed overrides for common controls. They have not had a complete
-native-speaker review. Translation improvements should change the canonical
-catalog and run the catalog test, together with the affected client checks.
+The Japanese, Korean, French, German and Spanish catalogs began as machine
+translations of public interface copy, with reviewed overrides for common
+controls. They have not had a complete native-speaker review. Phrases added
+since are translated by agents in the change that adds them, in most languages
+without a native speaker reading them. Translation improvements should change the
+canonical catalog and run the catalog test, together with the affected client checks.
 
 For a new language, add its catalog and register its identifier/native name in
 Swift `AppLanguage`, desktop `appLanguages`, Android `AppLanguage`, and terminal
 `AppLanguage`. Add it to the Swift package resources, desktop imports, and Rust
-embedded catalogs; Android picks up the shared JSON automatically. Test explicit
+embedded catalogs; Android picks up the shared JSON automatically. One not written
+in Latin letters also goes in `SCRIPTS` in `catalogs.test.ts`. Test explicit
 selection, persistence, regional system tags, unknown-language fallback, widgets,
 and the desktop tray. Update the iPhone release notes.

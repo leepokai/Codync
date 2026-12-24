@@ -6,11 +6,13 @@
 //   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
 //   (--name <sandbox>: on that sandbox of this worktree; by default the one named after the worktree's folder;
 //   --minutes <n>: stop that long after the run got its phones, however long it waited for them)
-//   CI (.github/workflows/android-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
-//   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
+//   CI (.github/workflows/android-e2e.yml, whose shards name their --flows) and longer runs add: --all (every flow),
+//   --ci (leave out the flows whose header says `# maestro-run: not in CI`), --state clearing|keeping (only the flows
+//   that do or don't clear the app's state),
 //   --shard 2/6 (every sixth flow, from the second), --retries 1 (run the flows that failed once more),
 //   --repeat 3 (every flow that many times, for a burn-in: docs/guides/test-stack/ci-jobs.md#burn-in),
-//   --results <file> (append each flow's outcome per attempt, a JSON line, for tools/ci-e2e-summary.mjs) and
+//   --results <file> (append each flow's outcome and seconds per attempt, a JSON line, for tools/ci-e2e-summary.mjs and
+//   maestro-times.mjs) and
 //   --not-run <why> (run nothing: note each flow as not run, and why, in the results, and exit 1).
 //
 // - Start as many of these as you like: each waits for its turn (work-queue.mjs) while another run is on its phones
@@ -24,7 +26,8 @@
 // - Flows that clear the app's state (`clearState: true`: welcome, continue-without-account, sign-in-cancel, …) sign the
 //   phone out and unpair it, which every other flow needs: they run last, in a run of their own.
 // - Flows whose header says `# maestro-run: alone` (they read state of the host's that the other phone's flows change,
-//   such as Claude Code's usage) run on one phone at a time, with nothing beside them, after the shared runs.
+//   such as Claude Code's usage) run on one phone at a time, with nothing beside them, after the shared runs. With one
+//   phone there is no other, so they end the shared run: a run of their own costs a minute of Maestro starting.
 // - A flow whose header names a setup script (`# maestro-run: setup chain-continue-setup.mjs`, beside the flow) gets a
 //   run of its own: the script starts first with the sandbox's port, token and data folder, prints `ready` or the `-e KEY=value`
 //   line the flow needs, stays up through the run and is stopped (SIGTERM, which cleans up after it) once the run ends.
@@ -74,13 +77,23 @@ export function retryCount(value = '0') {
   return Number(value)
 }
 
+/** How long each flow took, in seconds, as a Maestro JUnit report says: name → seconds. */
+function flowSeconds(report) {
+  return new Map([...(report ?? '').matchAll(/<testcase [^>]*>/g)].map(([tag]) => [tag.match(/\bname="([^"]*)"/)?.[1], Number(tag.match(/\btime="([\d.]+)"/)?.[1])]))
+}
+
 /**
  * Each of `files`' outcome in one attempt, from its Maestro JUnit report (null when Maestro wrote none) and whether
- * the attempt `passed`.
+ * the attempt `passed`, with the `seconds` it took where the report says so.
  */
 export function outcomes(files, report, passed) {
   const failed = report === null ? [] : failedFlows(report)
-  const named = files.map((file) => ({ flow: basename(file), ok: !failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')) }))
+  const took = flowSeconds(report)
+  const named = files.map((file) => {
+    const ok = !failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml'))
+    const seconds = took.get(basename(file, '.yaml'))
+    return { flow: basename(file), ok, ...(seconds ? { seconds } : {}) }
+  })
   // A failed attempt whose report names none of them (no report, or Maestro died first) failed them all.
   if (passed || named.some((o) => !o.ok)) return named
   return named.map(({ flow }) => ({ flow, ok: false, unreported: true }))
@@ -292,11 +305,11 @@ async function main() {
   }
   const retries = retryCount(values.retries)
   const minutes = minuteLimit(values.minutes)
-  const runs = repeated(planRuns(flows), values.repeat)
   const box = sandbox(values.name)
   // By default the phone this computer covers; CI covers the other (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os).
   const phones = values.devices ? list(values.devices).map(phoneOf) : sandboxPhones(box.name, list(values.phones ?? coveredPhone))
   if (!phones.length) throw new Error('No phone to run on: --phones and --devices take at least one.')
+  const runs = repeated(planRuns(flows, phones.length), values.repeat)
   if (values['dry-run']) {
     for (const [i, run] of runs.entries()) {
       console.log(`\n== ${heading(run, i, runs.length)}`)

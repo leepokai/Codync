@@ -186,6 +186,9 @@ pub const AUTH_REQUIRED: i64 = -32000;
 pub const INTERNAL_ERROR: i64 = -32603;
 /// An adapter's category for an agent that quit or went quiet before it answered: nothing was refused.
 pub const NO_ANSWER: &str = "no_answer";
+/// Kimi Code's refusal of a prompt while it counts another turn as running (`data.code` `turn.agent_busy`), as a
+/// category ([`refused_as_busy`]).
+const AGENT_BUSY: &str = "agent_busy";
 /// Mistral Vibe's code for both a rate limit and an exhausted allowance (`vibe/acp/exceptions.py`); only
 /// `data.reason == "usage_limit"` tells the allowance apart, as a rate limit passes once retried.
 const VIBE_RATE_LIMITED: i64 = -31001;
@@ -226,6 +229,11 @@ pub fn signed_out(r: &RpcError) -> bool {
 /// stream ended with one ("The Claude Agent session has ended") until the session is closed.
 pub fn may_end_session(e: &anyhow::Error) -> bool {
     e.chain().filter_map(|c| c.downcast_ref::<RpcError>()).any(|r| r.code == INTERNAL_ERROR && r.kind.is_none())
+}
+
+/// Whether the agent refused a prompt unread because it counts another turn as running.
+pub fn refused_as_busy(e: &anyhow::Error) -> bool {
+    e.chain().filter_map(|c| c.downcast_ref::<RpcError>()).any(|r| r.kind.as_deref() == Some(AGENT_BUSY))
 }
 
 /// A way an agent fails that the host itself recognizes, kept as a type so usage
@@ -317,7 +325,8 @@ pub(crate) fn rpc_error(e: &Value) -> RpcError {
         .or(e["data"]["category"].as_str())
         .map(str::to_owned)
         .filter(|k| !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
-        .or_else(|| vibe_kind(e));
+        .or_else(|| vibe_kind(e))
+        .or_else(|| (e["data"]["code"] == "turn.agent_busy").then(|| AGENT_BUSY.to_owned()));
     RpcError { code: e["code"].as_i64().unwrap_or_default(), message, kind }
 }
 

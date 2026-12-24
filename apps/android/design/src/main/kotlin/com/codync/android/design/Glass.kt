@@ -111,6 +111,12 @@ private fun edgeScrim(solid: Float, top: Boolean): Brush {
     }) { list() }
 }
 
+/**
+ * Set over a page that needn't follow the app's theme (an artifact's): glass there holds enough of the app's own ground
+ * for the app's ink to read on it, on a white page in the dark theme as on a black one in the light (iOS `glassOverPage`).
+ */
+val LocalGlassOverPage = staticCompositionLocalOf { false }
+
 /** How strongly glass frosts what's behind it. */
 enum class GlassStyle { Regular, Clear, Menu }
 
@@ -126,6 +132,7 @@ enum class GlassStyle { Regular, Clear, Menu }
         tint.isSpecified -> tint
         style == GlassStyle.Clear -> if (dark) Color(0x33000000) else Color(0x33FFFFFF)
         style == GlassStyle.Menu -> if (dark) Color(0xB8262626) else Color(0xC7FAFAFA)
+        LocalGlassOverPage.current -> Palette.glass.copy(alpha = .93f)
         dark -> Color(0xA8222222)
         else -> Color(0xC2FFFFFF)
     }

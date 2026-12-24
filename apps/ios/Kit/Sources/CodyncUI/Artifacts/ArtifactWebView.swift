@@ -8,48 +8,38 @@ import WebKit
 struct ArtifactWebView: UIViewRepresentable {
     let artifactId: String
     let html: ArtifactCache.HTML
-    /// The chat card's preview: no touches, and the artifact opens nothing.
-    var interactive = true
+    /// In the viewer, which its page fills: what lies over it. None in the chat card's preview, which takes no touches and
+    /// opens nothing.
+    var cover: ArtifactPage.Cover?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.userContentController.addUserScript(Self.viewport)
-        let view = WKWebView(frame: .zero, configuration: configuration)
+    func makeUIView(context: Context) -> ArtifactPage {
+        let view = ArtifactPage()
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         // In the viewer the page scrolls under the sheet's bar, softly, as the chat does under its own.
-        if #available(iOS 26, *) { view.scrollView.topEdgeEffect.style = .soft }
+        view.scrollView.topEdgeEffect.style = .soft
         return view
     }
 
-    func updateUIView(_ view: WKWebView, context: Context) {
+    func updateUIView(_ view: ArtifactPage, context: Context) {
         let coordinator = context.coordinator
-        coordinator.interactive = interactive
-        view.isUserInteractionEnabled = interactive
+        coordinator.interactive = cover != nil
+        view.isUserInteractionEnabled = cover != nil
+        view.cover = cover
         let origin = Self.origin(artifactId)
         let shown = "\(artifactId)@\(html.updatedAt)"
         guard coordinator.shown != shown else { return }
         coordinator.shown = shown
         coordinator.origin = origin?.host
-        view.loadHTMLString(html.text, baseURL: origin)
+        view.load(html.text, at: origin)
     }
 
     /// Never resolves: relative links go nowhere, and the artifact gets an origin to keep its storage under.
     static func origin(_ artifactId: String) -> URL? {
         URL(string: "https://\(artifactId.lowercased()).artifact.codync.invalid/")
     }
-
-    /// An artifact written without a viewport would lay out 980 points wide and show tiny on a phone.
-    private static let viewport = WKUserScript(source: """
-        if (!document.querySelector('meta[name="viewport"]')) {
-          const meta = document.createElement('meta');
-          meta.name = 'viewport';
-          meta.content = 'width=device-width, initial-scale=1';
-          document.head.appendChild(meta);
-        }
-        """, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var interactive = true
@@ -59,6 +49,10 @@ struct ArtifactWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
             decisionHandler(policy(for: action))
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation?) {
+            (webView as? ArtifactPage)?.tellBottom()
         }
 
         /// The artifact's own document (its #anchors too) and the frames it embeds load here; a link the user follows

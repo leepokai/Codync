@@ -441,7 +441,7 @@ doubles the write cost on API billing.
 | Trigger | When | Why |
 |---|---|---|
 | **End of turn** | `used ≥ min(0.75 × size, 200k)` when a turn ends, leaving room for the summary (about 20k tokens) | The cache is hot, so reading the history costs ≈1/10. Nothing stalls mid-task. |
-| **Rebase** (was *Idle*) | At rest, main lane only, when either has come ([warm patch and rebase](../plans/cold-rebase.md#the-rule)): a warm patch other than memory waits, and the cache is at `warm_for` − 5 min (`warm_for` ≥ 30 min, read at most an hour) or past `cold_after`; or `used` is past the idle size, at the bot's *Idle time* (recommended: that same moment before the cache expires, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
+| **Rebase** | At rest, main lane only, when either has come ([warm patch and rebase](../plans/cold-rebase.md#the-rule)): a warm patch other than memory waits, and the cache is at `warm_for` − 5 min (`warm_for` ≥ 30 min, read at most an hour) or past `cold_after`; or `used` is past the idle size, at the bot's *Idle time* (recommended: that same moment, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings; one [beside its work](../features/context-and-memory/compact-beside-work.md) only compacts. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
 | **Rollover** | Any of: (1) returning with a cold cache and `used ≥ 100k`; (2) away ≥ 8 hours with ≥ 3 compactions; (3) the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
 | **Safety net** | A single turn fills the window | The harness's own auto-compaction |
 
@@ -511,8 +511,8 @@ therefore still rolls over sooner than needed. A compaction Claude Code reports 
   "conversations being compacted over and over" in 2.1.301.
 - One issue reported 211 compactions in a single session.
 
-Group rooms and routines are never compacted early. Most are not revisited, so the cost isn't spent ahead
-of time.
+Group rooms and routines are never compacted early, but for a routine's thread beside its own work: most are not
+revisited.
 
 **Before a host-initiated compaction:**
 
@@ -532,8 +532,9 @@ How the keep-list is passed:
 The keep-list:
 
 - **Verbatim:** the last user request, and every "don't / 不要".
-- **Exact identifiers:** paths, URLs and ids (OpenClaw keeps "exact opaque identifiers").
-- **Kept:** decisions with reasons, pending tasks with the next step, and who said what in rooms.
+- **Exact identifiers:** paths, URLs, ids (OpenClaw keeps "exact opaque identifiers"), worktree, branch and PR.
+- **Kept:** each background job with its id and what to do when it ends, decisions with reasons, pending tasks with
+  the next step, and who said what in rooms.
 - **Left out:** what Codync's `codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`
   and `warm_patch` tags hold, because the host gives them again after the summary
   (`chat::context::keep_list`, built from `prompt::Tag`). Guidance, not a guarantee: the profile sent again still

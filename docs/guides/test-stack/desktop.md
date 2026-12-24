@@ -14,6 +14,16 @@ npm run e2e            # in a second shell: e2e/*.spec.ts against that sandbox
 
 `e2e/sandbox.ts` finds the sandbox from its `sandbox.json` and attaches to its main window; `e2e/smoke.spec.ts` checks the app renders and runs against the sandbox's own host. A spec reaches the main process only through the `window.codync` bridge, as the renderer does. One worker per worktree, since one app runs per sandbox; worktrees run in parallel with each other.
 
+## Contents
+
+- [Menu shortcuts and System Events](#menu-shortcuts-and-system-events)
+- [Temporary files](#temporary-files)
+- [What a spec leaves and finds in the sandbox](#what-a-spec-leaves-and-finds-in-the-sandbox)
+- [Desktop e2e in CI](#desktop-e2e-in-ci)
+- [A shard of the desktop e2e](#a-shard-of-the-desktop-e2e)
+- [Windows in CI](#windows-in-ci)
+- [The app's own host on Windows](#the-apps-own-host-on-windows)
+
 ## Menu shortcuts and System Events
 
 Keys sent over the DevTools protocol never reach the app menu's shortcuts (⌘F, ⌘G): `e2e/find.spec.ts` picks those menu items through System Events instead, so it runs on macOS only and needs Accessibility access for the terminal running Playwright.
@@ -28,7 +38,7 @@ A run's temporary files (Playwright's trace recordings of each test, about 10 GB
 
 | When you | Read |
 |---|---|
-| Write a spec that opens a panel, sets a pref or restarts the host | [What a spec leaves and finds](#what-a-spec-leaves-and-finds-in-the-sandbox) |
+| Write a spec that opens a panel, sets a pref or restarts the host, or the spelling dictionary's version is wrong | [What a spec leaves and finds](#what-a-spec-leaves-and-finds-in-the-sandbox) |
 | See a spec fail now and then | [Flaky tests](flaky.md) |
 | See a spec fail in CI | [In CI](#desktop-e2e-in-ci) |
 
@@ -41,6 +51,8 @@ The sandbox keeps its prefs (localStorage) between runs, so a spec that needs a 
 A sandbox in no account (no Clerk test account, as in a CI run from a fork) would open on the welcome, so `attach()` goes on without one as its "Continue without an account" does; a signed-in sandbox clears that again.
 
 A login profile a spec made is removed with `dropLoginProfile`, which first leaves an open sign-in and then waits until the host lets go of it, so a failed run leaves nothing for the next one.
+
+**The spelling dictionary.** Electron downloads one on Linux, so there `npm run dev -- --cdp` first copies the one in `apps/desktop/e2e/spelling/` into the sandbox's app data (`desktop/Dictionaries`), and no spec waits for the network. When an Electron update asks for another version, `text-menu.spec.ts` fails; [its README](../../../apps/desktop/e2e/spelling/README.md) says how to replace it. macOS and Windows check with the system's dictionary.
 
 **The host.** A spec can freeze the sandbox's host (`freezeHost`), not restart it: once that host exits, `npm run dev` stops the app too (`apps/desktop/tools/dev.mjs`). What a host restart does is tested in the host's own end-to-end tests (`host/tests/handoff_e2e.rs`, `agent_kept_e2e.rs`). To walk one in the app, start the sandbox with `CODYNC_HOST_BIN` naming a script that runs the real host with the arguments it gets, stops and starts it again when told, and passes on the signal `npm run dev` ends it with, so the app stays open in between (done on macOS for #1476).
 
@@ -91,7 +103,7 @@ A spec that can't work on Windows skips itself with its reason (`test.skip(proce
 
 A spec that fails on Windows for a bug in the app is `test.fixme` there until it is fixed, naming its issue; none is today.
 
-The Windows runner's window is about 1000 px wide, so a panel's tabs can be narrow enough (80 px) to hide an unselected tab's close button until it is hovered: a spec hovers the tab first, as a user's pointer does (#1269). A spec that leaves a chat right after starting a turn there must first wait for that turn's reply in the open chat: one that lands after the chat is left gives the row the white unread dot, which a check for no dot reads as a failure on a slow runner (#1270, `waiting-cards.spec.ts`).
+The Windows runner's window is about 1000 px wide, so a panel's tabs can be narrow enough (80 px) to hide an unselected tab's close button until it is hovered: a spec hovers the tab first, as a user's pointer does (#1269). A spec that leaves a chat right after starting a turn there must first wait for that turn's reply in the open chat: one that lands after the chat is left gives the row the white unread dot, which a check for no dot reads as a failure on a slow runner (#1270, `waiting-cards.spec.ts`). The window's bar has 70 px more for a title on Windows and Linux than on macOS, where it keeps 84 px clear for the traffic lights (`window-bar.css`), and each system draws the text in its own font. So a name that is just cut on a Mac can fit whole on Windows (`title-bar.spec.ts`, both tries, run 51458621922, December 2026): a spec that needs a cut title gives it a name well over the room, not a few pixels.
 
 The app's own host is tested in [a job of its own](#the-apps-own-host-on-windows).
 

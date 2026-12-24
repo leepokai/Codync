@@ -95,6 +95,7 @@ boa_interner = "0.21.1"
 
 [dev-dependencies]
 codync-agent = { path = "crates/agent", features = ["test-support", "usage"] }
+codync-network = { path = "crates/network", default-features = false, features = ["test-support"] }
 common = { package = "codync-test-support", path = "tests/common" }
 
 [target.'cfg(target_os = "macos")'.dependencies]

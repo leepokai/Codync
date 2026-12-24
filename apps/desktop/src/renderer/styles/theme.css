@@ -51,6 +51,9 @@
   --roster-selected: rgba(26, 28, 31, 0.053);
   /* Grok's frosted floating surfaces (title pill, call bar). */
   --frosted: rgba(244, 244, 244, 0.82);
+  /* The message box over an artifact, whose page can be dark in a light app or light in a dark one: dense enough that
+     --text and --secondary read over white and over black. */
+  --glass: rgba(255, 255, 255, 0.92);
   /* The dim behind sheets and dialogs. */
   --scrim: rgba(0, 0, 0, 0.3);
   /* Sheets and dialogs: a card a step above the page, groups of rows and text fields as quiet
@@ -201,6 +204,7 @@
     --stroke-strong: rgba(255, 255, 255, 0.156);
     --roster-selected: rgba(255, 255, 255, 0.078);
     --frosted: rgba(35, 35, 35, 0.82);
+    --glass: rgba(45, 45, 45, 0.92);
     --scrim: rgba(0, 0, 0, 0.5);
     --sheet: #363636;
     --group: rgba(var(--text-rgb), 0.052);

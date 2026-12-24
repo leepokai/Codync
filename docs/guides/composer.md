@@ -33,6 +33,9 @@ the client.
   [every desktop text field](../design/ui-conventions.md#text-fields-right-click-menu-desktop).
 - The call, send, stop and interrupt actions share one button. Its symbol and
   colors transition without replacing the button or losing keyboard focus.
+- Over an open artifact it is the same composer with a draft of its own, and it folds
+  into a button: Collapse, a sent message, Escape on the desktop and Back on Android fold it
+  ([the artifact viewer](../features/artifacts/viewer.md#message-button-and-box)).
 - Attachment rows, mention suggestions and the conversation inspector animate
   both opening and closing. Rapid toggles cancel pending reveal callbacks.
   Reduced Motion removes these transitions.

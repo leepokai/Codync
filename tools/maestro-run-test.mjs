@@ -37,6 +37,9 @@ test('the report gives each flow its outcome; a failed attempt with none failed 
   assert.deepEqual(failedFlows(junit), ['b'])
   assert.deepEqual(outcomes(['/f/a.yaml', '/f/b.yaml'], junit, false), [{ flow: 'a.yaml', ok: true }, { flow: 'b.yaml', ok: false }])
   assert.deepEqual(outcomes(['/f/a.yaml'], null, true), [{ flow: 'a.yaml', ok: true }])
+  // As Maestro 2.14.0 writes it: how long each took goes along.
+  const timed = '<testsuite time="159.0"><testcase id="a" name="a" classname="a" time="37.0" status="SUCCESS"><properties/></testcase></testsuite>'
+  assert.deepEqual(outcomes(['/f/a.yaml'], timed, true), [{ flow: 'a.yaml', ok: true, seconds: 37 }])
   assert.deepEqual(outcomes(['/f/a.yaml'], null, false), [{ flow: 'a.yaml', ok: false, unreported: true }])
   assert.deepEqual(outcomes(['/f/a.yaml'], '<testsuite></testsuite>', false), [{ flow: 'a.yaml', ok: false, unreported: true }])
 })
@@ -122,7 +125,8 @@ const work = setInterval(() => {
 
 const version = JSON.parse(readFileSync(join(root, 'tools/maestro.json'), 'utf8')).version
 
-const jsonLines = (file) => readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+/** The whole lines of a file another process may be writing: one just made is empty, and its last line may be cut short. */
+const jsonLines = (file) => readFileSync(file, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line))
 
 /** A computer with sandboxes a, b, … of this worktree, each with its running iPhone and Android, and the stand-in Maestro. */
 function lab(names) {

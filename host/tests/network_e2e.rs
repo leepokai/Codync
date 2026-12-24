@@ -211,17 +211,22 @@ async fn two_computers() -> (Host, Host, String, String) {
 async fn list_lead(desk: &Host) {
     // The desk names the lead from its own listing of the laptop, which it takes when asked: until then the
     // request's notice could only show the address (`lead@laptop`).
+    list_on_laptop(desk, "lead").await;
+}
+
+/// The desk listed the laptop's `agent`.
+async fn list_on_laptop(desk: &Host, agent: &str) {
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let peers = desk.call("networkPeers", json!({})).await;
-            if computer(&peers, "laptop")["agents"].as_array().is_some_and(|a| a.iter().any(|a| a["id"] == "lead")) {
+            if computer(&peers, "laptop")["agents"].as_array().is_some_and(|a| a.iter().any(|a| a["id"] == agent)) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     })
     .await
-    .expect("the desk never listed the laptop's lead");
+    .expect("the desk never listed the laptop's bot");
 }
 
 #[tokio::test]
@@ -698,6 +703,60 @@ async fn an_answer_from_a_computer_under_ask_is_read_in_the_side_session_never_t
     let relayed = |e: &Value| is_final(e) && e["data"]["text"] == "Relayed: reply: answer";
     assert!(!chat["entries"].as_array().expect("entries").iter().any(relayed), "the chat never read it");
     drop(desk);
+}
+
+/// The desk's rule holds its bots' work for the laptop at Auto, as by default, and the laptop allows the desk: how the
+/// lead reads the desk is its own computer's rule alone. So each answer is read in its own chat, the second too, and one
+/// that another of the desk's bots helped with.
+#[tokio::test]
+async fn an_answer_is_read_in_the_chat_where_nobody_but_its_asker_spoke() {
+    let (desk, laptop, _reviewer, lead) = two_computers().await;
+    let scout = desk.bot("Scout").await;
+    for bot in ["Reviewer", "Scout"] {
+        list_modes(&desk, bot, &["bypassPermissions", "default"]);
+    }
+    let view = desk.call("setNetworkRules", json!({"rules": []})).await;
+    assert_eq!(view["networks"][0]["defaultAccess"], "auto");
+    let through_scout = format!("DELEGATE {scout} third");
+    for (asked, answer) in
+        [("first", "reply: first"), ("second", "reply: second"), (through_scout.as_str(), "Relayed: reply: third")]
+    {
+        laptop.call("send", json!({"botId": lead, "text": format!("DELEGATE reviewer@desk {asked}")})).await;
+        let read = format!("Relayed: {answer}");
+        laptop.wait_for(&lead, |e| is_final(e) && e["data"]["text"] == read).await;
+    }
+    assert!(held_to_asking(&desk, "Reviewer") && held_to_asking(&desk, "Scout"), "each worked at the desk's rule");
+}
+
+/// What a third party said on the way goes back in the answer at that party's level on the desk, told apart from the
+/// lead's own also where the desk holds both at Auto: the lead reads it in its side session, held to it, never in its own
+/// chat, though the laptop allows the desk everything.
+#[tokio::test]
+async fn an_answer_with_a_third_partys_words_is_read_at_that_partys_level() {
+    let (desk, laptop, _reviewer, lead) = two_computers().await;
+    laptop.bot("Helper").await;
+    for (host, bot) in [(&desk, "Reviewer"), (&laptop, "Helper"), (&laptop, "Lead")] {
+        list_modes(host, bot, &["bypassPermissions", "default"]);
+    }
+    list_on_laptop(&desk, "helper").await;
+    let helper_at_ask = json!([{"fromComputer": "laptop", "fromAgent": "helper", "toAgent": "*", "access": "ask"}]);
+    for (rules, level) in [(json!([]), "auto"), (helper_at_ask, "ask")] {
+        desk.call("setNetworkRules", json!({"rules": rules})).await;
+        let asked = format!("DELEGATE reviewer@desk DELEGATE helper@laptop {level} words");
+        laptop.call("send", json!({"botId": lead, "text": asked})).await;
+        let link = laptop.wait_for(&lead, |e| e["data"]["conversation"].is_object()).await;
+        let talk = link["data"]["conversation"]["id"].as_str().expect("the conversation").to_owned();
+        let read = format!("Relayed: Relayed: reply: {level} words");
+        laptop.wait_for(&talk, |e| is_final(e) && e["data"]["text"] == read).await;
+        assert!(held_to_asking(&laptop, "Lead"), "held while it read it");
+        let answer = format!("Relayed: reply: {level} words");
+        let said = laptop.conversation(&link).await;
+        let answer = said.iter().find(|e| e["data"]["text"] == answer).expect("the desk's answer");
+        assert_eq!(answer["data"]["level"], level, "{answer}");
+        let chat = laptop.call("history", json!({"botId": lead})).await;
+        let in_chat = chat["entries"].as_array().expect("entries").iter().any(|e| e["data"]["text"] == read);
+        assert!(!in_chat, "the chat never read it");
+    }
 }
 
 /// A conversation with a computer under `ask` settles and its conclusion wakes the bot's own chat, never held, framed

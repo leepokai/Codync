@@ -46,6 +46,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -87,6 +88,8 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         private set
     private lateinit var scenario: ActivityScenario<ComponentActivity>
     private var beside: ActivityScenario<ComponentActivity>? = null
+    /** How tall the keyboard is, in dp: 0 while it is away. */
+    private var keyboard = 0
 
     /** Opens the app on a phone [width] by [height] dp, as [account] leaves it once it has loaded. */
     fun start(width: Int, height: Int, paired: Boolean, account: (AccountContext) -> AccountContext) {
@@ -133,15 +136,24 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)).recycle()
     }
 
-    /** The status bar's and the gesture bar's room, which the system under the test leaves out. */
+    /** The status bar's and the gesture bar's room, which the system under the test leaves out, and the [keyboard]'s. */
     private fun phoneBars(content: View) {
         val density = content.resources.displayMetrics.density
-        val bars = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, (STATUS_BAR * density).toInt(), 0, 0))
-            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, (GESTURE_BAR * density).toInt()))
-            .build()
-        ViewCompat.setOnApplyWindowInsetsListener(content) { _, _ -> bars }
+        ViewCompat.setOnApplyWindowInsetsListener(content) { _, _ ->
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, (STATUS_BAR * density).toInt(), 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, (GESTURE_BAR * density).toInt()))
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, (keyboard * density).toInt()))
+                .build()
+        }
         ViewCompat.requestApplyInsets(content)
+    }
+
+    /** The keyboard comes up, as it does on a phone for the text field that has the cursor. Nothing draws in its place. */
+    fun keyboard() {
+        keyboard = KEYBOARD
+        scenario.onActivity { ViewCompat.requestApplyInsets(it.findViewById(android.R.id.content)) }
+        settle()
     }
 
     /**
@@ -255,7 +267,11 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     /** Touches what is called [label]. A touch that changes nothing missed it, and the picture would be of another screen. */
     private fun act(label: String, touch: SemanticsNodeInteraction.() -> Unit) {
         val before = said()
-        topmost(label).assertIsDisplayed().touch()
+        val node = topmost(label).assertIsDisplayed()
+        check(keyboard == 0 || middle(node) < compose.onRoot().fetchSemanticsNode().size.height - with(compose.density) { keyboard.dp.toPx() }) {
+            "\"$label\" is under the keyboard."
+        }
+        node.touch()
         settle()
         if (said() == before) throw AssertionError("Touching \"$label\" changed nothing. Is it further down (reach) or under something?")
     }
@@ -317,6 +333,8 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         /** A Pixel 7's bars, in dp. */
         const val STATUS_BAR = 52
         const val GESTURE_BAR = 24
+        /** Gboard's height on it, the gesture bar's room included, in dp. */
+        const val KEYBOARD = 312
         val OUT: String = requireNotNull(System.getProperty("codync.uiScreenshots"))
     }
 }

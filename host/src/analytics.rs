@@ -64,10 +64,10 @@ pub use turbo::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 pub use turns::{
     Carried, CompactionFailure, IdleBy, IdleHold, IdleStop, IdleTimer, Knows, Missed, NetworkWait, ProjectWithheld,
     Rebase, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind,
-    SessionStart, Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_build_installed,
-    agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned,
-    agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user, agent_tools_missing,
-    approval_cut, approval_unmatched, cache_warming_applied, chat_model_picked, context_compacted,
+    SessionStart, Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, WorkBeside,
+    agent_build_installed, agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired,
+    agent_returned, agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user,
+    agent_tools_missing, approval_cut, approval_unmatched, cache_warming_applied, chat_model_picked, context_compacted,
     context_compaction_failed, context_rolled_over, decision_answer_waited, fallback_flapped, fallback_missed,
     fallback_reason_missing, handoff_carried, memory_notice, message_steered, model_fell_back, network_wait,
     opencode_logins_imported, parting_pass_cut, plugin_skills_checked, project_folder_withheld,
@@ -103,6 +103,9 @@ pub enum NetworkStage {
     /// An answer came to a request whose letter Stop took back before it went to a computer that was away: it went
     /// after all.
     TakenBackAnswered,
+    /// An answer didn't go at the level it carries (a Codync too old to read one, an agent there nothing can hold to it):
+    /// whoever asked heard why instead.
+    LevelUnread,
     /// A turn or a side question under a rule's ceiling (`auto`, `ask`) didn't start: the bot's agent has no mode careful
     /// enough.
     Ceiling,
@@ -126,6 +129,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Reply => "reply",
         NetworkStage::Receive => "receive",
         NetworkStage::TakenBackAnswered => "taken_back_answered",
+        NetworkStage::LevelUnread => "level_unread",
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
         NetworkStage::CloudInvite => "cloud_invite",

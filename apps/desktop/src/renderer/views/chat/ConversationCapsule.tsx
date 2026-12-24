@@ -51,10 +51,10 @@ export function ConversationCapsule({ owner, entries }: { owner: string; entries
         {failed ? <Icon name="exclamationmark.triangle.fill" size={10} color="var(--danger)" /> : null}
         {face ? <PartyMark bot={face} size={18} /> : null}
         {lead ? <Text size="footnote">{fill(tr(lead), { count: String(count) })}</Text> : null}
-        <Text size="footnote" weight="semibold" tone={failed ? 'danger' : 'text'} truncate className="conversation-name">{label ?? name}</Text>
+        <Text size="footnote" weight="semibold" tone={failed ? 'danger' : 'text'} truncate>{label ?? name}</Text>
         {place ? <Text size="footnote" tone="secondary">{fill(tr('on {computer}'), { computer: place })}</Text> : null}
         {app ? <Text size="footnote" tone="secondary">· {app}</Text> : null}
-        {topic ? <Text size="footnote" tone="text" truncate className="conversation-topic">· {topic}</Text> : null}
+        {topic ? <Text size="footnote" tone="text" truncate="first">· {topic}</Text> : null}
         {working ? (
           <span className="conversation-orb" role="img" aria-label={tr('Working')} title={tr('Working')}><ThinkingOrb size={13} color="var(--secondary)" /></span>
         ) : state ? <Text size="footnote" tone={attention ? 'attention' : failed ? 'danger' : 'secondary'}>· {tr(state)}</Text> : null}
@@ -73,7 +73,7 @@ export function ConversationCapsule({ owner, entries }: { owner: string; entries
 export function ConversationHeader({ conversation }: { conversation: Bot }) {
   const store = useStore()
   const sides = sidesOf(conversation, store.bots)
-  const name = (text: string) => <Text size="body" weight="medium" tone="text" truncate title={text}>{text}</Text>
+  const name = (text: string) => <Text size="body" weight="medium" tone="text" truncate>{text}</Text>
   const [left, right] = sides ?? []
   return (
     <HStack as="span" gap={8} className="conversation-header">

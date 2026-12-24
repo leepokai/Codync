@@ -69,7 +69,7 @@ export function SettingsView({ page, setPage }: { page: SettingsPage; setPage: (
                   <IconSlot width={18} tone="secondary">
                     <Icon name={item.icon} size={13} />
                   </IconSlot>
-                  <Text truncate grow>{tr(item.title)}</Text>
+                  <Text grow>{tr(item.title)}</Text>
                 </Action>
               ))}
             </Fragment>
@@ -162,7 +162,7 @@ function GeneralSettings() {
       <CardSection title="Account" footer={account.errorMessage}>
         <div className="settings-row">
           <Icon name="person.crop.circle" size={26} color="var(--secondary)" />
-          <VStack grow className="settings-stack">
+          <VStack grow="words" className="settings-stack">
             <Text truncate>
               {account.isSignedIn ? (account.user?.email ?? tr(`Signed in`)) : tr(`Not signed in`)}
             </Text>
@@ -175,7 +175,7 @@ function GeneralSettings() {
               {account.isBusy ? 'Please wait…' : 'Sign out'}
             </Button>
           ) : (
-            <>
+            <HStack gap={10} wrap>
               <Button kind="secondary" onClick={() => void account.signIn('apple')} disabled={account.isBusy}>
                 Apple
               </Button>
@@ -185,7 +185,7 @@ function GeneralSettings() {
               <Button kind="secondary" onClick={() => void account.signIn('github')} disabled={account.isBusy}>
                 GitHub
               </Button>
-            </>
+            </HStack>
           )}
         </div>
       </CardSection>
@@ -388,7 +388,7 @@ function UpdateSettings() {
           ...(updates.error
             ? [
                 <div key="error" className="settings-row settings-appear">
-                  <Text tone="attention" grow>{tr(updates.error)}</Text>
+                  <Text tone="attention" grow="words">{tr(updates.error)}</Text>
                   <Button kind="secondary" onClick={() => window.codync.updates.check()} disabled={updates.checking}>
                     Retry
                   </Button>

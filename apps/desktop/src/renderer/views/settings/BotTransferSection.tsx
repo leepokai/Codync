@@ -25,7 +25,7 @@ export function BotTransferSection() {
     <>
       <CardSection title="Bots" footer={footer}>
         <HStack gap={8} className="settings-row">
-          <VStack grow className="settings-stack">
+          <VStack grow="words" className="settings-stack">
             <Text>{tr('Import bots')}</Text>
             <Text size="caption" tone="secondary">{tr('From a Codync export, or agents exported from Grok Bot.')}</Text>
           </VStack>
@@ -33,7 +33,7 @@ export function BotTransferSection() {
         </HStack>
         {local.hello?.botExport ? (
           <HStack gap={8} className="settings-row">
-            <VStack grow className="settings-stack">
+            <VStack grow="words" className="settings-stack">
               <Text>{tr('Export bots')}</Text>
               <Text size="caption" tone="secondary">{tr('Every bot and group chat with its instructions, skills, routines and memories, in one .zip file.')}</Text>
             </VStack>

@@ -145,8 +145,8 @@ export function MemoryCard({ botId }: { botId: string }) {
           ...(view.dreams.length ? [] : [<div key="empty" className="memory-empty"><Icon name="moon" size={20} color="var(--tertiary)" /><span>{tr('No dreams yet.')}</span></div>]),
           ...view.dreams.map((dream) => <div className="memory-content fade-in" key={dream.id}>
             <strong>{relativeTime.day(dream.at, tr)}{dream.undone ? tr(' · undone') : ''}</strong>
-            {dream.added.map((c) => <Text key={`a${c.id}`} tone="added" className="line-clamp memory-clamp" title={c.text}>+ {c.text}</Text>)}
-            {dream.archived.map((c) => <Text key={`r${c.id}`} tone="removed" className="line-clamp memory-clamp" title={c.text}>− {c.text}</Text>)}
+            {dream.added.map((c) => <Text key={`a${c.id}`} tone="added" className="line-clamp memory-clamp">+ {c.text}</Text>)}
+            {dream.archived.map((c) => <Text key={`r${c.id}`} tone="removed" className="line-clamp memory-clamp">− {c.text}</Text>)}
             {(dream.files ?? []).map((f) => <span key={`f${f.version}`} className="memory-muted">{tr('Added to {name}').replaceAll('{name}', () => f.name)}</span>)}
           </div>),
         ]}

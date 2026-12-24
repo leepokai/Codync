@@ -7,7 +7,7 @@ import { Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Sheet } from '../../components/Overlay'
 import { PageFrame } from '../../components/PageFrame'
-import { HStack, IconSlot } from '../../components/Stack'
+import { IconSlot } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { prefs, usePref } from '../../lib/prefs'
 import { connectedThrough } from '../../lib/relay-copy'
@@ -164,7 +164,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           {bar.title ? createPortal(<>
           <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => (bot ? pairName(bot, store.bots) : tr('Conversation')))} title={tr('View conversation details')}>
             {bot && !bot.conversation ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
-            {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate title={bot?.name}>{bot?.name ?? ''}</Text>}
+            {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>}
             <DevServerTitle summary={devServers} />
             {/* Grok Bot's hint on hover: the pill opens the details. */}
             <span className="title-pill-chevron">
@@ -252,10 +252,10 @@ function ConnectionSubtitle() {
   })()
   const spoken = tr(description)
   return (
-    <HStack as="span" gap={6} className="title-pill-subtitle title-detail" title={`${store.hostName} · ${spoken}`} aria-label={`${store.hostName}, ${spoken}`}>
-      <IconSlot width={12}>{connecting ? <Spinner size={12} /> : <Icon name={symbol} size={8} weight="medium" />}</IconSlot>
-      <Text size="caption" weight="medium" truncate>{store.isAsleep ? spoken : tr(store.connectionLabel)}</Text>
-    </HStack>
+    <>
+      <IconSlot width={12} tone="secondary">{connecting ? <Spinner size={12} /> : <Icon name={symbol} size={8} weight="medium" />}</IconSlot>
+      <Text size="caption" weight="medium" tone="secondary" truncate="whole" title={`${store.hostName} · ${spoken}`} aria-label={`${store.hostName}, ${spoken}`}>{store.isAsleep ? spoken : tr(store.connectionLabel)}</Text>
+    </>
   )
 }
 

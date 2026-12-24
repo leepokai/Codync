@@ -52,9 +52,6 @@
   opacity: 0;
   transform: translateY(-8px);
 }
-.title-pill-subtitle {
-  color: var(--secondary);
-}
 
 .transcript-frame {
   position: absolute;
@@ -503,7 +500,6 @@ button.bubble-quote:focus-visible {
   border-radius: var(--radius-pill);
   background: var(--field);
   color: var(--secondary);
-  white-space: nowrap;
 }
 .conversation-capsule:hover:enabled {
   background: var(--field);
@@ -512,15 +508,8 @@ button.bubble-quote:focus-visible {
   color: var(--danger);
 }
 /* Too long for its line, what it was about gives way first, then the name; the rest is never cut. */
-.conversation-capsule > * {
+.conversation-capsule > :not(.truncate) {
   flex: none;
-}
-.conversation-capsule > .conversation-name {
-  flex: 0 1 auto;
-  min-width: 1.5em;
-}
-.conversation-capsule > .conversation-topic {
-  flex: 0 9999 auto;
 }
 .conversation-chevron {
   display: flex;

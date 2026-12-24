@@ -2,9 +2,9 @@
    and message box, with what the thread runs on in a row over the box. */
 
 /* What a conversation runs on, a quiet chip in the message box's row that opens its choices. */
+/* Names give way before the app's own word for one (`truncate="whole"`). */
 .thread-option {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 0 1e6 auto;
   display: flex;
   align-items: center;
   gap: var(--space-6);
@@ -13,7 +13,10 @@
   color: var(--secondary);
   transition: background-color var(--hover);
 }
-.thread-option > :not(.truncate) {
+.thread-option:has(> .truncate-whole) {
+  flex-shrink: 1;
+}
+.thread-option > :not(.truncate, .truncate-whole) {
   flex: none;
 }
 .thread-option:not(:disabled, .static):hover,
@@ -53,14 +56,9 @@
 .window-bar-status > :last-child {
   margin-right: var(--space-8);
 }
-.window-bar-status > :not(.title-detail),
-.thread-chat-status > :not(.title-detail, .spacer) {
+.window-bar-status > :not(.truncate-first),
+.thread-chat-status > :not(.truncate-first, .spacer) {
   flex: none;
-}
-/* Narrower than a word it hides whole (the title's tooltip has it too), where a piece of its "…" would show. */
-.window-bar-status > .title-detail,
-.thread-chat-status > .title-detail {
-  clip-path: inset(0 max(0px, (40px - 100%) * 1e3) 0 0);
 }
 
 /* As a tab of a bot's panel there is no window's bar: the thread's status sits on top of it across its width, its tab

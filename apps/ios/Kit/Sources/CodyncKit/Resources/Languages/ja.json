@@ -2364,6 +2364,7 @@
   "Show usage for": "用量を表示するサービス",
   "On by default for the agents your bots run.": "ボットが使うエージェントはデフォルトでオンです。",
   "No reading yet": "まだ読み取れていません",
+  "Read from the agents on this computer.": "このコンピュータのエージェントから読み取っています。",
   "Out of date": "最新ではありません",
   "Premium requests": "プレミアムリクエスト",
   "Balance": "残高",

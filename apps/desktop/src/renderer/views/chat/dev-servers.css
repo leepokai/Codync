@@ -16,7 +16,7 @@
   font-size: var(--text-body);
   text-align: left;
 }
-/* The name takes the free space but keeps 80px; a server on many ports cuts its ports instead (the phones' rule). */
+/* The name takes the free space but keeps 80px; a server on many ports cuts its ports instead. */
 .dev-server-open .dev-server-name {
   flex: 1;
   min-width: 80px;

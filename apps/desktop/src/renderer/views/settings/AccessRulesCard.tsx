@@ -42,13 +42,15 @@ export function AccessRulesCard({ store, disabled, add, change, changeLocal }: {
         }
         return (
           <HStack key={key} gap={4} className="settings-row settings-appear">
-            <Text grow truncate>
+            <Text grow="words">
               {line}
               {/* Told apart from a bot of the same name. */}
               {row.toKind === 'app' ? <Text size="caption" tone="tertiary"> {tr('App')}</Text> : null}
             </Text>
-            <LevelPicker access={row.access} levels={levels} toKind={row.toKind} disabled={fixed(g.kind)} change={set} />
-            {canDelete(row, g) ? <IconButton title="Delete rule" icon="trash" disabled={disabled} onClick={() => change(g.kind, i, null)} /> : null}
+            <HStack gap={4}>
+              <LevelPicker access={row.access} levels={levels} toKind={row.toKind} disabled={fixed(g.kind)} change={set} />
+              {canDelete(row, g) ? <IconButton title="Delete rule" icon="trash" disabled={disabled} onClick={() => change(g.kind, i, null)} /> : null}
+            </HStack>
           </HStack>
         )
       })}
@@ -73,15 +75,17 @@ export function DefaultRow({ line, detail, defaultLevel, ...level }: Level & { l
   const name = tr(levelLabel(defaultLevel, { toKind }))
   return (
     <HStack gap={4} className="settings-row settings-appear">
-      <VStack grow className="settings-stack">
-        <Text truncate>{line}</Text>
+      <VStack grow="words" className="settings-stack">
+        <Text>{line}</Text>
         <Text size="caption" tone="secondary">{changed ? fill(tr('Default: {level}'), { level: name }) : tr('Default')}</Text>
         {detail ? <Text size="caption" tone="tertiary">{tr(detail)}</Text> : null}
       </VStack>
-      <LevelPicker {...level} defaultLevel={defaultLevel} />
-      {changed && !disabled ? <IconButton title="Restore default" icon="arrow.uturn.backward" onClick={() => change(defaultLevel)} /> : null}
-      {/* Its place kept, so the levels line up with the rows that have a button. */}
-      {!changed && !disabled ? <span className="access-tail" aria-hidden /> : null}
+      <HStack gap={4}>
+        <LevelPicker {...level} defaultLevel={defaultLevel} />
+        {changed && !disabled ? <IconButton title="Restore default" icon="arrow.uturn.backward" onClick={() => change(defaultLevel)} /> : null}
+        {/* Its place kept, so the levels line up with the rows that have a button. */}
+        {!changed && !disabled ? <span className="access-tail" aria-hidden /> : null}
+      </HStack>
     </HStack>
   )
 }

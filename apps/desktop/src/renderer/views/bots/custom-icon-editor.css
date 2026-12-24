@@ -1,6 +1,5 @@
 .custom-icon-editor { width: 100%; text-align: center; }
 .custom-icon-help { text-align: center; }
-.custom-icon-editor .styled-button { white-space: nowrap; }
 .custom-icon-url { display: flex; flex-direction: column; gap: var(--space-6); opacity: 0; transform: translateY(-4px); transition: opacity 160ms ease, transform 160ms ease; }
 .custom-icon-url.shown { opacity: 1; transform: translateY(0); }
 .custom-icon-url label { text-align: left; font-size: var(--text-callout); color: var(--secondary); }

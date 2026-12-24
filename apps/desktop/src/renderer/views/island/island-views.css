@@ -91,15 +91,10 @@
 .island-agent-name {
   font-size: var(--text-body);
   font-weight: 600;
-  white-space: nowrap;
 }
 .island-agent-subtitle {
   font-size: var(--text-callout);
   color: var(--secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
 }
 
 /* Overview: the bot in focus and its steps, the others as pills. */
@@ -191,12 +186,22 @@
   gap: var(--space-24);
   padding: 0 var(--space-20) 0 var(--space-24);
 }
+/* The shape keeps its size: a request or answers it has no room for are a scroll away. */
 .island-alert-text {
+  --edge-size: 24px;
+  --edge-gap: 9px;
+  /* No fill, only its blur: the card's glow goes on behind the text. */
+  --background: transparent;
   flex: 1;
   min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+.island-alert-text > * {
+  flex: none;
 }
 .island-alert .island-agent-name {
   font-size: 15px;
@@ -214,9 +219,6 @@
   font-family: var(--mono);
   font-size: var(--text-callout);
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .island-title {
   font-size: 17px;
@@ -226,10 +228,6 @@
   font-size: var(--text-callout);
   line-height: 1.4;
   color: var(--danger);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 .island-buttons {
   display: flex;
@@ -238,14 +236,14 @@
   flex-wrap: wrap;
 }
 .island .styled-button {
-  height: 32px;
   border-radius: 16px;
-  padding: 0 var(--space-14);
+  padding: var(--space-4) var(--space-14);
   font-size: var(--text-callout);
   font-weight: 500;
   gap: var(--space-8);
 }
 .island-key {
+  flex: none;
   min-width: 16px;
   height: 16px;
   box-sizing: border-box;
@@ -300,40 +298,34 @@
   gap: var(--space-8);
   padding: 0 18px;
 }
+/* In longer languages (de, fr) the reset goes under the rest. */
 .island-usage-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-10);
+  gap: var(--space-2) var(--space-8);
   font-size: var(--text-caption);
-  white-space: nowrap;
+}
+.island-usage-row .usage-bar {
+  min-width: 16px;
 }
 .island-usage-title {
-  width: 56px;
-  flex: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 56px;
 }
 .island-usage-value {
-  /* Grows past this for longer translations (de, fr); the bar gives way. */
   min-width: 64px;
   flex: none;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.island-usage-note {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.island-usage-note,
+.island-usage-reset {
+  margin-left: auto;
   text-align: right;
 }
 .island-usage-reset {
-  width: 76px;
-  flex: none;
-  text-align: right;
+  min-width: 76px;
   color: var(--secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Nothing running. */
@@ -383,7 +375,6 @@
   font: inherit;
   font-size: var(--text-caption);
   font-weight: 500;
-  flex: none;
 }
 .island-field {
   display: flex;

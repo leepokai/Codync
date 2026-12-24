@@ -58,8 +58,10 @@ export function DecisionCard({ entry, answering, respond, reply, sendNow }: {
                 onClick={() => respond(choice)}
               >
                 <OptionBadge>{answering === choice ? <Spinner size={12} /> : i + 1}</OptionBadge>
-                <Text size="body" weight={suggested === i ? 'semibold' : 'regular'} tone="text" className="decision-option-label">{choice}</Text>
-                {suggested === i ? <Text size="caption" tone="tertiary">{trNow('Suggested')}</Text> : null}
+                <HStack gap={10} wrap grow>
+                  <Text size="body" weight={suggested === i ? 'semibold' : 'regular'} tone="text" grow="words" className="decision-option-label">{choice}</Text>
+                  {suggested === i ? <Text size="caption" tone="tertiary">{trNow('Suggested')}</Text> : null}
+                </HStack>
               </Action>
             ))}
             {/* A plan's start card is answered in words by the plan thread's own message box. */}

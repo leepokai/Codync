@@ -368,7 +368,13 @@ async fn claude_code_in_the_sandbox_starts_with_files_only_it_can_reach() {
     let at = args.iter().position(|arg| arg == "--append-system-prompt-file").expect("instructions");
     assert!(args[at + 1].as_str().expect("text").contains("Be kind.\nBe brief."), "{args:?}");
     let own = place.root.join("data/launch").join(&bot);
-    assert_eq!(std::fs::read_dir(&own).expect("the bot's own folder").count(), 1);
+    let starts = || std::fs::read_dir(&own).expect("the bot's own folder").count();
+    if cfg!(target_os = "macos") {
+        assert_eq!(starts(), 1, "kept while Claude Code runs");
+    } else {
+        // The Linux sandboxes put locked files back after a turn, so the agent stops with it (`SandboxTurnEnded`).
+        common::eventually("its files go with Claude Code", Duration::from_secs(20), async || starts() == 0).await;
+    }
     place.host.call("deleteBot", json!({"botId": bot})).await;
     common::eventually("its folder goes with it", Duration::from_secs(20), async || !own.exists()).await;
 }

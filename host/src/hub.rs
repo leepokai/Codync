@@ -66,8 +66,8 @@ pub struct Runtime {
     pub fast_mode: codync_agent::config::FastModeSupport,
     /// The fallback the bot is on; `None` on its own agent (see `agent::fallback`).
     pub agent_step: Option<AgentStep>,
-    /// What a thread's agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): its task waits
-    /// on it.
+    /// What its agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): a thread's task waits on
+    /// it ([`shows_background`]), a bot's own chat only keeps its agent for it.
     pub background: Vec<BackgroundTask>,
     /// When the turn that ended last began ([`Hub::mark_turn_ended`]).
     pub(crate) ended: Option<i64>,
@@ -92,7 +92,13 @@ impl Runtime {
     }
 }
 
-/// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
+/// Whether what the agent of chat `id` runs in the background shows as work of that chat's, and keeps the computer awake:
+/// a thread's, whose task waits on it. In a bot's own chat it may be a server, meant to stay.
+fn shows_background(id: &str) -> bool {
+    crate::store::is_side_id(id) && !crate::store::is_group_chat_id(id)
+}
+
+/// A piece of work an agent reports running in the background: a command, a workflow, a monitor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundTask {
@@ -567,7 +573,7 @@ impl Hub {
             || before.lane != after.lane
             || before.fast_mode != after.fast_mode
             || before.agent_step != after.agent_step
-            || before.background != after.background
+            || (before.background != after.background && shows_background(id))
         {
             self.emit_bot(id);
             // A group shows what its busy member is doing.
@@ -650,7 +656,8 @@ impl Hub {
     }
 
     pub(crate) fn update_keep_awake(&self) {
-        let busy = self.runtime.locked().values().any(|r| r.status == BotStatus::Working || !r.background.is_empty());
+        let waits = |id: &str, r: &Runtime| !r.background.is_empty() && shows_background(id);
+        let busy = self.runtime.locked().iter().any(|(id, r)| r.status == BotStatus::Working || waits(id, r));
         self.keep_awake
             .locked()
             .set(busy || self.routines.keeps_awake() || crate::workflows::Workflows::keeps_awake(&self.store));
@@ -868,5 +875,33 @@ impl Hub {
 
     pub fn phone_connected(&self) -> bool {
         self.phone_clients.load(Ordering::Relaxed) > 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+
+    #[tokio::test]
+    async fn only_a_threads_background_work_is_told_to_the_clients() {
+        let hub = hub();
+        let chat = bot("b1", "Ada", "/tmp");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..chat.clone() };
+        for cfg in [&chat, &thread] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let task = BackgroundTask {
+            id: "w1".into(),
+            kind: BackgroundKind::Workflow,
+            name: "review".into(),
+            activity: None,
+            started_at: 0,
+        };
+        let mut events = hub.events.subscribe();
+        hub.set_runtime("b1", |r| r.background = vec![task.clone()]);
+        assert!(events.try_recv().is_err(), "a chat shows none of it");
+        hub.set_runtime("thread-1", |r| r.background = vec![task]);
+        assert!(events.try_recv().is_ok());
     }
 }

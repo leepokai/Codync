@@ -30,6 +30,7 @@ are Claude Code's own behavior; the adapter is ours, so a defect of the adapter 
 | Background shells it reported (`task_started`) get no end when Claude Code drops them as its session goes on after the turn was cut off (2026-12-05: 7 shells of a thread, gone for hours, still listed), so the thread read as `background` with nothing running | `host/crates/agent/src/native/claude.rs`: the adapter ends as `lost` a task Claude Code no longer lists in `system/background_tasks_changed`, and every task when its process exits (`Reader::listed`, `lose_running`; [#774](https://github.com/leepokai/Codync/issues/774)) | [#774](https://github.com/leepokai/Codync/issues/774) | Every reported task gets its end |
 | An `interrupt` while the `UserPromptSubmit` hooks run drops the message without its `--replay-user-messages` echo; messages queued behind the running one (`still_queued`) run after the interrupt; an `interrupt` written before the message it was meant for stops nothing (2.1.339); an `interrupt` that reaches the message still queued answers `cancelled: [<its uuid>]` and begins no turn, so no `result` comes. A stopped turn waited 15 s (`CANCEL_GRACE`) for the echo, then the host killed the agent | `host/crates/agent/src/native/claude/session.rs`: a cancelled turn ends at its `result` whatever is unread; the `interrupt` sets `cancel_queued` (`interrupt_cancel_queued_v1`), so queued messages are cancelled, not run (a Claude Code without it runs them as a turn of its own); a prompt holds the turn lock while its message is written, so a cancel's `interrupt` follows it; when the `interrupt`'s answer lists the prompt's message under `cancelled`, the prompt answers `cancelled` at once. `stop_forced` counts the kills that remain | none | Every message gets its echo or a `result` of its own, and an interrupt clears the queue |
 | The compaction summary is streamed as a plain synthetic user line (`isSynthetic: true`); `isCompactSummary` goes only to the transcript, where the line is `isVisibleInTranscriptOnly` (2.1.345, 2026-12-11). Codync's notices had no summary from 2026-12-07 on and handoffs carried none, and the summary read as the user's words | `host/crates/agent/src/native/claude.rs`: the line whose `uuid` is the `compact_boundary`'s `compact_metadata.preserved_segment.anchor_uuid` is the summary (`Reader::is_summary`), else (a compaction that kept no messages names no anchor) the synthetic user line right after the boundary; `isCompactSummary` still counts | none | Keep: the boundary leads to the summary whatever its flags |
+| A `/compact` that failed or was interrupted is answered like one that went through (`result` `success`, `is_error: false`); only its `system/status` line says `compact_result: "failed"` (2.1.354, 2026-12-23) | `host/crates/agent/src/native/claude.rs`: that line ends the compaction as `failed`, so the host neither counts it nor stops the agent for it | none | Its `result` says it failed |
 | `claude -p /usage` routed off the subscription (a gateway's `ANTHROPIC_BASE_URL` and key or token, or a `CLAUDE_CODE_USE_*` provider switch, in the environment or its settings' `env`) reports token costs with no plan limits, so the shown limits went stale (2.1.327) | `host/crates/agent/src/usage/claude.rs`: the check passes `--settings` with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `CLAUDE_CODE_USE_FOUNDRY` blank | [#372](https://github.com/leepokai/Codync/issues/372) | `/usage` reports the subscription's limits whatever the model routing |
 
 ## Contents
@@ -55,6 +56,7 @@ every scenario in `tools/agent-upstream/scenarios.mjs`, so a release that change
 - The usage-limit row: `limit` (a 429 with the Agent SDK's wording; the check sets `CLAUDE_CODE_MAX_RETRIES=0`).
 - The MCP tool-search row: `mcp` (`read_memory` must be in the first request's tools).
 - The background row (#774): `background`, in a thread, whose session reports such work.
+- Background work during a compaction: `compact-beside`.
 - Not rows, but what the adapter relies on: `model` (`set_model`), `mode` (`set_permission_mode`), `commands`
   (`initialize`'s `commands`, a user skill among them), `resume` (`--resume` after the host restarts), `deny`.
 
@@ -77,8 +79,8 @@ sends the same fields, read from `parent_tool_use_id` and `tool_use_result`):
   ends, one update's `_meta.claudeCode.toolResponse` holds `agentId`, `agentType`, `resolvedModel`, `totalTokens`,
   `totalDurationMs` and `totalToolUseCount`. A background one's `toolResponse` is `{isAsync: true, status:
   "async_launched", agentId, …}`, with no type and no totals ever; its later calls still name the `Agent` call.
-  The adapter holds the turn that launched it open until it finishes (in 0.113.0 nearly every `Agent` call is
-  launched this way), so its steps nest in that turn's; it never shows among the `async_task_*` work.
+  The native adapter ends the turn that launched it and lists it among the `async_task_*` work (`other`). In a thread
+  its first step after that opens a turn of the agent's own, until Claude Code's own turn about its end is over.
 - `host/crates/agent/src/events/claude.rs` reads these into `ToolCall.parent` and `ToolCall.subagent`; the host keeps
   them on the tool entries (`agent/bot/tool_entry.rs`, `merge_subagent`).
 
@@ -90,22 +92,10 @@ calls with none of the child's activity) send no such link, so their steps stay 
 
 ## Background work
 
-What a thread reads while Claude runs work apart from its turn. Claude Code's stream reports it as `system` lines
-`task_started` (`task_id`, `task_type`, `description`, `tool_use_id`), `task_progress` and `task_notification`
-(`status`); the adapter sends them as `async_task_spawned`, `async_task_progress` and `async_task_state_update`, the
-extension claude-agent-acp offered JetBrains AIR (`_meta.jetbrains.air` `asyncTasks` in its `initialize` answer), so the
-host's reading (`host/crates/agent/src/events/task.rs`) stayed as it was. How the host uses it:
-[background work its agent reports](../features/work.md#background-work-its-agent-reports). The captures in
-`host/crates/agent/tests/fixtures/claude-background/` are from claude-agent-acp 0.113.0 (2026-11-27); the native reader's
-own test is `claude_background_tasks_start_report_progress_once_and_end` (`host/crates/agent/src/native/tests.rs`).
-
-Claude Code 2.1.337 also writes `system/background_tasks_changed` (the whole list, `tasks: [{task_id, task_type,
-description}]`) as work goes to the background and ends, and reports a foreground command as a task too
-(`is_backgrounded: false`, started and ended within its tool call). A background end that comes after the model's
-last request of a turn began (`system/status` `requesting`) is queued: Claude Code answers it with a turn of its own
-right after the `result` (a new `system/init`, then the turn); one that comes earlier reaches the model within the
-turn (a `user` line with the `<task-notification>`). The captures `native/fixtures/claude-2.1.337-background-heard.jsonl`
-and `-unheard.jsonl` show both; `host/tests/native_claude_e2e.rs` drives the adapter on them.
+Work Claude Code runs apart from its turn (a command, a workflow, a subagent, a monitor): how its stream reports it, the
+turn it begins by itself when some ends, and what `/compact` and an `interrupt` do to it. Read
+[its background work](claude-code/background-work.md) when a thread or a chat misses a start or an end of it, or before
+you change how the adapter reports it.
 
 ## Prompt cache across a reopen
 

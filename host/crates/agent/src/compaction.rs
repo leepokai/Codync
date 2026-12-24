@@ -10,6 +10,10 @@ const NAMES: [&str; 3] = ["compact", "compress", "summarize"];
 /// Agents that run a compaction command they leave out of their list: Kilo handles `/compact` (checked on 7.8.32).
 const UNLISTED: [(&str, &str); 1] = [("kilo", "compact")];
 
+/// Agents that answer the command before they have compacted, and refuse every prompt until they have: Kimi Code
+/// (docs/upstream-agents/kimi-code.md).
+const ANSWERS_EARLY: [&str; 1] = ["kimi"];
+
 /// The prompt that makes `agent` (its id) compact its session, from the names of the commands it lists (with or
 /// without the leading `/`); none when it has none of them.
 pub fn command<'a>(agent: &str, listed: impl IntoIterator<Item = &'a str>) -> Option<String> {
@@ -19,6 +23,11 @@ pub fn command<'a>(agent: &str, listed: impl IntoIterator<Item = &'a str>) -> Op
         .find(|name| listed.contains(name))
         .or_else(|| UNLISTED.iter().find(|(id, _)| *id == agent).map(|&(_, name)| name))
         .map(|name| format!("/{name}"))
+}
+
+/// Whether `agent` has compacted by the time it answers the prompt of [`command`], and so takes the next one.
+pub fn done_when_answered(agent: &str) -> bool {
+    !ANSWERS_EARLY.contains(&agent)
 }
 
 #[cfg(test)]

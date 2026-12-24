@@ -335,11 +335,11 @@ terms; defaults, filters and where it shows are the host's (`agent/bot/updates.r
 | `Plan` | `plan` | the plan's entries |
 | `Usage` | `usage_update` | tokens in the context, the window, Claude's rate-limit reading |
 | `ModelCall` | none: Copilot's own `assistant.usage` notification (`acp/copilot.rs`), sent to a client whose `initialize` asks for it (`events_meta`) | the tokens one model call sent, what the prompt cache gave and took of them, and how long the provider keeps it where it said so |
-| `Compaction` | `compaction_update` | under way or done, with the summary where the agent says it |
+| `Compaction` | `compaction_update` | under way, done or failed, with the summary where the agent says it |
 | `ConfigOptions` | `config_option_update` | the options as sent, which `Modes::from_session` reads |
 | `ModeChanged` | `current_mode_update` | the mode |
 | `Commands` | `available_commands_update` | the `/` commands offered |
-| `Task` | `async_task_*` (Claude's adapter) | background work that began, moved on or ended: a command, a workflow, a monitor, a turn the agent began by itself |
+| `Task` | `async_task_*` (Claude's adapter) | background work that began, moved on or ended: a command, a workflow, a subagent, a monitor, a turn the agent began by itself |
 | `HookFailed` | `hook_failed` (Codync's Claude Code adapter, when the session asks for `include-hook-events`) | a hook that failed, not one that refused a call (exit 2): the event it ran on, its exit code, the start of its stderr |
 | `Other` | anything else | the update as sent |
 

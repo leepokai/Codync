@@ -107,9 +107,9 @@ export function parse(text, language) {
   return { root, bare: bare.join('') }
 }
 
-const TOKEN = /[A-Za-z_$][\w$]*|\d[\w.]*|\?\.|\?:|\?\?|->|=>|[=!]==?|&&|\|\||<=|>=|\.\.[.<=]?|::|!!|\S/y
+const TOKEN = /[A-Za-z_$][\w$]*|\d\w*(?:\.\d\w*)?|\?\.|\?:|\?\?|->|=>|[=!]==?|&&|\|\||<=|>=|\.\.[.<=]?|::|!!|\S/y
 /** `<…>` after a name, when it holds types and not a comparison. */
-const GENERICS = /<(?:[\w.?:&,\s'[\]()*-]|<[^<>]*>)*>/y
+const GENERICS = /<(?:->|[\w.?:&,\s'[\]()*+=;-]|<(?:->|[^<>]|<(?:->|[^<>])*>)*>)*>/y
 /** A token an expression can't end with, and one that can't begin a statement: the line between them goes on. */
 const OPEN_ENDED = new Set(['=', ',', '+', '-', '*', '/', '&', '|', '<', '?:', '??', '&&', '||', '->', '=>', ':', '?', '.', '?.', '::', '==', '!=', '===', '!==', 'else', 'return', 'in', 'by', 'is', 'as'])
 const GOES_ON = new Set(['.', '?.', '?:', '??', '&&', '||', 'else', 'catch', '?', ':', '+', '='])
@@ -121,7 +121,8 @@ const ASKS = new Set(['if', 'while', 'for'])
 /** One file: its tree, and its code as tokens, a level of brackets at a time. */
 export class Source {
   constructor(file, text, language) {
-    Object.assign(this, { file, text, language }, parse(text, language))
+    // `uses` and `globs`: what a Rust file's `use` lines take, which `Names` reads.
+    Object.assign(this, { file, text, language, uses: new Map(), globs: [] }, parse(text, language))
     this.read(this.root)
   }
 
@@ -135,21 +136,21 @@ export class Source {
     return this.text.slice(0, at).split('\n').length
   }
 
-  /** What Rust calls the file: `roster` for `app/roster.rs`, `app` for `app/mod.rs`. */
+  /** What Rust calls the file, from its crate's folder down: `['host', 'app', 'roster']` for `host/src/app/roster.rs`, without the `mod` of a `mod.rs`. */
   get module() {
-    return /(\w+)(?:\/mod)?\.rs$/.exec(this.file)?.[1]
+    const [, crate, file = ''] = /([\w-]+)\/src\/(.*?)\/?(?:\b(?:mod|lib|main))?\.rs$/.exec(this.file) ?? []
+    return (this.path ??= [crate?.replaceAll('-', '_'), ...file.split('/')].filter(Boolean))
   }
 
-  /** Whether a name of `other`'s means that here by itself: in Rust when it is imported. */
-  knows(name, other) {
-    return this.language !== 'rust' || this === other || new RegExp(`\\buse\\b[^;]*(?:\\b${name}\\b|\\*)`).test(this.bare)
+  /** The package a Kotlin file is in. */
+  get package() {
+    return /^package ([\w.]+)/m.exec(this.bare)?.[1]
   }
 
-  /** How much of `other`'s path the Rust `use` line that takes a name here says: 2 for `use super::view::chat::Row`. */
-  imports(name, other) {
-    const [line = ''] = new RegExp(`\\buse\\b[^;]*\\b${name}\\b`).exec(this.bare) ?? []
-    const path = other.file.replace(/^.*\/src\/|(?:\/?(?:mod|lib|main))?\.rs$/g, '').split('/')
-    return path.filter((word) => new RegExp(`\\b${word}\\b`).test(line)).length
+  /** Whether a name means the one `other` has, by its import, else as one of the same package. */
+  takes(name, other) {
+    const [, from = this.package] = new RegExp(`^import ([\\w.]+)\\.${name}$`, 'm').exec(this.bare) ?? []
+    return from === other.package
   }
 
   /** What a level holds, in order: `{ text, node?, types?, start, end, fresh }`, a bracket or a string as one token, and
@@ -172,14 +173,16 @@ export class Source {
         continue
       }
       TOKEN.lastIndex = i
-      const token = { text: TOKEN.exec(this.bare)[0], start: i, fresh }
+      let token = { text: TOKEN.exec(this.bare)[0], start: i, fresh }
       token.end = i += token.text.length
-      found.push(token)
+      // `collect::<Vec<_>>()`: the types of the name before.
+      if (token.text === '::' && this.bare[i] === '<' && named(found.at(-1))) token = found.at(-1)
+      else found.push(token)
       fresh = false
       GENERICS.lastIndex = i
       const types = this.bare[i] === '<' && named(token) && GENERICS.exec(this.bare)?.[0]
       if (types && !(node?.kind === 'string' && node.start < i + types.length)) {
-        token.types = types.match(/[A-Za-z_][\w.]*/g) ?? []
+        token.types = types.match(/[A-Za-z_]\w*(?:(?:\.|::)\w+)*/g) ?? []
         i += types.length
         while (level.children[child]?.start < i) child++
       }

@@ -32,10 +32,11 @@ The rules between a page's two sides are no part of it. How whoever asked reads 
 as it is then (`team::heard`); here on one computer the question's own level counts too (`Question::level`).
 
 **Over several rounds.** An answer to something asked in an earlier round brings along what held that one
-(`Change::came_back`). Held words of an earlier round are read by a turn held as strictly, unless its answer would carry
-somebody's words that it doesn't carry already (`opening::Past`): then it is only told that they are there. So what others
-once said on a page doesn't go with every later answer there. What a turn does read of them, and what a message of its
-round quotes, holds the rest of the round, by whose words they were then.
+(`Change::came_back`). Held words of an earlier round are read by a turn held as strictly, unless what it says to
+whoever asked, or to an [agent nothing can hold](agents-nothing-can-hold.md), would carry somebody's words that it
+doesn't carry already (`opening::Past`): then it is only told that they are there. So what others once said on a page
+doesn't go with every later answer there. What a turn does read of them, and what a message of its round quotes, holds
+the rest of the round, by whose words they were then.
 
 ## What the letters say
 
@@ -44,9 +45,9 @@ round quotes, holds the rest of the round, by whose words they were then.
   sides' own page). The name tells that computer's questions apart and decides nothing about where an answer goes. A
   2.65.0 host also says how others' words in it are held (`meta.others`), which joins its level.
 - **An answer** goes at what it carries, and says so (`meta.others`). One that names no level comes from an agent that
-  can't: a coding agent's session, or a computer from before 2.65.0. Neither is ever told others' held words from here
-  (the first gets [only its own](agents-nothing-can-hold.md) back, the second takes none), so it has none to repeat and
-  nothing is guessed for it.
+  can't: a coding agent's session, or a computer from before 2.65.0. Nothing is guessed for it: what a bot writes to
+  either by itself brings no others' held words (the first gets [only its own](agents-nothing-can-hold.md) back, the
+  second takes none).
 
 ## Where the level can't go along
 

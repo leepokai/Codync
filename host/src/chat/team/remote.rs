@@ -210,9 +210,13 @@ fn target_of(hub: &Hub, question: &Question) -> Option<Target> {
     if !leaves(question) {
         return None;
     }
-    let rule = conversation::get(&hub.store, &question.page)?.conversation?.peer?.rule?;
+    target(&conversation::get(&hub.store, &question.page)?.conversation?.peer?.rule?)
+}
+
+/// Where the agent on another computer that `rule` names is reached.
+pub(super) fn target(rule: &PeerRule) -> Option<Target> {
     let PeerRule::Computer { network, computer, agent, .. } = rule else { return None };
-    Some(Target { network, address: Address { agent, computer } })
+    Some(Target { network: network.clone(), address: Address { agent: agent.clone(), computer: computer.clone() } })
 }
 
 /// Sends what the last host left ([`left`]): an answer, and a question as the same letter (its id, and the name it was
@@ -354,9 +358,9 @@ fn replied(hub: &Hub, id: &str, m: &Message) -> Result<bool> {
         }
         Some(RequestStatus::Failed) => End::failed(Reason::Error, &m.body),
         // An answer, also from an agent that isn't a Codync bot (it sends no `meta`), at the level others' words in it
-        // have there. One that names none was told none from here either: words held to a level go only to who can be held
-        // to it, or said them (`conversation::carried_to`). What the rules let that computer do holds whoever reads it, as
-        // they are then (`team::heard`).
+        // have there. For one that names none nothing is guessed: what a bot writes to such an agent by itself brings
+        // others' held words only to who can be held to them (`conversation::carried_to`). What the rules let that
+        // computer do holds whoever reads it, as they are then (`team::heard`).
         _ => {
             let held = Levels::of_others(m.level);
             End::Answered { text: truncate(&m.body, MAX_MESSAGE_BYTES), held, shown: false }
@@ -653,7 +657,7 @@ pub(super) fn session_replied(hub: &Hub, session: &Session, reply_to: &str, to: 
     }
     // Still there, hidden or not: a hidden bot still runs and takes its replies.
     let there = hub.store.bot(asker)?.is_some_and(|row| !row.deleted);
-    // It was told no words held to a level but its own ([`to_mailbox`]), so it repeats no others'.
+    // It names no level, and nothing is guessed: a question brings it no held words but its own ([`to_mailbox`]).
     let answer = End::Answered { text: truncate(body, MAX_MESSAGE_BYTES), held: Levels::default(), shown: false };
     if there && rounds::end(hub, reply_to, &answer) {
         crate::analytics::network_session(hub, SessionAction::Answered, session.kind);

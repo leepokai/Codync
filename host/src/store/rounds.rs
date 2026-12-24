@@ -84,7 +84,7 @@ impl RoundState {
     }
 }
 
-/// A conclusion in a round's record: whose it was, and the level it was said at.
+/// A conclusion in a round's record: whose it was, and its words' level there ([`Said::stamp`]).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Concluded {
@@ -204,25 +204,29 @@ pub struct Said {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
-    /// The level the turn that said it was held to.
+    /// The level the turn that said it was held to, at which its home reads it.
     pub level: Access,
+    /// The level its words have on their page, as a message said there then (`rounds::Heard::level`): that of others'
+    /// words in them. The rules between the page's two sides are read again by whoever reads it there.
+    pub stamp: Access,
     /// How far into its chain that turn was (`limit::hops`).
     pub hops: u8,
 }
 
 impl Said {
-    /// `text` as one side's words, unless there are none.
+    /// `text`, whose words are at `level`, unless there are none.
     pub fn of(text: String, level: Access, hops: u8) -> Option<Self> {
-        (!text.trim().is_empty()).then_some(Self { text, topic: None, level, hops })
+        (!text.trim().is_empty()).then_some(Self { text, topic: None, level, stamp: level, hops })
     }
 
-    /// These words behind `before`, which wait for the same home, at the stricter of the two levels.
+    /// These words behind `before`, which wait for the same home, at the stricter of their levels.
     pub fn after(self, before: Option<Self>) -> Self {
         let Some(before) = before else { return self };
         Self {
             text: format!("{}\n\n{}", before.text, self.text),
             topic: self.topic.or(before.topic),
             level: stricter(self.level, before.level),
+            stamp: stricter(self.stamp, before.stamp),
             hops: self.hops.max(before.hops),
         }
     }

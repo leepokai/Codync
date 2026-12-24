@@ -12,7 +12,7 @@ use crate::chat::group::chats;
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag};
-use crate::store::rounds::{Change, Question, SideState, Via};
+use crate::store::rounds::{Change, Concluded, Question, SideState, Via};
 use crate::store::{BotConfig, EntryKind, Lane, Store};
 use codync_agent::acp::truncate;
 use codync_network::Access;
@@ -131,7 +131,9 @@ pub(in crate::chat) struct Handed {
     pub conclusion: Conclusion,
     /// Its fork wrote it. Else it is what the home is owed whatever its fork did: a report's own words, or the answer
     /// to what the home itself asked (`store::rounds::SideState::owed`).
-    pub by_fork: bool,
+    by_fork: bool,
+    /// Its words' level on the page (`store::rounds::Said::stamp`).
+    stamp: Access,
     /// The home's name on the card.
     to: Option<String>,
     hears: Hears,
@@ -179,6 +181,7 @@ pub(in crate::chat) fn handed(
             hops: said.hops,
         },
         by_fork: !state.said.is_empty(),
+        stamp: said.stamp,
         to: cfg.and_then(|_| conversation::named_side(&hub.store, &talk.id, side)),
         hears,
         key: pending_key(&chats::id(&talk.id, side), n, last),
@@ -188,6 +191,12 @@ pub(in crate::chat) fn handed(
 }
 
 impl Handed {
+    /// What the round's record keeps of it: only its fork's own words.
+    pub(in crate::chat) fn on_record(&self) -> Option<Concluded> {
+        let concluded = || Concluded { by: self.home.clone(), text: self.conclusion.text.clone(), level: self.stamp };
+        self.by_fork.then(concluded)
+    }
+
     /// Keeps it with its round's end: what waits for the home, and what its fork wrote as a card on the page's last
     /// message, with the page's topic.
     pub(in crate::chat) fn keep(&self, c: &mut Change<'_>) -> anyhow::Result<()> {

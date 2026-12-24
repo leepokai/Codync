@@ -18,6 +18,8 @@ letter carries the level, and the agent's computer refuses it (`remote::message`
   the rules hold on its page now, each by [whose words it is](answers-between-computers.md#what-an-answer-carries). So
   somebody else's held words stop such messages for the rest of the round, from a turn that brings none itself too. The
   user's words never do, nor what any bot said freely.
+- **The next round may ask on again.** Of others' held words from earlier rounds, a turn on such an agent's page is only
+  told that they are there (`opening::Past`). One the user's message started reads them, so they count in its round too.
 - **Whose words they are**: the agent's own are those said on a page it is the other side of, whatever address it had then.
   An agent on this computer has two pages with a bot, for what each of them asked. Words that a bot passes on, asks with or
   answers with stay whoever said them, however many pages they cross (`conversation::carries`).
@@ -39,7 +41,8 @@ at once: when the second is there, or can't come any more (`ForHome::AskedOn`). 
 agent reads its mail when it does: the next one takes along what is owed (`SideState::owed`).
 
 - What the fork hands on with `report_conclusion` goes home as its round ends, in place of that round's answers.
-- Only what it asked on about waits. Another answer, or a report on work, goes home as its round ends, and Stop brings home
-  all that is owed by then.
+- Only what it asked on about waits: the last answer it read for its chat in a round, when it asks anyone anything after
+  that (`SideState::asks_on`). Another answer, or a report on work, goes home as its round ends, and Stop brings home all
+  that is owed by then.
 
 `bot_message_held` counts what went back to such an agent and what was refused.

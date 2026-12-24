@@ -65,6 +65,26 @@ async fn words_of_an_earlier_round_go_with_what_a_turn_under_the_own_row_sends_o
     assert_eq!(talk.round(ab).levels, Levels::from(&ac, Access::Ask));
 }
 
+/// What a fork hands on under this computer's own row is no stricter for it on the page: a later round reads it as
+/// freely as it was said, so what that sends on is held by nothing.
+#[tokio::test]
+async fn what_was_handed_on_under_the_own_row_holds_no_later_round() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    crate::access::set_local(&talk.hub.store, Level::Ask).unwrap();
+    for round in 1..=2 {
+        talk.asks(&format!("q{round}"), "a", "b", &With::default());
+        let (side, turn) = talk.begins(page);
+        assert_eq!(turn.prompt.contains("handed on: We sell shoes."), round == 2, "{}", turn.prompt);
+        assert_eq!((turn.asked.hold.row, turn.asked.hold.without_row()), (Access::Ask, Access::Allow));
+        talk.hands_on(page, &side, "We sell shoes.").unwrap();
+        talk.ends(&side, &turn, Ok(Some("Shoes.")), false);
+        talk.runs(page, Ok(None));
+        assert!(talk.settles(page));
+        assert_eq!(talk.record(page).levels, Levels::default(), "round {round}");
+    }
+}
+
 /// A report answers by itself where the turn that was to read it couldn't start.
 #[tokio::test]
 async fn a_report_no_turn_could_read_answers_held_as_it_was() {

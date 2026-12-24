@@ -2,7 +2,7 @@
 //! on during it ([`submit`]) goes to its home then, its record keeps all of it, and its forks end: the next round starts
 //! new ones.
 
-use super::ask::{self, End};
+use super::ask::{self, End, Heard};
 use super::turn;
 use super::{Pages, opened_by};
 use crate::agent::bot::Cmd;
@@ -14,9 +14,7 @@ use crate::chat::work;
 use crate::hub::Hub;
 use crate::remote::push::AlertSource;
 use crate::store::BotConfig;
-use crate::store::rounds::{
-    Cause, Change, Concluded, ForHome, Levels, Question, Reason, Round, RoundState, Said, USER,
-};
+use crate::store::rounds::{Cause, Change, ForHome, Levels, Question, Reason, Round, RoundState, Said, USER};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::json;
 
@@ -88,11 +86,7 @@ fn close(
     }
     round.state = how;
     round.topic = handed.iter().find_map(|h| h.conclusion.topic.clone());
-    round.conclusions = handed
-        .iter()
-        .filter(|h| h.by_fork)
-        .map(|h| Concluded { by: h.home.clone(), text: h.conclusion.text.clone(), level: h.conclusion.level })
-        .collect();
+    round.conclusions = handed.iter().filter_map(Handed::on_record).collect();
     let saved = hub.change_rounds(|c| {
         also(c)?;
         for handed in &handed {
@@ -225,7 +219,8 @@ pub fn submit(hub: &Hub, chat: &str, text: String, topic: Option<String>) -> Res
     let (page, side) = chats::place(chat).ok_or_else(|| anyhow!("requires a conversation side"))?;
     let talk = conversation::get(&hub.store, page).ok_or_else(|| anyhow!("not a conversation"))?;
     ensure!(talk.members.iter().any(|m| m == side) && !conversation::closed_to(hub, &talk, side), "not a participant");
-    let said = Said { text, topic, level: hub.ceilings.access(chat), hops: limit::hops(hub, chat) };
+    let stamp = Heard::on(hub, page, side).level();
+    let said = Said { text, topic, level: hub.ceilings.access(chat), stamp, hops: limit::hops(hub, chat) };
     let pages = hub.rounds.locked();
     let speaks = pages.all.get(page).is_some_and(|page| page.speaking.iter().any(|s| s.side == side));
     ensure!(speaks && hub.runtime(chat).turn_runs(), "no active conversation turn");

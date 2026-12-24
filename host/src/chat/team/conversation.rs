@@ -105,6 +105,19 @@ fn is_with(store: &Store, conversation: &BotConfig, agent: &PeerRule) -> bool {
     }
 }
 
+/// Whether the other side of `conversation` is an agent a fork there may write to and nothing can hold to a level: only
+/// that agent's own held words go to it ([`carried_to`]).
+pub fn is_with_unheld(hub: &Hub, conversation: &BotConfig) -> bool {
+    let peer = conversation.conversation.as_ref().and_then(|c| c.peer.as_ref()).and_then(|peer| peer.rule.as_ref());
+    match peer {
+        Some(PeerRule::Sender { from }) => {
+            matches!(Sender::parse(&hub.store, from), Some(Sender::Session(_) | Sender::Cloud(_)))
+        }
+        Some(rule) => super::remote::target(rule).is_some_and(|to| !super::remote::offers_bot(hub, &to)),
+        None => false,
+    }
+}
+
 /// The level `bot`'s fork in `conversation` runs at now ([`hold`]).
 pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
     hold(hub, conversation, bot).access()

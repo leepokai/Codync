@@ -210,7 +210,8 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let open = hub.store.open_questions()?;
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
     let whole = afresh || !session;
-    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, whole };
+    let for_user = of.why == Cause::User;
+    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole };
     // Asked in an earlier round maybe, its question's words hold this one too.
     let mut brings = question.filter(|q| q.place() != page).map(|q| q.asked.clone()).unwrap_or_default();
     let (lead, hops, hold) = match &of.why {
@@ -276,7 +277,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     turn.prompt = said.prompt;
     turn.shown = said.shown;
     turn.fresh = said.whole;
-    if of.why == Cause::User {
+    if for_user {
         turn.answers = said.answers;
     }
     Ok(Ready::Runs { afresh })
@@ -298,7 +299,8 @@ pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
     let state = round.side(side);
     let question = of.question.as_ref().map(|id| hub.store.question(id)).transpose()?.flatten();
     let question = question.as_ref().filter(|q| q.waits());
-    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, whole: true };
+    let for_user = of.why == Cause::User;
+    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole: true };
     let lead = turn.asked.lead.clone().unwrap_or_default();
     let said = opening::said(hub, &told, &opening::Lead::Made(lead), turn.asked.hold, of.brings.clone())?;
     of.reads(hub, &told, said.brings);

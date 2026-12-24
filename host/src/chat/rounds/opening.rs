@@ -2,7 +2,7 @@
 //! part, how to talk there, the last rounds' records and the newest messages, with how many there are before them. Each
 //! later turn brings only what is new, and after a summary of its session (or a session lost) all of it goes again from
 //! what is true then. A message of this round is whole and holds the turn as strictly as it was held itself; one of an
-//! earlier round, or a record, that is held further than the turn, or that the answer would carry others' words by, is
+//! earlier round, or a record, that is held further than the turn, or that would hold where the turn's own words go, is
 //! only said to be there ([`Past`]).
 
 use crate::access::stricter;
@@ -86,6 +86,8 @@ pub(super) struct Told<'a> {
     pub state: &'a SideState,
     /// What the turn is part of answering.
     pub question: Option<&'a Question>,
+    /// The user's words are what it is for: they may be about anything that was said there.
+    pub for_user: bool,
     /// Its session is new: it has read nothing of this.
     pub whole: bool,
 }
@@ -110,9 +112,11 @@ pub(super) struct Words {
 struct Past {
     /// Held further than this, it isn't read.
     hold: Hold,
-    /// Where the question the turn is on was asked from, and what its answer carries of others' words already: one that
-    /// would add to that isn't read either, or whatever others once said on a page would go with each later answer.
-    asked_from: Option<String>,
+    /// Where what the turn says goes: back to where its question was asked from, or on, to an agent there that nothing
+    /// can hold. And what that carries of others' words already: one that would add to it isn't read either, or
+    /// whatever others once said on a page would go with each later answer, and let nothing go to such an agent any
+    /// more.
+    goes_to: Option<String>,
     carries: Levels,
     /// What was read of it, which holds this round from now on.
     read: Levels,
@@ -122,7 +126,7 @@ impl Past {
     /// Whether the turn reads words held as `words` says.
     fn reads(&mut self, words: &Levels) -> bool {
         let adds = |place: &String| self.carries.clone().with(&words.besides(place)) != self.carries;
-        let reads = self.hold.reads(words.strictest()) && !self.asked_from.as_ref().is_some_and(adds);
+        let reads = self.hold.reads(words.strictest()) && !self.goes_to.as_ref().is_some_and(adds);
         if reads {
             self.read.join(words);
         }
@@ -157,7 +161,7 @@ fn held_by(rounds: &[Round], e: &Entry) -> Levels {
 /// The prompt of a turn of `told`'s side for `lead`, held to `hold` and by what it `brings` before the messages it reads
 /// there.
 pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut brings: Levels) -> Result<Words> {
-    let Told { talk, round, me, state, question, .. } = *told;
+    let Told { talk, round, me, state, question, for_user, .. } = *told;
     let whole = told.whole || !state.opened;
     let lane = Lane::main(&talk.id);
     let after = if whole { 0 } else { state.read };
@@ -196,9 +200,11 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
         levels.join(&brings);
     }
     let hold = hold.joined(Hold::message(stricter(brings.strictest(), raised)));
-    let asked_from = question.map(Question::place);
-    let carries = asked_from.as_ref().map(|place| levels.besides(place).with(&Levels::of_others(acts_as)));
-    let mut past = Past { hold, asked_from, carries: carries.unwrap_or_default(), read: Levels::default() };
+    // A thread's fork writes to nobody else ([`ANSWER`]).
+    let asks_on = || !for_user && !me.is_thread() && conversation::is_with_unheld(hub, talk);
+    let goes_to = question.map(Question::place).or_else(|| asks_on().then(|| talk.id.clone()));
+    let carries = goes_to.as_ref().map(|place| levels.besides(place).with(&Levels::of_others(acts_as)));
+    let mut past = Past { hold, goes_to, carries: carries.unwrap_or_default(), read: Levels::default() };
 
     let lead = lead.words(hub, talk, me, hold);
     let name = work::side_name(&hub.store, me);

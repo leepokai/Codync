@@ -58,4 +58,5 @@ A fork is a copy of its home, instructions, tools and history to the byte
   round is. A message the user quotes is read whole and holds the turn.
 - The same where the turn is held as strictly but its answer would carry [others' words](../../architecture/permissions/answers-between-computers.md)
   with it that it doesn't carry already: whatever one asker's question once brought to a page would else go with every
-  later answer there. Whoever asked then reads them again when it asks again.
+  later answer there. Whoever asked then reads them again when it asks again. On the page of an [agent nothing can
+  hold](../../architecture/permissions/agents-nothing-can-hold.md), only a turn on the user's words reads them.

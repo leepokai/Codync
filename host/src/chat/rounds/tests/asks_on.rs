@@ -170,6 +170,71 @@ async fn words_a_fork_passes_on_are_still_whoever_said_them() {
     }
 }
 
+/// What a fork hands on about an agent's answer is held as that is, by nobody else's words: the next rounds read it and
+/// ask the agent on as the first did.
+#[tokio::test]
+async fn a_talk_with_an_agent_goes_on_round_after_round() {
+    for cloud in [false, true] {
+        let talk = Talk::new();
+        let to = mailbox(&talk.hub, cloud);
+        let mut asked = talk.sends("a", "a", 0, &to, "Is it fixed?").await.unwrap();
+        let page = talk.question(&asked).page;
+        for round in 1..=3 {
+            talk.answered(&asked, "One is missing.");
+            let (side, turn) = talk.begins(&page);
+            assert!(turn.asked.hold.access().is_ceiling(), "{to}: its answer is held");
+            assert_eq!(turn.prompt.matches("handed on: One less.").count(), round - 1, "{}", turn.prompt);
+            asked = talk.fork_sends(&page, &side, &to, "Which one?").await.unwrap();
+            talk.hands_on(&page, &side, "One less.").unwrap();
+            talk.ends(&side, &turn, Ok(None), false);
+            assert!(talk.settles(&page));
+            assert_eq!(talk.record(&page).levels, Levels::default(), "{to}: round {round}");
+        }
+    }
+}
+
+/// Rev's held words were read on Ada's page with a session. The next rounds are only told that something is there, and
+/// may ask the session on; a turn on the user's words, which may be about that, reads it, and may not.
+#[tokio::test]
+async fn others_words_of_an_earlier_round_stop_only_a_turn_that_reads_them() {
+    for for_user in [false, true] {
+        let talk = Talk::new();
+        let to = session(&talk.hub, "codex-1").address;
+        // As strictly as another computer's words, so its level alone keeps nothing from the turn.
+        crate::access::change(&talk.hub.store, |rows| {
+            *rows = vec![crate::access::Row::new("session:codex-1", "*", Level::Ask)];
+            Ok(())
+        })
+        .unwrap();
+        let first = talk.sends("a", "a", 0, &to, "Is it fixed?").await.unwrap();
+        let page = talk.question(&first).page;
+        talk.answered(&first, "One is missing.");
+        let (side, turn) = talk.begins(&page);
+        talk.writes("size", "a", &With::from(&page, None));
+        talk.ends(&side, &turn, Ok(None), false);
+        talk.answered("size", "3 m.");
+        let (side, turn) = talk.begins(&page);
+        assert!(talk.fork_sends(&page, &side, &to, "Is it 3 m?").await.is_err());
+        talk.hands_on(&page, &side, "REV'S SIZE").unwrap();
+        talk.ends(&side, &turn, Ok(Some("REV'S WORDS")), false);
+        assert!(talk.settles(&page));
+
+        if for_user {
+            let row = conversation::get(&talk.hub.store, &page).unwrap();
+            user_says(&talk.hub, &row, &json!({"text": "What did Rev say?"})).unwrap();
+        } else {
+            let second = talk.sends("a", "a", 0, &to, "Since when?").await.unwrap();
+            talk.answered(&second, "Since May.");
+        }
+        let (side, turn) = talk.begins(&page);
+        for said in ["REV'S SIZE", "REV'S WORDS"] {
+            assert_eq!(turn.prompt.contains(said), for_user, "{}", turn.prompt);
+        }
+        assert_eq!(turn.prompt.contains("this turn can't read it"), !for_user, "{}", turn.prompt);
+        assert_eq!(talk.fork_sends(&page, &side, &to, "Why since May?").await.is_ok(), !for_user);
+    }
+}
+
 /// Another agent stands in for the one that began a turn, in a new session: held by then, that one reads what the round
 /// before was held by, which the first was only told is there. It handles that too, and so does the rest of the round.
 #[tokio::test]

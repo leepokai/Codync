@@ -126,8 +126,8 @@ def post(findings, repo, number, head, api=gh, reviewer="", found=None):
 
 
 def unreviewed(repo, number, head, why, api=gh):
-    """Says on the pull request that Claude's one review couldn't be made. The after-code-change workflow reads the first
-    words and has the local reviewer read the change."""
+    """Says on the pull request that Claude's one review couldn't be made. The after-code-change workflow reads the
+    first words and has the local reviewer read the change."""
     api(f"repos/{repo}/pulls/{number}/reviews", body={
         "commit_id": head, "event": "COMMENT",
         "body": f"{UNREVIEWED} `{head[:8]}`: {why}. That holds no merge: the local reviewer reads the change instead "
@@ -141,7 +141,9 @@ def main(env, api=gh):
         why = f"no usable Claude token ({unusable})" if unusable else f"[its run]({env['RUN_URL']}) failed"
         return unreviewed(repo, number, head, why, api)
     result = env.get("RESULT", "")
-    post(parse(result), repo, number, head, api, reviewer=env.get("REVIEWER", ""), found=len(json.loads(result)["findings"]))
+    findings = parse(result)
+    post(findings, repo, number, head, api, reviewer=env.get("REVIEWER", ""),
+         found=len(json.loads(result)["findings"]))
 
 
 if __name__ == "__main__":

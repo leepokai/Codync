@@ -247,8 +247,7 @@ check(/Claude did not review.*\/reviews|\/reviews.*Claude did not review/.test(w
 w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, 'gate:2': skipped })
 check(w.calls.filter((c) => c === 'review').length === 1 && w.r.pr.merged, `the local reviewer runs once per run: ${w.calls}`)
 // Claude's one review stays missing on every later head: fixes pushed after that read bring no second one.
-const skippedAgain = { 'gate:1': skipped, 'gate:2': { ...skipped, status: 'not_ready', findings: ['ci'] }, 'gate-fix:2': { applied: ['a fix'], rerun: [], findings: [], unrelated: [], needsUser: [], tests: 'ok' } }
-w = await flow({ change: 'x', ship: true }, small, { ...skippedAgain, 'gate:3': skipped })
+w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, 'gate:2': { ...skipped, status: 'not_ready', findings: ['ci'] }, 'gate-fix:2': { applied: ['a fix'], rerun: [], findings: [], unrelated: [], needsUser: [], tests: 'ok' }, 'gate:3': skipped })
 check(w.calls.filter((c) => c === 'review').length === 1 && w.r.pr.merged, `later fixes are not read again: ${w.calls}`)
 w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
 check(!w.r.pr.merged && w.r.blocked?.includes('stale rings'), `a decision the local reviewer leaves holds the merge: ${w.r.blocked}`)

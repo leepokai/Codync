@@ -130,13 +130,12 @@ def snapshot():
     """host/ as it is now. HEAD is read after the files and before `dirty`, so whatever changes in between shows in the
     next snapshot."""
     files = {}
-    for path in git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "host").split("\0"):
+    for path in git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "host").split("\0")[:-1]:
         try:
-            stat = os.lstat(ROOT / path) if path else None
+            stat = os.lstat(ROOT / path)
         except (FileNotFoundError, NotADirectoryError):
-            stat = None
-        if stat:
-            files[path] = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+            continue  # deleted, but still in the index
+        files[path] = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
     head = git("rev-parse", "HEAD").strip()
     return Snapshot(files, head, bool(git("status", "--porcelain", "--", "host")))
 

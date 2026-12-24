@@ -208,7 +208,7 @@ not the [command capsule](#slash-commands), which is smaller and stands in text.
 
 ## The conclusion card
 
-What a side handed on, where it did ([contents](../features/conversations/records.md#where-it-shows)): a
+What a side handed on ([contents](../features/conversations/records.md#where-it-shows)): a
 block as wide as the column, `field` fill, no line, `radius-l` with 14 of padding on the desktop and 16 on the phones.
 
 - **Title**: `checkmark.circle` at 16 in `text`, 8 of space, and **Conclusion** in `headline`.
@@ -217,7 +217,7 @@ block as wide as the column, `field` fill, no line, `radius-l` with 14 of paddin
 - **The words**, 10 down, as a message's: same size, same Markdown. A long one folds like a message, with
   **Show more** at its foot.
 
-The terminal draws it on the `band` fill, the title bold after `✓`, the rest indented to it.
+The terminal draws it on the `band` fill, the title bold after `✓`, the rest indented.
 
 ## The round divider
 

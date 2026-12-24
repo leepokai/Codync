@@ -573,10 +573,10 @@ fn record_waiting(c: &mut Change<'_>, tx: &Transaction<'_>, page: &Page, last: i
         let by = group_chat_member(fork)?.to_owned();
         // It may repeat what others had told that side.
         let level = stricter(conclusion.level, page.told.get(&by).copied().unwrap_or_default());
-        Some(Concluded { by, text: conclusion.text, level })
+        Some((conclusion.topic, Concluded { by, text: conclusion.text, level }))
     };
     let waiting = kept(tx, &format!("{WAITING}{}", fork_of(&page.id, "")))?;
-    let conclusions: Vec<Concluded> = waiting.into_iter().filter_map(read).collect();
+    let (topics, conclusions): (Vec<_>, Vec<_>) = waiting.into_iter().filter_map(read).unzip();
     let Some(first) = conclusions.first() else { return Ok(()) };
     c.save_round(&Round {
         page: page.id.clone(),
@@ -585,7 +585,8 @@ fn record_waiting(c: &mut Change<'_>, tx: &Transaction<'_>, page: &Page, last: i
         state: RoundState::Settled,
         levels: Levels::of_others(conclusions.iter().map(|c| c.level).fold(Access::Allow, stricter)),
         since: last,
-        topic: kept_at(tx, &format!("conversation.topic.{}", page.id))?,
+        // Theirs, not the page's: that may be of a talk held further than they are.
+        topic: topics.into_iter().flatten().next(),
         conclusions,
         sides: BTreeMap::new(),
     })
@@ -795,7 +796,8 @@ fn drop_old(c: &Connection, pages: &HashSet<String>, speaking: &HashSet<String>)
             c.execute("DELETE FROM kv WHERE k = ?1", [format!("group.chat.turns.{fork}")])?;
         } else {
             drop_kept(c, fork)?;
-            c.execute("DELETE FROM durable WHERE kind = 'turn' AND key = ?1", [fork])?;
+            // An agent of its that runs on is stopped before any other starts, since no row names it (`shim::kept`).
+            c.execute("DELETE FROM durable WHERE kind IN ('turn', 'actor') AND key = ?1", [fork])?;
             c.execute("DELETE FROM bots WHERE id = ?1", [fork])?;
         }
     }
@@ -818,6 +820,7 @@ fn drop_old(c: &Connection, pages: &HashSet<String>, speaking: &HashSet<String>)
 mod tests {
     use super::*;
     use crate::LockExt;
+    use crate::agent::shim::left_running;
     use crate::store::Store;
     use crate::store::rounds::Owed;
     use std::path::{Path, PathBuf};
@@ -1228,6 +1231,22 @@ mod tests {
         assert!(store.kv_get(&kept("fallback.session._.claude", PAGE)).is_some(), "its own is there");
     }
 
+    /// Of a pair's two turns that run on, the one on the page that goes can't: its agent's shim knows that side by its
+    /// page. No row is left for a host to wait for it by, and its question ends as one a restart cut off.
+    #[test]
+    fn a_turn_whose_page_goes_ends_with_the_host_before() {
+        let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
+        let db = db.page(HELD, 2, &["a", "b"], &json!({"floor": "ask"}));
+        db.say("free", PAGE, ("agent", 1), &asked("free", "sent", &json!({})))
+            .say("held", HELD, ("agent", 1), &asked("held", "sent", &json!({})))
+            .speaks(PAGE, "b", &json!({"Request": "free"}))
+            .speaks(HELD, "b", &json!({"Request": "held"}));
+        let store = db.opened();
+        assert_eq!([PAGE, HELD].map(|page| left_running(&store, &fork_of(page, "b"))), [true, false]);
+        let ends = |id: &str| store.question(id).expect("read").expect("asked").reason;
+        assert_eq!((ends("free"), ends("held")), (None, Some(Reason::Restart)));
+    }
+
     /// A side's session, or work it handed out, may repeat what others told it in an earlier turn of the exchange. The
     /// next exchange starts a new session, which was told nothing, once the turn is over that the old one is in.
     #[test]
@@ -1330,10 +1349,13 @@ mod tests {
             db.keep(&format!("conversation.boundary.{page}"), &json!("1"));
             db.keep(&format!("{OTHERS}{}", fork_of(page, "a")), &json!(told));
         }
-        let concluded = json!({"conversation": HELD, "from": "Bo", "text": "Red.", "level": "allow"});
-        db.keep(&format!("{WAITING}{}#1", fork_of(HELD, "a")), &concluded);
+        let concluded =
+            json!({"conversation": HELD, "from": "Bo", "topic": "Colours", "text": "Red.", "level": "allow"});
+        db.keep(&format!("{WAITING}{}#1", fork_of(HELD, "a")), &concluded)
+            .keep(&format!("conversation.topic.{PAGE}"), &json!("Build"));
         let record = db.opened().rounds_over(PAGE, 1).expect("read").pop().expect("a record");
         assert_eq!((record.conclusions[0].level, record.level()), (Access::Ask, Access::Ask));
+        assert_eq!(record.topic.as_deref(), Some("Colours"), "as it was named itself");
     }
 
     /// The user's row for messages between this computer's bots holds such a turn, and that side's next ones there.

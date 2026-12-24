@@ -712,19 +712,11 @@ async fn a_member_starts_its_own_task_from_its_group_chat_and_the_room_hears_it_
     crate::chat::work::drop_task(&hub, "a", &task).expect("dropped");
     assert_eq!(last_line(), (before + 1, Some(json!("stopped"))));
 
-    // The host's end line, when the member said nothing: with the result's first line.
-    let crew = crate::chat::work::FromGroup { id: "g".into(), name: "Crew".into() };
-    let result = Some("\nPatched the redirect in auth.rs; tests pass.\n\nDetails…");
-    work::ended(&hub, "a", &crew, &task, "Ship the fix", work::Line::Done, result);
-    let lines = hub.store.messages_after(&Lane::main("g"), 0, 20).unwrap();
-    let line = lines.last().unwrap();
-    assert_eq!(line.data["text"], "Finished: Ship the fix\n\nPatched the redirect in auth.rs; tests pass.");
-    assert_eq!(line.data["groupTask"]["summary"], "Patched the redirect in auth.rs; tests pass.");
-
     // A member that left the group: the room hears nothing.
     hub.store.save_bot(&BotConfig { members: vec![], ..group }).unwrap();
+    let crew = crate::chat::work::FromGroup { id: "g".into(), name: "Crew".into() };
     work::ended(&hub, "a", &crew, &task, "Ship the fix", work::Line::Failed, None);
-    assert_eq!(hub.store.messages_after(&Lane::main("g"), 0, 20).unwrap().len(), lines.len());
+    assert_eq!(last_line().0, before + 1);
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -762,6 +754,50 @@ async fn a_report_comes_back_to_the_group_and_who_it_names_answers_once() {
     let line = room.hub.store.messages_after(&main, 0, 100).unwrap().pop().unwrap();
     assert_eq!(line.data["groupTask"]["status"], "done");
     room.shutdown().await;
+}
+
+/// The host's line on how a task ended has its report's first line and is held as that report is, whether the report's
+/// turn passed or failed: a turn held as strictly reads it, a freer one only that there is a message.
+#[tokio::test]
+async fn the_rooms_line_on_how_a_task_ended_is_held_as_its_report_is() {
+    let ask = Some(crate::access::Level::Ask);
+    for (level, passes) in [(ask, true), (ask, false), (None, true)] {
+        let room = Room::with(&["a", "b", "c"]);
+        // An agent that lists no mode careful enough takes no held turn: its turn on the report fails.
+        let careful = [json!({"id": "default", "name": "Default"})];
+        let modes = json!({"modes": {"currentModeId": "default", "availableModes": careful}});
+        for bot in if passes { ["a", "c"].as_slice() } else { &["c"] } {
+            std::fs::write(room.dir.join(bot).join("modes.json"), modes.to_string()).unwrap();
+        }
+        let main = Lane::main(&room.group);
+        let ended = |task: &str| {
+            let said = room.hub.store.messages_after(&main, 0, 9).unwrap();
+            said.into_iter().find(|e| e.data["groupTask"]["task"] == task)
+        };
+        let crew = crate::chat::work::FromGroup { id: room.group.clone(), name: "Crew".into() };
+        let came = |level, task: &str, text: &str| crate::chat::work::Report { level, ..report(task, text) };
+        speak::report(&room.hub, "a", &crew, came(level, "t1", "\nSPEAK_SILENT found it.\n\nDetails…"));
+        room.until(|| ended("t1").is_some(), "the host's line").await;
+        room.settle().await;
+        let (line, text) = (ended("t1").unwrap(), "Finished: Ship the fix\n\nSPEAK_SILENT found it.");
+        assert_eq!((line.data["text"].as_str(), line.data["level"].as_str()), (Some(text), level.map(|_| "ask")));
+        assert_eq!(line.data["groupTask"]["summary"], "SPEAK_SILENT found it.");
+        let home = room.hub.store.messages_after(&Lane::main("a"), 0, 9).unwrap();
+        assert_eq!(home.is_empty(), passes, "a report whose turn failed goes home: {home:?}");
+
+        // The turn on the user's message is free, that on a held report held.
+        room.send("@b hello", None).await;
+        room.settle().await;
+        speak::report(&room.hub, "c", &crew, came(ask, "t2", "SPEAK_SILENT"));
+        room.until(|| ended("t2").is_some(), "c's report").await;
+        let reads = |bot: &str| {
+            let prompts = std::fs::read_to_string(room.dir.join(bot).join("prompts.jsonl")).unwrap();
+            [text, WITHHELD].map(|words| prompts.contains(&room_line("a", words)))
+        };
+        assert_eq!((reads("b"), reads("c")), ([level.is_none(), level.is_some()], [true, false]), "{level:?} {passes}");
+        room.settle().await;
+        room.shutdown().await;
+    }
 }
 
 #[tokio::test]

@@ -52,8 +52,8 @@ Codync's instructions (who the bot is, how to work in Codync, its skills and mem
 session and frozen ([context and memory](../features/context-and-memory.md)). Where they land depends on the agent
 (`Instructions` in `host/src/agent/bot/mod.rs`):
 
-- **Claude Code**: appended to its own system prompt (`--append-system-prompt`, through Codync's adapter's
-  `_meta.systemPrompt.append`). *Why append, not `--system-prompt`:* `--system-prompt` replaces Claude Code's own
+- **Claude Code**: appended to its own system prompt (`--append-system-prompt-file`, through Codync's
+  adapter's `_meta.systemPrompt.append`). *Why append, not `--system-prompt`:* `--system-prompt` replaces Claude Code's own
   prompt (its tool rules, its environment), which the agent needs. A resumed Claude Code session keeps the system
   prompt it recorded on its first request until a compaction or a new conversation
   ([prompt caching](https://code.claude.com/docs/en/prompt-caching)); that is why a new prompt reaches it only through

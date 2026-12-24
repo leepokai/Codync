@@ -1,5 +1,6 @@
 //! Shared by the end-to-end tests.
 
+pub mod adapter;
 pub mod host;
 pub mod steer;
 

@@ -205,6 +205,9 @@ def prompt(request):
             (r.body.split("\n", 1)[1] if "\n" in r.body else r.body) if r.get("outcome") == "replied" else "failed"
             for r in replies
         ]
+        if any("FAIL_REPLY" in r for r in relayed):
+            send({"id": request["id"], "error": {"code": -32000, "message": "fixture failure"}})
+            return
         reply = chain() if any("CHAIN" in r for r in relayed) else "Relayed: " + " | ".join(relayed)
         # HOLD_REPLY: the reply turn runs until the test writes `release`.
         while "HOLD_REPLY" in text and not pathlib.Path("release").exists() and not cancel.wait(0.01):

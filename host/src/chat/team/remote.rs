@@ -826,7 +826,8 @@ fn note(hub: &Hub, network: &str, target: &BotConfig, m: &Message) {
 }
 
 /// The outcome of a request from another computer goes back to the agent that sent it. `others`: the level its answer
-/// carries (`conversation::others_in_answer`).
+/// carries (`conversation::others_in_answer`), or why there is none, which then stays here: the letter that says so
+/// carries no level.
 pub(super) fn answer(
     hub: &Arc<Hub>,
     to: &Return,
@@ -836,6 +837,7 @@ pub(super) fn answer(
 ) {
     match outcome {
         Ok(reply) => send_back(hub, to, reply.clone(), RequestStatus::Completed, others, hops),
+        Err(_) if others.is_ceiling() => failed_back(hub, to, super::restart::WITHHELD_ELSEWHERE.to_owned(), hops),
         Err(detail) => failed_back(hub, to, format!("Couldn't finish: {detail}"), hops),
     }
 }

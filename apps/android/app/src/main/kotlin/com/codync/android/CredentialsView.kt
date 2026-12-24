@@ -131,7 +131,7 @@ import kotlinx.coroutines.launch
                 run { store.saveLogin(site, username, password); site = ""; username = ""; password = ""; load() }
             }
         }
-        error?.let { row { Text(it, style = Type.footnote, color = Palette.danger) } }
+        error?.let { row { Text(tr(it), style = Type.footnote, color = Palette.danger) } }
     }
 }
 

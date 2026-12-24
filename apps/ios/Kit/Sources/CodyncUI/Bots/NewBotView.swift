@@ -29,13 +29,13 @@ public struct NewBotView: View {
                     if computers.count > 1 {
                         ValueRow("Computer") {
                             ChoicePicker(selection: $computer, options: computers, fitsAvailableWidth: true)
-                                .accessibilityLabel("Computer")
+                                .accessibilityLabel(L10n.tr("Computer"))
                         }
                     }
                     if model.connection != .online {
-                        Text(computers.count > 1
+                        Text(L10n.tr(computers.count > 1
                             ? "Connect this computer to create the bot, or choose another computer."
-                            : "Connect this computer to create the bot.")
+                            : "Connect this computer to create the bot."))
                             .font(.caption).foregroundStyle(Palette.warning)
                     }
                 }

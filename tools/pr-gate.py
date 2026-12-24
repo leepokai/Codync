@@ -14,7 +14,8 @@ Exit 5: fork runs await an approval this call can't give: security-check the hea
 Exit 6 (final_due): the inner loop is done (docs/guides/pr-loops.md): everything else passes, but the head's slow jobs
 (Desktop e2e, Android e2e, agent-upstream, the host's test suite) only deferred themselves to the final gate. Each such
 workflow leaves a pending `final run: <workflow>` commit status, which is what `deferred` lists; a workflow its paths
-didn't start leaves none and holds nothing. --final runs the final gate: on a final_due verdict it labels the pull
+didn't start leaves none and holds nothing. The Claude review leaves the same status on a head with code pushed since its
+last review, which it reads on the final run (tools/claude-review.py). --final runs the final gate: on a final_due verdict it labels the pull
 request FINAL_LABEL, which runs those workflows in full on the same head, and waits for them. When only their jobs
 fail, each run on its first attempt, it reruns those runs' failed jobs once (rerun_final()): a pass is `flaky` and
 holds nothing, a second failure is red. Every later push takes the label off (final-run.yml): back to the inner loop.
@@ -115,7 +116,7 @@ SENSITIVE = (
     # The merge gate and security tooling.
     "tools/pr-gate*", "tools/commit-msg*", "tools/release-gate*", "tools/release-deploy*", "tools/pr-validation*", "tools/pr-security-scan*", "tools/pr-outside-files*",
     "tools/security-scan*", "tools/*swift-plugins*", "tools/semgrep/*", ".semgrepignore", ".gitleaks.toml",
-    "tools/untrusted-vm*", "tools/post-comment*", "tools/pr-prove*", "tools/temp-home*", "tools/review-issue-pr/*", "docs/guides/security-check.md", "docs/guides/issue-pr-review.md",
+    "tools/untrusted-vm*", "tools/post-comment*", "tools/pr-prove*", "tools/temp-home*", "tools/review-issue-pr/*", "docs/guides/security-check*", "docs/guides/issue-pr-review*",
     "SECURITY.md",
     # Secrets.
     ".env.*", "docs/reference/secrets.md", "host/src/market/vault*", "*credential*", "*Credential*",
@@ -140,12 +141,13 @@ SENSITIVE = (
 # answered but whose findings weren't posted still fails.
 ADVISORY = {("Claude review", "review"), ("UI screenshots", "ios / pictures")}
 # Workflows that check a pull request's title and description, which change with no push: each run answers for the text
-# its event carried (a rerun too), so on one head the newest run's answer is the one that counts (superseded()).
-READS_TEXT = {"PR validation"}
+# its event carried (a rerun too), so on one head the newest run's answer is the one that counts (superseded()). The
+# repository lint reads a line of the description (its `manual-behind`), and checks the files in full on every run.
+READS_TEXT = {"PR validation", "Repository lint"}
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 # (workflow, job) of the checks a release needs beyond dev's: the iPhone's macOS checks (kit.yml and ios-e2e.yml run only
-# on pull requests into main, docs/guides/test-stack.md#phones-in-ci) and the upstream agent check with every agent,
-# Cursor's real turn its own job (agent-upstream.yml, on each push to a release/* branch: docs/guides/test-stack.md#upstream-agents). A sharded job's
+# on pull requests into main, docs/guides/test-stack/phones-in-ci.md) and the upstream agent check with every agent,
+# Cursor's real turn its own job (agent-upstream.yml, on each push to a release/* branch: docs/guides/test-stack/upstream-agents.md). A sharded job's
 # checks are named "<job> · <i> of <n>" (SHARD): it has passed once each of its n shards has.
 RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "iPhone simulator"), ("iOS e2e", "iphone-reconnect"),
                   ("agent-upstream", "check"), ("agent-upstream", "cursor"))
@@ -157,7 +159,7 @@ PROVE_PATHS = (".github/workflows/*", ".github/actions/*", "tools/pr-prove*", "t
 # A job failed on infrastructure when its first failed step only downloads or installs (an unnamed `uses:` or `run:`
 # step is named "Run <action or command>"), or a failure annotation says a download failed (tools/ci-gradle.sh writes
 # "Dependency download failed"). Everything else is `test`, a lost runner included: on the Android e2e shards that
-# came from the flows themselves (docs/guides/test-stack.md#phones-in-ci).
+# came from the flows themselves (docs/guides/test-stack/phones-in-ci.md).
 INFRA_STEP = re.compile(r"(?i)^(set up job$|install \S|use google's maven|run (actions/(checkout|download-artifact|cache)"
                         r"|[\w./-]+/setup-[\w-]+|swatinem/rust-cache|sdkmanager)\b)")
 INFRA_ANNOTATION = re.compile(r"Dependency download failed|status code 429|Too Many Requests|Could not resolve host"
@@ -174,7 +176,8 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: S
       nodes { isResolved path line comments(first: 100) { nodes { author { login } body url createdAt } } }
     } } } }"""
 # The commit status a slow workflow leaves while it defers its jobs to the final run, and the label that starts
-# that run (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml, host.yml: their `final` job, final-run.yml).
+# that run (desktop-e2e.yml, android-e2e.yml, agent-upstream.yml, host.yml: their `final` job, final-run.yml; and
+# claude-review.yml, whose post job sets its own).
 FINAL_CONTEXT = "final run: "
 FINAL_LABEL = "ready-to-merge"
 REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]{40})\)")

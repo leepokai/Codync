@@ -21,7 +21,10 @@ the login's other windows with room) and fails with the usage-limit error. Every
 `<name>.jsonl` in its folder. While `<name>.nostart` exists, it quits as it starts, saying it needs signing in.
 While `<name>.unreachable` exists, every prompt fails the way Claude's adapter (0.114) reports an API it can't reach:
 the network down, or a firewall in the way. While `<name>.authtext` exists, every prompt fails with an internal error
-whose text alone says it's about signing in (no ACP code, no category)."""
+whose text alone says it's about signing in (no ACP code, no category). While `<name>.stuck` exists, a prompt waits for
+the Stop, after which the process refuses every prompt as busy, as Kimi Code 2.11.0 may. It answers with the text in
+`<name>.says` instead when that is there; `<name>.last` makes its next answer the last before its limit
+(`<name>.limit`)."""
 
 import json
 import os
@@ -42,8 +45,15 @@ UNREACHABLE = {
     "message": "Internal error: API Error: Connection refused \u2014 a firewall or proxy may be blocking it (ECONNREFUSED)",
     "data": {"errorKind": "server_error"},
 }
+BUSY = {
+    "code": -32600,
+    "message": "Invalid request: another turn is already in progress",
+    "data": {"code": "turn.agent_busy"},
+}
 sessions = 0
 model = None
+waiting = None
+busy = False
 WEEK = 7 * 24 * 3600
 
 
@@ -59,6 +69,9 @@ def update(sid, update):
 for line in sys.stdin:
     message = json.loads(line)
     method, params = message.get("method"), message.get("params") or {}
+    if method == "session/cancel" and waiting is not None:
+        send({"id": waiting, "result": {"stopReason": "cancelled"}})
+        waiting, busy = None, True
     if "id" not in message or method is None:
         continue
     with open(f"{NAME}.jsonl", "a", encoding="utf-8") as log:
@@ -82,7 +95,11 @@ for line in sys.stdin:
     elif method == "session/prompt":
         sid = params["sessionId"]
         revoked = os.path.exists(f"{NAME}.revoked") and os.path.getmtime(f"{NAME}.revoked") > STARTED
-        if os.path.exists(f"{NAME}.unreachable"):
+        if busy:
+            send({"id": message["id"], "error": BUSY})
+        elif os.path.exists(f"{NAME}.stuck"):
+            waiting = message["id"]
+        elif os.path.exists(f"{NAME}.unreachable"):
             send({"id": message["id"], "error": UNREACHABLE})
         elif os.path.exists(f"{NAME}.authtext"):
             send({"id": message["id"], "error": {"code": -32603, "message": "Internal error: Authentication failed"}})
@@ -184,7 +201,13 @@ for line in sys.stdin:
                 update(sid, {"sessionUpdate": "tool_call", **tool, "content": [diff]})
             if os.path.exists(f"{NAME}.window"):
                 update(sid, {"sessionUpdate": "usage_update", "used": 1000, "size": 100000})
-            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"{NAME} answered"}})
+            says = f"{NAME} answered"
+            if os.path.exists(f"{NAME}.says"):
+                with open(f"{NAME}.says", encoding="utf-8") as f:
+                    says = f.read()
+            if os.path.exists(f"{NAME}.last"):
+                os.rename(f"{NAME}.last", f"{NAME}.limit")
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": says}})
             send({"id": message["id"], "result": {"stopReason": "end_turn"}})
     else:
         send({"id": message["id"], "error": {"code": -32601, "message": "not supported"}})

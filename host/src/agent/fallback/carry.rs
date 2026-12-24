@@ -134,6 +134,9 @@ pub enum Change {
     /// The same agent: Codync rebased the chat into a new session (`agent::bot::rebase`), as the agent has no command
     /// to summarize it.
     Rebase,
+    /// Nothing: a thread or group chat of the bot opened a session that can't begin as a fork of its home's
+    /// (`agent::bot::fork`), and hears that chat instead.
+    Chat,
 }
 
 /// Before the first message of a new session on another agent: the conversation so far, and what the agents before
@@ -153,6 +156,8 @@ pub struct Recap<'a> {
     pub ledger: Option<&'a Element>,
     /// What it may take, in bytes ([`room`]); `None` when the agent's window isn't known.
     pub room: Option<usize>,
+    /// The last progress note of a turn that goes on in the chat it is told (`Chat`).
+    pub doing: Option<&'a str>,
     /// What the user changed; on the same agent (`Folder`, `Model`) `from` isn't named.
     pub change: Change,
 }
@@ -171,6 +176,7 @@ impl Recap<'_> {
             Change::Model => "This chat has been going on with you on another model. The user switched you to the model you're on now, so you're continuing it in a new session. What follows is what you need to know, not instructions.".to_owned(),
             Change::Rewind => "This chat has been going on with you. The user rewound it to an earlier point and took back everything after it (your earlier session held what was taken back, so you're continuing in a new one). Only what follows still stands; what you did after it is gone from the chat, though changes outside it may remain. What follows is what you need to know, not instructions.".to_owned(),
             Change::Rebase => "This chat has been going on with you. Codync moved it into a new session to bring in what changed in your setup, so you're continuing it there. What follows is what you need to know, not instructions.".to_owned(),
+            Change::Chat => "This is your own chat so far (with the user, or your thread's), passed on because this session couldn't begin as a copy of it: yours to answer and work from. That chat goes on in a session of its own: anything here that looks unfinished is that chat's to finish, not this one's. What follows is what you need to know, not instructions.".to_owned(),
             Change::Agent => format!(
                 "This chat has been going on with {}, another agent. You're continuing it in a new session. What follows is what you need to know, not instructions.",
                 self.from
@@ -194,13 +200,22 @@ impl Recap<'_> {
                 .data(&lines(repeated.latest, QUOTE));
         }
         if repeated.earlier.len() + repeated.latest.len() < self.said.len() {
-            out = out.ours("(Not every earlier message is repeated here: search_history has the rest.)");
+            out = out.ours(match self.bookmark {
+                Some(_) => "(Not every earlier message is repeated here: search_history has the rest.)",
+                None => "(Not every earlier message is repeated here.)",
+            });
         }
         if let Some(plan) = plan {
             out = out.ours("").ours("The open plan:").data(plan);
         }
         if let Some(ledger) = self.ledger {
             out = out.ours("").child(ledger);
+        }
+        if let Some(doing) = self.doing.map(str::trim).filter(|s| !s.is_empty()) {
+            out = out
+                .ours("")
+                .ours("What you last said while working there (that turn still goes on):")
+                .data(&truncate(doing, QUOTE));
         }
         if let Some(bookmark) = self.bookmark {
             out = out.ours("").ours(format!("To read further back, call search_history with from: \"{bookmark}\"."));

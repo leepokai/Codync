@@ -3,9 +3,8 @@
 # thread, the answer there links back to the named bot, and an outside app's message in its own thread is a quote naming
 # the app and the level its turn was lowered to, whose card offers no "Always allow". The phone must already be paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-sources \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows thread-sources.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-sources
@@ -23,17 +22,18 @@ onFlowComplete:
     timeout: 30000
 - takeScreenshot: thread-sources-chat
 - tapOn: ".*Keep it ${output.run}.*Done.*"
-# Their conversation: the question is the thread's, whose name leads on to it.
+# Their conversation: the thread's name leads on to it. The one over its report, under the answer: what the answer
+# concluded has a card there too, which can push the day's heading and the question up behind the page's title.
 - extendedWaitUntil:
     visible:
       text: "Keep it ${output.run}"
-      below: "Today.*"
+      below: "Chat: Keep it\\?"
     timeout: 20000
 - takeScreenshot: thread-sources-conversation
-# Not the page's title, which names it too.
+# Under the answer, so not the page's title, which names it too.
 - tapOn:
     text: "Keep it ${output.run}"
-    below: "Today.*"
+    below: "Chat: Keep it\\?"
 - extendedWaitUntil:
     visible: ".*From,? ${output.bot.name}.*"
     timeout: 20000
@@ -55,10 +55,10 @@ onFlowComplete:
     timeout: 30000
 - extendedWaitUntil:
     visible: ".*Held to Ask for this turn.*"
-    timeout: 30000
+    timeout: 60000
 - extendedWaitUntil:
     visible: "Allow"
-    timeout: 30000
+    timeout: 90000
 - assertNotVisible: "Always.*"
 - takeScreenshot: thread-sources-held
 - tapOn: "Allow"

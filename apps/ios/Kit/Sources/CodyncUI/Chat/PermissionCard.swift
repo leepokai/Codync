@@ -12,7 +12,6 @@ struct PermissionCard: View {
     let respond: (String?) -> Void
     /// In a run of requests that ended alike its line leaves the ending to the run's.
     var showsEnding = true
-    @State private var expanded = false
     @State private var open = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -42,11 +41,8 @@ struct PermissionCard: View {
                     VStack(alignment: .leading, spacing: Space.s6) {
                         Text(whereText).font(.caption).foregroundStyle(Palette.tertiary)
                         if let command = d.command, !command.isEmpty { CodeBox(text: command) }
-                        if let params = d.toolParams {
-                            ToolParams(params: params)
-                        } else if let detail = Request.detail(d.detail) {
-                            CodeBox(text: String(detail.prefix(2000)))
-                        }
+                        if let params = d.toolParams { ToolParams(params: params) }
+                        if let detail = Request.detail(d.detail) { CodeBox(text: detail) }
                         ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
                     }
                     .padding(.leading, Space.s24)
@@ -73,84 +69,39 @@ struct PermissionCard: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: Space.s10) {
-            // The choice card's form: the question, where it runs with Details, the request in a well.
+            // The choice card's form: the question, where it runs, then the whole request, nothing behind a tap: it is
+            // what the answer is about.
             VStack(alignment: .leading, spacing: Space.s4) {
                 Text(headlineText).font(.headline).foregroundStyle(Palette.text)
-                HStack(spacing: Space.s8) {
-                    Text(whereText)
-                        .font(.caption)
-                        .foregroundStyle(Palette.tertiary)
-                        .lineLimit(1)
-                    Spacer(minLength: Space.s8)
-                    if hasDetail {
-                        Button {
-                            withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { expanded.toggle() }
-                        } label: {
-                            HStack(spacing: Space.s4) {
-                                Text(L10n.tr("Details")).font(.caption.weight(.medium))
-                                Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
-                                    .rotationEffect(.degrees(expanded ? 90 : 0))
-                            }
-                            .foregroundStyle(Palette.secondary)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                    }
-                }
-                if d.network != nil {
-                    // The headline says it all: the connection waits for the answer.
-                } else if let title = ToolLabels.title(d) {
-                    // A labeled tool: its mark and sentence, then its arguments in the well.
-                    HStack(spacing: Space.s8) {
-                        ToolMark(data: d, fallback: "terminal", size: 14).frame(width: 18)
-                        Text(title).font(.body).foregroundStyle(Palette.text).lineLimit(2)
-                        if let computer = d.remoteComputer {
-                            Text(verbatim: computer).font(.body).foregroundStyle(Palette.tertiary).lineLimit(1)
-                        }
-                    }
-                    .padding(.top, Space.s4)
-                    if let params = d.toolParams { ToolParams(params: expanded ? params : Array(params.prefix(4))).padding(.top, Space.s4) }
-                } else {
-                    Text(d.title ?? "")
-                        .font(.subheadline.monospaced())
-                        .foregroundStyle(Palette.secondary)
-                        .lineLimit(expanded ? nil : 3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Space.s10)
-                        .padding(.vertical, Space.s8)
-                        .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
-                        .padding(.top, Space.s4)
-                }
+                Text(whereText).font(.caption).foregroundStyle(Palette.tertiary)
             }
+            // A connection's headline says it all: it waits for the answer.
+            if d.network == nil { request }
             WorkThreadLine(data: d)
-
-            if hasDetail && expanded {
-                VStack(alignment: .leading, spacing: Space.s8) {
-                    if let command = d.command, !command.isEmpty {
-                        CodeBox(text: command)
-                    }
-                    if !showsParams, let detail = Request.detail(d.detail) {
-                        CodeBox(text: String(detail.prefix(2000)))
-                    }
-                    ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
-                }
-            }
-
             buttons
         }
-        .padding(Space.s16)
-        .frame(maxWidth: 420, alignment: .leading)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
-        .padding(.trailing, Space.s40)
+        .askingCard()
     }
 
-    /// The card draws a labeled tool's arguments in place of the request's raw detail.
-    private var showsParams: Bool { ToolLabels.title(d) != nil && d.toolParams != nil }
-
-    private var hasDetail: Bool {
-        d.network == nil && (!(d.command ?? "").isEmpty || (!showsParams && Request.detail(d.detail) != nil) || !(d.diffs ?? []).isEmpty
-            || (showsParams && (d.toolParams?.count ?? 0) > 4))
+    private var request: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            if let title = ToolLabels.title(d) {
+                // A labeled tool: its mark and sentence.
+                HStack(spacing: Space.s8) {
+                    ToolMark(data: d, fallback: "terminal", size: 14).frame(width: 18)
+                    Text(title).font(.body).foregroundStyle(Palette.text)
+                    if let computer = d.remoteComputer {
+                        Text(verbatim: computer).font(.body).foregroundStyle(Palette.tertiary).lineLimit(1)
+                    }
+                }
+            } else if let title = Request.ownTitle(d) {
+                Text(title).font(.subheadline).foregroundStyle(Palette.secondary)
+            }
+            if let command = d.command, !command.isEmpty { CodeBox(text: command) }
+            ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
+            if let params = d.toolParams { ToolParams(params: params) }
+            if let detail = Request.detail(d.detail) { CodeBox(text: detail) }
+        }
     }
 
     /// Allow once, Allow for this conversation, Always allow, then Deny.
@@ -182,19 +133,65 @@ struct PermissionCard: View {
     }
 }
 
+/// Text in a well as tall as it needs, up to a limit past which it scrolls and says so: whatever it holds can be read.
+struct WholeBox<Content: View>: View {
+    var fill = Palette.codeBackground
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        WholeBoxLayout {
+            ScrollView(.vertical) {
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Space.s10)
+                    .padding(.vertical, Space.s8)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            Text(L10n.tr("Scroll to see all of it"))
+                .font(.caption)
+                .foregroundStyle(Palette.tertiary)
+                .padding(.horizontal, Space.s10)
+                .padding(.vertical, Space.s6)
+                // VoiceOver reads the text itself whole.
+                .accessibilityHidden(true)
+        }
+        .background(fill)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+    }
+}
+
+/// A scroll view as tall as what it holds, up to the limit, then with a note under it. Settled in the layout itself: a
+/// row that grew once it was drawn would move the list, and a scroll view given room takes it from the text beside it.
+struct WholeBoxLayout: Layout {
+    /// The desktop's and Android's too.
+    static let limit: CGFloat = 320
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let whole = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let note = whole.height > Self.limit ? subviews[1].sizeThatFits(.unspecified).height : 0
+        return CGSize(width: proposal.width ?? whole.width, height: min(whole.height, Self.limit) + note)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let whole = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+        let shown = min(whole, Self.limit)
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: shown))
+        // When all of it shows, the note lies past the box's edge, clipped.
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + shown), proposal: .unspecified)
+    }
+}
+
+/// A command, or what a call returned: wrapped, never cut.
 struct CodeBox: View {
     let text: String
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        WholeBox {
             Text(text)
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(Palette.text)
                 .textSelection(.enabled)
-                .padding(Space.s8)
         }
-        .frame(maxHeight: 240)
-        .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: Radius.s))
     }
 }
 
@@ -203,28 +200,31 @@ struct DiffView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            HStack(spacing: Space.s6) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s6) {
                 Image(systemName: diff.isNew ? "doc.badge.plus" : "doc.text")
-                Text((diff.path as NSString).lastPathComponent).lineLimit(1)
+                Text(diff.path)
                 Spacer()
                 Text(L10n.tr("+\(diff.added)")).foregroundStyle(Palette.added)
                 Text(L10n.tr("−\(diff.removed)")).foregroundStyle(Palette.removed)
             }
             .font(.caption.monospaced())
             .foregroundStyle(Palette.secondary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(diff.patch.split(separator: "\n", omittingEmptySubsequences: false).prefix(80).enumerated()), id: \.offset) { _, line in
-                        Text(line.isEmpty ? " " : String(line))
-                            .foregroundStyle(line.hasPrefix("+") ? Palette.added : line.hasPrefix("-") ? Palette.removed : Palette.secondary)
-                    }
-                }
-                .font(.system(.caption2, design: .monospaced))
-                .padding(Space.s8)
+            WholeBox {
+                Text(Self.colored(diff.patch))
+                    .font(.system(.caption2, design: .monospaced))
             }
-            .frame(maxHeight: 260)
-            .background(Palette.codeBackground, in: RoundedRectangle(cornerRadius: Radius.s))
         }
+    }
+
+    /// The change as one text, each line in its color: thousands of lines stay one view.
+    static func colored(_ patch: String) -> AttributedString {
+        var out = AttributedString()
+        for line in patch.trimmingCharacters(in: .newlines).split(separator: "\n", omittingEmptySubsequences: false) {
+            var piece = AttributedString((out.characters.isEmpty ? "" : "\n") + line)
+            piece.foregroundColor = line.hasPrefix("+") ? Palette.added : line.hasPrefix("-") ? Palette.removed : Palette.secondary
+            out += piece
+        }
+        return out
     }
 }
 

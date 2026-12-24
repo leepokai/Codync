@@ -22,6 +22,8 @@ assert.equal(run('host/src/chat/group/tests.rs').target, '--manifest-path ./Carg
 assert.equal(run('host/tests/work_e2e.rs').target, '--manifest-path ./Cargo.toml --test work_e2e')
 assert.equal(run('host/crates/agent/src/acp/tests.rs').target, '--manifest-path crates/agent/Cargo.toml --lib')
 assert.equal(run('apps/android/core/src/test/kotlin/com/codync/WorkTest.kt').target, ':core:test')
+assert.equal(run('apps/android/app/src/test/kotlin/com/codync/android/WorkTest.kt').target, ':app:testDebugUnitTest')
+assert.equal(run('apps/android/app/src/test/kotlin/com/codync/android/screenshots/ChatScreens.kt'), null)
 assert.equal(run('apps/ios/Kit/Tests/CodyncKitTests/WorkTests.swift'), null)
 assert.equal(run('host/tests/fixtures/work_agent.py'), null)
 assert.equal(run('apps/desktop/e2e/fixture-command.test.ts').name, 'e2e/fixture-command.test.ts')
@@ -42,6 +44,8 @@ assert.equal(verdict([{ with: 'passed', without: 'broken' }]), 'unprovable')
 assert.equal(verdict([{ with: 'failed', without: 'broken' }]), 'broken_with_fix')
 assert.equal(waiver('## Notes\r\n- Prove: N/A: only the layout changes\r\n'), 'only the layout changes')
 assert.equal(waiver('<!-- Prove: N/A: <why> -->\nProve: N/A:\n'), null)
+assert.equal(waiver('Manual: N/A: only a typo\nProve: N/A: only the layout changes'), 'only the layout changes')
+assert.equal(waiver('Prove: N/A: only the layout changes\nManual: N/A: only a typo', 'Manual'), 'only a typo')
 
 // A git hook runs this with GIT_DIR, GIT_INDEX_FILE and friends pointing at the real repository: without clearing
 // them, the scratch repositories' init and commits, and pr-prove.mjs's checkouts, would land there.

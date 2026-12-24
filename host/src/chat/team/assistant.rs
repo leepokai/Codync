@@ -408,7 +408,7 @@ impl Asker {
         if registered.offer {
             crate::network::publish(hub);
         }
-        let sender = Sender::Session(s.address.clone());
+        let sender = s.sender();
         Ok(Self {
             rows: rules::rows_for(hub, &sender),
             sender,
@@ -639,6 +639,7 @@ fn ask(
         text,
         hops: 1,
         origin: None,
+        others: None,
         asker: None,
     };
     lifetime.entry = Some(super::conversation::open(hub, &conversation.id, &new)?);

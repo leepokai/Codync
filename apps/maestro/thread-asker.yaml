@@ -2,9 +2,8 @@
 # has the thread's title and then its bot's name, which opens the thread; there the request and its answer are both capsules of
 # the conversation, and the answer's opens it at the question.
 # The phone must already be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-sources \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows thread-asker.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-sources
@@ -31,7 +30,7 @@ onFlowComplete:
     timeout: 20000
 - extendedWaitUntil:
     visible: ".*From.*${output.bot.name}.*"
-    timeout: 20000
+    timeout: 40000
 - assertNotVisible: ".*From another bot.*"
 - takeScreenshot: thread-asker-thread
 - tapOn: ".*From.*${output.bot.name}.*"

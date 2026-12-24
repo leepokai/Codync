@@ -284,7 +284,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
 - **Bots**: a bot's `list_bots` lists the sessions here too, and its `send_message` to a session's address leaves a
   letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_local_session`); the request
   waits in the bot's conversation with that session. When the session answers with `replyTo` = that id, the answer ends it and comes back as the bot's
-  reply turn, as from another computer, carrying the chain's hops; only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
+  reply turn, as from another computer, read at the session's row (`auto` by default) and carrying the chain's hops; only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
   (100) drops unread ends its request as failed. A bot's id or address name wins over a session's saved address that
   happens to equal it (such a session isn't listed to bots). The
   request is checked like any other (the bot's turn, the usage brake) but holds no slot. A bot's request to a
@@ -397,9 +397,10 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   allowed, no row (its mailbox is read from the cloud).
 - **A row stays with whom it was made for.** An address in one stands for the session or bot it was given to: the table
   is read with the address they go by now (`access::follow`), after a session's `set_name`, its return once it was
-  forgotten, or a bot's rename, and the apps show that one. Where two rows made for one agent under different addresses
-  can match the same request (`Row::meets`), the looser stays behind with an earlier address: another address never
-  frees an agent from a rule. `network::publish` changes each network's node's rules together with what it offers.
+  forgotten, or a bot's rename (a hidden bot keeps its own), and the apps show that one. Where two rows made for one
+  agent under different addresses can match the same request (`Row::meets`), the looser stays behind with an earlier
+  address: another address never frees an agent from a rule. `network::publish` changes each network's node's rules
+  together with what it offers.
   `set_name` never gives a session an address a row names already: it is numbered, as on a clash.
 - **One scale**, `deny < read < ask < auto < allow`, the same on every path: `read` lists and reads (`list_bots`,
   `thread_list`, `thread_read`, `thread_wait`, `worker_capabilities`, its own mailbox) and sends nothing;
@@ -483,8 +484,9 @@ opens keeps its level as a floor (`Conversation::floor`), so the words never rea
 computer carries the level too (`Letter::level`, `ceilings.carried`): the receiving computer opens its conversation at
 that floor (`Message::level`, `remote::requested`), so its side session is held to the stricter of its own rule for
 the sender and the level the letter carries, which can only make it stricter. Such a letter goes as its own request
-(`deliverHeld`, codync-network 0.6), which a computer from before 2.65.0 can't read: it waits in the outbox as for a
-computer that is away, and goes once that computer updates, so it is never taken unheld. A held turn's message to a
+(`deliverHeld`, codync-network 0.6), which one from before 2.65.0 can't read: it waits in the outbox, as for one that is
+away, until that one updates, never unheld. [An answer](../architecture/permissions/answers-between-computers.md)
+carries only others' levels, or says why none comes. A held turn's message to a
 coding agent's session or a cloud assistant is refused, here and on another computer: neither can be held to a level.
 When the conversation settles,
 the side session's conclusion wakes the chat at the chat's own mode, marked as the sender's words

@@ -347,6 +347,76 @@ async fn a_side_agent_works_in_the_bots_own_mode() {
     }
 }
 
+/// Out of usage, the bot's next agent answers the side question, and a line above the answer says who did and why.
+#[tokio::test]
+async fn a_side_question_out_of_usage_moves_on_and_says_who_answered() {
+    let dir = temp();
+    let cwd = dir.join("a");
+    std::fs::create_dir_all(&cwd).unwrap();
+    std::fs::write(cwd.join("own.limit"), "").unwrap();
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relay_agent.py");
+    let mut cfg = bot(&cwd, "a");
+    let next = cfg.command.replace(format!("{} own", codync_agent::shell::python(&agent)));
+    cfg.fallbacks = vec![crate::store::Fallback { backend: "fixture".into(), command: next, ..Default::default() }];
+    let hub = hub(&dir, &cfg);
+    let ask = json!({"botId": "a", "text": "/side what's done?"});
+    crate::api::dispatch(&hub, &Caller::Local, "send", ask).await.unwrap();
+    let notices = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let mut entries = hub.store.history("a", i64::MAX, 100).unwrap();
+            entries.retain(|e| e.kind == "notice" && e.data["side"] == true);
+            if entries.len() == 2 {
+                break entries;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the line and the answer land in the chat");
+    let text = |n: usize| notices[n].data["text"].as_str().unwrap();
+    assert!(text(0).contains("reached its usage limit"), "{}", text(0));
+    assert!(text(0).ends_with("answered this side question."), "{}", text(0));
+    assert!(text(1).contains("reply:"), "{}", text(1));
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A question goes out though the bot's only agent rests, as a message would: the rest may be over before its time.
+#[tokio::test]
+async fn a_side_question_is_asked_though_every_agent_rests() {
+    let dir = temp();
+    let cwd = dir.join("a");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let cfg = bot(&cwd, "a");
+    let hub = hub(&dir, &cfg);
+    let (login, now) = (fallback::login::of(&cfg), crate::store::now_ms());
+    fallback::rest::record(&hub.store, &login, Reason::OutOfCredits, now, None).expect("it rests");
+    let ask = json!({"botId": "a", "text": "/side what's done?"});
+    crate::api::dispatch(&hub, &Caller::Local, "send", ask).await.unwrap();
+    let answer = side_notice(&hub, "a").await;
+    assert!(answer.data["text"].as_str().unwrap().contains("reply:"), "{}", answer.data["text"]);
+    hub.shutdown().await;
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_line_above_an_answer_tells_two_models_of_one_agent_apart() {
+    let cfg: BotConfig = serde_json::from_value(json!({
+        "id": "a", "name": "A", "backend": "opencode", "model": "a/one",
+        "fallbacks": [{"backend": "opencode", "model": "b/two"}],
+    }))
+    .unwrap();
+    let left = Left { from: cfg.clone(), stopped: Some((Reason::ProviderAuth, None)) };
+    let line = moved_line(
+        &Store::open(Path::new(":memory:")).unwrap(),
+        Jobs::side(&cfg, &Gateways::default()).chain(),
+        &left,
+        &fallback::effective(&cfg, 1),
+    );
+    let said = "OpenCode · a/one was refused by its model's provider. OpenCode · b/two answered this side question.";
+    assert_eq!(line, said);
+}
+
 /// Where the OS sandbox can't hold the bot's agent, side questions don't run: the notice and `sideUnavailable` say
 /// why, and no agent starts. (The unit tests' host never runs the sandbox; only the fixture agent stands in.)
 #[tokio::test]

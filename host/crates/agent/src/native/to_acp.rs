@@ -103,10 +103,12 @@ fn usage_update(usage: &Usage) -> Value {
 }
 
 fn compaction(c: &Compaction) -> Value {
-    let status = if c.done { "completed" } else { "in_progress" };
-    let mut u = json!({"sessionUpdate": "compaction_update", "compactionId": c.id, "status": status});
+    let mut u = json!({"sessionUpdate": "compaction_update", "compactionId": c.id, "status": c.state.as_str()});
     if let Some(summary) = &c.summary {
         u["summary"] = json!({"type": "text", "text": summary});
+    }
+    if let Some(error) = &c.error {
+        u["error"] = error.as_str().into();
     }
     u
 }

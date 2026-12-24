@@ -53,7 +53,7 @@ import java.util.concurrent.atomic.AtomicBoolean
         if (hardware && permitted) CameraPairingPreview(Modifier.fillMaxSize(), found, error)
         else Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Symbol("qrcode.viewfinder", size = 52.dp, tint = Palette.tertiary)
-            Text(if (!hardware) "Camera not available. Paste the link below." else "Allow the camera to scan the code on your computer.",
+            Text(tr(if (!hardware) "Camera not available. Paste the link below." else "Allow the camera to scan the code on your computer."),
                 style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
             if (hardware) {
                 if (!asked) SecondaryButton("Allow camera") { permission.launch(Manifest.permission.CAMERA) }

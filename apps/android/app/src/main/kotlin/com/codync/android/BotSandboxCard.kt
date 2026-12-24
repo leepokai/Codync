@@ -79,7 +79,7 @@ import kotlinx.serialization.json.jsonPrimitive
         }
     }
     CodyncSheet(picking, { picking = false }) {
-        FolderPicker(bot.projects.firstOrNull() ?: state.hello?.get("home")?.jsonPrimitive?.contentOrNull, online, state.computerName,
+        FolderPicker(bot.projects.firstOrNull() ?: state.hello?.get("home")?.jsonPrimitive?.contentOrNull, online, state.hostName,
             store::listDirs, store::selectWorkspace) { path ->
             if (sandbox.folders.none { it.path == path }) store.setBotSandbox(bot, writable = sandbox.added + path)
             picking = false

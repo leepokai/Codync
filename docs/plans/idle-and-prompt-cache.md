@@ -1,3 +1,7 @@
+---
+description: Read before you change when an idle agent stops, or when you ask what a stop or a rebase costs in prompt cache.
+---
+
 # Idle stop and the prompt cache
 
 **Status: partly built** (2026-12-03): a bot's own agent stops by its prompt cache, counted from the last turn's end,
@@ -8,6 +12,19 @@ measurements are still proposed. The owner
 asked (2026-12-03) to redesign the fixed 30-minute idle stop around how long each model provider keeps a prompt
 cached. The TTL read per turn and per session, which this stop keys off, and the rebase that replaced idle
 compaction (run at rest, before the cache expires), are in [warm patch and rebase](cold-rebase.md).
+
+## Contents
+
+- [What ran before](#what-ran-before)
+- [The problem](#the-problem)
+- [Two costs, kept apart](#two-costs-kept-apart)
+- [Provider cache lifetimes](#provider-cache-lifetimes)
+- [Options](#options)
+- [Measured: does a reopened session read the cache?](#measured-does-a-reopened-session-read-the-cache)
+- [Built](#built)
+- [Recommendation](#recommendation)
+- [Interactions](#interactions)
+- [Open questions](#open-questions)
 
 ## What ran before
 
@@ -121,8 +138,8 @@ minutes and an hour, didn't.
      ≈0.65×, half of the one 1.25× write it saves, and only if the user does come back; after about 25 pings, under
      two hours, it costs more than the write (at 0.1× within the hour). Price alone no longer rules out a short stretch
      of pings; the reasons below, and an idle compaction costing less than about eight pings
-     ([keep-warm pings](../architecture/agent-prompt-and-cache.md#8-idle-compaction-is-the-rebase)), do. On Anthropic's
-     1-hour TTL it isn't needed at all;
+     ([keep-warm pings](../architecture/agent-prompt-and-cache.md#8-idle-compaction-is-the-rebase)), do. A wait of hours
+     for background work is [compacted beside it](../features/context-and-memory/compact-beside-work.md) instead;
    - Gemini says outright that keep-alive requests don't guarantee a prefix stays cached;
    - it is a turn the user didn't ask for, in the user's transcript and the agent's session (or a side channel the
      agent doesn't have);
@@ -159,7 +176,7 @@ a warm one as a write the size of the new message.
   (`codync_agent::acp::Adapter::resume_reads_cache`, Claude only so far; `IdleTimer::ResumeWarm`); else its cache
   TTL's lower bound plus 5 minutes, that bound capped at an hour (the live TTL, `codync_mem::cache_ttl::CacheTtl`,
   when it is exact or learned: [live TTL](cold-rebase.md#live-ttl); `IdleTimer::CacheLife`); else 30 minutes (`IdleTimer::Fixed`, also every thread's agent). Every hold stays: nothing
-  runs, waits or is queued, sessions that can't reopen, detached background work. Reported background work that ends
+  runs, waits or is queued, sessions that can't reopen, background work, detached or reported. Reported work that ends
   restarts the count, and a thread whose task still works at its stop, in no phase, is asked for its report instead
   ([phases](../features/work.md#phases-and-whose-move-it-is)). `CODYNC_IDLE_STOP_SECS` shortens the fixed 30
   minutes (and checks every second) for tests.

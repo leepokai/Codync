@@ -241,6 +241,61 @@ async fn dreaming_keeps_only_what_the_user_typed() {
     );
 }
 
+/// A bot on `relay_agent.py`, run as `own`, with an agent that dreams behind it (`memory_agent.py`), and the folder its
+/// background jobs run in, where a flag file stops the first one.
+async fn dreamer_with_a_fallback(host: &Host) -> (String, PathBuf) {
+    let bot = json!({"name": "Dreamer", "backend": "custom", "command": common::fixture_command("relay_agent.py", "own"),
+        "connectors": [], "notify": false,
+        "fallbacks": [{"backend": "gemini", "command": common::fixture_command("memory_agent.py", "")}]});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let background = host.home.join("background");
+    std::fs::create_dir_all(&background).expect("the background jobs' folder");
+    (bot, background)
+}
+
+/// Tells the bot what `memory_agent.py` remembers, and waits until its dreaming wrote that.
+async fn dream(host: &Host, bot: &str) {
+    host.reply(bot, "Please always explain things to me concisely in Traditional Chinese.").await;
+    // A new session asks dreaming to run now.
+    host.call("newSession", json!({"botId": bot})).await;
+    common::eventually("dreaming wrote a memory", Duration::from_secs(30), async || {
+        texts(host, bot, false).await == ["Prefers concise Traditional Chinese explanations"]
+    })
+    .await;
+}
+
+/// Dreaming goes down the agent picked for it, then the bot's own chain, when they run out of usage: the third agent
+/// writes what the first two couldn't.
+#[tokio::test]
+async fn dreaming_out_of_usage_moves_down_the_picked_agent_and_the_bots_chain() {
+    let host = Host::start().await;
+    let (bot, background) = dreamer_with_a_fallback(&host).await;
+    let picked = json!({"backend": "codex", "command": common::fixture_command("relay_agent.py", "picked")});
+    host.call("updateBot", json!({"id": bot, "dreamAgent": picked})).await;
+    for name in ["picked", "own"] {
+        std::fs::write(background.join(format!("{name}.limit")), "").expect("write the flag file");
+    }
+    dream(&host, &bot).await;
+    for name in ["picked", "own"] {
+        let log = std::fs::read_to_string(background.join(format!("{name}.jsonl"))).expect("it was tried");
+        assert_eq!(log.matches("session/prompt").count(), 1, "{name} was asked once: {log}");
+    }
+    assert_eq!(host.memory(&bot).await["dreamFailure"], Value::Null, "and nothing failed");
+}
+
+/// A background job starts its agent its own way: one that can't start there hands the job on and keeps the bot's chat,
+/// whose next message isn't moved to the fallback.
+#[tokio::test]
+async fn an_agent_that_cant_start_for_dreaming_alone_keeps_the_bots_chat() {
+    let host = Host::start().await;
+    let (bot, background) = dreamer_with_a_fallback(&host).await;
+    std::fs::write(background.join("own.nostart"), "").expect("write the flag file");
+    dream(&host, &bot).await;
+    host.reply(&bot, "Are you still there?").await;
+    let log = std::fs::read_to_string(host.workspace(&bot).join("own.jsonl")).expect("the bot's agent's log");
+    assert_eq!(log.matches("session/prompt").count(), 2, "the bot's own agent answered both messages: {log}");
+}
+
 #[tokio::test]
 async fn a_failed_dream_still_deletes_its_session() {
     let host = Host::start().await;

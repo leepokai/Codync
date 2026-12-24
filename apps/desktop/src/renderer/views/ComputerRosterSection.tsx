@@ -46,7 +46,7 @@ export function ComputerRosterSection({ store, collapsed, dot, previous, next, l
     <section ref={section} className={`computer-roster-section ${lifted ? 'lifted' : ''}`} aria-label={store.hostName} data-computer-section={id}>
       <div className="computer-roster-heading">
         <Action className="computer-roster-toggle" aria-expanded={!collapsed} data-computer-heading={id}
-          aria-label={`${store.hostName}, ${store.connectionLabel}`} title={fill(tr('{name} · {other}. Drag to reorder.'), { name: store.hostName, other: store.connectionLabel })}
+          aria-label={`${store.hostName}, ${tr(store.connectionLabel)}`} title={fill(tr('{name} · {other}. Drag to reorder.'), { name: store.hostName, other: tr(store.connectionLabel) })}
           onClick={toggle}
           {...drag}
           onKeyDown={(event) => {

@@ -31,10 +31,7 @@ struct GrantRequestCard: View {
             }
             .padding(.horizontal, -Space.s8)
         }
-        .padding(Space.s16)
-        .frame(maxWidth: 420, alignment: .leading)
-        .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
-        .padding(.trailing, Space.s40)
+        .askingCard()
         .confirmation("Let another computer's bot use this computer?", isPresented: $confirming, message: data.title) {
             [DialogAction("Allow") { if let allow { respond(allow.optionId) } }]
         }

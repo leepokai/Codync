@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.LinkState
 import com.codync.android.core.WorkflowSummary
+import com.codync.android.core.fill
 import com.codync.android.core.statusLabel
 import com.codync.android.core.workflowMatches
 import com.codync.android.design.*
@@ -123,7 +124,7 @@ private sealed class WorkflowPage {
                 computers.map { other ->
                     MenuItem(other.hostName, selected = other.computer.id == state.computer.id, verbatim = true) { selectComputer(other.computer.id) }
                 }
-            }, Modifier.size(44.dp).glass(Capsule()), label = "Computer: ${state.hostName}") {
+            }, Modifier.size(44.dp).glass(Capsule()), label = fill(tr("Computer: {name}"), "name" to state.hostName)) {
                 Symbol("line.3.horizontal.decrease", size = 24.dp, tint = Palette.text)
             }
             HeaderButton("magnifyingglass", "Search") { searching = true }

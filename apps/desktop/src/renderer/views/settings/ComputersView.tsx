@@ -168,7 +168,7 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
   // A private relay has no accounts: no claim, no access requests.
   const privateRelay = cloud?.relay === 'private'
   // The host's error is shown as it wrote it.
-  const cloudLine = cloud?.enabled && cloud.lastError ? cloud.lastError : cloud ? tr(cloudStatusLine(cloud)) : ''
+  const cloudLine = cloud?.enabled && cloud.lastError ? tr(cloud.lastError) : cloud ? tr(cloudStatusLine(cloud)) : ''
 
   const accountLine = (
     <HStack key="account" gap={8} className="settings-row settings-appear">
@@ -455,7 +455,7 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
       <ModalHeader icon="terminal" title={tr(isNew ? 'Add SSH computer' : 'Edit SSH computer')} trailing={<IconButton title={tr(isNew ? 'Add' : 'Save')} icon="checkmark" onClick={() => void save()} />} />
       <VStack gap={16} className="settings-ssh-editor-body">
         <CardSection>
-          {field('Name', profile.name, (name) => setProfile({ ...profile, name }), tr('Optional'))}
+          {field(tr('Name'), profile.name, (name) => setProfile({ ...profile, name }), tr('Optional'))}
           {field(tr('Host'), profile.host, (host) => setProfile({ ...profile, host }), tr('SSH alias or hostname'))}
           {field(tr('User'), user, setUser, tr('From SSH config'))}
           {field(tr('SSH port'), port, setPort, tr('From SSH config'))}

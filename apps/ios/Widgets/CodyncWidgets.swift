@@ -79,8 +79,8 @@ struct BotsWidget: Widget {
                 .deviceLanguage()
                 .containerBackground(Palette.surface, for: .widget)
         }
-        .configurationDisplayName("Bots")
-        .description("Bots that need you, running tasks, and their current activity.")
+        .configurationDisplayName(L10n.tr("Bots"))
+        .description(L10n.tr("Bots that need you, running tasks, and their current activity."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
@@ -93,12 +93,12 @@ struct BotsWidgetView: View {
         if !entry.paired {
             switch family {
             case .accessoryInline:
-                Text("Connect Codync to your computer")
+                Text(L10n.tr("Connect a computer"))
             case .accessoryCircular:
                 Image(systemName: "desktopcomputer")
-                    .accessibilityLabel("Connect Codync to your computer")
+                    .accessibilityLabel(L10n.tr("Connect a computer"))
             case .accessoryRectangular:
-                Label("Connect a computer", systemImage: "desktopcomputer")
+                Label(L10n.tr("Connect a computer"), systemImage: "desktopcomputer")
                     .font(.caption)
             default:
                 EmptyWidget(text: L10n.tr("Open Codync to pair with your computer."))
@@ -139,8 +139,8 @@ struct BotsTeamWidget: Widget {
             .deviceLanguage()
             .containerBackground(Palette.surface, for: .widget)
         }
-        .configurationDisplayName("Team")
-        .description("Four bots at a glance. Edit the widget to choose the computer and who sits in each spot.")
+        .configurationDisplayName(L10n.tr("Team"))
+        .description(L10n.tr("Four bots at a glance. Edit the widget to choose the computer and who sits in each spot."))
         .supportedFamilies([.systemSmall])
     }
 }
@@ -250,8 +250,8 @@ struct UrgentBotControl: ControlWidget {
                 Label(urgent.text, systemImage: urgent.symbol)
             }
         }
-        .displayName("Bots")
-        .description("The bot that needs you most. Tap to open it.")
+        .displayName(LocalizedStringResource(stringLiteral: L10n.tr("Bots")))
+        .description(LocalizedStringResource(stringLiteral: L10n.tr("The bot that needs you most. Tap to open it.")))
     }
 }
 
@@ -362,8 +362,8 @@ struct UsageWidget: Widget {
                 .deviceLanguage()
                 .containerBackground(Palette.surface, for: .widget)
         }
-        .configurationDisplayName("Usage limits")
-        .description("Subscription limits your computer reports, for every provider.")
+        .configurationDisplayName(L10n.tr("Usage limits"))
+        .description(L10n.tr("Subscription limits your computer reports, for every provider."))
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
@@ -411,7 +411,7 @@ struct UsageWidgetView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if family == .accessoryInline || family == .accessoryCircular || family == .accessoryRectangular {
-            Text("No usage yet")
+            Text(L10n.tr("No usage yet"))
         } else {
             EmptyWidget(text: L10n.tr(SharedStore.activeContext.computers.isEmpty ? "Open Codync to pair with your computer." : "No usage reported yet."))
         }
@@ -524,8 +524,8 @@ struct ProviderUsageWidget: Widget {
         AppIntentConfiguration(kind: "CodyncProviderUsage", intent: ProviderUsageIntent.self, provider: ProviderUsageTimeline()) { entry in
             ProviderUsageView(entry: entry)
         }
-        .configurationDisplayName("Provider usage")
-        .description("Session and weekly limits in a compact, easy-to-read card.")
+        .configurationDisplayName(L10n.tr("Provider usage"))
+        .description(L10n.tr("Session and weekly limits in a compact, easy-to-read card."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
@@ -537,7 +537,7 @@ struct ClaudeUsageWidget: Widget {
             ProviderUsageView(entry: entry)
         }
         .configurationDisplayName("Claude Code")
-        .description("Claude Code session and weekly usage limits.")
+        .description(L10n.tr("Claude Code session and weekly usage limits."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
@@ -548,7 +548,7 @@ struct CodexUsageWidget: Widget {
             ProviderUsageView(entry: entry)
         }
         .configurationDisplayName("Codex")
-        .description("Codex session and weekly usage limits.")
+        .description(L10n.tr("Codex session and weekly usage limits."))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
@@ -627,7 +627,7 @@ struct BotLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing: Space.s2) {
                         Text(context.attributes.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)
-                        Text(state.caption).font(.footnote).foregroundStyle(state.captionTint)
+                        Text(L10n.tr(state.caption)).font(.footnote).foregroundStyle(state.captionTint)
                             .contentTransition(.interpolate)
                     }
                     .lineLimit(1)
@@ -646,7 +646,7 @@ struct BotLiveActivity: Widget {
                 indicator(context, state: state, size: 20)
             } minimal: {
                 indicator(context, state: state, size: 20)
-                    .accessibilityLabel("\(context.attributes.name), \(state.title)")
+                    .accessibilityLabel("\(context.attributes.name), \(L10n.tr(state.title))")
             }
             .keylineTint(state.tint)
             .widgetURL(context.attributes.link ?? AppEnvironment.current.link("computers"))
@@ -677,7 +677,7 @@ struct BotLiveActivity: Widget {
             }
         }
         .animation(Motion.activityPhase, value: state.phase)
-        .accessibilityLabel(state.title)
+        .accessibilityLabel(L10n.tr(state.title))
     }
 
     /// While the bot works, the island's face plays its loop; otherwise it holds its mood.

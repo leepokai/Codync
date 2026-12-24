@@ -1,3 +1,7 @@
+---
+description: "Read before you work on roadmap track 4, cloud agents: its goal, open design questions and acceptance. Proposed."
+---
+
 # Cloud agent infra
 
 Status: **proposed** (2026-12-04). The owner's next design and optimization focus, [roadmap track
@@ -5,6 +9,15 @@ Status: **proposed** (2026-12-04). The owner's next design and optimization focu
 acceptance; it describes no new shipped behavior. How cloud computers work today stays in [Codync
 Cloud](codync-cloud.md) (BYOC, Boat first, released in 2.43.1) and the pages it links; this plan builds on that page
 and does not repeat it.
+
+## Contents
+
+- [Goal](#goal)
+- [What exists today](#what-exists-today)
+- [Scope](#scope)
+- [Open design questions](#open-design-questions)
+- [Acceptance](#acceptance)
+- [Delivery](#delivery)
 
 ## Goal
 
@@ -30,7 +43,7 @@ among the user's computers), and the product stages keep their order.
 | Agents | Whatever the image ships plus installs into the agent user's home; sign-in from any device through the agent's setup terminal; login profiles | [sign-in](codync-cloud.md#sign-in), [login profiles](../features/login-profiles.md) |
 | Secrets | The keeper (`codync-host keeper`) holds the vault, its key fetched from the Cloudflare Worker at each start; API keys proxied so agents use them without reading them | [agents and the host's secrets](codync-cloud.md#agents-and-the-hosts-secrets), `host/src/keeper/` |
 | Reachability | Outbound relay socket only, no public port; codync-network and cloud assistants reach it like any computer | [remote relay](../reference/remote-relay.md), [codync-network](../features/codync-network.md) |
-| Updates | The cloud owns the host's version: soft update before sleep to what every recent device can talk to, an app that needs a newer host updates it first, hard update floor for emergencies; dev computers follow the [dev release channel](../guides/development.md#dev-release-channel) | [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default) |
+| Updates | The cloud owns the host's version: soft update before sleep to what every recent device can talk to, an app that needs a newer host updates it first, hard update floor for emergencies; dev computers follow the [dev release channel](../guides/development/releases.md#dev-release-channel) | [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default) |
 | Observability | `cloud_*` events: key saved, computer created/deleted, sleep asked, keeper checked; the Cloudflare Worker's woken (with cause) and awake (seconds, attempts) only when the owner shares analytics; otherwise Cloudflare Worker `console.error` logs, no health poll and no fleet dashboard | [analytics events](../reference/analytics-events.md) |
 | Testing | Isolated per-worktree runs on a local Cloudflare Worker and throwaway machines; a persistent Dev computer | [cloud computer testing](../guides/cloud-computer-testing.md) |
 

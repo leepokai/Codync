@@ -121,6 +121,11 @@ for conclusion in sorted(gate.FAILED):
     assert gate.ci([old, validation(51189042537, "", "53:10")])[0] == "pending", conclusion
     # Another job's success says nothing about this one.
     assert gate.ci([old, validation(51189042537, "SUCCESS", "53:10", name="outside-files")]) == ("fail", ["validation"]), conclusion
+# The repository lint reads the description too (its `manual-behind` takes a reason there).
+lint = prove_run(1, "FAILURE", "31:20", name="lint", workflow="Repository lint")
+assert gate.ci([lint]) == ("fail", ["lint"])
+assert gate.ci([lint, prove_run(2, "SUCCESS", "31:40", name="lint", workflow="Repository lint")]) == ("pass", [])
+assert gate.ci([lint, prove_run(2, "FAILURE", "31:40", name="lint", workflow="Repository lint")]) == ("fail", ["lint", "lint"])
 # The newest run's three jobs after a cancelled one: `to-dev` is skipped on every pull request but Dependabot's into main.
 jobs = ("validation", "outside-files", "to-dev")
 assert gate.ci([validation(1, "CANCELLED", "31:20", name=n) for n in jobs]
@@ -266,7 +271,7 @@ for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/
              "relay/src/fcm.ts", "host/src/remote/crypto.rs", "apps/desktop/src/main/channel/crypto.ts",
              "apps/ios/Kit/Sources/CodyncKit/Client/RelayCrypto.swift", "host/src/agent/auth/proxied.rs",
              "host/crates/agent/src/acp/auth.rs", "host/src/market/oauth/device.rs", "host/src/market/vault.rs",
-             "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md",
+             "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md", "docs/guides/security-check/outside-code.md",
              "tools/security-scan.py", "tools/swift-plugins.json", "tools/trust-swift-plugins.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
              ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json", "REVIEW.md",
              "apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt"):
@@ -463,6 +468,19 @@ s = gate.state(1, None)
 assert s["ci"] == "fail" and s["failing"] == ["final run: Android e2e (no slow job ran)"] and not s["ready"], s
 gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, **in_run, "workflowName": "Android e2e", "name": "flows"}])
 assert gate.exit_code(gate.state(1, None)) == 0
+# Claude reviews at the opening and at the final run: code pushed in between leaves the same pending status, also on a
+# pull request no slow workflow runs on. At the final run a review that failed holds nothing (its post job succeeded and
+# set the status); one that is still to come does, and so does what it found (a thread).
+claude_due = {**pending_final, "context": "final run: Claude review"}
+claude_done = {**claude_due, "state": "SUCCESS", "targetUrl": ran["targetUrl"]}
+claude_run = [{**failed, **in_run, "workflowName": "Claude review", "name": "review"}, {**ok, **in_run, "workflowName": "Claude review", "name": "post"}]
+gate.gh = final_gh([], posted, [host_ok, claude_due])
+s = gate.state(1, None)
+assert s["deferred"] == ["Claude review"] and gate.exit_code(s) == 6
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, claude_due])
+assert gate.exit_code(gate.state(1, None, final=True)) == 2
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, claude_done, *claude_run])
+assert gate.exit_code(gate.state(1, None, final=True)) == 0
 gate.gh = fake_gh
 
 # A final run that fails only in its slow jobs reruns each such run's failed jobs once, by itself: a pass is flaky and

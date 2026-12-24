@@ -62,6 +62,7 @@ export { EmptyState } from './HostStateView'
 import { RefreshIndicator } from './RefreshIndicator'
 import { MainPrompts } from './MainPrompts'
 import { PairingRequestPrompt } from './PairingRequestPrompt'
+import { TextMenu } from './TextMenu'
 import { OpenVoiceSettings } from './call/CallView'
 import { moveToSectionItems, sectionHeaderItems } from './section-menus'
 import { makeLeadItems, offersDelete, voiceTarget } from './lead-menus'
@@ -199,6 +200,7 @@ export function ChatWindow() {
         {approval ? <ApprovalSheet key={approval.id} approval={approval} /> : null}
       </Sheet>
       <PairingRequestPrompt />
+      <TextMenu />
     </div>
   )
 }
@@ -776,7 +778,7 @@ function ChatSplitView() {
         onClose={() => setNewSessionBot(null)}
       />
       <NameDialog naming={naming} placeholder="Section name" limit={limitSectionName} clean={sectionName} onClose={() => setNaming(null)} />
-      <Dialog open={errorMessage !== null} title={tr('Something went wrong')} message={errorMessage} actions={[]} cancel="OK" onClose={() => app.clearErrors()} />
+      <Dialog open={errorMessage !== null} title={tr('Something went wrong')} message={tr(errorMessage ?? '')} actions={[]} cancel="OK" onClose={() => app.clearErrors()} />
       <SignInCodeDialog />
     </div>
     </OpenNetwork.Provider>

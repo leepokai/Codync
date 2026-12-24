@@ -38,6 +38,7 @@ import com.codync.android.core.UsageProvider
 import com.codync.android.core.UsageReport
 import com.codync.android.core.UsageWindow
 import com.codync.android.core.WidgetBot
+import com.codync.android.core.fill
 import com.codync.android.core.usageLimits
 import com.codync.android.core.windowTitle
 import com.codync.android.design.*
@@ -215,7 +216,7 @@ internal fun until(at: Long, now: Long): String {
 @Composable private fun LimitHero(limit: ProviderLimit) {
     val percent = limit.window.percent ?: 0.0
     Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-        Text("${limit.provider} · ${limit.window.label}", style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("${limit.provider} · ${tr(limit.window.label)}", style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("${percent.roundToInt()}%", style = Type.largeTitle.semibold.monospacedDigit, color = if (percent >= 90) Palette.danger else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val reset = limit.window.resetsShort()
         Text(if (reset == null) " " else resetLine(reset), style = Type.caption2, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -226,7 +227,7 @@ internal fun until(at: Long, now: Long): String {
     val percent = limit.window.percent ?: 0.0
     Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         Row {
-            Text("${limit.provider} ${limit.window.label}", Modifier.weight(1f), style = Type.caption2, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${limit.provider} ${tr(limit.window.label)}", Modifier.weight(1f), style = Type.caption2, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${percent.roundToInt()}%", style = Type.caption2.monospacedDigit, color = Palette.secondary)
         }
         UsageTicks(percent, usageTint(percent), 10.dp)
@@ -261,14 +262,14 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Bots", Modifier.weight(1f), style = Type.footnote.semibold, color = Palette.text)
+            Text(tr("Bots"), Modifier.weight(1f), style = Type.footnote.semibold, color = Palette.text)
             Symbol("bubble.left.and.bubble.right", size = 15.dp, tint = Palette.secondary)
         }
         when {
             large -> {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Box(Modifier.weight(1f)) { summary() }
-                    Text("${bots.size} total · $working working", style = Type.caption2, color = Palette.secondary)
+                    Text(fill(tr("{total} total · {count} working"), "total" to "${bots.size}", "count" to "$working"), style = Type.caption2, color = Palette.secondary)
                 }
                 Hairline()
                 BotRows(ordered.take(6), activities)
@@ -286,7 +287,7 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working
                         for (bot in ordered.take(3)) CharacterAvatar(bot.avatarShape, bot.avatarColor, 23.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
                     }
                     Spacer(Modifier.weight(1f))
-                    if (working > 0 && needs > 0) Text("$working working", style = Type.mini, color = Palette.secondary)
+                    if (working > 0 && needs > 0) Text(fill(tr("{count} working"), "count" to "$working"), style = Type.mini, color = Palette.secondary)
                 }
             }
         }
@@ -300,14 +301,14 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 CharacterAvatar(bot.avatarShape, bot.avatarColor, 24.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                    Text(widgetName(bot), style = Type.caption2.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(bot.name, style = Type.caption2.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val activity = activities[bot.id]?.takeIf { bot.status == "working" || bot.status == "needsYou" }
                     if (activity != null) Text(tr(activity), style = Type.mini, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text(tr(label), style = if (bot.status == "needsYou") Type.mini.semibold else Type.mini, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (bots.isEmpty()) Text("Create your first bot in Codync.", style = Type.caption, color = Palette.secondary)
+        if (bots.isEmpty()) Text(tr("Create your first bot in Codync."), style = Type.caption, color = Palette.secondary)
     }
 }
 
@@ -321,7 +322,7 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working
                 else {
                     Column(Modifier.padding(horizontal = Space.s4), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
                         CharacterAvatar(bot.avatarShape, bot.avatarColor, 30.dp, bot.status, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
-                        Text(widgetName(bot), style = Type.mini.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(bot.name, style = Type.mini.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (bot.status == "working" || bot.status == "failed") Box(Modifier.align(Alignment.TopEnd).padding(Space.s8).size(7.dp)
                         .clip(Capsule()).background(widgetState(bot.status).second))
@@ -331,15 +332,12 @@ private fun rank(bot: WidgetBot) = when (bot.status) { "needsYou" -> 0; "working
     }
 }
 
-/** Sample bots in the gallery have translated names. A bot the user named stays as they wrote it. */
-@Composable internal fun widgetName(bot: WidgetBot): String =
-    if (bot.id.startsWith("preview-")) tr(bot.name) else bot.name
-
 /** Illustrative data only, for previews labelled as samples (the iOS gallery's). */
 internal object WidgetPreview {
-    val bots = listOf(WidgetBot("preview-review", "Reviewer", "needsYou", avatarColor = "green", avatarShape = "blob"),
-        WidgetBot("preview-build", "Builder", "working", avatarColor = "orange", avatarShape = "squircle"),
-        WidgetBot("preview-docs", "Docs", "idle", avatarColor = "gray", avatarShape = "hex"))
+    fun bots(translate: (String) -> String) = listOf(
+        WidgetBot("preview-review", translate("Reviewer"), "needsYou", avatarColor = "green", avatarShape = "blob"),
+        WidgetBot("preview-build", translate("Builder"), "working", avatarColor = "orange", avatarShape = "squircle"),
+        WidgetBot("preview-docs", translate("Docs"), "idle", avatarColor = "gray", avatarShape = "hex"))
     val activities = mapOf("preview-review" to "Review changes", "preview-build" to "Running tests")
     val usage = UsageReport(listOf(
         UsageProvider("claude", "Claude", listOf(UsageWindow("five_hour", "5-hour", 16.0, resetsText = "3h 20m"),

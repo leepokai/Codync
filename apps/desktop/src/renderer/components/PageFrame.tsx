@@ -8,23 +8,30 @@ import './page-frame.css'
 /**
  * A page whose header and message box float over its content, which scrolls under both: a conversation, a thread, an
  * artifact. `children`: the content, filling the frame and leaving `--composer-height` under its end. `header`: what
- * floats on top, nothing when the window's bar holds it. `composerBelow`: the box has a row of its own under the
- * content, for content that can't leave room under its end. `over`: what covers the whole page.
+ * floats on top, nothing when the window's bar holds it. `onComposerHeight`: for content that can't read that height (an
+ * artifact's own page), told as it changes; such content shows whole around the box, with no edge under it, and takes the
+ * clicks beside it. `over`: what covers the whole page.
  */
-export function PageFrame({ className, header, composer, composerBelow = false, over, children, ...rest }: {
+export function PageFrame({ className, header, composer, onComposerHeight, over, children, ...rest }: {
   className: string
   header?: ReactNode
   composer?: ReactNode
-  composerBelow?: boolean
+  onComposerHeight?: (height: number) => void
   over?: ReactNode
   children: ReactNode
 } & Omit<ComponentPropsWithRef<'div'>, 'className' | 'children'>) {
   const dock = useRef<HTMLDivElement>(null)
+  const told = useRef(onComposerHeight)
+  told.current = onComposerHeight
   useLayoutEffect(() => {
     const el = dock.current
     if (!el) return
     const page = el.parentElement!
-    const docked = new ResizeObserver(([e]) => page.style.setProperty('--composer-height', `${Math.ceil(e!.borderBoxSize[0]!.blockSize)}px`))
+    const docked = new ResizeObserver(([e]) => {
+      const height = Math.ceil(e!.borderBoxSize[0]!.blockSize)
+      page.style.setProperty('--composer-height', `${height}px`)
+      told.current?.(height)
+    })
     docked.observe(el)
     return () => docked.disconnect()
   }, [])
@@ -35,8 +42,8 @@ export function PageFrame({ className, header, composer, composerBelow = false, 
         {header}
       </div>
       {children}
-      <div className={composerBelow ? 'composer-dock below' : 'composer-dock'} ref={dock}>
-        <div className="scroll-edge bottom composer-fade" />
+      <div className={onComposerHeight ? 'composer-dock clear' : 'composer-dock'} ref={dock}>
+        {onComposerHeight ? null : <div className="scroll-edge bottom composer-fade" />}
         {composer}
       </div>
       {over}

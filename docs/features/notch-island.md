@@ -1,3 +1,7 @@
+---
+description: Read before you change the desktop app's black shape at the top of the screen that shows the working bots.
+---
+
 # Notch island (desktop)
 
 The desktop app shows working bots in a black shape at the top center of the screen. On a
@@ -28,7 +32,7 @@ red from 90 %, like the menu bar). A bot can be messaged from the island, and �
 | Compact | A bot works or needs you | The notch widened: the bot in focus with its badge on the left, the others (or an orb) on the right |
 | Overview | Pointer rest or a click, bots working | The bot in focus with its last three tool calls (newest brightest) and the other bots as pills; each opens its conversation |
 | Nothing running | Opened with no bot working | "Nothing running right now." and Message a bot |
-| Approval | A permission card is pending | The command and the card's options in the agent's own words (as on the card), deny left and allow once right (⌥N / ⌥Y from any app while it shows) |
+| Approval | A permission card is pending | The command and the card's options in the agent's own words (as on the card), deny left and allow once right (⌥N / ⌥Y from any app while it shows). When the request says more than the line shows (a longer command, a change, arguments), **Open conversation** opens its whole card |
 | Choice | A choice card (`request_decision`) with 1 to 4 options is pending | "Asks you to choose", the question and one button per option (no ⌥Y / ⌥N); a card with more options is answered in the chat window |
 | Finished | A bot stops working | "*Bot* is done" with its last message, Open conversation / OK, for 5.2 s |
 | Failed | A bot stops on an error | "*Bot* stopped." with the error in red, until OK |

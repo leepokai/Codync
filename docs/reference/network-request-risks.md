@@ -1,3 +1,7 @@
+---
+description: Read when you ask what a rule for another computer's requests protects from and what it doesn't, or before you loosen one.
+---
+
 # Risks of requests from other computers
 
 What a [codync-network](../features/codync-network.md) rule protects this computer from, and what it doesn't. A

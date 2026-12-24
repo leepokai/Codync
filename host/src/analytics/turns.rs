@@ -200,6 +200,12 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
     }
 }
 
+/// `approval_cut`: a request was too big for its approval card to hold, so the card says how much it leaves out. Never
+/// which tool, nor how big.
+pub fn approval_cut(hub: &Hub, agent: &str) {
+    capture(hub, Event::ApprovalCut, obj(json!({"agent": agent})));
+}
+
 /// `approval_unmatched`: an approval card stands alone, away from the tool call it is about, and why. Never which tool.
 pub fn approval_unmatched(hub: &Hub, agent: &str, why: UnmatchedApproval) {
     capture(hub, Event::ApprovalUnmatched, obj(json!({"agent": agent, "reason": why.as_str()})));
@@ -330,6 +336,13 @@ pub fn fallback_flapped(hub: &Hub, agent: &str, reason: crate::agent::fallback::
     capture(hub, Event::FallbackFlapped, obj(json!({"agent": agent, "reason": reason})));
 }
 
+/// `job_fell_back`: a one-shot job (`fallback::jobs`), `work` (`name`, `title`, `dream` or `side`), moved past `agent`,
+/// the first of its bot's list; `to` answered it, or none did.
+pub fn job_fell_back(hub: &Hub, work: &str, agent: &str, to: Option<&str>) {
+    let outcome = if to.is_some() { "answered" } else { "failed" };
+    capture(hub, Event::JobFellBack, obj(json!({"work": work, "agent": agent, "to": to, "outcome": outcome})));
+}
+
 /// `model_fell_back`: model `from`'s failure moved a conversation to model `to` on the same login of `agent`: Claude
 /// Code's model family, or the model's id (`fallback::rest::model_key`).
 pub fn model_fell_back(hub: &Hub, agent: &str, from: &str, to: &str) {
@@ -437,6 +450,8 @@ pub enum Carried {
     Rewind,
     /// A new session Codync rebased the chat into, its agent having no compact command: the conversation so far.
     Rebase,
+    /// A new session of a thread or group chat that couldn't begin as a fork: its home's chat so far.
+    Chat,
 }
 
 /// `handoff_carried`: `agent` took over a bot's chat and was told `bytes` of it first (never the text).
@@ -464,6 +479,9 @@ pub enum Retired {
     /// Kept running since an earlier turn, the agent refused a new session with an internal error of no category (its
     /// files gone from under it): it starts again once, where before 2.65.0 every message failed until it stopped.
     SessionRefused,
+    /// It refused a message as busy though no turn of it ran (Kimi Code after an early Stop), and would have refused
+    /// every one after it: it starts again once and the message goes out to it.
+    PromptRefused,
     /// A sandboxed plan thread's turn ended where its settings can only be put back afterwards (Landlock): the next turn
     /// starts a new process, whose sandbox takes them as they are then.
     SandboxTurnEnded,
@@ -489,10 +507,11 @@ pub struct IdleStop {
 }
 
 /// `agent_retired`: a bot's `agent` stopped to give back its processes, and why; an idle stop also says how long it
-/// waited and what set that.
-pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleStop>) {
+/// waited, what set that, and how many of the servers the agent left running ended with it, which is a bug.
+pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<(IdleStop, usize)>) {
     let mut p = json!({"agent": agent, "reason": reason});
-    if let Some(stop) = idle {
+    if let Some((stop, servers)) = idle {
+        p["servers"] = json!(servers);
         p["timer"] = json!(stop.timer);
         p["idle_minutes"] = json!(stop.after.as_secs() / 60);
     }
@@ -512,11 +531,14 @@ pub enum IdleHold {
     Shell,
     /// Any other program.
     Other,
+    /// What it reports running inside its own process (a workflow, a subagent). In a bot's own chat its idle stop ended
+    /// those before 2.65.0.
+    Reported,
     /// The processes couldn't be listed, or ended before they were looked at.
     Unsure,
 }
 
-/// `agent_idle_held`: a bot's idle `agent` kept running, with its sessions, for what it runs detached.
+/// `agent_idle_held`: a bot's idle `agent` kept running, with its sessions, for what it runs detached or reports.
 pub fn agent_idle_held(hub: &Hub, agent: &str, what: IdleHold) {
     capture(hub, Event::AgentIdleHeld, obj(json!({"agent": agent, "what": what})));
 }
@@ -549,14 +571,26 @@ pub fn parting_pass_cut(hub: &Hub, agent: &str) {
 #[serde(rename_all = "snake_case")]
 pub enum SessionStart {
     Fork,
-    /// The agent can't fork, or the session is on a fallback agent.
+    /// The agent can't fork.
     Unsupported,
     /// The session it would copy doesn't exist yet.
     NoSource,
     /// The agent refused the fork.
     Failed,
-    /// A thread on another agent, model or login than its bot's chat.
+    /// On another agent or login than its home's session is on now, or a thread on another model.
     OtherAgent,
+}
+
+/// What a session that opened as [`SessionStart`] knows of its home's chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Knows {
+    /// All of it: a fork.
+    Copy,
+    /// What its home's next agent would be told (`agent::bot::fallback::home`).
+    Handover,
+    /// Nothing: its home had nothing to tell.
+    Nothing,
 }
 
 /// Which session [`SessionStart`] is of.
@@ -572,8 +606,8 @@ pub enum SessionKind {
 }
 
 /// `session_started`.
-pub fn session_started(hub: &Hub, agent: &str, kind: SessionKind, start: SessionStart) {
-    let p = json!({"agent": agent, "kind": kind, "start": start});
+pub fn session_started(hub: &Hub, agent: &str, kind: SessionKind, start: SessionStart, knows: Knows) {
+    let p = json!({"agent": agent, "kind": kind, "start": start, "knows": knows});
     capture(hub, Event::SessionStarted, p.as_object().cloned().unwrap_or_default());
 }
 
@@ -646,13 +680,32 @@ pub enum RebaseCause {
 }
 
 /// How a rebase folded the conversation in (`rebase`'s `via`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RebaseVia {
     /// The agent's own compact command, then a restart into the same session.
     Compact,
     /// A new session seeded with Codync's recap, where the agent has no compact command.
     Fresh,
+    /// The agent's own compact command alone, beside the work the agent runs.
+    InPlace(WorkBeside),
+}
+
+impl RebaseVia {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Fresh => "fresh",
+            Self::InPlace(_) => "in_place",
+        }
+    }
+}
+
+/// The work an agent ran as its chat was compacted beside it (`rebase`'s `jobs`), and how much of it was lost by the
+/// time that was over (`jobs_lost`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkBeside {
+    pub jobs: usize,
+    pub lost: usize,
 }
 
 /// What kept a due rebase from running (`rebase`'s `held`).
@@ -693,7 +746,11 @@ pub struct IdleBy {
 /// One rebase, as `rebase` reports it: never the patches' text.
 pub struct Rebase<'a> {
     pub agent: &'a str,
+    /// Which chat of its bot it ran in ([`BotConfig::chat_kind`]).
+    pub chat: &'static str,
     pub cache: codync_mem::compaction::Cache,
+    /// The context it folds, in tokens; 0 when the agent never told it.
+    pub context: u64,
     pub cause: RebaseCause,
     pub via: RebaseVia,
     /// The warm patch kinds it folds in.
@@ -716,8 +773,12 @@ pub fn rebase(hub: &Hub, r: &Rebase<'_>) {
         RebaseOutcome::Failed => "failed",
         RebaseOutcome::Skipped(_) => "skipped",
     };
-    let mut p = json!({"agent": r.agent, "cache": r.cache.as_str(), "cause": r.cause, "via": r.via,
-        "reasons": reasons, "outcome": outcome});
+    let mut p = json!({"agent": r.agent, "chat": r.chat, "cache": r.cache.as_str(), "context_tokens": r.context,
+        "cause": r.cause, "via": r.via.as_str(), "reasons": reasons, "outcome": outcome});
+    if let RebaseVia::InPlace(WorkBeside { jobs, lost }) = r.via {
+        p["jobs"] = jobs.into();
+        p["jobs_lost"] = lost.into();
+    }
     if let RebaseOutcome::Skipped(held) = r.outcome {
         p["held"] = json!(held);
     }
@@ -751,6 +812,12 @@ pub enum CompactionFailure {
     TurnFailed,
     /// The command's turn was stopped (by the user, or the agent answered `cancelled`): nothing is rebased.
     Cancelled,
+    /// The turn ended without an error, but the agent said the compaction failed (Claude Code answers a failed one as
+    /// done): nothing is rebased.
+    Failed,
+    /// Kimi Code answers before it has compacted, and never said that it was done: nothing is rebased. Above zero, its
+    /// words changed.
+    Unfinished,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
     Unconfirmed,
     /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.
@@ -1109,7 +1176,9 @@ mod tests {
         let patches = [crate::prompt::PatchKind::Connectors, crate::prompt::PatchKind::Settings];
         let ran = Rebase {
             agent: "claude",
+            chat: "chat",
             cache: Cache::Warm,
+            context: 180_000,
             cause: RebaseCause::Message,
             via: RebaseVia::Compact,
             patches: &patches,
@@ -1120,6 +1189,8 @@ mod tests {
         rebase(&hub, &ran);
         let held = RebaseOutcome::Skipped(RebaseHeld::Threads);
         rebase(&hub, &Rebase { cache: Cache::Cold, idle: None, outcome: held, ..ran });
+        let beside = RebaseVia::InPlace(WorkBeside { jobs: 3, lost: 1 });
+        rebase(&hub, &Rebase { chat: "thread", via: beside, patches: &[], ..ran });
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
         let mut events = Vec::new();
         while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
@@ -1139,6 +1210,11 @@ mod tests {
             (&events[1]["cache"], &events[1]["outcome"], &events[1]["held"]),
             (&json!("cold"), &json!("skipped"), &json!("threads"))
         );
+        assert_eq!((&events[0]["chat"], &events[0]["context_tokens"]), (&json!("chat"), &json!(180_000)));
+        assert!(events[0].get("jobs").is_none(), "only one in place runs beside work");
+        let in_place = &events[2];
+        assert_eq!((&in_place["chat"], &in_place["via"]), (&json!("thread"), &json!("in_place")));
+        assert_eq!((&in_place["jobs"], &in_place["jobs_lost"]), (&json!(3), &json!(1)));
     }
 
     #[test]

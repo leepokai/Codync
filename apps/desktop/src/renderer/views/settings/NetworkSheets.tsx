@@ -65,13 +65,15 @@ export function NetworkSetupSheet({ store, joining }: { store: BotStore; joining
     <VStack className="network-sheet" onKeyDown={(e) => e.key === 'Enter' && e.target instanceof HTMLInputElement && void save()}>
       <ModalHeader
         icon={NETWORK_ICON}
-        title={joining ? 'Join with invite' : 'Create network'}
+        title={tr(joining ? 'Join with invite' : 'Create network')}
         trailing={busy ? <Spinner /> : <IconButton title={joining ? 'Join' : 'Create'} icon="checkmark" onClick={() => void save()} />}
       />
       <VStack gap={16} className="network-sheet-body">
         <CardSection footer={joining ? null : 'This computer becomes the owner: it invites the others.'}>
           {[
+            // eslint-disable-next-line interface/text -- how an invite starts
             ...(joining ? [<Field key="invite" label="Invite" value={invite} set={setInvite} placeholder="codync-network:…" mono />] : []),
+            // eslint-disable-next-line interface/text -- a sample name
             <Field key="network" label="Network name" value={networkName} set={setNetworkName} placeholder={joining ? 'From the invite' : 'home'} />,
             <Field key="name" label="Computer name" value={name} set={setName} placeholder="Host name" />,
           ]}
@@ -81,7 +83,7 @@ export function NetworkSetupSheet({ store, joining }: { store: BotStore; joining
           {choice === 'relay' ? <Field key="url" label="Relay address" value={url} set={setUrl} placeholder="https://" /> : null}
         </CardSection>
         <Reveal show={problem !== null}>
-          <Text size="caption" tone="danger">{problem}</Text>
+          <Text size="caption" tone="danger">{problem && tr(problem)}</Text>
         </Reveal>
       </VStack>
     </VStack>
@@ -93,7 +95,7 @@ export function RecoveryCodeSheet({ recovery: { code, network: networkName, comp
   const tr = useTr()
   return (
     <VStack className="network-sheet">
-      <ModalHeader icon="key" title="Save your recovery code" onClose={null} />
+      <ModalHeader icon="key" title={tr('Save your recovery code')} onClose={null} />
       <VStack gap={14} className="network-sheet-body">
         <HStack gap={8}>
           <Text as="div" className="settings-code network-code" mono>{code}</Text>
@@ -126,12 +128,12 @@ export function InviteSheet({ store, net }: { store: BotStore; net: Network }) {
 
   return (
     <VStack className="network-sheet">
-      <ModalHeader icon="person.crop.circle.badge.plus" title="Invite a computer" subtitle={net.name} trailing={<IconButton title="New invite" icon="arrow.clockwise" onClick={() => void make()} />} />
+      <ModalHeader icon="person.crop.circle.badge.plus" title={tr('Invite a computer')} subtitle={net.name} trailing={<IconButton title="New invite" icon="arrow.clockwise" onClick={() => void make()} />} />
       <VStack gap={14} className="network-sheet-body">
         {invite === null ? (
           <Spinner />
         ) : 'error' in invite ? (
-          <Text tone="danger">{invite.error}</Text>
+          <Text tone="danger">{tr(invite.error)}</Text>
         ) : (
           <>
             <HStack gap={8}>
@@ -172,7 +174,7 @@ export function RecoverSheet({ store, net }: { store: BotStore; net: Network }) 
     <VStack className="network-sheet" onKeyDown={(e) => e.key === 'Enter' && e.target instanceof HTMLInputElement && void recover()}>
       <ModalHeader
         icon="key"
-        title="Recover ownership"
+        title={tr('Recover ownership')}
         subtitle={net.name}
         trailing={busy ? <Spinner /> : result?.ok ? null : <IconButton title="Recover" icon="checkmark" onClick={() => void recover()} />}
       />

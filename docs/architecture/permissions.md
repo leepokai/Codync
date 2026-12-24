@@ -129,7 +129,8 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   turn reads or quotes there (`group::raised`), the user's own turn too. This computer's own row holds each
   of its turns again, so what a turn says there carries every level but the row.
 - An answer with `replyTo` in the matching conversation goes back at the level of the turn that gave it, a thread's as much as the side
-  session's (`Ceilings::answers_at`), and keeps that level on its message in the conversation.
+  session's (`Ceilings::answers_at`). To another computer, and on its message here, it carries only what others than its
+  asker said there, in the whole exchange: [answers between computers](permissions/answers-between-computers.md).
 - Work a turn leaves running in the background holds the turn its agent later begins about it as that turn was held
   (`inflight::background_hold`), whatever ran in between and after a host restart.
 - A conversation is with one party: two clients of a cloud assistant behind one computer's address, or one address in
@@ -159,13 +160,13 @@ Every way another party's words reach a turn, and what holds the turn for them:
 |---|---|---|
 | Messages in a thread, batched or after a restart | `data.level` on each | `entries_hold` → `turn_carried` |
 | A message steered into a running turn | `data.level` | `join_hold`; a stricter one waits for a turn of its own |
-| Replies, reports, answers to a question | the turn that gave them (`answers_at`) | `turn_carried`, one level a batch |
+| Replies, reports, answers to a question | the turn that gave them (`answers_at`); from another computer, its letter's and the rule for it | `turn_carried`, one level a batch |
 | A conversation's lines, and what they quote | the level on each, the conversation's rules now | `group::raised` → `active_group`; `side_hold` |
 | The same lines read again by a new session (a lost session, a fallback agent) | as above | `settle_session` |
 | A group's lines | the level on each | not read when stricter (`group::covers`) |
 | A turn resumed or taken over by the next host | `Inflight::hold`, stopped and resumed instead when its row is lower now (`row_lowered`); a conversation's turn is never taken over | `turn_carried`, held by `begin_task_source` |
 | A turn the agent begins itself | `background_hold`, and the turn before it | `turn_carried` |
-| A recap for another agent | none needed: only what an agent here already heard (`main_messages`) | – |
+| A recap for another agent, or of its home's chat for a session that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) | none needed: only what an agent here already heard (`main_messages`), which a fork would hold too | – |
 | A compaction's summary | none needed: the same session's words | – |
 | News of a conversation in the bot's own chat | words from below Allow are left out (`conversation::remember`) | – |
 | A conversation's conclusion in its home, an answer the chat asked for in its own words among them | the strictest of the turns that said it and the rules now (`Conclusion::level`) | none: [framed, not held](../features/conversations.md#below-allow-framed-not-held) |
@@ -176,8 +177,7 @@ A turn under a ceiling calls only the host tools in `UNDER_CEILING` (`host/src/c
 `send_message`, `send_file`, `request_decision`, `react`, `publish_artifact`, and tools that only read (`list_*`,
 `work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`), and the messaging tools
 `send_message` to `coordinator` and `send_message` to `bot:<id>`: their own rules check them, and they carry the turn's level on (a
-conversation a held side session opens keeps it as its floor). `send_message` to `bot:<id>` then reaches only this computer's bots,
-since a letter to another computer carries no level yet. Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
+conversation a held side session opens keeps it as its floor). Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
 refused, and so is any tool added later until it is listed. The check runs on every bot tool call
 (`api::bots::call`, `Ceilings::check_tool`). A thread's own `send_message` to `thread:<taskId>` and `work_status` carry the sender's level
 rather than being blocked by `Ceilings::check_tool`.

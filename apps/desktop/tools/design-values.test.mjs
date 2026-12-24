@@ -79,7 +79,7 @@ test('an exception in a stylesheet says why and still silences something', async
   assert.ok(await wrong(`${comment(' -- a drawn grid')}color: var(--text);\n}\n`), 'needless')
 })
 
-const eslint = new ESLint({ overrideConfig: { languageOptions: { parserOptions: { projectService: false } }, rules: { '@typescript-eslint/no-floating-promises': 'off' } } })
+const eslint = new ESLint({ overrideConfig: { languageOptions: { parserOptions: { projectService: false } }, rules: { '@typescript-eslint/no-floating-promises': 'off', 'interface/text': 'off' } } })
 /** What the views' lint says about one element. */
 async function element(code, file = 'views/Probe.tsx') {
   const [result] = await eslint.lintText(`const probe = ${code}`, { filePath: `src/renderer/${file}` })

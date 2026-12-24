@@ -6,8 +6,8 @@
 
 use super::conversation::{self, End, Record};
 use super::{
-    Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, Via, heard, relayed,
-    relaying_key, request_prompt, send_reply, visible,
+    Back, BotReply, BotRequest, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, Via, heard, relayed, relaying_key,
+    request_prompt, send_reply, visible,
 };
 use crate::agent::bot::Delivery;
 use crate::analytics::errors::host_error;
@@ -177,8 +177,7 @@ fn relay(hub: &Hub, entry: &Entry) {
     };
     // Read at the sender's side of the conversation, as the rules say now.
     let elsewhere = peer.is_some() && !app_thread(hub, &record, asker.as_ref());
-    let held = Hold::message(record.held.unwrap_or(Access::Allow));
-    let (outcome, hold) = heard(hub, Some(&entry.id), &sender, outcome, held);
+    let (outcome, hold) = heard(hub, Some(&entry.id), &sender, outcome, record.kept());
     let reply = BotReply {
         request_id: record.id,
         quote: truncate(entry.data["text"].as_str().unwrap_or_default(), REQUEST_QUOTE_BYTES),

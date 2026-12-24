@@ -55,7 +55,7 @@ open is closed at start.
 - The reply reaches the sender where it asked from, as a turn of its own: its own chat (a `<bot_reply from="Owen" request="<id>" outcome="replied">` saying `Owen replied to your send_message request <id> ("<request>"):`, quoting the first 1,000 bytes of the request) or, when it asked from a conversation, that conversation, or, when a [thread](work.md#asking-another-bot) asked, that thread. An answer [held](codync-network.md#ceilings-auto-and-ask) below `allow` to what its own chat asked goes to its side session in that conversation instead, and reaches the chat as a conclusion (below). Replies that arrive while the sender is busy are taken together. A reply turn isn't the user speaking: memory doesn't take it as your words.
 - **Your messages**: in a conversation of two bots here, `@name` picks who answers, otherwise both answer in turn. Whoever is speaking finishes its turn, then yours is next, ahead of requests and reports that haven't started; those still run afterwards. @-mentions between the two call no one: only a request wakes the other.
 - **Conclusions go home.** A conversation settles when no request in it is open, no side session's turn runs and no card waits (`chat/team/conclusion.rs`). Each side session of this computer then hands its bot's chat a conclusion: all it submitted with `report_conclusion` since its last one. A side that submitted nothing hands on only what its chat waits for, as it came: a task's report, or the answer to what the chat itself asked ([conclusions](conversations.md#conclusions)). What a side submitted shows in the chat as a notice of its own, "Settled with Owen: …" (`data.conclusion`, [its fields](conversations.md#what-the-capsule-says), apart from the link rows, which the clients fold into one line per run and close with it); words handed on as they came show none. Either is a turn of the chat that reads `<conclusion from="Owen" level="allow">…</conclusion>`; its reply goes to the user. A conclusion from a side session below `allow` wakes the chat too, at the chat's own mode, marked as the other party's words (a `conversations` note), never as an order. A later message reopens the conversation, and it hands on a new conclusion when it settles again. A conclusion not yet read survives a restart, and one handed on is never handed on again (the newest entry it covered is kept per side session). A side that is a thread (two threads of one bot [talking](work.md#threads-talking-to-each-other)) gets its conclusion as words in its thread, read at its next step with no notice; one whose task has ended gets none (`conclusion_lost`, `why: home_ended`). One that couldn't be handed over for another reason (its transcript wouldn't save) waits for the next try or the next host start.
-- In a group, bots talk in the open: a member's chat in a group refuses `send_message` to `bot:<id>` (`work::acting_as`, analytics `group_message_bot_refused`), telling it to @-mention the bot instead ([groups](groups-and-replies.md#how-a-group-answers-hostsrcchatgrouprs-grok-bots-design)). A conversation doesn't.
+- In a group, bots talk in the open: a member's chat in a group refuses `send_message` to `bot:<id>` (`work::acting_as`, analytics `group_message_bot_refused`), telling it to @-mention the bot instead ([groups](groups-and-replies.md#how-a-group-answers-hostsrcchatgrouprs-grouproomsrs-grok-bots-design)). A conversation doesn't.
 - Native Claude Code/Codex subagents remain managed by the harness. Codync does not turn them into permanent bots or override their delegation settings.
 - A request or reply from a computer whose network rule is `auto` or `ask` holds every turn of the bot's side session in that conversation to a [ceiling](codync-network.md#ceilings-auto-and-ask); the bot's chat is never held.
 
@@ -75,13 +75,7 @@ deny its rule. The chat goes on
 untouched, also when it is in the middle of a turn. Every conversation therefore carries the chat's context, and costs
 more usage than a session that starts empty.
 
-It starts new instead when:
-
-| Why (`session_started.start`, `kind: conversation`) | |
-| --- | --- |
-| `unsupported` | The agent doesn't offer `sessionCapabilities.fork` ([which do](../upstream-agents/acp-protocol.md#fork)), or the conversation chat is running on a fallback agent |
-| `no_source` | The bot's own chat has no session yet (a new bot, or right after `/new`) |
-| `failed` | The agent refused the fork, as when the chat is on a fallback agent and its session is that agent's |
+When it can't be a fork, it starts new and is told the chat instead: [when, and what it hears](agent-fallback/session-that-cant-fork.md).
 
 A group the user made forks the bot's chat the same way (`kind: room`).
 

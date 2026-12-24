@@ -31,11 +31,11 @@ export class BrowserAuthentication {
 
   authenticate(url: string, scheme: string, accept: (url: string, isCurrent: () => boolean) => Promise<boolean> = async () => true): Promise<string> {
     if (!/^https:\/\//.test(url)) return Promise.reject(new Error('Sign-in needs an https address.'))
-    if (this.pending) this.finish(this.pending, new AuthenticationEnded('cancelled', 'Another sign-in started.'))
+    if (this.pending) this.finish(this.pending, new AuthenticationEnded('cancelled', 'Another sign-in started'))
     return new Promise((resolve, reject) => {
       const pending: Pending = {
         scheme, accept, resolve, reject, callbacks: Promise.resolve(),
-        timer: setTimeout(() => this.finish(pending, new AuthenticationEnded('timeout', 'Sign-in timed out.')), this.timeoutMs),
+        timer: setTimeout(() => this.finish(pending, new AuthenticationEnded('timeout', 'Sign-in timed out')), this.timeoutMs),
       }
       this.pending = pending
       void Promise.resolve().then(() => this.open(url)).catch((error: unknown) => this.finish(pending, error))

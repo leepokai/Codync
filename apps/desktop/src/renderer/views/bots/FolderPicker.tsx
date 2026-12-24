@@ -20,11 +20,11 @@ export function FolderPicker({ start, onPick }: { start: string | null; onPick: 
   const noRecent = mode === 'recent' && !busy && !listing?.recent?.length
   const browse = <Action className="workspace-row workspace-browse" disabled={saving} onClick={() => open(start)}><Icon name="folder" size={16} /><Text grow>{tr('Browse other folders')}</Text><Icon name="chevron.right" size={10} /></Action>
   return <SheetPage>
-    <ModalHeader title="Choose workspace" />
+    <ModalHeader title={tr('Choose workspace')} />
     <div className="workspace-picker">
       <Text tone="secondary">{tr('Your bot will work in this folder.')}</Text>
       {/* Which computer the folders are on: a quiet line, the place the list below belongs to. */}
-      <div className="workspace-computer"><Icon name="desktopcomputer" size={13} color="var(--secondary)" /><Text truncate weight="medium">{store.hello?.name ?? tr('Computer')}</Text><Text size="caption" tone="tertiary">{tr(online ? 'Connected' : 'Disconnected')}</Text></div>
+      <div className="workspace-computer"><Icon name="desktopcomputer" size={13} color="var(--secondary)" /><Text truncate weight="medium">{store.hello?.name ?? tr('Computer')}</Text><Text size="caption" tone="tertiary">{tr(online ? 'Connected' : 'Not connected')}</Text></div>
       {noRecent && browse}
       {mode === 'browse' && <div className="workspace-navigation">
         <IconButton title="Recent workspaces" icon="chevron.left" disabled={saving} onClick={showRecent} />
@@ -52,7 +52,7 @@ export function FolderPicker({ start, onPick }: { start: string | null; onPick: 
           </>}
         </div>
       </>}
-      {error && <Text tone="danger" role="alert">{error}</Text>}
+      {error && <Text tone="danger" role="alert">{tr(error)}</Text>}
       {mode === 'recent' && !noRecent && browse}
     </div>
     {/* The folder it will use, then Cancel and the answer: a dialog's buttons, one row, each on its own fill. */}

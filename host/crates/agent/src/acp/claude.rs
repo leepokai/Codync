@@ -93,24 +93,30 @@ fn canonical_id(name: &str) -> String {
 }
 
 /// What `initialize`'s `clientCapabilities._meta` adds to hear about the work Claude runs apart from its turn: a
-/// command or workflow it started in the background, a monitor, a turn it began by itself
+/// command, workflow or subagent it started in the background, a monitor, a turn it began by itself
 /// ([`Event::Task`](crate::events::Event::Task)). The adapter gives its `asyncTasks` extension only to a client in
 /// its AIR form, which also leaves out of later messages what an earlier one said about a tool call; the reader puts
-/// that back, so every event reads as for any other client. A turn still waits for the subagents it started.
+/// that back, so every event reads as for any other client.
 pub fn background_tasks_meta() -> Value {
     json!({"jetbrains": {"air": {"version": 1, "capabilities": ["asyncTasks"]}}})
 }
 
-/// What `initialize`'s `clientCapabilities._meta` adds to hear only about the turns Claude begins by itself, between
-/// prompts ([`TaskKind::Turn`](crate::events::TaskKind::Turn)), and nothing of the work it runs in the background
-/// (Codync's own adapter).
+/// What `initialize`'s `clientCapabilities._meta` adds to hear of the same work with each turn Claude begins by itself
+/// ([`TaskKind::Turn`](crate::events::TaskKind::Turn)) apart from the prompt's: a prompt ends with its own turn, and
+/// what a subagent left running says is none (Codync's own adapter).
 pub fn own_turns_meta() -> Value {
     json!({"codync": {"ownTurns": true}})
 }
 
-/// Whether an `initialize` answer says the agent reports its background work ([`background_tasks_meta`]).
-pub(super) fn reports_tasks(init: &Value) -> bool {
-    init["_meta"]["jetbrains"]["air"]["capabilities"].as_array().is_some_and(|c| c.iter().any(|c| c == "asyncTasks"))
+/// Whether an `initialize` answer says the agent reports its background work, or a client's `clientCapabilities` ask
+/// it to ([`background_tasks_meta`], the same in both).
+pub(crate) fn reports_tasks(says: &Value) -> bool {
+    says["_meta"]["jetbrains"]["air"]["capabilities"].as_array().is_some_and(|c| c.iter().any(|c| c == "asyncTasks"))
+}
+
+/// Whether a client's `clientCapabilities` ask for [`own_turns_meta`].
+pub(crate) fn asks_own_turns(capabilities: &Value) -> bool {
+    capabilities["_meta"]["codync"]["ownTurns"] == true
 }
 
 #[cfg(test)]

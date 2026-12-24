@@ -218,11 +218,21 @@ pub fn handshake_failed(hub: &Hub, key: &str, reason: crate::remote::channel::Ha
     capture(hub, Event::ChannelHandshakeFailed, p);
 }
 
-/// `alert_skipped`: a finished turn's notification wasn't sent because its own card already asked the user.
-pub fn alert_skipped(hub: &Hub, kind: crate::remote::push::AlertKind) {
+/// Why a finished turn's notification wasn't sent (`alert_skipped`'s `reason`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AlertSkip {
+    /// Its own card already asked the user.
+    CardWaits,
+    /// It was a compaction Codync started by itself, which answers no one.
+    Compaction,
+}
+
+/// `alert_skipped`: a finished turn's notification wasn't sent.
+pub fn alert_skipped(hub: &Hub, kind: crate::remote::push::AlertKind, reason: AlertSkip) {
     let mut p = Map::new();
     p.insert("kind".into(), serde_json::json!(kind));
-    p.insert("reason".into(), "cardWaits".into());
+    p.insert("reason".into(), serde_json::json!(reason));
     capture(hub, Event::AlertSkipped, p);
 }
 

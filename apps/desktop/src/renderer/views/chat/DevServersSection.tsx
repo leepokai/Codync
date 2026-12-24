@@ -6,25 +6,26 @@ import { Button, IconButton, Spinner } from '../../components/Controls'
 import { ModalHeader, Sheet, SheetPage } from '../../components/Overlay'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
 import { HStack, VStack } from '../../components/Stack'
-import { Text } from '../../components/Text'
+import { Text, type Tone } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import type { BotStore } from '../../store/bot-store'
 import { useApp, useStore } from '../../store/context'
 import './dev-servers.css'
 
-/** A bot's dev servers in the title: the port in quiet text, or nothing. */
+/** A bot's dev servers in the title: the port (a server without one: its name) in quiet text, or nothing. */
 export function DevServerTitle({ summary }: { summary: DevServerSummary }) {
   const tr = useTr()
+  const line = (text: string, tone: Tone = 'secondary') => <Text size="body" tone={tone} tabular truncate title={text} className="title-detail">{text}</Text>
   switch (summary.kind) {
     case 'none':
       return null
     case 'running':
-      return <Text size="body" tone="secondary" tabular className="title-pill-port">{summary.text}</Text>
+      return line(summary.text)
     case 'starting':
-      return <><Spinner size={11} /><Text size="body" tone="secondary" className="title-pill-port">{tr(`Starting`)}</Text></>
+      return <><Spinner size={11} />{line(tr(`Starting`))}</>
     case 'failed':
-      return <Text size="body" tone="danger" className="title-pill-port">{tr(`Failed to start`)}</Text>
+      return line(tr(`Failed to start`), 'danger')
   }
 }
 
@@ -147,7 +148,7 @@ function Logs({ bot, server }: { bot: Bot; server: DevServer }) {
         trailing={<IconButton title="Refresh" icon="arrow.clockwise" onClick={load} />}
       />
       {failed ? (
-        state(<><Text tone="danger">{failed}</Text><Button kind="secondary" onClick={load}>Try again</Button></>)
+        state(<><Text tone="danger">{tr(failed)}</Text><Button kind="secondary" onClick={load}>Try again</Button></>)
       ) : text === null ? (
         state(<Spinner />)
       ) : text === '' ? (

@@ -1,3 +1,7 @@
+---
+description: Read before you bring CallKit back to the iPhone's voice calls, or when you ask why it was taken out.
+---
+
 # CallKit for voice calls (archived)
 
 Status: built for 2.26.0 as part of stage 4 of [voice calls owned by the host](voice-architecture.md), then taken out

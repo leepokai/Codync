@@ -196,6 +196,7 @@ impl Actor {
                 flushed: Instant::now(),
                 // Restored text may be ahead of the entry if the previous host crashed before flushing it.
                 dirty: true,
+                parted: false,
             };
         }
         self.prompt_id = Some(prompt);
@@ -556,7 +557,7 @@ fn hold_session_options(conn: &mut Conn, kept: &Kept, mode: Option<&str>) {
 
 /// Attaches to `kept`'s agent for `bot`, waiting on `prompt`'s answer.
 async fn attach(kept: &Kept, prompt: Option<i64>, bot: &str) -> Result<Attached, Unkept> {
-    Acp::attach(&kept.socket, kept.ack, prompt).await.map_err(|error| {
+    Acp::attach(&kept.socket, kept.ack, prompt, &kept.init).await.map_err(|error| {
         tracing::warn!(bot, error = format!("{error:#}"), "couldn't reach a kept agent");
         Unkept::ShimGone
     })

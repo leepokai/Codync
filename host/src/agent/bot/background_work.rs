@@ -241,9 +241,8 @@ impl Actor {
 
     /// What a thread's turn that just ended normally (`done`) left running in the background, which its task waits
     /// on: work its agent reports running ([`Capabilities::tasks`](codync_agent::acp::Capabilities),
-    /// `background_tasks`), or else something it runs detached since its task's round began ([`left_detached`]).
-    /// Claude's adapter holds a turn open until the subagents it started end, so those aren't guessed here. None for
-    /// any other turn.
+    /// `background_tasks`), or else something it runs detached since its task's round began ([`left_detached`]). None
+    /// for any other turn.
     pub(super) async fn left_running(&mut self, done: &Done) -> Option<Left> {
         let ended = done.as_ref().is_ok_and(|v| StopReason::of(v) == StopReason::EndTurn);
         if !self.cfg.is_thread() || self.stop_requested || !ended {
@@ -290,7 +289,8 @@ impl Actor {
             return;
         }
         let since = self.hub.runtime(&self.cfg.id).background.iter().find(|t| t.id == DETACHED).map(|t| t.started_at);
-        let Some(since) = since.filter(|_| self.detached_checked.elapsed() >= DETACHED_EVERY) else { return };
+        let every = DETACHED_EVERY.min(super::lifecycle::check_every());
+        let Some(since) = since.filter(|_| self.detached_checked.elapsed() >= every) else { return };
         self.detached_checked = Instant::now();
         let gave_up = now_ms() - since >= DETACHED_MAX;
         if gave_up {
@@ -310,7 +310,8 @@ impl Actor {
     }
 }
 
-/// How often what a thread left running detached is looked for: a process listing each time.
+/// How often what a thread left running detached is looked for: a process listing each time. As often as an idle agent
+/// is looked at where a test has that sooner.
 const DETACHED_EVERY: Duration = Duration::from_secs(15);
 /// How long a thread's task waits on what its turn left running detached before it is asked for its report anyway.
 const DETACHED_MAX: i64 = 4 * 60 * 60 * 1000;
@@ -343,6 +344,8 @@ pub(super) async fn background_work(acp: &Acp) -> bool {
 /// program name, and whatever those servers start; `leader`: the process Codync started, [`started_it`]). Anything
 /// else that starts nothing further counts: a dev server from its shell tool, but also an MCP server from the user's
 /// own config, a shell the agent keeps open, and an agent behind a launcher (an npm shim) once its servers have gone.
+/// What Claude Code and Codex start runs under the host's own program too, their adapter, and is told from those
+/// servers by the adapter alone, which reports it (`background_tasks`): only what lost its parent counts here.
 // ponytail: those last three keep their agent as before; tell them from a dev server by the agent's config if it
 // matters.
 #[cfg(any(windows, test))]
@@ -374,7 +377,8 @@ fn started_it(processes: &[JobProcess], leader: Option<u32>) -> impl Fn(&JobProc
 
 /// The sessions what the agent led by `leader` runs detached in, each once; None when the agent's own can't be looked
 /// up. `processes`: what's on the computer; `session` finds a live process's session. One that exited since the listing
-/// holds nothing. In a session of its own, these are still the agent's: what runs the agent's own program and what it
+/// holds nothing. What only starts the agent ([`process::launchers`]) is neither its work nor one of Codync's servers.
+/// In a session of its own, these are still the agent's: what runs the agent's own program and what it
 /// starts in that session, Codync's MCP servers and what they start (`host`: the host's program name, `servers`: the servers' pids), and a process
 /// the agent's program starts to lead a session of its own, without what that one starts. OpenCode 2.x starts its
 /// engine (`opencode serve --stdio`), each MCP server and its terminal daemon (`opencode-pty daemon`) that way (#515),
@@ -398,7 +402,9 @@ fn detached_sessions(
         .map(|p| process::program_name(&p.name))
         .filter(|name| !is_runtime(name));
     let runs_agent = |p: &JobProcess| agent.is_some_and(|agent| process::program_name(&p.name) == agent);
-    let descendants = process::descendants(processes, leader);
+    let launchers = process::launchers(processes, leader, host);
+    let mut descendants = process::descendants(processes, leader);
+    descendants.retain(|p| launchers.iter().all(|launcher| launcher.pid != p.pid));
     let codync = process::under_program(&descendants, host);
     let find = |pid: u32| descendants.iter().find(|p| p.pid == pid);
     let agents_own = |p: &JobProcess, sid: i32| {
@@ -411,24 +417,16 @@ fn detached_sessions(
         }
     };
     // Codync's own adapter (`codync-host agent-native`) starts each session's CLI in a session of its own: that
-    // session, with all it holds, is the agent itself, as the adapter's own session is for any other agent.
-    let adapter = processes
-        .iter()
-        .find(|p| p.pid == leader)
-        .is_some_and(|p| process::program_name(&p.name).eq_ignore_ascii_case(host));
-    let clis: Vec<i32> = if adapter {
-        descendants
-            .iter()
-            .filter(|p| p.parent == leader)
-            .filter_map(|p| session(p.pid).filter(|&sid| u32::try_from(sid) == Ok(p.pid)))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    // session, with all it holds, is the agent itself, as the adapter's own session is for any other agent, and
+    // bubblewrap's for a sandboxed one on Linux. What else runs right under bubblewrap lost its parent, and counts.
+    let adapter =
+        |pid: u32| launchers.iter().any(|p| p.pid == pid && process::program_name(&p.name).eq_ignore_ascii_case(host));
+    let clis = descendants.iter().filter(|p| adapter(p.parent));
+    let itself: Vec<i32> = launchers.iter().copied().chain(clis).filter_map(|p| session(p.pid)).collect();
     let mut sessions: Vec<i32> = descendants
         .iter()
         .filter_map(|p| {
-            session(p.pid).filter(|&sid| sid != own && !clis.contains(&sid) && !codync(p) && !agents_own(p, sid))
+            session(p.pid).filter(|&sid| sid != own && !itself.contains(&sid) && !codync(p) && !agents_own(p, sid))
         })
         .collect();
     sessions.sort_unstable();
@@ -539,6 +537,29 @@ mod tests {
         let mut busy = idle.clone();
         busy.extend([process(20, 13, "/bin/zsh"), process(21, 20, "node")]);
         assert!(detached_descendant(&busy, 10, HOST, session));
+    }
+
+    /// On Linux the sandbox runs the agent inside bubblewrap, which leads a session of its own and takes in what lost
+    /// its parent there.
+    #[test]
+    fn what_a_sandboxed_agent_left_running_is_background_work() {
+        // 10 the sandbox -> 11, 12 bubblewrap -> 13 the adapter -> 14 `codex` leading session 14 -> 15 its MCP server.
+        let sessions: HashMap<u32, i32> =
+            [(10, 10), (11, 10), (12, 12), (13, 12), (14, 14), (15, 14), (20, 20), (21, 20)].into();
+        let session = |pid| sessions.get(&pid).copied();
+        let bubblewrap = [process(10, 1, HOST), process(11, 10, "bwrap"), process(12, 11, "bwrap")];
+        let mut idle = bubblewrap.to_vec();
+        idle.extend([process(13, 12, HOST), process(14, 13, "codex"), process(15, 14, HOST)]);
+        assert!(!detached_descendant(&idle, 10, HOST, session), "an idle Codex");
+        let mut busy = idle.clone();
+        busy.extend([process(20, 14, "/bin/sh"), process(21, 20, "node")]);
+        assert!(detached_descendant(&busy, 10, HOST, session), "a command it left at work");
+        let mut orphan = idle.clone();
+        orphan.push(process(20, 12, "node"));
+        assert!(detached_descendant(&orphan, 10, HOST, session), "one that lost its parent");
+        let mut opencode = bubblewrap.to_vec();
+        opencode.push(process(13, 12, "opencode"));
+        assert!(!detached_descendant(&opencode, 10, HOST, session), "an idle agent without an adapter");
     }
 
     #[test]
@@ -715,6 +736,19 @@ mod tests {
         let mut connector = agent.clone();
         connector.extend([process(10, 5, "cmd.exe"), process(11, 10, "node.exe")]);
         assert!(!runs_something_else(&connector, own, leader));
+
+        // Codex behind Codync's adapter, which reports what Codex runs: only what lost its parent counts here.
+        let mut adapted = vec![
+            process(1, 900, "cmd.exe"),
+            process(2, 1, "codync-host.exe"),
+            process(3, 2, "codex.exe"),
+            process(4, 3, "codync-host.exe"),
+            process(5, 3, "pwsh.exe"),
+            process(6, 5, "node.exe"),
+        ];
+        assert!(!runs_something_else(&adapted, own, leader));
+        adapted.push(process(7, 777, "node.exe"));
+        assert!(runs_something_else(&adapted, own, leader));
 
         // Pid links that loop (a reused pid) end the walk.
         let looped = [process(1, 2, "a.exe"), process(2, 1, "b.exe"), process(3, 1, "c.exe")];

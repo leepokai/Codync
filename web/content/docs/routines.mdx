@@ -82,14 +82,14 @@ The routine list also shows what each routine is doing, such as Queued, Running,
 
 ### How a run works
 
-- **Away from the chat.** A run is a [task](/docs/conversations#work) of the bot: a thread of the bot does it, so the chat stays free and you can keep writing to the bot while a routine runs. The thread's session is a new one each time and doesn't see your conversation with the bot: it knows the bot's instructions, its memory and the routine's own prompt, and what a routine carries from one run to the next is its [progress note](#progress-from-one-run-to-the-next). When the run ends, its session and the agent started for it stop.
+- **Away from the chat.** A run is a [task](/docs/conversations#work) of the bot: a thread of the bot does it, so the chat stays free and you can keep writing to the bot while a routine runs. The thread's session is a new one each time. Like any thread, it knows what you and the bot talked about, besides the bot's instructions, its memory and the routine's own prompt. What a routine carries from one run to the next is its [progress note](#progress-from-one-run-to-the-next). When the run ends, its session and the agent started for it stop.
 - **Its turn in the event box.** A run waits for a free thread like the bot's other tasks (**Threads at once** in the bot's **Settings**), so several routines of one bot can run side by side. In the bot's **Details** you can stop a run, drop one that waits, and try a failed one again. **Stop** in the chat doesn't stop a run.
 - **No backlog.** Runs that came due while the host couldn't run them don't pile up. The routine runs once, then keeps its schedule.
 - **Approvals.** A run follows the bot's **Permissions**: what needs your approval waits for you on a card in the chat, within its timeout.
 
 ### Progress from one run to the next
 
-Because each run starts fresh, a routine keeps a short progress note: where its runs stand and what's left. Every run reads it first, and a run that did part of a job rewrites it before it ends. That lets a routine work through something in parts ("ten issues each hour until the backlog is empty") and pick up where the last run stopped.
+Because each run has a new session, a routine keeps a short progress note: where its runs stand and what's left. Every run reads it first, and a run that did part of a job rewrites it before it ends. That lets a routine work through something in parts ("ten issues each hour until the backlog is empty") and pick up where the last run stopped.
 
 - The bot keeps the note itself; there's nothing to set up. To see it or start over, ask the bot in its chat ("where is the backlog routine up to?", "start that routine from the beginning").
 - Each save replaces the whole note, and it holds at most 2,000 tokens (about 8,000 English characters, or 2,000 Chinese ones), so it stays a position rather than a history. What each run reported stays in the chat.
@@ -146,4 +146,4 @@ While a scheduled routine is on, Codync keeps the computer from going to sleep w
 
 A bot works only with its own routines. A bot that [manages the team](/docs/teamwork) can create or replace other bots' routines, but each bot runs its own: to test a teammate's routine, the manager asks that bot to run it, and the result appears in that bot's chat.
 
-A run can also ask another bot for something. The answer comes back to the run, which goes on with it and writes its result from it. If the run already finished, the answer opens it again and what it does then shows in the bot's chat. Waiting counts toward the run's time limit. An answer from another computer you set to **Ask** or **Auto** goes to the bot's chat instead, where it's held to that level, and the run is told so.
+A run can also ask another bot for something. The answer comes back to the run, which goes on with it and writes its result from it. If the run already finished, the answer opens it again and what it does then shows in the bot's chat. Waiting counts toward the run's time limit. An answer from another computer you set to **Ask** or **Auto** comes to the run too, which works on it [at that level](/docs/teamwork#choose-who-reaches-your-bots). If neither its agent nor one of its fallbacks has a mode that careful, the run is told so and goes on without the answer, which goes to the bot's chat instead. An answer that comes after you stopped the run goes to the bot's chat too.

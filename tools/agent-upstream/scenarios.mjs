@@ -9,7 +9,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, put, SKILL, SKILL_WORD } from "./agents.mjs";
-import { completed } from "./driver.mjs";
+import { completed, sleep } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
 
@@ -669,6 +669,49 @@ const compaction = {
   },
 };
 
+// What the scripted model summarizes a chat as, and whether its agent was asked to.
+const CHAT_SUMMARY = "UPSTREAM-CHAT-SUMMARY: the user said hello twice";
+let compacting = false;
+// Enough of a chat for an agent to have something to summarize.
+const FOX = "The quick brown fox jumps over the lazy dog, again and again. ".repeat(70);
+
+/** An agent's own compact command, whose summary takes the model a few seconds: its turn is over once the agent has
+ * compacted, not before, so the message sent meanwhile is answered from the summary, and the chat says once that it was
+ * summarized (`codync_agent::compaction`). Kimi Code itself answers before (a row of kimi-code.md). Not in agents that
+ * don't take the scripted summary, or not of so short a chat (pi, OpenCode, Grok, Hermes), or list no such command. */
+const compactCommand = {
+  name: "compact-command",
+  agents: ["claude", "codex", "copilot", "antigravity", "omp", "qwen", "kilo", "goose", "kimi"],
+  model: async (request, { mark }) => {
+    if (mark.endsWith("-BACK")) return { content: says(request, CHAT_SUMMARY) ? "from the summary" : "with no summary" };
+    if (!compacting) return { content: FOX };
+    // sleep-ok: the model's own time: an agent that answered before it has the summary is stopped by then.
+    await sleep(5000);
+    return { content: `<summary>${CHAT_SUMMARY}</summary>` };
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    for (const turn of ["ONE", "TWO"]) completed(await t.send(bot.id, `${mark}-${turn}: hello. ${FOX}`).done);
+    const command = t.backend === "qwen" ? "/compress" : "/compact";
+    compacting = true;
+    try {
+      const compacted = t.send(bot.id, command);
+      await t.inChat(bot.id, command);
+      const answer = await t.send(bot.id, `${mark}-BACK: are you there?`).done;
+      const entries = await t.history(bot.id);
+      completed(await compacted.done, entries);
+      completed(answer, entries);
+      const compactions = entries.filter((e) => e.kind === "notice" && e.data.compaction).length;
+      const said = entries.filter((e) => e.kind === "agent" || e.kind === "notice").map((e) => JSON.stringify(e.data.text).slice(0, 120));
+      if (compactions !== 1) throw new Error(`the chat says ${compactions} times that it was summarized: ${said.join(", ")}`);
+      if (answer.reply !== "from the summary") throw new Error(`the message sent meanwhile was answered ${answer.reply}: ${said.join(", ")}`);
+      return `${command} over once it had compacted, the message sent meanwhile answered from the summary`;
+    } finally {
+      compacting = false;
+    }
+  },
+};
+
 /** A command the model sends to the background in a thread (whose Claude session reports such work): its task is
  * reported, and its end too (#774, a row of claude-code.md). */
 const background = {
@@ -794,6 +837,51 @@ const ownTurn = {
     completed(await t.send(bot.id, `${mark}: run a command in the background`).done);
     await showsOwnTurn(t, bot.id, "woken by its own work");
     return "the turn Claude Code began about its background work shows";
+  },
+};
+
+// What the model is told of the wait only by the summary the scripted model gives of it.
+const WAIT_SUMMARY = "UPSTREAM-WAIT-SUMMARY: a command runs in the background";
+// A long chat, whose provider keeps it in its cache for an hour.
+const LONG_CHAT = { input_tokens: 12, output_tokens: 3, cache_creation_input_tokens: 150_000, cache_creation: { ephemeral_1h_input_tokens: 150_000 } };
+
+/** A long chat left for an hour while a command of its still runs is compacted beside it: Claude Code goes on and so
+ * does the command, the message its user comes back with is answered from the summary, and so is the command's end
+ * (`agent/bot/in_place.rs`, claude-code/background-work.md). */
+const compactBeside = {
+  name: "compact-beside",
+  agents: ["claude"],
+  model: (request, { mark, after }) => {
+    if (/detailed summary of the conversation/iu.test(textOf(request.messages.findLast((m) => m.role === "user")?.content))) {
+      return { content: `<summary>${WAIT_SUMMARY}</summary>` };
+    }
+    const told = says(request, WAIT_SUMMARY) ? "from the summary" : "with no summary";
+    if (after.some((m) => m.role === "user" && textOf(m.content).includes("task-notification"))) return { content: `woken ${told}` };
+    if (mark.endsWith("-BACK")) return { content: `answered ${told}` };
+    if (toolResult(after)) return { content: "started", usage: LONG_CHAT };
+    // sleep-ok: the command under test: it runs until the scenario lets it end.
+    return { ...shellCall(request, "until [ -e end ]; do sleep 0.2; done; echo background-done", { run_in_background: true }), usage: LONG_CHAT };
+  },
+  async run(t, mark) {
+    // The host leaves a session alone for a minute after its last turn before it compacts beside its work: here a second.
+    await t.restartHost({ CODYNC_OWN_TURN_WAIT_SECS: "1" });
+    try {
+      const bot = await t.bot({ mode: "bypassPermissions" });
+      completed(await t.send(bot.id, `${mark}: run a command in the background`).done);
+      await t.idle(bot.id);
+      t.leftAlone(bot.id, 60);
+      const answer = await t.send(bot.id, `${mark}-BACK: how far is it?`).done;
+      const entries = await t.history(bot.id);
+      completed(answer, entries);
+      const compactions = entries.filter((e) => e.kind === "notice" && e.data.compaction).length;
+      if (compactions !== 1) throw new Error(`${compactions} compactions before the message`);
+      if (answer.reply !== "answered from the summary") throw new Error(`the message was ${answer.reply}`);
+      writeFileSync(path.join(bot.cwd, "end"), "");
+      await showsOwnTurn(t, bot.id, "woken from the summary");
+      return "compacted while the command ran on, whose end woke the compacted session";
+    } finally {
+      await t.restartHost();
+    }
   },
 };
 
@@ -1117,8 +1205,10 @@ export const SCENARIOS = [
   question,
   openingMode,
   compaction,
+  compactCommand,
   background,
   ownTurn,
+  compactBeside,
   peer,
   commands,
   citations,

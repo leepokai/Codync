@@ -1,8 +1,20 @@
+---
+description: Read before you change taking a chat back to an earlier message, or stopping a turn with double Esc.
+---
+
 # Rewind
 
 The user takes a chat back to one of their own messages: that message and everything after it leave the chat, its
 text goes back to the message box, and the bot goes on from there. Double Esc, the desktop and terminal shortcut that
 stops a running turn, is described at the end.
+
+## Contents
+
+- [Scope](#scope)
+- [What the host does (`agent/bot/rewind.rs`)](#what-the-host-does-agentbotrewindrs)
+- [Clients](#clients)
+- [Up after a Stop](#up-after-a-stop)
+- [Double Esc](#double-esc)
 
 ## Scope
 
@@ -16,8 +28,9 @@ stops a running turn, is described at the end.
 
 ## What the host does (`agent/bot/rewind.rs`)
 
-1. `Cmd::Rewind` checks the message. A running turn is stopped (`cancel_turn`); the rewind waits in `rewinding` and
-   runs from `next_in_queue` once the turn has ended, so nothing the ending turn writes is left behind. A second
+1. `Cmd::Rewind` checks the message. A running turn is stopped (`cancel_turn`), as is a compaction
+   [beside the chat's work](context-and-memory/compact-beside-work.md); the rewind waits in `rewinding` and
+   runs from `next_in_queue` once that has ended, so nothing it writes as it ends is left behind. A second
    rewind before that replaces the first (which fails with `superseded`).
 2. `Store::rewind_entries` marks every entry of the chat from that `seq` on, except those of an earlier `turn` (a
    message queued while the turn before ran is stored before that turn's later steps and reply, which stay; the host's

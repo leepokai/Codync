@@ -89,7 +89,7 @@ test('from a chat, each thread and conversation deeper opens as a tab beside the
     await asker(page, second).click()
     await expect(shownTab(page)).toHaveText(second)
     await expect(middle.locator('.message', { hasText: 'PEERQ' }).first().or(middle.locator('.conversation-capsule').first())).toBeVisible()
-    await expect(page.locator('.window-bar .thread-title')).toHaveText(first)
+    await expect(page.locator('.window-bar .title-pill')).toHaveText(first)
     // The thread in the middle is there already: its name opens no second copy.
     const beside = await tabs(page)
     expect(beside).not.toContain(first)

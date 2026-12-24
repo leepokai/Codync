@@ -8,12 +8,11 @@
 # sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that.
 # The computer needs an agent that can have accounts installed (Claude Code, Codex, OpenCode, Pi…; two, for the two
 # phones in one run: see login-profiles.js); without, the flow does nothing. A `--cdp` sandbox also lists the stand-in
-# Devin CLI as installed (docs/guides/test-stack.md#stand-in-agents): being last, it is the agent Android gets, while
+# Devin CLI as installed (docs/guides/test-stack/stand-ins.md): being last, it is the agent Android gets, while
 # the iPhone stays on the first real one.
 # Not here: a fallback on a login profile, which needs a signed-in one (the desktop spec adds the default login as
 # one), and importing from the login shell (the desktop spec opens its list).
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags agents \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows login-profiles.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
   - agents
@@ -46,6 +45,9 @@ onFlowComplete:
           commands:
             - launchApp:
                 appId: com.pokai.Codync.android.dev
+      - extendedWaitUntil:
+          visible: ${output.profiles.name}
+          timeout: 60000
       - tapOn: ${output.profiles.name}
       - tapOn: "${output.profiles.name}, view details"
       - tapOn: "Settings"
@@ -57,9 +59,11 @@ onFlowComplete:
       - tapOn: ".*· ${output.profiles.work}.*"
       - tapOn: ".*· ${output.profiles.work}"
       # The list has every agent once per login: the agent's default login may sit below the fold.
-      - scrollUntilVisible:
-          element: ".*· ${output.profiles.home}"
-          centerElement: true
+      - runFlow:
+          file: subflows/show-rows.yaml
+          env:
+            FIRST: ".*· ${output.profiles.home}"
+            LAST: ".*· ${output.profiles.home}"
       - tapOn: ".*· ${output.profiles.home}"
       - assertVisible: ".*· ${output.profiles.home}.*"
       - runScript:
@@ -73,6 +77,13 @@ onFlowComplete:
       - tapOn: "Settings"
       - scrollUntilVisible:
           element: ".*· ${output.profiles.home}.*"
+      # The picker is open as it was, or closed: on the iPhone it stays open only when the page had been scrolled. Open,
+      # its agent button reads just the login; closed, only the summary has the name, with the model after it.
+      - runFlow:
+          when:
+            notVisible: ".*· ${output.profiles.home}"
+          commands:
+            - tapOn: ".*· ${output.profiles.home}.*"
       - tapOn: ".*· ${output.profiles.home}"
       # Searching keeps it at the end of a short list.
       - tapOn: "Search agents"

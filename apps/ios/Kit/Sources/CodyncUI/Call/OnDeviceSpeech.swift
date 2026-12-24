@@ -1,122 +1,122 @@
+import AVFoundation
+import CodyncKit
+import CodyncSpeech
 import Foundation
-import Speech
 
-/// On-device speech recognition as a call and dictation both use it: the recognizer, its request, the permission, and
-/// what a failure means (the same as on Android).
-enum OnDeviceSpeech {
-    static let unavailable = "Speech recognition isn't available for this language right now."
-    static let unheard = "Couldn't hear you. Check the microphone and Speech Recognition in Settings."
+/// On-device speech as a call and dictation use it: the user's language, its model and the recognizer. Tests script
+/// their own.
+struct OnDeviceSpeech {
+    /// The language to hear: the one in the call settings, or the phone's; nil when nothing hears any of them.
+    var language: @MainActor () async -> SpeechLanguage?
+    /// Gets a language's model onto the phone, telling how much of it is here as it comes.
+    var prepare: @MainActor (SpeechLanguage, @escaping @MainActor (Double?) -> Void) async throws -> Void
+    var recognize: @MainActor (SpeechLanguage) -> SpeechListener.Recognize
+    var capture: @MainActor (AnalyticsEvent) -> Void = { Analytics.shared.capture($0) }
 
-    /// The language picked in the call settings, else the phone's first language the recognizer has, else
-    /// `SFSpeechRecognizer()`. That one comes last: it follows `Locale.current`, which the app's English-only bundle
-    /// localization makes English on any phone (#321).
-    static func recognizer(
-        setting: String? = UserDefaults.standard.string(forKey: OnDeviceEngine.languageKey),
-        languages: [String] = Locale.preferredLanguages
-    ) -> SFSpeechRecognizer? {
-        if let setting, !setting.isEmpty { return SFSpeechRecognizer(locale: Locale(identifier: setting)) }
-        return languages.lazy.compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }.first ?? SFSpeechRecognizer()
+    static var live: OnDeviceSpeech {
+        #if DEBUG
+        if let standIn = SpeechStandIn.current { return standIn.speech }
+        #endif
+        return OnDeviceSpeech(
+            language: { await SpeechCatalog.analyzer.language(setting: UserDefaults.standard.string(forKey: OnDeviceEngine.languageKey)) },
+            prepare: { try await $0.prepare(downloading: $1) },
+            recognize: { $0.recognize })
     }
 
-    /// Words as they're heard, punctuated, recognized on the phone when the recognizer can.
-    static func request(for recognizer: SFSpeechRecognizer) -> SFSpeechAudioBufferRecognitionRequest {
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        request.addsPunctuation = true
-        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-        return request
+    /// The language to hear, its model on the phone. `downloading` runs while that's on its way, the first time. Throws a
+    /// `SpeechFailure`, or `CancellationError` once the task is cancelled, which stops the download.
+    @MainActor
+    func ready(downloading: @escaping @MainActor (SpeechDownload) -> Void) async throws -> SpeechLanguage {
+        guard let language = await language() else { throw SpeechFailure.language }
+        let name = Self.name(of: language.id)
+        var startedAt: Date?
+        func report(_ outcome: AnalyticsEvent.SpeechDownload) {
+            guard let startedAt else { return }
+            capture(.speechModelDownload(engine: language.engine.rawValue, outcome, seconds: Int(Date.now.timeIntervalSince(startedAt))))
+        }
+        do {
+            try await prepare(language) { share in
+                startedAt = startedAt ?? .now
+                downloading(SpeechDownload(language: name, share: share))
+            }
+        } catch {
+            report((error as? SpeechFailure).map { .failed($0.rawValue) } ?? .cancelled)
+            throw error
+        }
+        report(.installed)
+        return language
     }
 
-    /// Whether the user lets the app use Speech Recognition (asked the first time).
-    static func authorized() async -> Bool {
-        await withCheckedContinuation { done in
-            SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0 == .authorized) }
+    /// Speech is over, or couldn't go on: for analytics.
+    @MainActor
+    func ended(_ use: AnalyticsEvent.SpeechUse, by engine: SpeechEngine?, _ failure: SpeechFailure?, lastWordsMissing: Bool) {
+        capture(.onDeviceSpeech(use, engine: engine?.rawValue, failure: failure?.rawValue, lastWordsMissing: lastWordsMissing))
+    }
+
+    /// The call settings' languages: the system's, then every one the phone hears, by name; and which of them is `saved`,
+    /// the system's when nothing hears that anymore. One that takes a newer iPhone is listed only while it's the saved one.
+    static func languages(saved: String, in catalog: SpeechCatalog = .analyzer) async -> (options: [(id: String, label: String)], picked: String) {
+        let picked = await catalog.listed(saved)
+        let ids = Set(await catalog.languages()).union([picked].compactMap(\.self))
+        let named = ids.map(option).sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        return ([option("")] + named, picked ?? "")
+    }
+
+    /// The settings' row for a language ("": the system's).
+    static func option(_ id: String) -> (id: String, label: String) { (id, id.isEmpty ? "System" : name(of: id)) }
+
+    /// A language's name, in the app's.
+    private static func name(of id: String) -> String {
+        AppLanguage.locale(preference: AppLanguage.preference(), systemIsChinese: AppLanguage.systemIsChinese())
+            .localizedString(forIdentifier: id) ?? id
+    }
+}
+
+/// A language's speech model on its way onto the phone; until it's here nothing can be heard.
+struct SpeechDownload: Equatable {
+    /// The language's name.
+    let language: String
+    /// How much of it is here, 0…1; nil until that's known.
+    let share: Double?
+
+    /// A call's line: "Getting English (United States) speech ready… 42%".
+    var line: String { counted(L10n.fill(L10n.tr("Getting {language} speech ready…"), ["language": language])) }
+
+    /// The dictation pill's, whose row has no room for words: "42%".
+    var percent: String { "\(Int((share ?? 0) * 100))%" }
+
+    /// What VoiceOver reads there: "Getting ready… 42%".
+    var label: String { counted(Self.waiting) }
+
+    /// The message box's own words meanwhile, where what's said will go.
+    static var waiting: String { L10n.tr("Getting ready…") }
+
+    private func counted(_ text: String) -> String { share == nil ? text : "\(text) \(percent)" }
+}
+
+extension SpeechFailure {
+    /// What the user is told, and what helps.
+    func message(in use: AnalyticsEvent.SpeechUse) -> String {
+        switch self {
+        case .microphoneAccess where use == .call: "Allow the microphone for Codync in Settings to talk to your bots."
+        case .microphoneAccess: "Allow microphone access in Settings to dictate."
+        case .microphone: "The microphone isn't available."
+        case .language: "This device can't recognize this language by itself. Pick OpenAI or Gemini for voice."
+        case .offline: "Speech for this language has to be downloaded once. Connect to the internet, then try again."
+        case .download: "Couldn't download speech for this language. Try again in a few minutes."
+        case .recognition: "Speech recognition stopped working. Try again, or pick OpenAI or Gemini for voice."
         }
     }
-
-    /// Only silence was heard ("No speech detected"): dictation just ends, without a message.
-    static func isSilence(_ error: any Error) -> Bool {
-        let error = error as NSError
-        return error.domain == "kAFAssistantErrorDomain" && error.code == 1110
-    }
 }
 
-/// The on-device recognizer's results as one transcript. After a pause of a second or two, on-device SFSpeechRecognizer
-/// (iOS 18+, macOS 15+) starts its transcript over with only the new words and no final result; the words before stay,
-/// and the new ones go after them (the same as the desktop app's `SpeechSegments`).
-struct SpeechSegments {
-    /// A result this long after the one before follows a pause; revisions come while the words are still being said.
-    private static let pause: TimeInterval = 1
-    /// The segments before the current one.
-    private var done = ""
-    private var current = ""
-    /// The recognizer closed `current` (a final result, or metadata marking the end of what was said).
-    private var ended = false
-    /// When `current` came.
-    private var last = Date.distantPast
-
-    /// `said` after `before`, with one space between.
-    static func join(_ before: String, _ said: String) -> String {
-        if before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return said }
-        if said.isEmpty { return before }
-        return before.last?.isWhitespace == true ? before + said : before + " " + said
+/// Opens the phone's microphone, for dictation and an on-device call alike.
+enum PhoneMicrophone {
+    /// Starts it on `engine`, handing `heard` 16 kHz mono PCM16 and its level, 0…1.
+    @MainActor
+    static func start(on engine: AVAudioEngine, _ heard: @escaping @Sendable (Data, Float) -> Void) throws {
+        #if DEBUG
+        if let standIn = SpeechStandIn.current { return standIn.speak(to: heard) }
+        #endif
+        try engine.startMicrophone(heard)
     }
-
-    /// Everything heard so far, given the recognizer's latest result.
-    mutating func heard(_ text: String, ends: Bool, at time: Date = .now) -> String {
-        if !current.isEmpty, startsOver(text, ends: ends, gap: time.timeIntervalSince(last)) { done = Self.join(done, current) }
-        current = text
-        ended = ends
-        last = time
-        return Self.join(done, text)
-    }
-
-    private func startsOver(_ text: String, ends: Bool, gap: TimeInterval) -> Bool {
-        // After a closed segment, only all of its words going on are the same segment; other words are the next one.
-        if ended { return !continues(text, share: 1) }
-        if continues(text, share: 0.5) { return false }
-        // An empty result keeps the words before it.
-        if text.isEmpty { return true }
-        // A result that closes the segment is its last revision.
-        if ends { return false }
-        // ponytail: no end marker, so other words after a pause are a new segment; a revision of more than half
-        // the segment's start that comes after a pause stays beside the words it revises.
-        return gap >= Self.pause
-    }
-
-    /// `text` starts with at least `share` of `current`, ignoring case, spaces and punctuation: the same words, revised
-    /// or going on.
-    private func continues(_ text: String, share: Double) -> Bool {
-        let letters = { (text: String) in text.lowercased().filter { $0.isLetter || $0.isNumber } }
-        let before = letters(current)
-        let same = zip(before, letters(text)).prefix { $0.0 == $0.1 }.count
-        return Double(same) >= Double(before.count) * share
-    }
-}
-
-extension SFSpeechRecognitionResult {
-    /// The recognizer closed what was said: a final result, or (on-device, after a pause) metadata on one that isn't.
-    var endsSegment: Bool { isFinal || speechRecognitionMetadata != nil }
-}
-
-/// A call's recognitions that fail right after listening starts: `limit` in a row means listening again won't help
-/// (no speech assets, Siri and Dictation off).
-struct RecognitionFailures {
-    private static let quick: TimeInterval = 2
-    private static let limit = 3
-    private var quickInARow = 0
-
-    /// A recognition failed `elapsed` seconds in; true once it's broken.
-    mutating func failed(after elapsed: TimeInterval) -> Bool {
-        quickInARow = elapsed < Self.quick ? quickInARow + 1 : 0
-        return quickInARow >= Self.limit
-    }
-
-    /// The call stopped a recognition `elapsed` seconds in: one that ran a while works.
-    mutating func stopped(after elapsed: TimeInterval) {
-        if elapsed >= Self.quick { quickInARow = 0 }
-    }
-
-    /// Words came through: the recognizer works.
-    mutating func reset() { quickInARow = 0 }
 }

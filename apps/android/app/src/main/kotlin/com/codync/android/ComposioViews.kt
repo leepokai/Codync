@@ -99,7 +99,7 @@ import kotlinx.coroutines.CancellationException
                             SecondaryButton({ open(url) }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                                     Symbol("safari", size = 18.dp, tint = Palette.text)
-                                    Text("Open the sign-in page")
+                                    Text(tr("Open the sign-in page"))
                                 }
                             }
                         }

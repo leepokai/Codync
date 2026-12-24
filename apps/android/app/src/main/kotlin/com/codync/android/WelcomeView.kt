@@ -154,15 +154,15 @@ private val CREW = listOf(
     var replied by remember { mutableStateOf(false) }
     LaunchedEffect(shown) { if (shown) { delay(if (still) 0 else 1600); replied = true } }
     Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Space.s10)) {
-        Box(Modifier.fillMaxWidth().rise(shown), contentAlignment = Alignment.CenterEnd) { Bubble("Fix the flaky login test", Palette.bubbleUser) }
+        Box(Modifier.fillMaxWidth().rise(shown), contentAlignment = Alignment.CenterEnd) { Bubble(tr("Fix the flaky login test"), Palette.bubbleUser) }
         Row(Modifier.rise(shown), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             CharacterAvatar("blob", "blue", 28.dp, if (replied) "idle" else "working")
             AnimatedContent(replied, transitionSpec = {
                 (fadeIn(Motion.spring(0.45f, 0.2f)) + scaleIn(Motion.spring(0.45f, 0.2f), 0.92f, TransformOrigin(0f, 1f))) togetherWith
                     fadeOut(Motion.fade())
             }, label = "Reply") { done ->
-                if (done) Bubble("Done. It raced the session refresh; tests pass on fix/login.", Palette.bubbleAgent)
-                else Text("Working…", style = Type.subheadline, color = Palette.tertiary)
+                if (done) Bubble(tr("Done. It raced the session refresh; tests pass on fix/login."), Palette.bubbleAgent)
+                else Text(tr("Working…"), style = Type.subheadline, color = Palette.tertiary)
             }
         }
     }
@@ -178,7 +178,7 @@ private val CREW = listOf(
     Row(modifier.plainButton { uri.open("https://youtube.com/shorts/xtZ5WeyOewU", OutboundLink.Demo) }, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol("play.circle.fill", size = 17.dp, tint = Palette.text)
-        Text("Watch the demo", style = Type.subheadline.medium, color = Palette.text)
+        Text(tr("Watch the demo"), style = Type.subheadline.medium, color = Palette.text)
     }
 }
 

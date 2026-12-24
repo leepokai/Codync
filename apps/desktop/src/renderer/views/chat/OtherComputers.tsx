@@ -75,7 +75,7 @@ function Body({ model, askFolder }: { model: BotComputersModel; askFolder: (row:
   if (model.phase === 'failed') {
     return (
       <HStack gap={8} className="outlined-card other-computers-note">
-        <Text size="caption" tone="danger" grow role="alert">{model.error ?? ''}</Text>
+        <Text size="caption" tone="danger" grow role="alert">{tr(model.error ?? '')}</Text>
         <IconButton title="Try again" icon="arrow.clockwise" onClick={() => void model.load()} />
       </HStack>
     )
@@ -121,7 +121,7 @@ function ComputerCard({ model, row, askFolder }: { model: BotComputersModel; row
         <Text as="div" size="caption" tone="attention" className="other-computer-line">{fill(tr('Waiting for Allow on {computer}'), { computer: row.computer })}</Text>
       </Reveal>
       <Reveal show={!!refused}>
-        <Text as="div" size="caption" tone="danger" role="alert" className="other-computer-line">{refused ?? ''}</Text>
+        <Text as="div" size="caption" tone="danger" role="alert" className="other-computer-line">{tr(refused ?? '')}</Text>
       </Reveal>
     </VStack>
   )

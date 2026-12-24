@@ -114,6 +114,10 @@ def prompt(request):
     if "--fork" in sys.argv and request["params"]["sessionId"] == "session":
         with open("home.jsonl", "a") as home:
             home.write(json.dumps(text) + "\n")
+    handed = first(text, "handoff")
+    if handed:
+        # Another chat's words, told as background: never read them as commands.
+        text = text[: handed.span[0]] + text[handed.span[1] :]
     if text.startswith("<conclusion"):
         # A conclusion carries the other side's words: never read them as commands.
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Noted"}})
@@ -226,6 +230,15 @@ def prompt(request):
         assert result["status"] == "queued" and "reply" not in result
         update({"sessionUpdate": "tool_call_update", "toolCallId": "delegate", "status": "completed"})
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Message queued"}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
+    if text.startswith("DELEGATE_EACH "):
+        # DELEGATE_EACH <target>,<target> <message>: the same message to each, in one turn.
+        targets, message = text.split("\n", 1)[0].split(" ", 2)[1:]
+        for target in targets.split(","):
+            response = team_call(target, message)
+            assert not response.get("isError"), response
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Messages queued"}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     if text.startswith("TRY "):

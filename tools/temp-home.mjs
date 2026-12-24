@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs a test command in a new, empty home folder, so no test reads or writes the real one (~/.codync's token, the
-// agents' logins, ~/.ssh): docs/guides/test-stack.md#tests-never-see-the-real-home.
+// agents' logins, ~/.ssh): docs/guides/test-stack/host-tests.md#tests-never-see-the-real-home.
 //
 //   node tools/temp-home.mjs <command> [args…]        e.g. node tools/temp-home.mjs cargo nextest run --workspace
 //

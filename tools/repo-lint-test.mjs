@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { designValues, fixed, PHONES, phoneTokens } from './phone-design-values.mjs'
+import { CATALOG } from './phrases.mjs'
 import { lint } from './repo-lint.mjs'
 
 // A git hook runs this with GIT_DIR, GIT_INDEX_FILE and friends pointing at the real repository: without clearing
@@ -47,7 +48,7 @@ try {
   }
   for (const [path, text] of Object.values(brands)) write(path, text('top right'))
   const scale = {
-    page: ['docs/design/visual-language.md', '## Color\n\n| 3 | Not a step |\n\n## Spacing\n\n| Step | Its job |\n|---|---|\n| 2 | A note |\n| 8 | A row |\n\n## Shape\n\n| `radius-s` | 10 | Rows |\n| `radius-pill` | half its height | Chips |\n'],
+    page: ['docs/design/visual-language.md', '---\ndescription: Read before you pick a color.\n---\n## Color\n\n| 3 | Not a step |\n\n## Spacing\n\n| Step | Its job |\n|---|---|\n| 2 | A note |\n| 8 | A row |\n\n## Shape\n\n| `radius-s` | 10 | Rows |\n| `radius-pill` | half its height | Chips |\n'],
     theme: ['apps/desktop/src/renderer/styles/theme.css', ':root {\n  --space-2: 2px;\n  --space-8: 8px;\n  --radius-s: 10px;\n  --radius-pill: 999px;\n}\n'],
     type: ['apps/desktop/src/renderer/lib/design-values.ts', 'export type Space = 0 | 2 | 8\n'],
     swift: [PHONES.swift.tokens, 'public enum Space {\n    public static let s2: CGFloat = 2\n    public static let s8: CGFloat = 8\n}\npublic enum Radius {\n    public static let s: CGFloat = 10\n    public static let bubble: CGFloat = 18\n    public static func tile(_ size: CGFloat) -> CGFloat { size * 0.28 }\n}\n'],
@@ -144,6 +145,14 @@ try {
   write(brands.desktop[0], brands.desktop[1]('bottom'))
   check(names().join() === 'agent-brands,tracing-error-format', `flags a brand that differs: ${names()}`)
   write(brands.desktop[0], brands.desktop[1]('top right'))
+  // An agent started past the bot's fallback chain; restarting a bot's own isn't one.
+  write('host/src/d.rs', 'self.restart_agent().await;\n')
+  check(!names().includes('agent-outside-fallback'), 'leaves restart_agent alone')
+  for (const start of ['let conn = start_agent(backend, server).await?;', 'let (acp, rx) = Acp::spawn(&command, &cwd, &[])?;']) {
+    write('host/src/d.rs', `${start}\n`)
+    check(names().includes('agent-outside-fallback'), `flags ${start}`)
+  }
+  rmSync(join(repo, 'host/src/d.rs'))
   // The page's spacing steps and corner radii are every client's tokens.
   for (const [[path, text], from, to] of [[scale.page, '| 8 |', '| 9 |'], [scale.theme, '--space-8: 8px', '--space-8: 9px'], [scale.type, '| 8', '| 8 | 12'], [scale.theme, '--radius-s: 10px', '--radius-s: 9px'],
     [scale.swift, 's8: CGFloat = 8', 's8: CGFloat = 9'], [scale.swift, ' s: CGFloat = 10', ' s: CGFloat = 9'], [scale.kotlin, 's8 = 8.dp', 's9 = 9.dp'], [scale.kotlin, 's = 10.dp', 's = 9.dp']]) {
@@ -211,6 +220,19 @@ try {
   check(fix('swift', 'import SwiftUI\nview.padding(8).padding(9)\n', phones.swift.view) === 'import CodyncKit\nimport SwiftUI\nview.padding(Space.s8).padding(9)\n', 'fixes and imports in Swift')
   check(fix('kotlin', 'package a\n\nimport androidx.compose.ui.unit.dp\nimport b.C\n\nval x = PaddingValues(8.dp, 2.dp)\n', phones.kotlin.view)
     === 'package a\n\nimport b.C\nimport com.codync.android.design.Space\n\nval x = PaddingValues(Space.s8, Space.s2)\n', 'fixes and imports in Kotlin')
+  // The phones' views give their texts to the translator, checked in the tree and in a commit (interface-text-test.mjs has the rule's cases).
+  const read = [CATALOG, phones.swift.view, phones.kotlin.view]
+  for (const [texts, wrong] of [[['Text("New bot")', 'Text("New bot")'], 2], [['Text(L10n.tr("New bot"))', 'Text(tr("New bot"))'], 0]]) {
+    const files = ['{ "New bot": "新 Bot" }', `let row = ${texts[0]}`, `fun row() = ${texts[1]}`]
+    read.forEach((path, i) => write(path, `${files[i]}\n`))
+    git('add', ...read)
+    for (const staged of [false, true]) {
+      const said = lint(repo, { staged }).find(([{ name }]) => name === 'interface-text')?.[1] ?? []
+      check(said.length === wrong, `${wrong} untranslated${staged ? ' staged' : ''}: ${said}`)
+    }
+  }
+  git('rm', '-q', '--cached', ...read)
+  for (const path of read) rmSync(join(repo, path))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
   // A sleep in e2e code fails unless a `sleep-ok:` reason sits on its line or the line above; other code may sleep.
   write('tools/ci-e2e-x.sh', 'until curl -sf "$url"; do\n  sleep 1\ndone\n')
@@ -252,15 +274,43 @@ try {
   check(names().includes('maestro-short-wait') && !names().includes('maestro-transient-text'), `flags a 5 s wait for something to show: ${names()}`)
   write('apps/maestro/a.yaml', '- extendedWaitUntil: # the menu\n    visible: "Menu"\n    timeout: 5000\n')
   check(names().includes('maestro-short-wait'), `a comment without wait-ok: excuses nothing: ${names()}`)
+  // Maestro counts a wait from the last action: the second of two shares the first one's time.
+  const waits = (between, second) => `- tapOn: "Menu"\n- extendedWaitUntil:\n    visible: "One"\n    timeout: 30000\n${between}- extendedWaitUntil:\n    visible: "Two"\n    timeout: ${second}\n`
+  for (const [between, second, flagged] of [['', 30000, true], ['- assertVisible: "Three"\n- takeScreenshot: one\n', 35000, true], ['', 40000, false], ['- tapOn: "One"\n', 30000, false]]) {
+    write('apps/maestro/a.yaml', waits(between, second))
+    check(names().includes('maestro-short-wait') === flagged, `a ${second} ms wait after one of 30000 ms${between ? ' and more' : ''}: ${names()}`)
+  }
+  // A tap on a bot the flow made, right after the app started, has only Maestro's own 17 seconds.
+  const start = '- runFlow:\n    when:\n      platform: iOS\n    commands:\n      - launchApp:\n          appId: x\n          arguments:\n            "-a": true\n'
+  const bot = '- tapOn: ${output.bot.name}\n'
+  for (const [flow, flagged] of [[start + bot, true], [`- launchApp\n- runScript: x.js\n${bot}`, true], [`- runFlow: subflows/bot-list.yaml\n${bot}`, false],
+    [`${start}- extendedWaitUntil:\n    visible: \${output.bot.name}\n    timeout: 60000\n${bot}`, false], [`${start}- runFlow:\n    file: subflows/open.yaml\n${bot}`, false], [`${start}- tapOn: "Settings"\n${bot}`, false]]) {
+    write('apps/maestro/a.yaml', flow)
+    check(names().includes('maestro-first-tap') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
+  }
+  // The rating window comes up after a few sends on the phone, so a flow that sends keeps it away when it starts the app.
+  const app = (platform, more = '') => `      - launchApp:\n          appId: com.pokai.Codync.${platform}.dev\n${more}`
+  const off = '          arguments:\n            "-reviewInvitationOff": true\n'
+  for (const [flow, flagged] of [[`${app('ios')}- tapOn: "Send"\n`, true], [`- launchApp\n- tapOn: Send # it\n`, true], [`${app('ios')}${app('ios', off)}- tapOn:\n    text: "Send"\n`, true],
+    [`${app('ios', off)}${app('android')}- tapOn: "Send"\n`, false], [`${app('ios')}- tapOn: "Send feedback"\n`, false]]) {
+    write('apps/maestro/a.yaml', flow)
+    check(names().includes('maestro-rating-window') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
+  }
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
     '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',
     '- extendedWaitUntil:\n    notVisible: "Close"\n    timeout: 5000',
     '- extendedWaitUntil: # wait-ok: the sheet closes itself\n    visible: "Gone"\n    timeout: 2000',
     '- assertVisible: ".*Copy path.*"',
-    '- extendedWaitUntil:\n    visible: "Done"\n    timeout: 10000\n- tapOn: "Close"\n',
+    '- tapOn: "Copy path"\n- extendedWaitUntil:\n    visible: "Done"\n    timeout: 10000\n- tapOn: "Close"\n',
   ].join('\n'))
   check(!names().some((name) => name.startsWith('maestro-')), `lets probes, reasoned and long waits pass: ${names()}`)
+  for (const byHand of ['maestro --device "<udid>" test --include-tags tasks apps/maestro', 'X=1 maestro test apps/maestro']) {
+    write('apps/maestro/a.yaml', `# Runs it:\n#   ${byHand}\nappId: x\n`)
+    check(names().includes('maestro-by-hand'), `flags a header with ${byHand}: ${names()}`)
+  }
+  write('apps/maestro/a.yaml', '# Runs it:\n#   node tools/maestro-run.mjs --flows a.yaml --phones ios\n# maestro-run: alone. It tests what it says.\nappId: x\n')
+  check(!names().includes('maestro-by-hand'), `lets the runner's command pass: ${names()}`)
   rmSync(join(repo, 'apps/maestro/a.yaml'))
   // A tool test's git with the caller's GIT_* variables (a hook's point at the real repository), or an identity written
   // into a git config, fails; a cleared environment and a per-command identity pass.

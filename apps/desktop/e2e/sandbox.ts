@@ -1,4 +1,4 @@
-import { chromium, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
+import { chromium, errors, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -16,6 +16,8 @@ const steerAgent = join(root, 'host/tests/fixtures/steer_agent.py')
 export const echoAgent = join(root, 'host/tests/fixtures/mode_agent.py')
 // A scripted agent that puts tasks in its box and is the thread that works them (host/tests/fixtures/work_agent.py).
 export const workAgent = join(root, 'host/tests/fixtures/work_agent.py')
+// A scripted agent that publishes artifacts and sends files (host/tests/fixtures/artifact_agent.py).
+const artifactAgent = join(root, 'host/tests/fixtures/artifact_agent.py')
 // The stand-in agent CLIs a `--cdp` sandbox's host puts first on its search path (host/tests/fixtures/bin/README.md).
 const standIns = join(root, 'host/tests/fixtures/bin')
 
@@ -194,7 +196,7 @@ export async function connect(options: { timeout?: number } = {}): Promise<{ bro
 
 /**
  * On CI's burn-in, slows the app down while this connection is open: each repeat of a test takes the next rate of
- * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack.md#burn-in). Not in
+ * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack/ci-jobs.md#burn-in). Not in
  * the run's global setup, which runs in no test.
  */
 async function slowDown(page: Page) {
@@ -305,6 +307,15 @@ export async function echoBot(page: Page, name: string, project?: string) {
   return bot
 }
 
+/** A bot on the scripted agent that publishes the artifact or sends the files a message names (`make-artifact`: one called
+ * `Weekly report`), and ends each turn with `Done.`. */
+export async function artifactBot(page: Page, name: string) {
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+    name, backend: 'custom', command: fixtureCommand(artifactAgent), connectors: [], skills: [], notify: false,
+  })
+  return bot
+}
+
 /** A bot on the scripted agent that adds a task to its box for `ADD <title>|<brief>`; it asks before it acts. As
  * `backend` (an agent the host knows by name gets that agent's sign-in card when it needs one). */
 export async function workBot(page: Page, name: string, backend = 'custom') {
@@ -357,7 +368,7 @@ export async function agents(page: Page) {
 /** Why a spec that needs a stand-in agent skips itself on Windows. */
 export const NO_STAND_INS = 'The stand-in agents are scripts: not on Windows.'
 
-/** Whether the sandbox host runs `agent` from a stand-in script (docs/guides/test-stack.md#stand-in-agents). */
+/** Whether the sandbox host runs `agent` from a stand-in script (docs/guides/test-stack/stand-ins.md). */
 export const isStandIn = (agent: Agent) => agent.path === join(standIns, agent.id)
 
 /** The agent `id`, which must be the sandbox's stand-in of that name: no real agent runs and no real account is touched. */
@@ -621,16 +632,24 @@ export async function animationsDone(locator: Locator) {
   })
 }
 
-/** Saves the part of `target` the window shows as a PNG at `path`, cut out of a picture of the whole window. Use it, never
- * `locator.screenshot()` or a `clip`: for a picture of another size than the window Chromium resizes the page to it first,
- * and a capture that then gets no frame never returns and leaves the app at that size for every spec after it. */
-export async function shoot(target: Locator, path: string) {
-  await target.scrollIntoViewIfNeeded()
+/** A PNG of the whole window. At a window size a test emulates, Chromium resizes the app's real window for each capture, and
+ * on Linux such a capture now and then gets no frame and never returns, though the app goes on drawing. The next one finds
+ * the size already set, comes at once and has it put back: a capture takes 0.1 s, so one that takes 5 s is taken again. */
+async function windowPicture(page: Page) {
+  const take = () => page.screenshot({ timeout: 5_000 })
+  return take().catch((error) => {
+    if (error instanceof errors.TimeoutError) return take()
+    throw error
+  })
+}
+
+/** The part of `target` the window shows, as a PNG in base64, cut out of a picture of the whole window. */
+async function pictureOf(target: Locator) {
   const box = await target.boundingBox()
   if (!box) throw new Error('Nothing to shoot: the element is not on the page.')
   const page = target.page()
-  const whole = (await page.screenshot()).toString('base64')
-  const part = await page.evaluate(async ({ whole, box }) => {
+  const whole = (await windowPicture(page)).toString('base64')
+  return page.evaluate(async ({ whole, box }) => {
     const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(whole), (c) => c.charCodeAt(0))]))
     const scale = bitmap.width / innerWidth
     const left = Math.max(0, box.x), top = Math.max(0, box.y)
@@ -641,8 +660,43 @@ export async function shoot(target: Locator, path: string) {
     canvas.getContext('2d')!.drawImage(bitmap, -left * scale, -top * scale)
     return canvas.toDataURL('image/png').split(',')[1]!
   }, { whole, box })
+}
+
+/** Saves the part of `target` the window shows as a PNG at `path`. Use it, never `locator.screenshot()` or a `clip`: for a
+ * picture of another size than the window Chromium resizes the page to it first, and a capture that then gets no frame
+ * never returns and leaves the app at that size for every spec after it. */
+export async function shoot(target: Locator, path: string) {
+  await target.scrollIntoViewIfNeeded()
+  const part = await pictureOf(target)
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, Buffer.from(part, 'base64'))
+}
+
+/** The least contrast (WCAG's, 1 to 21) a text or an icon in one color has with what the window shows behind it. */
+export async function contrast(mark: Locator) {
+  // It is hidden for the picture, which then has only its ground: the soft edges of letters are neither.
+  const ink = await mark.evaluate((el: HTMLElement) => {
+    el.style.visibility = 'hidden'
+    return getComputedStyle(el).color
+  })
+  const ground = await pictureOf(mark)
+  return mark.evaluate(async (el: HTMLElement, { ground, ink }) => {
+    el.style.visibility = ''
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(ground), (c) => c.charCodeAt(0))]))
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height + 1).getContext('2d')!
+    canvas.drawImage(bitmap, 0, 0)
+    canvas.fillStyle = ink
+    canvas.fillRect(0, bitmap.height, 1, 1)
+    /** The relative luminance of each pixel of `height` rows from `top`. */
+    const lights = (top: number, width: number, height: number) => {
+      const { data } = canvas.getImageData(0, top, width, height)
+      const light = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+      return Array.from({ length: width * height }, (_, i) =>
+        0.2126 * light(data[4 * i]! / 255) + 0.7152 * light(data[4 * i + 1]! / 255) + 0.0722 * light(data[4 * i + 2]! / 255))
+    }
+    const [own] = lights(bitmap.height, 1, 1) as [number]
+    return lights(0, bitmap.width, bitmap.height).reduce((least, its) => Math.min(least, (Math.max(own, its) + 0.05) / (Math.min(own, its) + 0.05)), 21)
+  }, { ground, ink })
 }
 
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits two painted frames for the

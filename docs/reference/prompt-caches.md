@@ -1,3 +1,7 @@
+---
+description: Read before you change `prompt_caches.json`, or when you check again what a provider says of its prompt cache.
+---
+
 # Prompt caches
 
 `host/crates/memory/src/prompt_caches.json` holds what each model provider says of its prompt cache: how long it keeps
@@ -5,10 +9,16 @@ one, what it costs, on which page that stands and the day it was read. The host 
 when [*Compact while idle*](../plans/cold-rebase.md#compact-while-idle) recommends compacting a chat, and from what
 size on. It ships with the host; nothing is fetched while the host runs.
 
-**Only facts go in.** A recommended time or size is never written down: it is computed
-(`codync_mem::compaction::When`, `codync_mem::prompt_caches::Price::pays_from`), so a new fact moves it by itself.
-What a provider doesn't say is `null`, never a guess. No provider's API is called with anyone's credentials, and
+**Only facts go in.** A recommended time or size is never written down: it is computed (`codync_mem::compaction::When`,
+`codync_mem::prompt_caches::Price::pays_from`), so a new fact moves it by itself. What a provider doesn't say is `null`,
+never a guess, and what it says stands beside its words. No provider's API is called with anyone's credentials, and
 nothing is measured for money.
+
+## Contents
+
+- [What decides a chat's values](#what-decides-a-chats-values)
+- [The file](#the-file)
+- [Checking the facts again](#checking-the-facts-again)
 
 ## What decides a chat's values
 
@@ -67,9 +77,13 @@ prices, and no provider's figure: it backs the numbers above and no rule reads i
 - Compacting those chats from 100K on would have saved about $35 a week, more than from any other size: about $33 from
   75K, as more of the summaries are for chats nobody comes back to, and $23 from 200K. From 400K, a size people set
   for *Summarize long chats*, it would have saved nothing.
-- For threads it wouldn't pay. Most of their idle time was a wait for their own work in the background, when the agent
-  can't be restarted. The rest would have saved about $6.50 a week for some 300 summaries, nine in ten of them for a
-  thread nobody opened again. So only a bot's own chat is compacted while idle.
+- For threads it pays only while they wait for their own work in the background, most of their idle time: they are
+  compacted [beside it](../features/context-and-memory/compact-beside-work.md). The rest would have saved about $6.50 a
+  week for some 300 summaries, nine in ten of them for a thread nobody opened again.
+- From the same logs, not in `measured`: a wait for background work past an hour had the conversation written again,
+  $51.52 a week. Compacted from 100K on, those waits cost $25.27, and the calls after them $34.54 less, as they carry
+  less. From 200K: $29.82 and $27.73. A keep-warm request every 55 minutes would have cost $4.35, with no later call
+  cheaper.
 
 ## The file
 
@@ -107,9 +121,9 @@ none. `reports` is, as for a cache, the field that says how long one lasts, here
 read in `cache_ttl/reported.rs`, and a test fails until it is.
 
 The tests in `prompt_caches.rs` hold the file to this: every field spelled right, every entry with a source and a
-date, `null` where nothing is stated, the words behind every reported field, a time and a size worked out for every
-cache, no route that hides another, none for a sign-in no variable leads to, and a recommended size that is the one that
-saved most where that was measured.
+date, `null` where nothing is stated, each time, shortest prompt and documented price in the words quoted for it, the
+words behind every reported field, a time and a size worked out for every cache, no route that hides another, none for a
+sign-in no variable leads to, and a recommended size that is the one that saved most where that was measured.
 
 ## Checking the facts again
 
@@ -120,19 +134,33 @@ cache at least five minutes after each read.
    agent:
    - a quote that is no longer on its page: find what the page says now;
    - a page that can't be read: open it in a browser;
-   - new prices: step 3 saves them;
+   - new prices: step 4 saves them;
    - a model that left models.dev: name another of the same maker;
    - entries whose pages stated no time, and the measured one: read them, as only that shows whether they do by now;
    - pages that named no field for the time, of a provider's API or an agent: read them for one. An agent that has one
      by now is also read by the host from then on (`cache_ttl/reported.rs`);
    - what was measured in use, with its days: measure it again once Claude Code or its prices change.
-2. Correct `prompt_caches.json` by hand: the value, the quote and `checked`. For a new agent, provider or way to sign
+2. Look for what is new, which the script can't see: old words that still stand say nothing of it. Say in the report
+   what you looked for and found, also when that is nothing.
+   - **Models.** Read each maker's caching page and its models on models.dev for one that came out since `checked`.
+     Is its cache kept as long, from as short a prompt, at the same multiples? Do its agents' ids still fit a route?
+   - **Providers, gateways and ways to sign in** that an agent Codync supports can be used with by now, and that have no
+     entry or route here.
+   - **Agents that tell what a turn used in ACP's new way.** ACP's unstable schema 1.39.0
+     ([#3129](https://github.com/agentclientprotocol/agent-client-protocol/pull/3129), 2026-12-16) took `usage` out of a
+     prompt's answer and sends it as a `token_usage` update, to a client that lists `tokenUsage` among its session
+     capabilities. Codync reads the answer's (`cache_ttl/observed.rs`, `compaction.rs`), so of an agent that moved over
+     it learns no cache time and goes by this file. On 2026-12-24 no ACP source named under `agents` had. Name one that
+     has in the report: asking for the update and reading it is a change of its own.
+3. Correct `prompt_caches.json` by hand: the value, the quote and `checked`. For a new agent, provider or way to sign
    in, add a cache and its route, and the agent or its variable under `agents`.
-3. `node tools/prompt-caches.mjs --write` saves the new prices, dates every entry that still holds and lays the file
+4. `node tools/prompt-caches.mjs --write` saves the new prices, dates every entry that still holds and lays the file
    out.
-4. `cargo test -p codync-mem prompt_caches -- --nocapture` checks the file and prints what it now leads to for each
-   cache. Compare it with the last release's before opening the pull request, and name in it every time and size that
-   moved: they move for everyone who left the settings on recommended.
+5. `cargo test -p codync-mem prompt_caches -- --nocapture` checks the file and prints what it now leads to for each
+   cache. Compare it with the last release's before opening the pull request.
+6. The pull request names every time and size that moved, as they move for everyone who left the settings on
+   recommended. For each fact that changed it has the old and the new words side by side, with their page: whoever
+   reviews it goes by the words, not by the number.
 
 A new agent that sends its own requests to keep its cache warm also needs its switch in `codync_agent::warming`: its
 cache outlives what the provider states, so the longest time isn't taken for it.

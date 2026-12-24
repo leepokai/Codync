@@ -38,7 +38,7 @@ its own context and compacts it itself.
     and once more, marked as replacing the earlier one, on the first message after a compaction.
 - A [thread](work.md#how-a-threads-session-begins) begins as a fork of the bot's chat, keeping that chat's snapshot
   ([append-only](../architecture/prompt-format.md#append-only)), and hears its own instructions as a note after the
-  copied history; one that starts new (another agent, model or login) gets a fresh snapshot
+  copied history; one that [can't be a fork](agent-fallback/session-that-cant-fork.md) is told the chat so far and gets a fresh snapshot
   rendered for where its task came from (`render_thread`): a task the bot handed out is told the task
   alone (no name, description or memory, so no memory-change notice or profile update either); a thread the user
   started, a routine's run is told who the bot is, without the chat's own paragraphs. Its
@@ -228,9 +228,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   acknowledgements. At most 10 changes and never more than a quarter of the lines taken out; it never takes out a
   line the user wrote, never writes one the user had forgotten (an add, a review's rewrite, a pointer below), and
   never rewrites a note.
-  A run waits, without failing, while the agent it runs on rests (`agent::fallback::rest`: a turn found its login at its
-  limit, or the model the run would use there with no next model of its family free; a model resting alone gives way to
-  the next, as a turn does, `chat/memory/dream_rest.rs`), and a model its agent no longer offers gives way to the agent's
+  A run goes down the bot's [fallback chain](agent-fallback/every-place.md) (`fallback::jobs`), the agent
+  picked for dreaming first: one that rests, or is near its limit with the bot's brake on, is passed over, and one that
+  fails for a reason that moves a turn on hands the run to the next. It waits, without failing, only when
+  every one rests or is near its limit. A model resting alone gives way to the next there, as a turn does, and a model its agent no longer offers gives way to the agent's
   default, as the bot's own turn does (`model_refused`; the turn, not dreaming, clears the stored model).
   **Failures** back off from twice the bot's quiet time (40 minutes by default), doubling up to 32 times it, and are
   never silent: the last one (`at`, `error` cut to 500 characters, `failures` in a row) is kept in kv
@@ -242,7 +243,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   user typed worth reading; `waited`: the agent rests, or near the usage limit; `nothing`, `wrote`, `conflict`; `settings_changed`:
   memory, remembering the user or the shared memory switched while it ran, so nothing is written; `failed`), what
   it wrote, dropped and read, `inputChars` and `ms` (the agent reports no tokens to a background job).
-  **On a test host** (a [worktree's sandbox](../guides/dev-app.md#worktree-sandboxes), an end-to-end test's host)
+  **On a test host** (a [worktree's sandbox](../guides/dev-app/worktree-sandboxes.md), an end-to-end test's host)
   time alone starts no run: no daily time review, none for a changed `MEMORY.md`, no new try of a failed one. A full
   batch of messages, a new session, a compaction or a call's end does; after a failed run, not before its retry
   time.
@@ -290,7 +291,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   memory?": remembered twice, the two can disagree, both take up context, and edits or forgetting in Codync don't
   reach the harness's), Cancel (on the phones a tap outside the question) changes nothing, and while both stay on a line under "Codync's memory" says so
   (the terminal UI: the section's note; `memory_both_on_answered`).
-  Changing it restarts the agent, which resumes its session where it can, and moves `memoryRev`. Kept on, the
+  A change waits for the rebase, or restarts an agent that can't have one or can't resume
+  (`tools_change::setting`), and moves `memoryRev`. Kept on, the
   harness runs its memory as it sets it, and Claude Code's `MEMORY.md` shows read-only in a "Claude Code" section
   (empty until it saves something). An edit to another harness turns the switch off. Using the harness's memory
   instead of Codync's: below.
@@ -298,7 +300,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   offers a second switch, "Codync's memory"; `own_memory::settle` turns it back on whenever the harness's goes off, so
   a bot never has no memory (`chat::memory::on`). Off: the opening carries no memory or notes index, the bot gets no
   `memory` MCP server and no memory folders, the memory tools refuse, calls get no memory context and dreaming
-  doesn't run; the files stay. Changing it restarts the agent before its next turn and tells the open sessions.
+  doesn't run; the files stay. Turned off, the agent restarts before its next turn; turned on, its tools come like a connector's
+  (`tools_change::reach`). Open sessions are told.
 - **Remembering the person** (bot field `rememberPerson`, default true), the first switch in "About you" (the bot's own setting, its
   note "This bot keeps what you tell it about yourself" or the off line; the shared facts under it stay shown): "Remember
   things about you". Off, the opening tells the bot to keep only the work (`WORK_ONLY`, `chat::memory::work_only`)
@@ -312,10 +315,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   false, a bot's write and dreaming add nothing to "yours" (`WorkOnly`, `codync_mem::files::check_person`); taking
   lines out stays open. Line-level routing of a fact about the user out of a bot's own `MEMORY.md` is the prompt's
   (the opening's and dreaming's), not a check: only notes are checked, by name.
-- **Dreaming's settings**, at the top of the dream log (`agent::fallback::dreaming` turns them into the job):
+- **Dreaming's settings**, at the top of the dream log (`fallback::jobs::Jobs::dreaming` turns them into the job):
   - **Agent**: Same as this bot (`dreamAgent` null, the default: the bot's agent and login, followed when the bot
-    changes agent) or Pick one (`dreamAgent`, a step like Thread settings' agent: agent, login and model, run alone,
-    with no fallbacks and no Fast mode; the apps start it on the bot's agent and login and that agent's cheapest
+    changes agent) or Pick one (`dreamAgent`, a step like Thread settings' agent: agent, login and model, without
+    Fast mode, the bot's own chain behind it; the apps start it on the bot's agent and login and that agent's cheapest
     model (a bot on a custom command: on the first agent here with a login; with none it stays Same as this bot), and
     show it in the same agent row as Thread settings, `AgentStepRow`).
   - **Model**, only while it follows the bot (`dreamModelRule`): Same as the bot (its model and options), Cheapest
@@ -430,7 +433,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   `coldAfter` until its turns show one. Each turn's cached read and write tokens are logged (`turn usage`; Codex's
   writes too, `cacheWriteInputTokens`).
 - **Every compaction Codync starts is the rebase** (`agent/bot/rebase.rs`, [warm patch and rebase](../plans/cold-rebase.md#the-rebase)),
-  in the bot's own chat only (never threads, rooms, routines or bot requests): the user's own `/compact` (typed or
+  in the bot's own chat only (never threads, rooms, routines or bot requests), but for the one that runs
+  [beside a chat's or thread's own work](context-and-memory/compact-beside-work.md): the user's own `/compact` (typed or
   picked; a bare one takes the keep-list), the threshold's at the end of a turn (past three quarters of the window or
   200k tokens, whichever is less, under Early; run only if still due when its turn comes), and the one condition's.
   One sequence for every agent:
@@ -438,7 +442,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
      hidden turn, dreaming first: `/compact <keep-list>` for Claude, `/compact` for Codex (whose keep-list is its
      `CODEX_CONFIG` `compact_prompt`), another agent's the one it lists (`/compact`, `/compress`;
      `codync_agent::compaction::command`);
-  2. the agent stops, always;
+  2. the agent stops, unless it runs work;
   3. its next start takes the current launch settings and reopens the session, `session/resume` first
      (`Capabilities::reopen`), with the current servers; the session's instruction snapshot is rendered anew
      (`chat::context::rebase`: taken on the agent's system channel as it starts, else the next message's replacing
@@ -449,9 +453,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   recap of the chat (`Change::Rebase`, kept across a host restart). An agent that can't reopen a session (neither
   `session/resume` nor `session/load`) keeps its process after the compaction, and what changed goes on as warm
   patches; the condition doesn't run for it. The agent's own compaction, at its limit or
-  [at rest](#a-compaction-at-rest), is not a rebase: it keeps its process and session as before. The user's own
-  `/compact` doesn't count toward the loop guard (its notice says `byHost: false`). The keep-list is also in the opening. It is one text for every agent
-  (`chat::context::keep_list`): codync-mem's `KEEP` (what a summary keeps word for word), then a sentence naming the
+  [at rest](#a-compaction-at-rest), is not a rebase: it keeps its process and session. The user's own
+  `/compact` doesn't count toward the loop guard (its notice says `byHost: false`), and one that fails says why (`tell_not_compacted`). The keep-list is also in the opening. It is one text for every agent
+  (`chat::context::keep_list`): codync-mem's `KEEP` (what a summary keeps), then a sentence naming the
   tags whose content Codync gives again after a summary (`codync_instructions`, the profiles, `bot_skills`,
   `bot_memory` and their updates), for the summary to leave out; `codync_note` isn't among them, since most notes
   are sent once.
@@ -462,7 +466,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   message waits) or another turn about to begin in the chat (a follow-up, another bot's reply, a watchdog's), and the
   idle tick. It holds when *Compact while idle* is on; the bot is at rest (no turn, card, queued work, background job,
   working thread, agent taken over from the last host still to replace, or compaction the agent runs by itself); and
-  either of two has come (`codync_mem::compaction::Idle`):
+  either of two has come:
   - a warm patch other than memory waits, and the cache is about to expire (past `warmFor` minus five minutes, read
     at most an hour, where `warmFor` is at least 30 minutes) or certainly gone (past `coldAfter`);
   - the context is past the [idle size](#idle-time-and-chat-size) and not thrashing, and the chat has been idle for the
@@ -470,9 +474,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     only its longest life known) the recommended one is once it is gone and a turn is about to begin, never while
     nobody needs the chat.
 
-  A rollover that is due goes first.
+  A due rollover goes first, except [beside work](context-and-memory/compact-beside-work.md).
   A stopped agent is started for it. One tried (or found held) isn't tried again until a new input
-  (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop. A [test host](../guides/dev-app.md#worktree-sandboxes)
+  (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop. A [test host](../guides/dev-app/worktree-sandboxes.md)
   checks it neither on waking nor on the idle tick.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
   reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no end-of-turn compaction or rollover from the host, only the rebase of
@@ -554,7 +558,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   time or size, withdraws a card no longer called for (shown as kept, not counted as the user turning it down).
 - **After every compaction** the host records a notice ("Earlier context was summarized to make room.", its
   `compaction` field carrying Claude's summary, which the next handoff starts from). The apps don't show it: the
-  same conversation goes on.
+  same conversation goes on. While one of the host's or the user's runs, the chat reads "Summarizing the earlier
+  conversation…".
 - **In the apps** the chat explains only a fresh conversation, in one line, left-aligned like the bot's messages.
   The iPhone and desktop show the draft card with *Keep this conversation* and a pencil that opens the editor
   sheet; once sent it folds to "Started a fresh conversation with this summary.", which unfolds to what it
@@ -587,9 +592,9 @@ agent's own config turned it on.
 - **Later than the cache lasts**, the summary reads the whole chat at full price. The menu says so before it is picked.
 - **No process waits for it.** The agent stops when idle as always and is started again for the compaction. A computer
   that slept past the moment catches up as it wakes, once.
-- **Threads and group chats have neither.** Most of a thread's idle time is a wait for work of its own in the
-  background, when its agent can't be restarted, and few finished threads are opened again
-  ([measured](../reference/prompt-caches.md#held-against-real-use)).
+- **A thread goes by its bot's** only while it waits for work of its own in the background
+  ([beside its work](context-and-memory/compact-beside-work.md)): few finished threads are opened again
+  ([measured](../reference/prompt-caches.md#held-against-real-use)). A group chat has neither.
 - PostHog: `bot_updated` says which value was picked (or `recommended`), `rebase` whose time and size a compaction ran
   by and how it ended.
 
@@ -670,8 +675,8 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
 
 - An agent without ACP `systemPrompt` gets the instructions as a user message, which models follow less firmly
   than system text.
-- The harness writes every summary. Codync chooses when the bot's own chat compacts and what it asks the summary
-  to keep, and re-applies the instructions afterwards; it can't make a harness keep anything.
+- The harness writes every summary. Codync chooses when a bot's chat or waiting thread compacts and what it asks the
+  summary to keep, and re-applies the instructions afterwards; it can't make a harness keep anything.
 - A session a harness has deleted (for example, one cleaned up after a month) can't be resumed. The bot
   starts fresh, but its memory remains.
 - An idle compaction that failed isn't tried again until a new message, turn or change. With an

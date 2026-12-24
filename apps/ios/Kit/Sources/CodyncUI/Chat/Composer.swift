@@ -18,8 +18,8 @@ struct Composer: View {
     var onCall: (() -> Void)?
     /// Interrupts the bot while it is speaking in a voice call.
     var onInterrupt: (() -> Void)?
-    /// An artifact's viewer: every message is about the artifact (a reply to its card), from a draft of its own.
-    var artifact: Artifact?
+    /// Over an artifact's page: every message is about the artifact, and the box folds into a button.
+    var about: ArtifactBox?
     /// Under a task's thread: Stop while it runs, which asks before it stops the thread.
     var stopThread: (() -> Void)?
     /// A new thread's box: its own draft, what it runs on in the row, and its send.
@@ -50,8 +50,10 @@ struct Composer: View {
     @State private var starting: Task<Void, Never>?
     /// Why a Plan item just chosen opens no plan thread here (the bot's `planUnavailable`), shown as a notice.
     @State private var planHeldBack: String?
+    @Namespace private var ownGlass
 
     private var bot: Bot? { model.bot(botId) }
+    private var artifact: Artifact? { about?.artifact }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
     /// Files going out with the next message, kept with the draft.
     private var files: [OutgoingFile] { model.composerFiles(for: draftKey) }
@@ -70,10 +72,11 @@ struct Composer: View {
         return !isEmpty && (model.connection == .online || ((model.canQueue || model.holdsOnPhone) && files.isEmpty))
     }
 
+    /// A bot's or a group's own chat, the only one with calls: not a thread's box, a new thread's or an artifact's.
+    private var isChat: Bool { thread == nil && start == nil && artifact == nil }
+
     /// A bot's own chat (not a group's, a thread's or an artifact's) on a computer that opens plan threads.
-    private var opensPlans: Bool {
-        thread == nil && start == nil && artifact == nil && bot?.isGroup == false && model.startsPlans
-    }
+    private var opensPlans: Bool { isChat && bot?.isGroup == false && model.startsPlans }
 
     /// A thread takes files only where its host says so (`talkFiles`).
     private var canAttach: Bool {
@@ -89,14 +92,19 @@ struct Composer: View {
     }
 
     private var placeholder: String {
+        if case .downloading = dictation.phase { return SpeechDownload.waiting }
         let name = bot?.name ?? ""
         if start != nil { return L10n.tr("What should it work on?") }
         if thread != nil { return L10n.tr("Message this thread") }
-        if let artifact { return L10n.tr("Message about “{title}”").replacingOccurrences(of: "{title}", with: artifact.title) }
+        if let artifact { return Self.placeholder(about: artifact) }
         if replyingTo != nil { return L10n.tr("Reply…") }
         if bot?.isGroup == true { return L10n.tr("Ask everyone · @ to ask one bot") }
         let key = working ? "Queue a message for {name}" : "Ask {name}"
         return L10n.tr(key).replacingOccurrences(of: "{name}", with: name)
+    }
+
+    static func placeholder(about artifact: Artifact) -> String {
+        L10n.tr("Message about “{title}”").replacingOccurrences(of: "{title}", with: artifact.title)
     }
 
     /// The group's bots whose name holds the `@partial` at the end of the draft.
@@ -159,6 +167,8 @@ struct Composer: View {
     }
 
     private var buttonSize: CGFloat { 34 }
+    /// How wide the call button is; the others are circles.
+    private var callWidth: CGFloat { buttonSize * 1.35 }
 
     private var field: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -171,6 +181,7 @@ struct Composer: View {
             box
         }
         .glass(in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+        .glassEffectID(about.map { _ in ArtifactBox.glassID }, in: about?.glass ?? ownGlass)
         .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)) }
         // Lines, not the text: an animated transaction on every keystroke breaks IME composition.
         .animation(Motion.layout, value: draft.count(where: \.isNewline))
@@ -244,15 +255,15 @@ struct Composer: View {
                 .font(.system(size: size, weight: .bold))
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(ink)
-                .frame(width: state == .call ? buttonSize * 1.35 : buttonSize, height: buttonSize)
+                .frame(width: state == .call ? callWidth : buttonSize, height: buttonSize)
                 .background(fill, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(PressScale())
         .disabled(!enabled)
         .keyboardShortcut(state == .send ? KeyboardShortcut(.return, modifiers: .command) : nil)
-        .accessibilityLabel(label)
-        .help(label)
+        .accessibilityLabel(L10n.tr(label))
+        .help(L10n.tr(label))
         .animation(Motion.reduced(Motion.morph, reduceMotion), value: state)
         .animation(Motion.reduced(Motion.morph, reduceMotion), value: canSend)
     }
@@ -278,8 +289,8 @@ struct Composer: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(PressScale())
-                    .accessibilityLabel("Dictate")
-                    .help("Dictate")
+                    .accessibilityLabel(L10n.tr("Dictate"))
+                    .help(L10n.tr("Dictate"))
                     DictationEngineMenu(height: buttonSize)
                 }
                 // The mic and its engine menu share one light capsule.
@@ -299,19 +310,24 @@ struct Composer: View {
     /// send / stop / call.
     private var box: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            TextField(placeholder, text: $input.text, selection: $input.selection, axis: .vertical)
-                .lineLimit(1...8)
-                .font(.body)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
-                .pastesImages(pasteTarget)
-                // Each command it names stands on a capsule where it acts (a skill anywhere).
-                .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
-                // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
-                .onSubmit(newline)
-                .padding(.horizontal, Space.s10)
-                .padding(.top, Space.s8)
+            HStack(alignment: .top, spacing: 0) {
+                // Over an artifact's page the system's faint placeholder doesn't read.
+                TextField(placeholder, text: $input.text, selection: $input.selection,
+                          prompt: about.map { _ in Text(placeholder).foregroundStyle(Palette.secondary) }, axis: .vertical)
+                    .lineLimit(1...8)
+                    .font(.body)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
+                    .pastesImages(pasteTarget)
+                    // Each command it names stands on a capsule where it acts (a skill anywhere).
+                    .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
+                    // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
+                    .onSubmit(newline)
+                    .padding(.horizontal, Space.s10)
+                    .padding(.top, Space.s8)
+                if let about { foldButton(about) }
+            }
             HStack(spacing: Space.s8) {
                 if canAttach { addButton }
                 Spacer(minLength: 0)
@@ -324,6 +340,8 @@ struct Composer: View {
                     Spinner().frame(width: buttonSize, height: buttonSize)
                 } else {
                     trailingButton
+                        // Whichever shows, the call button's room is kept, so what lies beside it never moves under a finger.
+                        .frame(minWidth: isChat ? callWidth : nil, alignment: .trailing)
                         .layoutPriority(1)
                         .animation(Motion.layout, value: isEmpty)
                 }
@@ -341,6 +359,7 @@ struct Composer: View {
             model.setComposerDraft(draft, for: draftKey)
             if let place { capsuleTaken(place, deleted: old.count - new.count > 1 ? .several : .one, rest: new) }
         }
+        .onAppear { if about?.takesKeyboard == true { focused = true } }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
         .onChange(of: replyingTo?.id) { if replyingTo != nil { focused = true } }
@@ -351,7 +370,7 @@ struct Composer: View {
         // A queued message brought back here: its quote returns, and the box's outline flashes once.
         .onChange(of: model.lastRecall) { _, recall in
             guard let recall, recall.draftKey == draftKey else { return }
-            if let reply = recall.reply, thread == nil, start == nil, artifact == nil { replyingTo = reply }
+            if let reply = recall.reply, isChat { replyingTo = reply }
             focused = true
             recallFlash += 1
         }
@@ -370,6 +389,26 @@ struct Composer: View {
             let cameBack = [draft, model.composerDraft(for: key)].contains(rest)
             Analytics.shared.capture(.skillChipRemoved(place, deleted, cameBack ? .cameBack : .gone))
         }
+    }
+
+    /// Folds the box over an artifact's page away, once the words still on their way are in it.
+    private func foldButton(_ about: ArtifactBox) -> some View {
+        Button {
+            dictation.finishToFold {
+                // The store's copy follows the box a view update late, and the box is gone by then.
+                model.setComposerDraft(draft, for: draftKey)
+                about.fold(.button)
+            }
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Palette.secondary)
+                .frame(width: buttonSize, height: buttonSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(L10n.tr("Collapse"))
+        .help(L10n.tr("Collapse"))
     }
 
     /// The quoted message, one line, with a way to drop the reply.
@@ -408,7 +447,7 @@ struct Composer: View {
                 }
                 return items
             } label: { addLabel }
-                .accessibilityLabel("Add files")
+                .accessibilityLabel(L10n.tr("Add files"))
     }
 
     /// The camera card grows out of the + and shrinks back into it; the keyboard and dictation make way for it.
@@ -549,6 +588,8 @@ struct Composer: View {
                                           thread: thread) else { return }
             draft = ""
             replyingTo = nil
+            // The page has the screen again while the bot works on it.
+            about?.fold(.sent)
         }
     }
 

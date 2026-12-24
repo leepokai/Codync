@@ -240,7 +240,7 @@ fun WorkflowNode.stepSummary(botName: (String) -> String? = { null }, schedule: 
         ?: if (stepWho(botName) == null) "Choose a bot" else "Do this step with the input."
     NodeKind.Output -> if (fields.field("target") == "chat") stepWho(botName) ?: "Choose a bot" else "Notification"
     NodeKind.Prompt -> fields.field("text").firstLine() ?: "Prompt"
-    NodeKind.Condition -> (fields.field("op") ?: "contains").replaceFirstChar { it.uppercase() }
+    NodeKind.Condition -> fields.field("op")?.replaceFirstChar { it.uppercase() } ?: "Contains"
     NodeKind.Approval -> fields.field("question").firstLine() ?: "Approve this step?"
     else -> ""
 }

@@ -1,4 +1,4 @@
-# The upstream check (docs/guides/test-stack.md#upstream-agents): every computer running Codync takes an adapter's
+# The upstream check (docs/guides/test-stack/upstream-agents.md): every computer running Codync takes an adapter's
 # new ACP registry version within a day, so each day this runs the scripted scenarios (a shell command and its
 # permission card, a refusal, Stop in each phase of a turn, an MCP tool, a restart; more for Claude Code) on each
 # adapter in tools/agent-upstream/accepted.json whose registry version moved, and on each agent Codync runs from its own
@@ -15,7 +15,7 @@ on:
     - cron: "23 5 * * *"
   # Reproducing or proving an agent bug on a branch, with the runner's latest CLIs and no agent installed on a
   # computer of ours: `gh workflow run agent-upstream.yml --ref <branch> -f only=<backend> -f scenario=<name>[,<name>...]`
-  # (docs/guides/test-stack.md#real-agents).
+  # (docs/guides/test-stack/real-agents.md).
   workflow_dispatch:
     inputs:
       only:
@@ -194,7 +194,7 @@ jobs:
         run: |
           curl -fsS https://cursor.com/install | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # A missing or refused key fails with what to renew (accepted.json `renew`, docs/guides/test-stack.md#real-agents).
+      # A missing or refused key fails with what to renew (accepted.json `renew`, docs/guides/test-stack/real-agents.md#cursors-real-turn-in-ci).
       - name: Cursor's real turn
         if: env.FORK != 'true'
         working-directory: tools/agent-upstream
@@ -223,5 +223,5 @@ jobs:
             gh issue comment "$open" --body "Still failing: $RUN"
           else
             gh issue create --label agent-upstream --title "The upstream agent check fails" \
-              --body "The daily upstream check failed: $RUN (docs/guides/test-stack.md#upstream-agents)."
+              --body "The daily upstream check failed: $RUN (docs/guides/test-stack/upstream-agents.md)."
           fi

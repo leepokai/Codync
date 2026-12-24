@@ -10,6 +10,7 @@
 pub mod agent;
 mod approval;
 pub mod citations;
+mod commands;
 pub(crate) mod config;
 mod input;
 mod question;
@@ -17,7 +18,7 @@ mod session;
 mod skills;
 
 use super::{Record, status_update, text};
-use crate::events::{Compaction, Event, ToolCall, ToolContent, TurnEnd, TurnOutcome, Usage};
+use crate::events::{Compaction, CompactionState, Event, ToolCall, ToolContent, TurnEnd, TurnOutcome, Usage};
 use citations::{Sources, Streamed};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -133,7 +134,9 @@ impl Reader {
             }
             "reasoning" if root && !streamed => reasoning_text(item).map(|text| Event::Thought { text }),
             "userMessage" if root => user_text(item).map(|text| Event::UserText { text }),
-            "contextCompaction" => Some(Event::Compaction(Compaction { id, done: true, summary: None })),
+            "contextCompaction" => {
+                Some(Event::Compaction(Compaction { id, state: CompactionState::Done, ..Compaction::default() }))
+            }
             kind if tool_kind(kind).is_some() => {
                 let call = ended(&id, item);
                 self.sources.extend(call.sources.clone());
@@ -149,7 +152,7 @@ fn started(item: &Value) -> Option<Event> {
     let id = text(&item["id"])?;
     let kind = item["type"].as_str()?;
     if kind == "contextCompaction" {
-        return Some(Event::Compaction(Compaction { id, done: false, summary: None }));
+        return Some(Event::Compaction(Compaction { id, state: CompactionState::Running, ..Compaction::default() }));
     }
     Some(Event::ToolStarted(Box::new(ToolCall {
         id,

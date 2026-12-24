@@ -21,12 +21,12 @@
   background: var(--background);
 }
 
+/* A title's picture and words are the pill's own items, so a long one ends in "…" inside it. */
 .title-pill {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-8);
   padding: var(--space-6) var(--space-12) var(--space-6) var(--space-8);
   background: var(--chrome-fill);
   border-radius: var(--radius-pill);
@@ -36,6 +36,7 @@
 }
 .title-pill-chevron {
   display: flex;
+  flex: none;
   width: 0;
   margin-left: calc(-1 * var(--space-8));
   overflow: hidden;
@@ -87,6 +88,11 @@
   padding: var(--space-12) 0;
   font-size: var(--text-caption);
   color: var(--secondary);
+}
+.load-earlier.quiet {
+  height: 0;
+  padding: 0;
+  visibility: hidden;
 }
 .transcript-intro {
   padding-top: var(--space-40);

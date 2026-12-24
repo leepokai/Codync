@@ -8,7 +8,7 @@ use std::time::Duration;
 
 pub(super) struct Fixture {
     pub(super) hub: Arc<Hub>,
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
 }
 
 /// `from`'s running turn `turn` asks this computer's bot `to`.
@@ -52,7 +52,7 @@ impl Fixture {
     }
 
     /// `bot`'s agent has a mode careful enough to be held.
-    fn careful(&self, bot: &str) {
+    pub(super) fn careful(&self, bot: &str) {
         let modes =
             json!({"modes": {"currentModeId": "default", "availableModes": [{"id": "default", "name": "Default"}]}});
         std::fs::write(self.dir.join(bot).join("modes.json"), modes.to_string()).unwrap();
@@ -192,12 +192,12 @@ impl Fixture {
 
     /// What `bot`'s agent was prompted with, in order, but the turns that read its conversations' conclusions
     /// ([`Self::conclusions_of`]).
-    fn prompts_of(&self, bot: &str) -> Vec<String> {
+    pub(super) fn prompts_of(&self, bot: &str) -> Vec<String> {
         self.all_prompts_of(bot).into_iter().filter(|p| !p.starts_with("<conclusion")).collect()
     }
 
     /// The turns of `bot`'s chat that read its conversations' conclusions.
-    fn conclusions_of(&self, bot: &str) -> Vec<String> {
+    pub(super) fn conclusions_of(&self, bot: &str) -> Vec<String> {
         self.all_prompts_of(bot).into_iter().filter(|p| p.starts_with("<conclusion")).collect()
     }
 
@@ -1114,6 +1114,7 @@ async fn an_answer_goes_back_only_as_far_as_the_row_that_way_lets_it() {
         text: "what will you change?",
         hops: 0,
         origin: None,
+        others: None,
         asker: None,
     };
     let entry = conversation::open(&f.hub, &talk.id, &asked).unwrap();
@@ -1536,7 +1537,7 @@ async fn a_restart_keeps_the_hold_of_a_held_turns_waiting_answer() {
         &End::Replied {
             text: &format!("reply: work\n{}only for b{}", Tag::Conclusion.open(), Tag::Conclusion.close()),
             shown: true,
-            held: Access::Ask,
+            held: Hold::message(Access::Ask),
         },
         true,
     );

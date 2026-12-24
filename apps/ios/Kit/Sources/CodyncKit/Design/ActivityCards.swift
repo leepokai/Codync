@@ -178,7 +178,7 @@ public struct BotActivityCard<Face: View, Mark: View>: View {
         .fixedTextSize()
         .animation(Motion.activityPhase, value: state)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(name), \(state.title). \(state.caption). \(L10n.tr("Progress, step \(state.progressStep) of 4"))")
+        .accessibilityLabel("\(name), \(L10n.tr(state.title)). \(L10n.tr(state.caption)). \(L10n.tr("Progress, step \(state.progressStep) of 4"))")
     }
 }
 
@@ -220,7 +220,7 @@ public struct BotActivityIndicator: View {
         .foregroundStyle(state.tint)
         .animation(Motion.activityPhase, value: state.phase)
         .accessibilityElement()
-        .accessibilityLabel(state.title)
+        .accessibilityLabel(L10n.tr(state.title))
     }
 }
 
@@ -280,7 +280,7 @@ public struct BotActivityPreview: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(form.rawValue) preview")
+        .accessibilityLabel(L10n.fill(L10n.tr("{title} preview"), ["title": L10n.tr(form.rawValue)]))
     }
 
     @ViewBuilder private var island: some View {

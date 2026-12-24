@@ -1,19 +1,21 @@
 //! `/side <question>`: one question about the chat so far, answered off to the side.
 //!
 //! The bot's room may be busy for an hour on the user's last request, and a question about what it has found so far
-//! shouldn't wait in that queue or talk the bot into a new turn. `/side` takes the chat's recent messages as a
-//! snapshot and asks a throwaway agent of the bot's harness (see [`crate::chat::oneshot::side`]): its own session in
-//! the bot's folder, in the bot's own permission mode, inside the OS sandbox, which keeps everything of the user's
-//! read only (`crate::sandbox`, the policy a plan thread runs under). What that mode asks about is an approval card
-//! the user answers ([`cards`]); Codync never answers one. Nothing is kept: the answer lands in the chat as a notice,
-//! and the bot's own turn, session and memory never see it. Where the sandbox can't hold the bot's agent (no sandbox
-//! on this computer, an agent whose tools run outside its process, a folder inside a temporary one) side questions
-//! don't run, and every client says why (`sideUnavailable`). The same text without the command is an ordinary
-//! message, and a group has no single bot to ask.
+//! shouldn't wait in that queue or talk the bot into a new turn. `/side` takes the chat's recent messages as a snapshot
+//! and asks a throwaway agent of the bot's harness, or of the next in its list that can answer (see
+//! [`crate::chat::oneshot::side`]): its own session in the bot's folder, in the bot's own permission mode, inside the
+//! OS sandbox, which keeps everything of the user's read only (`crate::sandbox`, the policy a plan thread runs under).
+//! What that mode asks about is an approval card the user answers ([`cards`]); Codync never answers one. Nothing is
+//! kept: the answer lands in the chat as a notice, and the bot's own turn, session and memory never see it. Where the
+//! sandbox can't hold the bot's agent (no sandbox on this computer, an agent whose tools run outside its process, a
+//! folder inside a temporary one) side questions don't run, and every client says why (`sideUnavailable`). The same
+//! text without the command is an ordinary message, and a group has no single bot to ask.
 
 pub mod cards;
 
 use crate::agent::bot::NoticeStyle;
+use crate::agent::fallback::jobs::{Answer, Gateways, Jobs, Left, Unfit};
+use crate::agent::fallback::{self, Reason};
 use crate::analytics::{SideEnd, SideUnavailable};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
@@ -50,7 +52,7 @@ pub fn handle(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) {
     } else {
         match profile(&hub.store, cfg) {
             // A reply's quote may be older than the snapshot: the side agent needs it to know what "this" is.
-            Ok(profile) => start(hub, cfg, profile, question, e.data["replyTo"]["text"].as_str()),
+            Ok(_) => start(hub, cfg, question, e.data["replyTo"]["text"].as_str()),
             Err((text, why)) => {
                 crate::analytics::side_unavailable(hub, &cfg.backend, why);
                 notice(hub, cfg, &text, NoticeStyle::Info);
@@ -137,15 +139,35 @@ fn prompt(snapshot: &str, question: &str, quote: Option<&str>) -> String {
     [Some(snapshot.to_string()), quote, Some(question)].into_iter().flatten().collect::<Vec<_>>().join("\n\n")
 }
 
-/// Asks the side agent, under sandbox `profile`, `question` about the chat's snapshot and returns its answer.
-async fn ask(hub: &Arc<Hub>, cfg: &BotConfig, profile: Profile, question: &str, quote: Option<&str>) -> Result<String> {
-    let snapshot = snapshot(&hub.store, &cfg.id)?;
-    crate::chat::oneshot::side(hub, cfg, SYSTEM, &prompt(&snapshot, question, quote), profile).await
+/// Asks the side agent `question` about the chat's snapshot, each of `jobs` under the sandbox profile `held` gives for
+/// it: one the sandbox can't hold here is passed over.
+async fn ask(
+    hub: &Arc<Hub>,
+    jobs: &Jobs,
+    held: impl Fn(&BotConfig) -> Result<Profile>,
+    question: &str,
+    quote: Option<&str>,
+) -> Result<Answer> {
+    let snapshot = snapshot(&hub.store, &jobs.chain().id)?;
+    crate::chat::oneshot::side(hub, jobs, SYSTEM, &prompt(&snapshot, question, quote), held).await
 }
 
-/// Answers `question` (a reply to `quote`) in the background, under sandbox `profile`, as a notice in `cfg`'s chat:
-/// the bot's own turn never sees it.
-fn start(hub: &Arc<Hub>, cfg: &BotConfig, profile: Profile, question: &str, quote: Option<&str>) {
+/// The line above an answer that `on`, another agent of `chain` than its first, gave: "Claude Code reached its usage
+/// limit (resets in 2 h). Codex answered this side question."
+fn moved_line(store: &Store, chain: &BotConfig, left: &Left, on: &BotConfig) -> String {
+    let name = |cfg: &BotConfig| fallback::called(store, chain, cfg);
+    let why = left.stopped.map_or("can't answer it here", |(reason, _)| reason.phrase());
+    let when = left
+        .stopped
+        .and_then(|(reason, until)| until.filter(|_| reason == Reason::UsageLimit))
+        .map(|t| format!(" (resets {})", fallback::carry::in_words(t - crate::store::now_ms())))
+        .unwrap_or_default();
+    format!("{} {why}{when}. {} answered this side question.", name(&left.from), name(on))
+}
+
+/// Answers `question` (a reply to `quote`) in the background as a notice in `cfg`'s chat: the bot's own turn never sees
+/// it.
+fn start(hub: &Arc<Hub>, cfg: &BotConfig, question: &str, quote: Option<&str>) {
     let hub = hub.clone();
     let cfg = cfg.clone();
     let question = question.to_owned();
@@ -153,10 +175,14 @@ fn start(hub: &Arc<Hub>, cfg: &BotConfig, profile: Profile, question: &str, quot
     crate::analytics::side_asked(&hub, &cfg.backend);
     tokio::spawn(async move {
         let started = std::time::Instant::now();
-        let answer = ask(&hub, &cfg, profile, &question, quote.as_deref()).await;
+        let jobs = Jobs::side(&cfg, &Gateways::of(&hub, &cfg).await);
+        let held = |on: &BotConfig| profile(&hub.store, on).map_err(|(text, _)| Unfit(text).into());
+        let answer = ask(&hub, &jobs, held, &question, quote.as_deref()).await;
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let (text, style, end) = match &answer {
-            Ok(answer) if !answer.trim().is_empty() => (answer.trim().to_owned(), NoticeStyle::Info, SideEnd::Answered),
+            Ok(Answer { text, .. }) if !text.trim().is_empty() => {
+                (text.trim().to_owned(), NoticeStyle::Info, SideEnd::Answered)
+            }
             Ok(_) => ("The side question got no answer.".to_owned(), NoticeStyle::Error, SideEnd::NoAnswer),
             Err(error) if error.downcast_ref::<cards::Expired>().is_some() => {
                 (error.to_string(), NoticeStyle::Error, SideEnd::CardExpired)
@@ -166,10 +192,14 @@ fn start(hub: &Arc<Hub>, cfg: &BotConfig, profile: Profile, question: &str, quot
                 (format!("The side question failed: {error:#}"), NoticeStyle::Error, SideEnd::Failed(error))
             }
         };
-        crate::analytics::side_answered(&hub, &cfg.backend, &end, ms);
+        let agent = answer.as_ref().map_or(&cfg.backend, |answer| &answer.on.backend);
+        crate::analytics::side_answered(&hub, agent, &end, ms);
         // The bot (or its chat) may be gone by the time the answer lands.
         if hub.store.bot(&cfg.id).ok().flatten().is_none_or(|r| r.deleted) {
             return;
+        }
+        if let (SideEnd::Answered, Ok(Answer { on, left: Some(left), .. })) = (&end, &answer) {
+            notice(&hub, &cfg, &moved_line(&hub.store, jobs.chain(), left, on), NoticeStyle::Info);
         }
         notice(&hub, &cfg, &text, style);
     });

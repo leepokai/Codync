@@ -612,6 +612,7 @@ impl Actor {
                             analytics::memory_notice(&self.hub, memory::Notice::Held);
                         }
                     }
+                    self.relay.must_reopen = None;
                     self.turn_session = Some(sid);
                     self.settle_picked(picked);
                     return Ok(());
@@ -626,11 +627,14 @@ impl Actor {
                         opened_servers::forget(&self.hub.store, &self.cfg.id);
                         return Box::pin(self.ensure_session(slot)).await;
                     }
+                    // Started again for this message alone: the user would lose the conversation without a word.
+                    if self.relay.must_reopen.as_ref() == Some(&sid) {
+                        return Err(e.context("couldn't reopen the conversation after starting the agent again"));
+                    }
                     tracing::warn!(bot = %self.cfg.id, method = reopen.method(), error = format!("{e:#}"), "couldn't reopen the session; starting fresh");
                 }
             }
         }
-        // A thread starts from its task alone, never from the chat (`context::render` gives it its own profile).
         if slot.is_none() {
             crate::chat::work::began(&self.hub, &self.cfg);
         }

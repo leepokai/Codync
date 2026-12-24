@@ -447,6 +447,8 @@ const val NO_BOT_GROUP = "bot:plain"
 /** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's; [rows],
  *  its [plans], then its [threads]. */
 data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>) {
+    /** Shows [title] as it is: a bot's, a folder's, a routine's or a computer's own name, not one of our words. */
+    val verbatim: Boolean get() = key != NO_BOT_GROUP && key != OWN_FOLDER_GROUP
     /** Its threads that aren't plans. */
     val threads: List<ThreadRow<T>> get() = rows.filter { it.task.kind != TaskKind.Plan }
     /** The key its Plans heading folds under, in the same set as its own. */
@@ -610,7 +612,10 @@ fun workActions(task: WorkTask, work: List<WorkTask>, maxThreads: Int?, slowNear
 enum class WhereKind(val symbol: String) { Folder("folder"), Branch("arrow.triangle.branch"), Own("folder") }
 
 /** Where a task's thread works, as its row and its thread's header say it: [text] after the symbol, and the full [path] a tap copies (null when the host didn't say). */
-data class WhereLine(val kind: WhereKind, val text: String, val path: String?)
+data class WhereLine(val kind: WhereKind, val text: String, val path: String?) {
+    /** Shows [text] as it is: a folder's or a branch's name, not "Own folder". */
+    val verbatim: Boolean get() = kind != WhereKind.Own
+}
 
 /** The branch of a thread in a worktree of its own, else the folder it works in, the computer's [home] as `~` ([homeRelative]); null for a task no thread has taken. */
 fun whereLine(task: WorkTask, home: String): WhereLine? {

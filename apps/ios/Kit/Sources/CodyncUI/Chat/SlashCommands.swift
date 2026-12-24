@@ -19,6 +19,11 @@ struct SlashCommand: Identifiable, Equatable {
 
     var id: Action { action }
 
+    /// `title` and `detail` as shown: Codync's words in the app's language, an agent's as the agent gives them.
+    var shownTitle: String { isAgents ? title : L10n.tr(title) }
+    var shownDetail: String { isAgents ? detail : L10n.tr(detail) }
+    private var isAgents: Bool { if case .agent = action { true } else { false } }
+
     /// A skill (Codync's, or the agent's own) is listed mid-text and a capsule there too; other commands only leading
     /// the message.
     var isSkill: Bool {
@@ -152,7 +157,7 @@ enum SlashCommands {
             let name = String(chars[mark].dropFirst())
             guard let command = commands.first(where: { $0.name == name }) else { continue }
             if done < mark.lowerBound { pieces.append(.text(String(chars[done..<mark.lowerBound]))) }
-            let label = mark.lowerBound == 0 ? command.title.replacingOccurrences(of: " ", with: "\u{00A0}") : name
+            let label = mark.lowerBound == 0 ? command.shownTitle.replacingOccurrences(of: " ", with: "\u{00A0}") : name
             pieces.append(.capsule(command, label: label, start: mark.lowerBound))
             done = mark.upperBound
         }

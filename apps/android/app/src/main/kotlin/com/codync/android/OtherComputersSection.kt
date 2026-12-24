@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
                     OtherComputersState.Loading, OtherComputersState.Unsupported ->
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner(20.dp) }
                     is OtherComputersState.Failed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-                        Text(now.message, Modifier.weight(1f), style = Type.subheadline, color = Palette.danger)
+                        Text(tr(now.message), Modifier.weight(1f), style = Type.subheadline, color = Palette.danger)
                         IconButton("Try again", "arrow.clockwise") { scope.launch { read() } }
                     }
                     is OtherComputersState.Loaded -> when {

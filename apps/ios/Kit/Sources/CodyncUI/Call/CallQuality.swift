@@ -24,6 +24,7 @@ final class CallQuality {
     private var searches: Int?
     /// When the current connecting phase began.
     private var since: ContinuousClock.Instant
+    private var isDownloading = false
 
     init(capture: @escaping @MainActor (AnalyticsEvent) -> Void = { Analytics.shared.capture($0) },
          now: @escaping () -> ContinuousClock.Instant = { .now }) {
@@ -45,6 +46,15 @@ final class CallQuality {
         failure = .none
         last = .starting
         searches = nil
+        isDownloading = false
+    }
+
+    /// The language's speech model is on its way, or here: the call's start is counted from when it is.
+    func downloading(_ isDownloading: Bool) {
+        guard isDownloading != self.isDownloading else { return }
+        self.isDownloading = isDownloading
+        startedAt = now()
+        since = startedAt
     }
 
     func phase(_ phase: VoicePhase) {
@@ -81,7 +91,7 @@ final class CallQuality {
     }
 
     private func checkStuck() {
-        guard stuck == .none, now() - since >= Self.stuckAfter else { return }
+        guard !isDownloading, stuck == .none, now() - since >= Self.stuckAfter else { return }
         stuck = last == .starting ? .connecting : .reconnecting
     }
 }

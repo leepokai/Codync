@@ -802,6 +802,8 @@ export interface EntryData {
   tool?: ToolLabel
   /** tool and permission: the call's arguments, secrets hidden and long values cut by the host. */
   input?: Record<string, unknown>
+  /** permission: the whole arguments, without what the card's command and changes already say (host 2.65.0+). */
+  arguments?: Record<string, unknown>
   /** tool and permission: the agent's id for the call, so an approval finds the tool entry with what it returned. */
   toolCallId?: string
   /** tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the

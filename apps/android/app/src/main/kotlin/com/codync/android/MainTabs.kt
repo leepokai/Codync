@@ -117,7 +117,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { it }) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                 for (ticket in tickets) key(ticket.computerId) {
-                    AccessBanner(ticket, app.cloudComputers.firstOrNull { it.computerId == ticket.computerId }?.name ?: "Your computer",
+                    AccessBanner(ticket, app.cloudComputers.firstOrNull { it.computerId == ticket.computerId }?.name ?: tr("Your computer"),
                         cloud = app.cloudOf(ticket.computerId) != null) {
                         accounts.cancelAccess(ticket.computerId)
                     }

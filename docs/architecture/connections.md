@@ -1,8 +1,26 @@
+---
+description: Read before you change who may reach a computer, pairing, the accounts on a phone or what a connection state is called.
+---
+
 # Connections and accounts
 
 Who may reach a computer, how, and what each state is called. Agreed 2026-11-02; [optional sign-in](../plans/optional-sign-in.md) changed rules 2 and 3 on 2026-11-06. [Work](#work) lists what is built and what isn't yet. Wire details stay in [remote relay](../reference/remote-relay.md).
 
 **People sign in; computers join an account.** An app someone uses (iPhone, Android, desktop) may sign in. A host never signs in: it may be *in* an account, which the cloud records as the computer's owner. The computer keeps no account credentials, so a compromised server gives up its own bots, never the account.
+
+## Contents
+
+- [Terms](#terms)
+- [Relationships](#relationships)
+- [Rules](#rules)
+- [Pairing a phone](#pairing-a-phone)
+- [Accounts on a phone](#accounts-on-a-phone)
+- [When the app and its computer disagree](#when-the-app-and-its-computer-disagree)
+- [Headless computers](#headless-computers)
+- [States](#states)
+- [Not doing](#not-doing)
+- [Work](#work)
+- [Prior art (checked 2026-11-02)](#prior-art-checked-2026-11-02)
 
 ## Terms
 

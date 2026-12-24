@@ -43,6 +43,14 @@ private struct ScrolledChatView: View {
     /// iOS moves the list `up` points towards older messages, and it comes to rest.
     func moves(up: CGFloat, animated: Bool) async throws {
         list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y - up), animated: animated)
+        if animated {
+            // UIKit runs no scroll animation in a test process, which has no window scene: its steps, and its end.
+            for _ in 0..<10 {
+                list.contentOffset.y -= up / 10
+                window.layoutIfNeeded()
+            }
+            list.delegate?.scrollViewDidEndScrollingAnimation?(list)
+        }
         try await rests { chat.following == list.following }
     }
 

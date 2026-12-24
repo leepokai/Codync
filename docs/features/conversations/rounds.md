@@ -27,8 +27,10 @@ answered](../../architecture/permissions/agents-nothing-can-hold.md#when-the-cha
 Its forks end: the session leaves the agent's history where the agent can do that, and the agent stops.
 
 **Stop** on a page ends the running turn and what waits there. Its questions fail with "stopped" and whoever asked hears
-so, and what the sides had handed on goes home. What was asked from there goes on, but its answer stays where it is
-given, and nothing asked later waits for it. Work handed out there goes on too, and what comes back opens a round.
+so, and what the sides had handed on goes home. What the stopped turn still says stays on the page, held as its round
+was, and it sends and hands on nothing more (`settle::check_open`). What was asked from there goes on, but its answer
+stays where it is given, and nothing asked later waits for it. Work handed out there goes on too, and what comes back
+opens a round.
 
 ## While a thread works
 

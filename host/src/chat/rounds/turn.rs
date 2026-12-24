@@ -4,7 +4,7 @@
 //! what came of it ([`rested`]).
 
 use super::ask::{self, End, Heard};
-use super::{Busy, Coming, Due, Left, Page, Pages, Speaking, Turn, go, opening, settle};
+use super::{Busy, Coming, Due, Handled, Left, Page, Pages, Speaking, Turn, go, opening, settle};
 use crate::access::stricter;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
@@ -44,10 +44,9 @@ impl Turn {
 
     /// Its prompt, made for `told`, brings `brings` beside what its round has: it handles all of that.
     fn reads(&mut self, hub: &Hub, told: &opening::Told<'_>, brings: Levels) {
-        let mut levels = told.round.levels.clone();
-        levels.join(&brings);
+        let handled = Handled::of(hub, told.talk, &told.me.id, told.round, &brings);
         self.brings = brings;
-        hub.rounds.handles(&told.talk.id, self.token, conversation::handled(hub, told.talk, &told.me.id, &levels));
+        hub.rounds.handles(&told.talk.id, self.token, handled);
     }
 
     /// As its side's fork on `page` takes it up, and what its end comes to. `hops`: how far into its chain it is.
@@ -203,7 +202,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
         }
         turn.prompt = note(NoteKind::Restart, &opening::cut_off(&cut.why));
         (turn.asked.hops, turn.asked.hold, turn.shown) = (cut.hops, rules, state.read);
-        hub.rounds.handles(&page, of.token, conversation::handled(hub, &talk, side, &round.levels));
+        hub.rounds.handles(&page, of.token, Handled::of(hub, &talk, side, &round, &Levels::default()));
         return Ok(Ready::Runs { afresh: false });
     }
     let afresh = state.turns == 0 && session;
@@ -541,7 +540,7 @@ pub fn own_turn(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
         let Busy { question, hops } = state.busy.remove(side).unwrap_or_default();
         // Also where nobody knew of anything left running.
         let hops = hops.max(hub.team.last_hops(&chats::id(page, side)));
-        let handles = Some(conversation::handled(hub, &talk, side, &round.levels));
+        let handles = Some(Handled::of(hub, &talk, side, &round, &Levels::default()));
         state.speaking.push(Speaking { token, side: side.to_owned(), question: question.clone(), handles });
         let turn = Turn { round: round.n, ..Turn::new(Cause::Background, question, token) };
         let mut turn = turn.on(page, hops).0;
@@ -671,7 +670,7 @@ pub fn taken_over(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
     let turn = Turn { round: round.n, begun: true, ..turn };
     let (turn, ends) = turn.on(page, running.hops);
     let on = pages.page(page);
-    let handles = Some(conversation::handled(hub, &talk, side, &round.levels));
+    let handles = Some(Handled::of(hub, &talk, side, &round, &Levels::default()));
     on.speaking.push(Speaking { token, side: side.to_owned(), question: running.question.clone(), handles });
     // It has the floor already: whatever else is due waits for it.
     on.due.push_front(Due { left: Some(Left::Running(token, ends)), ..Due::new(side, running.why, running.question) });

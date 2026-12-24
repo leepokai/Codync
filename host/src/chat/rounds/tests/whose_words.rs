@@ -85,6 +85,34 @@ async fn what_was_handed_on_under_the_own_row_holds_no_later_round() {
     }
 }
 
+/// The user stops a page and writes there at once, while the turn that others' held words hold still winds down. What it
+/// says there then is held as its own round was, and nothing of it goes on to anybody else.
+#[tokio::test]
+async fn a_stopped_turns_last_words_are_held_as_its_own_round_was() {
+    let talk = Talk::new();
+    let (hub, ac) = (&talk.hub, page_of(&talk.hub, "a", "c"));
+    talk.has_session(&ac, "a");
+    let first = talk.asks("first", "c", "a", &held(With::default()));
+    let (side, stopped) = talk.begins(&ac);
+    stop(hub, &ac);
+    let page = conversation::get(&hub.store, &ac).unwrap();
+    user_says(hub, &page, &json!({"text": "@Cy what now?"})).unwrap();
+    assert_eq!((talk.round(&ac).n, talk.round(&ac).levels), (2, Levels::default()));
+
+    assert!(talk.hands_on(&ac, &side, "LATE").is_err());
+    let sends = json!({"to": "bot:c", "text": "LATE"});
+    let refused = crate::chat::send::call(hub, &chats::id(&ac, &side), &sends).await.unwrap_err();
+    assert!(refused.to_string().contains("the user stopped this conversation"), "{refused}");
+    // One on its way already as the user wrote joins their round, which its words hold.
+    let _cy = hub.attach_bot_for_test("c");
+    let late = talk.fork_sends(&ac, &side, "c", "LATE").await.unwrap();
+    assert_eq!((talk.question(&late).asked, talk.round(&ac).levels), (first.asked.clone(), first.asked));
+
+    talk.ends(&side, &stopped, Ok(Some("LAST WORDS")), false);
+    let last = hub.store.messages_after(&Lane::main(&ac), 0, 9).unwrap().pop().unwrap();
+    assert_eq!((last.data["text"].as_str(), work::level::of(&last.data)), (Some("LAST WORDS"), Access::Ask));
+}
+
 /// A report answers by itself where the turn that was to read it couldn't start.
 #[tokio::test]
 async fn a_report_no_turn_could_read_answers_held_as_it_was() {

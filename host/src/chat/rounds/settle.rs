@@ -213,6 +213,18 @@ pub fn forget(hub: &Hub, page: &str) {
     }
 }
 
+/// What a turn hears that still says something to others as it winds down after a Stop.
+const STOPPED: &str = "the user stopped this conversation: nothing goes on from it any more";
+
+/// Refuses what the running turn of `chat` sends to others once a Stop closed the round it is in, where `chat` is a
+/// side's for a page.
+pub(crate) fn check_open(hub: &Hub, chat: &str) -> Result<()> {
+    let Some((page, side)) = chats::place(chat) else { return Ok(()) };
+    let Some(of) = hub.rounds.locked().round_of(page, side) else { return Ok(()) };
+    ensure!(hub.store.open_round(page)?.is_some_and(|round| round.n == of), STOPPED);
+    Ok(())
+}
+
 /// The running turn of `chat`, a side's fork, hands `text` to its home (`report_conclusion`), which hears all it was
 /// handed once the round is over. The same words again add nothing.
 pub fn submit(hub: &Hub, chat: &str, text: String, topic: Option<String>) -> Result<()> {
@@ -222,11 +234,12 @@ pub fn submit(hub: &Hub, chat: &str, text: String, topic: Option<String>) -> Res
     let stamp = Heard::on(hub, page, side).level();
     let said = Said { text, topic, level: hub.ceilings.access(chat), stamp, hops: limit::hops(hub, chat) };
     let pages = hub.rounds.locked();
-    let speaks = pages.all.get(page).is_some_and(|page| page.speaking.iter().any(|s| s.side == side));
-    ensure!(speaks && hub.runtime(chat).turn_runs(), "no active conversation turn");
+    let of = pages.round_of(page, side).filter(|_| hub.runtime(chat).turn_runs());
+    let of = of.ok_or_else(|| anyhow!("no active conversation turn"))?;
     hub.change_rounds(|c| {
-        let round = c.open_round(page)?.ok_or_else(|| anyhow!("this round is over"))?;
-        c.side(page, round.n, side, |_, state| {
+        // Whatever opened since a Stop closed its own.
+        ensure!(c.open_round(page)?.is_some_and(|round| round.n == of), STOPPED);
+        c.side(page, of, side, |_, state| {
             if state.said.iter().all(|earlier| earlier.text != said.text) {
                 state.said.push(said);
             }

@@ -72,15 +72,19 @@ fn message(hub: &Hub, author: &str, text: &str, level: Access) -> Value {
 pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
     let capsules = conversation::capsules(hub, ask);
     let mut pages = hub.rounds.locked();
-    // Said in the round that is open on its own page, it is held by nothing new there: by what the round has, and by the
-    // rules, which are read each turn.
-    let joins = if ask.place == Some(ask.page) { hub.store.open_round(ask.page)? } else { None };
-    let asked = match &joins {
-        Some(round) => Heard::in_round(hub, round, ask.from.id()).levels(),
-        None if ask.place.is_some() => ask.levels.clone(),
+    let carries = match ask.place {
+        Some(_) => ask.levels.clone(),
         None => Levels::from(&rounds::place(None, &ask.back, ask.from.id()), ask.levels.strictest()),
     };
-    let brings = if joins.is_some() { Levels::default() } else { asked.clone() };
+    // Said in the round that is open on its own page, it is held there by what that round has, and by the rules, which
+    // are read each turn: it brings what is neither.
+    let joins = if ask.place == Some(ask.page) { hub.store.open_round(ask.page)? } else { None };
+    let (asked, brings) = if let Some(round) = &joins {
+        let brings = carries.besides(ask.page);
+        (Heard::in_round(hub, round, ask.from.id()).levels().with(&brings), brings)
+    } else {
+        (carries.clone(), carries)
+    };
     let mut data = message(hub, ask.from.id(), ask.text, asked.strictest());
     if let Back::Thread(asker) = &ask.back {
         data[work::peer::FROM] = serde_json::to_value(asker)?;
@@ -191,10 +195,12 @@ pub struct Heard {
 }
 
 impl Heard {
-    /// By `side` of `page`, in its newest round: a Stop may have closed the one its turn is in. What can't be read holds
-    /// as Ask.
+    /// By `side` of `page`, in the round its running turn is in, also once a Stop closed that and another one is open, or
+    /// in the newest while it has none. What can't be read holds as Ask.
     pub fn on(hub: &Hub, page: &str, side: &str) -> Self {
-        let said = hub.store.newest_round(page).map(|round| round.map(|round| round.levels).unwrap_or_default());
+        let of = hub.rounds.locked().round_of(page, side);
+        let round = of.map_or_else(|| hub.store.newest_round(page), |n| hub.store.round(page, n));
+        let said = round.map(|round| round.map(|round| round.levels).unwrap_or_default());
         let said = said.unwrap_or_else(|error| {
             tracing::warn!(page, error = format!("{error:#}"), "couldn't read what a round is held to");
             Levels::of_others(Access::Ask)

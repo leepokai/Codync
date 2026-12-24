@@ -42,7 +42,7 @@ impl Talk {
     }
 
     /// [`Self::sends`], from the running turn of `side`'s fork on `page`.
-    async fn fork_sends(&self, page: &str, side: &str, to: &str, text: &str) -> anyhow::Result<String> {
+    pub(super) async fn fork_sends(&self, page: &str, side: &str, to: &str, text: &str) -> anyhow::Result<String> {
         self.sends(side, &chats::id(page, side), 1, to, text).await
     }
 

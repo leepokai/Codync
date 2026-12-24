@@ -705,6 +705,11 @@ impl Store {
         newest_round(&self.db.locked(), page)
     }
 
+    /// The page's round `n`, open or over.
+    pub fn round(&self, page: &str, n: i64) -> Result<Option<Round>> {
+        round(&self.db.locked(), page, n)
+    }
+
     pub fn question(&self, id: &str) -> Result<Option<Question>> {
         question(&self.db.locked(), id)
     }

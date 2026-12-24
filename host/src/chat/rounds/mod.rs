@@ -26,6 +26,7 @@ pub use ask::{Ask, End, Heard, ask, asked_of, end, gone, heard, task_over, unhea
 pub(crate) use ask::{answer, answering, end_after, open_questions, refused, takes_long, took, wait_over};
 pub use opening::PAGE;
 pub use restart::{restore, sweep, waited_for};
+pub(crate) use settle::check_open;
 pub use settle::{forget, stop, submit};
 #[cfg(test)]
 pub use tests::{on_users_words, put_asked, put_waiting};
@@ -133,8 +134,24 @@ struct Speaking {
     token: u64,
     side: String,
     question: Option<String>,
-    /// The levels of the words it handles, by whose they are ([`conversation::handled`]), once its prompt is made.
-    handles: Option<Levels>,
+    /// What it handles, once its prompt is made.
+    handles: Option<Handled>,
+}
+
+/// What a turn handles.
+struct Handled {
+    /// The number of the round it is in. A Stop may close that before the turn ends, and another one follow.
+    round: i64,
+    /// The levels of the words, by whose they are ([`conversation::handled`]).
+    levels: Levels,
+}
+
+impl Handled {
+    /// What a turn of `side` on `page` handles in `round`: all that was said there, and what it `brings` beside that.
+    fn of(hub: &Hub, page: &BotConfig, side: &str, round: &Round, brings: &Levels) -> Self {
+        let levels = round.levels.clone().with(brings);
+        Self { round: round.n, levels: conversation::handled(hub, page, side, &levels) }
+    }
 }
 
 /// A side's turn on a page as its actor takes it up (`group::GroupTurn::page`).
@@ -241,6 +258,11 @@ impl Pages {
         self.all.entry(id.to_owned()).or_default()
     }
 
+    /// The round that the running turn of `side` on `page` is in. None while its prompt isn't made.
+    fn round_of(&self, page: &str, side: &str) -> Option<i64> {
+        Some(self.all.get(page)?.speaks(side)?.handles.as_ref()?.round)
+    }
+
     /// What is still to come for `question` (`open`: every open one), whose turn has the reports of `read` in hand.
     fn coming(&self, hub: &Hub, open: &[Question], question: &Question, read: &[String]) -> Coming {
         if self.live(open, question) {
@@ -295,15 +317,15 @@ impl Rounds {
     /// any other turn.
     pub fn handled(&self, chat: &str) -> Option<Levels> {
         let (page, side) = chats::place(chat)?;
-        self.locked().all.get(page)?.speaks(side)?.handles.clone()
+        Some(self.locked().all.get(page)?.speaks(side)?.handles.as_ref()?.levels.clone())
     }
 
-    /// The prompt of turn `token` on `page` is made: words at `levels` are what it handles then.
-    fn handles(&self, page: &str, token: u64, levels: Levels) {
+    /// The prompt of turn `token` on `page` is made, so that is what it handles.
+    fn handles(&self, page: &str, token: u64, handled: Handled) {
         let mut pages = self.locked();
         let turn = pages.all.get_mut(page).and_then(|page| page.speaking.iter_mut().find(|s| s.token == token));
         if let Some(turn) = turn {
-            turn.handles = Some(levels);
+            turn.handles = Some(handled);
         }
     }
 

@@ -1,5 +1,5 @@
 //! One public message tool. Resolve the principal before mapping to any owner's work box.
-use super::{outbox, team, work};
+use super::{outbox, rounds, team, work};
 use crate::{hub::Hub, mcp::ChatOf};
 use anyhow::{Result, ensure};
 use serde::Deserialize;
@@ -172,6 +172,7 @@ async fn route(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
     let runtime = hub.runtime(caller);
     ensure!(source == ChatOf::Bot || runtime.turn_runs() && !runtime.turn_ended(), "no turn is running");
     ensure!(source != ChatOf::Plan, "a plan thread cannot send messages");
+    rounds::check_open(hub, caller)?;
     if source == ChatOf::ThreadSide {
         ensure!(message.intent.is_none() && message.now.is_none(), "a side session cannot steer work");
     }

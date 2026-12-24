@@ -61,6 +61,18 @@ pub fn tools() -> Value {
     ])
 }
 
+/// What a request `card` asks, and whether those are Codync's own words (its agent's sign-in, a folder to trust)
+/// rather than the reason its bot gave. None for an entry that is no request card.
+pub fn asks(card: &Entry) -> Option<(String, bool)> {
+    let request = &card.data["connectionRequest"];
+    if request.is_null() {
+        return None;
+    }
+    let kind = serde_json::from_value::<RequestKind>(request["kind"].clone()).ok();
+    let ours = matches!(kind, Some(RequestKind::Agent | RequestKind::FolderTrust));
+    Some((card.data["text"].as_str().unwrap_or_default().to_owned(), ours))
+}
+
 pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result<Value> {
     hub.store.bot(bot)?.filter(|b| !b.deleted && !b.config.is_group()).ok_or_else(|| anyhow!("unknown bot"))?;
     // A card a group chat raises in its room is its bot's: the bot's connectors change, and the room shows who.
@@ -447,6 +459,22 @@ pub(super) mod tests {
         hub.rewind_entries("bot", taken.seq, taken.turn).unwrap();
         expire_old(&hub, now_ms() + MAX_AGE + 1000).await.unwrap();
         assert_eq!(hub.store.entry(&taken.id).unwrap().data["connectionRequest"]["status"], "pending");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_bots_reason_on_a_request_card_is_not_codyncs_own_words() {
+        let (hub, dir) = fixture();
+        let args = json!({"site":"github.com","reason":"Sign in to GitHub"});
+        let r = call(&hub, "bot", "request_login", &args).await.unwrap();
+        let card = hub.store.entry(r["requestId"].as_str().unwrap()).unwrap();
+        assert_eq!(asks(&card), Some(("Sign in to GitHub".into(), false)), "a phone shows it as the bot wrote it");
+        let mut sign_in = card.clone();
+        sign_in.data = json!({"text": "Sign in to Cursor.", "connectionRequest": {"kind": RequestKind::Agent}});
+        assert_eq!(asks(&sign_in), Some(("Sign in to Cursor.".into(), true)), "Codync's own card");
+        sign_in.data = json!({"text": "Hello"});
+        assert_eq!(asks(&sign_in), None, "no request card");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -833,7 +833,7 @@ impl Actor {
                     return waits;
                 }
                 // A login, app or key request sends no alert of its own: this one says the user is needed.
-                Some(WaitingCard::Silent(asks)) => (AlertKind::NeedsInput, AlertSource::Card, asks, true),
+                Some(WaitingCard::Silent { asks, ours }) => (AlertKind::NeedsInput, AlertSource::Card, asks, ours),
                 None => (kind, alert_source(host_turn), body, ours),
             };
             let (name, body) = (Words::Theirs(&self.cfg.name), Words::of(&body, ours));
@@ -863,12 +863,12 @@ impl Actor {
                 if card.data["decision"] == true {
                     return Some(WaitingCard::Alerted);
                 }
-                if !card.data["connectionRequest"].is_null() {
-                    silent = Some(card.data["text"].as_str().unwrap_or_default().to_owned());
+                if let Some((asks, ours)) = crate::market::requests::asks(&card) {
+                    silent = Some(WaitingCard::Silent { asks, ours });
                 }
             }
         }
-        silent.map(WaitingCard::Silent)
+        silent
     }
 
     /// Says why the running turn ended early; `stopReason` tells scripts (`codync-host send`) without the words.
@@ -1069,8 +1069,8 @@ pub(super) fn reminders(system: &str, told: &[Missing], own_chat: bool, known: b
 enum WaitingCard {
     /// A choice card: its own alert already went out.
     Alerted,
-    /// A request card, which sends none: what it asks.
-    Silent(String),
+    /// A request card, which sends none: what it asks, in Codync's `ours` words or its bot's.
+    Silent { asks: String, ours: bool },
 }
 
 /// What a turn's end is news of, by who started it: a message of the user's (or work it led to), else the host.

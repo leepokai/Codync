@@ -20,7 +20,7 @@ anyhow = "1.0.104"
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 chacha20poly1305 = "0.11.0"
-chrono = "0.4.45"
+chrono = { version = "0.4.45", features = ["unstable-locales"] }
 chrono-tz = "0.10.4"
 codync-agent = { path = "crates/agent", features = ["usage"] }
 codync-computer = { path = "crates/computer" }

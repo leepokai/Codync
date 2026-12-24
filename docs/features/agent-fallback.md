@@ -446,7 +446,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   the phones, the command palette in the terminal), on by default.
 - **Terminal**: the bot form's Fallbacks field (←→ pick, space adds the next step (the bot's own agent on a login the
   chain doesn't have, then another agent on one, else the bot's own login again) or cycles a fallback's model,
-  `a` changes its agent, `c` changes its login (the bot's own included: another model on it), `[`/`]` move, `x` removes) and "Bot edits" (whether the bot may change them),
+  `a` changes its agent, `c` changes its login (the bot's own included: another model on it), `[`/`]` move, `x` removes) and "Let the bot change its fallbacks",
   then Thread settings (←→ or space turns it on or off), Threads' agent (←→ its agent, space its model, `c` its login profile), Threads' Fast mode, Threads' summarize and Threads' permissions (the chat's fields' keys, from a host with `hello.threadOptions`) and
   Threads' fallbacks (the Fallbacks field's keys); while the bot is on a fallback the Settings page says which agent is in use, in the Agent card's words ("Using Codex: Claude Code reached its usage limit, resets 15:00", "Using Codex while Claude Code is signed out", "Claude Code has recovered; your next message goes back to it"),
   and `b` on its Agent field switches back; the chat and thread page headers say the same after ↪ ("↪ Using Codex: Claude

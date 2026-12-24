@@ -232,6 +232,7 @@ impl App {
                         secret: false,
                         required: true,
                         multiline: true,
+                        // interface-text-ok: the shape of what goes in, as JSON
                         placeholder: r#"{"mcpServers": {"name": {"command": "npx", "args": ["-y", "…"]}}}"#.into(),
                         ed: Editor::default(),
                     }],

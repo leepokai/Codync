@@ -68,12 +68,12 @@ pub(super) fn rules(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -
         if sel {
             y += 1;
             wrapped(buf, body, &mut y, &footer(n), t.secondary);
-            return "←/→ level · d default · n add rule · esc back";
+            return "←→ change · d default · n add rule · esc back";
         }
     }
     y += 1;
     wrapped(buf, body, &mut y, &footer(n), t.secondary);
-    if n.rules().is_empty() { "n add rule · esc back" } else { "n add rule · x delete · K J move · esc back" }
+    if n.rules().is_empty() { "n add rule · esc back" } else { "n add rule · x delete · K/J move · esc back" }
 }
 
 pub(super) fn rule_form(buf: &mut Buffer, body: Rect, n: &NetworkSheet, form: &RuleForm) -> &'static str {
@@ -100,7 +100,7 @@ pub(super) fn rule_form(buf: &mut Buffer, body: Rect, n: &NetworkSheet, form: &R
     wrapped(buf, body, &mut y, &tr(level_detail(form.access)), t.secondary);
     y += 1;
     wrapped(buf, body, &mut y, &footer(n), t.secondary);
-    "↵ add · tab next field · ←→ change · esc back"
+    "↵ add · tab next · ←→ change · esc back"
 }
 
 #[cfg(test)]

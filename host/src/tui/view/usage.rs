@@ -5,12 +5,12 @@ use ratatui::layout::Rect;
 use serde_json::Value;
 
 use super::super::app::App;
-use super::super::l10n::tr;
-use super::super::md::truncate;
-use super::buffer::{centered, frame_box, put, rput, u};
+use super::super::l10n::{fill, reset_line, tr};
+use super::super::md::{truncate, width as w};
+use super::buffer::{centered, frame_box, keys_in, put, put_keys, rput, u};
 use super::filled;
 use super::style::theme;
-use super::time::{DAYS, MONTHS, clock, local, month_day, now_ms};
+use super::time::{clock, date, local, now_ms, weekday};
 
 /// One line of the sheet's list.
 enum Line<'a> {
@@ -94,7 +94,7 @@ pub(super) fn usage(buf: &mut Buffer, area: Rect, app: &App, scroll: usize) {
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Usage").as_ref(), t.text)));
     let top = inner.y + 1;
     if providers.is_empty() {
-        put(buf, inner.x, top, inner.width, "No usage numbers yet.", t.secondary.patch(t.panel));
+        put(buf, inner.x, top, inner.width, &tr("No usage yet."), t.secondary.patch(t.panel));
     }
     let scroll = scroll.min(lines.len().saturating_sub(fits));
     for (y, line) in (top..).zip(lines.iter().skip(scroll).take(fits)) {
@@ -113,9 +113,13 @@ pub(super) fn usage(buf: &mut Buffer, area: Rect, app: &App, scroll: usize) {
             Line::Gap => {}
         }
     }
-    let choose = if usage_services(app).is_empty() { "" } else { "s choose · " };
-    let scrolls = if lines.len() > fits { "↑↓ scroll · " } else { "" };
-    let footer = format!("Read from the agents on this computer. {choose}{scrolls}esc close");
+    let choose = (!usage_services(app).is_empty()).then_some("s choose");
+    let scroll = (lines.len() > fits).then_some("↑↓ scroll");
+    // The keys, after what the numbers are where both fit.
+    let line = [choose, scroll, Some("esc close")].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    let keys = keys_in(&line, usize::from(inner.width));
+    let footer = format!("{} {keys}", tr("Read from the agents on this computer."));
+    let footer = if w(&footer) > usize::from(inner.width) { keys } else { footer };
     put(buf, inner.x, inner.bottom() - 1, inner.width, &footer, t.dim.patch(t.panel));
 }
 
@@ -149,14 +153,14 @@ pub(super) fn usage_chooser(buf: &mut Buffer, area: Rect, app: &App, row: usize)
     }
     let note = tr("On by default for the agents your bots run.");
     put(buf, inner.x, inner.bottom() - 2, inner.width, note.as_ref(), t.dim.patch(t.panel));
-    let keys = tr("↑↓ select · J K arrange · space toggle · esc close");
-    put(buf, inner.x, inner.bottom() - 1, inner.width, keys.as_ref(), t.dim.patch(t.panel));
+    let keys = "↑↓ select · J/K move · space on/off · esc close";
+    put_keys(buf, inner.x, inner.bottom() - 1, inner.width, keys, t.dim.patch(t.panel));
 }
 
 /// One limit: its label, a bar with the percent and when it resets; or its note.
 fn window(buf: &mut Buffer, inner: Rect, y: u16, win: &Value) {
     let t = theme();
-    let label = truncate(win["label"].as_str().unwrap_or_default(), 18);
+    let label = truncate(&tr(win["label"].as_str().unwrap_or_default()), 18);
     put(buf, inner.x + 2, y, 18, &label, t.secondary.patch(t.panel));
     if let Some(text) = win["text"].as_str().filter(|text| !text.is_empty()) {
         put(buf, inner.x + 21, y, inner.width.saturating_sub(23), &truncate(text, 40), t.text.patch(t.panel));
@@ -180,10 +184,10 @@ fn window(buf: &mut Buffer, inner: Rect, y: u16, win: &Value) {
     let end = put(buf, x + 1, y, room_from(x + 1), &used, t.text.patch(t.panel));
     let reset = win["resetsAt"]
         .as_i64()
-        .map(|ms| format!("resets {}", when_future(ms)))
+        .map(|ms| fill(&tr("Resets {time}"), &[("time", &when_future(ms))]))
         .or_else(|| {
             // "Sep 26 at 11:59am (Asia/Taipei)": the zone is this computer's own.
-            win["resetsText"].as_str().map(|s| truncate(s.split(" (").next().unwrap_or(s), 24))
+            win["resetsText"].as_str().map(|s| reset_line(&truncate(s.split(" (").next().unwrap_or(s), 24)))
         })
         .unwrap_or_default();
     // Only in what the reading leaves, so a longer translation never runs into it.
@@ -192,8 +196,7 @@ fn window(buf: &mut Buffer, inner: Rect, y: u16, win: &Value) {
         // A lone "…" would land on the reading.
         return;
     }
-    let reset = truncate(&crate::tui::l10n::reset_line(&reset), room);
-    rput(buf, inner.right(), y, &reset, t.dim.patch(t.panel));
+    rput(buf, inner.right(), y, &truncate(&reset, room), t.dim.patch(t.panel));
 }
 
 pub(in crate::tui) fn when_future(ms: i64) -> String {
@@ -202,10 +205,9 @@ pub(in crate::tui) fn when_future(ms: i64) -> String {
     if day == today {
         clock(ms)
     } else if day - today < 7 {
-        format!("{} {}", DAYS[usize::try_from(day.rem_euclid(7)).unwrap_or(0)], clock(ms))
+        format!("{} {}", weekday(day), clock(ms))
     } else {
-        let (m, d) = month_day(day);
-        format!("{} {d}", MONTHS[m])
+        date(day)
     }
 }
 

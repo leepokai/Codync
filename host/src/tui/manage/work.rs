@@ -175,16 +175,16 @@ impl Offers {
 }
 
 impl WorkAct {
-    /// Each act's key and what the page's last line calls it (catalog phrases).
-    const KEYS: [(Self, KeyCode, &str, &str); 8] = [
-        (Self::Open, KeyCode::Enter, "↵ opens", ""),
-        (Self::Stop, KeyCode::Char('X'), "X stops", ""),
-        (Self::StartAnyway, KeyCode::Char('S'), "S", "Start anyway"),
-        (Self::UsageSetting, KeyCode::Char('U'), "U", "Slow down near usage limit"),
-        (Self::First, KeyCode::Char('F'), "F", "First"),
-        (Self::CutIn, KeyCode::Char('C'), "C", "Cut in"),
-        (Self::Drop, KeyCode::Char('D'), "D", "Drop"),
-        (Self::Retry, KeyCode::Char('A'), "A", "Try again"),
+    /// Each act's key and what the page's last line says of it.
+    const KEYS: [(Self, KeyCode, &str); 8] = [
+        (Self::Open, KeyCode::Enter, "↵ open"),
+        (Self::Stop, KeyCode::Char('X'), "X stop"),
+        (Self::StartAnyway, KeyCode::Char('S'), "S start anyway"),
+        (Self::UsageSetting, KeyCode::Char('U'), "U slow down near usage limit"),
+        (Self::First, KeyCode::Char('F'), "F first"),
+        (Self::CutIn, KeyCode::Char('C'), "C cut in"),
+        (Self::Drop, KeyCode::Char('D'), "D drop"),
+        (Self::Retry, KeyCode::Char('A'), "A try again"),
     ];
 
     /// Whether `row` offers it, of a bot whose rows offer `offers`.
@@ -216,9 +216,8 @@ impl WorkAct {
     }
 
     /// The keys `row` offers, as the page's last line lists them; empty on a row that isn't a task's.
-    pub fn keys(row: &DetailRow<'_>, offers: Offers) -> Vec<String> {
-        let offered = Self::KEYS.iter().filter(|(act, ..)| act.offered(row, offers));
-        offered.map(|(_, _, key, word)| [tr(key), tr(word)].join(" ").trim().to_owned()).collect()
+    pub fn keys(row: &DetailRow<'_>, offers: Offers) -> Vec<&'static str> {
+        Self::KEYS.iter().filter(|(act, ..)| act.offered(row, offers)).map(|(.., keys)| *keys).collect()
     }
 
     /// The host call of an act that needs no question first.
@@ -630,15 +629,15 @@ pub(in crate::tui) mod tests {
 
         assert_eq!(
             WorkAct::keys(&DetailRow::Waiting(2, &waiting), Offers { cut_in: true, usage_guard: true }),
-            ["F First", "D Drop"]
+            ["F first", "D drop"]
         );
         assert_eq!(
             WorkAct::keys(&DetailRow::Thread(&working), Offers { cut_in: true, usage_guard: true }),
-            ["↵ opens", "X stops"]
+            ["↵ open", "X stop"]
         );
         assert_eq!(
             WorkAct::keys(&DetailRow::Recent(&failed), Offers { cut_in: true, usage_guard: true }),
-            ["D Drop", "A Try again"]
+            ["D drop", "A try again"]
         );
         assert_eq!(WorkAct::keys(&DetailRow::Routine(&routine), Offers { cut_in: true, usage_guard: true }), [""; 0]);
         let methods = [First, Drop, Retry, Open, Stop, CutIn].map(WorkAct::method);
@@ -661,24 +660,24 @@ pub(in crate::tui) mod tests {
         assert_eq!(waiting.line(), "Waiting: Claude Code usage near limit");
         let row = DetailRow::Waiting(1, &waiting);
         let offers = Offers::of(app.bots.get("a"));
-        assert_eq!(WorkAct::keys(&row, offers), ["S Start anyway", "U Slow down near usage limit", "D Drop"]);
+        assert_eq!(WorkAct::keys(&row, offers), ["S start anyway", "U slow down near usage limit", "D drop"]);
         // Behind another, it may still go first.
         let second = DetailRow::Waiting(2, &waiting);
         assert_eq!(
             WorkAct::keys(&second, offers),
-            ["S Start anyway", "U Slow down near usage limit", "F First", "D Drop"]
+            ["S start anyway", "U slow down near usage limit", "F first", "D drop"]
         );
         // One that gave way earlier (`cutIn`) and now waits for usage offers the same.
         let mut gave_way = waiting.clone();
         gave_way.cut_in = true;
         assert_eq!(
             WorkAct::keys(&DetailRow::Waiting(1, &gave_way), offers)[..2],
-            ["S Start anyway", "U Slow down near usage limit"]
+            ["S start anyway", "U slow down near usage limit"]
         );
         // An older host has no Start anyway (its cut-in would close a thread) and no setting to open.
         let old = Offers { usage_guard: false, ..offers };
-        assert_eq!(WorkAct::keys(&row, old), ["D Drop"]);
-        assert_eq!(WorkAct::keys(&second, old), ["F First", "D Drop"]);
+        assert_eq!(WorkAct::keys(&row, old), ["D drop"]);
+        assert_eq!(WorkAct::keys(&second, old), ["F first", "D drop"]);
         assert_eq!(WorkAct::method(WorkAct::StartAnyway), Some("workStartAnyway"));
         details(&mut app);
         pick(&mut app, "q");
@@ -812,8 +811,8 @@ pub(in crate::tui) mod tests {
         assert!(app.bots["a"].work[2].start_card, "its start card waits");
         let offers = Offers::default();
         let plan = |id: &str| app.bots["a"].work.iter().find(|t| t.id == id).cloned().expect("a plan");
-        assert_eq!(WorkAct::keys(&DetailRow::Plan(&plan("p")), offers), ["↵ opens", "X stops"]);
-        assert_eq!(WorkAct::keys(&DetailRow::Plan(&plan("old")), offers), ["↵ opens", "D Drop"]);
+        assert_eq!(WorkAct::keys(&DetailRow::Plan(&plan("p")), offers), ["↵ open", "X stop"]);
+        assert_eq!(WorkAct::keys(&DetailRow::Plan(&plan("old")), offers), ["↵ open", "D drop"]);
         // A plan that needs you opens its own thread, where its card is: not the bot's chat.
         pick(&mut app, "p");
         app.on_key(KeyEvent::from(KeyCode::Enter));

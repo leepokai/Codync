@@ -1,12 +1,14 @@
 //! The workflow list, outline, and run. No canvas.
 
+use std::borrow::Cow;
+
 use super::super::app::App;
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::super::manage::{
-    Lane, WorkflowEdit, WorkflowPage, WorkflowSheet, add_kinds, feeds, field_rows, kind_name, step_rows,
+    Lane, WorkflowEdit, WorkflowPage, WorkflowSheet, add_kinds, feeds, field_rows, kind_name, step_rows, trigger_name,
 };
-use super::super::md::truncate;
-use super::{centered, frame_box, put, restyle, rput, theme, when};
+use super::super::md::{truncate, width as w};
+use super::{centered, frame_box, put, put_keys, restyle, rput, theme, u, when, when_future};
 use crate::workflows::{EditMode, Graph, Node, NodeKind, edit_mode, field_str, reading_order, step_ranks};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -44,14 +46,8 @@ fn versions(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
         };
         put(buf, inner.x, y, inner.width, &kind, base);
     }
-    put(
-        buf,
-        inner.x,
-        inner.y + inner.height.saturating_sub(1),
-        inner.width,
-        &tr("enter restores"),
-        t.dim.patch(t.panel),
-    );
+    let y = inner.y + inner.height.saturating_sub(1);
+    put_keys(buf, inner.x, y, inner.width, "↵ bring back this version · esc back", t.dim.patch(t.panel));
 }
 
 fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
@@ -75,11 +71,11 @@ fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
                 let ended = item["lastRun"]["endedAt"].as_i64().filter(|_| !running);
                 let line = match (status.is_empty(), ended) {
                     (true, _) => String::new(),
-                    (false, Some(ms)) => format!("{} · {}", tr(&status), when(ms)),
-                    (false, None) => tr(&status).into_owned(),
+                    (false, Some(ms)) => format!("{} · {}", tr(status), when(ms)),
+                    (false, None) => tr(status).into_owned(),
                 };
-                let reserved = u16::try_from(line.chars().count().saturating_add(1)).unwrap_or(16);
-                let title = item["title"].as_str().unwrap_or("Workflow");
+                let reserved = u(w(&line) + 1);
+                let title = item["title"].as_str().map_or_else(|| tr("Workflow"), Cow::Borrowed);
                 let id = short_id(item["id"].as_str().unwrap_or(""));
                 let room = inner.width.saturating_sub(reserved);
                 let mut id_budget = u16::try_from(id.chars().count()).unwrap_or(0);
@@ -88,7 +84,7 @@ fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
                     id_budget = 0;
                 }
                 let title_budget = room.saturating_sub(if id_budget == 0 { 0 } else { id_budget.saturating_add(2) });
-                let end = put(buf, inner.x, y, title_budget, title, t.bold.patch(base));
+                let end = put(buf, inner.x, y, title_budget, &title, t.bold.patch(base));
                 if id_budget >= 8 {
                     let id_x = end.saturating_add(2);
                     let id_max = inner.x.saturating_add(room).saturating_sub(id_x);
@@ -102,7 +98,7 @@ fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
             }
         }
     }
-    note(buf, inner, sheet, "j k move · ↵ open · n new · r run · e edit · d delete · p pause · esc");
+    note(buf, inner, sheet, "j/k move · ↵ open · n new · r run · e edit · d delete · p pause · esc close");
 }
 
 fn detail_page(
@@ -113,7 +109,7 @@ fn detail_page(
     detail: &super::super::manage::WorkflowDetail,
 ) {
     let t = theme();
-    let name = detail.body.as_ref().and_then(|b| b["title"].as_str()).unwrap_or("Workflow");
+    let name = detail.body.as_ref().and_then(|b| b["title"].as_str()).map_or_else(|| tr("Workflow"), Cow::Borrowed);
     let title = format!("{name} · {}", short_id(&detail.id));
     let inner = frame(buf, area, &title);
     let running = detail.body.as_ref().and_then(|b| b["running"].as_str()).is_some_and(open_status);
@@ -179,8 +175,7 @@ fn detail_page(
         if let Some(last) = body.get("lastRun").filter(|value| !value.is_null()) {
             let number = last["number"].as_i64().unwrap_or(0);
             let status = status_word(last["status"].as_str().unwrap_or(""));
-            let title = tr("Run {number}").replace("{number}", &number.to_string());
-            let line = format!("{title} · {}", tr(&status));
+            let line = format!("{} · {}", run_title(number), tr(status));
             put(
                 buf,
                 inner.x,
@@ -192,13 +187,15 @@ fn detail_page(
         }
         let revision = body["revision"].as_i64().unwrap_or(0);
         let saved = body["updatedAt"].as_i64().map(when).unwrap_or_default();
-        let line = format!("Version {revision} · Saved {saved}");
-        put(buf, inner.x, inner.bottom() - 2, inner.width, &tr(&line), t.dim.patch(t.panel));
+        let values = [("revision", revision.to_string()), ("time", saved)];
+        let line =
+            fill(&tr("Version {revision} · Saved {time}"), &values.each_ref().map(|(name, v)| (*name, v.as_str())));
+        put(buf, inner.x, inner.bottom() - 2, inner.width, &line, t.dim.patch(t.panel));
     }
     let keys = if running {
-        "j k steps · m mode · r run · s stop · e edit · d delete · p pause · ↵ run · esc"
+        "j/k step · m mode · r run · s stop · e edit · d delete · p pause · ↵ last run · esc back"
     } else {
-        "j k steps · m mode · r run · e edit · d delete · p pause · ↵ run · esc"
+        "j/k step · m mode · r run · e edit · d delete · p pause · ↵ last run · esc back"
     };
     note(buf, inner, sheet, keys);
 }
@@ -254,6 +251,7 @@ fn edit_page(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet, edi
     }
     let rows = step_rows(&edit.graph);
     let fields = field_rows(app, edit);
+    let label_w = u(fields.iter().map(|(label, _)| w(&tr(label))).max().unwrap_or(0) + 2).max(10);
     let used = y.saturating_sub(inner.y).saturating_add(4);
     let room = usize::from(inner.height.saturating_sub(used));
     let start = edit.cursor.saturating_sub(room.saturating_sub(1));
@@ -274,16 +272,11 @@ fn edit_page(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet, edi
                     break;
                 }
                 let on = f == edit.field;
-                put(buf, inner.x + 2, y, 10, &tr(label), if on { t.bold } else { t.dim }.patch(t.panel));
+                put(buf, inner.x + 2, y, label_w, &tr(label), if on { t.bold } else { t.dim }.patch(t.panel));
                 let shown = if on && edit.text_field() { edit.text.text.as_str() } else { value.as_str() };
-                put(
-                    buf,
-                    inner.x + 12,
-                    y,
-                    inner.width.saturating_sub(12),
-                    &truncate(shown, usize::from(inner.width.saturating_sub(12))),
-                    t.text.patch(t.panel),
-                );
+                let room = inner.width.saturating_sub(label_w + 2);
+                let shown = truncate(shown, usize::from(room));
+                put(buf, inner.x + 2 + label_w, y, room, &shown, t.text.patch(t.panel));
                 y += 1;
             }
             if node.kind == NodeKind::Prompt && !feeds(&edit.graph, &node.id) {
@@ -301,10 +294,10 @@ fn edit_page(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet, edi
         }
     }
     let keys = match mode {
-        EditMode::Outline => "j k step · space field · [ ] move · a add · x delete · ← → change · esc",
-        EditMode::Fields => "j k step · space field · ← → change · esc",
-        EditMode::ReadOnly => "j k step · esc",
-        EditMode::Script => "space field · esc",
+        EditMode::Outline => "j/k step · space next · [/] move · a add · x delete · ←→ change · esc back",
+        EditMode::Fields => "j/k step · space next · ←→ change · esc back",
+        EditMode::ReadOnly => "j/k step · esc back",
+        EditMode::Script => "space next · esc back",
     };
     note(buf, inner, sheet, keys);
 }
@@ -325,7 +318,7 @@ fn add_page(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet, edit
         y += 1;
     }
     let _ = app;
-    note(buf, inner, sheet, "j k · ↵ add · esc");
+    note(buf, inner, sheet, "j/k move · ↵ add · esc back");
 }
 
 fn status_face(status: &str) -> ratatui::style::Style {
@@ -342,15 +335,13 @@ fn status_face(status: &str) -> ratatui::style::Style {
 fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::super::manage::WorkflowRun) {
     let t = theme();
     let number = page.run.as_ref().and_then(|r| r["number"].as_i64()).unwrap_or(0);
-    let title = format!("Run {number}");
-    let heading = tr(&title);
-    let inner = frame(buf, area, heading.as_ref());
+    let inner = frame(buf, area, &run_title(number));
     let Some(run) = &page.run else {
         put(buf, inner.x, inner.y, inner.width, &tr("Loading…"), t.dim.patch(t.panel));
-        note(buf, inner, sheet, "esc");
+        note(buf, inner, sheet, "esc back");
         return;
     };
-    let status = status_word(run["status"].as_str().unwrap_or(""));
+    let status = tr(status_word(run["status"].as_str().unwrap_or("")));
     let sub = match run["status"].as_str() {
         Some("done") => {
             let time = run["endedAt"].as_i64().map(when).unwrap_or_default();
@@ -360,16 +351,9 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
             };
             format!("{status} · {time} · {dur}")
         }
-        _ => status.clone(),
+        _ => status.into_owned(),
     };
-    put(
-        buf,
-        inner.x,
-        inner.y,
-        inner.width,
-        &tr(&sub),
-        status_face(run["status"].as_str().unwrap_or("")).patch(t.panel),
-    );
+    put(buf, inner.x, inner.y, inner.width, &sub, status_face(run["status"].as_str().unwrap_or("")).patch(t.panel));
     if let Some(progress) = progress(run) {
         rput(buf, inner.right(), inner.y, &progress, t.dim.patch(t.panel));
     }
@@ -385,7 +369,7 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
         let name = step["title"].as_str().unwrap_or("");
         put(buf, inner.x, y, inner.width.saturating_sub(14), name, t.text.patch(base));
         let face = status_face(step["status"].as_str().unwrap_or(""));
-        rput(buf, inner.right(), y, &status_word(step["status"].as_str().unwrap_or("")), face.patch(base));
+        rput(buf, inner.right(), y, &tr(status_word(step["status"].as_str().unwrap_or(""))), face.patch(base));
         y += 1;
         let open = i == page.cursor && page.output;
         let preview = if open {
@@ -419,7 +403,7 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
             }
         }
     }
-    note(buf, inner, sheet, "j k · ↵ output · y approve · u reject · s stop · r retry · esc");
+    note(buf, inner, sheet, "j/k step · ↵ output · y approve · u reject · s stop · r try again · esc back");
 }
 
 fn frame(buf: &mut Buffer, area: Rect, title: &str) -> Rect {
@@ -452,15 +436,15 @@ fn note(buf: &mut Buffer, inner: Rect, sheet: &WorkflowSheet, keys: &str) {
             if sheet.error.is_some() { t.red } else { t.secondary }.patch(t.panel),
         );
     }
-    put(buf, inner.x, by, inner.width, &tr(keys), t.dim.patch(t.panel));
+    put_keys(buf, inner.x, by, inner.width, keys, t.dim.patch(t.panel));
 }
 
-fn row_status(item: &serde_json::Value) -> String {
+fn row_status(item: &serde_json::Value) -> &'static str {
     let status = item["running"].as_str().filter(|s| !s.is_empty()).or(item["lastRun"]["status"].as_str());
     status.map(status_word).unwrap_or_default()
 }
 
-fn status_word(status: &str) -> String {
+fn status_word(status: &str) -> &'static str {
     match status {
         "running" | "stopping" => "Running",
         "approval" => "Needs you",
@@ -470,7 +454,6 @@ fn status_word(status: &str) -> String {
         "skipped" => "Skipped",
         _ => "",
     }
-    .into()
 }
 
 fn open_status(status: &str) -> bool {
@@ -479,11 +462,7 @@ fn open_status(status: &str) -> bool {
 
 fn step_name(app: &App, node: &Node) -> String {
     match node.kind {
-        NodeKind::Trigger => match field_str(&node.fields, "trigger") {
-            Some("schedule") => tr("Schedule").into_owned(),
-            Some("webhook") => tr("Webhook").into_owned(),
-            _ => tr("Manual").into_owned(),
-        },
+        NodeKind::Trigger => trigger_name(node).into_owned(),
         NodeKind::Prompt => first_line(field_str(&node.fields, "text")).unwrap_or_else(|| tr("Prompt").into_owned()),
         NodeKind::Agent => bot_name(app, field_str(&node.fields, "botId")).unwrap_or_else(|| tr("Agent").into_owned()),
         NodeKind::Condition => tr("Condition").into_owned(),
@@ -510,6 +489,10 @@ fn step_numbers(graph: &Graph) -> Vec<(String, usize)> {
     numbers
 }
 
+fn run_title(number: i64) -> String {
+    fill(&tr("Run {number}"), &[("number", &number.to_string())])
+}
+
 fn short_id(id: &str) -> String {
     id.chars().take(8).collect()
 }
@@ -532,21 +515,15 @@ fn parent_numbers(graph: &Graph, id: &str, numbers: &[(String, usize)]) -> Vec<u
 fn source_line(parents: &[usize]) -> String {
     parents
         .iter()
-        .map(|number| tr("From step {number}").replace("{number}", &number.to_string()))
+        .map(|number| fill(&tr("From step {number}"), &[("number", &number.to_string())]))
         .collect::<Vec<_>>()
         .join("  ")
 }
 
 fn step_summary(app: &App, graph: &Graph, node: &Node, lane: Lane) -> String {
-    let lane = match lane {
-        Lane::Yes => "Yes",
-        Lane::No => "No",
-        Lane::After => "After",
-        _ => "",
-    };
     let body = match node.kind {
         NodeKind::Trigger if field_str(&node.fields, "trigger") == Some("schedule") => next_run(node),
-        NodeKind::Trigger => tr("Manual").into_owned(),
+        NodeKind::Trigger => trigger_name(node).into_owned(),
         NodeKind::Agent => first_line(field_str(&node.fields, "task")).unwrap_or_else(|| {
             if bot_name(app, field_str(&node.fields, "botId")).is_some() {
                 tr("Do this step with the input.").into_owned()
@@ -561,7 +538,7 @@ fn step_summary(app: &App, graph: &Graph, node: &Node, lane: Lane) -> String {
         NodeKind::Prompt if !feeds(graph, &node.id) => tr("This prompt doesn't feed a step").into_owned(),
         _ => String::new(),
     };
-    if lane.is_empty() || body.is_empty() { body } else { format!("{lane} · {body}") }
+    if body.is_empty() { body } else { format!("{}{body}", lane_prefix(lane)) }
 }
 
 fn bot_name(app: &App, id: Option<&str>) -> Option<String> {
@@ -573,20 +550,22 @@ fn first_line(text: Option<&str>) -> Option<String> {
     text.lines().next().map(str::to_owned)
 }
 
-fn lane_prefix(lane: Lane) -> &'static str {
-    match lane {
-        Lane::Yes => "Yes · ",
-        Lane::No => "No · ",
-        Lane::After => "After · ",
-        Lane::Trigger | Lane::Main | Lane::Condition | Lane::Loose => "",
-    }
+/// The path of a condition a step is on, before its name: "Yes · ".
+fn lane_prefix(lane: Lane) -> String {
+    let path = match lane {
+        Lane::Yes => tr("Yes"),
+        Lane::No => tr("No"),
+        Lane::After => tr("Then"),
+        Lane::Trigger | Lane::Main | Lane::Condition | Lane::Loose => return String::new(),
+    };
+    format!("{path} · ")
 }
 
 fn next_run(node: &Node) -> String {
     node.schedule
         .as_ref()
         .and_then(|trigger| trigger.next(crate::store::now_ms()).ok().flatten())
-        .map_or_else(|| tr("Schedule").into_owned(), when)
+        .map_or_else(|| tr("Schedule").into_owned(), when_future)
 }
 
 fn progress(run: &serde_json::Value) -> Option<String> {
@@ -600,4 +579,20 @@ fn progress(run: &serde_json::Value) -> Option<String> {
         .filter(|s| matches!(s["status"].as_str(), Some("done" | "failed" | "skipped" | "stopped")))
         .count();
     Some(format!("{done}/{total}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::routines::Trigger;
+
+    #[test]
+    fn a_schedule_says_when_it_runs_next() {
+        let at = crate::store::now_ms() + 3 * 3_600_000;
+        let step = serde_json::json!({"id": "t", "kind": "trigger", "at": {"x": 0, "y": 0}, "fields": {}});
+        let mut node: Node = serde_json::from_value(step).unwrap();
+        assert_eq!(next_run(&node), "Schedule");
+        node.schedule = Some(Trigger::Once { at });
+        assert_eq!(next_run(&node), when_future(at), "the time, not “now”");
+    }
 }

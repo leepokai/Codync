@@ -8,10 +8,10 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 
 use super::super::app::{App, Background, Bot, GroupChat, Origin, Source, WorkStatus, WorkTask, word};
-use super::super::l10n::{fill, tr};
+use super::super::l10n::{fill, keys, tr};
 use super::super::manage::{CutIn, DetailRow, giving_way};
 use super::super::md::{self, truncate, width as w};
-use super::buffer::{centered, frame_box, put, put_line, restyle, rput, u};
+use super::buffer::{centered, frame_box, put, put_keys, put_line, restyle, rput, u};
 use super::roster::{DOT, dot_style};
 use super::style::{spin, theme};
 use super::time::{elapsed, span};
@@ -46,9 +46,8 @@ pub(super) fn mark(needs_you: bool) -> (&'static str, Style) {
 
 /// The band's keys; typing, they wait for esc. `X` stops the one task a thread has.
 fn band_keys(typing: bool, stops: bool) -> String {
-    let keys = [Some(tr("B opens")), stops.then(|| tr("X stops"))];
-    let esc = typing.then_some("esc".into());
-    esc.into_iter().chain(keys.into_iter().flatten()).collect::<Vec<_>>().join(" · ")
+    let line = [typing.then_some("esc"), Some("B open"), stops.then_some("X stop")];
+    keys(&line.into_iter().flatten().collect::<Vec<_>>().join(" · "))
 }
 
 /// `Work · <what> · <time>` in `room` cells: the middle part gives way.
@@ -245,8 +244,7 @@ pub(super) fn cut_in(buf: &mut Buffer, area: Rect, app: &App, c: &CutIn) {
         work_row(buf, inner, y, (selected, base), app, &DetailRow::Thread(task));
         y += 1;
     }
-    let keys = format!(" ↵ {} · esc {}", tr("Cut in"), tr("Cancel"));
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &keys, t.dim.patch(t.panel));
+    put_keys(buf, inner.x + 1, inner.bottom() - 1, inner.width - 1, "↵ cut in · esc cancel", t.dim.patch(t.panel));
 }
 
 #[cfg(test)]
@@ -265,9 +263,9 @@ mod tests {
         assert_eq!(band_text("Reading files", "1m05s", 60), "Work · Reading files · 1m05s");
         assert_eq!(band_text("Needs you · 2 working", "", 60), "Work · Needs you · 2 working");
         assert_eq!(band_text("Reading the whole repository", "12s", 36), "Work · Reading the whole repo… · 12s");
-        assert_eq!(band_keys(false, true), "B opens · X stops");
-        assert_eq!(band_keys(false, false), "B opens", "several tasks, or none a thread has: the page stops them");
-        assert_eq!(band_keys(true, true), "esc · B opens · X stops", "typing: the keys wait for esc");
+        assert_eq!(band_keys(false, true), "B open · X stop");
+        assert_eq!(band_keys(false, false), "B open", "several tasks, or none a thread has: the page stops them");
+        assert_eq!(band_keys(true, true), "esc · B open · X stop", "typing: the keys wait for esc");
     }
 
     #[tokio::test]
@@ -291,7 +289,7 @@ mod tests {
         assert_eq!(top, 2, "one row each");
         assert!(rows[2].starts_with(" › and the tests"), "{rows:?}");
         assert!(rows[3].starts_with(" ◆ Work · Needs you · 1 waiting"), "{rows:?}");
-        assert!(rows[3].ends_with("B opens · X stops "), "{rows:?}");
+        assert!(rows[3].ends_with("B open · X stop "), "{rows:?}");
 
         // Nothing live or waiting, and never in a group: no row.
         let idle =
@@ -424,7 +422,7 @@ mod tests {
         assert!(at("Every thread is busy. Pick the task that gives way:").is_some(), "{lines:?}");
         let first = at("◆ Fix login · Needs you").expect("what needs you first");
         assert_eq!(at("⠋ Write docs · Reading files"), Some(first + 1));
-        assert!(at("↵ Cut in · esc Cancel").is_some());
+        assert!(at("↵ cut in · esc cancel").is_some());
 
         // A routine's run is stopped, never set aside: the dialog doesn't list it.
         bot(

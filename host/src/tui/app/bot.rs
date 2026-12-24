@@ -4,11 +4,13 @@ use crate::hub::Dot;
 use crate::store::{Badge, Limit, LimitKey, Scale};
 use serde::Deserialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::agent::bot::CommandSource;
 use crate::agent::fallback::Reason;
 
+use super::super::l10n::tr;
 use super::model::{Mark, Status};
 use super::project_settings::ProjectSettings;
 use super::sandbox::BotSandbox;
@@ -254,6 +256,7 @@ fn strs(v: &Value) -> Vec<String> {
 /// A model an agent offers (`agentModels`), with its own settings.
 pub struct AgentModel {
     pub id: String,
+    /// Empty for the agent's own default ([`Self::title`]).
     pub name: String,
     pub options: Vec<ModelOption>,
     pub options_error: Option<String>,
@@ -289,6 +292,11 @@ impl ModelOption {
 }
 
 impl AgentModel {
+    /// What the model is called.
+    pub fn title(&self) -> Cow<'_, str> {
+        if self.name.is_empty() { tr("Default") } else { Cow::Borrowed(&self.name) }
+    }
+
     pub fn parse(v: &Value) -> Option<Self> {
         let pair = |v: &Value| {
             let id = v["id"].as_str()?.to_owned();
@@ -369,7 +377,7 @@ impl Bot {
 
     /// Where it works, as the header shows it.
     pub fn folder(&self, home: &str) -> String {
-        self.work_folder().map_or_else(|| "own folder".to_owned(), |folder| tilde(folder, home))
+        self.work_folder().map_or_else(|| tr("Own folder").into_owned(), |folder| tilde(folder, home))
     }
 
     /// Whether `project` is one of its projects in a git repository.

@@ -7,8 +7,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
 use super::super::app::{App, Editor, Overlay, tilde};
+use super::super::l10n::{keys, tr};
 use super::super::md::{truncate, width as w, wrap};
-use super::buffer::{centered, dim_all, frame_box, put, put_line, restyle, rput, u, window};
+use super::buffer::{centered, dim_all, frame_box, put, put_keys, put_line, restyle, rput, u, window};
 use super::forms::{form_view, group_view};
 use super::goto::goto;
 use super::help::help;
@@ -46,10 +47,8 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             let t = theme();
             // The title already includes a bot or device name. Translating it
             // here would also translate a name that is itself a phrase.
-            let detail = super::super::l10n::tr(&c.detail);
-            let note = super::super::l10n::tr(&c.note);
-            let button = super::super::l10n::tr(c.button);
-            let cancel = super::super::l10n::tr("Cancel");
+            let detail = tr(&c.detail);
+            let note = keys(&c.note);
             // A detail of several lines (what may happen) wraps, and the box grows with it.
             let lines: Vec<_> = detail
                 .lines()
@@ -62,27 +61,29 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
                 put_line(buf, inner.x, y, inner.width, line);
             }
             let after = inner.y + u(lines.len().max(1));
-            put(buf, inner.x, after + 1, inner.width, note.as_ref(), t.secondary.patch(t.panel));
+            put(buf, inner.x, after + 1, inner.width, &note, t.secondary.patch(t.panel));
             let danger = if t.color {
                 Style::default().fg(t.on_color).bg(rgb(0xF0A7A7)).add_modifier(Modifier::BOLD)
             } else {
                 t.sel
             };
-            let x = put(buf, inner.x, after + 3, 30, &format!(" ↵ {button} "), danger) + 1;
-            put(buf, x, after + 3, 14, &format!(" esc {cancel} "), t.text.patch(t.btn).add_modifier(Modifier::BOLD));
+            let x = put(buf, inner.x, after + 3, inner.width, &format!(" ↵ {} ", tr(c.button)), danger) + 1;
+            let room = inner.right().saturating_sub(x);
+            let cancel = format!(" esc {} ", tr("Cancel"));
+            put(buf, x, after + 3, room, &cancel, t.text.patch(t.btn).add_modifier(Modifier::BOLD));
         }
         Overlay::NewBot(n) => new_bot_view(buf, area, n),
         Overlay::Folder(p) => {
             let t = theme();
             let matches = App::folder_matches(p);
             let r = centered(area, 74, 22);
-            let inner = frame_box(buf, r, t.text, t.panel, Some(("Choose workspace", t.text)));
+            let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Choose workspace").as_ref(), t.text)));
             let shown = tilde(&p.path, &app.home);
             let no_recent = p.mode == crate::tui::app::FolderMode::Recent && !p.busy && p.recent.is_empty();
             let path = match p.mode {
-                crate::tui::app::FolderMode::Recent if no_recent => "^B Browse other folders".to_owned(),
-                crate::tui::app::FolderMode::Recent => "Recent workspaces".to_owned(),
-                crate::tui::app::FolderMode::Path => "Enter folder path".to_owned(),
+                crate::tui::app::FolderMode::Recent if no_recent => keys("^B browse other folders"),
+                crate::tui::app::FolderMode::Recent => tr("Recent workspaces").into_owned(),
+                crate::tui::app::FolderMode::Path => tr("Enter folder path").into_owned(),
                 crate::tui::app::FolderMode::Browse => shown.clone(),
             };
             let x = put(
@@ -98,11 +99,11 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
             }
             let mut y = inner.y + 2;
             if let Some(e) = &p.error {
-                put(buf, inner.x, y, inner.width, e, t.red.patch(t.panel));
+                put(buf, inner.x, y, inner.width, &tr(e), t.red.patch(t.panel));
                 y += 1;
             }
             if p.busy {
-                put(buf, inner.x, y, inner.width, "Loading…", t.dim.patch(t.panel));
+                put(buf, inner.x, y, inner.width, &tr("Loading…"), t.dim.patch(t.panel));
                 y += 1;
             }
             // The rows fill what the error and loading lines leave above the footer, never past it.
@@ -114,36 +115,19 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
                     restyle(buf, Rect::new(inner.x - 1, y, inner.width + 2, 1), t.sel);
                 }
                 put(buf, inner.x, y, 2, "▸", t.secondary.patch(base));
-                put(
-                    buf,
-                    inner.x + 2,
-                    y,
-                    inner.width - 10,
-                    &format!("{}/", d.name),
-                    if sel { t.bold } else { t.text }.patch(base),
-                );
-                if d.git {
-                    rput(buf, inner.right(), y, "git", t.dim.patch(base));
-                }
+                let mark = if d.git { tr("Git repository") } else { "".into() };
+                let edge = rput(buf, inner.right(), y, &mark, t.dim.patch(base));
+                let room = edge.saturating_sub(inner.x + 4);
+                let style = if sel { t.bold } else { t.text }.patch(base);
+                put(buf, inner.x + 2, y, room, &format!("{}/", d.name), style);
                 y += 1;
             }
             let chosen = matches.get(p.cursor).map_or(shown.clone(), |d| tilde(&d.path, &app.home));
-            put(
-                buf,
-                inner.x,
-                inner.bottom() - 2,
-                inner.width,
-                &format!("↵ use {}", truncate(&chosen, usize::from(inner.width.saturating_sub(8)))),
-                t.text.patch(t.panel),
-            );
-            put(
-                buf,
-                inner.x,
-                inner.bottom() - 1,
-                inner.width,
-                "→ open  ← up  . use current  ^R recent  ^B browse  ^L path",
-                t.dim.patch(t.panel),
-            );
+            let picks = format!("{}: ", keys("↵ use this folder"));
+            let picks = format!("{picks}{}", truncate(&chosen, usize::from(inner.width).saturating_sub(w(&picks))));
+            put(buf, inner.x, inner.bottom() - 2, inner.width, &picks, t.text.patch(t.panel));
+            let keys = "→ open · ← back · . current folder · ^R recent · ^B browse · ^L path";
+            put_keys(buf, inner.x, inner.bottom() - 1, inner.width, keys, t.dim.patch(t.panel));
         }
         Overlay::Form(form) => form_view(buf, area, app, form),
         Overlay::ProjectFiles(s) => super::project_files::project_files(buf, area, app, s),
@@ -198,7 +182,7 @@ pub(in crate::tui) fn input_line(
         if active {
             set_cursor(Position::new(x, y));
         }
-        let hint = super::super::l10n::tr(placeholder);
+        let hint = tr(placeholder);
         put(buf, x, y, r.right().saturating_sub(x), hint.as_ref(), t.dim.patch(t.panel));
     } else {
         let room = usize::from(r.right().saturating_sub(x + 1));

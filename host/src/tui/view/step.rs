@@ -1,41 +1,51 @@
 //! A step's rows, under the working line and on a thread's page: narration, a thought, a tool call, a plan.
 
+use std::borrow::Cow;
+
 use ratatui::text::{Line, Span};
 
 use super::super::app::{App, Bot, Entry, Kind, subagent_line, tilde};
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::super::md::{self, truncate, width as w};
 use super::style::{spin, theme};
 use super::transcript::user_line;
 
-fn tool_label(kind: &str) -> &str {
+/// What a call of the agent's own does, by its ACP kind.
+fn tool_label(kind: &str) -> &'static str {
     match kind {
-        "execute" => "bash",
-        "other" => "tool",
-        k => k,
+        "execute" => "Terminal",
+        "read" => "Read",
+        "edit" => "Edit",
+        "delete" => "Delete",
+        "move" => "Move file",
+        "search" => "Search",
+        "think" => "Thinking",
+        "fetch" => "Fetch",
+        "switch_mode" => "Plan",
+        _ => "Tool",
     }
 }
 
 /// Where a labeled call comes from, in the label column: the outside server's name, or the feature a Codync tool
 /// acts on (the terminal's stand-in for the apps' symbol). An icon this build doesn't know reads as its server.
-fn source_label(tool: &serde_json::Value) -> String {
+fn source_label(tool: &serde_json::Value) -> Cow<'_, str> {
     use crate::agent::bot::tool_label::ToolIcon as I;
-    let server = || tool["server"].as_str().unwrap_or("mcp").to_owned();
+    let server = || Cow::Borrowed(tool["server"].as_str().unwrap_or("MCP"));
     let Ok(icon) = serde_json::from_value::<I>(tool["icon"].clone()) else { return server() };
     let word = match icon {
         I::Mcp => return server(),
-        I::Task => "task",
-        I::Thread => "thread",
-        I::Bot => "bot",
-        I::Network => "network",
-        I::Memory => "memory",
-        I::Routine => "routine",
-        I::Workflow => "workflow",
-        I::Connector => "connector",
-        I::Login => "login",
-        I::Computer => "computer",
-        I::DevServer => "server",
-        I::Extensions => "apps",
+        I::Task => "Task",
+        I::Thread => "Thread",
+        I::Bot => "Bot",
+        I::Network => "Network",
+        I::Memory => "Memory",
+        I::Routine => "Routine",
+        I::Workflow => "Workflow",
+        I::Connector => "Connectors",
+        I::Login => "Login",
+        I::Computer => "Computer",
+        I::DevServer => "Server",
+        I::Extensions => "Apps",
         I::Fallbacks
         | I::Decision
         | I::Question
@@ -45,9 +55,9 @@ fn source_label(tool: &serde_json::Value) -> String {
         | I::File
         | I::Artifact
         | I::Plan
-        | I::Skill => "chat",
+        | I::Skill => "Chat",
     };
-    word.to_owned()
+    tr(word)
 }
 
 /// A labeled call's arguments (secrets already hidden by the host), dim under its line: one `name: value` line each
@@ -56,11 +66,14 @@ fn push_params(out: &mut Vec<Line<'static>>, input: &serde_json::Value, width: u
     let Some(map) = input.as_object().filter(|m| !m.is_empty()) else { return };
     let rows: Vec<String> =
         map.iter().map(|(k, v)| format!("{k}: {}", v.as_str().map_or_else(|| v.to_string(), str::to_owned))).collect();
-    let pad = " ".repeat(12);
+    let pad = " ".repeat(TEXT);
     let lines = if full { rows } else { vec![rows.join(" · ")] };
     for row in lines {
         let row = row.replace('\n', " ");
-        out.push(Line::from(Span::styled(format!("{pad}{}", truncate(&row, text_rest(width))), theme().dim)));
+        out.push(Line::from(Span::styled(
+            format!("{pad}{}", truncate(&row, width.saturating_sub(TEXT + 1))),
+            theme().dim,
+        )));
     }
 }
 
@@ -89,28 +102,10 @@ fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, width: usize, f
         Kind::Tool => push_tool(out, app, e, width, full),
         Kind::Plan => push_plan(out, e, width),
         Kind::Decision => {
-            let st = e.data["status"].as_str().unwrap_or_default();
-            out.push(Line::from(vec![
-                Span::styled(" ◆ ", t.amber),
-                label("asked"),
-                Span::styled(
-                    truncate(e.data["question"].as_str().unwrap_or_default(), text_rest(width).saturating_sub(12)),
-                    t.text,
-                ),
-                Span::styled(format!("  {st}"), t.dim),
-            ]));
+            out.push(asked_step(e, "Question", e.data["question"].as_str().unwrap_or_default(), width));
         }
         Kind::Permission => {
-            let st = e.data["status"].as_str().unwrap_or_default();
-            out.push(Line::from(vec![
-                Span::styled(" ◆ ", t.amber),
-                label("asked"),
-                Span::styled(
-                    truncate(&super::permission::shown_tool_title(&e.data, ""), text_rest(width).saturating_sub(12)),
-                    t.text,
-                ),
-                Span::styled(format!("  {st}"), t.dim),
-            ]));
+            out.push(asked_step(e, "Approval", &super::permission::shown_tool_title(&e.data, ""), width));
         }
         Kind::Notice => out.push(Line::from(vec![
             Span::styled(" · ", t.dim),
@@ -120,10 +115,30 @@ fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, width: usize, f
     }
 }
 
+/// A card that waited for the user: what it is (`kind`), what it asked and how it stands.
+fn asked_step(e: &Entry, kind: &str, asked: &str, width: usize) -> Line<'static> {
+    let t = theme();
+    let stands = tr(match e.data["status"].as_str() {
+        Some("answered") => "Answered",
+        Some("expired") => "Expired",
+        Some("cancelled") => "Cancelled",
+        _ => "Waiting",
+    });
+    let kind = label(&tr(kind));
+    let room = text_rest(&kind, width).saturating_sub(w(&stands) + 2);
+    Line::from(vec![
+        Span::styled(" ◆ ", t.amber),
+        kind,
+        Span::styled(truncate(asked, room), t.text),
+        Span::styled(format!("  {stands}"), t.dim),
+    ])
+}
+
 /// A message of the user's: a step's line, its text (cut to `width`) in the spans `spans_of` makes of it.
 fn user_step(e: &Entry, width: usize, spans_of: impl FnOnce(String) -> Vec<Span<'static>>) -> Line<'static> {
-    let text = truncate(&user_line(e), text_rest(width));
-    Line::from([Span::styled(" › ", theme().dim), label("you")].into_iter().chain(spans_of(text)).collect::<Vec<_>>())
+    let you = label(&tr("You"));
+    let text = truncate(&user_line(e), text_rest(&you, width));
+    Line::from([Span::styled(" › ", theme().dim), you].into_iter().chain(spans_of(text)).collect::<Vec<_>>())
 }
 
 /// A message of the user's in one of `bot`'s threads, `depth` calls deep: a step's line, the commands it named standing
@@ -140,37 +155,38 @@ pub(super) fn thread_user_step(app: &App, bot: &Bot, e: &Entry, depth: usize, wi
     nested_line(line, depth)
 }
 
+/// The text column: after a glyph and a kind of up to 8 cells.
+const TEXT: usize = 12;
+
 /// A step's kind, padded to the text column.
 fn label(s: &str) -> Span<'static> {
-    Span::styled(format!("{s}{} ", " ".repeat(8_usize.saturating_sub(w(s)))), theme().secondary)
+    Span::styled(format!("{s}{} ", " ".repeat((TEXT - 4).saturating_sub(w(s)))), theme().secondary)
 }
 
-/// The room a step's text has after its glyph and label.
-fn text_rest(width: usize) -> usize {
-    width.saturating_sub(13)
+/// The room a step's text has after its glyph and its `label`, which a long word makes wider.
+fn text_rest(label: &Span, width: usize) -> usize {
+    width.saturating_sub(4 + label.width())
 }
 
 /// A thought or the bot's text: wrapped in full, else its first line.
 fn push_text(out: &mut Vec<Line<'static>>, e: &Entry, width: usize, full: bool) {
     let t = theme();
-    let (g, lab) = if e.kind == Kind::Thought {
-        ("✱", "thought")
+    let (g, kind) = if e.kind == Kind::Thought {
+        ("✱", tr("Thinking"))
     } else if e.is_final() {
-        ("●", "reply")
+        ("●", tr("Reply"))
     } else {
-        ("✱", "says")
+        ("✱", tr("Says"))
     };
+    let kind = label(&kind);
     let s = if e.kind == Kind::Thought { t.dim } else { t.text };
     if full {
-        let first = [Span::styled(format!(" {g} "), t.dim), label(lab)];
-        let rest = [Span::raw(" ".repeat(12))];
+        let first = [Span::styled(format!(" {g} "), t.dim), kind];
+        let rest = [Span::raw(" ".repeat(TEXT))];
         out.extend(md::wrap(&[Span::styled(e.text().trim().to_owned(), s)], width, &first, &rest));
     } else {
-        out.push(Line::from(vec![
-            Span::styled(format!(" {g} "), t.dim),
-            label(lab),
-            Span::styled(truncate(e.text().trim(), text_rest(width)), s),
-        ]));
+        let text = truncate(e.text().trim(), text_rest(&kind, width));
+        out.push(Line::from(vec![Span::styled(format!(" {g} "), t.dim), kind, Span::styled(text, s)]));
     }
 }
 
@@ -183,21 +199,18 @@ fn push_tool(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, width: usize, f
         _ => (spin(app).to_owned(), t.secondary),
     };
     let tool = &e.data["tool"];
-    let kind = match tool["title"].as_str() {
+    let kind = label(&match tool["title"].as_str() {
         Some(_) => source_label(tool),
-        None => tool_label(e.data["toolKind"].as_str().unwrap_or("tool")).to_owned(),
-    };
-    let title = super::permission::shown_tool_title(&e.data, "Tool");
-    out.push(Line::from(vec![
-        Span::styled(format!(" {g} "), gs),
-        label(&kind),
-        Span::styled(truncate(&title, text_rest(width)), t.text),
-    ]));
+        None => tr(tool_label(e.data["toolKind"].as_str().unwrap_or_default())),
+    });
+    let title = truncate(&super::permission::shown_tool_title(&e.data, "Tool"), text_rest(&kind, width));
+    out.push(Line::from(vec![Span::styled(format!(" {g} "), gs), kind, Span::styled(title, t.text)]));
     if full || tool.is_object() {
         push_params(out, &e.data["input"], width, full);
     }
     if let Some(line) = subagent_line(&e.data) {
-        out.push(Line::from(Span::styled(format!("{}{}", " ".repeat(12), truncate(&line, text_rest(width))), t.dim)));
+        let line = truncate(&line, width.saturating_sub(TEXT + 1));
+        out.push(Line::from(Span::styled(format!("{}{line}", " ".repeat(TEXT)), t.dim)));
     }
     let (diff_max, out_max) = if full { (400, 400) } else { (14, 6) };
     for d in e.data["diffs"].as_array().into_iter().flatten() {
@@ -217,7 +230,7 @@ fn push_diff(out: &mut Vec<Line<'static>>, app: &App, d: &serde_json::Value, wid
         Span::styled(format!("  {stat}"), t.secondary),
     ]));
     let start = d["startLine"].as_u64().unwrap_or(1);
-    out.push(Line::from(Span::styled(format!("   @@ line {start} @@"), t.dim)));
+    out.push(Line::from(Span::styled(format!("   @@ +{start} @@"), t.dim)));
     let patch = d["patch"].as_str().unwrap_or_default();
     let n = patch.lines().count();
     for l in patch.lines().take(max) {
@@ -233,7 +246,8 @@ fn push_diff(out: &mut Vec<Line<'static>>, app: &App, d: &serde_json::Value, wid
         out.push(Line::from(vec![Span::raw("   "), Span::styled(format!("{body}{}", " ".repeat(pad)), s)]));
     }
     if n > max {
-        out.push(Line::from(Span::styled(format!("   … {} more lines", n - max), t.dim)));
+        let more = fill(&tr("{count} more lines"), &[("count", &(n - max).to_string())]);
+        out.push(Line::from(Span::styled(format!("   … {more}"), t.dim)));
     }
 }
 
@@ -243,7 +257,8 @@ fn push_output(out: &mut Vec<Line<'static>>, output: &str, width: usize, max: us
     let lines: Vec<&str> = output.trim_end().lines().collect();
     let skip = lines.len().saturating_sub(max);
     if skip > 0 {
-        out.push(Line::from(Span::styled(format!("           … {skip} earlier lines"), t.dim)));
+        let earlier = fill(&tr("{count} more lines"), &[("count", &skip.to_string())]);
+        out.push(Line::from(Span::styled(format!("           … {earlier}"), t.dim)));
     }
     for l in &lines[skip..] {
         out.push(Line::from(vec![

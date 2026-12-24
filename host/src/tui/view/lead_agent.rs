@@ -4,7 +4,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
 use super::super::{l10n::tr, md};
-use super::buffer::{centered, frame_box, put, put_line};
+use super::buffer::{centered, frame_box, put_keys, put_line};
 use super::style::theme;
 
 const DESCRIPTION: &str = "Your lead agent is your first point of contact. It follows your goals and unfinished tasks, suggests useful next steps, and coordinates work with your other bots. The lead Codync sets up has a Check in routine that runs twice a day by default; you can change or pause it in Routines.";
@@ -31,5 +31,5 @@ pub(super) fn lead_agent(buf: &mut Buffer, area: Rect, scroll: usize) {
     for (offset, line) in content.iter().skip(start).take(visible).enumerate() {
         put_line(buf, inner.x, inner.y + super::buffer::u(offset), inner.width, line);
     }
-    put(buf, inner.x, inner.bottom() - 1, inner.width, tr("↑↓ scroll · esc close").as_ref(), t.dim);
+    put_keys(buf, inner.x, inner.bottom() - 1, inner.width, "↑↓ scroll · esc close", t.dim);
 }

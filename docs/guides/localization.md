@@ -42,13 +42,18 @@ A new one goes in all ten catalogs in the same change. Then give it to the clien
 | Android | `tr("New bot")` in a composable; `val tr = translator()` for a callback; `context.translated("New bot")` in a service or a notification | `fill(tr("Connect {name}"), "name" to host)` |
 | iPhone | `L10n.tr("New bot")` | `L10n.fill(L10n.tr("Connect {name}"), ["name": host])` |
 | Desktop | `const tr = useTr()`, then `tr('New bot')`; `trNow('New bot')` outside React, for it doesn't follow a language switch by itself | `fill(tr('Connect {name}'), { name: host })` |
-| Terminal | `tr("New bot")` | `l10n::fill(&tr("Connect {name}"), &[("name", host)])` |
+| Terminal | `tr("New bot")`; `keys("↵ open · esc close")` for a line of keys | `l10n::fill(&tr("Connect {name}"), &[("name", host)])` |
 
 - A component that shows a label translates it itself, unless it may be someone's own words (a bot's name, a title), which
   its caller knows.
 - **A sentence for a person ends with its period, one for a log doesn't** (`Couldn't open the file.`, `unexpected frame 12`).
   What an app's own code throws or hands to a callback may be written in English there: whoever shows it translates it,
   so a value that keeps one is called `error`, `failure`, `loadError`, `sendFailure`….
+- **A line of keys** in the terminal goes through `keys` (`put_keys`, `keys_in` and `form_footer` draw one): a key stands for
+  itself and what it does is a phrase of its own, the apps' button label where there is one, so `esc close` needs only
+  `Close`. Write a key in lower case (`esc`, `tab`, `^k`, `j/k`), one wording for one act, and how to close the page last: a
+  line too long for its page loses the parts before that.
+- The terminal writes a day with `date` and `weekday` (`host/src/tui/view/time.rs`), which know each language's order and names.
 - What Android reads from the package by itself (the names in the widget picker and Quick Settings) stands in
   `apps/android/app/src/main/res/values/strings.xml`. The build writes that file for every other language from the catalogs
   (`translateStrings` in `apps/android/app/build.gradle.kts`): never add a `values-<language>` folder. These texts follow
@@ -61,30 +66,31 @@ A new one goes in all ten catalogs in the same change. Then give it to the clien
   a translation keeps no English words; a Russian, Japanese, Korean or Chinese one in Latin letters alone was left in English
   (or put in the wrong file), so it is translated, or listed in the test as a name; and one that quotes a control
   (`“Reach from anywhere”`) calls it what the app shows on it in that language.
-- **The apps' texts**, by one rule in two places: `interface-text` in `tools/repo-lint.mjs` for the iPhone and Android
-  (`tools/interface-text.mjs`, on every commit and in CI) and the ESLint rule `interface/text` for the desktop
+- **The apps' texts**, by one rule in two places: `interface-text` in `tools/repo-lint.mjs` for the iPhone, Android and the
+  terminal (`tools/interface-text.mjs`, on every commit and in CI) and the ESLint rule `interface/text` for the desktop
   (`apps/desktop/tools/interface-text.mjs`, which asks TypeScript what a name stands for). Their tests stand beside them
   (`tools/interface-text-test.mjs`, `apps/desktop/tools/interface-text.test.mjs`). The rule fails on
   1. a text that reaches the screen, a screen reader, a notification, a shortcut or a system menu without the translator;
      it is followed through constants, functions, parameters, lists, states and the raw values of a Swift `enum`, so the
      finding stands on the line that writes it and names the one that shows it;
   2. a text given to the translator that no catalog has, looked up whole, with what fills it in (`tr("Default" + " ✓")`);
-  3. a sentence that is in no catalog, wherever it is written, except in a call to a logger;
+  3. a sentence that is in no catalog, wherever it is written, except in a call to a logger; in the terminal, any text of
+     words, with a period or not, each act of a line of keys, and such a line given to `tr` instead of `keys`;
   4. a value named `error` or `failure` (or `…Error`, `…Failure`) shown without the translator;
   5. in Android's package, a label or a string that isn't a phrase.
-- **The terminal**, by the catalog test: each `tr("…")` in `host/src/tui` is a phrase. A text without `tr` isn't found there.
 - **Texts outside the apps' own screens**, by a test each: `PackageTextTest` reads what Android takes from the package on phones set to
   other languages (an instrumented test, so [CI's Android e2e](test-stack/phones-in-ci.md) runs it), and `RoundWidgetWordsTests` draws the
   iPhone's round Lock Screen widget in every language and fails when a word leaves its circle.
 
 A text that must stay as it is (each language's own name in the language menu, sample data) says why: `// interface-text-ok: <reason>` on
-its line or the line above on the phones, `// eslint-disable-next-line interface/text -- <reason>` on the desktop. Names of
+its line or the line above on the phones and in the terminal, `// eslint-disable-next-line interface/text -- <reason>` on the desktop. Names of
 products and agents, addresses, paths and commands need none; a new product's name is added to `NAMES` in `tools/phrases.mjs`.
 
 It can't see what the computer says (the host writes English, and a client translates it when the catalogs have it), a word
 without a period that goes through a callback or an object without a type, and a value whose name says it holds
 someone's name. So look at a new screen once in another language too: the iPhone takes it as a launch argument
-(`-appLanguage zh-Hant`), a debug build of the Android app as the launch intent's extra `appLanguage`, the desktop in Settings.
+(`-appLanguage zh-Hant`), a debug build of the Android app as the launch intent's extra `appLanguage`, the desktop in
+Settings, the terminal from its palette (`^k`, *App language…*).
 
 ## Limits
 
@@ -100,8 +106,6 @@ someone's name. So look at a new screen once in another language too: the iPhone
   the actions in Shortcuts (`BotShortcuts.swift`) and the options under Edit Widget (`CodyncWidgets.swift`). The catalogs have nearly
   all of the iPhone's phrases, but iOS doesn't look there.
 - **What the computer says** (its notices, cards and errors) is in English where the catalogs don't have it.
-- **The terminal UI** draws some of its own texts without `tr`, so they are in English in every language: *Make the window bigger*
-  (`view/mod.rs`), *No notes yet.* (`sheets/memory_view.rs`), the notice that a bot needs you (`app/notify_level.rs`). No check finds them.
 - **Someone's own words are translated where they are given to the translator** and are a phrase, or fit one with places: a message
   “The user wants to use pnpm” fits `{name} wants to use {other}`. Four known places do that: a quoted message (`ChatRows.swift`) and what
   dreaming added or archived (`MemoryView.swift`) on the iPhone, a workflow step's line on Android, such as the name of a bot called

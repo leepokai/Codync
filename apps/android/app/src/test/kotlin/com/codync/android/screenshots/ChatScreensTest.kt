@@ -15,6 +15,7 @@ import com.codync.android.core.VoiceState
 import com.codync.android.removeComputer
 import kotlinx.coroutines.flow.update
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.ShadowSpeechRecognizer
@@ -28,6 +29,7 @@ class ChatScreensTest : Screens() {
     @Test fun `chat-grant-allow`() = screen(twist = { tell("p5", GRANT) }) { chat("pacer"); tap("Allow") }
     @Test fun `chat-domain`() = screen(twist = { tell("p5", DOMAIN) }) { chat("pacer") }
     @Test fun `chat-work`() = screen { chat("scout") }
+    @Test fun `chat-work-large-text`() { RuntimeEnvironment.setFontScale(2f); screen(2600) { chat("scout") } }
     @Test fun `chat-notice`() = screen { chat("reviewer") }
     @Test fun `chat-files`() = screen(2600) { chat("atlas") }
     @Test fun `chat-cards`() = screen(3200) { chat("quill") }

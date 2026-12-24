@@ -1,4 +1,6 @@
-use super::{AppLanguage, HANS, fill, language_title, resolved_language, set_language, tr, translate, translate_with};
+use super::{
+    AppLanguage, HANS, fill, keys, language_title, resolved_language, set_language, tr, translate, translate_with,
+};
 use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
 
@@ -9,6 +11,28 @@ fn what_fill_puts_in_stays_as_written() {
         "Build {other} and Reviewer"
     );
     assert_eq!(fill("{name} and {missing} {", &[("name", "Build")]), "Build and {missing} {");
+}
+
+#[test]
+fn a_line_of_keys_says_what_each_does_and_keeps_the_key() {
+    let line = "↑↓ scroll · esc close · Shipped · f fetch it";
+    assert_eq!(keys(line), line, "English is as written");
+    for (language, shown) in [
+        ("zh-Hant", "↑↓ 捲動 · esc 關閉 · Shipped · f fetch it"),
+        ("fr", "↑↓ faire défiler · esc fermer · Shipped · f fetch it"),
+        ("de", "↑↓ Scrollen · esc Schließen · Shipped · f fetch it"),
+    ] {
+        set_language(language);
+        assert_eq!(keys(line), shown, "a label follows its key as the language writes one; the rest stays");
+        assert_eq!(tr("esc close"), "esc close", "a line of keys is no phrase");
+    }
+}
+
+#[test]
+fn a_count_in_a_phrase_is_a_number() {
+    assert_eq!(translate_with("3 installed", &HANS), "已安装 3 个");
+    let sentence = "The agent isn't installed";
+    assert_eq!(translate_with(sentence, &HANS), sentence, "words before “installed” are no count");
 }
 
 #[test]
@@ -318,9 +342,6 @@ fn event_box_words_read_in_traditional_chinese() {
         ("Done", "完成"),
         ("Failed", "失敗"),
         ("Stopped", "已停止"),
-        ("B opens", "B 開啟"),
-        ("X stops", "X 停止"),
-        ("↵ opens", "↵ 開啟"),
     ] {
         assert_eq!(translate_with(english, &super::HANT), chinese);
     }

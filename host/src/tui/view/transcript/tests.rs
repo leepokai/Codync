@@ -12,7 +12,7 @@ async fn generated_files_are_selectable_cards_without_duplicate_fallback_text() 
     let chat = build_chat(&app, bot, 80);
     let text = chat.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
     assert!(text.contains(".empty"));
-    assert!(text.contains("f to download"));
+    assert!(text.contains("press f to download it"));
     assert!(!text.contains("fallback must stay hidden"));
     assert!(chat.messages.iter().any(|(id, _, _)| id == "file-entry"));
 }
@@ -52,7 +52,7 @@ async fn an_artifact_card_is_one_line_with_its_newest_title() {
     };
     let lines = text(&app);
     assert!(lines.iter().any(|l| l == " ▤ Artifact: Weekly report"), "{lines:?}");
-    assert!(lines.iter().any(|l| l.contains("o opens it in the browser · f saves it")));
+    assert!(lines.iter().any(|l| l.contains("press o to open it in the browser or f to save it")));
     app.on_msg(Msg::Event(json!({"type":"artifact", "artifact":{"id":"p", "botId":"a", "title":"Q4 report", "size":1,
         "sha256":"0".repeat(64), "createdAt":0, "updatedAt":2}})));
     let lines = text(&app);
@@ -289,7 +289,7 @@ async fn a_calls_conversation_takes_what_the_host_sent_beyond_the_loaded_chat() 
     ));
     let line = app.lane("b").into_iter().find(|e| e.id == "line").cloned().unwrap();
     let bot = app.bots["b"].clone();
-    assert_eq!(call_lines(&app, &bot, &line), ["loading the call…"]);
+    assert_eq!(call_lines(&app, &bot, &line), ["Loading…"]);
     // Older than anything loaded here.
     let parse = |v: serde_json::Value| Entry::parse(&v).unwrap().1;
     app.call_entries.insert(
@@ -301,7 +301,7 @@ async fn a_calls_conversation_takes_what_the_host_sent_beyond_the_loaded_chat() 
             "data":{"text":"Clean.", "final":true, "call":"c"}})),
         ],
     );
-    assert_eq!(call_lines(&app, &bot, &line), ["voice → bot: check git", "Mika: Clean."]);
+    assert_eq!(call_lines(&app, &bot, &line), ["Voice → Mika: check git", "Mika: Clean."]);
 }
 
 #[tokio::test]
@@ -321,9 +321,9 @@ async fn a_turn_waiting_for_a_limit_says_when_it_resends_and_how_to_cancel() {
     };
     app.on_msg(Msg::Event(notice("pending")));
     let when = when_future(at);
-    assert!(shown(&app).contains(&format!("could answer. · Will resend at {when} · s cancels")), "{}", shown(&app));
+    assert!(shown(&app).contains(&format!("could answer. · Will resend at {when} · s cancel")), "{}", shown(&app));
     app.on_msg(Msg::Event(notice("cancelled")));
-    assert!(shown(&app).contains("· Resend cancelled") && !shown(&app).contains("s cancels"));
+    assert!(shown(&app).contains("· Resend cancelled") && !shown(&app).contains("s cancel"));
     app.on_msg(Msg::Event(notice("sent")));
     assert!(shown(&app).contains(&format!("· Resent at {when}")), "{}", shown(&app));
 }

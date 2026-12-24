@@ -11,7 +11,7 @@ struct FoldLine<Rows: View>: View {
     @State private var expanded = false
 
     var body: some View {
-        VStack(spacing: Space.s4) {
+        VStack(spacing: 0) {
             Button(action: toggle) {
                 HStack(spacing: Space.s6) {
                     Text(label).foregroundStyle(Palette.secondary)
@@ -23,7 +23,7 @@ struct FoldLine<Rows: View>: View {
                 }
                 .font(.footnote)
                 .padding(.horizontal, Space.s10)
-                .padding(.vertical, Space.s6)
+                .frame(minHeight: 44)
                 .contentShape(.rect)
             }
             .buttonStyle(PressScale())

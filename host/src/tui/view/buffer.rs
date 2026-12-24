@@ -5,7 +5,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 
-use super::super::l10n::tr;
+use super::super::l10n::{self, tr};
 use super::super::manage::Scroll;
 use super::super::md::width as w;
 use super::style::theme;
@@ -32,6 +32,38 @@ pub(in crate::tui) fn rput(buf: &mut Buffer, right: u16, y: u16, s: &str, style:
     let x = right.saturating_sub(width);
     put(buf, x, y, width, s, style);
     x
+}
+
+/// Draws the keys a page takes: each part of `line`, "↑↓ scroll · esc close", in the terminal's language.
+pub(in crate::tui) fn put_keys(buf: &mut Buffer, x: u16, y: u16, max: u16, line: &str, style: Style) -> u16 {
+    put(buf, x, y, max, &keys_in(line, usize::from(max)), style)
+}
+
+/// `line`'s keys in the terminal's language, without those that `room` columns can't hold: the last one, which closes
+/// the page, stays.
+pub(super) fn keys_in(line: &str, room: usize) -> String {
+    let mut parts: Vec<&str> = line.split(" · ").collect();
+    let mut shown = l10n::keys(line);
+    while w(&shown) > room && parts.len() > 1 {
+        parts.remove(parts.len() - 2);
+        shown = l10n::keys(&parts.join(" · "));
+    }
+    shown
+}
+
+/// A form's last row: the button that finishes it, the one that leaves it, and at the right the keys its field takes. The
+/// second gives way to a long line of keys.
+pub(in crate::tui) fn form_footer(buf: &mut Buffer, inner: Rect, button: &str, keys: &str) {
+    let t = theme();
+    let y = inner.bottom() - 1;
+    let x = put(buf, inner.x, y, inner.width, &format!(" {button} "), t.btn_primary) + 1;
+    let cancel = format!(" esc {} ", tr("Cancel"));
+    let room = usize::from(inner.right().saturating_sub(x));
+    let shown = keys_in(keys, room);
+    if w(&cancel) + 1 + w(&shown) <= room {
+        put(buf, x, y, u(w(&cancel)), &cancel, t.text.patch(t.btn).add_modifier(Modifier::BOLD));
+    }
+    rput(buf, inner.right(), y, &shown, t.dim.patch(t.panel));
 }
 
 pub(super) fn fill(buf: &mut Buffer, r: Rect, style: Style) {
@@ -92,8 +124,7 @@ pub(super) fn scroll_sheet(buf: &mut Buffer, r: Rect, title: &str, lines: &[Line
         return;
     }
     hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    let hint = format!(" {}", tr("↑↓ scroll · esc close"));
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &hint, t.dim.patch(t.panel));
+    put_keys(buf, inner.x + 1, inner.bottom() - 1, inner.width - 1, "↑↓ scroll · esc close", t.dim.patch(t.panel));
 
     let body = Rect::new(inner.x, inner.y, inner.width, inner.height - 2);
     let h = usize::from(body.height);
@@ -125,4 +156,22 @@ pub(in crate::tui) fn window(cursor: usize, h: usize) -> usize {
 
 pub(in crate::tui) fn u(n: usize) -> u16 {
     u16::try_from(n).unwrap_or(u16::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keys_in;
+    use crate::tui::l10n::set_language;
+
+    #[test]
+    fn a_line_of_keys_too_long_for_its_page_still_says_how_to_close_it() {
+        let line = "a add · x delete · esc close";
+        set_language("en");
+        assert_eq!(keys_in(line, 40), line, "all of it where it fits");
+        assert_eq!(keys_in(line, 20), "a add · esc close", "the part before the last one goes first");
+        assert_eq!(keys_in(line, 12), "esc close");
+        assert_eq!(keys_in(line, 4), "esc close", "the last part is never dropped");
+        set_language("zh-Hant");
+        assert_eq!(keys_in(line, 12), "esc 關閉", "measured as the language writes it");
+    }
 }

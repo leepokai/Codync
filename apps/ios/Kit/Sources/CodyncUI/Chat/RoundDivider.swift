@@ -7,7 +7,7 @@ struct RoundDivider: View {
     let round: RoundInfo
 
     var body: some View {
-        VStack(spacing: Space.s4) {
+        VStack(spacing: 0) {
             HStack(spacing: Space.s12) {
                 rule
                 RoundWords(topic: round.topic, state: round.state, level: round.level, weight: .semibold).layoutPriority(1)

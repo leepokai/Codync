@@ -3,7 +3,7 @@
 //! here (`memory_edit`), brings in Claude Code's notes (`memory_import`), or tells the bot.
 
 use super::super::app::{App, BothOn, Confirm, ConfirmAct, Overlay, OwnMemory};
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::memory_edit::{NoteRef, new_note_fields};
 use super::s;
 use super::{Import, Page, Reply, Scroll};
@@ -408,8 +408,10 @@ impl App {
             title,
             detail: tr("The bot may remember things twice, the two memories can disagree, and both take up room in its context.")
                 .into_owned(),
-            note: tr("Editing or forgetting something in Codync doesn't reach {name}'s own memory.")
-                .replace("{name}", &self.harness_name(&m.bot)),
+            note: fill(
+                &tr("Editing or forgetting something in Codync doesn't reach {name}'s own memory."),
+                &[("name", &self.harness_name(&m.bot))],
+            ),
             button: "Turn on",
             act: ConfirmAct::KeepBothMemories { bot: m.bot.clone(), turn_on },
         };

@@ -922,7 +922,9 @@ fn send_back(
             }
         }
         // It is there, or that computer won't ever take it.
-        question.iter().for_each(|id| rounds::heard(&hub, id));
+        if let Some(id) = &question {
+            rounds::heard(&hub, id);
+        }
     });
 }
 

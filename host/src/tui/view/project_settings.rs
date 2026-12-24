@@ -3,7 +3,7 @@
 use ratatui::style::Style;
 
 use super::super::app::{Answer, App, Bot, Entry, FileStatus, Group, ProjectFile, ProjectSettings};
-use super::super::l10n::tr;
+use super::super::l10n::{keys, tr};
 use super::style::theme;
 
 /// Whether the switch is on.
@@ -52,7 +52,7 @@ pub(super) fn file_notes(file: &ProjectFile) -> Vec<(String, Style)> {
         lines.push((fix.into_owned(), t.dim));
     }
     if let Some(error) = &file.error {
-        lines.push((error.clone(), t.red));
+        lines.push((tr(error).into_owned(), t.red));
     } else if !file.servers.is_empty() {
         let servers: Vec<String> = file
             .servers
@@ -86,7 +86,7 @@ pub(super) fn status_label(file: &ProjectFile) -> String {
 pub(super) fn offer_hint(b: &Bot, e: &Entry) -> Option<String> {
     e.project_offer()?;
     if b.offer_open(e) {
-        return Some(format!(" · p {} · n {}", tr("use project settings"), tr("not now")));
+        return Some(format!(" · {}", keys("p use project settings · n not now")));
     }
     let answer = if e.project_answer()? {
         tr("Using the project's agent settings")

@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::super::app::{App, PairCode};
 use super::super::l10n::{fill, tr};
 use super::super::md::{width as w, wrap};
-use super::buffer::{centered, frame_box, put, put_line, u};
+use super::buffer::{centered, frame_box, put, put_keys, put_line, u};
 use super::style::theme;
 
 /// The sheet's title, the desktop's word for the same QR code.
@@ -28,21 +28,21 @@ pub(super) fn pair(buf: &mut Buffer, area: Rect, app: &App, code: &PairCode) {
         }
         // Only for a moment: the sheet closes with the last question.
         PairCode::QuestionOnly => return,
-        PairCode::Loading => ("Getting the pairing code…", t.secondary),
-        PairCode::Failed(e) => (e.as_str(), t.red),
+        PairCode::Loading => (tr("Loading…"), t.secondary),
+        PairCode::Failed(e) => (tr(e), t.red),
     };
     let r = centered(area, 56, 6);
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr(TITLE).as_ref(), t.text)));
-    put(buf, inner.x, inner.y + 1, inner.width, text, style.patch(t.panel));
+    put(buf, inner.x, inner.y + 1, inner.width, &text, style.patch(t.panel));
     if matches!(code, PairCode::Failed(_)) {
-        put(buf, inner.x, inner.bottom() - 1, inner.width, "r try again · esc close", t.dim.patch(t.panel));
+        put_keys(buf, inner.x, inner.bottom() - 1, inner.width, "r try again · esc close", t.dim.patch(t.panel));
     }
 }
 
 /// A phone waits for this computer: `y` lets it in and joins its account when it can, `w` keeps the computer out of one.
 fn ask(buf: &mut Buffer, area: Rect, request: &Value) {
     let t = theme();
-    let name = request["deviceName"].as_str().unwrap_or("A phone");
+    let name = request["deviceName"].as_str().map_or_else(|| tr("A phone"), Cow::Borrowed);
     let email =
         request["email"].as_str().filter(|e| !e.is_empty()).map_or_else(|| tr("A Codync account"), Cow::Borrowed);
     let code = request["code"].as_str().unwrap_or_default();
@@ -66,7 +66,7 @@ fn ask(buf: &mut Buffer, area: Rect, request: &Value) {
             "y let in · n don't allow",
         ),
     };
-    let text = fill(&tr(question), &[("email", &email), ("code", &code), ("name", name)]);
+    let text = fill(&tr(question), &[("email", &email), ("code", &code), ("name", &name)]);
     let mut lines = note(text, 52, t.text.patch(t.panel));
     let removes: Vec<&str> = request["removes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     if !removes.is_empty() {
@@ -79,7 +79,7 @@ fn ask(buf: &mut Buffer, area: Rect, request: &Value) {
     for (y, line) in (inner.y + 1..).zip(&lines) {
         put_line(buf, inner.x, y, inner.width, line);
     }
-    put(buf, inner.x, inner.bottom() - 1, inner.width, keys, t.dim.patch(t.panel));
+    put_keys(buf, inner.x, inner.bottom() - 1, inner.width, keys, t.dim.patch(t.panel));
 }
 
 fn note(text: String, width: usize, style: Style) -> Vec<Line<'static>> {
@@ -129,13 +129,14 @@ fn qr(buf: &mut Buffer, area: Rect, url: &str, short_code: Option<&str>, outside
             y += 1;
         }
     } else {
-        put(buf, inner.x, y, inner.width, "Make the window taller to show the QR code.", t.secondary.patch(t.panel));
+        let taller = tr("Make the window taller to show the QR code.");
+        put(buf, inner.x, y, inner.width, &taller, t.secondary.patch(t.panel));
         y += 1;
     }
     for (y, line) in (y..).zip(&below) {
         put_line(buf, inner.x, y, inner.width, line);
     }
-    put(buf, inner.x, inner.bottom() - 1, inner.width, "r new code · esc close", t.dim.patch(t.panel));
+    put_keys(buf, inner.x, inner.bottom() - 1, inner.width, "r new code · esc close", t.dim.patch(t.panel));
 }
 
 #[cfg(test)]

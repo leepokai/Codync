@@ -24,7 +24,7 @@ struct ConversationCapsuleRow: View {
                 .buttonStyle(PressScale())
                 .disabled(page == nil && inPlace == nil)
                 .accessibilityElement(children: .combine)
-                .accessibilityHint(L10n.tr(inPlace == nil ? "Open conversation" : shown ? "Show less" : "Show more"))
+                .accessibilityHint(page == nil && inPlace == nil ? "" : L10n.tr(inPlace == nil ? "Open conversation" : shown ? "Show less" : "Show more"))
             if shown, let inPlace {
                 MarkdownText(inPlace).equatable().textSelection(.enabled)
                     .conclusionCard()
@@ -129,7 +129,6 @@ struct MoreTalks: View {
                 }
             }
         }
-        .padding(.vertical, Space.s6)
     }
 }
 

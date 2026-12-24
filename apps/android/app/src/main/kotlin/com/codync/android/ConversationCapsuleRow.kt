@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
@@ -19,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -26,6 +28,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import com.codync.android.design.*
@@ -53,10 +56,11 @@ import com.codync.android.design.*
         if (page != null) { closeSheet(); store.openExchange(page.id, entry.conversationAnchor) } else { rowWillToggle(); shown = !shown }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = Space.s6), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.plainButton(enabled = opens, action = open)
+        val large = largeText()
+        HeadAndRest(large, Space.s6, Modifier.plainButton(enabled = opens, action = open)
             .clearAndSetSemantics { contentDescription = label; if (opens) onClick(hint) { open(); true } }
-            .clip(CircleShape).background(Palette.field).padding(horizontal = Space.s10, vertical = Space.s6),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+            .clip(if (large) RoundedRectangle(Radius.l) else CircleShape).background(Palette.field)
+            .padding(horizontal = if (large) Space.s16 else Space.s10, vertical = Space.s6), head = { room ->
             if (stands.failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
             when (val mark = link.mark(owner, state.bots)) {
                 ConversationMark.Thread -> Symbol("text.bubble", size = 13.dp, tint = Palette.secondary)
@@ -70,9 +74,10 @@ import com.codync.android.design.*
                 link.app?.let { append("$GAP· $it") }
                 link.topic?.let { withStyle(SpanStyle(Palette.text)) { append("$GAP· $it") } }
             }
-            Text(who, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(who, room, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }) {
             stands.label?.let {
-                Text("· ${tr(it)}", style = Type.footnote, maxLines = 1,
+                Text(if (large) tr(it) else "· ${tr(it)}", style = Type.footnote, maxLines = 1,
                     color = if (stands.attention) Palette.attention else if (stands.failed) Palette.danger else Palette.secondary)
             }
             if (stands.waiting) ThinkingOrb(size = 13.dp, color = Palette.secondary)
@@ -94,6 +99,22 @@ import com.codync.android.design.*
     FoldLine(label, onOpen = { Analytics.capture(AnalyticsEvent.ConversationUnfolded(FoldedRows.Talks, count)) }) {
         for (entry in entries) key(entry.id) { entry.conversationLink?.let { ConversationCapsuleRow(owner, entry, it, state, store) } }
     }
+}
+
+/** Whether text is so large that a line hasn't room for both what a row is about and how it stands (iOS
+ *  `isAccessibilitySize`). */
+@Composable private fun largeText() = LocalDensity.current.fontScale >= 1.5f
+
+/** A line of what may be cut ([head], whose text takes the room it is given) and what never is ([rest]); [stacked], each
+ *  on a line of its own. */
+@Composable internal fun HeadAndRest(stacked: Boolean = largeText(), gap: Dp, modifier: Modifier, head: @Composable (Modifier) -> Unit, rest: @Composable () -> Unit) {
+    val line = @Composable { of: Modifier, parts: @Composable RowScope.() -> Unit ->
+        Row(of, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap), content = parts)
+    }
+    if (stacked) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        line(Modifier) { head(Modifier.weight(1f, fill = false)) }
+        line(Modifier) { rest() }
+    } else line(modifier) { head(Modifier.weight(1f, fill = false)); rest() }
 }
 
 /** Between the capsule's words inside one text, as wide as the row's own gap (half an em). */

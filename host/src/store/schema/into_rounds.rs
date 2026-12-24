@@ -1220,7 +1220,7 @@ mod tests {
         db.keep(&format!("conversation.ready.{}", fork_of(PAGE, "a")), &ready("Green.", true, &green));
         let store = db.opened();
         let round = store.open_round(PAGE).expect("read").expect("open");
-        assert!(round.side("b").owed.is_empty());
+        assert_eq!(round.side("b").owed, [] as [Owed; 0]);
         let side = round.side("a");
         let said = Said { topic: Some("Build".into()), ..words("Green.", Access::Auto, 3) };
         assert_eq!(side.owed, [handed(said)]);

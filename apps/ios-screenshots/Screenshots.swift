@@ -130,9 +130,17 @@ final class Screenshots: XCTestCase {
             let above = screen.steps.first == .then ? way : []
             way = above + screen.steps.filter { $0 != .then }
             do {
-                let isAbove = place == above
-                if place == nil { story = try StoryApp(theme) } else if !isAbove { try story.reopen() }
-                try story.picture(screen.name, isAbove ? Array(way.dropFirst(above.count)) : way, shows: screen.shows, whole: screen.whole)
+                do {
+                    let isAbove = place == above
+                    if place == nil { story = try StoryApp(theme) } else if !isAbove { try story.reopen() }
+                    try story.picture(screen.name, isAbove ? Array(way.dropFirst(above.count)) : way, shows: screen.shows, whole: screen.whole)
+                } catch {
+                    // iOS on a busy computer loses a touch or an answer now and then, on another screen each time.
+                    // What is wrong with the screen itself stops a new start of the app too.
+                    print("Tried again: \(theme.rawValue) \(screen.name): \(error)")
+                    story = try StoryApp(theme)
+                    try story.picture(screen.name, way, shows: screen.shows, whole: screen.whole)
+                }
                 place = way
             } catch {
                 XCTFail("\(screen.name): \(error)")

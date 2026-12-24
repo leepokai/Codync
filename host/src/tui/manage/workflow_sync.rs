@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::super::app::{App, Confirm, ConfirmAct, Editor, Overlay};
+use super::super::l10n::{fill, tr};
 use super::workflow_edit::step_rows;
 use super::{Reply, WorkflowDetail, WorkflowEdit, WorkflowPage, WorkflowReply, WorkflowRun, WorkflowSheet};
 use crate::workflows::{EditMode, Graph, edit_mode};
@@ -343,7 +344,7 @@ pub(super) fn edit_from_detail(sheet: &WorkflowSheet) -> Option<WorkflowEdit> {
     }
     let mut edit = WorkflowEdit {
         id: d.id.clone(),
-        title: d.body.as_ref().map_or_else(|| "Workflow".into(), |b| text(b, "title")),
+        title: d.body.as_ref().map_or_else(|| tr("Workflow").into_owned(), |b| text(b, "title")),
         base: d.body.as_ref().and_then(|b| b["revision"].as_i64()).unwrap_or(1),
         graph,
         source,
@@ -382,7 +383,7 @@ pub(super) fn open_status(status: Option<&str>) -> bool {
 
 pub(super) fn delete_confirm(id: &str, title: &str) -> Confirm {
     Confirm {
-        title: format!("Delete {title}?"),
+        title: fill(&tr("Delete {name}?"), &[("name", title)]),
         detail: "Delete workflow".into(),
         note: String::new(),
         button: "Delete workflow",

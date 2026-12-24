@@ -4,7 +4,7 @@ Product analytics in PostHog (US Cloud, project "Codync App", id 649427), on by 
 every device; *Share usage analytics* in Settings turns it off. It exists to spot bugs sooner
 (failed or stopped turns per agent and platform) and to serve users better. The public promise
 lives in `web/app/privacy/page.tsx`: keep it true. The info button beside the switch (terminal
-UI: *About usage analytics…*) shows the same promise in the app, in one text per client
+UI: *About usage analytics*) shows the same promise in the app, in one text per client
 (desktop `views/settings/AnalyticsSheet.tsx`, `CodyncUI/AnalyticsSheet.swift`, Android
 `AnalyticsSheet.kt`, `host/src/tui/view/analytics.rs`), and the Windows installer sums it up
 (`apps/desktop/resources/installer.nsh`): change all five with the policy.

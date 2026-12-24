@@ -49,14 +49,14 @@ private val HairlineWidth = 16.dp
 
 @Composable private fun Hairline(modifier: Modifier) = Box(modifier.height(1.dp).background(Palette.border))
 
-/** What a round is about and how it stands, on one line. Too long for it, what it is about gives way; the rest is never cut.
+/** What a round is about and how it stands. Too long for its line, what it is about gives way; the rest is never cut.
  *  [heads]: what follows it is that round. */
 @Composable private fun RoundTitle(topic: String?, state: RoundState?, topicStyle: TextStyle, modifier: Modifier, level: HeldLevel? = null, heads: Boolean = false) {
     // One label for the whole line: a merged node otherwise reports only its first text.
     val label = listOfNotNull(topic, state?.let { tr(it.label) }, level?.let { tr(it.label) }).joinToString(" ")
-    Row(modifier.clearAndSetSemantics { contentDescription = label; if (heads) heading() },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-        topic?.let { Text(it, Modifier.weight(1f, fill = false), style = topicStyle, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    HeadAndRest(gap = Space.s8, modifier = modifier.clearAndSetSemantics { contentDescription = label; if (heads) heading() }, head = { room ->
+        topic?.let { Text(it, room, style = topicStyle, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }) {
         state?.let { Text(tr(it.label), style = Type.footnote, color = if (it == RoundState.Failed) Palette.danger else Palette.secondary, maxLines = 1) }
         level?.let { HeldLevelMark(it) }
     }

@@ -5,11 +5,14 @@ import { HOLE } from './source-tree.mjs'
 /** Every catalog has the same keys (the desktop's catalog test), so one tells which phrases there are. */
 export const CATALOG = 'apps/ios/Kit/Sources/CodyncKit/Resources/Languages/zh-Hant.json'
 
-/** Names, units and what a key has printed on it, the same in every language. */
-const NAMES = /\b(?:Codync Screen|Codync|Claude Code|Claude|Codex|Gemini CLI|Gemini|Google Antigravity|OpenCode|Grok Build|OpenAI|Composio|Cloudflare|GitHub|1Password|Node\.js|GStreamer|[KMGT]B|pt|GMT|Ctrl)\b/gi
+/** Names, units and what a key has printed on it, the same in every language, and each language's own name for itself. */
+const NAMES = /\b(?:Codync Screen|Codync|Claude Code|Claude|Codex|Gemini CLI|Gemini|Google Antigravity|OpenCode|Grok Build|OpenAI|Composio|Cloudflare|GitHub|1Password|Node\.js|GStreamer|MCP|[KMGT]B|pt|GMT|Ctrl|esc|tab|alt|Deutsch|Español|Français|Italiano|Português|Brasil)\b/gi
 
-/** Whether there is a word to translate beside what is filled in, addresses, paths and other code, and the names. */
-export const worded = (text) => /[A-Za-z]{2}/.test(text.replace(/\{\w*\}|\S*(?:[./@:_]\w|:\/\/)\S*/g, ' ').replaceAll(HOLE, ' ').replace(NAMES, ' '))
+/** Whether there is a word to translate beside what is filled in and the names. */
+const lettered = (text) => /[A-Za-z]{2}/.test(text.replaceAll(HOLE, ' ').replace(NAMES, ' '))
+
+/** The same, addresses, paths and other code left out. */
+export const worded = (text) => lettered(text.replace(/\{\w*\}|\S*(?:[./@:_]\w|:\/\/)\S*/g, ' '))
 
 /**
  * Whether a text is a sentence, with its period or with a reason to follow (`Couldn't save: …`): one is meant for a person
@@ -25,6 +28,22 @@ export const KEEPS_FAILURE = /^(?:\w+[EF]|[ef])(?:rror|ailure)(?:Message|Text)?$
 
 /** A text as a finding quotes it. */
 export const quoted = (words) => `"${words.replaceAll(HOLE, '…').replace(/\s+/g, ' ').trim()}"`
+
+const ONE_KEY = '[⇧^]*(?:esc|tab|space|[←→↑↓]+|\\S)'
+/** Keys as the terminal names them: `esc`, `^k`, `⇧tab`, `←→`, `j/k`, `1–6`. */
+const KEY = new RegExp(`^${ONE_KEY}(?:[/–]${ONE_KEY})*$`)
+
+/** A key no English word is, as `a` and `I` are. */
+const SURE_KEY = /^(?:[⇧^]*(?:esc|tab|space|[←→↑↓↵]+)|[⇧^]\S+|[b-zB-HJ-Z?[\]/])(?:[/–]\S+)?$/
+/** What a key does says so in a word that is no key itself (`tab h l` lists keys). */
+const ACTION = /^(?!(?:esc|tab|space|alt\S*)$)\p{L}{2}/u
+/** Whether a text is a line of keys: more than one part has a key and what it does, or the only one says that in a few words. */
+export const keyLine = (text) => {
+  if (/[.!?]$/.test(text.trim())) return false
+  const parts = text.split(' · ').map((part) => part.trim().split(' '))
+  const led = parts.filter(([key, ...action]) => SURE_KEY.test(key) && action.some((word) => ACTION.test(word)))
+  return parts.length > 1 ? led.length > 1 : led.some((words) => words.length <= 4)
+}
 
 /** What a place in a phrase takes: a count is a number and a version a version, everything else any text. */
 const PLACES = { count: '[\\d,.]+', unread: '[\\d,.]+', cap: '[\\d,.]+', version: '\\d+(?:\\.\\d+)*(?:-[\\w.]+)?' }
@@ -50,11 +69,23 @@ export class Phrases {
 
   /**
    * What of a text given to the translator no phrase has, `[]` or the text with what it `said`: one that fills in a
-   * `sentence` is looked up as that, for the translator gets no less.
+   * `sentence` is looked up as that, for the translator gets no less. In a line of `keys`, each part is.
    */
-  missing(text) {
+  missing(text, keys) {
     const { words, sentence = words } = text
-    return !words.trim() || this.written(sentence.trim()) ? [] : [{ ...text, said: sentence }]
+    const parts = keys ? sentence.split(' · ').map((part) => this.action(part.trim())) : [sentence.trim()]
+    // `on/off` is what a key does, not a path.
+    const said = parts.filter((part) => (keys ? lettered : worded)(part) && !this.written(part))
+    return words.trim() && said.length ? [{ ...text, said: said.join(' · ') }] : []
+  }
+
+  /**
+   * The phrase a part of a line of keys is shown by (`keys` in `host/src/tui/l10n.rs`): what its key does, written as on a
+   * button (`Close` for `esc close`), or the whole part when it is a phrase or has no key.
+   */
+  action(part) {
+    const [, key, action] = part.match(/^(\S+) ([^]+)$/) ?? []
+    return !key || !KEY.test(key) || this.exact.has(part) ? part : action[0].toUpperCase() + action.slice(1)
   }
 
   /** Whether a part of a sentence is part of a phrase. */

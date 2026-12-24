@@ -84,7 +84,9 @@ export async function take(root, out, head, { signal = new AbortController().sig
   let turn
   const run = async (command, args, env) => {
     try {
-      await drive(command, args, { cwd: root, maxBuffer: 1 << 28, signal, env: { ...process.env, ...env } })
+      const said = await drive(command, args, { cwd: root, maxBuffer: 1 << 28, signal, env: { ...process.env, ...env } })
+      // A screen that needed a second try (Screenshots.swift).
+      for (const line of said.match(/^Tried again: .*$/gm) ?? []) console.error(line)
     } catch (error) {
       const said = (error.output || error.message)
       if (!signal.aborted) console.error(said.match(/^.*error: .*$/gm)?.join('\n') ?? said)

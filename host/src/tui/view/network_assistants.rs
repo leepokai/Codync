@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use serde_json::Value;
 
 use super::super::app::Editor;
-use super::super::l10n::{fill, tr};
+use super::super::l10n::{fill, keys, tr};
 use super::super::manage::NetworkSheet;
 use super::buffer::{put, restyle};
 use super::network::{line, wrapped};
@@ -84,7 +84,7 @@ pub(super) fn summary(buf: &mut Buffer, body: Rect, y: u16, n: &NetworkSheet) {
     }
     let names: Vec<String> =
         n.cloud_assistants().iter().map(|a| format!("{}@cloud", a["address"].as_str().unwrap_or_default())).collect();
-    let text = format!("{}: {}  ({})", tr("Cloud assistants"), names.join(", "), tr("g shows them"));
+    let text = format!("{}: {}  ({})", tr("Cloud assistants"), names.join(", "), keys("g show"));
     put(buf, body.x, y, body.width, &text, t.secondary.patch(t.panel));
 }
 

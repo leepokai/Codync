@@ -36,7 +36,7 @@ export function ConversationCapsule({ owner, entry }: { owner: string; entry: En
     <VStack align="center" className="conversation-row">
       <Action
         className={failed ? 'press conversation-capsule failed' : 'press conversation-capsule'}
-        title={tr(!inPlace ? 'Open conversation' : shown ? 'Show less' : 'Show more')}
+        title={inPlace ? tr(shown ? 'Show less' : 'Show more') : page ? tr('Open conversation') : undefined}
         aria-expanded={inPlace ? shown : undefined}
         data-toggles-row={inPlace ? true : undefined}
         disabled={page ? !beside : !inPlace}

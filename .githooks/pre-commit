@@ -5,7 +5,7 @@ set -eu
 
 repo=$(git rev-parse --show-toplevel)
 # Repository rules no language linter reaches, on the files the commit changes (git grep over the index, well under a
-# second; about two when it changes a phone app or a catalog, whose texts are followed through the whole app): invisible
+# second; a few when it changes a phone app, the terminal or a catalog, whose texts are followed through the whole app): invisible
 # or bidi Unicode and secret files (.env, keys, tokens) among them.
 node "$repo/tools/repo-lint.mjs" --staged
 

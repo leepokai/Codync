@@ -334,7 +334,7 @@ async fn a_chat_reads_what_its_fork_handed_on_once_and_never_the_answer_itself()
     hears(&host, &lead, "reply: hello").await;
     say(&host, &lead, "and again").await;
     hears(&host, &lead, "reply: and again").await;
-    assert!(rows(&host, &waits).is_empty());
+    assert_eq!(rows(&host, &waits), [] as [Value; 0]);
     let chat: Vec<String> = prompts(&host, &lead).into_iter().filter(|p| !p.contains("<group_chat")).collect();
     assert!(!chat.iter().any(|p| common::wakes(p)), "nothing had to be read at once: {chat:#?}");
     let read: Vec<&String> = chat.iter().filter(|p| p.contains("Enough of them.")).collect();

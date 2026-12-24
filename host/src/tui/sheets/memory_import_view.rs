@@ -1,7 +1,7 @@
 //! Import from Claude Code: its notes grouped by type, each with a box to pick it.
 
 use super::{Buffer, Rect, put, row, theme, u, window};
-use crate::tui::l10n::tr;
+use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{IMPORT_TYPES, Import};
 
 pub fn draw(buf: &mut Buffer, body: Rect, import: &Import) {
@@ -38,7 +38,8 @@ pub fn draw(buf: &mut Buffer, body: Rect, import: &Import) {
                 let base = row(buf, body, y, index == import.cursor);
                 let mark = if note.picked { "[x]" } else { "[ ]" };
                 let done = if note.imported { format!(" · {}", tr("Imported")) } else { String::new() };
-                let text = format!("{mark} {} · {} tokens · → {}{done}", note.description, note.tokens, note.to);
+                let tokens = fill(&tr("{tokens} tokens"), &[("tokens", &note.tokens.to_string())]);
+                let text = format!("{mark} {} · {tokens} · → {}{done}", note.description, note.to);
                 put(buf, body.x, y, body.width, &text, palette.text.patch(base));
             }
         }

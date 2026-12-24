@@ -2,12 +2,10 @@
 //! level, and the toast for each of the host's `alert` events that level sounds for
 //! ([levels](../../../../docs/design/push-and-live-activity.md#levels)).
 
-use std::borrow::Cow;
-
 use serde_json::Value;
 
 use super::super::choice;
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::App;
 use crate::analytics::reported::{LevelPick, Reported};
 use crate::store::NotificationLevel;
@@ -20,7 +18,7 @@ pub(super) fn saved() -> LevelPick {
     choice::read(CHOICE).and_then(|v| serde_json::from_value(v.trim().into()).ok()).unwrap_or(LevelPick::Important)
 }
 
-const fn name(level: LevelPick) -> &'static str {
+pub(super) const fn name(level: LevelPick) -> &'static str {
     match level {
         LevelPick::Off => "Off",
         LevelPick::All => "All",
@@ -37,11 +35,6 @@ const fn detail(level: LevelPick) -> &'static str {
         LevelPick::Important => "Results you're waiting for, and what needs you",
         LevelPick::Needed => "Only questions, approvals and errors",
     }
-}
-
-/// A palette row's words, from the phrases the apps translate.
-pub(super) fn palette_label(level: LevelPick) -> Cow<'static, str> {
-    Cow::Owned(format!("{}: {}", tr("Notifications"), tr(name(level))))
 }
 
 /// The bot form's choice after `level` (`None`: follow each device), stepping by `d`.
@@ -76,9 +69,9 @@ impl App {
             Ok(()) => {
                 self.notification_level = level;
                 self.track(Reported::NotificationLevelSet { level });
-                self.flash(&format!("{} — {}", palette_label(level), tr(detail(level))));
+                self.flash(&format!("{}: {} — {}", tr("Notifications"), tr(name(level)), tr(detail(level))));
             }
-            Err(error) => self.flash(&format!("Couldn't save notifications: {error}")),
+            Err(error) => self.flash(&format!("{} {error}", tr("Couldn't save the changes."))),
         }
     }
 
@@ -94,9 +87,9 @@ impl App {
         let title = alert["title"].as_str().unwrap_or_default();
         let name = self.bots.get(bot).map_or(title, |b| b.name.as_str()).to_owned();
         match alert["kind"].as_str() {
-            Some("needsInput") => self.toast(format!("{name} needs you"), true),
-            Some("done") => self.toast(format!("{name} is done"), false),
-            Some("failed") => self.toast(format!("{name} hit an error"), true),
+            Some("needsInput") => self.toast(fill(&tr("{name} needs your input"), &[("name", &name)]), true),
+            Some("done") => self.toast(fill(&tr("{backend} is done"), &[("backend", &name)]), false),
+            Some("failed") => self.toast(fill(&tr("{name} hit an error"), &[("name", &name)]), true),
             _ => {}
         }
     }

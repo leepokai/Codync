@@ -92,7 +92,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
   - when nothing in them has to change (it says so already, the change is internal, a typo), write that on a line of its own
     under *Notes* in the description: `Manual: N/A: <what changed, and why users needn't read about it>`. An empty
     reason, `N/A`, a single word or that `<…>` left as it stands doesn't count. The one line answers for every page the
-    finding names. Write it as you open the pull request: Claude judges it in the first review only. Saving the
+    finding names. Write it as you open the pull request: Claude reviews a pull request only once, when it opens. Saving the
     description later runs the check again, without a push.
 
   `node tools/repo-lint.mjs` in the worktree says it before the pull request does, and fails nothing there.

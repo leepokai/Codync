@@ -6,10 +6,10 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
 use super::super::app::App;
-use super::super::l10n::{fill, tr};
+use super::super::l10n::{fill, keys, tr};
 use super::super::manage::{PlanFetched, PlanRead, PlanSheet};
 use super::super::md::{self, truncate};
-use super::buffer::{centered, frame_box, hline, put, put_line, u};
+use super::buffer::{centered, frame_box, hline, put_keys, put_line, u};
 use super::style::theme;
 use super::time::when;
 
@@ -26,10 +26,10 @@ fn version_line(read: &PlanRead) -> String {
 /// The sheet's keys: the arrows only where there is a version that way.
 fn plan_keys(read: Option<&PlanRead>) -> String {
     let at = read.and_then(|r| r.versions.iter().position(|v| v.version == r.version));
-    let older = read.zip(at).is_some_and(|(r, at)| at + 1 < r.versions.len()).then(|| tr("← older"));
-    let newer = at.is_some_and(|at| at > 0).then(|| tr("→ newer"));
-    let keys: Vec<_> = older.into_iter().chain(newer).chain([tr("r latest"), tr("↑↓ scroll"), "esc".into()]).collect();
-    format!(" {}", keys.join(" · "))
+    let older = read.zip(at).is_some_and(|(r, at)| at + 1 < r.versions.len());
+    let newer = at.is_some_and(|at| at > 0);
+    let keys = [older.then_some("← older"), newer.then_some("→ newer"), Some("r refresh · ↑↓ scroll · esc back")];
+    keys.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 pub(super) fn plan(buf: &mut Buffer, area: Rect, app: &App, p: &PlanSheet) {
@@ -50,14 +50,16 @@ pub(super) fn plan(buf: &mut Buffer, area: Rect, app: &App, p: &PlanSheet) {
         _ => None,
     };
     hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &plan_keys(read), t.dim.patch(t.panel));
+    put_keys(buf, inner.x + 1, inner.bottom() - 1, inner.width - 1, &plan_keys(read), t.dim.patch(t.panel));
 
     let body = Rect::new(inner.x, inner.y, inner.width, inner.height - 2);
     let width = usize::from(body.width);
     let lines: Vec<Line<'static>> = match &p.fetched {
         PlanFetched::Loading => vec![Line::from(Span::styled(format!(" {}", tr("Loading…")), t.dim))],
         PlanFetched::NoPlan => vec![Line::from(Span::styled(format!(" {}", tr("No plan saved yet")), t.dim))],
-        PlanFetched::Failed(e) => vec![Line::from(Span::styled(format!(" {e} · {}", tr("r retries")), t.red))],
+        PlanFetched::Failed(e) => {
+            vec![Line::from(Span::styled(format!(" {} · {}", tr(e), keys("r try again")), t.red))]
+        }
         PlanFetched::Loaded(read) => {
             let mut lines =
                 vec![Line::from(Span::styled(format!(" {}", version_line(read)), t.secondary)), Line::default()];
@@ -86,10 +88,10 @@ mod tests {
 
     #[test]
     fn the_keys_offer_only_the_versions_there_are() {
-        assert_eq!(plan_keys(Some(&read(3, &[3, 2, 1]))), " ← older · r latest · ↑↓ scroll · esc");
-        assert_eq!(plan_keys(Some(&read(2, &[3, 2, 1]))), " ← older · → newer · r latest · ↑↓ scroll · esc");
-        assert_eq!(plan_keys(Some(&read(1, &[3, 2, 1]))), " → newer · r latest · ↑↓ scroll · esc");
-        assert_eq!(plan_keys(None), " r latest · ↑↓ scroll · esc", "loading: no versions yet");
+        assert_eq!(plan_keys(Some(&read(3, &[3, 2, 1]))), "← older · r refresh · ↑↓ scroll · esc back");
+        assert_eq!(plan_keys(Some(&read(2, &[3, 2, 1]))), "← older · → newer · r refresh · ↑↓ scroll · esc back");
+        assert_eq!(plan_keys(Some(&read(1, &[3, 2, 1]))), "→ newer · r refresh · ↑↓ scroll · esc back");
+        assert_eq!(plan_keys(None), "r refresh · ↑↓ scroll · esc back", "loading: no versions yet");
         assert_eq!(version_line(&read(2, &[3, 2, 1])), "v2 of 3");
     }
 }

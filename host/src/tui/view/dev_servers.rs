@@ -7,7 +7,7 @@ use super::super::app::{App, Bot, Click};
 use super::super::l10n::tr;
 use super::super::manage::{DevServer, DevServerSummary, DevServersSheet, LogsView, dev_server_summary};
 use super::super::md::truncate;
-use super::buffer::{centered, frame_box, hline, put, rput, u, window};
+use super::buffer::{centered, frame_box, hline, put, put_keys, rput, u, window};
 use super::network::wrapped;
 use super::style::theme;
 use crate::dev_servers::Status;
@@ -75,8 +75,8 @@ fn list(buf: &mut Buffer, area: Rect, app: &App, sheet: &DevServersSheet) {
     }
     put(buf, inner.x + 2, inner.bottom() - 3, inner.width.saturating_sub(2), &server.note(), t.dim.patch(t.panel));
     hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    let keys: Vec<String> = server.key_hints().into_iter().map(|key| tr(key).into_owned()).collect();
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &format!(" {}", keys.join(" · ")), t.dim.patch(t.panel));
+    let keys = server.key_hints().join(" · ");
+    put_keys(buf, inner.x + 1, inner.bottom() - 1, inner.width - 1, &keys, t.dim.patch(t.panel));
 }
 
 fn log_view(buf: &mut Buffer, area: Rect, logs: &LogsView) {
@@ -92,7 +92,7 @@ fn log_view(buf: &mut Buffer, area: Rect, logs: &LogsView) {
     match (&logs.error, logs.text.as_deref()) {
         (Some(error), text) => {
             let mut y = body.y;
-            wrapped(buf, body, &mut y, error, t.red);
+            wrapped(buf, body, &mut y, &tr(error), t.red);
             let below = Rect::new(body.x, y, body.width, body.bottom().saturating_sub(y));
             log_lines(buf, below, text.unwrap_or_default(), logs.scroll);
         }
@@ -105,7 +105,8 @@ fn log_view(buf: &mut Buffer, area: Rect, logs: &LogsView) {
         (None, Some(text)) => log_lines(buf, body, text, logs.scroll),
     }
     hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &tr(" ↑↓ scroll · r refresh · esc back"), t.dim.patch(t.panel));
+    let keys = "↑↓ scroll · r refresh · esc back";
+    put_keys(buf, inner.x + 1, inner.bottom() - 1, inner.width - 1, keys, t.dim.patch(t.panel));
 }
 
 /// The end of `text` that fits `body`, `scroll` lines up from the last.

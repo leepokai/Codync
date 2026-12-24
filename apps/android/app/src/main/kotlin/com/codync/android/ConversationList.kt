@@ -84,8 +84,6 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
     Box(Modifier.fillMaxSize().pointerInput(focus) {
         detectTapGestures { focus.clearFocus() }
     }) {
-        // At the end ([Follow.atEnd]) new content rises from the composer's edge (iOS `ConversationContainer`); scrolled
-        // away, rows show under the composer again.
         // TalkBack and Switch Access scroll with this action, no finger on the list: following ends and resumes as with a drag.
         val scrolled = Modifier.semantics {
             scrollBy { _, y ->
@@ -97,6 +95,8 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
                 true
             }
         }
+        // At the end ([Follow.atEnd]) new content rises from the composer's edge (iOS `ConversationContainer`); scrolled
+        // away, rows show under the composer again.
         val clipped = scrolled.fillMaxSize().drawWithContent {
             if (follow.atEnd) clipRect(bottom = size.height - bottom.toPx()) { this@drawWithContent.drawContent() }
             else drawContent()

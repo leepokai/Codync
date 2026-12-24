@@ -146,6 +146,41 @@ func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
     }
 }
 
+/// Folding the box while a send waits for the last words, or a send while the box waits to fold: the message goes, once.
+@MainActor @Test(arguments: [true, false]) func aSendGoesWhenTheBoxIsFoldedWhileItWaits(sendFirst: Bool) async {
+    let transcript = Pending<String>(), mic = Mic()
+    await dictating(transcript: transcript, mic: mic) { dictation, store in
+        var box = "A", done: [String] = []
+        await dictation.start(after: box, model: store) { box = $0(box) }
+        mic.heard?(Data(count: Dictation.minBytes), 0.5)
+        #expect(await until { dictation.level > 0 })
+        let send = { dictation.finish { done.append("sent: \(box)") } }
+        let fold = { dictation.finishToFold { done.append("folded") } }
+        for press in sendFirst ? [send, fold] : [fold, send] { press() }
+        #expect(await transcript.asked())
+        transcript.answer("and the follow-up")
+        #expect(await until { !done.isEmpty })
+        #expect(done == ["sent: A and the follow-up"])
+    }
+}
+
+/// Folding the box while dictating waits for the last words, which stay in it.
+@MainActor @Test func foldingTheBoxWaitsForTheTranscript() async {
+    let transcript = Pending<String>(), mic = Mic()
+    await dictating(transcript: transcript, mic: mic) { dictation, store in
+        var box = "A", folded: [String] = []
+        await dictation.start(after: box, model: store) { box = $0(box) }
+        mic.heard?(Data(count: Dictation.minBytes), 0.5)
+        #expect(await until { dictation.level > 0 })
+        dictation.finishToFold { folded.append(box) }
+        #expect(await transcript.asked())
+        #expect(folded.isEmpty)
+        transcript.answer("and the follow-up")
+        #expect(await until { !folded.isEmpty })
+        #expect(folded == ["A and the follow-up"])
+    }
+}
+
 /// A failed transcription sends nothing: what was typed stays in the box.
 @MainActor @Test func aSendWhileDictatingSendsNothingWhenTranscriptionFails() async {
     let transcript = Pending<String>(), mic = Mic()

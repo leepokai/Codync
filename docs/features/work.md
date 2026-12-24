@@ -526,7 +526,7 @@ thread that still waits comes first (`thread::unheard`).
 
 A thread's Claude session asks its adapter to report the work it runs apart from its turn (`Background::Reported`
 in `agent/bot/launch.rs`: `_meta.jetbrains.air` with `asyncTasks` in `initialize`'s `clientCapabilities._meta`, so
-once for the agent's process; a chat's agent doesn't ask, so it reads as before). The adapter then sends `async_task_*` updates, which the `codync-agent` crate reads as
+once for the agent's process; a chat's asks for [its own turns apart](chat-messages.md#turns-the-agent-begins-by-itself) too). The adapter then sends `async_task_*` updates, which the `codync-agent` crate reads as
 `Event::Task` (`events/task.rs`): a command sent to the background, a workflow (Claude's `Workflow` tool), a
 monitor, and a turn the agent begins by itself to answer what such work said as it ended. In this mode the adapter
 leaves out what a tool call's later updates said before (`_meta.claudeCode`) and a permission request's kind and
@@ -535,8 +535,8 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **The list.** What runs shows in the thread's `runtime.background` (`hub::BackgroundTask`: id, kind, name,
   activity, since when) and on its task's wire row (`background`); a workflow's progress updates its activity
   (`Count: two`). Every client shows it as a capsule over the thread's composer (`Background · <name> · <activity>`,
-  or the names of several, with the time). Background subagents aren't in the list: the adapter holds the turn
-  that launched them open until they finish, so their steps nest in that turn's as before.
+  or the names of several, with the time). A background subagent is listed too (`other`); its first step after the
+  turn that launched it opens one of the agent's own (below), which lasts until it is done.
 - **The task waits.** A turn that ends while something in the list runs ends `Outcome::Waiting`
   (`Actor::left_running`, `Left::Reported`): its last message is kept, no report goes out, the task stays working
   (its thread counts as busy, `dispatch::thread_state`, so the hourly look doesn't take it for lost) and the thread
@@ -547,7 +547,8 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   and a dev server alone lets the task end with the turn's last message; once only servers are left, the work counts as
   ended (`Actor::awaits_background`). What listens is read again at each such decision (a turn's end, a command's
   end), never kept: a server starts listening after the turn or stops before the command beside it.
-  A thread whose task ended doesn't stay for what still runs.
+  A thread whose task ended doesn't stay for what still runs. A long wait has the thread
+  [compacted beside its work](context-and-memory/compact-beside-work.md).
 - **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message
@@ -566,7 +567,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   its words, not a "still running, will report" line, are the report; an own turn that ends with such news unheard
   goes on the same way. If Claude Code doesn't begin it within 30 s (`own_turn_start`) it ends with nothing more
   said. Before this, the host took that line as the report and stopped the agent as its own turn began.
-- **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::at_rest`), and once the last of
+- **Its idle stop.** Nothing is idle-stopped while something in the list runs (`Actor::release_idle`), and once the last of
   it ends the idle stop counts from that end (`idle_from_now`), not from the thread's last turn, which may be hours
   past. If the agent doesn't begin its own turn within a minute of that end (`own_turn_wait`, `tend_own_turn`), the
   host asks for the report (`settling`, `background_ended`); while the thread still seems to wait on its work then,
@@ -585,8 +586,8 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 - **Work Claude Code drops.** The adapter keeps what it reported running: a task Claude Code no longer lists in its
   `system/background_tasks_changed` (dropped without an end as its session went on, #774), and everything when its
   Claude Code process exits, ends `lost` (`TaskEnd::Lost`): the agent hears nothing of it, so the thread is asked for
-  its report as for a stop (`background_stopped`). A foreground command is a task only while its tool call runs
-  (`is_backgrounded: false`), and isn't ended by the list until it goes to the background. A paused one (its
+  its report as for a stop (`background_stopped`). A foreground command or subagent
+  (`is_backgrounded: false`) is reported only once it goes to the background. A paused one (its
   `task_updated` says `paused`, and it leaves the list) ends as stopped, not lost.
 - **Its agent stops.** However it stops (it quits or crashes, or the host stops it: a cancel it ignored, a restart
   for a new model, a fallback; `Actor::kill_agent`), the list goes with it (`background_lost`): a turn the agent
@@ -596,7 +597,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   it, so a compaction leaves the session and its instructions as they are
   ([context](context-and-memory.md#instruction-snapshot-hostsrcchatcontextrs)). A reopen that does happen drops the replayed history but
   keeps the ends of background work in it, so nothing stays listed after it is gone.
-- Analytics: `thread_background` (`agent`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
+- Analytics: `thread_background` (`agent`, `chat`, `kind`, `outcome`: started, completed, failed, stopped, `lost`, `reloaded`
   (listed work met a `session/load`; should stay at zero), `gave_up` (still ran after 4 hours); `other` for
   what a turn left running detached) and `thread_agent_turn` (`agent`, `afterEnd`: its task had already ended, a
   progress line taken as the report; `endedBy`: how that task ended, `done`, `stopped` or `failed_<failure>`).
@@ -607,7 +608,7 @@ A working task's thread is always in one **phase** (`chat/work/phase.rs`, [plan]
 which says whose move it is (`next`). The host derives it each time it is read from the thread's runtime, the first
 that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`user`: a card or a sign-in, runtime
 `needsYou`; `chat`: its `send_message` to `coordinator` question waits for the bot's answer; `resend`: its turn waits for a usage limit's reset or
-the network), `turn` (a turn runs, or a message waits for one), `background` (work its turn left runs), then `awaiting`
+the network), `turn` (a turn or a compaction runs, or a message waits for one), `background` (work its turn left runs), then `awaiting`
 with `bot`: a thread between turns waits for another bot's answer to its `send_message` to `bot:<id>`. The wire row
 carries `phase`, `awaiting` and `next` (`thread` | `user` | `chat` | `otherBot` | `host`), additive; `work_status` too. Every client
 shows it as the working task's line, between turns: **In the background**, **Needs you**, **Waiting for the chat's

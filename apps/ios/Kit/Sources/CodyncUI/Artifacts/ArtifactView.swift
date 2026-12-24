@@ -33,9 +33,9 @@ private struct ArtifactShareSheet: ViewModifier {
     }
 }
 
-/// An artifact full size, in a web view of its own: close, the title (tap to rename) and share in the sheet's system bar,
-/// and a box at the bottom for messages about the artifact, which go to the bot as replies to its card. The viewer stays open, and a
-/// version the bot publishes meanwhile replaces the one shown.
+/// An artifact full size, in a web view of its own, over the whole screen: close, the title (tap to rename) and share in
+/// the sheet's system bar, and a button at the bottom which opens a box for messages about the artifact, which go to the
+/// bot as replies to its card. The viewer stays open, and a version the bot publishes meanwhile replaces the one shown.
 struct ArtifactView: View {
     let target: ArtifactTarget
     @Environment(BotStore.self) private var model
@@ -50,15 +50,17 @@ struct ArtifactView: View {
     private var title: String { artifact?.title ?? target.title }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            content
-        }
-        .safeAreaInset(edge: .bottom) {
-            // A message here replies to the artifact's card, from this chat even when the card is in another chat of its
-            // bot's (`chat::replies`); one published without a card (another bot's request) has nothing to reply to.
-            if let artifact, artifact.entryId != nil {
-                Composer(botId: botId, replyingTo: .constant(nil), artifact: artifact)
+        GeometryReader { screen in
+            VStack(spacing: 0) {
+                header
+                content(over: screen.safeAreaInsets.bottom)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // A message here replies to the artifact's card, from this chat even when the card is in another chat of its
+                // bot's (`chat::replies`); one published without a card (in a workflow step) has nothing to reply to.
+                if let artifact, artifact.entryId != nil {
+                    ArtifactMessage(botId: botId, artifact: artifact, drafted: model.hasArtifactDraft(artifact))
+                }
             }
         }
         .background(Palette.background)
@@ -87,15 +89,18 @@ struct ArtifactView: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
+    /// `ground`: how much of the bottom the screen itself takes, a keyboard or the Home indicator.
+    @ViewBuilder private func content(over ground: CGFloat) -> some View {
         let html = model.artifacts.html[target.id]
         ZStack {
             if let html {
-                // The page runs under the sheet's system bar, whose scroll edge blurs it there; the web view's
-                // automatic content inset starts the page below the bar.
-                ArtifactWebView(artifactId: target.id, html: html)
-                    .ignoresSafeArea(.container, edges: .top)
-                    .transition(.opacity)
+                // The page runs under the sheet's system bar, whose scroll edge blurs it there, and under the message
+                // box; it is told how much both cover, and keeps its content clear of them.
+                GeometryReader { page in
+                    ArtifactWebView(artifactId: target.id, html: html, cover: .init(page.safeAreaInsets, ground: ground))
+                        .ignoresSafeArea()
+                }
+                .transition(.opacity)
             } else if let failure = model.artifacts.failures[target.id] {
                 VStack(spacing: Space.s6) {
                     Text(L10n.tr("Couldn't open the artifact")).font(.headline).foregroundStyle(Palette.text)
@@ -119,5 +124,13 @@ struct ArtifactView: View {
                 shareError = error.localizedDescription
             }
         }
+    }
+}
+
+private extension ArtifactPage.Cover {
+    init(_ covered: EdgeInsets, ground: CGFloat) {
+        // WebKit throws on an inset below zero.
+        self.init(edges: UIEdgeInsets(top: max(covered.top, 0), left: max(covered.leading, 0), bottom: max(covered.bottom, 0), right: max(covered.trailing, 0)),
+                  ground: ground)
     }
 }

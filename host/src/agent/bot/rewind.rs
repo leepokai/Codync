@@ -141,6 +141,7 @@ impl Actor {
         if stopped {
             self.cancel_turn().await;
         } else if !running {
+            self.stop_in_place().await;
             self.finish_rewind().await;
         }
     }
@@ -159,9 +160,9 @@ impl Actor {
         Ok(entry)
     }
 
-    /// The rewind waiting, once no turn runs.
+    /// The rewind waiting, once no turn runs, nor a compaction in place.
     pub(super) async fn finish_rewind(&mut self) {
-        if self.turn.is_some() {
+        if self.turn.is_some() || self.in_place.is_some() {
             return;
         }
         let Some(pending) = self.rewinding.take() else { return };

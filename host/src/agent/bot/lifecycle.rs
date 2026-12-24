@@ -8,7 +8,7 @@
 
 use super::background_work::{background_work, what_holds};
 use super::{Actor, Conn};
-use crate::analytics::{IdleStop, IdleTimer, RebaseCause, Retired};
+use crate::analytics::{IdleHold, IdleStop, IdleTimer, RebaseCause, Retired};
 use codync_mem::cache_ttl::CacheTtl;
 use serde_json::json;
 use std::collections::HashMap;
@@ -121,19 +121,16 @@ impl Actor {
         idle_stop(!self.cfg.is_thread(), self.adapter().resume_reads_cache(), ttl)
     }
 
-    /// Runs on the actor's tick: at most every [`CHECK_EVERY`], and only while the bot has nothing
-    /// running, queued or waiting on the user. A rebase due goes first (`rebase::check_rebase`).
+    /// Runs on the actor's tick: at most every [`CHECK_EVERY`], and only while the bot has no turn, nothing queued and
+    /// nothing waiting on the user. A rebase due goes first (`rebase::check_rebase`). What the agent still runs keeps it.
     pub(super) async fn release_idle(&mut self) {
         if self.idle_checked.elapsed() < check_every() || !self.at_rest() {
             return;
         }
         self.idle_checked = Instant::now();
         self.tend_idle();
-        // The rebase due while the bot rests goes first (the tick then starts it), its agent kept for it.
-        if self.queue.is_empty() {
-            self.check_rebase(RebaseCause::IdleTick).await;
-        }
-        if !self.queue.is_empty() {
+        // The rebase due while the bot rests goes first (the tick then starts one it queued), its agent kept for it.
+        if self.check_rebase(RebaseCause::IdleTick).await {
             return;
         }
         let Some(conn) = &self.conn else { return };
@@ -145,8 +142,9 @@ impl Actor {
         if release == Release::Nothing {
             return;
         }
-        if background_work(&conn.acp).await {
-            self.report_idle_held().await;
+        let detached = background_work(&conn.acp).await;
+        if detached || self.runs_in_background() {
+            self.report_idle_held(detached).await;
             return;
         }
         if release == Release::Agent(Retired::Idle) && self.task_works() && !self.held() {
@@ -163,10 +161,11 @@ impl Actor {
         }
     }
 
-    async fn report_idle_held(&mut self) {
+    /// `detached`: by processes of its own, else by what it reports running inside its own.
+    async fn report_idle_held(&mut self, detached: bool) {
         let Some(conn) = self.conn.as_mut() else { return };
         if !std::mem::replace(&mut conn.idle_held, true) {
-            let what = what_holds(&conn.acp).await;
+            let what = if detached { what_holds(&conn.acp).await } else { IdleHold::Reported };
             crate::analytics::agent_idle_held(&self.hub, &self.cfg.backend, what);
         }
     }
@@ -226,15 +225,17 @@ impl Actor {
         }
     }
 
-    fn at_rest(&self) -> bool {
+    /// Whether the bot has no turn, nothing queued and nothing waiting on the user, and isn't being compacted; its agent
+    /// may still run work.
+    pub(super) fn at_rest(&self) -> bool {
         self.turn.is_none()
+            && self.in_place.is_none()
             && self.queue.is_empty()
             && self.perms.is_empty()
             && self.asked.is_empty()
             && self.active_group.is_none()
             && self.active_workflow.is_none()
             && self.cancel_deadline.is_none()
-            && !self.runs_in_background()
             && !self.agent_compacts()
     }
 
@@ -447,6 +448,37 @@ mod tests {
         let at = |m| plan(&used, started, true, false, after, started + Duration::from_mins(m));
         assert_eq!(at(14), Release::Nothing);
         assert_eq!(at(15), Release::Agent(Retired::Idle));
+    }
+
+    /// Until 2.65.0 ten idle minutes ended a workflow, or a subagent, that a bot's own chat waited for.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_idle_chats_agent_stays_while_it_runs_work_inside_its_own_process() {
+        use crate::agent::bot::queue::turbo_tests::{hears, rested};
+        use crate::agent::bot::test_support::SID;
+        let mut fixture = Box::pin(rested("idle-works")).await;
+        let actor = &mut fixture.actor;
+        let hours_ago = Instant::now().checked_sub(Duration::from_hours(3)).expect("a time");
+        let idle = |actor: &mut Actor| {
+            actor.idle_checked = hours_ago;
+            let conn = actor.conn.as_mut().expect("the agent runs");
+            conn.loaded.insert(SID.to_owned(), hours_ago);
+            conn.started = hours_ago;
+        };
+        let review = json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "w1", "taskType": "workflow",
+            "name": "review"});
+        hears(actor, review).await;
+        idle(actor);
+        actor.release_idle().await;
+        assert!(actor.conn.is_some(), "stopping it would end the workflow");
+
+        actor.hub.set_runtime(&actor.cfg.id, |r| r.background.clear());
+        idle(actor);
+        actor.release_idle().await;
+        assert!(actor.conn.is_none(), "nothing left to run");
+        let sent = actor.hub.analytics.take_events();
+        let held = sent.iter().find(|e| e["event"] == "agent_idle_held").expect("told");
+        assert_eq!(held["properties"]["what"], "reported");
     }
 
     #[test]

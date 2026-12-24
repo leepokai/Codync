@@ -136,7 +136,8 @@ the shortcut does nothing: the call has the microphone.
 - The renderer side is `Dictation.shortcutKey` (`views/chat/dictation.ts`), shared by the
   composer and the island's model; `VoiceKeyRouter` (`shared/voice-shortcut.ts`) decides whether
   a tap starts, sends or does nothing. The chat window queues taps for its composer in
-  `views/chat/voice-shortcut-keys.ts`.
+  `views/chat/voice-shortcut-keys.ts`, where a double tap also opens an
+  [artifact's folded box](artifacts/viewer.md#message-button-and-box).
 - macOS only: Windows and Linux have no ⌘ or on-device speech, and a modifier-only shortcut
   there would need a native keyboard hook. The iPhone, Android and the terminal UI have no global
   keyboard shortcut.

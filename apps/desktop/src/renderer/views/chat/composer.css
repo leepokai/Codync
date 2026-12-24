@@ -103,6 +103,18 @@
 .composer-box > .composer-field {
   padding: 0 var(--space-4);
 }
+/* What folds the box away, beside the field's first line. */
+.composer-box:has(> .composer-fold) {
+  position: relative;
+}
+.composer-box:has(> .composer-fold) > .composer-field {
+  margin-right: var(--space-24);
+}
+.composer-fold {
+  position: absolute;
+  top: var(--space-14);
+  right: var(--space-8);
+}
 .composer-toolbar {
   display: flex;
   align-items: center;

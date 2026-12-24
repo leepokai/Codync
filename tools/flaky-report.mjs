@@ -113,6 +113,15 @@ async function gh(...args) {
   return (await run('gh', ['api', ...args], { maxBuffer: 1 << 28, encoding: 'buffer' })).stdout
 }
 
+/**
+ * `workflows` as [those GitHub has, those it doesn't], from the paths it lists. It learns of a workflow once its file is
+ * on `main` or it has run, so one merged to `dev` alone has no runs to read, and asking for them is a 404.
+ */
+export function onGitHub(workflows, paths) {
+  const known = new Set(paths.map((path) => path.split('/').at(-1)))
+  return [workflows.filter((w) => known.has(w)), workflows.filter((w) => !known.has(w))]
+}
+
 /** The workflow's finished runs created on `day` (a day at a time: a search gives 1000 at most). */
 async function runsOf(workflow, day) {
   const out = await gh('--paginate', `repos/${REPO}/actions/workflows/${workflow}/runs?created=${day}&per_page=100`, '--jq',
@@ -153,8 +162,10 @@ function readCache() {
 async function collect(days, forks) {
   const now = Date.now()
   const dates = Array.from({ length: days }, (_, i) => new Date(now - i * 86_400_000).toISOString().slice(0, 10))
+  const paths = (await gh('--paginate', `repos/${REPO}/actions/workflows?per_page=100`, '--jq', '.workflows[].path')).toString().split('\n').filter(Boolean)
+  const [workflows, notOnGitHub] = onGitHub(WORKFLOWS, paths)
   const listed = []
-  await pool(WORKFLOWS.flatMap((w) => dates.map((d) => [w, d])), async ([w, d]) => listed.push(...await runsOf(w, d)))
+  await pool(workflows.flatMap((w) => dates.map((d) => [w, d])), async ([w, d]) => listed.push(...await runsOf(w, d)))
   const skipped = { fork: 0, unfinished: 0, neverStarted: 0 }
   const unread = []
   const wanted = listed.filter((r) => {
@@ -187,11 +198,11 @@ async function collect(days, forks) {
     writeFileSync(CACHE, JSON.stringify({ version: CACHE_VERSION, logs: Object.fromEntries(kept) }))
   }
   const runs = wanted.map(({ id, attempts, workflow, url, branch, sha, date }) => ({ workflow, url, branch, sha, date, attempts: Array.from({ length: attempts }, (_, i) => logs[`${id}-${i + 1}`]?.jobs ?? null) }))
-  return { since: dates.at(-1), until: dates[0], runs, skipped, unread }
+  return { since: dates.at(-1), until: dates[0], runs, skipped, unread, notOnGitHub }
 }
 
 /** The report as text: the ranking, then what it doesn't cover. */
-export function text({ since, until, runsRead, tests, skipped, unread }, top) {
+export function text({ since, until, runsRead, tests, skipped, unread, notOnGitHub }, top) {
   return [
     `Flaky tests in CI, ${since} to ${until} (UTC): ${tests.length} in ${runsRead} runs`,
     ...tests.slice(0, top).flatMap((t, i) => [
@@ -203,6 +214,7 @@ export function text({ since, until, runsRead, tests, skipped, unread }, top) {
     ...(tests.length > top ? ['', `… and ${tests.length - top} more (--top).`] : []),
     '',
     `Not covered: ${skipped.unfinished} runs still going, ${skipped.neverStarted} never approved to start, ${skipped.fork} from forks (--forks reads them), ${unread.length} run attempts whose log couldn't be read${unread.length ? ` (${unread.filter((u) => u.conclusion === 'cancelled').length} of them cancelled)` : ''}.`,
+    ...(notOnGitHub.length ? [`No runs yet of ${notOnGitHub.join(', ')}: GitHub lists a workflow once it is on main or has run.`] : []),
   ].join('\n')
 }
 

@@ -457,10 +457,10 @@ impl Actor {
         }
     }
 
-    /// Stops the running turn only (queued ones stay).
+    /// Stops the running turn only (queued ones stay), or the compaction that runs in place while none does.
     pub(super) async fn cancel_turn(&mut self) {
         if self.turn.is_none() {
-            return;
+            return self.stop_in_place().await;
         }
         self.stop_requested = true;
         // A host that dies from here neither resumes the turn nor takes its agent over: what the user stopped stays
@@ -501,6 +501,10 @@ impl Actor {
     }
 
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
+        // Everything waits for a compaction in place, which goes on in the session it would run in.
+        if self.in_place.is_some() {
+            return;
+        }
         // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
         self.finish_rewind().await;
         // Before the next round's first turn, which may wait here already.
@@ -509,7 +513,7 @@ impl Actor {
             self.restart_agent().await;
         }
         let main = Lane::main(&self.cfg.id);
-        while self.turn.is_none() && !self.queue.is_empty() {
+        while self.turn.is_none() && self.in_place.is_none() && !self.queue.is_empty() {
             // What the rest of the queue works on is the user's, or this computer's own: only bot replies, held
             // reports/answers or restricted messages carry a ceiling. Don't retire a process here before the item's
             // own access is known (a restricted Group, BotReply or thread sets it below).
@@ -920,7 +924,7 @@ impl Actor {
 }
 
 #[cfg(all(test, unix))]
-mod turbo_tests {
+pub(super) mod turbo_tests {
     use super::*;
     use crate::agent::bot::cache_ttl::Turn;
     use crate::agent::bot::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
@@ -937,9 +941,9 @@ mod turbo_tests {
     use std::time::Duration;
     use tokio::sync::oneshot;
 
-    const PROCESS_EXIT: Duration = Duration::from_secs(20);
+    pub(in crate::agent::bot) const PROCESS_EXIT: Duration = Duration::from_secs(20);
 
-    fn fixture_dir(name: &str) -> std::path::PathBuf {
+    pub(in crate::agent::bot) fn fixture_dir(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("codync-turbo-regression-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("create the fixture folder");
         dir
@@ -954,7 +958,11 @@ mod turbo_tests {
             .collect()
     }
 
-    async fn wait_for_prompts(log: &std::path::Path, count: usize, label: &str) -> Vec<Value> {
+    pub(in crate::agent::bot) async fn wait_for_prompts(
+        log: &std::path::Path,
+        count: usize,
+        label: &str,
+    ) -> Vec<Value> {
         tokio::time::timeout(PROCESS_EXIT, async {
             loop {
                 let calls = calls(log);
@@ -1356,7 +1364,7 @@ mod turbo_tests {
     }
 
     /// The servers each session request of `log` sent: (method, each server's name and arguments).
-    fn opens(log: &[Value]) -> Vec<(String, Vec<(String, String)>)> {
+    pub(in crate::agent::bot) fn opens(log: &[Value]) -> Vec<(String, Vec<(String, String)>)> {
         let opens = log
             .iter()
             .filter(|c| matches!(c["method"].as_str(), Some("session/new" | "session/load" | "session/resume")));
@@ -1508,7 +1516,7 @@ mod turbo_tests {
     }
 
     /// Has the fixture agent list `/compact`, as an agent that compacts on request does.
-    fn lists_compact(actor: &Actor) {
+    pub(in crate::agent::bot) fn lists_compact(actor: &Actor) {
         let listed = json!({"agent": actor.cfg.backend, "commands": [{"name": "compact"}]});
         actor.hub.store.kv_set(&format!("agent.commands.{}", actor.cfg.id), &listed.to_string()).expect("listed");
     }
@@ -1521,7 +1529,7 @@ mod turbo_tests {
     }
 
     /// Ends the running turn as the actor would.
-    async fn finish(fixture: &mut TurboFixture, done_tx: &DoneTx, done_rx: &mut DoneRx) {
+    pub(in crate::agent::bot) async fn finish(fixture: &mut TurboFixture, done_tx: &DoneTx, done_rx: &mut DoneRx) {
         let done = tokio::time::timeout(PROCESS_EXIT, done_rx.recv()).await.expect("in time").expect("the turn ends");
         fixture.actor.turn_ended(done, done_tx).await;
         if fixture.actor.conn.is_some() {
@@ -1529,11 +1537,11 @@ mod turbo_tests {
         }
     }
 
-    type DoneTx = mpsc::UnboundedSender<Done>;
+    pub(in crate::agent::bot) type DoneTx = mpsc::UnboundedSender<Done>;
     type DoneRx = mpsc::UnboundedReceiver<Done>;
 
     /// The text of each prompt in `log`, in order.
-    fn prompts(log: &[Value]) -> Vec<String> {
+    pub(in crate::agent::bot) fn prompts(log: &[Value]) -> Vec<String> {
         log.iter().filter(|c| c["method"] == "session/prompt").map(|c| c["params"]["prompt"].to_string()).collect()
     }
 
@@ -1549,7 +1557,7 @@ mod turbo_tests {
     }
 
     /// A rebase can come to the bot's session (`Actor::can_rebase`): *Compact while idle* on and an hour-long cache.
-    fn a_rebase_can_come(actor: &mut Actor) {
+    pub(in crate::agent::bot) fn a_rebase_can_come(actor: &mut Actor) {
         actor.cfg.idle_compaction = true;
         actor.base.idle_compaction = true;
         caches_for(actor, CacheTtl::ONE_HOUR);
@@ -1562,7 +1570,7 @@ mod turbo_tests {
     }
 
     /// The bot's chat has `used` tokens of a million in use, and was left `minutes` ago with nothing to fold.
-    fn left(actor: &mut Actor, used: u64, minutes: i64) {
+    pub(in crate::agent::bot) fn left(actor: &mut Actor, used: u64, minutes: i64) {
         actor.session_id = Some(SID.to_owned());
         actor.settings_waiting = false;
         let mut c = actor.conversation(SID);
@@ -1928,7 +1936,7 @@ mod turbo_tests {
     }
 
     /// A bot at rest after its first turn, on a host that keeps its own clock.
-    async fn rested(name: &str) -> TurboFixture {
+    pub(in crate::agent::bot) async fn rested(name: &str) -> TurboFixture {
         crate::agent::init_runtime();
         let dir = fixture_dir(name);
         let mut cfg = turbo_cfg(name, &dir, None, false);
@@ -1951,11 +1959,11 @@ mod turbo_tests {
     }
 
     /// The agent sends `update` of the chat's session while no turn runs in it.
-    async fn hears(actor: &mut Actor, update: Value) {
+    pub(in crate::agent::bot) async fn hears(actor: &mut Actor, update: Value) {
         actor.on_incoming(Some(says(&update))).await;
     }
 
-    fn compaction(status: &str) -> Value {
+    pub(in crate::agent::bot) fn compaction(status: &str) -> Value {
         json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": status})
     }
 
@@ -1964,7 +1972,7 @@ mod turbo_tests {
     }
 
     /// The chat's notices that its context was summarized.
-    fn compaction_notices(actor: &Actor) -> Vec<Value> {
+    pub(in crate::agent::bot) fn compaction_notices(actor: &Actor) -> Vec<Value> {
         let entries = actor.hub.store.history(&actor.cfg.id, i64::MAX, 50).expect("the chat");
         entries.into_iter().map(|mut e| e.data["compaction"].take()).filter(Value::is_object).collect()
     }

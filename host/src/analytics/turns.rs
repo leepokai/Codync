@@ -525,11 +525,14 @@ pub enum IdleHold {
     Shell,
     /// Any other program.
     Other,
+    /// What it reports running inside its own process (a workflow, a subagent). In a bot's own chat its idle stop ended
+    /// those before 2.65.0.
+    Reported,
     /// The processes couldn't be listed, or ended before they were looked at.
     Unsure,
 }
 
-/// `agent_idle_held`: a bot's idle `agent` kept running, with its sessions, for what it runs detached.
+/// `agent_idle_held`: a bot's idle `agent` kept running, with its sessions, for what it runs detached or reports.
 pub fn agent_idle_held(hub: &Hub, agent: &str, what: IdleHold) {
     capture(hub, Event::AgentIdleHeld, obj(json!({"agent": agent, "what": what})));
 }
@@ -671,13 +674,32 @@ pub enum RebaseCause {
 }
 
 /// How a rebase folded the conversation in (`rebase`'s `via`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RebaseVia {
     /// The agent's own compact command, then a restart into the same session.
     Compact,
     /// A new session seeded with Codync's recap, where the agent has no compact command.
     Fresh,
+    /// The agent's own compact command alone, beside the work the agent runs.
+    InPlace(WorkBeside),
+}
+
+impl RebaseVia {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Compact => "compact",
+            Self::Fresh => "fresh",
+            Self::InPlace(_) => "in_place",
+        }
+    }
+}
+
+/// The work an agent ran as its chat was compacted beside it (`rebase`'s `jobs`), and how much of it was lost by the
+/// time that was over (`jobs_lost`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkBeside {
+    pub jobs: usize,
+    pub lost: usize,
 }
 
 /// What kept a due rebase from running (`rebase`'s `held`).
@@ -718,7 +740,11 @@ pub struct IdleBy {
 /// One rebase, as `rebase` reports it: never the patches' text.
 pub struct Rebase<'a> {
     pub agent: &'a str,
+    /// Which chat of its bot it ran in ([`BotConfig::chat_kind`]).
+    pub chat: &'static str,
     pub cache: codync_mem::compaction::Cache,
+    /// The context it folds, in tokens; 0 when the agent never told it.
+    pub context: u64,
     pub cause: RebaseCause,
     pub via: RebaseVia,
     /// The warm patch kinds it folds in.
@@ -741,8 +767,12 @@ pub fn rebase(hub: &Hub, r: &Rebase<'_>) {
         RebaseOutcome::Failed => "failed",
         RebaseOutcome::Skipped(_) => "skipped",
     };
-    let mut p = json!({"agent": r.agent, "cache": r.cache.as_str(), "cause": r.cause, "via": r.via,
-        "reasons": reasons, "outcome": outcome});
+    let mut p = json!({"agent": r.agent, "chat": r.chat, "cache": r.cache.as_str(), "context_tokens": r.context,
+        "cause": r.cause, "via": r.via.as_str(), "reasons": reasons, "outcome": outcome});
+    if let RebaseVia::InPlace(WorkBeside { jobs, lost }) = r.via {
+        p["jobs"] = jobs.into();
+        p["jobs_lost"] = lost.into();
+    }
     if let RebaseOutcome::Skipped(held) = r.outcome {
         p["held"] = json!(held);
     }
@@ -776,6 +806,9 @@ pub enum CompactionFailure {
     TurnFailed,
     /// The command's turn was stopped (by the user, or the agent answered `cancelled`): nothing is rebased.
     Cancelled,
+    /// The turn ended without an error, but the agent said the compaction failed (Claude Code answers a failed one as
+    /// done): nothing is rebased.
+    Failed,
     /// The turn ended, but the agent neither reported a compaction nor its context use falling: counted as one anyway.
     Unconfirmed,
     /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.
@@ -1134,7 +1167,9 @@ mod tests {
         let patches = [crate::prompt::PatchKind::Connectors, crate::prompt::PatchKind::Settings];
         let ran = Rebase {
             agent: "claude",
+            chat: "chat",
             cache: Cache::Warm,
+            context: 180_000,
             cause: RebaseCause::Message,
             via: RebaseVia::Compact,
             patches: &patches,
@@ -1145,6 +1180,8 @@ mod tests {
         rebase(&hub, &ran);
         let held = RebaseOutcome::Skipped(RebaseHeld::Threads);
         rebase(&hub, &Rebase { cache: Cache::Cold, idle: None, outcome: held, ..ran });
+        let beside = RebaseVia::InPlace(WorkBeside { jobs: 3, lost: 1 });
+        rebase(&hub, &Rebase { chat: "thread", via: beside, patches: &[], ..ran });
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
         let mut events = Vec::new();
         while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
@@ -1164,6 +1201,11 @@ mod tests {
             (&events[1]["cache"], &events[1]["outcome"], &events[1]["held"]),
             (&json!("cold"), &json!("skipped"), &json!("threads"))
         );
+        assert_eq!((&events[0]["chat"], &events[0]["context_tokens"]), (&json!("chat"), &json!(180_000)));
+        assert!(events[0].get("jobs").is_none(), "only one in place runs beside work");
+        let in_place = &events[2];
+        assert_eq!((&in_place["chat"], &in_place["via"]), (&json!("thread"), &json!("in_place")));
+        assert_eq!((&in_place["jobs"], &in_place["jobs_lost"]), (&json!(3), &json!(1)));
     }
 
     #[test]

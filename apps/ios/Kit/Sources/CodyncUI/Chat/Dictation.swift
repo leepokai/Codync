@@ -146,6 +146,12 @@ final class Dictation {
         }
     }
 
+    /// `finish(then:)` for folding the box away. A send already waiting for the last words keeps its place: it would be
+    /// lost with the box, and folds it itself.
+    func finishToFold(_ fold: @escaping () -> Void) {
+        if done == nil { finish(then: fold) }
+    }
+
     private func transcribe(_ recording: (provider: VoiceProvider, model: BotStore, pcm: Data), then done: (() -> Void)?) {
         let edit = edit
         stop()

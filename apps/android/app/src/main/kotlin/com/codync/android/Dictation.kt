@@ -141,6 +141,12 @@ internal class Dictation(private val context: Context, private val scope: Corout
         }
     }
 
+    /**
+     * [finish] for folding the box away with [fold]. A send already waiting for the last words keeps its place: it would
+     * be lost with the box, and folds it itself.
+     */
+    fun finishToFold(fold: () -> Unit) { if (done == null) finish(fold) }
+
     /** Stops now (another chat, a call, a send before it listens) and drops anything still on its way. */
     fun stop() {
         generation++

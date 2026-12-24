@@ -39,7 +39,9 @@ a question about finished work, send_message to thread:<taskId> handles. To cont
 /// How a thread works and ends its task, after its brief.
 const TASK_RULES: &str = "Work until it's done, with the steps the user's own instructions require for it where they \
 set any. Don't end your turn while something you started in the background still runs: wait for it and report its \
-result. Your last message is the report the chat gets, so end with what you did and found, and which of those \
+result. While you wait for another thread's work or for anything outside (a CI run, a review), keep a wait for it \
+running in the background: once a turn ends with nothing running your task is over, and a message that comes after that \
+won't start you again. Your last message is the report the chat gets, so end with what you did and found, and which of those \
 required steps ran and which couldn't. What you need that you can't do from here, say in your report.";
 
 /// Said with the rules of a task whose thread can reach the others (`peer`).
@@ -588,6 +590,7 @@ mod tests {
             "{prompt}"
         );
         assert!(prompt.contains("Don't end your turn while something you started in the background still runs"));
+        assert!(prompt.contains("a message that comes after that won't start you again"), "{prompt}");
         assert!(prompt.contains("the steps the user's own instructions require for it where they set"), "{prompt}");
         assert!(prompt.contains("which of those required steps ran and which couldn't"), "{prompt}");
         // A plan thread can't reach the other threads.

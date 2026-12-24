@@ -46,7 +46,7 @@ const mapOf = (guide) => {
   }
 }
 
-/** The page above a detail page: `docs/features/work/threads.md` → `docs/features/work.md`. */
+/** The page above a detail page: `docs/features/work/waiting-outside.md` → `docs/features/work.md`. */
 const overviewOf = (file) => `${posix.dirname(file)}.md`
 const isDetail = (file) => file.split('/').length > 3
 

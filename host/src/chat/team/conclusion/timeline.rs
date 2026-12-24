@@ -1,6 +1,6 @@
 //! Cards belong to the owner's transcript only. The lane retains an opaque marker, never
 //! the private reports. Its last message keeps its position, even after another round starts.
-use super::{Conclusion, conversation, pending_key, settled_key, waiting_key, words, work};
+use super::{Conclusion, Said, conversation, pending_key, settled_key, waiting_key, words, work};
 use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Store};
@@ -12,7 +12,8 @@ fn key(entry: &Entry) -> String {
 
 /// Commit the delivery, watermark and card together, and take away the row the words waited in, so
 /// they are in one place or the other whenever the host stops. Updating the same entry for both sides
-/// leaves the high-water mark alone. Reactions use this same lock.
+/// leaves the high-water mark alone. Reactions use this same lock. One handed on ahead ends no exchange: its row stays,
+/// saying so, until the thread's work does.
 pub(super) fn keep(
     hub: &Hub,
     side: &str,
@@ -49,10 +50,15 @@ pub(super) fn keep(
         anchor.data["hasReports"] = true.into();
         changes.push((anchor.id, anchor.data));
     }
+    let ahead = delivery == super::Delivery::Ahead;
+    if ahead {
+        set.push((waiting_key(side), serde_json::to_string(&Said::handed(newest))?));
+    }
+    let boundary = super::boundary_key(&conclusion.conversation);
     let Some(updated) = hub.store.save_conclusion(
         &settled_key(side),
         newest,
-        &super::boundary_key(&conclusion.conversation),
+        (!ahead).then_some(boundary.as_str()),
         &changes,
         &[waiting_key(side)],
         &set,

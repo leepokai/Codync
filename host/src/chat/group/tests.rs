@@ -863,6 +863,26 @@ async fn a_follow_up_set_in_the_group_comes_back_there() {
     room.shutdown().await;
 }
 
+/// The room stops waiting for a follow-up's turn that takes long. It is still the follow-up's until it ends: another
+/// one it sets is the next in a row.
+#[tokio::test]
+async fn a_group_follow_ups_turn_that_outlives_the_room_is_still_the_follow_ups() {
+    let room = Room::new();
+    let (hub, chat) = (&room.hub, room.thread("a"));
+    hub.groups.set_member_timeout(Duration::from_millis(50));
+    hub.routines.due_for_test(hub, "a", Some(&room.group), "BLOCK");
+    room.until(|| hub.runtime(&chat).status == BotStatus::Working && room.asked("a"), "a works").await;
+    // Its room turn is over once another one there had its turn.
+    room.send("@b hello", None).await;
+    room.until(|| room.asked("b"), "the room went on").await;
+    assert_eq!(hub.routines.follow_up_chain(&chat), Some(0), "its turn still runs");
+    for member in ["a", "b"] {
+        std::fs::write(room.dir.join(member).join("release"), "").unwrap();
+    }
+    room.until(|| hub.routines.follow_up_chain(&chat).is_none(), "its turn is over").await;
+    room.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_message_to_a_bot_is_refused_in_a_group_chat_with_the_way_to_ask() {
     let room = Room::new();

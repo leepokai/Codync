@@ -201,10 +201,24 @@ pub(super) async fn run(
     let follow_up = what.kind == TurnKind::FollowUp;
     let access = what.hold.without_row();
     let since = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
-    let answer = ask_member(hub, &group, lane, epoch, &member, what, asked).await;
-    if follow_up {
-        hub.routines.end_follow_up(&chat);
-    }
+    let answer = match ask_member(hub, &group, lane, epoch, &member, what, asked).await {
+        // Its turn goes on past the room's wait, still the follow-up's: what it sets then goes on in the chain.
+        Ok(Answer::Overdue(late)) if follow_up => {
+            let hub = hub.clone();
+            tokio::spawn(async move {
+                // However it ends, or when it never ran.
+                let _ = late.await;
+                hub.routines.end_follow_up(&chat);
+            });
+            Ok(Answer::Silent)
+        }
+        answer => {
+            if follow_up {
+                hub.routines.end_follow_up(&chat);
+            }
+            answer
+        }
+    };
     let outcome = match &answer {
         Ok(Answer::Spoke(_)) => Outcome::Spoke,
         Ok(Answer::Silent | Answer::Overdue(_)) => Outcome::Silent,

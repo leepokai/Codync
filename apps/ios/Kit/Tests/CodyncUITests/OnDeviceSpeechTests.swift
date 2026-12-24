@@ -13,6 +13,8 @@ import Testing
     var hasMic = true
     /// The model isn't on the phone yet: the test downloads it (`arrive`) or has that fail (`miss`).
     var needsModel = false
+    /// Its recognizer never gives the last words.
+    var losesLastWords = false
     private(set) var isCancelled = false
     private var downloading: (@MainActor (Double?) -> Void)?
     private var download: CheckedContinuation<Void, any Error>?
@@ -27,7 +29,8 @@ import Testing
 
     var speech: OnDeviceSpeech {
         OnDeviceSpeech(language: { self.language }, prepare: { _, downloading in try await self.prepare(downloading) },
-                       recognize: { _ in Self.recognize }, capture: { self.events.append($0) })
+                       recognize: { [losesLastWords] _ in { Self.recognize($0, losingLast: losesLastWords) } },
+                       capture: { self.events.append($0) })
     }
 
     private func prepare(_ downloading: @escaping @MainActor (Double?) -> Void) async throws {
@@ -72,7 +75,7 @@ import Testing
     func changeRoute() { NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: engine) }
 
     /// Writes the words down as they come; all of them are final, with a mark, once the sound ends.
-    @Sendable private nonisolated static func recognize(_ sound: AsyncStream<Data>) -> AsyncThrowingStream<SpeechResult, any Error> {
+    private nonisolated static func recognize(_ sound: AsyncStream<Data>, losingLast: Bool) -> AsyncThrowingStream<SpeechResult, any Error> {
         AsyncThrowingStream { results in
             let hearing = Task {
                 var words: [String] = []
@@ -80,6 +83,7 @@ import Testing
                     words.append(String(decoding: pcm.prefix { $0 != 0 }, as: UTF8.self))
                     results.yield(SpeechResult(text: words.joined(separator: " "), isFinal: false))
                 }
+                if losingLast { return }
                 if !words.isEmpty { results.yield(SpeechResult(text: words.joined(separator: " ") + ".", isFinal: true)) }
                 results.finish()
             }
@@ -126,6 +130,21 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
             #expect(await until { !dictation.busy })
             #expect(sent == ["Fix the bug in the parser."])
             #expect(phone.events == [.onDeviceSpeech(.dictation, engine: "speech_transcriber", failure: nil)])
+        }
+    }
+
+    /// Last words that never come don't hold a send back for good, and analytics hears of them.
+    @Test func aSendNeverWaitsForeverForTheLastWords() async {
+        phone.losesLastWords = true
+        await dictating { dictation in
+            #expect(await until { dictation.phase == .listening })
+            phone.say("Run the")
+            #expect(await until { phone.box == "Run the" })
+            var sent = false
+            dictation.finish { sent = true }
+            #expect(await until(6) { sent })
+            #expect(phone.box == "Run the" && !dictation.busy)
+            #expect(phone.events == [.onDeviceSpeech(.dictation, engine: "speech_transcriber", failure: nil, lastWordsMissing: true)])
         }
     }
 
@@ -263,6 +282,19 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
             #expect(call.phase == .listening && phone.opened == 1)
         }
         #expect(phone.events == [.onDeviceSpeech(.call, engine: "speech_transcriber", failure: nil)])
+    }
+
+    /// A sentence whose last words never come is sent without them, and analytics hears of it once.
+    @Test func aSentenceIsSentWithoutItsMissingLastWords() async {
+        phone.losesLastWords = true
+        await calling { call in
+            #expect(await until { call.phase == .listening })
+            phone.say()
+            phone.say("Run the")
+            #expect(await until(6) { phone.say(); return !phone.sent.isEmpty })
+            #expect(phone.sent == ["Run the"] && call.phase == .listening)
+        }
+        #expect(phone.events == [.onDeviceSpeech(.call, engine: "speech_transcriber", failure: nil, lastWordsMissing: true)])
     }
 
     /// The call says which speech model it's getting, and listens once it's here.

@@ -72,6 +72,12 @@ check(x.prompts['gate-fix:1'].includes('gh pr edit <n> --title'), 'the fix step 
 check(x.prompts['gate-fix:1'].includes('`Fixed in <sha>: ...`') && !x.prompts['gate-fix:1'].includes('\\`'), 'the fix step is told the reply form the gate accepts')
 // A rejected Greptile finding gets one call back, then our judgment stands: never a question for the user.
 check(x.prompts['gate-fix:1'].includes('end that thread reply with `@greptileai`') && x.prompts['gate-fix:1'].includes('Never ask the user to settle a disagreement'), 'the fix step is told how a rejected finding is settled')
+// The final run brings Claude's review of what was pushed since its first: the wait says so, and a review that couldn't be
+// made there, whatever stopped it, has the local reviewer read the change before the merge.
+const due = { ...held, status: 'final_due', findings: [], claudeSkipped: false, needsReader: false }
+x = await run({ change: 'ours' }, { ...shipping, 'gate:1': due, 'gate:2': { ...due, status: 'ready', claudeSkipped: true }, 'gate:3': { ...due, status: 'ready' } })
+check(x.prompts['gate:2'].includes('--final') && x.prompts['gate:2'].includes("Claude's review of the code pushed since its last one"), 'the final wait knows Claude reviews there')
+check(x.ran('review') && x.ran('gate:3') && x.result.pr?.merged === true, `a review that failed at the final run is made here, then the gate is read again: ${x.result.next}`)
 // On an outside pull request the same replies are posted and resolved, so its gate can pass too.
 x = await run({ ...outside, ship: true }, shipping)
 check(x.result.pr?.merged === true && x.prompts['gate-fix:1'].includes('in its thread and then resolve it') && x.prompts['gate-fix:1'].includes('gets no second one') && !x.prompts['gate-fix:1'].includes('post nothing'), `replies on an outside pull request are posted, once: ${x.result.next}`)

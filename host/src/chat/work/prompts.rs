@@ -73,20 +73,28 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
 /// the chat sees only the message that ends this turn, so it says everything again. As the thread shows it, then as
 /// its agent hears it (a `<codync_note>`).
 pub(super) fn settle(why: super::SettleWhy) -> (String, String) {
-    use super::SettleWhy::{BackgroundEnded, BackgroundStopped, DetachedEnded, Invalid, NoText, QuestionTakenBack};
+    use super::SettleWhy::{
+        BackgroundEnded, BackgroundStopped, DetachedEnded, Invalid, NoText, QuestionTakenBack, Serving,
+    };
     let what = match why {
         NoText => "Your turn ended without a report",
         BackgroundEnded => "The work you ran in the background has ended",
         BackgroundStopped => "The work you ran in the background was stopped before it finished",
         DetachedEnded => "What you left running has ended",
+        Serving => "What still runs in the background has a server listening",
         QuestionTakenBack => "The user took the chat back past the question you asked, so no answer is coming",
         Invalid => "Nothing of yours runs any more",
     };
-    let due = if why == QuestionTakenBack {
-        "Go on without an answer: choose what fits the task best, finish it and end with the report, saying what you \
-         chose."
-    } else {
-        "End with it now."
+    let due = match why {
+        QuestionTakenBack => {
+            "Go on without an answer: choose what fits the task best, finish it and end with the report, saying what \
+             you chose."
+        }
+        Serving => {
+            "If that is still work of this task (tests that start a server of their own), keep this turn going until \
+             it ends, then report. A server on its own doesn't hold your task: end with your report now."
+        }
+        _ => "End with it now.",
     };
     let said = format!(
         "{what}, and your task hasn't ended, so the chat is waiting for your report. {due} The chat sees only this \

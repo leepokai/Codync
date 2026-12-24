@@ -137,6 +137,8 @@ import Testing
         == #"{"engine":"speech_transcriber","outcome":"done","use":"call"}"#)
     #expect(try json(.onDeviceSpeech(.dictation, engine: nil, failure: "offline"))
         == #"{"error":"offline","outcome":"failed","use":"dictation"}"#)
+    #expect(try json(.onDeviceSpeech(.call, engine: "speech_transcriber", failure: nil, lastWordsMissing: true))
+        == #"{"engine":"speech_transcriber","last_words_missing":true,"outcome":"done","use":"call"}"#)
     #expect(try json(.speechModelDownload(engine: "dictation_transcriber", .installed, seconds: 9))
         == #"{"engine":"dictation_transcriber","outcome":"installed","seconds":9}"#)
     #expect(try json(.speechModelDownload(engine: "speech_transcriber", .failed("download"), seconds: 30))

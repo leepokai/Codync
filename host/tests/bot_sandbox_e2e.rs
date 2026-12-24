@@ -312,6 +312,25 @@ async fn a_thread_works_only_in_the_bots_folders() {
     assert!(!outside.join("made.txt").exists());
 }
 
+/// A command Codex left at work in the sandbox holds its thread's task, as one outside it does. Under bubblewrap what
+/// Codex runs was taken for Codync's own, so the command ended with the agent as the turn did.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_waits_for_the_command_its_sandboxed_codex_left_at_work() {
+    let Some(place) = Place::new(false).await else { return };
+    let codex = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/agent/tests/fixtures/codex_shell.py");
+    let command = format!("'{}' agent-native codex '{}'", env!("CARGO_BIN_EXE_codync-host"), codex.display());
+    let project = place.folder("project");
+    let bot = place.bot(json!({"projects": [project], "command": command})).await;
+    place.set(&bot, json!({"hold": "codync"})).await;
+    let gate = project.join("gate");
+    let text = format!("run {}", common::until_there(&gate));
+    place.host.call("startThread", json!({"botId": bot, "text": text, "setup": {"cwd": project}})).await;
+    place.host.task(&bot, "the task waits on the command", |t| t["phase"] == "background").await;
+    std::fs::write(&gate, "").expect("open the gate");
+    place.host.task(&bot, "the task is reported", |t| t["status"] == "done" && t["result"] == "ok").await;
+}
+
 /// After a host restart the setting still holds the bot, its kept agent included.
 #[cfg(unix)]
 #[tokio::test]

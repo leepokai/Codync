@@ -234,6 +234,18 @@ pub fn python(script: &std::path::Path) -> String {
     format!("{python} -u {}", quote(&script.to_string_lossy()))
 }
 
+/// A Python test fixture as a program with no arguments of its own: the script, or on Windows, which can't start one, a
+/// `.cmd` made in `folder` that runs it.
+#[cfg(any(test, feature = "test-support"))]
+pub fn python_bin(script: &std::path::Path, folder: &std::path::Path) -> PathBuf {
+    if cfg!(unix) {
+        return script.to_owned();
+    }
+    let bin = folder.join(script.with_extension("cmd").file_name().expect("a script has a name"));
+    std::fs::write(&bin, format!("@{} %*\r\n", python(script))).expect("write the fixture's launcher");
+    bin
+}
+
 /// Leading `KEY=value` words (an optional `env` first), and the command after them.
 #[cfg(any(windows, test))]
 fn split_env(line: &str) -> (Vec<(String, String)>, &str) {

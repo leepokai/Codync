@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,9 +80,9 @@ import kotlinx.coroutines.delay
     DropdownMenu({
         listOf(MenuItem("On device", selected = engine == null) { engine = null; choices.dictation = null }) +
             VoiceProvider.entries.map { provider -> MenuItem(provider.title, selected = engine == provider) { engine = provider; choices.dictation = provider } }
+    }, Modifier.height(height), label = "Dictation engine") {
         // The capsule's end is part of the tap area, away from the mic, as on the iPhone.
-    }, Modifier.size(20.dp + Space.s6, height), label = "Dictation engine") {
-        Symbol("chevron.up", Modifier.padding(end = Space.s6), size = 12.dp, tint = Palette.secondary)
+        Symbol("chevron.up", Modifier.padding(end = Space.s6).width(20.dp).wrapContentWidth(), size = 12.dp, tint = Palette.secondary)
     }
 }
 

@@ -140,8 +140,9 @@ SENSITIVE = (
 # answered but whose findings weren't posted still fails.
 ADVISORY = {("Claude review", "review"), ("UI screenshots", "ios / pictures")}
 # Workflows that check a pull request's title and description, which change with no push: each run answers for the text
-# its event carried (a rerun too), so on one head the newest run's answer is the one that counts (superseded()).
-READS_TEXT = {"PR validation"}
+# its event carried (a rerun too), so on one head the newest run's answer is the one that counts (superseded()). The
+# repository lint reads a line of the description (its `manual-behind`), and checks the files in full on every run.
+READS_TEXT = {"PR validation", "Repository lint"}
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"}
 # (workflow, job) of the checks a release needs beyond dev's: the iPhone's macOS checks (kit.yml and ios-e2e.yml run only
 # on pull requests into main, docs/guides/test-stack/phones-in-ci.md) and the upstream agent check with every agent,

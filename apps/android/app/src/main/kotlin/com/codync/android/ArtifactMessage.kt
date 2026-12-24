@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -64,20 +63,18 @@ internal class ArtifactBox(
     val boxed by remember(draftKey) { derivedStateOf { opened != null || grown.value > 0f } }
     val focus = LocalFocusManager.current
     LaunchedEffect(draftKey) { if (opened == ArtifactBoxToggle.Draft) report(open = true, ArtifactBoxToggle.Draft) }
-    CompositionLocalProvider(LocalGlassOverPage provides true) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
-            if (boxed) MessageComposer(bot, state, store, onCall = null, replyTo = quote, draftKey = draftKey,
-                about = ArtifactBox(title, opened, { grown.value }) { by ->
-                    if (opened != null) {
-                        opened = null
-                        focus.clearFocus()
-                        report(open = false, by)
-                    }
-                })
-            ArtifactMessageButton(title, bare = boxed, enabled = opened == null, Modifier.graphicsLayer { alpha = 1f - grown.value }) {
-                opened = ArtifactBoxToggle.Button
-                report(open = true, ArtifactBoxToggle.Button)
-            }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
+        if (boxed) MessageComposer(bot, state, store, onCall = null, replyTo = quote, draftKey = draftKey,
+            about = ArtifactBox(title, opened, { grown.value }) { by ->
+                if (opened != null) {
+                    opened = null
+                    focus.clearFocus()
+                    report(open = false, by)
+                }
+            })
+        ArtifactMessageButton(title, bare = boxed, enabled = opened == null, Modifier.graphicsLayer { alpha = 1f - grown.value }) {
+            opened = ArtifactBoxToggle.Button
+            report(open = true, ArtifactBoxToggle.Button)
         }
     }
 }

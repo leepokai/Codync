@@ -440,6 +440,38 @@ mod tests {
         assert!(actor.network.asks(), "a card can ask about a domain in the agent's own turn too");
     }
 
+    /// Out of usage, a turn the agent began by itself in the bot's chat goes on with the next agent, held as it was.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_the_agent_begins_itself_keeps_its_hold_on_the_next_agent() {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use codync_network::Access;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-own-turn-{}", uuid::Uuid::new_v4()));
+        let mut cfg = turbo_cfg("own-moves", &dir, None, false);
+        cfg.fallbacks = vec![crate::store::Fallback {
+            backend: cfg.backend.clone(),
+            command: Some(format!("python3 -X utf8 -u '{}'", dir.join("turbo_acp.py").display())),
+            ..Default::default()
+        }];
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        hub.ceilings.hold("own-moves", Hold::message(Access::Ask));
+        hub.team.start_turn("own-moves", 3);
+        hub.end_turn("own-moves");
+        actor.agent_turn_began("own".into(), Some(SID));
+        actor.agent_turn = None;
+
+        let limit = RpcError { code: -32603, message: "out of usage".into(), kind: Some("rate_limit".into()) };
+        let (done_tx, _done_rx) = tokio::sync::mpsc::unbounded_channel();
+        assert!(actor.fall_back(&limit.into(), &done_tx).await, "the next agent takes it");
+        assert!(actor.cfg.command.is_some(), "the turn runs on the fallback");
+        assert_eq!(hub.ceilings.held("own-moves").carried, Access::Ask);
+        assert!(actor.host_turn == Some(HostTurn::Own), "it is still the agent's own turn");
+        assert_eq!(hub.team.chain_hops("own-moves"), Some(3), "as far into its chain as it was");
+    }
+
     /// A chain of bots with no message of the user's in between keeps its count through a turn an agent begins by
     /// itself, so the user's limit on rounds still ends it.
     #[cfg(unix)]

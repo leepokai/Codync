@@ -274,7 +274,10 @@ impl Actor {
         let opens = self.prompt_call.take().filter(|call| crate::chat::calls::is_live(&self.hub.store, call));
         self.turn_call = crate::chat::calls::of_turn(&self.hub.store, answered).or(opens);
         self.reset_turn_state();
-        let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops));
+        // The same turn on the next agent is as far into its chain as it was: one the agent began by itself has its
+        // count nowhere else (`start_own_turn`).
+        let again = self.relay.retrying_turn().then(|| self.hub.team.chain_hops(&self.cfg.id)).flatten();
+        let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops)).or(again);
         self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
         work::thread_turn_starts(&self.hub, &self.cfg, entry_ids);
         if hidden {

@@ -1,5 +1,7 @@
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { api, attach, echoBot, frames, openDetails, openPage, rosterRow, useEnglish } from './sandbox.ts'
+import { api, attach, echoBot, frames, openDetails, openPage, rosterRow, sandbox, useEnglish } from './sandbox.ts'
 
 // The right-click menu of a text field (views/TextMenu.tsx, issue #846): on a misspelled word its suggestions and Add to
 // dictionary, then Cut, Copy, Paste and Select all. It acts on the field, and closes, as a system menu would.
@@ -43,7 +45,7 @@ async function escape(page: Page) {
 /**
  * Types `text` into `field` and opens the menu on its first word, a misspelled one. A right-click before the spelling
  * checker has marked the word finds nothing, and only typing has it checked again, so every try after the first types
- * the text anew (on Linux and Windows the checker downloads its dictionary first).
+ * the text anew.
  */
 async function openOnMisspelled(field: Locator, text: string) {
   const page = field.page()
@@ -77,6 +79,12 @@ async function inChat(name: string, body: (at: { page: Page; botId: string; name
     await browser.close()
   }
 }
+
+test('the sandbox has the spelling dictionary this Electron asks for, so none is downloaded', () => {
+  test.skip(process.platform !== 'linux', 'macOS and Windows check with the system\'s dictionary')
+  const files = readdirSync(join(sandbox().home, 'desktop/Dictionaries')).filter((file) => file.startsWith('en-US'))
+  expect(files, 'another version is wanted: e2e/spelling/README.md').toEqual(readdirSync(join(__dirname, 'spelling')).filter((file) => file.endsWith('.bdic')))
+})
 
 test('a spelling suggestion takes the word\'s place in the message box, and typing goes on after it', async () => {
   await inChat('Text menu suggestion', async ({ page, box }) => {

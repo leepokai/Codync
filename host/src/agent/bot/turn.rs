@@ -7,7 +7,7 @@ use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reac
 use crate::analytics::{self, AlertSkip, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
-use crate::chat::team::Hold;
+use crate::chat::team::{Hold, conversation};
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
 use crate::prompt::{Element, NoteKind, PatchKind, Tag, note};
@@ -162,11 +162,13 @@ impl Actor {
     /// its session takes a mode. Whether a thread was held to Ask for want of the sandbox.
     pub(super) fn hold_turn(&self) -> bool {
         let read = self.active_group.as_ref().map(|turn| turn.asked.hold);
-        let brought = [self.turn_carried, read, self.side_hold()];
-        let hold = brought.into_iter().flatten().fold(Hold::FREE, Hold::joined);
+        let side = self.side_hold();
+        let hold = [self.turn_carried, read, side].into_iter().flatten().fold(Hold::FREE, Hold::joined);
         let (hold, held_to_ask) = if self.cfg.is_thread() && !self.cfg.is_group_chat() {
             let (own, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
             (work::level::for_thread(own, hold), held_to_ask)
+        } else if side.is_some() {
+            (conversation::with_others(&self.hub.store, &self.cfg.id, hold), false)
         } else {
             (hold, false)
         };
@@ -274,7 +276,10 @@ impl Actor {
         let opens = self.prompt_call.take().filter(|call| crate::chat::calls::is_live(&self.hub.store, call));
         self.turn_call = crate::chat::calls::of_turn(&self.hub.store, answered).or(opens);
         self.reset_turn_state();
-        let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops));
+        // The same turn on the next agent is as far into its chain as it was: one the agent began by itself has its
+        // count nowhere else (`start_own_turn`).
+        let again = self.relay.retrying_turn().then(|| self.hub.team.chain_hops(&self.cfg.id)).flatten();
+        let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops)).or(again);
         self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
         work::thread_turn_starts(&self.hub, &self.cfg, entry_ids);
         if hidden {

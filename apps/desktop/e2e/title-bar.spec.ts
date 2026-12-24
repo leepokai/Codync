@@ -122,7 +122,8 @@ test("a dev server's name is whole while the bar has room, then cut before its b
     await expect(server).toBeVisible({ timeout: 30_000 })
     await expect.poll(() => shown(name)).toEqual([true, true])
 
-    // A longer name as well as larger text: Windows' letters are narrower, and there the larger text alone still fits.
+    // A longer name as well as larger text: without a Mac's traffic lights the bar has 70 px more, and on Windows the
+    // larger text alone still fits.
     await setPref(page, 'conversationFontSize', 18)
     await api(page, 'updateBot', { id: botId, name: `Studio ${name}` })
     await expect(title).toContainText(`Studio ${name}`)

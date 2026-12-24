@@ -418,7 +418,7 @@ function Composer({ chat, send, stop }: { chat: Chat; send: (text: string) => vo
             style={{
               width: state === "call" ? 46 : 34,
               // The call button's room is kept whichever button shows, so what is beside it stays. A group has none here.
-              marginLeft: group || state === "call" ? 0 : 12,
+              marginLeft: group || state === "call" ? 0 : 46 - 34,
               background: state === "send" && !enabled ? palette.accentDim : palette.accentFill,
               color: state === "send" && !enabled ? palette.tertiary : "#fff",
             }}

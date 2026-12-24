@@ -691,6 +691,14 @@ async fn kimi_bot(host: &Host) -> String {
     bot_of(host, "kimi", "kimi_agent.py", "").await
 }
 
+/// The bot's chat passes the size its user wants it compacted at. Its agent is asked for that right after the answer.
+async fn fills_up(host: &Host, bot: &str) {
+    host.reply(bot, "USAGE 10000").await;
+    offered(host, bot).await;
+    host.call("updateBot", json!({"id": bot, "compaction": "early"})).await;
+    host.call("send", json!({"botId": bot, "text": "USAGE 210000"})).await;
+}
+
 /// Kimi was asked to compact the bot's chat: a message waits, and nothing says that the chat was summarized before it
 /// was. Then the chat says so, once, and the message is answered in the compacted session, in an agent started again
 /// once.
@@ -718,10 +726,7 @@ async fn an_idle_chat_goes_on_once_kimi_has_compacted_it() {
 async fn a_full_chat_goes_on_once_kimi_has_compacted_it() {
     let host = Host::start().await;
     let bot = kimi_bot(&host).await;
-    host.reply(&bot, "USAGE 10000").await;
-    offered(&host, &bot).await;
-    host.call("updateBot", json!({"id": bot, "compaction": "early"})).await;
-    host.reply(&bot, "USAGE 210000").await;
+    fills_up(&host, &bot).await;
     goes_on_once_kimi_has_compacted(&host, &bot).await;
 }
 
@@ -766,10 +771,7 @@ async fn a_thread_its_user_compacts_goes_on_once_kimi_has() {
 async fn a_compaction_kimi_fails_is_not_told_as_done() {
     let host = Host::start().await;
     let bot = kimi_bot(&host).await;
-    host.reply(&bot, "USAGE 10000").await;
-    offered(&host, &bot).await;
-    host.call("updateBot", json!({"id": bot, "compaction": "early"})).await;
-    host.reply(&bot, "USAGE 210000").await;
+    fills_up(&host, &bot).await;
     asked_to_compact(&host, &bot).await;
     host.call("send", json!({"botId": bot, "text": "USAGE 10000 where were we?"})).await;
     tell_waiting(&host, &bot, "failed");

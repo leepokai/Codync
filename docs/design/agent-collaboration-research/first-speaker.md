@@ -16,6 +16,9 @@ sources and run code hardly does. How the numbers were read: [overview](../agent
 | [BenchForm](https://arxiv.org/abs/2501.13381) (ICLR 2025) | Llama 3 70B gives in more the longer the talk (34% after one round, 44% after five) and the larger the majority (33% for three, 70% for six). Being asked to check again halves it | Scripted partners |
 | [Claude Code agent teams](https://code.claude.com/docs/en/agent-teams), official docs | "Sequential investigation suffers from anchoring: once one theory is explored, subsequent investigation is biased toward it" | Advice, no numbers |
 
+**Our own bots do it too.** In [our own test](our-own-test.md), where the second one couldn't check, it chose the first
+one's wrong option in 17 of 20 talks in turn, and in 1 of 20 when it hadn't seen that answer.
+
 The user is pulled too. In [Song et al.](https://arxiv.org/abs/2411.04578) (CSCW 2025) three bots on one side moved
 people's opinion more than one bot did, and five no further. So when bots agree, it has to be their own view (our
 reading).

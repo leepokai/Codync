@@ -555,7 +555,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   time or size, withdraws a card no longer called for (shown as kept, not counted as the user turning it down).
 - **After every compaction** the host records a notice ("Earlier context was summarized to make room.", its
   `compaction` field carrying Claude's summary, which the next handoff starts from). The apps don't show it: the
-  same conversation goes on.
+  same conversation goes on. While one of the host's or the user's runs, the chat reads "Summarizing the earlier
+  conversation…".
 - **In the apps** the chat explains only a fresh conversation, in one line, left-aligned like the bot's messages.
   The iPhone and desktop show the draft card with *Keep this conversation* and a pencil that opens the editor
   sheet; once sent it folds to "Started a fresh conversation with this summary.", which unfolds to what it

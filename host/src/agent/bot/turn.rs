@@ -398,7 +398,8 @@ impl Actor {
             self.compose(&sid, text).await?
         };
         self.turn_context_bytes = prompt.len().saturating_sub(text.len());
-        self.hub.set_runtime(&self.id(), |r| r.activity = "Thinking…".into());
+        let doing = if self.compacting.is_some() { super::compaction::SUMMARIZING } else { "Thinking…" };
+        self.hub.set_runtime(&self.id(), |r| r.activity = doing.into());
         let acp = self.conn.as_ref().ok_or_else(super::StartFailure::not_running)?.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.

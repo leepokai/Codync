@@ -699,11 +699,12 @@ async fn fills_up(host: &Host, bot: &str) {
     host.call("send", json!({"botId": bot, "text": "USAGE 210000"})).await;
 }
 
-/// Kimi was asked to compact the bot's chat: a message waits, and nothing says that the chat was summarized before it
-/// was. Then the chat says so, once, and the message is answered in the compacted session, in an agent started again
-/// once.
+/// Kimi was asked to compact the bot's chat: the chat reads that it is being summarized, a message waits, and nothing
+/// says that it was before it was. Then the chat says so, once, and the message is answered in the compacted session, in
+/// an agent started again once.
 async fn goes_on_once_kimi_has_compacted(host: &Host, bot: &str) {
     asked_to_compact(host, bot).await;
+    assert_eq!(common::bot(&host.snapshot().await, bot)["activity"], "Summarizing the earlier conversation…");
     let sent = host.call("send", json!({"botId": bot, "text": "where were we?"})).await;
     assert_eq!(sent["entry"]["data"]["status"], "queued", "a message waits for the summary");
     assert_eq!(summarized(host, bot).await, 0, "it wasn't yet");

@@ -199,11 +199,11 @@ fn ended_line(hub: &Hub, bot: &str, group: &str, report: &Report) {
         return;
     }
     let Some(from) = super::chats::live(hub, group, bot) else { return };
-    let (line, result) = match &report.outcome {
+    let (line, words) = match &report.outcome {
         Ok(text) => (super::work::Line::Done, text),
         Err(why) => (super::work::Line::Failed, why),
     };
-    super::work::ended(hub, bot, &from, &report.task, &report.title, line, Some(result));
+    super::work::ended(hub, bot, &from, &report.task, &report.title, line, Some((words, report.access())));
 }
 
 fn captured(hub: &Hub, why: &str, outcome: Outcome, fell_back: bool, asked: usize) {

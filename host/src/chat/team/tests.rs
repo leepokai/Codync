@@ -1490,6 +1490,35 @@ async fn a_turn_that_reads_held_words_in_its_conversation_is_held_as_they_are() 
     f.shutdown().await;
 }
 
+/// How a task started in a conversation ended is held there as its report is: the turn that reads the host's line on it
+/// is held as strictly. That of a report nothing holds leaves the turn free.
+#[tokio::test]
+async fn a_turn_that_reads_how_a_task_ended_is_held_as_its_report_is() {
+    for level in [Some(access::Level::Ask), None] {
+        let f = Fixture::new();
+        f.careful("b");
+        let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+        let talk = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b")), Access::Allow).unwrap();
+        // Its agent can't start, so a's turn on the report fails and the host says how the task ended.
+        f.hub.store.save_bot(&BotConfig { command: Some("codync-no-such-agent".into()), ..bot("a") }).unwrap();
+        let report =
+            json!({"task": "t1", "title": "Ship it", "outcome": {"Ok": "found it"}, "hops": 0, "level": level});
+        let from = crate::chat::work::FromGroup { id: talk.id.clone(), name: talk.name.clone() };
+        crate::chat::group::speak::report(&f.hub, "a", &from, serde_json::from_value(report).unwrap());
+        let said = || f.hub.store.messages_after(&Lane::main(&talk.id), 0, 9).unwrap();
+        f.until(|| said().iter().any(|e| e.data["text"] == "Finished: Ship it\n\nfound it")).await;
+
+        let params = json!({"botId": talk.id, "text": "@b BLOCK go on"});
+        crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "send", params).await.unwrap();
+        f.until(|| f.prompts_of("b").iter().any(|p| p.contains("found it"))).await;
+        let held = f.hub.ceilings.held(&crate::chat::group::chats::id(&talk.id, "b"));
+        assert_eq!(held.access(), level.map_or(Access::Allow, access::Level::ceiling));
+        std::fs::write(f.dir.join("b/release"), "").unwrap();
+        f.until(|| said().last().is_some_and(|e| e.data["author"] == "b" && e.data["final"] == true)).await;
+        f.shutdown().await;
+    }
+}
+
 /// This computer's own row holds each turn of a conversation, never what that turn says: the next turn that reads it
 /// carries nothing on.
 #[tokio::test]

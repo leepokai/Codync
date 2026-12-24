@@ -13,7 +13,7 @@ use super::plan::start::is_plan_card;
 use super::tasks::{self, Task};
 use super::{Status, overlap, prompts};
 use crate::LockExt;
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, NETWORK};
 use crate::agent::fallback;
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
@@ -360,7 +360,8 @@ fn overdue_card(cards: &[Entry], now: i64) -> Option<&Entry> {
     cards.iter().find(|card| now - card.created_at >= CARD)
 }
 
-/// What `card` asks, and whether that is Codync's own sentence: a call it has one for, a plan card of its own.
+/// What `card` asks, and whether that is Codync's own sentence: a call it has one for, its sandbox's question, a plan
+/// card of its own.
 fn asks(card: &Entry) -> (String, bool) {
     let data = &card.data;
     let question = data["question"].as_str().unwrap_or_default();
@@ -370,7 +371,7 @@ fn asks(card: &Entry) -> (String, bool) {
         // What follows its first line are the plan's and the bot's own words.
         (question.lines().next().unwrap_or_default(), true)
     } else {
-        (data["title"].as_str().unwrap_or(question), false)
+        (data["title"].as_str().unwrap_or(question), data[NETWORK].is_object())
     };
     (codync_agent::acp::truncate(text, TITLE), ours)
 }
@@ -562,6 +563,8 @@ mod tests {
         assert_eq!(asks(&notice(json!({"decision": true, "question": "Which?"}))), ("Which?".into(), false));
         let label = json!({"title": "mcp__x__create", "tool": {"title": "Create"}});
         assert_eq!(asks(&notice(label)), ("Create".into(), true), "a call Codync has a sentence for");
+        let network = json!({"title": "Connect to npmjs.org", "network": {"host": "npmjs.org"}});
+        assert_eq!(asks(&notice(network)), ("Connect to npmjs.org".into(), true), "the sandbox's own question");
         let plan = json!({"decision": true, "question": "Open a plan thread for “A”?\n\nWhy", "planOpen": {}});
         assert_eq!(asks(&notice(plan)), ("Open a plan thread for “A”?".into(), true));
     }

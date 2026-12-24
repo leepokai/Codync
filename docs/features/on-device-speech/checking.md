@@ -27,7 +27,8 @@ permission can be written into `TCC.db`.
 
 - A virtual Mac never has the newer recognizers, so on any macOS the older one hears there.
 - It has no microphone: `brew install --cask blackhole-2ch` in it gives one that hears whatever `afplay` plays, with
-  BlackHole as both the input and the output.
+  BlackHole as both the input and the output. `blackhole-16ch` is a second one, to change to in the middle of a sentence
+  (`switchaudio-osx`); play it a stereo recording, since a mono one lands on its third input.
 - It hears US English on the Mac itself on macOS 15, and nothing so on macOS 14: use both, since Apple's servers
   [behave otherwise](mac-helper.md#the-older-recognizer).
 - The network goes and comes with `sudo ifconfig en0 down` and `up`.

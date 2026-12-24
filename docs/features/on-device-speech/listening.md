@@ -4,8 +4,9 @@ description: Read when on-device dictation or a call on the iPhone or the Mac dr
 # From sound to words
 
 The client owns the microphone and hands over 16 kHz mono PCM16 with its level (`MicTap`), so a recording does as
-well. `SpeechListener` (`apps/speech-apple`) says `started` with the first sound, then `heard` (the words so far, whose
-last ones may still change), `said` (all of them) and `failed`.
+well. An audio interface with two inputs is heard on both, one with more on its first. `SpeechListener`
+(`apps/speech-apple`) says `started` with the first sound, then `heard` (the words so far, whose last ones may still
+change), `said` (all of them) and `failed`.
 
 - **Drafts and final words.** A recognizer reports drafts, which the next report replaces, then final words, which stay
   (`Transcript`). `SpeechTranscriber` reports about once a second, so words appear in steps of about a second, the first

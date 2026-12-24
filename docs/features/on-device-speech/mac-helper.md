@@ -24,7 +24,8 @@ Nothing outside the helper can tell which one hears, except by `engine` in the a
 
 - asks for Speech Recognition, and needs Siri or Dictation on for a language it hears on the Mac;
 - has no model to download;
-- now and then hears "No" where there is no sound at all, in US English;
+- may say "No" in US English when it's stopped after a few seconds with no sound at all: a dictation shows that, a call
+  drops what comes after its stop;
 - hears a language on the Mac itself only where macOS has it there (on macOS 15, US English and three close to it), the
   others at Apple's servers, which behave otherwise.
 

@@ -232,8 +232,9 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let for_user = of.why == Cause::User;
     let whole = afresh || !session || for_user && state.left_out;
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole };
-    // Asked in an earlier round maybe, its question's words hold this one too.
-    let mut brings = question.filter(|q| q.place() != page).map(|q| q.asked.clone()).unwrap_or_default();
+    // What its question's words carry holds this round too: those said there are in its own levels.
+    let mut brings =
+        question.filter(|q| q.round != round.n || q.place() != page).map(|q| q.asked.clone()).unwrap_or_default();
     let (lead, hops, hold) = match &mut of.why {
         Cause::User => (opening::Lead::User, 0, Hold::FREE),
         Cause::Question => {

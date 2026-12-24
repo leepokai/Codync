@@ -132,6 +132,26 @@ async fn a_report_no_turn_could_read_answers_held_as_it_was() {
     assert_eq!((q.answer.as_deref(), q.others()), (Some("Built: 42."), Levels::of_others(Access::Ask)));
 }
 
+/// Work for a question asked on the page itself comes back in a later round, in a report nothing holds. Its turn is to
+/// answer that question, so it reads it again, held as it was.
+#[tokio::test]
+async fn a_report_is_read_held_as_the_question_it_answers_was_on_the_same_page() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    let q = talk.asks("OLD QUESTION", "a", "b", &held(With::from(page, None)));
+    let (side, turn) = talk.begins(page);
+    talk.works("b", "task", Some(&q.id), None);
+    talk.ends(&side, &turn, Ok(Some("It takes a build.")), false);
+    assert_eq!(talk.runs(page, Ok(None)).0, "a", "her fork hears that it is under way");
+    assert!(talk.question(&q.id).waits() && talk.settles(page));
+
+    talk.works("b", "task", Some(&q.id), Some(Ok("Built: 42.")));
+    talk.reports("b", page, "task");
+    let (side, turn) = talk.begins(page);
+    assert!(side == "b" && !turn.prompt.contains(group::WITHHELD), "{side}: {}", turn.prompt);
+    assert_eq!((turn.asked.hold.access(), talk.round(page).levels), (Access::Ask, q.asked));
+}
+
 /// Why a question failed may repeat what others had said to whoever was to answer it, or what its work had read. Ada,
 /// whom nothing holds, hears it only where that isn't held either; the user sees it on the page.
 #[tokio::test]

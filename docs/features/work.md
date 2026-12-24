@@ -549,6 +549,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   end), never kept: a server starts listening after the turn or stops before the command beside it.
   A thread whose task ended doesn't stay for what still runs. A long wait has the thread
   [compacted beside its work](context-and-memory/compact-beside-work.md).
+- **Waiting for something outside**: [how a thread keeps its task open](work/waiting-outside.md).
 - **The agent's own turn.** When the work ends, Claude begins a turn by itself (`taskType: turn`). With no turn of
   the thread's running it becomes one (`background_tasks.rs`, `AgentTurn::Own`): the thread shows working, its
   steps and approvals show as a turn's, and its end ends the task's round as a prompt's does, so its last message

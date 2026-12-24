@@ -146,8 +146,7 @@ fn whole_lines(file: &Path) -> Option<String> {
 
 /// The JSON lines a fixture agent working in `dir` logged to `file` there.
 fn logged(dir: &Path, file: &str) -> Vec<Value> {
-    let log = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
-    log.lines().map(|l| serde_json::from_str::<Value>(l).expect("valid JSON")).collect()
+    common::json_lines(&dir.join(file))
 }
 
 /// No client ever hears of a thread as a bot, or of its transcript as a chat's.
@@ -3390,6 +3389,24 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     assert!(refused.contains("only a delegated thread"), "{refused}");
 }
 
+/// The texts of the conclusions `bot`'s chat shows, oldest first.
+async fn conclusions(host: &Host, bot: &str) -> Vec<String> {
+    let chat = history(host, bot).await;
+    chat.iter().filter_map(|e| e["data"]["conclusion"]["text"].as_str().map(str::to_owned)).collect()
+}
+
+/// Once `answer` reached the thread of `task`.
+async fn thread_answered(host: &Host, task: &Value, answer: &str) {
+    wait(answer, async || {
+        let thread = history(host, task["thread"].as_str()?).await;
+        thread.iter().any(|e| e["data"]["text"] == answer).then_some(())
+    })
+    .await;
+}
+
+/// What a bot's fork hands on where a question says `REPORTS:1`.
+const HANDED_ON: &str = "Report line 1: nothing blocks the release.";
+
 /// A thread that asks twice before an answer came waits for the newest; both answers reach it, and its bot's chat gets
 /// one conclusion, its report's, not one a question.
 #[tokio::test]
@@ -3398,40 +3415,125 @@ async fn a_thread_that_asks_twice_brings_its_chat_one_conclusion_after_its_repor
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
     host.reply(&bot, "ADD Twice|CHATQ:first?;CHATQ:second?;").await;
     let done = task(&host, &bot, "Twice", "done").await;
-    let thread = history(&host, done["thread"].as_str().unwrap()).await;
     for answer in ["Chat: first?", "Chat: second?"] {
-        assert!(thread.iter().any(|e| e["data"]["text"] == answer), "{answer} reached the thread: {thread:?}");
+        thread_answered(&host, &done, answer).await;
     }
     said_in_chat(&host, &bot, "Relayed: ").await;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let notices: Vec<Value> =
-        history(&host, &bot).await.into_iter().filter(|e| e["data"]["conclusion"].is_object()).collect();
-    assert_eq!(notices.len(), 1, "one conclusion: {notices:?}");
-    assert!(notices[0]["data"]["conclusion"]["text"].as_str().unwrap().starts_with("Relayed: "), "{notices:?}");
+    let came = conclusions(&host, &bot).await;
+    assert!(came.len() == 1 && came[0].starts_with("Relayed: "), "{came:?}");
 }
 
-/// What a bot's fork hands on as it answers its thread's question comes home as that talk ends, once: the thread is stopped
-/// before it has a report to come with.
+/// What a bot's fork hands on as it answers its thread's question reaches the chat, which takes a turn on it, while the
+/// thread still works; the report that follows doesn't bring it again, nor does the thread hear it.
 #[tokio::test]
-async fn what_a_bot_told_a_thread_that_is_stopped_comes_home_once() {
+async fn what_a_side_hands_on_reaches_its_chat_while_the_thread_works_on_and_once() {
     let host = Host::start().await;
     // Its thread takes the answer into its running turn, and works on.
     let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    host.reply(&bot, "ADD Ships|CHATQ:which branch? REPORTS:1;HOLD:ships").await;
+    let working = task(&host, &bot, "Ships", "working").await;
+    said_in_chat(&host, &bot, HANDED_ON).await;
+    assert_eq!(task(&host, &bot, "Ships", "working").await["id"], working["id"], "the thread still works");
+    assert_eq!(conclusions(&host, &bot).await, [HANDED_ON]);
+    // The side is told what reaches the user, and the thread how to wait: neither hears the other's.
+    let prompts = host.log(&bot, "prompts.jsonl");
+    let told = |tag: &str| {
+        let found = prompts.iter().filter_map(|p| p["text"].as_str()).find(|t| t.contains(tag));
+        found.expect("a prompt with it").to_owned()
+    };
+    let (side, thread) = (told("<thread_question"), told("<task_brief"));
+    let (home, wait) = ("won't see what you post on this page", "won't start you again");
+    assert!(side.contains(home) && !side.contains(wait), "{side}");
+    assert!(thread.contains(wait) && !thread.contains(home), "{thread}");
+
+    release(&host, &bot, "ships");
+    said_in_chat(&host, &bot, "Relayed: Report Ships").await;
+    let came = conclusions(&host, &bot).await;
+    assert_eq!(came.len(), 2, "{came:?}");
+    assert!(came[1].contains("Report Ships") && !came[1].contains(HANDED_ON), "the report's own: {came:?}");
+    assert_eq!(concluded(&host, working["thread"].as_str().unwrap()).await, Vec::<Value>::new(), "it had the answer");
+}
+
+/// A thread's next question while it works opens a round of its own, whose fork of the chat reads what the last one came
+/// to.
+#[tokio::test]
+async fn a_threads_next_question_is_read_with_what_the_last_one_came_to() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    host.reply(&bot, "ADD Ships|CHATQ:which branch? REPORTS:1;HOLD:ships").await;
+    let working = task(&host, &bot, "Ships", "working").await;
+    said_in_chat(&host, &bot, HANDED_ON).await;
+
+    let sent = tell(&host, &bot, &working, "CHATQ:which tag?;").await;
+    host.call("steer", json!({"botId": bot, "taskId": working["id"], "entryId": sent["entry"]["id"]})).await;
+    thread_status(&host, &bot, &working, &sent["entry"]["id"], "sent").await;
+    release(&host, &bot, "ships");
+    said_in_chat(&host, &bot, "Relayed: Heard Chat: which tag?").await;
+    let session = |words| question_session(&host, &bot, words).expect("the question's turn");
+    assert_ne!(session("which tag?"), session("which branch?"), "a new fork");
+    let prompts = host.log(&bot, "prompts.jsonl");
+    let asked = |t: &&str| t.contains("<thread_question") && t.contains("which tag?");
+    let next = prompts.iter().filter_map(|p| p["text"].as_str()).find(asked).expect("its turn");
+    assert!(next.contains("Chat: which branch? REPORTS:1") && next.contains(HANDED_ON), "{next}");
+}
+
+/// A side that hands on nothing doesn't wake its chat: what it said there goes nowhere, and the thread's report comes
+/// alone.
+#[tokio::test]
+async fn a_side_that_hands_on_nothing_leaves_its_chat_alone_until_the_report() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    host.reply(&bot, "ADD Quiet|CHATQ:which branch?;HOLD:quiet").await;
+    let working = task(&host, &bot, "Quiet", "working").await;
+    thread_answered(&host, &working, "Chat: which branch?").await;
+    // Any turn of the bot's looks again at what waits.
+    host.reply(&bot, "hello").await;
+    assert_eq!(conclusions(&host, &bot).await, Vec::<String>::new());
+
+    release(&host, &bot, "quiet");
+    said_in_chat(&host, &bot, "Relayed: Report Quiet").await;
+    let came = conclusions(&host, &bot).await;
+    assert_eq!(came.len(), 1, "{came:?}");
+}
+
+/// While another of the thread's questions still waits for its answer there, what the side handed on waits too; once all
+/// are answered it goes home, once.
+#[tokio::test]
+async fn what_a_side_hands_on_waits_while_a_question_there_is_open() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
+    host.reply(&bot, "ADD Twice|CHATQ:PAUSE:one first? REPORTS:1;CHATQ:PAUSE:two second?;HOLD:twice").await;
+    let working = task(&host, &bot, "Twice", "working").await;
+    wait("the first question's turn", async || question_session(&host, &bot, "first?")).await;
+    release(&host, &bot, "one");
+    thread_answered(&host, &working, "Chat: PAUSE:one first? REPORTS:1").await;
+    wait("the second question's turn", async || question_session(&host, &bot, "second?")).await;
+    host.reply(&bot, "hello").await;
+    assert_eq!(conclusions(&host, &bot).await, Vec::<String>::new(), "one question is still open");
+
+    release(&host, &bot, "two");
+    said_in_chat(&host, &bot, HANDED_ON).await;
+    assert_eq!(conclusions(&host, &bot).await, [HANDED_ON]);
+    release(&host, &bot, "twice");
+    said_in_chat(&host, &bot, "Relayed: Report Twice").await;
+    let came = conclusions(&host, &bot).await;
+    assert!(came.len() == 2 && !came[1].contains(HANDED_ON), "{came:?}");
+}
+
+/// A thread is stopped after its bot's side handed something on as it answered its question: the chat has it already, and
+/// doesn't get it again.
+#[tokio::test]
+async fn what_a_bot_told_a_thread_that_is_stopped_comes_home_once() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "steer").await;
     host.reply(&bot, "ADD Stops|CHATQ:which branch? REPORTS:1;HOLD:stops").await;
     let working = task(&host, &bot, "Stops", "working").await;
-    wait("the answer in the thread", async || {
-        let thread = history(&host, working["thread"].as_str()?).await;
-        thread.iter().any(|e| e["data"]["text"] == "Chat: which branch? REPORTS:1").then_some(())
-    })
-    .await;
-    let handed_on = "Report line 1: nothing blocks the release.";
-    said_in_chat(&host, &bot, handed_on).await;
+    said_in_chat(&host, &bot, HANDED_ON).await;
     host.call("stopWork", json!({"botId": bot, "taskId": id(&working)})).await;
+    task(&host, &bot, "Stops", "stopped").await;
     host.reply(&bot, "hello").await;
-    let chat = history(&host, &bot).await;
-    let came: Vec<&Value> = chat.iter().map(|e| &e["data"]["conclusion"]).filter(|c| c.is_object()).collect();
-    assert_eq!(came.len(), 1, "{came:?}");
-    assert_eq!(came[0]["text"], handed_on);
+    assert_eq!(conclusions(&host, &bot).await, [HANDED_ON]);
 }
 
 #[tokio::test]

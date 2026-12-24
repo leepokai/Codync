@@ -38,9 +38,9 @@ event box) are the [Names](file-structure.md#names) table's.
 ```
 
 A thread's report and its `send_message` to `coordinator` questions go to the bot's side session in their (bot, thread)
-conversation, in the [round](../features/conversations.md#rounds) open there. Once that is over, what the side session
-handed on, or else the report as it came, is the one turn the chat gets
-([conversations](../features/conversations.md#conclusions)).
+conversation, in the [round](../features/conversations.md#rounds) open there. Once that is over, on a question [while the
+thread works](../features/conversations/rounds.md#while-a-thread-works), what the side session handed on, or else the
+report as it came, is the one turn the chat gets.
 
 **What runs an agent.** Everything that does is a bot row with an actor (`agent/bot/`), its own agent process and
 sessions, so a turn anywhere is keyed by a bot id:

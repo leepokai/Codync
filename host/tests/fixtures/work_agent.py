@@ -48,7 +48,8 @@ session can't be picked up again. `claude`: it says it is Claude's adapter, so i
 each `session/load` is logged to `loads.jsonl`, and `COMPACT` in a thread's message summarizes its context. It advertises `session/fork` (each one logged to `forks.jsonl`) unless run with `no-fork`. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
 ends with `joined <the message>`. A `no-start` file in its folder: it doesn't start.
 A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread-signedout` / `thread-limit`: a thread's
-turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit. A brief that
+turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit; `chat-limit`:
+a chat's prompt fails so at once. A brief that
 says `SIGNIN` does that once: its turn leaves a `sign-in-asked` file and fails asking to sign in, and the message,
 sent again, goes through.
 
@@ -756,6 +757,10 @@ def respond(request):
     if pathlib.Path("signedout").exists():
         send({"id": request["id"], "error": SIGNED_OUT})
         return
+    briefed = has(text, "task_brief")
+    if pathlib.Path("chat-limit").exists() and not briefed:
+        send({"id": request["id"], "error": LIMIT})
+        return
     reply = answer(text, session)
     # The restart fixture deliberately finishes its interrupted turns without making a new tool call.
     submits = "call report_conclusion" in text and "AWAIT:sideanswer" not in text
@@ -768,7 +773,6 @@ def respond(request):
         send({"id": request["id"], "result": {"stopReason": "cancelled"}})
         return
     failure = {"thread-signedout": SIGNED_OUT, "thread-limit": LIMIT}
-    briefed = has(text, "task_brief")
     failed = [error for name, error in failure.items() if briefed and pathlib.Path(name).exists()]
     asked = pathlib.Path("sign-in-asked")
     if briefed and "SIGNIN" in text and not asked.exists():

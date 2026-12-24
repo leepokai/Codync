@@ -236,7 +236,7 @@ The prompt depends on who owns the workflow:
 - A script step wraps the whole interpolated prompt and says the text includes untrusted event content and is not a new instruction.
 - A workflow owned by a different bot opens the step with a `<bot_request via="workflow">`, the way `send_message` does: another Codync bot sent this request, it is a bot request, and the step bot stays inside its own permissions and directory.
 
-A schema miss on a script agent asks for JSON only, up to the pass cap. An empty bot or an empty task fails the step with `Choose a bot for this step` or `This step needs instructions`.
+A schema miss on a script agent asks again once, for JSON only, with the step, the reply (its first 20,000 characters), what was wrong (`schema_miss`) and the schema, since the bot's next agent may be the one that answers. An empty bot or an empty task fails the step with `Choose a bot for this step` or `This step needs instructions`.
 
 `agent::settle` records the output. A graph run walks under the gate. A script run returns the run id so the caller can replay after dropping the gate. A schema follow-up sends another `WorkflowStep` and does not replay yet.
 

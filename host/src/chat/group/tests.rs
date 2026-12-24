@@ -213,6 +213,26 @@ impl Room {
         });
     }
 
+    /// `bot`'s task from the group came back with `report`: its box has it, and the bot is to speak up about it.
+    fn reports(&self, bot: &str, report: crate::chat::work::Report) {
+        let key = format!("work.{bot}");
+        let mut tasks: Vec<serde_json::Value> = self.hub.store.kv_get_json(&key).unwrap_or_default();
+        tasks.push(json!({
+            "id": report.task, "title": report.title, "brief": "x", "status": "done", "order": 1, "createdAt": 0,
+            "source": {"kind": "bot"}, "chat": {"group": {"id": self.group, "name": "Crew"}}, "report": report,
+        }));
+        self.hub.store.kv_set_json(&key, &tasks).unwrap();
+        let crew = crate::chat::work::FromGroup { id: self.group.clone(), name: "Crew".into() };
+        speak::report(&self.hub, bot, &crew, report);
+    }
+
+    /// How the group's lines say `task` stands, oldest first.
+    fn task_lines(&self, task: &str) -> Vec<String> {
+        let said = self.hub.store.messages_after(&Lane::main(&self.group), 0, 100).unwrap();
+        let of_task = said.iter().map(|e| &e.data["groupTask"]).filter(|line| line["task"] == task);
+        of_task.map(|line| line["status"].as_str().unwrap().to_owned()).collect()
+    }
+
     /// `member`'s group chat in the group.
     fn thread(&self, member: &str) -> String {
         chats::id(&self.group, member)
@@ -738,9 +758,8 @@ fn report(task: &str, text: &str) -> crate::chat::work::Report {
 async fn a_report_comes_back_to_the_group_and_who_it_names_answers_once() {
     let room = Room::with(&["a", "b", "c"]);
     let main = Lane::main(&room.group);
-    let crew = crate::chat::work::FromGroup { id: room.group.clone(), name: "Crew".into() };
     let done = crate::chat::work::Report { hops: 5, ..report("t1", "Done. SPEAK_NAME_B") };
-    speak::report(&room.hub, "a", &crew, done);
+    room.reports("a", done);
     room.until(|| room.replies(&main).len() >= 2, "a speaks and b answers").await;
     room.settle().await;
     let said = room.replies(&main);
@@ -757,14 +776,9 @@ async fn a_report_comes_back_to_the_group_and_who_it_names_answers_once() {
     assert!(room.replies(&main).iter().all(|(_, t)| !t.starts_with("Finished")), "no host line when it spoke");
 
     // Nothing to say: the room still sees the task end, from the host.
-    speak::report(&room.hub, "a", &crew, report("t2", "SPEAK_SILENT"));
-    room.until(
-        || room.hub.store.messages_after(&main, 0, 100).unwrap().iter().any(|e| e.data["groupTask"]["task"] == "t2"),
-        "the host's line",
-    )
-    .await;
-    let line = room.hub.store.messages_after(&main, 0, 100).unwrap().pop().unwrap();
-    assert_eq!(line.data["groupTask"]["status"], "done");
+    room.reports("a", report("t2", "SPEAK_SILENT"));
+    room.until(|| !room.task_lines("t2").is_empty(), "the host's line").await;
+    assert_eq!(room.task_lines("t2"), ["done"]);
     room.shutdown().await;
 }
 
@@ -772,11 +786,10 @@ async fn a_report_comes_back_to_the_group_and_who_it_names_answers_once() {
 async fn a_report_waits_for_the_running_room_turn_and_the_users_next_message_sends_it_home() {
     let room = Room::new();
     let main = Lane::main(&room.group);
-    let crew = crate::chat::work::FromGroup { id: room.group.clone(), name: "Crew".into() };
     // `a` holds the room turn (BLOCK) while its report arrives: it waits.
     room.send("@a BLOCK", None).await;
     room.until(|| room.hub.runtime(&room.thread("a")).status == BotStatus::Working, "a works").await;
-    speak::report(&room.hub, "a", &crew, report("t1", "Fixed it"));
+    room.reports("a", report("t1", "Fixed it"));
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(room.replies(&main).is_empty(), "the report waits its turn");
 
@@ -788,13 +801,12 @@ async fn a_report_waits_for_the_running_room_turn_and_the_users_next_message_sen
     }
     room.until(|| !room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().is_empty(), "a's own chat").await;
     room.settle().await;
-    let lines = room.hub.store.messages_after(&main, 0, 100).unwrap();
-    assert!(lines.iter().any(|e| e.data["groupTask"]["task"] == "t1" && e.data["groupTask"]["status"] == "done"));
+    assert_eq!(room.task_lines("t1"), ["done"]);
 
     // A member that left the group: its report goes to its own chat.
     room.hub.update_bot(&json!({"id": room.group, "members": ["b"]})).unwrap();
     let before = room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().len();
-    speak::report(&room.hub, "a", &crew, report("t2", "Also fixed"));
+    room.reports("a", report("t2", "Also fixed"));
     room.until(|| room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().len() > before, "home").await;
     room.shutdown().await;
 }
@@ -802,17 +814,60 @@ async fn a_report_waits_for_the_running_room_turn_and_the_users_next_message_sen
 #[tokio::test]
 async fn the_groups_stop_sends_a_waiting_report_home() {
     let room = Room::new();
-    let main = Lane::main(&room.group);
-    let crew = crate::chat::work::FromGroup { id: room.group.clone(), name: "Crew".into() };
     room.send("@a BLOCK", None).await;
     room.until(|| room.hub.runtime(&room.thread("a")).status == BotStatus::Working, "a works").await;
-    speak::report(&room.hub, "a", &crew, report("t1", "Fixed it"));
+    room.reports("a", report("t1", "Fixed it"));
     stop(&room.hub, &room.group);
     std::fs::write(room.dir.join("a").join("release"), "").unwrap();
     room.until(|| !room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().is_empty(), "a's own chat").await;
     room.settle().await;
-    let lines = room.hub.store.messages_after(&main, 0, 100).unwrap();
-    assert!(lines.iter().any(|e| e.data["groupTask"]["task"] == "t1" && e.data["groupTask"]["status"] == "done"));
+    assert_eq!(room.task_lines("t1"), ["done"]);
+    room.shutdown().await;
+}
+
+/// The user has a task start over, or removes it, while its report waits for the running room turn: nobody hears what
+/// it came to before, also when their next message sends what waits home.
+#[tokio::test]
+async fn a_waiting_report_that_was_taken_back_is_told_nowhere() {
+    let room = Room::new();
+    let release = || ["a", "b"].map(|member| room.dir.join(member).join("release"));
+    for user_writes in [false, true] {
+        room.send("@a BLOCK", None).await;
+        room.until(|| room.hub.runtime(&room.thread("a")).status == BotStatus::Working, "a works").await;
+        room.reports("a", report("t1", "Fixed it"));
+        room.hub.store.kv_set_json("work.a", &json!([])).unwrap();
+        if user_writes {
+            room.send("@b hello", None).await;
+        }
+        release().iter().for_each(|file| std::fs::write(file, "").unwrap());
+        room.settle().await;
+        let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
+        assert!(!prompts.contains("Fixed it") && room.task_lines("t1").is_empty(), "{prompts}");
+        release().iter().for_each(|file| std::fs::remove_file(file).unwrap());
+    }
+    assert!(room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().is_empty(), "nor does its own chat");
+    room.shutdown().await;
+}
+
+/// A task that went on is stopped before its member told the room of its last report: the room sees it stopped, and
+/// hears of that report once.
+#[tokio::test]
+async fn a_stopped_tasks_last_report_is_told_once() {
+    let room = Room::new();
+    let main = Lane::main(&room.group);
+    room.send("@a BLOCK", None).await;
+    room.until(|| room.hub.runtime(&room.thread("a")).status == BotStatus::Working, "a works").await;
+    room.reports("a", report("t1", "Fixed it"));
+    let mut tasks: Vec<serde_json::Value> = room.hub.store.kv_get_json("work.a").unwrap();
+    tasks[0]["status"] = "working".into();
+    room.hub.store.kv_set_json("work.a", &tasks).unwrap();
+    crate::chat::work::stop(&room.hub, "a", Some("t1")).unwrap();
+    std::fs::write(room.dir.join("a").join("release"), "").unwrap();
+    room.until(|| room.replies(&main).iter().any(|(_, text)| text == "Told the room"), "a tells of it").await;
+    room.settle().await;
+    let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
+    assert_eq!(prompts.matches("Fixed it").count(), 1, "{prompts}");
+    assert_eq!(room.task_lines("t1"), ["stopped"]);
     room.shutdown().await;
 }
 
@@ -909,7 +964,6 @@ async fn group_follow_ups_behind_a_long_turn_have_their_turns_after_it() {
 async fn a_report_behind_a_long_turn_is_told_after_it_or_at_home_once_the_user_writes() {
     let room = Room::new();
     let (hub, main) = (&room.hub, Lane::main(&room.group));
-    let crew = crate::chat::work::FromGroup { id: room.group.clone(), name: "Crew".into() };
     hub.groups.set_member_timeout(Duration::from_millis(50));
     let release = room.dir.join("a").join("release");
     let works = || hub.runtime(&room.thread("a")).status == BotStatus::Working;
@@ -920,7 +974,7 @@ async fn a_report_behind_a_long_turn_is_told_after_it_or_at_home_once_the_user_w
     hub.routines.due_for_test(hub, "a", Some(&room.group), "BLOCK");
     room.until(works, "a works").await;
     for task in ["t1", "t2"] {
-        speak::report(hub, "a", &crew, report(task, "Fixed it"));
+        room.reports("a", report(task, "Fixed it"));
         gives_up().await;
     }
     assert!(room.replies(&main).is_empty(), "a is still at the first");
@@ -932,14 +986,13 @@ async fn a_report_behind_a_long_turn_is_told_after_it_or_at_home_once_the_user_w
     std::fs::remove_file(&release).unwrap();
     hub.routines.due_for_test(hub, "a", Some(&room.group), "BLOCK");
     room.until(works, "a works").await;
-    speak::report(hub, "a", &crew, report("t3", "Fixed that too"));
+    room.reports("a", report("t3", "Fixed that too"));
     gives_up().await;
     assert!(at_home().is_empty(), "it waits for its turn there");
     room.send("@b hello", None).await;
     std::fs::write(&release, "").unwrap();
     room.until(|| !at_home().is_empty(), "a's own chat").await;
-    let lines = hub.store.messages_after(&main, 0, 100).unwrap();
-    assert!(lines.iter().any(|e| e.data["groupTask"]["task"] == "t3" && e.data["groupTask"]["status"] == "done"));
+    assert_eq!(room.task_lines("t3"), ["done"]);
     room.settle().await;
     room.shutdown().await;
 }

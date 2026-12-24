@@ -200,8 +200,8 @@ due.
 - It is a room turn of its own: right away when no room turn runs, else once the running one ends (after any late
   room turn waiting). Reports waiting for the same member join one turn; only reports from that group chat do.
 - The user's next message or the group's Stop drops one that hasn't started: a dropped report goes to the member's
-  own chat, so nothing its thread found is lost, and the group gets the host's end line; a dropped follow-up is
-  cancelled ("Follow-up cancelled").
+  own chat, and the group gets the host's end line; a dropped follow-up is cancelled ("Follow-up cancelled"). What a
+  task came to before the user has it start over, or drops it, is told in neither.
 - The member speaks first. The members its words @-mention each answer once, and what they say pulls nobody else in.
   The group's Limits (rounds, replies) apply.
 - A report the member passes on gets the host's end line in the group. One whose turn failed or never ran (its

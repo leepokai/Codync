@@ -342,6 +342,8 @@ pub fn stop_by(hub: &Arc<Hub>, bot: &str, id: Option<&str>, by: Stopper) -> Resu
                 let was_open = super::plan::is_open(task);
                 task.status = Status::Stopped;
                 task.ended_at = Some(now);
+                // Its report from before is on its way already: that isn't how this ended.
+                task.came_to(None);
                 // The user stopped a thread of their own: they know, so it isn't news.
                 if task.source.is_user() && by == Stopper::User {
                     task.read_at = Some(now);
@@ -430,7 +432,7 @@ pub fn retry(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
         task.set_aside(last);
         task.ended_at = None;
         task.result = None;
-        task.report = None;
+        task.came_to(None);
         task.earlier.retain(|report| report.outcome.is_ok());
         task.failure = None;
         task.cut_in = false;
@@ -527,17 +529,23 @@ mod tests {
             serde_json::from_value(json!({"task": "q", "title": "q", "outcome": outcome, "hops": 0, "at": at}))
                 .expect("a report")
         };
-        let failed = Task {
-            status: Status::Failed,
-            earlier: vec![report(1, json!({"Ok": "It builds."})), report(2, json!({"Err": "It was cut off."}))],
-            report: Some(report(3, json!({"Err": "It could not start."}))),
-            ..waits("q", "bot")
-        };
-        let (hub, _) = near_the_limit(1, &[working("w", 1, "bot"), failed]);
-        retry(&hub, "b1", "q").expect("waits again");
-        let task = &tasks::load(&hub.store, "b1")[1];
-        assert_eq!(task.status, Status::Waiting);
-        assert_eq!(task.unread().map(|report| report.at).collect::<Vec<_>>(), [1], "what it did before is still read");
+        // The user may have stopped or lost it in its thread after a report that nobody has read either.
+        for (last, still) in
+            [(json!({"Err": "It could not start."}), vec![1]), (json!({"Ok": "It passes."}), vec![1, 3])]
+        {
+            let over = Task {
+                status: Status::Failed,
+                earlier: vec![report(1, json!({"Ok": "It builds."})), report(2, json!({"Err": "It was cut off."}))],
+                report: Some(report(3, last)),
+                ..waits("q", "bot")
+            };
+            let (hub, _) = near_the_limit(1, &[working("w", 1, "bot"), over]);
+            retry(&hub, "b1", "q").expect("waits again");
+            let task = &tasks::load(&hub.store, "b1")[1];
+            assert_eq!(task.status, Status::Waiting);
+            let unread: Vec<_> = task.unread().map(|report| report.at).collect();
+            assert_eq!(unread, still, "what it did before is still read");
+        }
     }
 
     #[test]

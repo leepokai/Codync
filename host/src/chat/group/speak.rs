@@ -8,8 +8,9 @@
 //! cancelled. The member speaks first; who its words @-mention answer once, each, and what they say pulls nobody else
 //! in. When the member passes on a report, or the report went elsewhere, the group gets the host's line with how the
 //! task ended (`chat::group::work::ended`), so the room still sees it end; a report whose turn failed or never ran goes
-//! to the member's own chat too. All of that also for one whose turn the room stopped waiting for, once that is over. A
-//! follow-up whose member left the group runs in its own chat.
+//! to the member's own chat too. All of that also for one whose turn the room stopped waiting for, once that is over.
+//! What a task came to before the user has it start over, or removes it, is told nowhere any more. A follow-up whose
+//! member left the group runs in its own chat.
 
 use super::{Answer, Asked, Reply, TurnKind, ask_member, members};
 use crate::analytics::{self, Event};
@@ -55,6 +56,14 @@ impl Speak {
             }
             (_, other) => Some(other),
         }
+    }
+
+    /// Without the reports its member's box has no more ([`work::unread`]): the user had their task start over, or
+    /// removed it, while this waited. `None` when that leaves nothing to say.
+    fn still_to_say(self, hub: &Hub) -> Option<Self> {
+        let Why::Reports(reports) = &self.why else { return Some(self) };
+        let reports = work::unread(&hub.store, &self.member, reports);
+        (!reports.is_empty()).then_some(Self { why: Why::Reports(reports), ..self })
     }
 
     /// `group_spoke`'s `why`.
@@ -125,6 +134,7 @@ pub(super) fn dropped(hub: &Hub, group: &str, speaks: Vec<Speak>) {
 /// `speak` won't be heard in `group` (`outcome`): its reports go to the member's own chat, and the group gets each
 /// task's line; its follow-up runs in the member's own chat when it left the group, else it is cancelled.
 fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
+    let Some(speak) = speak.still_to_say(hub) else { return };
     let home = outcome == Outcome::Left || matches!(speak.why, Why::Reports(_));
     captured(hub, speak.kind(), outcome, home, 0);
     match speak.why {
@@ -190,6 +200,7 @@ pub(super) async fn run(
         fall_back(hub, group_id, speak, Outcome::Left);
         return Ok(());
     };
+    let Some(speak) = speak.still_to_say(hub) else { return Ok(()) };
     let chat = super::chats::id(group_id, &member.id);
     let what = match self::asked(hub, &chat, &speak) {
         Ok(Some(what)) => what,
@@ -232,22 +243,23 @@ pub(super) async fn run(
     last.unwrap_or_else(|| Reply::of(&member, text)).alert(hub, group_id, source)
 }
 
-/// The turn `speak` had in `group` is over, as `outcome` says, and with it the reports it was about. Whether they went to
-/// the member's own chat.
+/// The turn `speak` had in `group` is over, as `outcome` says, and with it the reports it was about, but for those
+/// taken back meanwhile. Whether they went to the member's own chat.
 fn settled(hub: &Hub, group: &str, speak: &Speak, outcome: Outcome) -> bool {
     let Why::Reports(reports) = &speak.why else { return false };
+    let reports = work::unread(&hub.store, &speak.member, reports);
     // Its turn failed or never ran: it may never have seen them.
     if outcome == Outcome::Failed {
-        hand_home(hub, &speak.member, group, reports);
-        return true;
+        hand_home(hub, &speak.member, group, &reports);
+        return !reports.is_empty();
     }
     // It passed: the room still sees each task end.
     if outcome == Outcome::Silent {
-        for report in reports {
+        for report in &reports {
             ended_line(hub, &speak.member, group, report);
         }
     }
-    work::reported(hub, &speak.member, reports);
+    work::reported(hub, &speak.member, &reports);
     false
 }
 

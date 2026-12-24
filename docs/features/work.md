@@ -232,8 +232,10 @@ bot can say what it is doing and place an `after` without a tool call.
   task starts again from the new brief, at the front (`cutIn` stays as it was).
 - **Stop** (`stopWork`, `steer_task stop`): the task is `stopped`; a working one's thread is stopped. Without a task,
   `stopWork` stops every task that is working or waiting. Tasks that followed a stopped one become ordinary.
-- **Drop** (`dropWork`): a waiting or ended task leaves the box. A working one is refused: stop it first.
-- **Try again** (`retryWork`): a stopped or failed task goes back to waiting, last, and starts in a new thread.
+- **Drop** (`dropWork`): a waiting or ended task leaves the box, with its reports. A working one is refused: stop it
+  first.
+- **Try again** (`retryWork`): a stopped or failed task goes back to waiting, last, and starts in a new thread. What
+  went wrong before is no longer told.
 
 A thread that gives its task up is told to stop; when its turn has ended, the dispatcher clears it away. Until then it
 still counts toward `maxThreads` (`dispatch::capacity` counts a thread whose turn runs with no task at work), so the task that replaces it
@@ -481,11 +483,10 @@ which sounds at the Important level), one on other conversations' conclusions as
 silent. Since the report comes by itself, the bot is told not to set a
 [follow-up](follow-ups.md#not-for-the-bots-own-tasks) to wait for a task, and one it sets while its tasks are under
 way says so in its answer. Each report is kept on the task until the turn that read it ended, or its conclusion is kept: a
-host restart before then sends it again, through the conversation. A conclusion waits in the store until a turn of
-the chat read it to its end: a Stop keeps one still queued for its turn (a bot ⇄ bot conversation's too), and one
-whose turn was stopped or failed is read with the chat's next conclusions or at the next host start, so what the
-thread found isn't lost with a turn. The chat's turn carries the report's chain on (`Conclusion::hops`), so the
-[usage brake](usage-limits.md#usage-brakes) still sees a lead that keeps handing work on.
+host restart before then sends it again. A conclusion waits in the store until a turn of the chat read it to its end: a
+Stop keeps one still queued for its turn (a bot ⇄ bot conversation's too), and one whose turn was stopped or failed is
+read with the chat's next conclusions or at the next host start. The chat's turn carries the report's chain on
+(`Conclusion::hops`), so the [usage brake](usage-limits.md#usage-brakes) still sees a lead that keeps handing work on.
 A task the user stopped reports nothing. Reports are `from: host`: memory and dreaming don't take them as the user's words. A
 report of a task that worked in a [worktree](#worktrees) says where its changes are (the branch and the folder,
 unless its report says it merged them as the project's own rules ask), that the worktree had none and was removed,

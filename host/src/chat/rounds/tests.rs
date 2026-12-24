@@ -1786,8 +1786,9 @@ async fn a_report_whose_turn_restarts_cut_off_twice_answers_its_question() {
     let (_, turn) = talk.begins(page);
     assert!(turn.page.is_some_and(|of| of.is_cut_off()) && talk.question("q").waits());
     next_host();
-    let q = talk.question("q");
-    assert_eq!((q.state, q.answer.as_deref()), (State::Answered, Some("It builds.")), "{:?}", q.detail);
+    let (question, said) = (talk.question("q"), talk.hub.store.messages_after(&Lane::main(page), 0, 50).unwrap());
+    assert_eq!(question.state, State::Answered, "{:?}", question.detail);
+    assert_eq!(said.last().expect("the answer").data["text"], "It builds.", "the page has it");
     assert_eq!((talk.due(page), talk.homes_hear()), (vec![], vec![]));
     assert!(work::report_of(&talk.hub.store, "b", "task").is_none());
 }

@@ -17,10 +17,30 @@ import os
 import pathlib
 import sys
 import time
+import typing
 
 # The most minutes of waiting a step isn't charged for.
 MAX_QUEUED = 120
 USAGE = 64
+
+
+class Reading(typing.NamedTuple):
+    """What the clock says; every time in seconds, `queued` the part that doesn't count."""
+    step: str
+    limit: float
+    worked: float
+    queued: float
+
+    @property
+    def over(self):
+        return self.worked >= self.limit
+
+    def __str__(self):
+        def minutes(seconds):
+            return f"{seconds // 60:.0f}m"
+
+        left = f"limit={minutes(self.limit)}" if self.over else f"left={minutes(self.limit - self.worked)}"
+        return f"{self.step}{' over' if self.over else ''} worked={minutes(self.worked)} {left} queued={minutes(self.queued)}"
 
 
 def clock_file(folder):
@@ -58,8 +78,8 @@ def union(spans, start):
 
 
 def read(folder):
-    """(step, limit, seconds worked, seconds not counted) of the step at work in this worktree; None without one, or
-    once so long has passed that no step can still be at it."""
+    """The Reading of the step at work in this worktree; None without one, or once so long has passed that no step can
+    still be at it."""
     file = clock_file(folder)
     if not file or not file.exists():
         return None
@@ -68,13 +88,7 @@ def read(folder):
     if passed > 2 * limit + MAX_QUEUED * 60:
         return None
     queued = min(union(spans, head["started"]), MAX_QUEUED * 60)
-    return head["step"], limit, passed - queued, queued
-
-
-def words(step, limit, worked, queued):
-    over = worked >= limit
-    left = "limit=%dm" % (limit // 60) if over else "left=%dm" % ((limit - worked) // 60)
-    return f"{step}{' over' if over else ''} worked={worked // 60:.0f}m {left} queued={queued // 60:.0f}m"
+    return Reading(head["step"], limit, passed - queued, queued)
 
 
 def main(args):
@@ -86,7 +100,7 @@ def main(args):
         start(file, args[1], int(args[2]))
     elif len(args) == 2 and args[0] == "queued":
         now = read(folder)
-        print(int(now[3] // 60) if now and now[0] == args[1] else 0)
+        print(int(now.queued // 60) if now and now.step == args[1] else 0)
         return 0
     elif args:
         print(__doc__, file=sys.stderr)
@@ -95,8 +109,8 @@ def main(args):
     if not now:
         print("STEP none")
         return 0
-    print(f"STEP {words(*now)}")
-    return int(now[2] >= now[1])
+    print(f"STEP {now}")
+    return int(now.over)
 
 
 if __name__ == "__main__":

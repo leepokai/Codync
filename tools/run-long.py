@@ -243,10 +243,10 @@ def wait(folder, budget, process=None):
     try:
         line, text, code = watch(folder, budget, process, held)
     finally:
-        for span_of_wait in held:
-            clock.held_up(cwd, *span_of_wait)
+        for since, until in held:
+            clock.held_up(cwd, since, until)
     now = clock.read(cwd)
-    print(line + (f' step="{clock.words(*now)}"' if now else ""))
+    print(line + (f' step="{now}"' if now else ""))
     if text:
         print(text)
     return code

@@ -22,7 +22,8 @@ let loginProfile = null
 
 leavingNothing(async () => {
   // Refused while a usage check still runs on the login profile.
-  if (loginProfile) await until(() => api('removeLoginProfile', { loginProfile }).catch(() => null), { timeout: 20_000, what: 'the login profile removed' }).catch(console.error)
+  const removed = () => api('removeLoginProfile', { loginProfile }).catch(() => null)
+  if (loginProfile) await until(removed, { timeout: 20_000, what: 'the login profile removed' }).catch(console.error)
   // Back to the sandbox's own choice: none, unless it had made one.
   if (shownBefore) store('UPDATE kv SET v = ? WHERE k = ?', shownBefore.v, SHOWN)
   else store('DELETE FROM kv WHERE k = ?', SHOWN)

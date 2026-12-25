@@ -27,7 +27,7 @@ let assistants = account()
 /** The seeding under way or done since a phone last changed an assistant. */
 let seeded = null
 let botId = null
-const cloudWasOn = (await api('cloudStatus')).enabled
+const cloudBefore = await api('cloudStatus')
 
 const { computerId } = await api('hello')
 const routes = {
@@ -101,17 +101,17 @@ leavingNothing(async () => {
   }
   // Off the host too, with their letters.
   for (const { clientId } of await listed().catch(() => [])) await api('forgetAssistant', { clientId }).catch(() => {})
-  await api('setCloud', { enabled: cloudWasOn }).catch(() => {})
+  await api('setCloud', { enabled: cloudBefore.enabled }).catch(() => {})
 })
 
 const needs = `the host's cloud must be the stand-in at ${url} (CODYNC_CLOUD_URL=${url} npm run dev -- --cdp --cloud)`
 // Listening first, so a host turned on below finds it, and one already on another cloud is left alone.
 server.listen(standInPort, '127.0.0.1')
 await Promise.race([once(server, 'listening'), once(server, 'error').then(([error]) => notHere(`${needs}; port ${standInPort}: ${error.code}`))])
-if (cloudWasOn && (await api('cloudStatus')).url !== url) notHere(needs)
+if (cloudBefore.enabled && cloudBefore.url !== url) notHere(needs)
 const status = await api('setCloud', { enabled: true })
 if (status.url !== url) {
-  await api('setCloud', { enabled: cloudWasOn })
+  await api('setCloud', { enabled: cloudBefore.enabled })
   notHere(needs)
 }
 const { bot } = await api('createBot', {

@@ -51,8 +51,9 @@ export function repeated(runs, value = '1') {
 
 /**
  * The runs `flows` need, in order: flows that keep the app's state, split so no two in one run name a variable for
- * different values; then each flow with a setup script (one phone at a time when it is `alone` too); then each flow that runs alone (`alone`: one phone at a time);
- * then those that clear the state. On one phone every flow is alone, so those join the first runs, at their end.
+ * different values; then each flow with a setup script (one phone at a time when it is `alone` too); then each flow
+ * that runs alone (`alone`: one phone at a time); then those that clear the state. On one phone every flow is alone, so
+ * those join the first runs, at their end.
  */
 export function planRuns(flows, phones) {
   const runs = []

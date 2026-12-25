@@ -178,6 +178,8 @@ pub struct Turn {
     own_row: bool,
     /// It began ([`started`]).
     begun: bool,
+    /// Its question had ended before it began, so whoever asked hears nothing of what it reads.
+    late: bool,
 }
 
 impl Turn {

@@ -261,9 +261,9 @@ fn carries(letter: Letter, question: &Question) -> Letter {
     }
     let place = question.place();
     let name = if place == question.page { HERE } else { &place };
-    // By its round too: the next one there doesn't have what this one held.
-    let round = question.from.as_ref().filter(|from| from.page == place).map(|from| format!(" {}", from.round));
-    letter.meta(json!({"askedIn": format!("{name}{}", round.unwrap_or_default())}))
+    // Its round beside it: the next one there doesn't have what this one held. A 2.65.0 host reads the name alone.
+    let round = question.from.as_ref().filter(|from| from.page == place).map(|from| from.round);
+    letter.meta(json!({"askedIn": name, "askedRound": round}))
 }
 
 /// Hands `letter`, which carries the question of its id, to its computer, or leaves it waiting for one that is away.
@@ -307,7 +307,7 @@ fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
         to: m.from.clone(),
         request: m.id.clone(),
         from: m.to.clone(),
-        asked_in: meta(m, "askedIn").and_then(|place| Some(place.as_str()?.to_owned())),
+        asked_in: asked_in(m),
     };
     if let Some(session) = hub.network.sessions.by_address(&hub.store, &m.to) {
         return to_session(hub, &session, m, &back);
@@ -386,6 +386,14 @@ fn replied(hub: &Hub, network: &str, id: &str, m: &Message) -> Result<bool> {
 
 fn meta<'a>(m: &'a Message, key: &str) -> Option<&'a Value> {
     m.meta.as_ref()?.get(key)
+}
+
+/// What the computer letter `m` is from calls the place its question was asked in, by its round where it has any
+/// ([`carries`]).
+fn asked_in(m: &Message) -> Option<String> {
+    let place = meta(m, "askedIn")?.as_str()?;
+    let round = meta(m, "askedRound").and_then(Value::as_i64);
+    Some(round.map_or_else(|| place.to_owned(), |round| format!("{place} {round}")))
 }
 
 /// A letter for a coding agent's session here goes to its mailbox, under its own id: the session
@@ -1144,16 +1152,20 @@ mod tests {
         let hub = hub();
         let mut question = asks(&hub, "q1", None);
         question.letter.as_mut().expect("a letter carries it").level = Access::Ask;
-        let mut asked_in = |page: Option<(&str, i64)>| {
+        let mut goes = |page: Option<(&str, i64)>| {
             question.from = page.map(|(page, round)| Place { page: page.to_owned(), round });
             let letter = Letter::new("ada", "rev@laptop".parse().expect("an address"), "look");
-            carries(letter, &question).meta.expect("a held question says where")["askedIn"].clone()
+            let meta = carries(letter, &question).meta.expect("a held question says where");
+            let place = meta["askedIn"].as_str().expect("a name").to_owned();
+            let there = asked_in(&Message { meta: Some(meta), ..came("q1", RequestStatus::Sent, "look", Access::Ask) });
+            (place, there.expect("a place"))
         };
+        let named = |place: &str, there: &str| (place.to_owned(), there.to_owned());
         let page = hub.store.question("q1").expect("read").expect("kept").page;
-        assert_eq!(asked_in(Some(("p", 1))), "p 1");
-        assert_eq!(asked_in(Some(("p", 2))), "p 2");
-        assert_eq!(asked_in(Some((&page, 2))), "here 2");
-        assert_eq!(asked_in(None), "ada", "a chat has no rounds");
+        assert_eq!(goes(Some(("p", 1))), named("p", "p 1"));
+        assert_eq!(goes(Some(("p", 2))), named("p", "p 2"));
+        assert_eq!(goes(Some((&page, 2))), named(HERE, "here 2"), "a 2.65.0 host knows it by that name alone");
+        assert_eq!(goes(None), named("ada", "ada"), "a chat has no rounds");
     }
 
     /// Why it failed may repeat what others said there: from another computer or to it, it is told only where nothing

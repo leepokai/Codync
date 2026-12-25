@@ -40,6 +40,7 @@ impl Turn {
             left_out: false,
             own_row: false,
             begun: false,
+            late: false,
         }
     }
 
@@ -270,10 +271,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             if reports.is_empty() {
                 return Ok(Ready::Over);
             }
-            // What was over before is told of none of this: only what still waits is this turn's to answer.
-            if question.is_none() {
-                of.question = None;
-            }
+            of.late = question.is_none();
             let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
             brings.join(&Levels::of_others(strictest(reports)));
             of.reported = reports.last().map(|r| Reported { title: r.title.clone(), failed: r.failed() });
@@ -348,7 +346,8 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
     let running = (!again).then(|| Running {
         cut: of.cut_off,
         follow_up: matches!(of.why, Cause::FollowUp(_)).then(chain).flatten(),
-        ..Running::of(of.why.clone(), of.question.clone(), hops)
+        // The next host has it answer nothing that was over before.
+        ..Running::of(of.why.clone(), of.question.clone().filter(|_| !of.late), hops)
     });
     let (owed, reported) = (of.owed.take(), of.reported.take());
     let pages = hub.rounds.locked();
@@ -449,14 +448,14 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let said = result.as_ref().ok().and_then(Option::clone).map(|text| conclusion::outward(&text));
     // Whoever asked for the work hears what came of it, also from a message of this turn's that answered them; else its
     // home does as the round ends, whatever its fork hands on.
-    let answered = of.question.as_ref().filter(|_| question.is_none()).is_some_and(|id| {
+    let answered = of.question.as_ref().filter(|_| question.is_none() && !of.late).is_some_and(|id| {
         let asked = hub.store.question(id).ok().flatten();
         asked.is_some_and(|asked| asked.state == State::Answered)
     });
     let owed = (question.is_none() && !answered)
         .then(|| Said::of(came(&reports), strictest(&reports), turn.asked.hops))
         .flatten();
-    let mut told = result.is_ok();
+    let mut told = result.is_ok() || answered;
     let saved = hub.change_rounds(|c| {
         c.side(page, of.round, side, |round, state| {
             told &= question.is_some() || answered || round.state == RoundState::Open;
@@ -621,7 +620,8 @@ fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<(V
         } else {
             continue;
         }
-        level = stricter(level, reply.hold().access());
+        // Words that quote the question are held by that also where nothing came of it.
+        level = stricter(level, stricter(question.level(), reply.hold().access()));
     }
     Some((ended, Said::of(answers.join("\n\n"), level, hops)?))
 }

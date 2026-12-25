@@ -735,8 +735,23 @@ async fn a_message_to_whoever_asked_is_the_answer_unless_work_for_it_still_runs(
     talk.ends(&side, &turn, Ok(Some("It takes a build.")), false);
     talk.works("b", "task", Some("q2"), Some(Ok("Built: 42.")));
     talk.reports("b", page, "task");
-    talk.begins(page);
+    let (side, turn) = talk.begins(page);
     assert_eq!(says("Done: 42.", None), "completed");
+    talk.ends(&side, &turn, Ok(None), false);
+    assert!(talk.settles(page));
+    assert_eq!(talk.homes_hear(), Vec::<String>::new(), "Ada has it: Bo's chat hears no report of it beside that");
+
+    // One that came once its question was answered is no part of that answer.
+    talk.asks("q3", "a", "b", &With::default());
+    let (side, turn) = talk.begins(page);
+    talk.works("b", "task", Some("q3"), None);
+    assert_eq!(says("It's 43.", Some("q3")), "completed");
+    talk.ends(&side, &turn, Ok(None), false);
+    talk.works("b", "task", Some("q3"), Some(Ok("Built: 44.")));
+    talk.reports("b", page, "task");
+    talk.runs(page, Ok(None));
+    assert!(talk.settles(page));
+    assert_eq!(talk.homes_hear(), ["b: Built: 44."]);
 }
 
 #[tokio::test]
@@ -1053,6 +1068,19 @@ async fn every_turn_of_a_side_adds_to_the_one_conclusion_its_home_hears() {
     talk.restarts();
     assert!(talk.settles(page));
     assert_eq!(talk.homes_hear(), ["b: Before it went down."], "once");
+}
+
+/// What the page keeps for a chat of an answer its fork read is held as the answer would be if it went there by itself.
+#[tokio::test]
+async fn an_answer_kept_for_a_chat_is_held_by_the_rules_it_was_read_under() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.asks("which colour?", "a", "b", &With::default());
+    crate::access::set_local(&talk.hub.store, Level::Ask).unwrap();
+    talk.runs(page, Ok(Some("Blue.")));
+    talk.begins(page);
+    let owed = talk.round(page).side("a").owed;
+    assert_eq!(owed.iter().map(|owed| owed.said.level).collect::<Vec<_>>(), [Access::Ask]);
 }
 
 /// A bot's own chat asked, and the answer is held below Allow: its fork on the page reads it, and the chat hears it once,
@@ -1762,6 +1790,26 @@ async fn the_next_host_asks_again_what_hadnt_started_and_goes_on_once_with_a_tur
     talk.runs(page, Ok(Some("Yes.")));
     assert_eq!(talk.question("waiting").state, State::Answered);
     assert!(talk.settles(page));
+}
+
+/// The page says so once nobody answers what the user wrote there any more.
+#[tokio::test]
+async fn the_user_is_told_when_their_turn_was_cut_off_twice() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    let row = conversation::get(&talk.hub.store, page).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Bo is it ready?"})).unwrap();
+    talk.begins(page);
+    talk.has_session(page, "b");
+    let told = || {
+        let said = talk.hub.store.history(page, i64::MAX, 20).unwrap();
+        said.iter().filter(|e| e.data["text"].as_str().is_some_and(|text| text.contains(INTERRUPTED))).count()
+    };
+    talk.restarts();
+    talk.begins(page);
+    assert_eq!(told(), 0, "it goes on once");
+    talk.restarts();
+    assert_eq!((told(), talk.due(page)), (1, vec![]));
 }
 
 /// The turn that was to tell of a report comes to nothing for good: the report is the answer, and is told nowhere else.

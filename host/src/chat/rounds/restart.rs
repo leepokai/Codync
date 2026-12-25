@@ -7,13 +7,13 @@
 use super::ask::{self, End};
 use super::{Coming, Due, Left, go, meant, settle, turn};
 use crate::analytics::errors::host_error;
-use crate::chat::group::chats;
+use crate::chat::group::{self, chats};
 use crate::chat::team::conversation;
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::store::rounds::{Back, Cause, Question, Reason, Round, Running, Via};
 use crate::store::{EntryKind, INTERRUPTED, Lane};
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -105,6 +105,10 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
         if let Err(error) = over {
             tracing::warn!(chat, error = format!("{error:#}"), "couldn't end a turn a restart cut off");
         }
+    }
+    if running.why == Cause::User {
+        // No question of theirs says so.
+        group::couldnt_answer(hub, &Lane::main(&round.page), &hub.bot_name(side), &anyhow!(INTERRUPTED));
     }
     let end = End::failed(Reason::Restart, INTERRUPTED);
     turn::comes_to_nothing(hub, &round.page, side, &running.why, running.question.as_deref(), true, &end);

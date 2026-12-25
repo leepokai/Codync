@@ -28,6 +28,9 @@ apart also at the same level: by default two computers hold each other at *Auto*
 whose words hold an answer. One nobody else had a part in carries none, however strict the two computers are with each
 other.
 
+On its page the answer is held by all its turn had read, also what came from whoever asked: a later round there may be
+somebody else's.
+
 The rules between a page's two sides are no part of it. How whoever asked reads the answer is its own computer's rule, read
 as it is then (`team::heard`); here on one computer the question's own level counts too (`Question::level`).
 
@@ -47,10 +50,13 @@ too.
 ## What the letters say
 
 - **A question** goes at the level of the turn that asked (`Letter::level`). Where that holds anything, it names where it
-  was asked too (`meta.askedIn`: a page or thread's task of the asking computer, or `here` for a question back on the two
-  sides' own page). The name tells that computer's questions apart and decides nothing about where an answer goes. A
+  was asked too (`meta.askedIn`: a page of the asking computer and the number of its round, a thread's task, or `here`
+  and the round for a question back on the two sides' own page). Each round is a place of its own, since a later one
+  doesn't have what an earlier one held. The name tells that computer's questions apart and decides nothing about where
+  an answer goes. A
   2.65.0 host also says how others' words in it are held (`meta.others`), which joins its level.
-- **An answer** goes at what it carries, and says so (`meta.others`). One that names no level comes from an agent that
+- **An answer** goes at what it carries, and says so (`meta.others`). One signed by another agent than the one that was
+  asked is held by the rules for its sender beside that (`remote::replied`). One that names no level comes from an agent that
   can't: a coding agent's session, or a computer from before 2.65.0. Nothing is guessed for it: what a bot writes to
   either by itself brings no others' held words (the first gets [only its own](agents-nothing-can-hold.md) back, the
   second takes none).

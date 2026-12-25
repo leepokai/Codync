@@ -352,8 +352,13 @@ pub fn end(hub: &Hub, id: &str, end: &End) -> bool {
 pub(crate) fn end_after(hub: &Hub, id: &str, end: &End, hops: u8) -> bool {
     let ended = {
         let _pages = hub.rounds.locked();
-        close(hub, id, end, |question| question.hops = question.hops.max(hops))
+        close(hub, id, end, None, |question| question.hops = question.hops.max(hops))
     };
+    ended_as(hub, ended)
+}
+
+/// What follows once [`close`] wrote that a question ended. Whether it did.
+fn ended_as(hub: &Hub, ended: Option<Question>) -> bool {
     let Some(question) = ended else { return false };
     over(hub, &question);
     settle::settle(hub, &question.page);
@@ -365,7 +370,7 @@ pub(crate) fn refused(hub: &Hub, id: &str, why: &anyhow::Error) {
     let end = End::failed(Reason::Refused, format!("{why:#}"));
     let ended = {
         let _pages = hub.rounds.locked();
-        close(hub, id, &end, |question| question.heard = true)
+        close(hub, id, &end, None, |question| question.heard = true)
     };
     let Some(question) = ended else { return };
     count(hub, &question);
@@ -373,9 +378,15 @@ pub(crate) fn refused(hub: &Hub, id: &str, why: &anyhow::Error) {
     settle::settle(hub, &question.page);
 }
 
-/// Writes that question `id` ended as `end` says, and what `also` changes of it, under the pages' lock. None when it
-/// ended already.
-fn close(hub: &Hub, id: &str, end: &End, also: impl FnOnce(&mut Question)) -> Option<Question> {
+/// Writes that question `id` ended as `end` says, with `line` on its page, or else what `end` shows there by itself, and
+/// what `also` changes of it, under the pages' lock. None when it ended already.
+fn close(
+    hub: &Hub,
+    id: &str,
+    end: &End,
+    line: Option<(EntryKind, Value)>,
+    also: impl FnOnce(&mut Question),
+) -> Option<Question> {
     let question = match hub.store.question(id) {
         Ok(question) => question.filter(Question::waits)?,
         Err(error) => {
@@ -383,7 +394,7 @@ fn close(hub: &Hub, id: &str, end: &End, also: impl FnOnce(&mut Question)) -> Op
             return None;
         }
     };
-    let line = end.line(hub, &question);
+    let line = line.or_else(|| end.line(hub, &question));
     let mut ended = question;
     also(&mut ended);
     let saved = hub.change_rounds(|c| finish(c, &mut ended, end, line.as_ref()));
@@ -687,10 +698,16 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
     // Its turn has the reports it reads in hand.
     let turn = hub.store.open_round(&question.page)?.and_then(|round| round.side(&question.recipient).turn);
     let read = turn.as_ref().map(|turn| turn.why.reports()).unwrap_or_default();
-    let held = Heard::on(hub, &question.page, &question.recipient).besides(question);
+    let heard = Heard::on(hub, &question.page, &question.recipient);
+    let held = heard.besides(question);
+    // A later round reads it on the page, whoever asks there then: it is held by all its turn had read, as anything else
+    // that turn says is.
+    let line = |text: &str| {
+        let level = stricter(question.asked.strictest(), heard.level());
+        (EntryKind::Agent, message(hub, &question.recipient, text, level))
+    };
     if !named && left_for(hub, &hub.store.open_questions()?, question, read) {
-        let end = End::Answered { text: text.to_owned(), held: held.clone(), shown: false };
-        let line = end.line(hub, question).ok_or_else(gone)?;
+        let line = line(text);
         let _pages = hub.rounds.locked();
         hub.change_rounds(|c| {
             let mut kept = c.question(id)?.filter(Question::waits).ok_or_else(gone)?;
@@ -706,8 +723,14 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
                      once that is back and your turn on it ends, or now when you name the request in replyTo.",
         }));
     }
-    let answer = End::Answered { text: team::conclusion::outward(text), held, shown: false };
-    ensure!(end(hub, id, &answer), gone());
+    let text = team::conclusion::outward(text);
+    let line = line(&text);
+    let answer = End::Answered { text, held, shown: true };
+    let ended = {
+        let _pages = hub.rounds.locked();
+        close(hub, id, &answer, Some(line), |_| {})
+    };
+    ensure!(ended_as(hub, ended), gone());
     // interface-text-ok: the bot that answered reads it
     Ok(json!({"requestId": id, "status": team::RequestStatus::Completed, "note": "Delivered as your reply."}))
 }

@@ -259,8 +259,11 @@ fn carries(letter: Letter, question: &Question) -> Letter {
     if !level.is_ceiling() {
         return letter;
     }
-    let from = question.place();
-    letter.meta(json!({"askedIn": if from == question.page { HERE } else { &from }}))
+    let place = question.place();
+    let name = if place == question.page { HERE } else { &place };
+    // By its round too: the next one there doesn't have what this one held.
+    let round = question.from.as_ref().filter(|from| from.page == place).map(|from| format!(" {}", from.round));
+    letter.meta(json!({"askedIn": format!("{name}{}", round.unwrap_or_default())}))
 }
 
 /// Hands `letter`, which carries the question of its id, to its computer, or leaves it waiting for one that is away.
@@ -295,7 +298,7 @@ pub async fn listen(hub: Arc<Hub>, network: String, left: Vec<Question>, mut inb
 
 fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
     if let Some(id) = m.reply_to.as_deref()
-        && replied(hub, id, m)?
+        && replied(hub, network, id, m)?
     {
         return Ok(());
     }
@@ -339,7 +342,7 @@ fn take(hub: &Arc<Hub>, network: &str, m: &Message) -> Result<()> {
 
 /// Whether letter `m` was what came of request `id`, one of this computer's: a mailbox's, or a bot's or thread's
 /// question, which it ends. One that came of a question given up meanwhile isn't.
-fn replied(hub: &Hub, id: &str, m: &Message) -> Result<bool> {
+fn replied(hub: &Hub, network: &str, id: &str, m: &Message) -> Result<bool> {
     let status: Option<RequestStatus> =
         m.meta.as_ref().and_then(|meta| serde_json::from_value(meta["codync"].clone()).ok());
     if hub.waiting.take(id) {
@@ -351,22 +354,21 @@ fn replied(hub: &Hub, id: &str, m: &Message) -> Result<bool> {
         return Ok(true);
     }
     let Some(question) = hub.store.question(id)?.filter(leaves) else { return Ok(false) };
+    // Whoever hears it is held by what the rules let the agent that was asked do (`team::heard`). Another one's words are
+    // held by its own rules beside that.
+    let asked = target_of(hub, &question).is_some_and(|to| to.network == network && to.address == m.from);
+    let held = Levels::of_others(if asked { m.level } else { stricter(m.level, m.access) });
     let end = match status {
         Some(RequestStatus::Cancelled) => {
             let why = format!("{} was stopped before finishing. Partial work may have happened.", question.name);
             End::failed(Reason::Stopped, why)
         }
-        Some(RequestStatus::Failed) => {
-            End::Failed { why: m.body.clone(), reason: Reason::Error, held: Levels::of_others(m.level) }
-        }
+        Some(RequestStatus::Failed) => End::Failed { why: m.body.clone(), reason: Reason::Error, held },
         // An answer, also from an agent that isn't a Codync bot (it sends no `meta`), at the level others' words in it
         // have there. For one that names none nothing is guessed: what a bot writes to such an agent by itself brings
         // others' held words only to who can be held to them (`conversation::carried_to`). What the rules let that
         // computer do holds whoever reads it, as they are then (`team::heard`).
-        _ => {
-            let held = Levels::of_others(m.level);
-            End::Answered { text: truncate(&m.body, MAX_MESSAGE_BYTES), held, shown: false }
-        }
+        _ => End::Answered { text: truncate(&m.body, MAX_MESSAGE_BYTES), held, shown: false },
     };
     if rounds::end_after(hub, id, &end, m.hops) {
         return Ok(true);
@@ -971,6 +973,7 @@ mod tests {
     use super::super::{BotReply, WITHHELD, WITHHELD_ELSEWHERE};
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+    use crate::store::rounds::Place;
     use codync_network::Connector;
 
     /// `ada` asks an agent elsewhere, or the session of this key here.
@@ -1091,7 +1094,7 @@ mod tests {
     async fn what_came_of_a_question_is_taken_once_however_often_it_is_sent() {
         let hub = hub();
         let comes = |id: &str, status: RequestStatus, body: &str| {
-            replied(&hub, id, &came(id, status, body, Access::Allow)).expect("read")
+            replied(&hub, "n", id, &came(id, status, body, Access::Allow)).expect("read")
         };
         let said = [
             ("answered", RequestStatus::Completed, "done", (State::Answered, None)),
@@ -1109,6 +1112,50 @@ mod tests {
         assert!(!comes("given up", RequestStatus::Failed, "Couldn't finish"), "its chat hears that as a note");
     }
 
+    /// Another agent there, or on another network, may name the question too: the rules for that one hold what it says,
+    /// beside those for the agent that was asked.
+    #[tokio::test]
+    async fn an_answer_from_another_agent_than_the_one_asked_is_held_by_its_own_rules() {
+        let hub = hub();
+        let from = |agent: &str, id: &str, status: RequestStatus| {
+            let from = agent.parse().expect("an address");
+            Message { from, access: Access::Ask, ..came(id, status, "done", Access::Allow) }
+        };
+        let cases = [
+            ("the one asked", "n", "rev@laptop", Access::Allow),
+            ("another agent", "n", "eve@laptop", Access::Ask),
+            ("another computer", "n", "rev@desktop", Access::Ask),
+            ("another network", "m", "rev@laptop", Access::Ask),
+        ];
+        for (case, network, agent, held) in cases {
+            for status in [RequestStatus::Completed, RequestStatus::Failed] {
+                let id = format!("{case} {status:?}");
+                asks(&hub, &id, None);
+                assert!(replied(&hub, network, &id, &from(agent, &id, status)).expect("read"), "{id}");
+                assert_eq!(hub.store.question(&id).expect("read").expect("kept").held.strictest(), held, "{id}");
+            }
+        }
+    }
+
+    /// The computer that is asked keeps what each place says apart by its name. A later round on a page doesn't have what
+    /// an earlier one held, so it isn't that place any more.
+    #[tokio::test]
+    async fn a_letter_names_the_round_its_question_was_asked_in() {
+        let hub = hub();
+        let mut question = asks(&hub, "q1", None);
+        question.letter.as_mut().expect("a letter carries it").level = Access::Ask;
+        let mut asked_in = |page: Option<(&str, i64)>| {
+            question.from = page.map(|(page, round)| Place { page: page.to_owned(), round });
+            let letter = Letter::new("ada", "rev@laptop".parse().expect("an address"), "look");
+            carries(letter, &question).meta.expect("a held question says where")["askedIn"].clone()
+        };
+        let page = hub.store.question("q1").expect("read").expect("kept").page;
+        assert_eq!(asked_in(Some(("p", 1))), "p 1");
+        assert_eq!(asked_in(Some(("p", 2))), "p 2");
+        assert_eq!(asked_in(Some((&page, 2))), "here 2");
+        assert_eq!(asked_in(None), "ada", "a chat has no rounds");
+    }
+
     /// Why it failed may repeat what others said there: from another computer or to it, it is told only where nothing
     /// holds that.
     #[tokio::test]
@@ -1121,7 +1168,7 @@ mod tests {
         for (level, comes, goes) in levels {
             let id = format!("{level:?}");
             asks(&hub, &id, None);
-            assert!(replied(&hub, &id, &came(&id, RequestStatus::Failed, "Tests fail.", level)).expect("read"));
+            assert!(replied(&hub, "n", &id, &came(&id, RequestStatus::Failed, "Tests fail.", level)).expect("read"));
             let question = hub.store.question(&id).expect("read").expect("kept");
             assert_eq!(question.why(), comes, "{id}");
             assert_eq!(in_a_letter(&question), (RequestStatus::Failed, goes.to_owned(), Access::Allow), "{id}");

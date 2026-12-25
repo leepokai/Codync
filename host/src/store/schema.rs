@@ -112,7 +112,12 @@ fn version(c: &Connection) -> Result<i64> {
 /// 22: the pages of two sides run in rounds, one page for each pair (see [`into_rounds`]). Answers the pages whose files
 /// are with another one now.
 pub(super) fn take_over(tx: &Transaction<'_>) -> Result<Vec<String>> {
-    if version(tx)? < 22 { into_rounds::migrate(tx) } else { Ok(Vec::new()) }
+    if version(tx)? >= 22 {
+        return Ok(Vec::new());
+    }
+    // One from before step 19 went on writing after an installer had opened the database.
+    floor_conversations(tx)?;
+    into_rounds::migrate(tx)
 }
 
 fn migrate_3(c: &Connection) -> Result<()> {
@@ -306,11 +311,17 @@ fn floor_conversations(c: &Connection) -> Result<()> {
         "",
     )?;
     for (id, peer) in talks {
+        // It may have one: this runs again before step 22.
         let mut kept = rows(
+            "SELECT 'floor', json_extract(config, '$.conversation.floor') FROM bots
+               WHERE id = ?1 AND json_type(config, '$.conversation.floor') = 'text'",
+            &id,
+        )?;
+        kept.extend(rows(
             "SELECT 'request', json_extract(data, '$.request.level') FROM entries
                WHERE bot_id = ?1 AND json_valid(data) AND json_type(data, '$.request.level') = 'text'",
             &id,
-        )?;
+        )?);
         let prefix = format!("conversation.ceiling.{id}.");
         let brought = rows("SELECT k, v FROM kv WHERE substr(k, 1, length(?1)) = ?1", &prefix)?;
         kept.extend(brought.into_iter().filter(|(k, _)| k[prefix.len()..] != peer || peer.is_empty()));

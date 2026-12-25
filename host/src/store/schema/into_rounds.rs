@@ -205,13 +205,14 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<Vec<String>> {
 }
 
 /// Each message of `page` says by itself how far it is held: as far as the page was as a whole, and what was asked also
-/// as far as what others had told whoever asked it. The user's own words hold nothing.
+/// as far as what others had told whoever asked it. So does what a turn that runs on has said so far, which it may end
+/// with. The user's own words hold nothing.
 fn hold_messages(c: &Connection, page: &Page) -> Result<()> {
     let floor = page.floor.unwrap_or_default();
     let said = pairs(
         c,
         "SELECT id, data FROM entries WHERE bot_id = ?1 AND kind <> 'user' AND json_valid(data)
-           AND (json_extract(data, '$.final') = 1 OR json_type(data, '$.exchange') = 'text')
+           AND (kind = 'agent' OR json_extract(data, '$.final') = 1 OR json_type(data, '$.exchange') = 'text')
            AND (?2 OR json_type(data, '$.request.others') = 'text')",
         params![page.id, floor.is_ceiling()],
     )?;
@@ -1394,12 +1395,36 @@ mod tests {
         db.say("m", PAGE, ("agent", 1), &said("hi")).run("UPDATE kv SET v = '21' WHERE k = 'schema'", []);
         drop(Store::open(&db.0).expect("opened by the installer"));
         db.say("late", PAGE, ("agent", 2), &said("late"))
+            .say("writing", PAGE, ("agent", 2), &json!({"text": "so far", "final": false, "author": "a"}))
             .keep(&format!("conversation.ready.{}", fork_of(PAGE, "a")), &ready("Green.", true, &json!({})));
         let store = db.stops();
         assert_eq!(found(&store, "late").data[FIELD], "auto");
+        assert_eq!(found(&store, "writing").data[FIELD], "auto", "its turn may run on and end with it");
         let side = store.open_round(PAGE).expect("read").expect("open").side("a");
         assert_eq!(side.said, [words("Green.", Access::Allow, 1)]);
         assert_eq!(store.kv_get("schema").as_deref(), Some("22"));
+    }
+
+    /// A host from before pages had a floor keeps the levels of its words beside them, also of those it writes until it
+    /// stops.
+    #[test]
+    fn levels_the_host_before_kept_beside_its_words_until_it_stopped_count_too() {
+        for (floor, late, held) in [(None, "auto", "auto"), (Some("auto"), "ask", "ask"), (Some("ask"), "auto", "ask")]
+        {
+            let talk = floor.map_or_else(|| json!({}), |floor| json!({"floor": floor}));
+            let db = Before::new().page(PAGE, 1, &["a", "b"], &talk);
+            db.say("m", PAGE, ("agent", 1), &asked("q", "completed", &json!({"level": late}))).say(
+                "answer",
+                PAGE,
+                ("agent", 1),
+                &said("hi"),
+            );
+            assert_eq!(found(&db.opened(), "answer").data[FIELD], held, "{floor:?}, {late}");
+            let brought = Before::new().page(PAGE, 1, &["a", "b"], &talk);
+            brought.say("m", PAGE, ("agent", 1), &said("hi"));
+            brought.keep(&format!("conversation.ceiling.{PAGE}.elsewhere"), &json!(late));
+            assert_eq!(found(&brought.opened(), "m").data[FIELD], held, "{floor:?}, {late}");
+        }
     }
 
     fn words(text: &str, level: Access, hops: u8) -> Said {

@@ -65,7 +65,7 @@ The same on every page, a group's and one that bots share (`host/src/chat/rounds
 - **Bots don't tag.** What a bot writes wakes nobody; it asks with `send_message`. An `@` in its answer that asked
   nobody counts as `stray_mention`.
 - **The one that goes last** starts once everybody before it answered, passed or failed, or after ten minutes without them
-  (`MEMBER_TIMEOUT`); a later answer still lands on the page. When it fails, nobody takes over: the answers are there,
+  (`TURN_WAIT`); a later answer still lands on the page. When it fails, nobody takes over: the answers are there,
   and the user can tag somebody to sum them up.
 - **A new message** interrupts nobody. It goes before what hasn't started, and who it asks doesn't depend on who was
   asked before.
@@ -155,7 +155,8 @@ recall any task of the box.
   apps show it after the thread's status ("From group Crew"; terminal: in the thread's heading). It
   starts as soon as a seat is free: it doesn't wait for the turn or for the member's own chat,
   and the group's Stop doesn't drop it. Refused outside a turn of the member's chat in that group
-  (`add_task works only while you answer in this group chat`), and like any `add_task` past 20 waiting tasks, with a
+  (`add_task works only while you answer in this group chat`), and like any `add_task` past the bot's **Limit waiting tasks**
+  when that is on, with a
   bad title, brief or folder, or under the usage brake.
 - **The brief** is the member's, written from the room's conclusion, standing alone.
 - **The group** gets a line from the member right away (`chat::group::work`): a final agent message, authored by
@@ -169,7 +170,7 @@ recall any task of the box.
   has `status` `done`, `failed` or `stopped`, the report's first line (at most 200 characters) as `summary`, and the
   `text` "Finished: <title>", "Couldn't finish: <title>" or "Stopped: <title>" plus that line (`group::work::Line`),
   held as the report is. Skipped once the group is gone or the member left it.
-- Task lines wake nobody, but members read them as lines of the group; they move no member's read position in the room (`Store::last_spoke`). The apps word the
+- Task lines wake nobody, but members read them as lines of the group; they don't count as the member speaking last (`Store::spoke_last`). The apps word the
   lines in the user's language from `status` and `title` and open the member's task thread on a click or tap, its
   chat once the task left the box (`groupTaskTarget` / `GroupTask.target`); the terminal words them the same way. The
   group's row in the bot list previews the host's English `text`.

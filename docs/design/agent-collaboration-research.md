@@ -3,8 +3,8 @@ description: Read before changing how several bots answer together, who leads or
 ---
 # Agent collaboration research
 
-What research and other products say about several agents on one question. Read on 2026-12-23, before part 5 of
-[unified conversations](../plans/unified-conversations.md#5-several-recipients-and-groups) is built. What runs today is
+What research and other products say about several agents on one question. Read on 2026-12-23, before
+[several recipients and groups](../features/conversations/why-groups.md) were built. What runs today is
 in [groups and replies](../features/groups-and-replies.md). Threads that change the same code are in
 [thread communication](thread-communication.md).
 

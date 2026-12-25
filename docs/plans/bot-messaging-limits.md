@@ -52,10 +52,10 @@ mailbox](thread-lifecycle-and-mailbox.md#routine-runs-and-other-bots-requests), 
 | Requests per sender | 16 when on (off by default) | `limits.waitingRequests`, `rounds::ask` | local requests waiting to start |
 | Requests host-wide | none (64 until 2026-12-05) | | |
 | Handoffs in a chain | no limit (counted) | `Requests::next_hop`, `work::next_hop` | rounds of the sender's reply turns (below); with the brake on, a round without the user pauses past 90% usage (decision 3) |
-| To another computer | slot during sending only | `remote::message` | the other computer enforces 8 hops, a burst of 5 per pair, then 1 every 2 min, and refuses duplicates |
+| To another computer | slot during sending only | `remote::message` | the receiving bot's **Limit conversation rounds**, when on; the other computer allows a burst of 5 per pair, then 1 every 2 min, and refuses duplicates |
 | To a coding agent's session | slot released at once | `remote::to_mailbox` | a session may never answer |
 | Cloud assistant | 16 running per asker | `assistant::MAX_RUNNING` | |
-| Recipient's work | `maxThreads` (1–6, default 3, or unlimited) seats; one turn at a time for a bot that answers in its chat | `dispatch::seats_left` | requests wait in the box for a seat, like any task |
+| Recipient's work | `maxThreads` (1–99, Unlimited by default) seats for tasks | `dispatch::seats_left` | tasks only: a request is answered in the two bots' conversation and takes no seat |
 | Box | 20 waiting tasks when on (off by default) | `limits.waitingTasks`, `work::tools::place_task` | `add_task` only; requests and routine runs are always added |
 | Routine runs | 16 queued per routine when on (off by default); 1000 always | `limits.routineQueue`, `routines::queue_cap`, `HARD_QUEUED` | a running run doesn't count |
 
@@ -93,16 +93,15 @@ with its slot, and one that had started goes on without it ([restart](../feature
 Why: the 16 slots were meant to bound runaway fan-out, not how long the work runs. A lead with long jobs was refused
 while its recipients were busy and nothing was waiting.
 
-**What bounds a lead that dispatches 100 long jobs?** At most 16 of its requests wait to start at any time (64 from
-all senders). The rest is refused and the lead is told why. Running work is bounded by each recipient's capacity:
-one turn at a time for a bot that answers in its chat, otherwise its `maxThreads` (default 3, at most 6). A lead with
-five default workers runs at most 15 jobs at once and has up to 16 more waiting. The lead isn't woken when a request
-starts. It is woken when a reply comes back, which is also when the recipient frees a seat and its next waiting
-request starts. So "send more once some start" lines up with the turns the lead gets.
+**What bounds a lead that dispatches 100 long jobs?** With **Limit waiting requests to bots** on, at most 16 of its requests wait
+to start at any time. The rest is refused and the lead is told why. Requests take no seat: each is answered in the two
+bots' conversation, one turn after another there. Work a recipient hands out for one is a task, bounded by its
+`maxThreads` (1–99, Unlimited by default). The lead isn't woken when a request starts. It is woken when a reply comes
+back, which is also when the next request in that conversation starts. So "send more once some start" lines up with
+the turns the lead gets.
 
-**The one case with no ceiling:** a recipient whose `maxThreads` is **unlimited** starts every request at once, so a
-single lead turn can start any number of threads on it. Before stage 1 the cap was 16 per sender. This is accepted
-on purpose. `add_task` already behaves this way on an unlimited bot (the 20-task box limit counts waiting tasks only,
+**The one case with no ceiling:** a recipient whose `maxThreads` is **unlimited** starts every task it hands out at once,
+so the requests of one lead can lead to any number of threads on it. This is accepted on purpose. `add_task` already behaves this way on an unlimited bot (the 20-task box limit counts waiting tasks only,
 and they start at once). Unlimited is a ceiling the user chose for that bot, and the recipient bounds the work it
 takes on, as for requests from another computer. `bot_request_started` ([analytics](#analytics)) records how many of
 the recipient's threads run, so we can see whether this happens. If it does, the fix belongs to unlimited seats
@@ -113,11 +112,9 @@ holding a slot. That case is rare, and it is still bounded by the recipient's se
 
 ### 2. Refusals say what is full and what to do
 
-The refusal is typed (`requests::Full::{Sender, Host}`) instead of a string. The lead reads:
-
-- sender: "16 of your requests already wait for their recipients to start them: send more once some start (each
-  one's reply comes back to you as a turn)"
-- host: "64 bot requests already wait to start on this computer: try again once some start"
+The refusal is typed (`requests::Full`) instead of a string. The lead reads: "16 of your requests already wait for their
+recipients to start them, your limit in the bot's settings: send more once some start (each one's reply comes back to
+you as a turn)".
 
 `message_bot`'s description states the rule up front: at most 16 of your requests wait to start at a time, and one
 that runs no longer counts. A request that is admitted is always **queued** (`status: "queued"`), whether its
@@ -135,7 +132,7 @@ question, and leads that work overnight (each report leading to the next task) s
   reports (saturating at 255), for analytics (`bot_message_sent.hops`, `chain_paused.hops`). `MAX_REQUEST_HOPS` and
   `work::MAX_HOPS` are gone.
 - **The usage brake** (`chat::team::limit::brake`, on `limit::hops`: how far into its chain the turn is, or its thread's work when that is further): a turn the user didn't start (hops ≥ 1) that would
-  `message_bot` a bot here, `add_task` or have an ended thread go on (`tell_thread`) pauses when its own agent or the
+  `send_message` to a bot here, `add_task` or have an ended thread go on (`update_task`) pauses when its own agent or the
   recipient's (for work: the agent its threads start on) is past its bot's `pauseNearLimitPercent` (90% unless moved;
   later than the 75% headroom, since a weekly window can sit past 75% for days) of any window of its plan, where that
   bot has **Pause bot-to-bot work near usage limit** on. Built: off by default and adjustable in the bot's Limits
@@ -189,7 +186,7 @@ Per [adding a feature](../features/analytics.md#adding-a-feature) and [fixing a 
 
 | Event | Stage | Properties | Answers |
 | --- | --- | --- | --- |
-| `bot_message_queue_full` (built) | 1 | `queue`: `sender` \| `host`, `agent` | do users still hit 16 / 64 now that running work doesn't count? The *Bug fixes* insight for the pinned-slot bug |
+| `bot_message_queue_full` (built) | 1 | `queue` (`sender`), `limit`, `agent` | do users still hit 16 now that running work doesn't count? The *Bug fixes* insight for the pinned-slot bug |
 | `bot_message_sent` (built: `hops`, `agent`) | 2 | `hops`, `agent`; proposed: `fanout` (requests this turn so far), `boxed`, `remote` | real chain lengths now that nothing caps them, and fan-out per turn, to tune 16 |
 | `bot_request_started` | 2 | `waitedMs` (queued → start), `running` (the recipient's threads working, with it), `unlimited` | queue waits, how often unlimited recipients run many at once ([Q6](#open-questions)) |
 | `chain_paused` (built; was `chain_limit_reached`) | | `via`, `hops` | how often the usage brake pauses real work, and how far in; set against `chain_continued` |

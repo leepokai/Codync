@@ -5,13 +5,14 @@ description: Read when a side of a conversation gets its turn at the wrong time,
 
 ## Whose turn it is
 
-One side speaks at a time on a page, and each reads what is new there. A turn the last host left comes first, then the
-user's newest words, then everything else in the order it came. Other pages run at the same time. After ten minutes the
-next side speaks, and the long turn goes on beside it.
+One side speaks at a time on a page, and each reads what is new there. Only several asked the same thing answer at once,
+without seeing each other; of those the user asks, the one named last goes last and reads the rest. A turn the last host
+left comes first, then the user's newest words, then everything else in the order it came. Other pages run at the same
+time. After ten minutes the next side speaks, and the long turn goes on beside it.
 
 | A turn for | Comes |
 | --- | --- |
-| What the user wrote | To the side they name or answer, else to every side |
+| What the user wrote | To the sides they name (`@all`: everybody) or answer; else to one: whose card waits there, else who spoke last, else the first. If it passes or fails, the next gets it |
 | A question | To its recipient |
 | Answers | To the fork that asked, once nobody has a turn left for anything it asked for the same thing |
 | Reports | To the fork that handed the work out; what comes back for one question before its turn is one turn |

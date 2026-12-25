@@ -21,7 +21,7 @@ Design decision (2026-12): how threads of one bot avoid breaking each other's wo
 | When | Who acts | How |
 |---|---|---|
 | The chat knows two tasks will change the same code | the chat | queues the later one with `after`; if they must run side by side, says in each brief what the other one is doing (prompt only) |
-| Two working threads' changes would conflict now | the host, in the watchdog's look | merges the two checkouts in memory (`git merge-tree`), every working thread of the bot whoever started it, one in the project's own folder too; tells the later thread once per file (without leaking unseen titles to an app thread), no reply wanted |
+| Two working threads' changes would conflict now | the host, on the watchdog's beat, apart from its look | merges the two checkouts in memory (`git merge-tree`), every working thread of the bot whoever started it, one in the project's own folder too; tells the later thread once per file (without leaking unseen titles to an app thread), no reply wanted |
 | The told thread's change goes the opposite way to the other's (not only the same lines) | the told thread | `send_message` once: what it does and why. The other answers from a copy of its session (agree, or its own way and why), and what they settle on reaches it as a note; whatever is left the one that merges second resolves (prompt only) |
 | A thread changed something others must follow (a function signature, a data format, a name, a repo-wide convention) | that thread | `send_message` to each working thread it concerns, once: what changed, from what to what, what they must do |
 | Anything else (progress, which files I touch, "FYI") | nobody | not said |
@@ -85,9 +85,9 @@ Not built, on purpose: file locks, periodic syncs, broadcasting progress, a mode
   changed themselves makes each notice rarer and more exact.
 - Locks are the thing already seen failing (Cursor), so none.
 - Who may talk follows the unified `min` rule ([trust domains](../plans/trust-domains.md), decided 2026-12-17): every
-  working thread of one bot takes part, and each message carries its sender's level so the recipient's turn runs at
-  `min(sender level, recipient mode)` and restores afterward. The conflict notice always goes to the later-started
-  thread, omitting the other thread's title when an outside app's thread may not see it (`peer::sees_title`).
+  working thread of one bot takes part, and each message carries its sender's level so the recipient's side session runs at
+  `min(sender level, recipient mode)`; its own turn isn't touched. The conflict notice always goes to the later-started
+  thread, omitting the other thread's title when an outside app's thread may not see it (`names::sees_title`).
 - Talk costs steps (CooperBench's up to 20%) without clearly raising success, so a conflict gets one round at most:
   the later thread speaks only when the two go opposite ways, the earlier answers once if at all, and the merge
   settles the rest. Prompt words, not a host block: every brake is off by default.
@@ -169,6 +169,6 @@ straight:
 
 ## Where it is in the code
 
-`host/src/chat/work/overlap.rs` (detection, called from `watch.rs`'s look), `asks.rs` and `names.rs` (`send_message`, its words, the
+`host/src/chat/work/overlap.rs` (detection, started by `watch.rs` on each beat), `asks.rs` and `names.rs` (`send_message`, its words, the
 `afterOverlap` count), `prompts.rs` (the chat's rule and the thread's rule), `host/src/agent/bot/launch.rs` (closing
 Claude's session messaging for threads), `.gitattributes` (files the notice leaves out).

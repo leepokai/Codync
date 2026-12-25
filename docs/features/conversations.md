@@ -2,8 +2,10 @@
 
 Every exchange between two sessions is a **conversation**: two bots, a bot and its thread, two threads, or an outside
 party and a bot or thread. It keeps one page for good and runs in [rounds](#rounds). **Built** in 2.65.0, rounds in
-2.66.0: the first two parts of [unified conversations](../plans/unified-conversations.md), whose later parts still change
-what is said here. The tables that set *today* beside a *proposal* keep what each rule replaced. The details live in
+2.66.0. [Why it works this way](conversations/why.md) has the rules behind it and every exception, and for each part what was
+decided: [rounds](conversations/why-rounds.md), [records](conversations/why-records.md), [what comes
+back](conversations/why-what-comes-back.md), [groups](conversations/why-groups.md) and [what a talk
+costs](conversations/usage.md). The tables that set *today* beside a *proposal* keep what each rule replaced. The details live in
 [permissions](../architecture/permissions.md) (who may tell whom what),
 [conversation runtime](../architecture/conversation-runtime.md#bots-threads-and-work), [work](work.md),
 [groups and replies](groups-and-replies.md#two-bots-conversations), [codync-network](codync-network.md),
@@ -12,9 +14,9 @@ what is said here. The tables that set *today* beside a *proposal* keep what eac
 ## Summary
 
 - **One name, one model** (decided): every exchange between two sessions is a **conversation**: bot ⇄ bot (here or on
-  another computer), bot ⇄ its thread, thread ⇄ thread, and an outside app, a coding agent's session or a cloud
-  assistant ⇄ a bot or thread. A bot handing a thread its task, the thread reporting back, the bot steering it and the
-  thread asking it are messages of the one conversation between that bot and that thread, not separate mechanisms.
+  another computer), several bots together, bot ⇄ its thread, thread ⇄ thread, and an outside app, a coding agent's
+  session or a cloud assistant ⇄ a bot or thread. A task a bot hands a thread, its steers, the thread's questions and
+  its report are messages of the one conversation between the two, not separate mechanisms.
 - **It runs in rounds** (decided 2026-12-22): a page has one open round at most. Words, reports and late answers join
   it or open one, each turn answers the question that started it, and the round is over when nobody has a turn left to
   take. Work under way holds none ([rounds](#rounds)).
@@ -39,7 +41,7 @@ what is said here. The tables that set *today* beside a *proposal* keep what eac
 
 | Term | Meaning |
 | --- | --- |
-| **Conversation**, its **page** | What two sides said to each other over time; one row per unordered pair of sides |
+| **Conversation**, its **page** | What its sides said to each other over time; one row per set of sides |
 | **Side** | One end: a bot, a thread, or a party elsewhere (another computer's bot, an app, a session, a cloud assistant) |
 | **Home session** | A side's own session: the bot's private chat, or the thread's own session |
 | **Side session**, a **fork** | The session that talks for a side of this computer on one page, in one round: a copy of its home session |
@@ -63,18 +65,18 @@ bots row, kind Group             the conversation, its page
 groupchat-<page>.<side>          the row a side's session runs in: its fork in the open round
 
 rounds     (page, n)             state open | settled | stopped, and
-                                 opener, level, since, topic, conclusions,
-                                 sides[side]: opened, read, turns, said, owed, turn
+                                 opener, levels, since, topic, conclusions, divider, panels,
+                                 sides[side]: opened, read, turns, handedOn, owed, turn
 questions  (id)                  page, round, asked_at, open, and
                                  asker, from, recipient, state, reason, serves, back,
-                                 begun, underWay, answer, held, heard, waiter, letter, links
+                                 begun, underWay, answer, held, heard, waiter, letter
 
 records    (home, record)        the capsule's entry, and the news its home hasn't read
 ```
 
-- `conversation::between` keys one row per unordered pair of sides (each client of a cloud assistant its own), whoever
-  asks first and whatever level they carry. A bot and its thread have one conversation for the thread's life: the brief,
-  steers, questions, answers and the report are all in it. A level never splits a page: it holds the round.
+- One row per set of sides (`conversation::between` for two, `among` for several bots; each client of a cloud assistant
+  has its own), whoever asks first. A bot and its thread have one for the thread's life. A level never splits a page:
+  it holds the round.
 - **A page has one open round at most** (the unique index `rounds_open`). A message belongs to a round by its place:
   `since` is the newest entry before it. What was said before 2.66.0 belongs to none.
 - **The store is the one record** of whose turn it is, what was asked and what became of it (`store/rounds.rs`). Each
@@ -129,15 +131,15 @@ to make:
 The built-in tool is `chat.send_message`. The host resolves the sender from its authenticated session and uses
 the current turn, room, owner and access rules. The caller must supply both `to` and `text`. It cannot supply a
 sender, permission level or return address. The built-in team server provides discovery through `list_bots`.
-An outside party (an app, a coding agent's session, a cloud assistant) calls the same tool through the public MCP
-interface, with only `bot:` and `thread:` recipients ([below](#an-outside-party-and-a-thread)). Network mail keeps its
-own contract.
+An outside party calls the same tool through the public MCP interface, with only `bot:` and `thread:` recipients
+([below](#an-outside-party-and-a-thread)). Network mail keeps its own contract.
 
 | Recipient | Route |
 | --- | --- |
 | `user` | Post in the originating chat, room or ordinary work thread. An optional `quote` names a message there. No fallback to the bot's chat. |
-| `bot:<id>` | Use a visible address from `list_bots`, including remote addresses. Groups use mentions. A thread names its own bot so too, but not in a turn on the user's words, which it answers itself. An external task can reach only its permitted local bots. |
+| `bot:<id>` | Use a visible address from `list_bots`, including remote addresses. In a group it asks that member there; an @ wakes nobody. Several addresses, separated by commas, are asked in one message. A thread names its own bot so too, but not in a turn on the user's words, which it answers itself. An external task can reach only its permitted local bots. |
 | `thread:<taskId>` | Ask its side session: the bot one of its own threads, a thread a working sibling. The thread's work goes on; new words for the work go through [`update_task`](work/updates.md). |
+| `group:<id>` | Post in a group the bot is in. It asks nobody; `bot:<id>` beside it asks that member there. |
 
 A thread side session can answer only its own open request. `replyTo` identifies that request, and answers it at once.
 The host checks the recipient, current conversation and open request together. Without the ID it is the request the turn
@@ -211,7 +213,7 @@ user changes applies from the next turn, in the same round too.
 Only Ask, Auto and Allow can be held: Read and Deny close the direction (`Level::access`), so such a message is
 refused as today and no side session is made. A level that can't be read is Ask.
 
-How the host does it: as each turn is readied (`rounds::ready`), `conversation::level` reads the rule and the open
+How the host does it: as each turn is readied (`rounds::ready`), `conversation::hold` reads the rule and the open
 round's level, and what the turn reads joins them ([permissions](../architecture/permissions.md#message-levels)). Once
 the agent has its prompt the round takes on what was read (`rounds::started`). Every turn of the side session is held
 the same way, whatever starts it: a message, the user, a report, or the agent waking after its background work.
@@ -271,7 +273,7 @@ held for every turn, not per turn. An app's own thread still drops to Ask where 
 ### The user typing in a conversation
 
 **Decided**: the user's words in a conversation are a turn of the side session they write to, held like the rest. The
-composer there says so under the box ("You type at Ask here") with a link to the bot's private chat.
+composer there says so under the box ("You type at Ask here too") with a link to the bot's private chat.
 
 A message in the conversation may itself be held further than the conversation is: its writer's turn had read a third
 party's words under Ask. It keeps that level for good. In its own round the turn that reads it, the user's own
@@ -344,7 +346,7 @@ in Limits, adjustable (the project's rule for brakes). The rounds counted here a
 | `waitingRequests`, `waitingTasks`, `routineQueue`, `waitingFollowUps`, `followUpChain`, `watchdogWakes` | | Limits, off | keep: queues and the bot's own wake-ups |
 | Session wake-ups | `network/sessions.rs:33` | Network page, off | keep: protects someone's coding agent session |
 | Burst 5, refill 2 min, repeat window | `guard.rs` | hard-coded | keep: a security boundary between computers (flooding from outside), not a rule on the user's own agents |
-| `MEMBER_TIMEOUT` | groups, pages | hard-coded | keep: who speaks next while a turn takes over ten minutes; it isn't stopped |
+| `TURN_WAIT` | `chat/rounds/mod.rs` | hard-coded | keep: who speaks next while a turn takes over ten minutes; it isn't stopped |
 | `assistant::MAX_RUNNING` 16, `MAX_LIVE` 8 | | hard-coded | keep: capacity |
 
 The side-session prompt (`host/src/prompt`) carries the guidance: ask only what you can't go on without, answer in
@@ -360,7 +362,7 @@ The bitter lesson pass over what the host enforces on agents today, beyond level
 | One open question per thread | | gone: a thread may send several messages in its conversation |
 | A conclusion from below Allow waits for the user before a private chat reads it (the drafts' proposal) | none yet | dropped: it wakes the chat, framed ([below Allow](#below-allow-framed-not-held)) |
 | A thread messages another bot only when it needs it | `work::BRIEF` | already a prompt rule; keep as guidance |
-| One request at a time per conversation | `chat/rounds/` | keep: it orders a session's input, it doesn't refuse |
+| One turn at a time per conversation, except [several asked the same thing](conversations/rounds.md#whose-turn-it-is) | `chat/rounds/` | keep: it orders a session's input, it doesn't refuse |
 | The tool descriptions that state limits (`team.rs`, `group.rs`, `remote.rs`) | | rewritten as guidance or deleted with their limit |
 
 ## Capsule
@@ -371,7 +373,7 @@ on the desktop as tabs of the panel ([threads open beside the user](../design/ui
 ### Who is who
 
 A thread is a party of its own, but not a bot: everywhere it stands for itself it has its bot's avatar and its own title.
-No other mark: a symbol stands for an action or a Git branch, never for a thread.
+A symbol stands for a thread only in a [capsule](#capsule), for work and for a thread of the reader's own bot.
 
 - **Over a message** (`AuthorLabel`, `ThreadName`): the thread's title where a bot's name stands, in its bot's color, with a
   chevron; it opens the thread. After it, small: the app that started it, or its bot's name on a page with two bots'. The
@@ -443,8 +445,8 @@ of a bot's chat started held) and `question_ended` with `lost` (a question waite
 
 ## Compatibility
 
-No compatibility layer. `MIN_APP` is 2.65.0: the limits' keys and the rows above
-changed. Peers on other computers need nothing: an older one keeps its own check of 8 handoffs until it updates, and can't
+`MIN_APP` is 2.66.0: capsules, requests and work rows say how they stand in other words. A client reads the capsules of
+a host before 2.66.0 through one small seam ([floors](../reference/compatibility.md#floor-history)). Peers on other computers need nothing: an older one keeps its own check of 8 handoffs until it updates, and can't
 read a letter that carries a level, which waits for it ([sending on](#sending-on-from-a-held-side-session)). Stored
 values of the limits that went (`botRounds`, `threadMessages`) are dropped by their readers.
 

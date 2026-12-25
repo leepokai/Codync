@@ -1,11 +1,11 @@
 ---
 description: Read before you change how reports, a thread's questions, late answers, follow-ups, cards or the watchdog reach a conversation, for what was decided while it was built and why.
 ---
-# What comes back: decided while building it
+# What comes back: what was decided, and why
 
-By the plan's [five rules](../unified-conversations.md#five-rules), with the simplest answer that is the same
-everywhere. How it works: [questions](../../features/conversations/questions.md), [cards](../../features/conversations/cards.md),
-[the watchdog](../../features/work.md#watchdog).
+By the [five rules](why.md#five-rules), with the simplest answer that is the same
+everywhere. How it works: [questions](questions.md), [cards](cards.md),
+[the watchdog](../work.md#watchdog).
 
 | Question | Answer | Why |
 |---|---|---|
@@ -35,5 +35,5 @@ everywhere. How it works: [questions](../../features/conversations/questions.md)
 | How many cards at once? | One for each side and question. The next one replaces it | As in a chat |
 | Whom does the copy name for a thread's own card? | The thread | Its bot reads its own chat |
 | What ends a card? | An answer, a Stop there, or the next one. Not time, nor a restart | The user decides when |
-| And in a group? | In the group alone ([groups](groups.md#in-a-group)) | The user reads it there |
+| And in a group? | In the group alone ([groups](why-groups.md#in-a-group)) | The user reads it there |
 | Where does a follow-up come back? | Where it was set, from any page | The same as a card |

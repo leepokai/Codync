@@ -1,10 +1,10 @@
 ---
-description: Read before building part 5 of unified conversations (several recipients and groups), or changing who answers in a group and in which order.
+description: Read before changing who answers in a group and in which order.
 ---
 # Decision: those asked answer apart, the last one reads them all
 
-**Decided 2026-12-24**, and built with [part 5](../../plans/unified-conversations.md#5-several-recipients-and-groups) of
-the plan. Until then a group [answers in turn](../../features/groups-and-replies.md). [Our own test](our-own-test.md)
+**Decided 2026-12-24**, and built with [several recipients and groups](../../features/conversations/why-groups.md).
+[Our own test](our-own-test.md)
 with real agents confirms it, and the points it added are marked *tested*.
 
 | The user writes | Who answers | Who goes last and reads the others |
@@ -56,5 +56,5 @@ Considered instead:
 | 1. Rounds | None. A side already has its own read mark, so several turns at once need no new data |
 | 2. Records, 3. Threads and their work | None. One writer per task is what the research asks for |
 | 4. What comes back | None. Conclusions only is right for the home, as long as they say what was ruled out and how sure it is |
-| 5. Several recipients and groups | The table and the three points. The first is an exception to *one speaker at a time on a page* ([What stays different](../../plans/unified-conversations.md#what-stays-different)). The manual's text for it waits on the branch `docs/group-answers-manual`, to be merged with this part |
+| 5. Several recipients and groups | The table and the three points. The first is an exception to *one speaker at a time on a page* ([What stays different](../../features/conversations/why.md#what-stays-different)). |
 | 6. Release | [Our own test](our-own-test.md#playing-it-again) is played again on the built version, with the [real-agent tests](../../plans/unified-conversations.md#real-agent-tests) |

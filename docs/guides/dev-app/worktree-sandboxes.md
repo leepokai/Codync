@@ -32,7 +32,7 @@ Test devices for a worktree:
   | 1. Start it and get its serial | `node tools/ios-simulator.mjs start [name]` (its udid) | `node tools/android-emulator.mjs start [name]` (its adb serial) |
   | 2. Install the worktree's build | `xcrun simctl install <udid> <the iOS Dev app>` | `adb -s <serial> install -r -d <the debug APK>` |
   | 3. Sign it into the sandbox's account | `npm run phone-account -- --ios [--name <name>]` in `apps/desktop` | the same with `--android` |
-  | 4. Run flows on it ([Maestro](../test-stack/maestro.md)) | `node tools/maestro-run.mjs --tags <area> --phones ios [--name <name>]` | the same with `--phones android` |
+  | 4. Run flows on it, the sandbox started with `--cdp` ([Maestro](../test-stack/maestro.md)) | `node tools/maestro-run.mjs --tags <area> --phones ios [--name <name>]` | the same with `--phones android` |
   | 5. Stop it, keeping its apps and data | `node tools/ios-simulator.mjs stop [name]` | `node tools/android-emulator.mjs stop [name]` |
 
   `start` makes the phone when it is missing, boots it without a window unless the maintainer asked to watch it (`--window`; [headless by default](../test-stack/e2e-checks.md#headless-by-default)) and prints its serial alone once it has booted; on a running phone it prints the serial again. `serial` prints it while the phone runs, an empty line otherwise, and `delete` deletes the phone. `npm run dev` prints each phone's name and serial while it runs, else the `start` command. Every `simctl` call names the udid (never `booted`) and every `adb` call `-s <serial>`, since several phones can run.

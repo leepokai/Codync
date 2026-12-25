@@ -9,7 +9,8 @@ listening:
 
 - The [dictation bar](../voice-call/dictation-bar.md) reads "Getting ready… 42%" between its X and send.
 - A call's bar says "Getting English (United States) speech ready… 42%".
-- The X, or hanging up, stops the download. Stopping or sending instead leaves it to finish for the next time.
+- The X, or hanging up, stops the download. Whatever else ends a dictation meanwhile (sending what is typed, another chat)
+  leaves it to finish for the next time.
 
 Failures say what to do: no internet (`offline`), or a download that failed (`download`: the system tries again later by
 itself).

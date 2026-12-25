@@ -61,8 +61,8 @@ Words appear as they're recognized, after what's already typed, through any paus
 language waits for its speech model ([speech models](on-device-speech/models.md)): the bar
 says how much of it is here and its X stops the download. Android's `SpeechRecognizer` ends at a pause with
 `onResults`. While it listens, the [dictation bar](voice-call/dictation-bar.md) takes the row's place on every client, and
-a call takes the microphone from it. On the iPhone and the desktop, dictation ends only on the bar's stop, X or send (or the
-shortcut's tap), which waits for the last words, on an error, or when something else takes the microphone:
+a call takes the microphone from it. On the iPhone and the desktop, dictation ends only on the bar's stop or send (or the
+shortcut's tap), which wait for the last words, on its X, on an error, or when something else takes the microphone:
 another window on the desktop, a phone call or Siri on the iPhone. The desktop island's message field has
 the same mic and bar.
 
@@ -70,7 +70,7 @@ A `chevron.up` beside the composer's mic picks dictation's engine, kept on the d
 call engine (`dictationEngine`): **On device** (the above), or **OpenAI** / **Gemini** on the user's
 own key. With a provider, the mic first checks that the computer holds its key (`voiceStatus`; no key
 opens Voice chat settings before anything is recorded), then records; nothing is typed while recording.
-On the desktop the bar (and its time) appears with the first sound the open microphone delivers, so
+On the desktop the bar appears with the first sound the open microphone delivers, so
 nothing said while it shows is lost. **Limit:** on the iPhone and Android it appears as soon as the
 microphone is open, so with one slow to deliver sound the words said before its first sound are lost.
 On every client a first sound 500 ms or more after the microphone opened sends `dictation_sound_late`

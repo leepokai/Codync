@@ -27,12 +27,13 @@ data class DictatedText(private val head: String, private val words: String = ""
     }
 
     /**
-     * With what the user changed since the words last did: one stretch of the box, replaced by another. Typed into the
-     * words, it goes after them, where the next words don't write over it.
+     * With what the user changed since the words last did: all around the words while those stand whole in the box, else one
+     * stretch of it, replaced by another. Typed into the words, it goes after them, where the next words don't write over it.
      */
     private fun typed(now: String): DictatedText {
         val old = box
         if (old == now) return this
+        wordsAt(now)?.let { return copy(head = now.take(it), tail = now.drop(it + words.length)) }
         var start = old.commonPrefixWith(now).length
         var same = old.drop(start).commonSuffixWith(now.drop(start)).length
         // Never half of an emoji's two characters.
@@ -46,5 +47,22 @@ data class DictatedText(private val head: String, private val words: String = ""
             head = head.replaceRange(minOf(start, head.length), minOf(end, head.length), if (isDraft) new else ""),
             tail = tail.replaceRange(maxOf(start - afterWords, 0), maxOf(end - afterWords, 0), if (isDraft) "" else new),
         )
+    }
+
+    /**
+     * Where the words stand whole in the box [now], or null. The user's own text may hold the same words: theirs is the place
+     * with the most of it around, and at least half, or the box holds another text.
+     */
+    private fun wordsAt(now: String): Int? {
+        if (words.isEmpty()) return null
+        val own = { at: Int -> kept(head, now.take(at)) + kept(tail, now.drop(at + words.length)) }
+        return generateSequence(now.indexOf(words)) { now.indexOf(words, it + 1) }.takeWhile { it >= 0 }
+            .maxByOrNull(own)?.takeIf { own(it) * 2 >= head.length + tail.length }
+    }
+
+    /** How many characters of [a] still open or close [b]. */
+    private fun kept(a: String, b: String): Int {
+        val start = a.commonPrefixWith(b).length
+        return start + a.drop(start).commonSuffixWith(b.drop(start)).length
     }
 }

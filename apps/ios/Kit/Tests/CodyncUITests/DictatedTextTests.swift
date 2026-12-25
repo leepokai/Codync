@@ -12,9 +12,16 @@ import Testing
     (typed: "Fix this in the", next: "Fix this in the parser", discarded: "Fix this"),
     // Into the words: it goes after them, where the next ones don't write over it.
     (typed: "Fix it in X the", next: "Fix it in the parserX ", discarded: "Fix it X "),
+    // On both sides of them at once, also when the user's own text holds the same words.
+    (typed: "Please Fix it in the today", next: "Please Fix it in the parser today", discarded: "Please Fix it today"),
+    (typed: "Fix this in the today", next: "Fix this in the parser today", discarded: "Fix this today"),
+    (typed: "See in the log: Fix it in the today", next: "See in the log: Fix it in the parser today", discarded: "See in the log: Fix it today"),
+    // Out of the draft, where what is left looks like the words' start.
+    (typed: "Fix in the", next: "Fix in the parser", discarded: "Fix"),
     // All of it gone, or replaced (a queued message brought back).
     (typed: "", next: "in the parser", discarded: ""),
     (typed: "Never mind", next: "Never mind in the parser", discarded: "Never mind"),
+    (typed: "What in the world", next: "What in the world in the parser", discarded: "What in the world"),
 ]) func theUsersOwnTextStays(typed: String, next: String, discarded: String) {
     var text = DictatedText(after: "Fix it")
     #expect(text.heard("in the", in: "Fix it") == "Fix it in the")

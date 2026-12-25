@@ -15,9 +15,16 @@ class DictatedTextTest {
             Triple("Fix this in the", "Fix this in the parser", "Fix this"),
             // Into the words: it goes after them, where the next ones don't write over it.
             Triple("Fix it in X the", "Fix it in the parserX ", "Fix it X "),
+            // On both sides of them at once, also when the user's own text holds the same words.
+            Triple("Please Fix it in the today", "Please Fix it in the parser today", "Please Fix it today"),
+            Triple("Fix this in the today", "Fix this in the parser today", "Fix this today"),
+            Triple("See in the log: Fix it in the today", "See in the log: Fix it in the parser today", "See in the log: Fix it today"),
+            // Out of the draft, where what is left looks like the words' start.
+            Triple("Fix in the", "Fix in the parser", "Fix"),
             // All of it gone, or replaced (a queued message brought back).
             Triple("", "in the parser", ""),
             Triple("Never mind", "Never mind in the parser", "Never mind"),
+            Triple("What in the world", "What in the world in the parser", "What in the world"),
         )) {
             val first = DictatedText("Fix it").heard("in the", "Fix it")
             assertEquals("Fix it in the", first.box)

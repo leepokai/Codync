@@ -8,11 +8,13 @@ transcript, so nothing jumps between them: an X, the voice as it is recorded ove
 box's own send (`DictationBar.swift`, `DictationControls.kt`, `DictationBar.tsx`).
 
 - **The box is the bar alone until there is text**, typed or heard, which then stands above it. The field stays there
-  unseen, so a keyboard keeps typing into it. Over an artifact its fold button goes with it: Escape or Back still folds.
+  unseen, so a keyboard keeps typing into it. Over an artifact its fold button goes with it: Escape or Back still folds,
+  and on the iPhone, which has neither, X or stop brings the button back.
 - **X drops the recording** (`discard`): the words it put in the box leave it, a transcript still on its way is ignored, and
   a send waiting for it is off. What the user typed stays, before the recording and since: `DictatedText` (one on each
   client, the same cases in their tests) keeps the words apart from the user's own text, so new words never write over
-  what was typed meanwhile either. Typed into the words themselves, it goes after them.
+  what was typed meanwhile either. It finds the words again by where they stand whole in the box, so the user can change
+  the text on both sides of them between two sets of words. Typed into the words themselves, it goes after them.
 - **Send** is there with an empty box too, for the words still to come; it is never the bot's stop.
 - **The wave** (`VoiceWave`, one on each client) is a bar for each tenth of a second, as tall as its loudest moment, and a
   dot where it was quiet or nothing was recorded yet. It moves away from the stop button and fades at both ends. With Reduce

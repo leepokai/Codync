@@ -6,6 +6,12 @@ function shared(a: string[], b: string[]) {
   return differs < 0 ? a.length : differs
 }
 
+/** How many characters of `a` still open or close `b`. */
+function kept(a: string[], b: string[]) {
+  const start = shared(a, b)
+  return start + shared(a.slice(start).reverse(), b.slice(start).reverse())
+}
+
 /** `list` with `typed` in place of what stands from `start` to `end`, which may lie outside it. */
 function replaced(list: string[], start: number, end: number, typed: string[]) {
   const within = (at: number) => Math.min(Math.max(at, 0), list.length)
@@ -49,13 +55,16 @@ export class DictatedText {
   }
 
   /**
-   * The user's text with what they changed since the words last did: one stretch of the box, replaced by another. Typed into
-   * the words, it goes after them, where the next words don't write over it.
+   * The user's text with what they changed since the words last did: all around the words while those stand whole in the
+   * box, else one stretch of it, replaced by another. Typed into the words, it goes after them, where the next words don't
+   * write over it.
    */
   private typed(box: string): { head: string[]; tail: string[] } {
     const { head, words, tail } = this
     const old = [...head, ...words, ...tail]
     const now = [...box]
+    const at = this.wordsAt(now)
+    if (at !== null) return { head: now.slice(0, at), tail: now.slice(at + words.length) }
     const start = shared(old, now)
     if (start === old.length && start === now.length) return { head, tail }
     const same = shared(old.slice(start).reverse(), now.slice(start).reverse())
@@ -67,5 +76,21 @@ export class DictatedText {
       head: replaced(head, start, end, isDraft ? typed : []),
       tail: replaced(tail, start - afterWords, end - afterWords, isDraft ? [] : typed),
     }
+  }
+
+  /**
+   * Where the words stand whole in the box `now`, or null. The user's own text may hold the same words: theirs is the place
+   * with the most of it around, and at least half, or the box holds another text.
+   */
+  private wordsAt(now: string[]): number | null {
+    const { head, words, tail } = this
+    if (words.length === 0) return null
+    let place = { at: -1, own: -1 }
+    for (let at = 0; at + words.length <= now.length; at++) {
+      if (!words.every((c, i) => c === now[at + i])) continue
+      const own = kept(head, now.slice(0, at)) + kept(tail, now.slice(at + words.length))
+      if (own > place.own) place = { at, own }
+    }
+    return place.at >= 0 && place.own * 2 >= head.length + tail.length ? place.at : null
   }
 }

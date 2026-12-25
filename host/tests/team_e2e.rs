@@ -189,7 +189,7 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     );
     assert_eq!(
         row["conversation"],
-        json!({"level": "allow", "threads": [], "counterparts":{(lead.as_str()):"reviewer",(reviewer.as_str()):"lead"},"topic":null}),
+        json!({"level": "allow", "threads": [], "sides": [{"id": lead, "name": "lead", "bot": lead}, {"id": reviewer, "name": "reviewer", "bot": reviewer}],"topic":null}),
         "what its capsule draws"
     );
     let permission =

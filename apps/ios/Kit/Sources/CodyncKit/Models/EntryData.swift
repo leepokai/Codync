@@ -72,6 +72,9 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var recommended: Int?
     /// decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too.
     public var ownWords: Bool?
+    /// decision: the computer asks it itself (a plan's card): its choices, and its question up to the first blank line, are
+    /// Codync's words, not a bot's. user: the computer wrote its text (a connection's setup is done).
+    public var ours: Bool?
     public var selected: String?
     /// decision: answered, but the agent hasn't read the answer yet: why (the host's word for it; the card only says
     /// that it waits).
@@ -339,13 +342,28 @@ public extension EntryData {
     /// A choice card takes the user's own words: not a thread's, nor one only an option answers.
     var takesOwnWords: Bool { !isFromThread && ownWords != false }
 
+    /// A choice card's question: the computer's own part (`ours`) in the app's language, a bot's words as it wrote them.
+    func decisionQuestion(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
+        let question = question ?? ""
+        guard ours == true else { return question }
+        let end = question.range(of: "\n\n")?.lowerBound ?? question.endIndex
+        return tr(String(question[..<end])) + question[end...]
+    }
+
+    /// A message in the user's place as its bubble shows it: the computer's own sentence (`ours`) in the app's language,
+    /// what someone wrote as it is.
+    func sentText(_ tr: (String) -> String = { L10n.tr($0) }) -> String? { ours == true ? text.map(tr) : text }
+
+    /// A choice as its card shows it.
+    func decisionChoice(_ choice: String, _ tr: (String) -> String = { L10n.tr($0) }) -> String { ours == true ? tr(choice) : choice }
+
     /// What a decided choice card says: the option picked (marked when the bot answered it for the user), or that
     /// it went unanswered.
     var decisionOutcome: String {
         guard decisionStatus == .answered else {
             return askedAgain == true ? L10n.tr("Asked again below") : L10n.tr("No answer — the bot moved on")
         }
-        let chosen = selected ?? L10n.tr("Answered")
+        let chosen = selected.map { decisionChoice($0) } ?? L10n.tr("Answered")
         return forUser == nil ? chosen : "\(chosen) · \(L10n.tr("Answered for you"))"
     }
 

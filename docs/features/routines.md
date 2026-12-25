@@ -102,8 +102,8 @@ single time. Around daylight-saving changes (tested in `America/New_York`, and `
 ### Schedules croner can no longer read
 
 A few forms croner 3 took are rejected by croner 5, such as a month or weekday name in the wrong field
-(`0 9 * * jan`) or a bare `L` in the weekday field; the editors and `save_routine` refuse them as
-"invalid cron expression". At host start, `Routines::restore` pauses an enabled routine with a stored cron that
+(`0 9 * * jan`) or a bare `L` in the weekday field; the editors and `save_routine` refuse them with
+"This isn't a valid cron expression: …". At host start, `Routines::restore` pauses an enabled routine with a stored cron that
 no longer reads (or whose time zone is unknown, or that has no future occurrence): it turns the routine off, sets
 its last error to "Its schedule no longer reads as a cron expression. Edit its schedule to turn it back on.",
 and `routines::report_paused` posts that as an error notice ("Paused routine: <name> · …", with its

@@ -6,6 +6,7 @@ use crate::hub::Hub;
 use crate::store::{EntryKind, Lane};
 use serde_json::json;
 use std::collections::HashMap;
+use std::process::ExitStatus;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,21 @@ pub enum Server {
 
 /// When each server was last told in each chat: (bot, kind, name).
 type Told = HashMap<(String, Server, String), Instant>;
+
+/// Why a server's `program` didn't run.
+pub fn not_started(program: &str, error: &std::io::Error) -> String {
+    format!("couldn't start {program}: {error}")
+}
+
+/// How a server that never answered ended: with `code`.
+pub fn exited(code: i32) -> String {
+    format!("it exited with code {code}")
+}
+
+/// The same for one a signal may have ended.
+pub fn ended(status: ExitStatus) -> String {
+    status.code().map_or_else(|| format!("it ended before it answered ({status})"), exited)
+}
 
 /// Puts `text` in `bot`'s chat as an error notice unless `server` `name` was told there in the last [`QUIET`];
 /// whether it did.

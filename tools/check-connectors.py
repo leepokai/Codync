@@ -285,7 +285,7 @@ def main():
                 fixture.write_text('import sys,json\nfor line in sys.stdin:\n m=json.loads(line)\n if "id" in m: print(json.dumps({"jsonrpc":"2.0","id":m["id"],"result":{}}),flush=True)\n')
                 connector = install({"name": "Malformed handshake", "command": sys.executable, "args": [str(fixture)]})
                 error = api("connectorVerify", {"id": connector}, ok=False)
-                assert "Invalid MCP handshake" in str(error)
+                assert "didn't answer as an MCP server" in str(error)
             check("malformed initialize response is rejected", malformed)
             if args.slow:
                 def timeout():

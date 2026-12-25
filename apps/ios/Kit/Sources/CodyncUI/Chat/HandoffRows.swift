@@ -12,7 +12,7 @@ struct HandoffCardRow: View {
     var body: some View {
         if card.isDraft {
             VStack(alignment: .leading, spacing: Space.s10) {
-                Label(entry.data.text ?? "", systemImage: "arrow.triangle.branch")
+                Label(L10n.tr(entry.data.text ?? ""), systemImage: "arrow.triangle.branch")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
                 Disclosure(isExpanded: $expanded) {
@@ -40,7 +40,7 @@ struct HandoffCardRow: View {
             Disclosure(isExpanded: $expanded) {
                 carried
             } label: {
-                Label(entry.data.text ?? "", systemImage: "arrow.triangle.branch")
+                Label(L10n.tr(entry.data.text ?? ""), systemImage: "arrow.triangle.branch")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
             }
@@ -78,7 +78,7 @@ struct AgentSwitchRow: View {
     }
 
     private var line: some View {
-        Label(entry.data.text ?? "", systemImage: "arrow.turn.down.right")
+        Label(L10n.tr(entry.data.text ?? ""), systemImage: "arrow.turn.down.right")
             .font(.footnote)
             .foregroundStyle(Palette.secondary)
     }

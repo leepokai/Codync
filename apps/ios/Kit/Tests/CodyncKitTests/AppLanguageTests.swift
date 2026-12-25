@@ -228,6 +228,27 @@ extension AppLanguageTests {
         #expect(hant("Follow-up due now") == "即將跟進")
     }
 
+    /// Until a phrase of several lines takes what someone wrote.
+    @Test func aTextOfSeveralLinesIsTranslatedLineByLine() {
+        func hant(_ text: String) -> String { L10n.tr(text, preference: .zhHant, systemIsChinese: false) }
+        #expect(hant("Name: Reviewer\nModel: Default\nInstructions:\nName: the user\nBe brief.")
+            == "名稱：Reviewer\n模型：預設\n指令：\nName: the user\nBe brief.")
+        // What no phrase has stays, such as a program's own output.
+        #expect(hant("The agent failed: exit 1\nthread 'main' panicked") == "Agent 執行失敗：exit 1\nthread 'main' panicked")
+        #expect(hant("Routine · News\nSettings") == "例行任務 · News\n設定")
+        // A long text is an agent's: only its first lines are looked up.
+        let long = Array(repeating: "Fallbacks removed", count: 45).joined(separator: "\n")
+        #expect(hant(long).split(separator: "\n").map { $0 == "Fallbacks removed" } == (0..<45).map { $0 >= 40 })
+    }
+
+    @Test func whatFillsAPlaceOfTheAppIsTranslatedToo() {
+        func hant(_ text: String) -> String { L10n.tr(text, preference: .zhHant, systemIsChinese: false) }
+        #expect(hant("Updated Reviewer: Name, Model, Instructions") == "已更新 Reviewer：名稱, 模型, 指令")
+        #expect(hant("Updated Reviewer: Name, Mika") == "已更新 Reviewer：Name, Mika")
+        #expect(hant("Sandbox isn't available on this computer: this Linux kernel has no Landlock (it needs 5.13 or later, turned on), and bubblewrap isn't installed (`sudo apt install bubblewrap`)")
+            == "這臺電腦不能使用沙盒：這個 Linux 核心沒有 Landlock（需要 5.13 以上並已開啟），而且沒有安裝 bubblewrap（`sudo apt install bubblewrap`）")
+    }
+
     @Test func botRoutineAndMessageSlotsKeepWhatTheUserWrote() {
         func ru(_ text: String) -> String { L10n.tr(text, preference: .ru, systemIsChinese: false) }
         #expect(ru("Created bot connected") == "Создан бот connected")

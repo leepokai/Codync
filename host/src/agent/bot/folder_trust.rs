@@ -8,7 +8,7 @@ use super::held::Held;
 use super::{Actor, NoticeStyle};
 use crate::chat::work::Outcome;
 use crate::hub::BotStatus;
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::Lane;
 
 impl Actor {
@@ -56,8 +56,8 @@ impl Actor {
                 &self.hub,
                 &self.alert_target(chat.config),
                 None,
-                &title,
-                &held.needs().unwrap_or_default(),
+                Words::Ours(&title),
+                Words::Ours(&held.needs().unwrap_or_default()),
                 AlertKind::NeedsInput,
                 AlertSource::Card,
                 None,

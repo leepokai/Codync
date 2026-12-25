@@ -4,7 +4,7 @@
 //! Chats, connectors, keys, workspace files and other memory notes stay on this computer.
 
 use super::archive::{MAX_BYTES, MAX_ENTRIES, is_noise, is_refused};
-use super::manifest::{MAX_BOTS, MAX_MEMORIES, MAX_ROUTINES, capped};
+use super::manifest::{Counted, MAX_BOTS, MAX_MEMORIES, MAX_ROUTINES, capped};
 use crate::hub::Hub;
 use crate::icons::Icon;
 use crate::market::Skill;
@@ -23,10 +23,10 @@ use zip::write::SimpleFileOptions;
 pub async fn export(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
     let path = PathBuf::from(b["path"].as_str().context("`path` is required")?);
     if !path.is_absolute() || !path.parent().is_some_and(Path::is_dir) {
-        bail!("there's no folder for {}", path.display());
+        bail!("There's no folder for {}.", path.display());
     }
     if path.is_dir() {
-        bail!("{} is a folder: name the file to write", path.display());
+        bail!("{} is a folder. Name the file to write.", path.display());
     }
     let hub = hub.clone();
     tokio::task::spawn_blocking(move || write(&hub, &path, crate::store::now_ms())).await?
@@ -44,7 +44,7 @@ fn write(hub: &Hub, path: &Path, now: i64) -> Result<Value> {
         .collect();
     let (bots, groups): (Vec<_>, Vec<_>) = rows.iter().partition(|c| c.kind == BotKind::Agent);
     if bots.is_empty() {
-        bail!("there are no bots to export");
+        bail!("There are no bots to export.");
     }
     let part = path.with_extension("zip.part");
     // Whole or not at all: the file appears only once it's complete.
@@ -88,8 +88,8 @@ fn write_to(
             None => sections.push((name, vec![key])),
         }
     }
-    capped("The export", agents.len(), MAX_BOTS, "bots", &mut out.warnings);
-    capped("The export", channels.len(), MAX_BOTS, "group chats", &mut out.warnings);
+    capped(Counted::Bots, agents.len(), MAX_BOTS, &mut out.warnings);
+    capped(Counted::GroupChats, channels.len(), MAX_BOTS, &mut out.warnings);
     let manifest = json!({
         "format": "codync-bot-import",
         "version": 1,
@@ -117,7 +117,7 @@ impl Writer<'_> {
         self.entries += 1;
         self.bytes += data.len() as u64;
         if self.entries > MAX_ENTRIES || self.bytes > MAX_BYTES {
-            bail!("the export would hold more than an import reads ({MAX_ENTRIES} files or 500 MB)");
+            bail!("The export would hold more than an import reads ({MAX_ENTRIES} files or 500 MB).");
         }
         self.zip.start_file(name, SimpleFileOptions::default())?;
         self.zip.write_all(data)?;
@@ -170,7 +170,7 @@ impl Writer<'_> {
             let at = format!("agents/{key}/skills/{}", skill.id);
             match self.folder(&skill.dir(), &at) {
                 Ok(()) => folders.push(at),
-                Err(e) => self.warnings.push(format!("{}: left out the skill {}: {e:#}", bot.name, skill.name)),
+                Err(e) => self.warnings.push(format!("{}: left out the skill {}. {e:#}", bot.name, skill.name)),
             }
         }
         folders
@@ -187,14 +187,14 @@ impl Writer<'_> {
                         "timezone": zone, "schedule": schedule,
                     })),
                     None => self.warnings.push(format!(
-                        "{}: left out the routine {}: only a cron schedule, an interval of whole minutes or a future \
-                         one-time run carries over",
+                        "{}: left out the routine {}. Only a cron schedule, an interval of whole minutes or a future \
+                         one-time run carries over.",
                         bot.name, routine.name
                     )),
                 }
             }
         }
-        capped(&bot.name, out.len(), MAX_ROUTINES, "routines", &mut self.warnings);
+        capped(Counted::Routines(&bot.name), out.len(), MAX_ROUTINES, &mut self.warnings);
         out
     }
 
@@ -202,7 +202,7 @@ impl Writer<'_> {
     fn memories(&mut self, bot: &BotConfig) -> Result<Vec<String>> {
         let memory = crate::chat::memory::files::read(Some(&bot.id), codync_mem::files::MAIN)?.unwrap_or_default();
         let memories: Vec<String> = codync_mem::files::facts(&memory).into_iter().map(str::to_owned).collect();
-        capped(&bot.name, memories.len(), MAX_MEMORIES, "memories", &mut self.warnings);
+        capped(Counted::Memories(&bot.name), memories.len(), MAX_MEMORIES, &mut self.warnings);
         Ok(memories)
     }
 
@@ -210,7 +210,7 @@ impl Writer<'_> {
     /// out too. Nothing is written when the folder wouldn't fit (one entry stays free for the manifest).
     fn folder(&mut self, dir: &Path, at: &str) -> Result<()> {
         if !dir.join("SKILL.md").is_file() {
-            bail!("it has no SKILL.md");
+            bail!("It has no SKILL.md.");
         }
         let (mut files, mut size) = (Vec::new(), 0);
         for entry in walkdir(dir)? {
@@ -222,7 +222,7 @@ impl Writer<'_> {
             files.push((name, entry));
         }
         if self.entries + files.len() >= MAX_ENTRIES || self.bytes + size > MAX_BYTES {
-            bail!("it holds more files than an import reads");
+            bail!("It holds more than an import reads.");
         }
         for (name, entry) in files {
             self.file(&name, &std::fs::read(&entry)?)?;

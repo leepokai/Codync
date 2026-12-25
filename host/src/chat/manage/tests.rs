@@ -71,8 +71,8 @@ async fn a_manager_creates_and_changes_bots_that_record_who_made_them() {
         notices(&hub, "lead"),
         [
             json!("Created bot Security Analyst"),
-            json!("Updated dev: hidden, instructions"),
-            json!("Updated lead: name, model")
+            json!("Updated dev: Hidden, Instructions"),
+            json!("Updated lead: Name, Model")
         ]
     );
 
@@ -156,6 +156,17 @@ fn a_card_lists_the_routines_before_the_instructions() {
 /// #395: a manager sets a bot's model settings (effort…) the way it sets its model; a card shows them. Checking a
 /// value against the agent's model list (`acp::models::check_options`) starts the agent, so the calls here set them empty
 /// and the model they'd be checked against is picked by `model_after`.
+#[test]
+fn a_card_words_a_mode_as_the_settings_do() {
+    let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+    let said = |mode: Value| describe(&store, &Map::from_iter([("mode".to_owned(), mode)]), &[]);
+    assert_eq!(said(json!("auto")), "Mode: Auto");
+    assert_eq!(said(json!("ask")), "Mode: Ask me");
+    assert_eq!(said(json!("approveAll")), "Mode: Approve automatically");
+    assert_eq!(said(json!("acceptEdits")), "Mode: acceptEdits", "an agent's own keeps its id");
+    assert_eq!(said(Value::Null), "Mode: Default");
+}
+
 #[tokio::test]
 async fn a_manager_sets_a_bots_reasoning_effort() {
     let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));

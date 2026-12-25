@@ -23,7 +23,7 @@ private struct DeleteBotConfirmation: ViewModifier {
         ) {
             // Captured now: the dialog clears `bot` before running the action.
             let target = bot
-            return [DialogAction("Delete bot and its conversation", destructive: true) {
+            return [DialogAction(target?.isGroup == true ? "Delete group chat" : "Delete bot and its conversation", destructive: true) {
                 if let target { model.delete(target) }
                 onDeleted()
             }]

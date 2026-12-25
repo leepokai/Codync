@@ -394,7 +394,7 @@ struct ThreadChatView: View {
     /// Stop while it runs.
     @ViewBuilder private func footer(_ task: WorkTask, queued: [Entry]) -> some View {
         VStack(spacing: Space.s6) {
-            if let label = task.backgroundLabel {
+            if let label = task.backgroundLabel() {
                 BackgroundCapsule(label: label)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }

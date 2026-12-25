@@ -100,11 +100,11 @@ fn what_an_import_cuts_off_is_said() {
     assert_eq!(plan.groups[0].routines.len(), 64);
     let warnings = plan.warnings.join("\n");
     for expected in [
-        "The export: an import reads only the first 200 of its 201 agents",
-        "The export: an import reads only the first 200 of its 201 group chats",
-        "Bot 0: an import reads only the first 64 of its 65 routines",
-        "Bot 0: an import reads only the first 512 of its 513 memories",
-        "Group 0: an import reads only the first 64 of its 65 routines",
+        "The export has 201 bots. An import reads only the first 200.",
+        "The export has 201 group chats. An import reads only the first 200.",
+        "Bot 0 has 65 routines. An import reads only the first 64.",
+        "Bot 0 has 513 memories. An import reads only the first 512.",
+        "Group 0 has 65 routines. An import reads only the first 64.",
     ] {
         assert!(warnings.contains(expected), "{expected} in {warnings}");
     }
@@ -313,7 +313,7 @@ async fn an_export_says_what_an_import_would_cut_off() {
     }
     let exported = super::export(&hub, &json!({"path": dir.join("export.zip")})).await.unwrap();
     let warnings = exported["warnings"].to_string();
-    assert!(warnings.contains("Busy: an import reads only the first 64 of its 65 routines"), "{warnings}");
+    assert!(warnings.contains("Busy has 65 routines. An import reads only the first 64."), "{warnings}");
     drop(hub);
     let _ = std::fs::remove_dir_all(dir);
 }

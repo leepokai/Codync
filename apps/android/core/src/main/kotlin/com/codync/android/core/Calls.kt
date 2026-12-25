@@ -49,9 +49,10 @@ const val PROGRESS_TAG = "[Progress]"
 /**
  * Something the computer tells a call's voice while the call lasts: the bot's reply, a notice (an approval waiting, a
  * failure) or what the bot is doing. Ready to say: worded for the call's voice, in a group with who said it. `seq`
- * rises with each cue of the call: one heard already (replayed after a reconnect) is skipped.
+ * rises with each cue of the call: one heard already (replayed after a reconnect) is skipped. [activity]: what the bot
+ * is doing by itself, for a screen (empty when it says none); null on any other cue, and from an older host.
  */
-data class CallCue(val call: String, val kind: Kind, val text: String, val seq: Long) {
+data class CallCue(val call: String, val kind: Kind, val text: String, val seq: Long, val activity: String? = null) {
     enum class Kind { Reply, Notice, Progress }
 
     companion object {
@@ -61,7 +62,7 @@ data class CallCue(val call: String, val kind: Kind, val text: String, val seq: 
             val call = value["call"]?.jsonPrimitive?.contentOrNull ?: return null
             val text = value["text"]?.jsonPrimitive?.contentOrNull ?: return null
             val seq = value["seq"]?.jsonPrimitive?.longOrNull ?: return null
-            return CallCue(call, kind, text, seq)
+            return CallCue(call, kind, text, seq, value["activity"]?.jsonPrimitive?.contentOrNull)
         }
     }
 }

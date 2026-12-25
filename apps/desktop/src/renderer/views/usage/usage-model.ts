@@ -13,7 +13,7 @@ export const mascotShape = (id: string) => (id === 'codex' ? 'hex' : 'blob')
 
 /** The used percent, or the note when this window isn't a share of a cap. */
 export function windowReading(w: UsageWindow, tr: (text: string) => string) {
-  return w.text || usedText(w.percent, tr)
+  return w.text ? tr(w.text) : usedText(w.percent, tr)
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

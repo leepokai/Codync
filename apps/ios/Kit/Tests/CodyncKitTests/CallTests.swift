@@ -7,6 +7,14 @@ private func entry(_ id: String, _ kind: String, at: Int64, _ json: String) thro
     return Entry(id: id, seq: at, botId: "b", rev: 1, kind: kind, turn: 1, data: data, createdAt: at, updatedAt: at)
 }
 
+@Test func aProgressCueCarriesWhatTheBotDoesForAScreen() throws {
+    func cue(_ json: String) throws -> CallCue { try JSONDecoder().decode(CallCue.self, from: Data(json.utf8)) }
+    let progress = try cue(#"{"call":"c","kind":"progress","text":"Ada: Running tests","activity":"Running tests","seq":2}"#)
+    #expect(progress.activity == "Running tests")
+    let older = try cue(#"{"call":"c","kind":"progress","text":"Ada: Running tests","seq":2}"#)
+    #expect(older.activity == nil, "an older host sends the line alone")
+}
+
 @Test func aCallsMessagesHideBehindItsLine() throws {
     let entries = [
         try entry("u1", "user", at: 1, #"{"text":"spoken","call":"c"}"#),

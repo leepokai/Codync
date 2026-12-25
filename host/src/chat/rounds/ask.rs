@@ -693,12 +693,14 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
         })?;
         return Ok(json!({
             "requestId": id, "state": question.state,
+            // interface-text-ok: the bot that answered reads it
             "note": "Said here. What you started for this request still runs, so it stays open: your answer goes out \
                      once that is back and your turn on it ends, or now when you name the request in replyTo.",
         }));
     }
     let answer = End::Answered { text: team::conclusion::outward(text), held, shown: false };
     ensure!(end(hub, id, &answer), gone());
+    // interface-text-ok: the bot that answered reads it
     Ok(json!({"requestId": id, "state": State::Answered, "note": "Delivered as your reply."}))
 }
 

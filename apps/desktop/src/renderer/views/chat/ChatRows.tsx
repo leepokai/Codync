@@ -21,6 +21,7 @@ import { avatarColor } from '../../lib/theme'
 import { useStore as useLiveStore, useStoreRef as useStore } from '../../store/context'
 import { QUICK_REACTIONS, type BotStore } from '../../store/bot-store'
 import { AttachmentList } from './Attachments'
+import { sentText } from './requests'
 import { messageCopyItems, textCopyItem, type MessageMenu } from './use-image-actions'
 import { callLength, relativeTime } from './chat-items'
 import { downloadItem } from './file-card'
@@ -229,6 +230,7 @@ const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeS
 
 export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () => void; rewind?: () => void }) {
   const store = useStore()
+  const tr = useTr()
   const [hovering, setHovering] = useState(false)
   const status = entry.data.status
   // A message that didn't go is deleted from its menu, not from a button under it.
@@ -244,7 +246,7 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
             className="bubble user selectable"
             reactions={reactionPick(store, entry)}
             items={(selection) => [
-              textCopyItem(entry.data.text, selection),
+              textCopyItem(sentText(entry.data, tr), selection),
               ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
               ...(rewind ? [rewindItem(rewind)] : []),
               ...deletes(),

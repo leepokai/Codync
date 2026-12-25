@@ -375,6 +375,7 @@ fn seen_from(hub: &Hub, chat: &str, other: Side<'_>) -> (String, Option<String>)
     (seen.unwrap_or_else(|| other_name(hub, other)), app)
 }
 
+// interface-text-ok: the names of two bots
 fn title(first: &str, second: &str) -> String {
     format!("{first} ⇄ {second}")
 }

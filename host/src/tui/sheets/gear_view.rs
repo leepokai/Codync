@@ -113,7 +113,7 @@ fn draw_row(buf: &mut Buffer, r: Rect, gear: &Gear, line: &GearRow, picked: bool
         GearRow::McpReason(index) => {
             let Some(reason) = gear.server(*index).and_then(|s| s.reason.as_deref()) else { return r.y };
             let r = Rect { x: r.x + 2, width: r.width.saturating_sub(2), ..r };
-            put_text(buf, r, reason, t.secondary.patch(t.panel))
+            put_text(buf, r, &tr(reason), t.secondary.patch(t.panel))
         }
         GearRow::Item(section, index) => {
             let Some(item) = gear.item(*section, *index) else { return r.y };

@@ -259,6 +259,10 @@ internal val Entry.reactions: List<String> get() = (data["reactions"] as? JsonAr
 
 internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.jsonArray?.map { WireJson.decodeFromJsonElement<Attachment>(it) }.orEmpty()
 
+/** A message in the user's place as its bubble shows it: the computer's own sentence ([ours], a connection's setup is done)
+ *  in the app's language, what someone wrote as it is. */
+internal fun Entry.sentText(translate: (String) -> String): String = if (ours) translate(text) else text
+
 @Composable private fun UserBubble(entry: Entry, state: AppState, store: AppStore, reply: (() -> Unit)?, selectText: (() -> Unit)?,
     openQuote: ((String) -> Unit)?, rewind: (() -> Unit)?) {
     val context = LocalContext.current
@@ -268,16 +272,17 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     Column(Modifier.fillMaxWidth().padding(start = Space.s40), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
+        val text = entry.sentText(translator())
         val owner = state.bots.firstOrNull { it.id == entry.botId }
         val marks = sentCommands(entry, owner, state, inThread = false)
         // A command with no bot to read it from shows as text: counted once per message, so a later version shows whether it still happens.
         LaunchedEffect(entry.id) {
             if (entry.text.startsWith("/") && owner == null && unresolvedReported.add(entry.id)) Analytics.capture(AnalyticsEvent.CommandBubbleUnresolved)
         }
-        if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleUser)
-            .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {
-                menu.textItems(textCopyItem(context, entry.text))
-            }) { UserText(entry.text, quote, openQuote, marks) { agentRegistry(state, it) } }
+        if (text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleUser)
+            .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(text, quote) } }) {
+                menu.textItems(textCopyItem(context, text))
+            }) { UserText(text, quote, openQuote, marks) { agentRegistry(state, it) } }
         SendStatusLine(entry.status)
     }
 }

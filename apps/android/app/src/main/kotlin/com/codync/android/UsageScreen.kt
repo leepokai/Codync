@@ -152,7 +152,7 @@ import kotlinx.serialization.json.JsonObject
                 if (note == null) window.resetsShort()?.let { Text(resetLine(it), style = Type.subheadline, color = Palette.secondary) }
             }
         }) {
-            if (note != null) Text(note, style = Type.subheadline, color = Palette.secondary) else PercentUsed(window.reportedPercent)
+            if (note != null) Text(tr(note), style = Type.subheadline, color = Palette.secondary) else PercentUsed(window.reportedPercent)
         }
         if (note == null) window.reportedPercent?.let { UsageTicks(it, tint, 5.dp) }
     }

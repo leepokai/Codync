@@ -102,7 +102,7 @@ fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, width: usize, f
         Kind::Tool => push_tool(out, app, e, width, full),
         Kind::Plan => push_plan(out, e, width),
         Kind::Decision => {
-            out.push(asked_step(e, "Question", e.data["question"].as_str().unwrap_or_default(), width));
+            out.push(asked_step(e, "Question", &e.question(), width));
         }
         Kind::Permission => {
             out.push(asked_step(e, "Approval", &super::permission::shown_tool_title(&e.data, ""), width));

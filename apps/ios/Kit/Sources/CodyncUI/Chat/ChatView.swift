@@ -181,7 +181,7 @@ public struct ChatView: View {
             .filePreviewer($previewing)
             .rewindDialog($rewinding)
             .codyncSheet(item: $selectingText) { e in
-                SelectTextSheet(text: e.data.text ?? "") { part in
+                SelectTextSheet(text: e.data.sentText() ?? "") { part in
                     selectingText = nil
                     reply(to: e.replyQuote(part: part))
                 }

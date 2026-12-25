@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@shared/models'
-import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, requestSays, saysMore, settledAs } from './requests.ts'
+import type { Entry, EntryData } from '@shared/models'
+import { decisionChoice, decisionQuestion, grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, requestSays, saysMore, sentText, settledAs } from './requests.ts'
 
 test('an MCP tool reads as its name in words and its server', () => {
   assert.deepEqual(requestName('memory-read_memory: read_memory'), { name: 'Read memory', source: 'memory', literal: false })
@@ -95,20 +95,35 @@ test('settled approvals fold together only when they ended in the same named opt
 })
 
 test("a card shows what the request's own text says beside its arguments, each thing once", () => {
+  const says = (d: EntryData) => requestSays(d, (words) => words)
   const more = '{"mode": "replace", "files": ["a.txt"]}'
   const both = { params: [['mode', 'replace'], ['files', '["a.txt"]']], text: null }
-  assert.deepEqual(requestSays({ arguments: { mode: 'replace' }, detail: more }), both, 'a labeled call')
-  assert.deepEqual(requestSays({ arguments: {}, detail: more }), both, 'an unlabeled one, whose text says it all')
-  assert.deepEqual(requestSays({ arguments: { timeout: 5 }, detail: '```json\n{"files": ["a.txt"]}\n```' }), { params: [['timeout', '5'], ['files', '["a.txt"]']], text: null })
-  assert.deepEqual(requestSays({ arguments: { mode: 'replace' }, detail: '{"mode": "append"}' }).params, [['mode', 'replace'], ['mode', 'append']])
-  assert.deepEqual(requestSays({ arguments: { mode: 'replace' }, detail: 'Needs the network' }), { params: [['mode', 'replace']], text: 'Needs the network' })
-  assert.deepEqual(requestSays({ arguments: {}, detail: '' }), { params: null, text: null })
+  assert.deepEqual(says({ arguments: { mode: 'replace' }, detail: more }), both, 'a labeled call')
+  assert.deepEqual(says({ arguments: {}, detail: more }), both, 'an unlabeled one, whose text says it all')
+  assert.deepEqual(says({ arguments: { timeout: 5 }, detail: '```json\n{"files": ["a.txt"]}\n```' }), { params: [['timeout', '5'], ['files', '["a.txt"]']], text: null })
+  assert.deepEqual(says({ arguments: { mode: 'replace' }, detail: '{"mode": "append"}' }).params, [['mode', 'replace'], ['mode', 'append']])
+  assert.deepEqual(says({ arguments: { mode: 'replace' }, detail: 'Needs the network' }), { params: [['mode', 'replace']], text: 'Needs the network' })
+  assert.deepEqual(says({ arguments: {}, detail: '' }), { params: null, text: null })
+})
+
+test("a card of Codync's own reads in the app's language, a bot's or an agent's as it wrote it", () => {
+  const tr = (words: string) => `<${words}>`
+  const plan: EntryData = { question: 'Open a plan thread for “Login”?\n\nIt fails on Safari.', choices: ['Open plan thread'], ours: true }
+  assert.equal(decisionQuestion(plan, tr), '<Open a plan thread for “Login”?>\n\nIt fails on Safari.', "what follows the blank line is the bot's")
+  assert.equal(decisionChoice(plan, 'Open plan thread', tr), '<Open plan thread>')
+  const bots: EntryData = { ...plan, ours: undefined }
+  assert.equal(decisionQuestion(bots, tr), plan.question)
+  assert.equal(decisionChoice(bots, 'Open plan thread', tr), 'Open plan thread')
+  assert.equal(sentText({ text: 'Connected GitHub.', ours: true }, tr), '<Connected GitHub.>')
+  assert.equal(sentText({ text: 'Connected GitHub.' }, tr), 'Connected GitHub.', 'what someone wrote stays')
+  assert.equal(requestSays({ detail: 'Folder: ~/shop', actionKind: 'devServer' }, tr).text, '<Folder: ~/shop>')
+  assert.equal(requestSays({ detail: 'Folder: ~/shop' }, tr).text, 'Folder: ~/shop', "an agent's request")
 })
 
 test("a grant request's card (Codync's approval_card for a remoteGrant action) answers Allow or Decline", () => {
   // host/src/agent/bot/updates.rs `approval_card`: options without names, so each client labels them.
   const card = {
-    title: 'lead on laptop asks to use this computer: files, shell', toolKind: 'other', detail: 'Files: reads and changes files in /srv/app.',
+    title: 'lead on laptop asks to use this computer: Files, Shell', toolKind: 'other', detail: 'Files: reads and changes files in /srv/app.',
     options: [{ optionId: 'allow', name: '', kind: 'allow_once' }, { optionId: 'deny', name: '', kind: 'reject_once' }],
     status: 'pending', actionKind: 'remoteGrant',
   }

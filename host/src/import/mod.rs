@@ -54,7 +54,7 @@ pub async fn apply(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
         plan.bots.retain(|bot| bots.as_ref().is_none_or(|keys| keys.contains(&bot.key)));
         plan.groups.retain(|group| groups.as_ref().is_none_or(|keys| keys.contains(&group.key)));
         if plan.bots.is_empty() {
-            bail!("pick at least one agent to import");
+            bail!("Choose at least one agent to import.");
         }
         let agents = codync_agent::backends::list()
             .into_iter()
@@ -70,7 +70,7 @@ pub async fn apply(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
 fn export_path(b: &Value) -> Result<PathBuf> {
     let path = PathBuf::from(b["path"].as_str().context("`path` is required")?);
     if !path.is_absolute() || !path.is_file() {
-        bail!("there's no file at {}", path.display());
+        bail!("There's no file at {}.", path.display());
     }
     Ok(path)
 }
@@ -108,7 +108,7 @@ impl Importer {
                 Ok(Some(id)) => groups.push(json!({"key": group.key, "id": id, "name": group.name})),
                 // The same bots share one group: the routines and memory still go to its lead.
                 Ok(None) => self.warnings.push(format!(
-                    "The group chat {} has the same bots as one you have, so it joins that one",
+                    "The group chat {} has the same bots as one you have, so it joins that one.",
                     group.name
                 )),
                 Err(e) => {
@@ -131,8 +131,10 @@ impl Importer {
     fn bot(&mut self, bot: &Bot, index: usize) -> Result<Value> {
         let backend = bot.backend.as_ref().filter(|agent| self.agents.contains(*agent));
         if let (Some(agent), None) = (&bot.backend, backend) {
-            self.warnings
-                .push(format!("{} ran on {agent}, which isn't on this computer, so it gets the default", bot.name));
+            self.warnings.push(format!(
+                "{} ran on {agent}, which isn't on this computer, so it gets the default agent.",
+                bot.name
+            ));
         }
         let id = self.create(&json!({
             "name": bot.name,

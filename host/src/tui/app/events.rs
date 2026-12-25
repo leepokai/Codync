@@ -95,7 +95,8 @@ impl App {
             }
             Msg::FileDownload { id, status, done } => {
                 if self.download.as_ref().is_some_and(|job| job.id == id) {
-                    let failed = |error: String| fill(&tr("Download failed: {error}"), &[("error", &error)]);
+                    let failed =
+                        |error: String| tr(&fill("Download failed: {error}", &[("error", &error)])).into_owned();
                     self.flash(&status.unwrap_or_else(failed));
                     if done {
                         self.download = None;

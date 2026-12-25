@@ -160,7 +160,7 @@ class ChatScreensTest : Screens() {
         const val DETAILS = "Show thinking details"
         const val ABOUT = "Message about “Weekly pace report”"
         const val LONG = "Added weeklyTotals to group run distance and time by ISO week.\\n\\nReviewer found no blockers. An invalid-date guard is being added in Ship room.\\n\\nThe notes name the New Year week fix second, since fewer runners meet it.\\n\\nNothing is tagged yet: that waits for the staging build, which Pilot is deploying now."
-        const val GRANT = """{"data": {"title": "lead on laptop asks to use this computer: files, shell", "actionKind": "remoteGrant", "status": "pending",
+        const val GRANT = """{"data": {"title": "lead on laptop asks to use this computer: Files, Shell", "actionKind": "remoteGrant", "status": "pending",
             "author": "pacer", "detail": "Files: it can read and change files in the folders you shared.\nShell: it can run commands here.",
             "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Decline", "kind": "reject_once"}]}}"""
         const val CALENDAR = """{"data": {"text": "To plan the week with you.", "author": "quill",

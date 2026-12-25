@@ -595,6 +595,7 @@ pub fn conversation_task(store: &Store, cfg: &BotConfig) -> Option<(String, Stri
 pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
     let thread = cfg.is_thread() && !cfg.is_group_chat();
     if thread {
+        // interface-text-ok: stands in for a name, which no app translates
         conversation_task(store, cfg).map_or_else(|| "Thread".into(), |(_, title)| title)
     } else {
         cfg.name.clone()

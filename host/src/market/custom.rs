@@ -48,21 +48,21 @@ pub(super) async fn custom(name: &str, b: &Value, all: &[Connector]) -> Result<C
         .as_str()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| anyhow!("give a command or a URL"))?;
+        .ok_or_else(|| anyhow!("Enter a command or a URL."))?;
     (c.command, c.args) = super::command_line::split_command(line, b.get("args"))?;
     Ok(c)
 }
 
 pub(super) fn validate_url(raw: &str) -> Result<()> {
-    let url = reqwest::Url::parse(raw).map_err(|_| anyhow!("Invalid remote URL"))?;
+    let url = reqwest::Url::parse(raw).map_err(|_| anyhow!("The server's URL isn't valid."))?;
     let loopback = url.host_str().is_some_and(|h| {
         h == "localhost" || h.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
     });
     if !(url.scheme() == "https" || url.scheme() == "http" && loopback) || url.host_str().is_none() {
-        bail!("Use HTTPS, or HTTP on a loopback address");
+        bail!("Use https, or http for a server on this computer.");
     }
     if !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
-        bail!("Remote URLs cannot contain user information or a fragment");
+        bail!("The server's URL can't contain a username, a password or a # part.");
     }
     Ok(())
 }

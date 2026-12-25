@@ -99,7 +99,7 @@ export const updateNeededText = {
   /** Why the last update asked of the computer didn't take. */
   notUpdated(last: HostUpdate, host: string) {
     return last.kind === 'failed'
-      ? last.message
+      ? trNow(last.message)
       : fill(trNow("{name} didn't finish updating. Try again, or update Codync on that computer."), { name: host })
   },
 }

@@ -2,7 +2,7 @@ import CodyncKit
 import SwiftUI
 
 /// The Allow card on this computer for another computer's bot asking to use it (a `remoteGrant` action): who asks for
-/// what ("lead on laptop asks to use this computer: files, shell"), what each grant gives, then Allow and Decline.
+/// what ("lead on laptop asks to use this computer: Files, Shell"), what each grant gives, then Allow and Decline.
 /// Allow is confirmed with the system action sheet first, since it lets that bot read files, run commands or use the
 /// screen here; Decline answers at once.
 struct GrantRequestCard: View {
@@ -18,9 +18,9 @@ struct GrantRequestCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s10) {
             VStack(alignment: .leading, spacing: Space.s6) {
-                Text(verbatim: data.title ?? "").font(.headline).foregroundStyle(Palette.text)
+                Text(verbatim: L10n.tr(data.title ?? "")).font(.headline).foregroundStyle(Palette.text)
                     .fixedSize(horizontal: false, vertical: true)
-                if let detail = Request.detail(data.detail) {
+                if let detail = Request.detail(data) {
                     Text(verbatim: detail).font(.subheadline).foregroundStyle(Palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

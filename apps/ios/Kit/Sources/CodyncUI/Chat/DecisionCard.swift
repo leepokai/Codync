@@ -23,13 +23,13 @@ struct DecisionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .top, spacing: Space.s8) {
-                Text(d.question ?? "")
+                Text(d.decisionQuestion())
                     .font(.headline).foregroundStyle(Palette.text)
                     .lineLimit(expanded ? nil : 4).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shownHeight = $0 }
                     .background(alignment: .top) {
-                        Text(d.question ?? "").font(.headline).fixedSize(horizontal: false, vertical: true).hidden()
+                        Text(d.decisionQuestion()).font(.headline).fixedSize(horizontal: false, vertical: true).hidden()
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
                     }
                 if expanded || clamped {
@@ -89,7 +89,7 @@ struct DecisionCard: View {
                     if answering == choice { Spinner(size: 12) } else { Text(verbatim: "\(index + 1)") }
                 }
                 WordsRow(spacing: Space.s10) {
-                    Text(choice).font(.body.weight(d.recommended == index ? .semibold : .regular))
+                    Text(d.decisionChoice(choice)).font(.body.weight(d.recommended == index ? .semibold : .regular))
                         .foregroundStyle(Palette.text).multilineTextAlignment(.leading)
                 } beside: {
                     if d.recommended == index {

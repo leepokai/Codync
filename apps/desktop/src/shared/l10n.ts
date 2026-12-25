@@ -70,11 +70,11 @@ interface Piece { literal?: string; token?: string }
  * A filled sentence ("Runs the official installer on this Mac.") matches the key,
  * while only app-owned hints recurse; names and free text stay as written.
  */
-const templates: Array<{ key: string; pieces: Piece[]; literal: number }> = [...new Set(Object.values(catalogs).flatMap((catalog) => Object.keys(catalog)))].flatMap((key) => {
+const templates: Array<{ key: string; pieces: Piece[]; literal: number; several: boolean }> = [...new Set(Object.values(catalogs).flatMap((catalog) => Object.keys(catalog)))].flatMap((key) => {
   const pieces = parseTemplate(key)
   if (!pieces) return []
   const literal = pieces.reduce((n, piece) => n + (piece.literal?.length ?? 0), 0)
-  return literal >= 6 ? [{ key, pieces, literal }] : []
+  return literal >= 6 ? [{ key, pieces, literal, several: key.includes('\n') }] : []
 }).sort((a, b) => b.literal - a.literal || b.key.length - a.key.length)
 
 function parseTemplate(template: string): Piece[] | undefined {
@@ -106,7 +106,7 @@ const numericSlots = new Set(['{count}', '{unread}', '{cap}'])
 /** A version slot holds only a version ("2.47.0", "2.47.0-dev"), so "You have reached your limit." never fills "You have {version}.". */
 const versionShape = /^\d+(\.\d+)*(-[\w.]+)?$/
 
-function fill(text: string, pieces: Piece[], phrase: string, primary: Record<string, string>, fallback: Record<string, string>, depth: number): string | undefined {
+function fill(text: string, pieces: Piece[], translation: string, primary: Record<string, string>, fallback: Record<string, string>, depth: number): string | undefined {
   let pos = 0
   const caps = new Map<string, string>()
   for (let i = 0; i < pieces.length; i++) {
@@ -129,25 +129,62 @@ function fill(text: string, pieces: Piece[], phrase: string, primary: Record<str
   if (pos !== text.length) return undefined
   for (const [token, value] of caps) {
     // Only app-owned UI slots translate recursively; names and free text stay verbatim.
-    const localizable = localizableSlots.has(token)
-    const inner = localizable ? hit(value, primary, fallback) ?? (depth === 0 ? templated(value, primary, fallback, 1) : undefined) ?? value : value
-    caps.set(token, inner)
+    if (localizableSlots.has(token)) caps.set(token, slot(value, primary, fallback, depth + 1) ?? value)
   }
-  return phrase.replace(/\{[A-Za-z0-9]+\}/g, (token) => caps.get(token) ?? token)
+  return translation.replace(/\{[A-Za-z0-9]+\}/g, (token) => caps.get(token) ?? token)
 }
 
-/** A sentence the host or a view already filled in, matched back to its `{token}` phrase. */
-function templated(text: string, primary: Record<string, string>, fallback: Record<string, string>, depth = 0): string | undefined {
+/**
+ * A text's own phrase, or the `{token}` phrase the host or a view filled in to make it. Only a phrase of several lines
+ * makes a text of several: what follows any other on the next line is another sentence.
+ */
+function whole(text: string, primary: Record<string, string>, fallback: Record<string, string>, depth: number): string | undefined {
+  const own = hit(text, primary, fallback)
+  if (own !== undefined || depth === 3) return own
+  const several = text.includes('\n')
   for (const template of templates) {
-    const phrase = hit(template.key, primary, fallback)
-    const filled = phrase ? fill(text, template.pieces, phrase, primary, fallback, depth) : undefined
+    const translation = template.several === several ? hit(template.key, primary, fallback) : undefined
+    const filled = translation ? fill(text, template.pieces, translation, primary, fallback, depth) : undefined
     if (filled) return filled
   }
   return undefined
 }
 
-function phrase(text: string, primary: Record<string, string>, fallback: Record<string, string>): string | undefined {
-  return hit(text, primary, fallback) ?? templated(text, primary, fallback)
+/** How many lines of a text are looked up one by one: what has more is an agent's words or a program's output. */
+const LINES = 40
+
+/**
+ * The phrase of a text: its own, or its lines' one by one, until a phrase of several lines has all that is left
+ * (`Instructions:\n{text}`). What fills an app-owned slot is looked up the same way, two slots deep (`depth`).
+ */
+function phrase(text: string, primary: Record<string, string>, fallback: Record<string, string>, depth = 0): string | undefined {
+  const shown: string[] = []
+  let known = false
+  for (let rest = text; ;) {
+    const left = whole(rest, primary, fallback, depth)
+    const end = left === undefined && shown.length < LINES ? rest.indexOf('\n') : -1
+    if (end < 0) return known || left !== undefined ? [...shown, left ?? rest].join('\n') : undefined
+    const line = rest.slice(0, end)
+    const said = whole(line, primary, fallback, depth)
+    known ||= said !== undefined
+    shown.push(said ?? line)
+    rest = rest.slice(end + 1)
+  }
+}
+
+/** What fills an app-owned slot: a list of phrases is translated item by item ("Name, Model"), anything else as a text. */
+function slot(value: string, primary: Record<string, string>, fallback: Record<string, string>, depth: number): string | undefined {
+  for (const separator of ['; ', ', ']) {
+    if (!value.includes(separator)) continue
+    const said: string[] = []
+    // The first that is no phrase ends it: a long text of someone's is no list.
+    const all = value.split(separator).every((item) => {
+      const phrase = whole(item, primary, fallback, depth)
+      return phrase !== undefined && said.push(phrase)
+    })
+    if (all) return said.join(separator)
+  }
+  return phrase(value, primary, fallback, depth)
 }
 
 /** Exact chrome phrases, including a label whose JSX kept the surrounding spaces. */

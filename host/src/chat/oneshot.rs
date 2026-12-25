@@ -100,7 +100,7 @@ impl std::fmt::Display for JobEnded {
             Self::TimedOut => "the background job timed out",
             Self::Exited => "the background job's agent exited",
             Self::Held => {
-                "this bot's chat came under a stricter permission level while it ran, so it stopped. Ask it again."
+                "This bot's chat came under a stricter permission level while it ran, so it stopped. Ask it again."
             }
         })
     }

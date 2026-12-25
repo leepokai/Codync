@@ -94,7 +94,8 @@ import kotlinx.serialization.json.jsonPrimitive
     }
 }
 
-@Composable internal fun shown(phrase: BotSandbox.Phrase) = fill(tr(phrase.text), phrase.values)
+/** Filled in first: the computer's reason in it is looked up with its sentence. */
+@Composable internal fun shown(phrase: BotSandbox.Phrase) = tr(fill(phrase.text, phrase.values))
 
 @Composable internal fun GroupHeading(title: String) = Text(tr(title), style = Type.footnote.semibold, color = Palette.secondary)
 

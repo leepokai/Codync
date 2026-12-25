@@ -1,5 +1,5 @@
 //! Decode untrusted input once, strip metadata, and produce a bounded PNG for every client.
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, Limits};
 use std::io::Cursor;
 
@@ -10,7 +10,7 @@ const ICON_SIDE: u32 = 256;
 const MAX_SVG: usize = 256 * 1024;
 
 pub(super) fn normalize(bytes: &[u8]) -> Result<Vec<u8>> {
-    ensure!(!bytes.is_empty() && bytes.len() <= MAX_INPUT, "Choose an image up to 5 MiB");
+    ensure!(!bytes.is_empty() && bytes.len() <= MAX_INPUT, "Choose an image up to 5 MiB.");
     let image = match image::guess_format(bytes) {
         Ok(format @ (ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP)) => {
             let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
@@ -19,13 +19,13 @@ pub(super) fn normalize(bytes: &[u8]) -> Result<Vec<u8>> {
             limits.max_image_height = Some(MAX_SIDE);
             limits.max_alloc = Some(128 * 1024 * 1024);
             reader.limits(limits);
-            let mut decoder = reader.into_decoder().context("Image is damaged or exceeds 4096 × 4096 pixels")?;
+            let mut decoder = reader.into_decoder().map_err(|_| unreadable())?;
             let orientation = decoder.orientation()?;
-            let mut image = DynamicImage::from_decoder(decoder).context("Cannot decode image")?;
+            let mut image = DynamicImage::from_decoder(decoder).map_err(|_| unreadable())?;
             image.apply_orientation(orientation);
             image
         }
-        Ok(_) => bail!("Choose PNG, JPEG, WebP or SVG"),
+        Ok(_) => return Err(unsupported()),
         Err(_) => svg(bytes)?,
     };
     let mut side = ICON_SIDE;
@@ -37,13 +37,21 @@ pub(super) fn normalize(bytes: &[u8]) -> Result<Vec<u8>> {
         if out.len() <= MAX_PNG {
             return Ok(out);
         }
-        ensure!(side > 32, "Image could not be compressed");
+        ensure!(side > 32, "The image couldn't be compressed.");
         side /= 2;
     }
 }
 
+fn unsupported() -> anyhow::Error {
+    anyhow!("Choose a PNG, JPEG, WebP or SVG image.")
+}
+
+fn unreadable() -> anyhow::Error {
+    anyhow!("The image is damaged or larger than 4096 × 4096 pixels.")
+}
+
 fn svg(bytes: &[u8]) -> Result<DynamicImage> {
-    ensure!(bytes.len() <= MAX_SVG, "SVG images must be at most 256 KiB");
+    ensure!(bytes.len() <= MAX_SVG, "An SVG image can be at most 256 KiB.");
     // No filesystem resources, embedded images, fonts, scripts or network resources.
     let resolvers = resvg::usvg::Resolvers {
         image_href: resvg::usvg::ImageHrefResolver {
@@ -51,13 +59,15 @@ fn svg(bytes: &[u8]) -> Result<DynamicImage> {
             resolve_string: Box::new(|_, _, _| None),
         },
     };
-    let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default(), &resolvers)
-        .context("Choose a valid PNG, JPEG, WebP or SVG image")?;
+    let tree =
+        resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default(), &resolvers).map_err(|_| unsupported())?;
     let size = tree.size();
-    ensure!(size.width() <= 4096.0 && size.height() <= 4096.0, "SVG dimensions exceed 4096 × 4096 pixels");
+    if size.width() > 4096.0 || size.height() > 4096.0 {
+        return Err(unreadable());
+    }
     let scale = 256.0 / size.width().max(size.height());
-    let pixels = size.scale_by(scale).context("Invalid SVG dimensions")?.to_int_size();
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(pixels.width(), pixels.height()).context("Cannot render SVG")?;
+    let pixels = size.scale_by(scale).context("invalid SVG dimensions")?.to_int_size();
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(pixels.width(), pixels.height()).context("cannot render SVG")?;
     resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
     // tiny-skia holds premultiplied RGBA; encoding PNG restores straight alpha.
     Ok(image::load_from_memory_with_format(&pixmap.encode_png()?, ImageFormat::Png)?)

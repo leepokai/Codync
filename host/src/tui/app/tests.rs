@@ -444,7 +444,7 @@ async fn a_grant_requests_card_is_allowed_with_a_and_declined_with_d() {
     use crossterm::event::{KeyCode, KeyEvent};
     let card = |id: &str, action_kind: &str| {
         let v = json!({"botId": "lead", "id": id, "seq": 1, "turn": 1, "kind": "permission",
-            "data": {"title": "lead on laptop asks to use this computer: files", "status": "pending", "action": "a1",
+            "data": {"title": "lead on laptop asks to use this computer: Files", "status": "pending", "action": "a1",
                 "actionKind": action_kind, "options": [{"optionId": "allow", "name": "", "kind": "allow_once"},
                 {"optionId": "deny", "name": "", "kind": "reject_once"}]}});
         Entry::parse(&v).expect("a full entry parses").1

@@ -136,6 +136,7 @@ struct Limit {
     label: &'static str,
 }
 
+// interface-text-ok: each is called by its models and how long it lasts, the same in every language
 const LIMITS: [Limit; 5] = [
     Limit { bucket: "gemini-5h", group: "Gemini Models", span: "5h", id: "five_hour", label: "Gemini 5h" },
     Limit { bucket: "gemini-weekly", group: "Gemini Models", span: "7d", id: "seven_day", label: "Gemini 7d" },

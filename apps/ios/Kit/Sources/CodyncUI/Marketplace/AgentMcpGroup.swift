@@ -54,7 +54,7 @@ struct AgentMcpGroup: View {
                 Text(L10n.tr(server.state.label)).font(.subheadline).foregroundStyle(server.state.ink)
             }
             if let reason, opened == server.id {
-                Text(verbatim: reason).font(.caption).foregroundStyle(Palette.secondary).textSelection(.enabled)
+                Text(L10n.tr(reason)).font(.caption).foregroundStyle(Palette.secondary).textSelection(.enabled)
             }
         }
         .contentShape(Rectangle())

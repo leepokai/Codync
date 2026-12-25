@@ -162,11 +162,11 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     if (isTold(e)) return <ToldQuote entry={e} />
     if (e.data.planDoc) {
       const version = e.data.planDoc.version
-      return <div className="chat-row notice"><PlanNotice icon="doc.text" text={e.data.text ?? ''} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>
+      return <div className="chat-row notice"><PlanNotice icon="doc.text" text={tr(e.data.text ?? '')} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>
     }
     if (e.data.planWork?.length) {
       const [first] = e.data.planWork
-      return <div className="chat-row notice"><PlanNotice icon="arrow.triangle.branch" text={e.data.text ?? ''} open={first ? () => openTask(first) : undefined} /></div>
+      return <div className="chat-row notice"><PlanNotice icon="arrow.triangle.branch" text={tr(e.data.text ?? '')} open={first ? () => openTask(first) : undefined} /></div>
     }
     if (e.kind === 'user') {
       return (

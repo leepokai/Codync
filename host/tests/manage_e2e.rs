@@ -40,9 +40,9 @@ async fn a_lead_creates_a_bot_the_user_allowed_and_not_one_change_they_denied() 
     let reply = manage(&host, &lead, "create_bot", &args, "allow", |detail| {
         for line in [
             "Name: Security Analyst",
-            "Agent: claude",
-            "Mode: auto",
-            "Manage the team: true",
+            "Agent: Claude Code",
+            "Mode: Auto",
+            "Manage the team: On",
             "Instructions:\nReviews code for vulnerabilities.",
             "• Scan (Every 30 minutes): Scan for vulnerabilities",
         ] {
@@ -62,7 +62,7 @@ async fn a_lead_creates_a_bot_the_user_allowed_and_not_one_change_they_denied() 
     assert_eq!(host.call("routines", json!({"botId": id})).await["routines"][0]["name"], "Scan");
 
     let reply = manage(&host, &lead, "update_bot", &json!({"botId": id, "hidden": true}), "deny", |detail| {
-        assert_eq!(detail, "Hidden: true");
+        assert_eq!(detail, "Hidden: On");
     })
     .await;
     assert!(reply.starts_with("Refused: ") && reply.contains("didn't allow"), "{reply}");
@@ -127,7 +127,7 @@ async fn a_card_ends_when_its_turn_stops_or_its_call_is_dropped() {
 
     // The user stops the turn: the card is cancelled and the tool refused.
     host.call("send", json!({"botId": lead, "text": "MANAGE create_bot {\"name\": \"Stopped\"}"})).await;
-    let stopped = wait(&host, &lead, card("Create bot Stopped")).await;
+    let stopped = wait(&host, &lead, card("Create bot: Stopped")).await;
     host.call("stop", json!({"botId": lead})).await;
     wait(&host, &lead, |e| e["id"] == stopped["id"] && e["data"]["status"] == "cancelled").await;
     wait(&host, &lead, |e| {
@@ -157,7 +157,7 @@ async fn a_card_ends_when_its_turn_stops_or_its_call_is_dropped() {
     let mut send = |msg: Value| std::io::Write::write_all(&mut stdin, format!("{msg}\n").as_bytes()).unwrap();
     send(json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
         "params": {"name": "create_bot", "arguments": {"name": "Abandoned"}}}));
-    let abandoned = wait(&host, &lead, card("Create bot Abandoned")).await;
+    let abandoned = wait(&host, &lead, card("Create bot: Abandoned")).await;
     send(json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 7}}));
     wait(&host, &lead, |e| e["id"] == abandoned["id"] && e["data"]["status"] == "expired").await;
     let sync = host.snapshot().await;

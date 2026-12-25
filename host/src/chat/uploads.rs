@@ -47,7 +47,7 @@ pub fn append(root: &Path, upload: &str, name: &str, offset: u64, data: &[u8], d
     let len = std::fs::metadata(&path).map_or(0, |m| m.len());
     let end = offset + data.len() as u64;
     if end > MAX_FILE {
-        bail!("file is larger than {} MB", MAX_FILE / 1024 / 1024);
+        bail!("{name} is larger than {} MB.", MAX_FILE / 1024 / 1024);
     }
     if offset == len {
         let mut file =

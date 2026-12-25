@@ -232,7 +232,7 @@ fn cli_bucket_names(group_name: &str, bucket: &Value) -> (String, String) {
     if !id.is_empty() {
         return (crate::usage::slug(id), id.to_owned());
     }
-    ("quota".to_owned(), "Quota".to_owned())
+    ("quota".to_owned(), "Usage".to_owned())
 }
 
 #[cfg(test)]

@@ -238,6 +238,7 @@ pub fn cursor_variant(model: &str) -> Option<(&str, Vec<(&str, &str)>)> {
 
 /// Checks that `options` (option id → value) are ones `model` (none: the agent's current default) lists in `catalog`
 /// ([`models`]), as a client's model settings offer them: only reasoning and Cursor's per-model options, never a mode.
+// interface-text-ok: ids no app offers, told to whoever sent them
 pub fn check_options<'a>(
     catalog: &Value,
     model: Option<&str>,

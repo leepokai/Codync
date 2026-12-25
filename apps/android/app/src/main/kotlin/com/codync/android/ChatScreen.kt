@@ -208,7 +208,7 @@ import kotlinx.coroutines.delay
     ArtifactLayer(viewing) { open ->
         state.bots.firstOrNull { it.id == open.botId }?.let { owner -> ArtifactViewer(open, owner, state, store) { viewing = null } }
     }
-    CodyncSheet(selecting, { selecting = null }) { entry -> SelectTextSheet(entry.text) { selecting = null; reply(entry, it) } }
+    CodyncSheet(selecting, { selecting = null }) { entry -> SelectTextSheet(entry.sentText(translator())) { selecting = null; reply(entry, it) } }
     RewindDialog(rewinding, store) { rewinding = null }
     CodyncSheet(callLine, { callLine = null }) { CallConversationView(bot.id, it, state, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }

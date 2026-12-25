@@ -117,7 +117,7 @@ impl Actor {
     pub(super) fn offline_notice(&mut self, mut data: Value, text: &str) {
         let turn = self.to_resend();
         let then = if turn.entries.is_empty() { OFFLINE_GO_ON } else { OFFLINE_RESEND };
-        let then = if self.wait_for_network(turn) { format!(" {then}") } else { String::new() };
+        let then = if self.wait_for_network(turn) { format!("\n{then}") } else { String::new() };
         data["text"] = format!("{text}\n\n{OFFLINE}{then}").into();
         self.line(data);
     }

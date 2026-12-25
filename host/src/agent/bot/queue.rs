@@ -838,6 +838,7 @@ impl Actor {
             prompt::note(
                 NoteKind::Restart,
                 &format!(
+                    // interface-text-ok: the agent reads it
                     "{RESUME_PROMPT} This is still the follow-up you set for yourself. If there is nothing worth telling the user yet, return exactly (pass)."
                 ),
             )

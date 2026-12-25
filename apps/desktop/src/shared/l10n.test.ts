@@ -279,6 +279,27 @@ test('host schedule sentences match their catalog templates', () => {
   assert.equal(translate('Every 30 minutes', 'it'), 'Ogni 30 minuti')
 })
 
+test('a text of several lines is translated line by line, until a phrase of several takes what someone wrote', () => {
+  const hant = (text: string) => translate(text, 'zh-Hant')
+  assert.equal(hant('Name: Reviewer\nModel: Default\nInstructions:\nName: the user\nBe brief.'), '名稱：Reviewer\n模型：預設\n指令：\nName: the user\nBe brief.')
+  // What no phrase has stays, such as a program's own output.
+  assert.equal(hant("The agent failed: exit 1\nthread 'main' panicked"), "Agent 執行失敗：exit 1\nthread 'main' panicked")
+  assert.equal(hant('Routine · News\nSettings'), '例行任務 · News\n設定')
+  // A long text is an agent's: only its first lines are looked up.
+  const long = Array<string>(45).fill('Fallbacks removed').join('\n')
+  assert.deepEqual(hant(long).split('\n').map((line) => line === 'Fallbacks removed'), Array.from({ length: 45 }, (_, i) => i >= 40))
+})
+
+test('what fills a place of the app is translated too: a list item by item, and a reason inside a reason', () => {
+  const hant = (text: string) => translate(text, 'zh-Hant')
+  assert.equal(hant('Updated Reviewer: Name, Model, Instructions'), '已更新 Reviewer：名稱, 模型, 指令')
+  assert.equal(hant('Updated Reviewer: Name, Mika'), '已更新 Reviewer：Name, Mika')
+  assert.equal(
+    hant("Sandbox isn't available on this computer: this Linux kernel has no Landlock (it needs 5.13 or later, turned on), and bubblewrap isn't installed (`sudo apt install bubblewrap`)"),
+    '這臺電腦不能使用沙盒：這個 Linux 核心沒有 Landlock（需要 5.13 以上並已開啟），而且沒有安裝 bubblewrap（`sudo apt install bubblewrap`）',
+  )
+})
+
 test('dates keep the system region when the app shows the system language', () => {
   assert.equal(intlLocale('system', 'en-GB'), 'en-GB')
   assert.equal(intlLocale('en', 'en-GB'), 'en-GB')

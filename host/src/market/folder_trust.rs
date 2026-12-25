@@ -45,6 +45,12 @@ fn asking(name: &str, folder: &Path) -> String {
     )
 }
 
+/// Whether `card` asks to trust a folder.
+pub fn is_card(card: &Entry) -> bool {
+    let kind = &card.data["connectionRequest"]["kind"];
+    serde_json::from_value::<RequestKind>(kind.clone()).is_ok_and(|kind| kind == RequestKind::FolderTrust)
+}
+
 /// `bot`'s agent `backend` refused `folder`: a card in `lane` asks whether it may trust it, holding `entries` (the
 /// messages it couldn't answer) until the user answers. `task`: a background thread's, in its bot's chat.
 pub fn invite(
@@ -78,7 +84,7 @@ pub fn invite(
             task.apply(&mut data);
         }
         if data != card.data {
-            hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not update the folder trust card"))?;
+            hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not update the folder trust card"))?;
         }
         return Ok(());
     }
@@ -90,7 +96,7 @@ pub fn invite(
         task.apply(&mut data);
     }
     hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(bot), &data)
-        .ok_or_else(|| anyhow!("Could not save the folder trust card"))?;
+        .ok_or_else(|| anyhow!("could not save the folder trust card"))?;
     let place = if task.is_some() { Place::Thread } else { Place::Chat };
     capture(hub, Event::FolderTrustAsked, backend, place);
     Ok(())
@@ -102,10 +108,9 @@ pub fn invite(
 /// card answered and gets it back as the first left it.
 pub fn answer(hub: &Hub, id: &str, trust: bool) -> Result<Value> {
     let _guard = CARDS.locked();
-    let card = hub.store.entry(id).ok_or_else(|| anyhow!("Unknown folder trust card"))?;
+    let card = hub.store.entry(id).ok_or_else(|| anyhow!("unknown folder trust card"))?;
     let request = &card.data["connectionRequest"];
-    let kind = serde_json::from_value::<RequestKind>(request["kind"].clone()).ok();
-    ensure!(kind == Some(RequestKind::FolderTrust), "This isn't a folder trust card");
+    ensure!(is_card(&card), "this isn't a folder trust card");
     let status = serde_json::from_value::<RequestStatus>(request["status"].clone()).ok();
     if status != Some(RequestStatus::Pending) {
         return Ok(json!({"entry": card}));
@@ -113,7 +118,7 @@ pub fn answer(hub: &Hub, id: &str, trust: bool) -> Result<Value> {
     let request = &card.data["connectionRequest"];
     let backend = request["backend"].as_str().unwrap_or_default().to_owned();
     let folder = request["folder"].as_str().unwrap_or_default().to_owned();
-    ensure!(!backend.is_empty() && !folder.is_empty(), "This folder trust card names no agent or folder");
+    ensure!(!backend.is_empty() && !folder.is_empty(), "this folder trust card names no agent or folder");
     let place = if card.data["thread"]["id"].is_string() { Place::Thread } else { Place::Chat };
     if trust {
         crate::agent::folder_trust::trust(&hub.store, &backend, Path::new(&folder))?;
@@ -135,7 +140,7 @@ fn trusted(hub: &Hub, backend: &str, folder: &str) -> Result<()> {
         }
         let mut data = card.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
-        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not complete the folder trust card"))?;
+        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not complete the folder trust card"))?;
         let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
         // One card's messages that can't go out don't keep the next card's from going.
         if let Err(error) = super::agent_sign_in::send_again(hub, ids.iter().filter_map(Value::as_str)) {
@@ -150,9 +155,9 @@ fn trusted(hub: &Hub, backend: &str, folder: &str) -> Result<()> {
 fn decline(hub: &Hub, card: &Entry) -> Result<()> {
     let mut data = card.data.clone();
     data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Declined)?;
-    hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not decline the folder trust card"))?;
+    hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not decline the folder trust card"))?;
     let asked = data["thread"]["id"].as_str().or(data["connectionRequest"]["botId"].as_str()).unwrap_or_default();
-    let name = data["connectionRequest"]["title"].as_str().unwrap_or("The agent").to_owned();
+    let name = data["connectionRequest"]["title"].as_str().unwrap_or_default().to_owned();
     if let Err(error) = hub.send_cmd(asked, Cmd::FolderNotTrusted { name }) {
         tracing::info!(bot = asked, error = format!("{error:#}"), "couldn't tell the bot its folder isn't trusted");
     }

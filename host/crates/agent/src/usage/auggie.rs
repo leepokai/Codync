@@ -20,7 +20,7 @@ fn parse(status: &Value) -> Option<Vec<Window>> {
         Some(included) => {
             vec![Window::new("cycle", "Credits", ((included - left) / included * 100.0).clamp(0.0, 100.0), resets)]
         }
-        None => vec![Window::note("balance", "Balance", format!("{left} left"))],
+        None => vec![Window::note("balance", "Balance", format!("{left} remaining"))],
     })
 }
 
@@ -47,7 +47,7 @@ mod tests {
     #[test]
     fn no_cycle_allowance_is_a_balance() {
         let w = parse(&json!({"amountRemaining": 12.5, "amountIncludedPerCycle": 0})).unwrap();
-        assert_eq!(w[0].text.as_deref(), Some("12.5 left"));
+        assert_eq!(w[0].text.as_deref(), Some("12.5 remaining"));
     }
 
     #[test]

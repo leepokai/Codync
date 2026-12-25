@@ -60,6 +60,7 @@ fn parse_usage_stream(stdout: &str) -> Vec<Window> {
 
 /// One of `usage_report.rate_limits.limits`:
 /// `{"kind": "weekly_scoped", "percent": 0, "resets_at": "2026-10-31T03:59:59+00:00", "scope": {"model": {"display_name": "Fable"}}}`.
+// interface-text-ok: the apps show a model's week by the model alone, and the terminal looks up each part
 fn report_window(limit: &Value) -> Option<Window> {
     let (id, label) = match limit["kind"].as_str()? {
         "session" => ("five_hour".to_owned(), "5-hour".to_owned()),
@@ -75,6 +76,7 @@ fn report_window(limit: &Value) -> Option<Window> {
 }
 
 /// Lines like `Current week (all models): 53% used · resets Sep 26 at 12pm (Asia/Taipei)`.
+// interface-text-ok: the apps show a model's week by the model alone, and the terminal looks up each part
 fn parse_claude_usage(text: &str) -> Vec<Window> {
     text.lines()
         .filter_map(|line| {
@@ -149,6 +151,7 @@ fn fraction_percent(utilization: f64) -> f64 {
 /// A limit kind's window id and label, the ones the `/usage` report gives it, so both readings
 /// land on one row. `seven_day_overage_included` is what Claude Code itself calls the "Fable
 /// limit"; the event names no model, so the name is fixed here as it is there.
+// interface-text-ok: the apps show a model's week by the model alone, and the terminal looks up each part
 fn claude_kind(kind: &str) -> Option<(&'static str, &'static str)> {
     match kind {
         "five_hour" => Some(("five_hour", "5-hour")),

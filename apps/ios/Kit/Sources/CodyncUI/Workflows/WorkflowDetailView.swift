@@ -336,15 +336,14 @@ struct WorkflowNodeLine: View {
     private var words: some View {
         let heading = WorkflowCopy.heading(node, botName: botName)
         let summary = WorkflowCopy.summary(node, botName: botName, schedule: schedule)
-        let detail = L10n.tr(summary)
-        let showsDetail = !summary.isEmpty && detail != heading
+        let showsDetail = !summary.isEmpty && summary != heading
         return VStack(alignment: .leading, spacing: Space.s2) {
             Text(heading)
                 .font(showsDetail ? .caption : .body.weight(.medium))
                 .foregroundStyle(showsDetail ? Palette.secondary : Palette.text)
                 .lineLimit(2)
             if showsDetail {
-                Text(detail)
+                Text(summary)
                     .font(.body)
                     .foregroundStyle(Palette.text)
                     .lineLimit(2)

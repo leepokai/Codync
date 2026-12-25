@@ -154,6 +154,29 @@ async fn a_step_whose_agent_cant_start_fails_and_leaves_its_bot_free() {
     host.reply(&bot, "again").await;
 }
 
+/// A failed step says why in words every app can translate: the agent's own error, or what cut its turn short. It used to
+/// say "The agent didn't finish (error)" and "(refusal)".
+#[tokio::test]
+async fn a_failed_step_says_what_went_wrong_not_a_code() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let bot = json!({"name": "Solo", "backend": "custom", "command": common::fixture_command("relay_agent.py", "solo"),
+        "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let failing = host.workspace(&bot).join("solo.error.json");
+    std::fs::write(&failing, json!({"code": -32603, "message": "No space left on device"}).to_string()).unwrap();
+    let step = run_step(&host, &bot).await;
+    let ended = ended_step(&host, &step["id"]).await;
+    let said = ended["error"].as_str().unwrap_or_default();
+    assert!(said.starts_with("The agent failed: ") && said.contains("No space left on device"), "{ended}");
+    std::fs::remove_file(failing).unwrap();
+    std::fs::write(host.workspace(&bot).join("solo.refusal"), "").unwrap();
+    let step = run_step(&host, &bot).await;
+    assert_eq!(ended_step(&host, &step["id"]).await["error"], "The agent declined to continue.");
+}
+
 /// A step goes to the next agent in its bot's list when the bot's own can't start, as a message does.
 #[tokio::test]
 async fn a_step_whose_agent_cant_start_goes_to_its_bots_next_agent() {

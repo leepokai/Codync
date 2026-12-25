@@ -243,15 +243,16 @@ fn remote_folder(v: &Value) -> Option<Folder> {
 }
 
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
-/// runs there.
+/// runs there. Work its agent gives no name has the host's words for one.
 fn background(v: &Value) -> Option<(String, i64)> {
     let tasks: Vec<&Value> = v.as_array()?.iter().filter(|t| t["id"].is_string()).collect();
     let first = tasks.first()?;
     let words = |key: &str, t: &Value| t[key].as_str().filter(|w| !w.is_empty()).map(str::to_owned);
+    let name = |t: &Value| words("name", t).map(|name| tr(&name).into_owned());
     let text = if let [one] = tasks.as_slice() {
-        [words("name", one), words("activity", one)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+        [name(one), words("activity", one)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
     } else {
-        tasks.iter().filter_map(|t| words("name", t)).collect::<Vec<_>>().join(", ")
+        tasks.iter().filter_map(|t| name(t)).collect::<Vec<_>>().join(", ")
     };
     Some((text, first["startedAt"].as_i64().unwrap_or_default()))
 }
@@ -389,7 +390,7 @@ impl WorkTask {
                 None if !self.activity.is_empty() => tr(&self.activity).into_owned(),
                 None => tr(word(WorkStatus::Working)).into_owned(),
             },
-            WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
+            WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => tr(&self.result).into_owned(),
             WorkStatus::Done if self.plan_open => tr(PLAN_OPEN_LINE).into_owned(),
             status => tr(word(status)).into_owned(),
         }

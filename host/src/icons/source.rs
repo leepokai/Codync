@@ -1,31 +1,39 @@
 //! Bounded HTTPS imports. Pin validated DNS answers and validate every redirect.
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use futures::StreamExt;
 use reqwest::{Client, Url};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
+/// What a failed download starts with; what went wrong follows.
+const FAILED: &str = "Couldn't download the image";
+
 pub(super) async fn download(raw: &str) -> Result<Vec<u8>> {
-    ensure!(raw.len() <= 2048, "Image URL is too long");
-    tokio::time::timeout(Duration::from_secs(20), fetch(raw)).await.context("Image download timed out")?
+    ensure!(raw.len() <= 2048, "The image URL is too long.");
+    tokio::time::timeout(Duration::from_secs(20), fetch(raw))
+        .await
+        .map_err(|_| anyhow!("The image took too long to download."))?
 }
 
 async fn fetch(raw: &str) -> Result<Vec<u8>> {
-    let mut url = Url::parse(raw).context("Invalid image URL")?;
+    let mut url = Url::parse(raw).map_err(|_| anyhow!("This isn't a valid image URL."))?;
     for _ in 0..4 {
         ensure!(
             url.scheme() == "https" && url.port_or_known_default() == Some(443),
-            "Use an HTTPS image URL on port 443"
+            "Use an https image URL on port 443."
         );
-        ensure!(url.username().is_empty() && url.password().is_none(), "Image URLs cannot contain credentials");
-        let host = url.host_str().context("Image URL has no host")?;
+        ensure!(
+            url.username().is_empty() && url.password().is_none(),
+            "An image URL can't contain a username or password."
+        );
+        let host = url.host_str().context("image URL has no host")?;
         let addresses: Vec<SocketAddr> = match host.trim_matches(['[', ']']).parse::<IpAddr>() {
             Ok(ip) => vec![SocketAddr::new(ip, 443)],
-            Err(_) => tokio::net::lookup_host((host, 443)).await.context("Cannot resolve image host")?.collect(),
+            Err(_) => tokio::net::lookup_host((host, 443)).await.context(FAILED)?.collect(),
         };
         ensure!(
             !addresses.is_empty() && addresses.iter().all(|a| public_ip(a.ip())),
-            "Image URLs must use public internet addresses"
+            "An image URL must be on the public internet."
         );
         let client = Client::builder()
             .no_proxy()
@@ -33,31 +41,31 @@ async fn fetch(raw: &str) -> Result<Vec<u8>> {
             .timeout(Duration::from_secs(15))
             .resolve_to_addrs(host, &addresses)
             .build()?;
-        let response = client.get(url.clone()).send().await.context("Cannot download image")?;
+        let response = client.get(url.clone()).send().await.context(FAILED)?;
         if response.status().is_redirection() {
             let location = response
                 .headers()
                 .get(reqwest::header::LOCATION)
-                .context("Image redirect has no destination")?
+                .context("image redirect has no destination")?
                 .to_str()?;
             url = url.join(location)?;
             continue;
         }
-        let response = response.error_for_status().context("Image server refused the download")?;
+        let response = response.error_for_status().context(FAILED)?;
         ensure!(
             response.content_length().is_none_or(|n| n <= super::image::MAX_INPUT as u64),
-            "Choose an image up to 5 MiB"
+            "Choose an image up to 5 MiB."
         );
         let mut stream = response.bytes_stream();
         let mut bytes = Vec::new();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk?;
-            ensure!(bytes.len() + chunk.len() <= super::image::MAX_INPUT, "Choose an image up to 5 MiB");
+            ensure!(bytes.len() + chunk.len() <= super::image::MAX_INPUT, "Choose an image up to 5 MiB.");
             bytes.extend_from_slice(&chunk);
         }
         return Ok(bytes);
     }
-    bail!("Too many image redirects")
+    bail!("The image URL redirects too many times.")
 }
 
 pub(crate) fn public_ip(ip: IpAddr) -> bool {

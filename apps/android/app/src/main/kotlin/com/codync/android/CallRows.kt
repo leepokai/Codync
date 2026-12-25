@@ -38,9 +38,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-/** A voice call's line in the chat (iOS `CallLineRow`): its title, written once the call ends, and length; it opens the call. */
+/** A call's title: what was talked about, as the bot words it once the call ends. Until then the computer calls it "Voice chat". */
+@Composable private fun callTitle(line: Entry?): String = line?.text?.takeUnless { it.isEmpty() || it == "Voice chat" } ?: tr("Voice chat")
+
+/** A voice call's line in the chat (iOS `CallLineRow`): its title and length; it opens the call. */
 @Composable internal fun CallLineRow(entry: Entry, open: () -> Unit) {
-    val title = tr(entry.text.ifEmpty { "Voice chat" })
+    val title = callTitle(entry)
     val length = callLength(entry)
     Row(Modifier.fillMaxWidth().plainButton(action = open).semantics(mergeDescendants = true) { contentDescription = title + length }
         .padding(vertical = Space.s6), verticalAlignment = Alignment.CenterVertically,
@@ -76,7 +79,7 @@ import kotlinx.serialization.json.longOrNull
     // The header item comes first, so the last message is at messages.size.
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.scrollToItem(messages.size) }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ModalHeader(tr(line?.text?.ifEmpty { null } ?: "Voice chat"))
+        ModalHeader(callTitle(line))
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = Space.s16, end = Space.s16, bottom = Space.s16)) {
             item("top") {
                 Column {

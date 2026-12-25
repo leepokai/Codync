@@ -172,7 +172,7 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
             loginProfile = draft.loginProfile, store = store, botId = bot?.id) {
                 bot?.restOf(draft.login)?.let { Text(tr(it.line(RelativeTime.clock(it.until))), style = Type.caption, color = Palette.secondary) }
                 backends(state).firstOrNull { it.text("id") == draft.backend && !it.available }?.text("installHint")?.takeIf(String::isNotBlank)?.let {
-                    Text(it, style = Type.caption, color = Palette.warning)
+                    Text(tr(it), style = Type.caption, color = Palette.warning)
                 }
                 if (draft.backend == "custom") FieldBox(draft.command.orEmpty(), { change(draft.copy(command = it.ifEmpty { null })) },
                     "ACP command, e.g. my-agent --acp", style = Type.callout.monospaced, capitalize = false)

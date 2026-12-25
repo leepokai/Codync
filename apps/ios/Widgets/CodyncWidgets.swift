@@ -267,16 +267,16 @@ struct UrgentBot: Sendable {
     }
 
     init(_ entry: BotsEntry) {
-        guard entry.paired else { self.init(text: "Connect a computer", symbol: "desktopcomputer"); return }
-        guard let bot = entry.mostUrgent, bot.isBusyOutside else { self.init(text: "All quiet", symbol: "moon.zzz.fill"); return }
-        self.init(text: "\(bot.name): \(bot.widgetState.label)",
+        guard entry.paired else { self.init(text: L10n.tr("Connect a computer"), symbol: "desktopcomputer"); return }
+        guard let bot = entry.mostUrgent, bot.isBusyOutside else { self.init(text: L10n.tr("All quiet"), symbol: "moon.zzz.fill"); return }
+        self.init(text: "\(bot.name): \(L10n.tr(bot.widgetState.label))",
                   symbol: bot.needsYouOutside ? "hand.raised.fill" : "ellipsis.bubble.fill",
                   url: entry.links[bot.id] ?? UrgentBot.home)
     }
 }
 
 struct UrgentBotProvider: ControlValueProvider {
-    var previewValue: UrgentBot { UrgentBot(text: "Reviewer: Needs you", symbol: "hand.raised.fill") }
+    var previewValue: UrgentBot { UrgentBot(text: "Reviewer: \(L10n.tr("Needs you"))", symbol: "hand.raised.fill") }
 
     func currentValue() async throws -> UrgentBot { UrgentBot(.current) }
 }

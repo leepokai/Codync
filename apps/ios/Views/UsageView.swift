@@ -201,7 +201,7 @@ private struct WindowLimit: View {
                 }
             } beside: {
                 if let note = window.text {
-                    Text(note).foregroundStyle(Palette.secondary)
+                    Text(L10n.tr(note)).foregroundStyle(Palette.secondary)
                 } else {
                     Text("\(Int(window.percent.rounded()))%")
                         .fontWeight(.medium)

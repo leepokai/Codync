@@ -19,6 +19,7 @@ fn item(b: &Value) -> Option<Value> {
         "resource" => {
             let resource = &b["resource"];
             let uri = resource["uri"].as_str().unwrap_or_default();
+            // interface-text-ok: the prompt, as Codex takes a file in it
             Some(text(format!("<context ref=\"{uri}\">\n{}\n</context>", resource["text"].as_str()?)))
         }
         "resource_link" => {

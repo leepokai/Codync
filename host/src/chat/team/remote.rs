@@ -425,6 +425,7 @@ pub(super) fn session_answer(
 }
 
 /// How a bot on another computer is shown: its name and computer, from that network's directory.
+// interface-text-ok: a name; a conversation shows its two parts (`peer`) in the app's words
 fn peer_name(hub: &Hub, network: &str, address: &Address) -> String {
     if address.agent == super::assistant::HANDLE {
         return format!("{} on {}", super::assistant::NAME, address.computer);
@@ -489,6 +490,7 @@ fn open(hub: &Hub, source: &BotConfig, turn: &str, asked: Asked<'_>) -> Result<Q
 }
 
 /// What a fork that asks on for its chat hears beside where its message went: no answer may ever come.
+// interface-text-ok: the agent reads it
 const CHAT_WAITS: &str = " Your own chat hears nothing of this talk before that answer: if it should know something \
     now, hand it on with report_conclusion.";
 
@@ -544,6 +546,7 @@ pub(super) async fn message(
     let asked = Asked { id: &id, to: to_peer, text: message, hops, levels, signed: &from, session: None, a_bot };
     let question = open(hub, source, turn, asked)?;
     let held = hub.ceilings.carried(turn);
+    // interface-text-ok: the bot that asked reads it
     let said = match hand_over(hub, &to.network, &node, carries(letter, &question)).await {
         Ok(Sent::Delivered) => format!("Queued on {computer}."),
         Ok(Sent::Queued) => format!("{computer} is away; it gets this when it's back (within a day)."),
@@ -561,6 +564,7 @@ pub(super) async fn message(
     let waits = if a_bot { "" } else { chat_waits(&question) };
     Ok(json!({
         "requestId": id, "botId": address, "name": peer, "state": State::Waiting,
+        // interface-text-ok: the bot that asked reads it
         "note": format!(
             "{said} The reply comes back to you by itself: don't wait or poll for it.{waits}"
         ),
@@ -622,6 +626,7 @@ pub(super) fn to_mailbox(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &Se
     }
     rounds::took(hub, &id, false);
     let waits = chat_waits(&question);
+    // interface-text-ok: the bot that asked reads it
     let note = if to.kind == AgentKind::Cloud {
         let goes = super::cloud_mail::note(to);
         format!(

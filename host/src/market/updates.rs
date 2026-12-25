@@ -151,7 +151,7 @@ fn replacement(c: &Connector, server: &Value) -> Result<Option<Replacement>> {
                 continue;
             }
             if matched.is_some() {
-                bail!("Registry package selection is ambiguous; keeping installed version");
+                bail!("registry package selection is ambiguous; keeping installed version");
             }
             let reference = package_reference(p)?;
             let (_, new_version) =
@@ -161,7 +161,7 @@ fn replacement(c: &Connector, server: &Value) -> Result<Option<Replacement>> {
             if let (Ok(old), Ok(new)) = (parse(old_version), parse(new_version))
                 && new < old
             {
-                bail!("Registry returned an older package version; keeping installed version");
+                bail!("registry returned an older package version; keeping installed version");
             }
             matched = Some(Replacement { index, reference });
         }
@@ -174,7 +174,7 @@ fn apply_latest(store: &Store, before: &Connector, server: &Value) -> Result<boo
         return Ok(false);
     }
     if server["name"].as_str() != before.registry_name.as_deref() {
-        bail!("Registry returned a different server");
+        bail!("registry returned a different server");
     }
     let Some(change) = replacement(before, server)? else { return Ok(false) };
     if before.args[change.index] == change.reference {

@@ -74,13 +74,28 @@ class WorkflowTest {
         assertEquals("yes", again.edges.single().branch)
         assertEquals("text", again.edges.single().type)
         assertEquals("Agent", graph.nodes[1].stepTitle())
-        assertEquals("Choose a bot", graph.nodes[1].stepSummary())
+        assertEquals("Choose a bot", graph.nodes[1].stepSummary({ null }, null) { it })
         val named = graph.nodes[1].copy(fields = buildJsonObject { put("botId", "b"); put("task", "") })
         assertEquals("王林", named.stepWho { _ -> "王林" })
-        assertEquals("Do this step with the input.", named.stepSummary({ _: String -> "王林" }))
+        assertEquals("Do this step with the input.", named.stepSummary({ "王林" }, null) { it })
         val prompt = node("p", NodeKind.Prompt).copy(fields = buildJsonObject { put("text", "你们是什么模型？") })
         assertEquals("Prompt", prompt.stepTitle())
-        assertEquals("你们是什么模型？", prompt.stepSummary())
+        assertEquals("你们是什么模型？", prompt.stepSummary({ null }, null) { it })
+    }
+
+    @Test fun `a step's own words and a bot's name are never translated`() {
+        fun said(kind: NodeKind, vararg fields: Pair<String, String>, schedule: String? = null) =
+            node("n", kind).copy(fields = buildJsonObject { for ((key, value) in fields) put(key, value) }).stepSummary({ "Notification" }, schedule) { "tr($it)" }
+        assertEquals("Output", said(NodeKind.Prompt, "text" to "Output"))
+        assertEquals("Prompt", said(NodeKind.Agent, "botId" to "b", "task" to "Prompt"))
+        assertEquals("Manual", said(NodeKind.Approval, "question" to "Manual"))
+        assertEquals("Notification", said(NodeKind.Output, "target" to "chat", "botId" to "b"))
+        assertEquals("tr(Notification)", said(NodeKind.Output, "target" to "notify"))
+        assertEquals("tr(Every day at 9:00)", said(NodeKind.Trigger, "trigger" to "schedule", schedule = "Every day at 9:00"))
+        assertEquals("tr(Equals yes)", said(NodeKind.Condition, "op" to "equals", "value" to "yes"))
+        assertEquals("tr(Matches)", said(NodeKind.Condition, "op" to "regex"))
+        val titles = listOf("Agent", "Ship it?").map { WorkflowStep(id = "s", title = it).shownTitle { word -> "tr($word)" } }
+        assertEquals(listOf("tr(Agent)", "Ship it?"), titles)
     }
 
     @Test fun `parents follow incoming edges once`() {

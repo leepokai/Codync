@@ -547,12 +547,12 @@ fn meta_of(module: &boa_ast::Module, interner: &Interner) -> Result<Meta> {
                 continue;
             }
             let Some(Expression::ObjectLiteral(object)) = var.init() else {
-                bail!("The workflow meta must be a literal");
+                bail!("the workflow meta must be a literal");
             };
             found = Some(read_meta(object, interner)?);
         }
     }
-    found.ok_or_else(|| anyhow::anyhow!("The workflow meta must be a literal"))
+    found.ok_or_else(|| anyhow::anyhow!("the workflow meta must be a literal"))
 }
 
 fn read_meta(object: &ObjectLiteral, interner: &Interner) -> Result<Meta> {
@@ -561,43 +561,43 @@ fn read_meta(object: &ObjectLiteral, interner: &Interner) -> Result<Meta> {
     let mut phases = Vec::new();
     for prop in object.properties() {
         let PropertyDefinition::Property(key, expr) = prop else {
-            bail!("The workflow meta must be a literal");
+            bail!("the workflow meta must be a literal");
         };
-        let Some(sym) = key.literal() else { bail!("The workflow meta must be a literal") };
+        let Some(sym) = key.literal() else { bail!("the workflow meta must be a literal") };
         let key = interner.resolve_expect(sym.sym()).utf8().unwrap_or("");
         match key {
             "name" => name = Some(expect_string(expr, interner)?),
             "description" => description = expect_string(expr, interner)?,
             "phases" => phases = expect_phases(expr, interner)?,
-            _ => bail!("The workflow meta must be a literal"),
+            _ => bail!("the workflow meta must be a literal"),
         }
     }
     let Some(name) = name.filter(|n| !n.is_empty() && n.chars().count() <= MAX_TITLE) else {
-        bail!("The workflow meta must be a literal");
+        bail!("the workflow meta must be a literal");
     };
     if description.chars().count() > MAX_DESCRIPTION || phases.len() > MAX_PHASES {
-        bail!("The workflow meta must be a literal");
+        bail!("the workflow meta must be a literal");
     }
     Ok(Meta { name, phases })
 }
 
 fn expect_phases(expr: &Expression, interner: &Interner) -> Result<Vec<String>> {
-    let Expression::ArrayLiteral(array) = expr else { bail!("The workflow meta must be a literal") };
+    let Expression::ArrayLiteral(array) = expr else { bail!("the workflow meta must be a literal") };
     let mut titles = Vec::new();
     for element in array.as_ref() {
-        let Some(Expression::ObjectLiteral(object)) = element else { bail!("The workflow meta must be a literal") };
+        let Some(Expression::ObjectLiteral(object)) = element else { bail!("the workflow meta must be a literal") };
         let mut title = None;
         for prop in object.properties() {
             let PropertyDefinition::Property(key, value) = prop else {
-                bail!("The workflow meta must be a literal");
+                bail!("the workflow meta must be a literal");
             };
             if key_text(key, interner) != Some("title") {
-                bail!("The workflow meta must be a literal");
+                bail!("the workflow meta must be a literal");
             }
             title = Some(expect_string(value, interner)?);
         }
         let Some(title) = title.filter(|t| !t.is_empty() && t.chars().count() <= MAX_PHASE_TITLE) else {
-            bail!("The workflow meta must be a literal");
+            bail!("the workflow meta must be a literal");
         };
         titles.push(title);
     }
@@ -605,7 +605,7 @@ fn expect_phases(expr: &Expression, interner: &Interner) -> Result<Vec<String>> 
 }
 
 fn expect_string(expr: &Expression, interner: &Interner) -> Result<String> {
-    string_lit(expr, interner).ok_or_else(|| anyhow::anyhow!("The workflow meta must be a literal"))
+    string_lit(expr, interner).ok_or_else(|| anyhow::anyhow!("the workflow meta must be a literal"))
 }
 
 pub(super) fn string_lit(expr: &Expression, interner: &Interner) -> Option<String> {
@@ -718,19 +718,19 @@ fn literal_json(expr: &Expression, interner: &Interner) -> Option<Value> {
 }
 
 fn validate_schema(value: &Value) -> Result<()> {
-    let obj = value.as_object().ok_or_else(|| anyhow::anyhow!("This step's schema isn't supported"))?;
+    let obj = value.as_object().ok_or_else(|| anyhow::anyhow!("this step's schema isn't supported"))?;
     for key in obj.keys() {
         if !matches!(key.as_str(), "type" | "properties" | "required" | "items" | "enum") {
-            bail!("This step's schema isn't supported");
+            bail!("this step's schema isn't supported");
         }
     }
     if let Some(kind) = obj.get("type").and_then(Value::as_str)
         && !matches!(kind, "object" | "array" | "string" | "number" | "boolean" | "null")
     {
-        bail!("This step's schema isn't supported");
+        bail!("this step's schema isn't supported");
     }
     if let Some(props) = obj.get("properties") {
-        let props = props.as_object().ok_or_else(|| anyhow::anyhow!("This step's schema isn't supported"))?;
+        let props = props.as_object().ok_or_else(|| anyhow::anyhow!("this step's schema isn't supported"))?;
         for prop in props.values() {
             validate_schema(prop)?;
         }

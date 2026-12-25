@@ -1574,7 +1574,7 @@ async fn a_routine_with_a_folder_runs_there_and_fails_once_it_is_gone() {
     std::fs::create_dir_all(&folder).unwrap();
     let relative = json!({"botId": bot, "name": "Nope", "instruction": "PASS", "triggers": [{"type": "webhook"}],
         "folder": "relative/path"});
-    assert_eq!(host.refused("saveRoutine", relative).await, "folder must be the full path of an existing folder");
+    assert_eq!(host.refused("saveRoutine", relative).await, "Enter the full path of a folder.");
     let body = json!({"botId": bot, "name": "Elsewhere", "instruction": "PASS", "triggers": [{"type": "webhook"}],
         "folder": folder});
     let saved = host.call("saveRoutine", body).await;
@@ -1603,7 +1603,7 @@ async fn a_routine_with_a_folder_runs_there_and_fails_once_it_is_gone() {
     assert_eq!(host.call("saveRoutine", edit(Some(json!(folder)))).await["routine"]["folder"], json!(folder));
     let elsewhere = folder.with_extension("other");
     let refused = host.refused("saveRoutine", edit(Some(json!(elsewhere)))).await;
-    assert_eq!(refused, "folder must be the full path of an existing folder");
+    assert_eq!(refused, format!("There's no folder {} on this computer.", elsewhere.display()));
     // Cleared, it runs in the bot's folder again.
     assert_eq!(host.call("saveRoutine", edit(Some(Value::Null))).await["routine"]["folder"], Value::Null);
 }
@@ -2305,7 +2305,9 @@ async fn a_bot_lives_at_home_and_sends_work_to_its_projects_by_its_worktree_mode
     host.call("updateBot", json!({"id": bot, "projects": [a, b, a]})).await;
     assert_eq!(row(&host, &bot).await["projects"], json!([a, b]), "each once");
     let missing = projects.join("missing");
-    assert!(host.refused("updateBot", json!({"id": bot, "projects": [a, missing]})).await.contains("does not exist"));
+    assert!(
+        host.refused("updateBot", json!({"id": bot, "projects": [a, missing]})).await.contains("There's no folder")
+    );
 
     // Side by side counts the threads in one checkout: one in another repository doesn't give it a worktree.
     host.reply(&bot, "ADD In A|HOLD:a").await;
@@ -3109,7 +3111,7 @@ async fn a_thread_the_user_starts_works_where_its_setup_says() {
     // A setup is checked as a bot's is, and one that can't be read starts nothing.
     let start = |setup: Value| host.refused("startThread", json!({"botId": bot, "text": "x", "setup": setup}));
     assert_eq!(start(json!({"cwd": "elsewhere"})).await, "a thread's folder is a full path");
-    assert!(start(json!({"cwd": host.workspace(&bot).join("missing")})).await.contains("does not exist"));
+    assert!(start(json!({"cwd": host.workspace(&bot).join("missing")})).await.contains("There's no folder"));
     assert!(start(json!({"approval": {"mode": 5}})).await.contains("a thread's setup"));
 
     // Its login is one of its agent's: one this computer doesn't have, or another agent's, starts nothing; `""` is the
@@ -3134,7 +3136,7 @@ async fn a_thread_without_a_bot_runs_its_agent_on_its_own() {
     assert_eq!(host.refused("startThread", json!({"text": "Hello"})).await, refused);
     // The first one makes the computer's box, hidden, before its setup is checked: this one's folder isn't there.
     let gone = json!({"backend": "claude", "cwd": std::env::temp_dir().join("codync-no-such-folder")});
-    assert!(host.refused("startThread", json!({"text": "Hello", "setup": gone})).await.contains("does not exist"));
+    assert!(host.refused("startThread", json!({"text": "Hello", "setup": gone})).await.contains("There's no folder"));
     let snapshot = host.snapshot().await;
     let boxes: Vec<&Value> = snapshot["bots"].as_array().unwrap().iter().filter(|b| b["plain"] == true).collect();
     assert_eq!(boxes.len(), 1, "one box");
@@ -4173,6 +4175,7 @@ async fn a_plan_thread_runs_in_the_os_sandbox_keeps_its_plan_and_starts_work_onl
     // Its card is in the plan thread, never the chat; only the user's yes starts the bot's work from the plan.
     let entries = transcript(&host, &bot, &done).await;
     let card = entries.iter().find(|e| e["data"]["planStart"].is_object()).expect("the start card is in the thread");
+    assert_eq!(card["data"]["ours"], true, "every app shows the computer's own words in its language");
     assert!(entries.iter().any(|e| e["data"]["planDoc"]["version"] == 1), "a row says the plan was saved");
     assert!(history(&host, &bot).await.iter().all(|e| e["data"]["planStart"].is_null()));
     assert!(!work(&host, &bot).await.iter().any(|r| r["fromPlan"].is_object()), "the agent can't start work");

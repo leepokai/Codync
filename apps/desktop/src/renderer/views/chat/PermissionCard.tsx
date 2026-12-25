@@ -72,7 +72,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   const [open, setOpen] = useState(false)
   const d = entry.data
   const pending = d.status === 'pending'
-  const { params, text } = requestSays(d)
+  const { params, text } = requestSays(d, tr)
   const options = sortedOptions(d.options ?? [])
   const cwd = d.cwd ? ` · ${d.cwd.split('/').filter(Boolean).pop() ?? d.cwd}` : ''
   // A remote tool runs on the computer it names, not this one.
@@ -130,7 +130,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           {text ? <CodeBox text={text} /> : null}
         </VStack>
         {/* The answers as the choice card's numbered rows: allow before deny, once before always. */}
-        <AnswerRows options={options} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, trNow)} />
+        <AnswerRows options={options} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, tr)} />
       </VStack>
     </div>
   )
@@ -151,10 +151,10 @@ function GrantCard({ entry, answering, respond }: { entry: Entry; answering: str
             <Icon name="desktopcomputer" size={12} color="var(--secondary)" />
             <Text size="caption" tone="secondary" grow>{tr('Other computers')}</Text>
           </HStack>
-          <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">{d.title ?? ''}</Text>
-          {d.detail ? <Text as="div" size="caption" tone="secondary" className="selectable grant-card-lines">{d.detail}</Text> : null}
+          <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">{tr(d.title ?? '')}</Text>
+          {d.detail ? <Text as="div" size="caption" tone="secondary" className="selectable grant-card-lines">{tr(d.detail)}</Text> : null}
         </VStack>
-        <AnswerRows options={sortedOptions(d.options ?? [])} answering={answering} respond={respond} label={(o) => grantOptionLabel(o, trNow)} />
+        <AnswerRows options={sortedOptions(d.options ?? [])} answering={answering} respond={respond} label={(o) => grantOptionLabel(o, tr)} />
       </VStack>
     </div>
   )
@@ -185,7 +185,7 @@ function NetworkCard({ entry, network, hostName, answering, respond }: {
             <ThreadLine entry={entry} />
           </VStack>
         </VStack>
-        <AnswerRows options={sortedOptions(entry.data.options ?? [])} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, trNow)} />
+        <AnswerRows options={sortedOptions(entry.data.options ?? [])} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, tr)} />
       </VStack>
     </div>
   )

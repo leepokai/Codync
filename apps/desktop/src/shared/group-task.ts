@@ -12,7 +12,7 @@ export interface GroupTask {
   task: string
   title: string
   status: GroupTaskStatus
-  /** What its thread reported, on ending; content, shown as it is. */
+  /** What its thread reported, or the computer's words for why it didn't finish, on ending. */
   summary?: string
 }
 
@@ -37,7 +37,9 @@ export function groupTaskOf(raw: unknown): GroupTask | null {
 /** The message's lines: its first one in the user's language with the title filled in after translating, and the
  * summary below it as it came (null without one). */
 export function groupTaskLines(task: GroupTask, tr: (text: string) => string): { head: string; summary: string | null } {
-  return { head: fill(tr(HEADS[task.status]), { title: task.title }), summary: task.summary ?? null }
+  // Why one failed or was stopped is the computer's to say, what one came to its bot's.
+  const summary = task.summary ?? null
+  return { head: fill(tr(HEADS[task.status]), { title: task.title }), summary: summary && task.status !== 'done' ? tr(summary) : summary }
 }
 
 /** What a tap on the line opens: the member's thread on the task while the task is in its box, else the member's chat;

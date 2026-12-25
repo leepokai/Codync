@@ -41,7 +41,8 @@ impl Columns {
 }
 
 fn label(win: &Value) -> String {
-    truncate(&tr(win["label"].as_str().unwrap_or_default()), 30)
+    let label = win["label"].as_str().unwrap_or_default();
+    truncate(&label.split(" · ").map(tr).collect::<Vec<_>>().join(" · "), 30)
 }
 
 fn percent(win: &Value) -> f64 {
@@ -108,7 +109,7 @@ fn window_lines(win: &Value, columns: &Columns, width: usize) -> Vec<Line<'stati
     let padded =
         Span::styled(format!("  {label}{} ", " ".repeat(columns.label - w(&label).min(columns.label))), t.secondary);
     if let Some(text) = win["text"].as_str().filter(|text| !text.is_empty()) {
-        let said = [Span::styled(text.to_owned(), t.text)];
+        let said = [Span::styled(tr(text).into_owned(), t.text)];
         // Beside its label, or under it where that leaves it too little.
         if columns.label + 3 + 20 <= width {
             let under = Span::raw(" ".repeat(columns.label + 3));
@@ -337,6 +338,22 @@ mod tests {
         assert!(!on_one_line(&narrow) && !narrow.contains('▱') && !narrow.contains('…'), "{narrow}");
         for part in ["Weekly", "42% used", "Sep 26 at 11:59am", "Read from the agents on this computer.", "esc close"] {
             assert!(narrow.contains(part), "{part}: {narrow}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_models_week_and_what_is_left_of_a_balance_are_in_the_terminals_language() {
+        crate::tui::l10n::set_language("zh-Hant");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new("http://127.0.0.1:1", None), tx, String::new());
+        app.usage = json!({"providers": [{"id": "claude", "name": "Claude", "windows": [
+            {"label": "Weekly · Opus", "percent": 10},
+            {"label": "Individual credits", "percent": 0, "text": "$4.20 remaining"},
+        ]}]});
+        // A wide letter takes two cells, the second a space.
+        let text = drawn(&app, 80, 24, &Scroll::default()).concat().replace(' ', "");
+        for said in ["每週·Opus", "個人額度", "剩餘$4.20"] {
+            assert!(text.contains(said), "{said} in {text}");
         }
     }
 }

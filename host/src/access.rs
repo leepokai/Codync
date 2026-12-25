@@ -195,6 +195,7 @@ impl Row {
         let from = if rule.from_agent == ANY && rule.from_computer == ANY {
             ANY.to_owned()
         } else {
+            // interface-text-ok: an address
             format!("{}@{}", rule.from_agent, rule.from_computer)
         };
         Self { from, to: rule.to_agent.clone(), access: Level::of(rule.access), network: Some(network.to_owned()) }

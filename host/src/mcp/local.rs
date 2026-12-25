@@ -4,6 +4,7 @@
 //! with no tools: an agent that stops every turn for one server that failed (Antigravity) goes on without it.
 
 use super::stderr;
+use crate::agent::server_notice;
 use crate::market::unavailable::Stage;
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -102,7 +103,7 @@ async fn start(connector: &str, token: &str, port: u16) -> Result<Child, (Stage,
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| (Stage::Start, format!("couldn't start {command}: {e}")))
+        .map_err(|e| (Stage::Start, server_notice::not_started(command, &e)))
 }
 
 /// Relays the agent's messages to `child` and its answers back until it ends, calling `on_answer` when it first
@@ -159,7 +160,7 @@ async fn relay(
     };
     Ok(match unanswered {
         Some(unanswered) if to_child.is_some() => {
-            let why = stderr::reason(format!("it ended before it answered ({status})"), &stderr::finish(err).await);
+            let why = stderr::reason(server_notice::ended(status), &stderr::finish(err).await);
             Relayed::Silent { why, unanswered }
         }
         _ => Relayed::Ended(status),

@@ -61,10 +61,10 @@ impl Refused {
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::NotFound => "that message isn't in this chat",
-            Self::Removed => "that message was taken back already",
-            Self::NotUsers => "only a message of the user's own can be rewound to",
-            Self::Superseded => "another rewind came after it",
+            Self::NotFound => "That message isn't in this chat.",
+            Self::Removed => "That message was already taken back.",
+            Self::NotUsers => "Only your own messages can be rewound to",
+            Self::Superseded => "Another rewind came after it.",
         })
     }
 }

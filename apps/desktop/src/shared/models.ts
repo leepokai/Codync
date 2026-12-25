@@ -206,6 +206,8 @@ export interface Bot {
    * from a host before dots, read from `unread` and `waiting`. */
   dot: Dot | null
   lastMessage?: string | null
+  /** The user wrote `lastMessage`: it begins with "You: ". False from an older host. */
+  lastMine: boolean
   lastAt: number
 }
 
@@ -320,6 +322,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     waiting: raw.waiting ?? 0,
     dot: chatDot(raw),
     lastMessage: raw.lastMessage ?? null,
+    lastMine: raw.lastMine ?? false,
     lastAt: raw.lastAt ?? createdAt,
   }
 }
@@ -889,6 +892,9 @@ export interface EntryData {
   planContext?: string
   /** notice in a plan thread: the version a save made (`Plan saved · v3 · …`), which it opens. */
   planDoc?: { version: number; title: string }
+  /** decision: the computer asks it itself (a plan's card): its choices, and its question up to the first blank line, are
+   * Codync's words, not a bot's. user: the computer wrote its text (a connection's setup is done). */
+  ours?: boolean
   /** decision in a plan thread: its start card, for the plan's `version`. */
   planStart?: { version: number; parts?: unknown[] }
   /** notice in a plan thread: the working threads it started (`Working · … started`). */

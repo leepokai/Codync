@@ -249,6 +249,34 @@ async fn what_a_look_says_beside_a_held_answer_holds_its_thread_too() {
     assert_eq!(said.answers.map(|holds| holds.level), Some(Access::Ask));
 }
 
+/// So does what is told only as the round closes, since the look still waits for a computer that is away.
+#[tokio::test]
+async fn what_a_look_said_beside_a_held_answer_holds_its_thread_as_the_round_closes_too() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    let page = page_of(&talk.hub, "t", "b");
+    talk.asks("which colour?", "t", "b", &With { level: Some(Access::Ask), ..With::default() });
+    talk.runs(&page, Ok(Some("Blue.")));
+    talk.asks("which size?", "t", "b", &With::default());
+    talk.runs(&page, Ok(None));
+    let (_, hangs) = talk.begins(&page);
+    assert!(watchdog(&talk.hub, "t", &page, hung("which size?")));
+    let (side, turn) = talk.begins(&page);
+    talk.writes("is it slow?", "t", &With::from(&page, None));
+    talk.ends(&side, &turn, Ok(Some("Bo is stuck, I asked Rev. The colour is blue.")), false);
+    assert!(took(&talk.hub, "is it slow?", true), "that computer is away");
+    let told = || {
+        let records = talk.hub.store.unread_records("t").unwrap();
+        records.into_iter().flat_map(|record| record.news).find(|news| news.text.contains("Bo is stuck"))
+    };
+    assert!(told().is_none(), "it waits for Rev");
+    talk.ends("b", &hangs, Ok(Some("Large.")), false);
+    talk.runs(&page, Ok(None));
+    assert!(talk.settles(&page));
+    let said = told().expect("told as the round closes");
+    assert_eq!(said.answers.map(|holds| holds.level), Some(Access::Ask));
+}
+
 /// A look that a restart ended for good is told though Bo's turn, which the next host took over, keeps the round open.
 #[tokio::test]
 async fn a_look_the_last_host_left_is_told_while_the_stuck_turn_runs_on() {

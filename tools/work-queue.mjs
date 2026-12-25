@@ -13,7 +13,7 @@
 // The queue is a SQLite file, whose lock the system gives back however a process dies. A run takes its entry out when it
 // ends; a killed one's goes when the next run looks, since its process is gone.
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, realpathSync } from 'node:fs'
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { availableParallelism, totalmem } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -179,6 +179,21 @@ const cleanRuns = (db, gone) => readRuns(db).filter((run) => {
   return false
 })
 
+/** Tells the `tools/run-long.py` this runs under, if any, what it waits for (none: it waits no more), so that the wait
+ * counts toward no limit. */
+function tellRun(waiting) {
+  const folder = process.env.CODYNC_RUN
+  if (!folder) return
+  const file = join(folder, `queued-${process.pid}`)
+  try {
+    if (waiting) writeFileSync(file, `Waiting for ${waiting}.`)
+    else rmSync(file, { force: true })
+  } catch (error) {
+    // The run's folder is gone: this outlived it, so nobody waits for the answer.
+    if (error.code !== 'ENOENT') throw error
+  }
+}
+
 /**
  * Waits until process `pid` may do heavy work called `label`, on `phones` (their serials) and `sandbox`'s host when it
  * runs flows, and `alone` when it needs the computer to itself. Resolves to its `lanes`, a number per phone that no run
@@ -217,13 +232,18 @@ export async function takeTurn({ sandbox = '', phones = [], label, alone: quiet 
       signal?.throwIfAborted()
       const { lanes, waiting } = look()
       if (lanes) return { lanes, leave }
-      if (waiting !== told) say(`Waiting for ${(told = waiting)}.`)
+      if (waiting !== told) {
+        say(`Waiting for ${(told = waiting)}.`)
+        tellRun(waiting)
+      }
       // sleep-ok: how often a waiting run looks again; another process's end gives no event here.
       await pause(LOOK_EVERY, undefined, { signal }).catch(() => signal.throwIfAborted())
     }
   } catch (error) {
     leave()
     throw error
+  } finally {
+    tellRun(null)
   }
 }
 

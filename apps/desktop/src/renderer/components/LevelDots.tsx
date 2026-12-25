@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useDark, usePixelRatio, useReduceMotion, withAlpha } from '../lib/theme'
 
 /** What the dots show this frame: your voice's level (0…1), the other side talking, work going on, or a call connecting. */
-export interface LevelSample {
+interface LevelSample {
   level: number
   speaking?: boolean
   working?: boolean

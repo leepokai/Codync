@@ -81,16 +81,10 @@ struct SpeechDownload: Equatable {
     /// A call's line: "Getting English (United States) speech ready… 42%".
     var line: String { counted(L10n.fill(L10n.tr("Getting {language} speech ready…"), ["language": language])) }
 
-    /// The dictation pill's, whose row has no room for words: "42%".
-    var percent: String { "\(Int((share ?? 0) * 100))%" }
+    /// The dictation bar's: "Getting ready… 42%".
+    var label: String { counted(L10n.tr("Getting ready…")) }
 
-    /// What VoiceOver reads there: "Getting ready… 42%".
-    var label: String { counted(Self.waiting) }
-
-    /// The message box's own words meanwhile, where what's said will go.
-    static var waiting: String { L10n.tr("Getting ready…") }
-
-    private func counted(_ text: String) -> String { share == nil ? text : "\(text) \(percent)" }
+    private func counted(_ text: String) -> String { share.map { "\(text) \(Int($0 * 100))%" } ?? text }
 }
 
 extension SpeechFailure {

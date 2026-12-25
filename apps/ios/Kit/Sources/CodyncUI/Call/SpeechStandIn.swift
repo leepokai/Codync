@@ -45,7 +45,9 @@ enum SpeechStandIn: String {
         Self.microphone = Task {
             for tenth in 0..<620 where !Task.isCancelled {
                 let isVoice = speaks && (2..<22).contains(tenth)
-                heard(Data(repeating: isVoice ? 1 : 0, count: MicTap.bytesPerSecond / 10), isVoice ? 0.6 : 0)
+                // Louder and softer, as a voice is.
+                let level: Float = [0.55, 0.75, 0.4, 0.65, 0.8, 0.5, 0.35][tenth % 7]
+                heard(Data(repeating: isVoice ? 1 : 0, count: MicTap.bytesPerSecond / 10), isVoice ? level : 0)
                 try? await Task.sleep(for: .milliseconds(100)) // sleep-ok: as fast as it's said
             }
         }

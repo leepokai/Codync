@@ -265,8 +265,11 @@ async function runFlows(runs, seats, box, options) {
     }
     console.log(`\n== ${heading(run, i, runs.length)}`)
     try {
-      failed += await runOnPhones(run, seats, envArgs(run, box, setup?.env), options)
-      options.refusals.settle(run.flows.map((f) => f.file))
+      const phonesFailed = await runOnPhones(run, seats, envArgs(run, box, setup?.env), options)
+      // It fails its run only, as a flow does, and once however many phones failed it too.
+      const refused = options.refusals.ofRun(run.flows.map((f) => f.file))
+      if (refused) console.error(refused)
+      failed += refused ? Math.max(phonesFailed, 1) : phonesFailed
     } finally {
       await setup?.stop()
     }

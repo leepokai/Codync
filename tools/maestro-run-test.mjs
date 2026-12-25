@@ -88,7 +88,7 @@ test('a port a killed driver still holds is passed over', async () => {
  * `$HOME/down` says. Stopped, it takes a moment to end, as Maestro does.
  */
 const MAESTRO = `#!${process.execPath}
-const { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } = require('node:fs')
+const { appendFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs')
 const args = process.argv.slice(2)
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
 const home = process.env.MAESTRO_OPTS.match(/-Duser.home="(.*)"/)[1]
@@ -116,9 +116,12 @@ const work = setInterval(() => {
   try { renameSync(process.env.HOME + '/fails.json', taken) } catch {}
   const fails = existsSync(taken) ? JSON.parse(readFileSync(taken, 'utf8')) : {}
   writeFileSync(option('--output'), '<testsuite>' + run.flows.map((f) => '<testcase id="' + f + '" name="' + f + '">' + (fails[f] ? '<failure>' + fails[f] + '</failure>' : '') + '</testcase>').join('') + '</testsuite>')
-  // A flow's bot that the sandbox's host refused to start on a real agent.
+  // A flow's bot that the sandbox's host refused to start on a real agent, once.
   const refused = process.env.HOME + '/refused.txt'
-  if (existsSync(refused)) appendFileSync(process.env.HOME + '/.codync-dev-a/refused-real-agents.log', readFileSync(refused, 'utf8'))
+  if (existsSync(refused)) {
+    appendFileSync(process.env.HOME + '/.codync-dev-a/refused-real-agents.log', readFileSync(refused, 'utf8'))
+    rmSync(refused)
+  }
   console.log('[Passed] ' + run.flows[0] + ' (1s)')
   // One that failed ends first, with the other phone's still running.
   if (Object.keys(fails).length) later('end', 1, 0)
@@ -317,6 +320,16 @@ else console.log('up')
     assert.equal(status, 1)
     assert.match(stderr, /^  new-session\.yaml: claude installed CLI$/m)
     assert.match(stderr, /scripted agent/)
+  })
+
+  test('the runs after one that reached for a real agent still go, and only that one fails', async () => {
+    const mac = lab(['a'])
+    writeFileSync(join(mac.home, 'refused.txt'), 'claude\tinstalled CLI\n')
+    const results = join(mac.home, 'results.jsonl')
+    const { ended } = mac.run(['--flows', 'new-session.yaml,welcome.yaml', '--name', 'a', '--phones', 'ios', '--results', results])
+    await failsWith(ended, '1 Maestro run(s) failed.')
+    assert.match((await ended).stderr, /^  new-session\.yaml: claude installed CLI$/m)
+    assert.deepEqual(jsonLines(results), [{ flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'welcome.yaml', ok: true, attempt: 1 }])
   })
 
   test("a sandbox whose host would start the computer's real agents runs no flow", async () => {

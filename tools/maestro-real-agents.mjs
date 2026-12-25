@@ -23,7 +23,7 @@ export function watchRefusals(home) {
   }
   const read = () => readFileSync(file, 'utf8').split('\n').filter(Boolean)
   let seen = read().length
-  const found = []
+  let found = []
   /** Puts the refusals noted since the last look on `where`. */
   const look = (where) => {
     const all = read()
@@ -37,10 +37,12 @@ export function watchRefusals(home) {
       const flow = line.match(/\[(?:Passed|Failed)\] (\S+)/)?.[1]
       if (flow) look(`${flow}.yaml`)
     },
-    /** Looks a last time, for the `flows` just run, and throws when any refusal was noted. */
-    settle(flows) {
+    /** Looks a last time, for the `flows` just run: what to say of the refusals noted during their run, null for none. */
+    ofRun(flows) {
       look(flows.join(', '))
-      if (found.length) throw new Error(`The host refused a real agent while these flows ran (or one beside them on the other phone):\n${found.join('\n')}\n${FIX}`)
+      const lines = found
+      found = []
+      return lines.length ? `The host refused a real agent while these flows ran (or one beside them on the other phone):\n${lines.join('\n')}\n${FIX}` : null
     },
   }
 }

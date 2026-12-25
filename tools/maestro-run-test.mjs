@@ -4,8 +4,10 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
 import { DRIVER_PORT, reach, reduceMotionBack } from './maestro-phones.mjs'
@@ -37,6 +39,33 @@ test("a setup script that can't set its flow up here says why, on a whole line",
   assert.equal(setupNotHere('not here: the cloud is off\n'), 'the cloud is off')
   assert.equal(setupNotHere('not here: the clo'), null)
   assert.equal(setupNotHere('ready\n'), null)
+})
+
+test("the cloud assistants' setup leaves a host whose cloud isn't its stand-in as it was", async (t) => {
+  let cloud
+  const called = []
+  const host = createHttpServer((req, res) => {
+    const method = basename(req.url)
+    called.push(method)
+    if (method === 'setCloud') cloud = { enabled: true, url: 'https://cloud.example' }
+    res.end(JSON.stringify(method === 'cloudStatus' || method === 'setCloud' ? cloud : { computerId: 'c' }))
+  })
+  // Below the ports a system gives out itself, so the stand-in's (+ 20000) is a real one.
+  const port = 21000 + Math.floor(Math.random() * 9000)
+  host.listen(port, '127.0.0.1')
+  await once(host, 'listening')
+  t.after(() => host.close())
+  const home = mkdtempSync(join(tmpdir(), 'cloud-assistants-setup-'))
+  t.after(() => rmSync(home, { recursive: true }))
+  writeFileSync(join(home, 'sandbox.json'), JSON.stringify({ port }))
+  // Off (its address unknown), then on another cloud.
+  for (cloud of [{ enabled: false, url: null }, { enabled: true, url: 'https://cloud.example' }]) {
+    const setup = spawn(process.execPath, [join(root, 'apps/maestro/cloud-assistants-setup.mjs'), String(port), 'token', home], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const [output, [code]] = await Promise.all([setup.stdout.toArray(), once(setup, 'exit')])
+    assert.equal(code, 0)
+    assert.match(setupNotHere(output.join('')), /cloud must be the stand-in/)
+  }
+  assert.ok(!called.includes('setCloud'), `the host was asked ${called.join(', ')}`)
 })
 
 test('the report gives each flow its outcome; a failed attempt with none failed them all', () => {

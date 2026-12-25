@@ -2,18 +2,21 @@
 // apps (ChatGPT and Claude), which it lists, renames and forgets as cloud/ does, and a bot on
 // host/tests/fixtures/team_agent.py whose letter waits for ChatGPT. No account and no real cloud: the stand-in says the
 // computer is in no account, so the phone stays paired, and the host takes the assistants it lists all the same.
-//   node apps/maestro/cloud-assistants-setup.mjs <sandbox port> "$(cat ~/.codync-dev-<sandbox name>/token)" &
+//   node apps/maestro/cloud-assistants-setup.mjs <sandbox port> "$(cat ~/.codync-dev-<sandbox name>/token)" ~/.codync-dev-<sandbox name> &
 // The host must be one whose cloud is the stand-in's address, http://127.0.0.1:<sandbox port + 20000>
 // (tools/ci-e2e-host.sh; on a sandbox `CODYNC_CLOUD_URL=<address> npm run dev -- --cdp --cloud`): the address can't be
-// changed while it runs, since one saved in Settings is a private relay, which has no assistants. On any other host
-// the script says `not here: <why>` and changes nothing.
+// changed while it runs, since one saved in Settings is a private relay, which has no assistants. A host whose cloud is
+// off names no address, and turning it on to see would save the switch and register the computer with whatever cloud it
+// has, so there the address is the `cloudUrl` CI's host has in its sandbox.json. On any other host the script says
+// `not here: <why>` and changes nothing.
 // The flow renames one and forgets the other, so it asks for them afresh first (`POST /seed`): each phone, and each
 // try, starts from both.
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { until } from '../../tools/until.mjs'
-import { api, leavingNothing, port } from './setup-host.mjs'
+import { api, home, leavingNothing, port } from './setup-host.mjs'
 
 const standInPort = Number(port) + 20000
 const url = `http://127.0.0.1:${standInPort}`
@@ -27,7 +30,15 @@ let assistants = account()
 /** The seeding under way or done since a phone last changed an assistant. */
 let seeded = null
 let botId = null
+
+const notHere = (why) => {
+  console.log(`not here: ${why}`)
+  process.exit(0)
+}
+const needs = `the host's cloud must be the stand-in at ${url}, and on (CODYNC_CLOUD_URL=${url} npm run dev -- --cdp --cloud)`
 const cloudBefore = await api('cloudStatus')
+const cloudUrl = cloudBefore.enabled ? cloudBefore.url : JSON.parse(readFileSync(join(home, 'sandbox.json'), 'utf8')).cloudUrl
+if (cloudUrl !== url) notHere(needs)
 
 const { computerId } = await api('hello')
 const routes = {
@@ -89,11 +100,6 @@ async function seed() {
   await until(async () => (await chatgpt()).unread === 1, { timeout: 60_000, what: "the bot's letter waiting for ChatGPT" })
 }
 
-const notHere = (why) => {
-  console.log(`not here: ${why}`)
-  process.exit(0)
-}
-
 leavingNothing(async () => {
   if (botId) {
     await api('stop', { botId }).catch(() => {})
@@ -104,16 +110,9 @@ leavingNothing(async () => {
   await api('setCloud', { enabled: cloudBefore.enabled }).catch(() => {})
 })
 
-const needs = `the host's cloud must be the stand-in at ${url} (CODYNC_CLOUD_URL=${url} npm run dev -- --cdp --cloud)`
-// Listening first, so a host turned on below finds it, and one already on another cloud is left alone.
+// Listening first, so a host turned on by the seeding finds it.
 server.listen(standInPort, '127.0.0.1')
 await Promise.race([once(server, 'listening'), once(server, 'error').then(([error]) => notHere(`${needs}; port ${standInPort}: ${error.code}`))])
-if (cloudBefore.enabled && cloudBefore.url !== url) notHere(needs)
-const status = await api('setCloud', { enabled: true })
-if (status.url !== url) {
-  await api('setCloud', { enabled: cloudBefore.enabled })
-  notHere(needs)
-}
 const { bot } = await api('createBot', {
   name: 'Cloud mail', backend: 'custom', command: `python3 -X utf8 -u '${agent}'`, connectors: [], skills: [], notify: false,
 })

@@ -575,7 +575,7 @@ mod tests {
         }
         let import = |value: &Value| {
             store.kv_set("agent.kept.b", &value.to_string()).unwrap();
-            store.import_kv().unwrap();
+            store.take_over().unwrap();
             store.get::<Kept>("b")
         };
         assert_eq!(import(&old).unwrap().unwrap().cards, ["card-1"]);

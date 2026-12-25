@@ -26,6 +26,7 @@ impl Fixture {
     /// The host over `dir`'s store and bots, started as a host process starts.
     fn open(dir: PathBuf) -> Self {
         let store = Store::open(&dir.join("test.db")).unwrap();
+        store.take_over().unwrap();
         let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
         for id in ["a", "b", "c"] {
             let cwd = dir.join(id);

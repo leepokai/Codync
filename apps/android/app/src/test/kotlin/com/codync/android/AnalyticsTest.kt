@@ -48,7 +48,7 @@ class AnalyticsTest {
         assertEquals("""{"outcome":"discarded","during":"transcribing","engine":"gemini"}""",
             json(AnalyticsEvent.DictationEnded(DictationOutcome.Discarded, DictationPhase.Transcribing, com.codync.android.core.VoiceProvider.Gemini)))
         assertEquals("call_press_ignored", AnalyticsEvent.CallPressIgnored(CallReplaced.Stop).name)
-        assertEquals("""{"after":"stop"}""", json(AnalyticsEvent.CallPressIgnored(CallReplaced.Stop)))
+        assertEquals("""{"replaced":"stop"}""", json(AnalyticsEvent.CallPressIgnored(CallReplaced.Stop)))
         assertEquals("dictation_sound_late", AnalyticsEvent.DictationSoundLate(900).name)
         assertEquals("""{"delay_ms":900,"pill_shown":true}""", json(AnalyticsEvent.DictationSoundLate(900)))
         assertEquals("share_sent", AnalyticsEvent.ShareSent(ShareOutcome.Sent, 0, true, false).name)

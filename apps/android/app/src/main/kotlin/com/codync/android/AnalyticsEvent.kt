@@ -269,11 +269,11 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("outcome" to outcome.json, "during" to during.json, "engine" to JsonPrimitive(provider?.id ?: "on_device"))
     }
     /**
-     * A press on the message box's Call button that began before Call was there, or just after it took [after]'s place: it
+     * A press on the message box's Call button that began before Call was there, or just after it took [replaced]'s place: it
      * started no call (iOS `callPressIgnored`).
      */
-    data class CallPressIgnored(val after: CallReplaced) : AnalyticsEvent("call_press_ignored") {
-        override val properties get() = mapOf("after" to after.json)
+    data class CallPressIgnored(val replaced: CallReplaced) : AnalyticsEvent("call_press_ignored") {
+        override val properties get() = mapOf("replaced" to replaced.json)
     }
     /**
      * Dictation's microphone took [delayMs] to deliver its first sound while the bar already ran: what was said meanwhile

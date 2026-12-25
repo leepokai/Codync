@@ -178,8 +178,8 @@ export type AnalyticsEvent =
       google_search?: true; searches?: number }
   /** A dictation a message box showed is over: `during` is its last phase. `interrupted`: another chat, a call, the box went away. */
   | { event: 'dictation_ended'; outcome: DictationOutcome; during: 'downloading' | 'listening' | 'transcribing'; engine: 'on_device' | 'openai' | 'gemini' }
-  /** A press on the composer's Call button that began before Call was there, or just after it took `after`'s place: no call. */
-  | { event: 'call_press_ignored'; after: 'interrupt' | 'stop' | 'send' }
+  /** A press on the composer's Call button that began before Call was there, or just after it took `replaced`'s place: no call. */
+  | { event: 'call_press_ignored'; replaced: 'interrupt' | 'stop' | 'send' }
   /** Dictation with a provider: the open microphone's first sound came late (`SOUND_LATE_MS`). `pill_shown`: the bar already
    * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the bar waited for the sound. */
   | { event: 'dictation_sound_late'; delay_ms: number; pill_shown: boolean }

@@ -4,7 +4,7 @@ import { CallGuard, type ComposerButton } from './call-guard'
 
 /** The composer's button behind a `CallGuard`: `act` runs for every press but one that would start a call by accident. */
 export function useCallGuard(button: ComposerButton, act: () => void) {
-  const [guard] = useState(() => new CallGuard((after) => analytics.track({ event: 'call_press_ignored', after })))
+  const [guard] = useState(() => new CallGuard((replaced) => analytics.track({ event: 'call_press_ignored', replaced })))
   useLayoutEffect(() => guard.shows(button), [guard, button])
   return {
     onPointerDown: () => guard.pressBegan(),

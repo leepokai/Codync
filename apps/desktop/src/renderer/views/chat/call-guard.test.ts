@@ -6,7 +6,7 @@ import { CALL_QUIET_MS, CallGuard, type ComposerButton } from './call-guard.ts'
 function guarded(...shown: ComposerButton[]) {
   let clock = 0
   const ignored: ComposerButton[] = []
-  const guard = new CallGuard((after) => ignored.push(after), () => clock)
+  const guard = new CallGuard((replaced) => ignored.push(replaced), () => clock)
   for (const button of shown) guard.shows(button)
   return {
     guard,

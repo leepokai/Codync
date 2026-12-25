@@ -131,7 +131,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case dictationEnded(DictationEnd)
     /// A press on the message box's Call button that began before Call was there, or just after it took another's place:
     /// it started no call.
-    case callPressIgnored(after: CallReplaced)
+    case callPressIgnored(replaced: CallReplaced)
     /// Dictation's microphone took this long (ms) to deliver its first sound while the bar already ran: what was said
     /// meanwhile was lost.
     case dictationSoundLate(Int)
@@ -702,7 +702,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .dictationEnded(end):
             return ["outcome": .string(end.outcome.rawValue), "during": .string(end.during.rawValue),
                     "engine": .string(end.provider?.rawValue ?? "on_device")]
-        case let .callPressIgnored(after): return ["after": .string(after.rawValue)]
+        case let .callPressIgnored(replaced): return ["replaced": .string(replaced.rawValue)]
         case let .dictationSoundLate(delay): return ["delay_ms": .int(delay), "pill_shown": .bool(true)]
         case let .onDeviceSpeech(use, engine, failure, lastWordsMissing):
             var p: [String: Analytics.Value] = ["use": .string(use.rawValue), "outcome": .string(failure == nil ? "done" : "failed")]

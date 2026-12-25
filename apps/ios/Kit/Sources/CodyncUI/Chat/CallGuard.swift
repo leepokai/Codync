@@ -57,7 +57,7 @@ enum ComposerButton {
     func startsCall() -> Bool {
         if isForCall ?? takesPress { return true }
         quietUntil = now() + Self.quiet
-        if let replaced { capture(.callPressIgnored(after: replaced)) }
+        if let replaced { capture(.callPressIgnored(replaced: replaced)) }
         return false
     }
 

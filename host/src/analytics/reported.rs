@@ -300,10 +300,10 @@ pub enum Reported {
         during: DictationPhase,
         engine: DictationEngine,
     },
-    /// A press on the composer's Call button that began before Call was there, or just after it took `after`'s place, so
+    /// A press on the composer's Call button that began before Call was there, or just after it took `replaced`'s place, so
     /// it started no call.
     CallPressIgnored {
-        after: CallReplaced,
+        replaced: CallReplaced,
     },
     /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the dictation bar already ran, so
     /// what was said meanwhile was lost.
@@ -1709,7 +1709,7 @@ mod tests {
                 json!({"event": "dictation_ended", "app": "desktop", "outcome": "sent", "during": "listening", "engine": "on_device"}),
                 Event::DictationEnded,
             ),
-            (json!({"event": "call_press_ignored", "app": "desktop", "after": "stop"}), Event::CallPressIgnored),
+            (json!({"event": "call_press_ignored", "app": "desktop", "replaced": "stop"}), Event::CallPressIgnored),
             (
                 json!({"event": "dictation_sound_late", "app": "desktop", "delay_ms": 900, "pill_shown": false}),
                 Event::DictationSoundLate,

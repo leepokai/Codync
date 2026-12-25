@@ -41,10 +41,10 @@ import Testing
     }
 
     @Test(arguments: [(ComposerButton.send, AnalyticsEvent.CallReplaced.send), (.interrupt, .interrupt)])
-    func theSecondTapOnWhatCallReplacedStartsNoCall(button: ComposerButton, after: AnalyticsEvent.CallReplaced) {
+    func theSecondTapOnWhatCallReplacedStartsNoCall(button: ComposerButton, replaced: AnalyticsEvent.CallReplaced) {
         let box = Box(button, .call)
         #expect(!box.press())
-        #expect(box.ignored == [after])
+        #expect(box.ignored == [replaced])
     }
 
     /// VoiceOver acts on the button with no press before.
@@ -69,7 +69,7 @@ import Testing
     private(set) var ignored: [AnalyticsEvent.CallReplaced] = []
     private var clock = ContinuousClock.now
     private(set) lazy var calls = CallGuard(capture: { [unowned self] in
-        if case let .callPressIgnored(after) = $0 { ignored.append(after) }
+        if case let .callPressIgnored(replaced) = $0 { ignored.append(replaced) }
     }, now: { [unowned self] in clock })
 
     init(_ shown: ComposerButton...) { shown.forEach { calls.shows($0) } }

@@ -684,7 +684,7 @@ pub enum Event {
     VoiceNotePlayed,
     /// A dictation a message box showed is over (`outcome`, `during`, `engine`).
     DictationEnded,
-    /// A press meant for the button Call took the place of started no call (`after`).
+    /// A press meant for the button Call took the place of started no call (`replaced`).
     CallPressIgnored,
     /// Dictation's open microphone delivered its first sound late (`delay_ms`, `pill_shown`).
     DictationSoundLate,

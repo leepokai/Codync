@@ -22,10 +22,10 @@ export class CallGuard {
   private quietUntil = -Infinity
   /** The press under way: whether it began on Call, past the quiet time; null between presses. */
   private isForCall: boolean | null = null
-  private readonly ignored: (after: CallReplaced) => void
+  private readonly ignored: (replaced: CallReplaced) => void
   private readonly now: () => number
 
-  constructor(ignored: (after: CallReplaced) => void, now: () => number = () => performance.now()) {
+  constructor(ignored: (replaced: CallReplaced) => void, now: () => number = () => performance.now()) {
     this.ignored = ignored
     this.now = now
   }

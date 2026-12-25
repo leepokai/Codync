@@ -300,8 +300,9 @@ struct Composer: View {
     }
 
     /// The box is only the dictation bar until there are words to show above it. The field stays, unseen: what a keyboard
-    /// types goes in, and it keeps the focus.
-    private var isBarAlone: Bool { dictation.busy && draft.isEmpty }
+    /// types goes in, and it keeps the focus. Its change animates everything the box moves, not only what's in it: the box
+    /// grows from its end, so its row would jump up with it and slide back down.
+    @State private var isBarAlone = false
 
     /// Two layers, as on the desktop: the field on top; under it the + for files, what the bot runs on, the mic and
     /// send / stop / call, or while it dictates the dictation bar and send.
@@ -347,7 +348,9 @@ struct Composer: View {
         }
         .padding(Space.s8)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: dictation.phase)
-        .animation(Motion.reduced(Motion.layout, reduceMotion), value: isBarAlone)
+        .onChange(of: dictation.busy && draft.isEmpty) { _, alone in
+            withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { isBarAlone = alone }
+        }
         .codyncSheet(isPresented: $dictation.needsKey) { VoiceChatSettingsView() }
         .notice("Couldn't dictate", isPresented: Binding(get: { dictation.failure != nil }, set: { if !$0 { dictation.failure = nil } }),
                 message: dictation.failure)

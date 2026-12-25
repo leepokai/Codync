@@ -63,7 +63,7 @@ import kotlinx.coroutines.CancellationException
 
 /** Who said it and when, over the words. */
 @Composable private fun SaidWords(said: TaskWords.Said, bot: String) {
-    val at = said.at?.let { RelativeTime.separator(it, tr("Today"), tr("Yesterday")) }
+    val at = said.at?.let(appFormat()::separator)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         Text(listOfNotNull(said.who(bot, translator()), at).joinToString(" · "), style = Type.caption, color = Palette.tertiary)
         SelectionContainer { Text(said.text, style = Type.body, color = Palette.text) }

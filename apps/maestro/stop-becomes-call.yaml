@@ -1,0 +1,53 @@
+# A finger that went down on Stop as the reply ends starts no call when it lifts (docs/guides/composer.md), on the iPhone;
+# Android's is `StopBecomesCallTest.kt`. The bot replies until it is stopped, which `stop-becomes-call-server.mjs` does
+# while the finger is down. The microphone is off for the app, so the call at the end records nothing.
+#   node tools/maestro-run.mjs --flows stop-becomes-call.yaml
+# maestro-run: setup stop-becomes-call-server.mjs
+# maestro-run: -e LOSING_AGENT="$PWD/host/tests/fixtures/busy_after_stop_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - composer
+  - call
+onFlowComplete:
+  - runScript:
+      file: stop-becomes-call.js
+      env:
+        CLEANUP: "true"
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runScript: stop-becomes-call.js
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+          permissions:
+            microphone: deny
+      # A phone can take longer to reconnect after its launch than a tap waits.
+      - extendedWaitUntil:
+          visible: ${output.bot.name}
+          timeout: 60000
+      - tapOn: ${output.bot.name}
+      - tapOn: "Ask ${output.bot.name}"
+      - inputText: "LOSE"
+      - tapOn: "Send"
+      - extendedWaitUntil:
+          visible: "Stop"
+          timeout: 20000
+      # A press by name takes seconds to aim, so by its place: the box's button, above the keyboard. It lasts 3 s.
+      - evalScript: ${http.get('http://127.0.0.1:' + STOP_SERVER + '/stop?after=1500&bot=' + output.bot.id)}
+      - longPressOn:
+          point: "90%,58%"
+      - extendedWaitUntil:
+          visible: "Call"
+          timeout: 10000
+      - assertNotVisible: "End call"
+      # Longer after than Call waits, a tap at the same place calls: the finger was on the button.
+      - tapOn:
+          point: "90%,58%"
+      - extendedWaitUntil:
+          visible: "End call"
+          timeout: 10000
+      - tapOn: "End call"

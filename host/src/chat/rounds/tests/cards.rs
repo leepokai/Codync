@@ -4,6 +4,7 @@
 use super::*;
 use crate::chat::decision::{self, ANSWER_WAITS, Status};
 use crate::store::Entry;
+use crate::store::rounds::Stands;
 
 impl Talk {
     /// `side`'s running turn on this page asks the user `question`.
@@ -232,4 +233,39 @@ async fn a_card_of_a_threads_fork_names_the_thread() {
     let card = talk.asks_the_user(&side, "Which colour?").unwrap();
     let copy = talk.copy(&card);
     assert_eq!((side.as_str(), copy.bot_id.as_str(), &copy.data["page"]["name"]), ("t", "a", &json!("Shop page")));
+}
+
+/// One message answers the cards of two sides: each reads it as the answer to its own, in the order the user tagged them,
+/// also after a restart.
+#[tokio::test]
+async fn one_message_answers_a_card_of_each_side_it_tags() {
+    for restarts in [false, true] {
+        let talk = several::talk(several::Kind::Group);
+        let row = setup(&talk.hub, &talk.page);
+        let cards = [("a", "Which colour?"), ("b", "Which size?")].map(|(side, question)| {
+            user_says(&talk.hub, &row, &json!({"text": if side == "a" { "@Ada" } else { "@Bo" }})).unwrap();
+            let (_, turn) = talk.begins(&talk.page);
+            let card = talk.asks_the_user(side, question).unwrap();
+            talk.ends(side, &turn, Ok(None), false);
+            card
+        });
+        let status = |card: &Entry| Status::of(&talk.entry(&card.id).data);
+        user_says(&talk.hub, &row, &json!({"text": "@Ada @Bo Red"})).unwrap();
+        assert_eq!(cards.each_ref().map(status), [Some(Status::Answered); 2]);
+        if restarts {
+            talk.restarts();
+        }
+        for (side, question) in [("a", "Which colour?"), ("b", "Which size?")] {
+            let (who, turn) = talk.begins(&talk.page);
+            assert_eq!(who, side, "restarts: {restarts}");
+            let its_own = turn.prompt.split("Answers your card:").nth(1).unwrap_or_default();
+            assert!(its_own.trim_start().starts_with(question), "{}", turn.prompt);
+            assert!(talk.entry(&cards[usize::from(side == "b")].id).data[ANSWER_WAITS].is_null());
+            talk.ends(side, &turn, Ok(Some("Noted.")), false);
+        }
+        assert_eq!(talk.due(&talk.page), Vec::<String>::new());
+        let round = talk.hub.store.newest_round(&talk.page).unwrap().unwrap();
+        let stands: Vec<_> = round.panels.last().unwrap().seats.iter().map(|seat| seat.stands).collect();
+        assert_eq!(stands, [Stands::Answered; 2], "restarts: {restarts}");
+    }
 }

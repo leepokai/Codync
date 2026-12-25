@@ -189,3 +189,74 @@ async fn stop_ends_who_answers_and_who_was_to_go_last() {
     assert!(prompts(&host, &members[2]).is_empty(), "the last one never began");
     assert_eq!(finals(&host, &group).await, ["ada", "ada again"]);
 }
+
+/// Naming the group a member talks in, beside whom it asks there, says nothing new: asked while others answer the same
+/// message it asks nobody, and to whoever asked it the words are its answer.
+#[tokio::test]
+async fn naming_the_group_it_talks_in_changes_nothing() {
+    let host = Host::start().await;
+    let (group, members) = crew(&host, &["Ada", "Bo"], json!({})).await;
+    let [a, b] = &members[..] else { unreachable!("two members") };
+    let there =
+        |to: &str, text: &str| json!(["chat", "send_message", {"to": format!("group:{group},bot:{to}"), "text": text}]);
+    script(
+        &host,
+        a,
+        &json!([
+            {"when": "Can we ship?", "calls": [there(b, "Is the build green?")], "say": "I think so."},
+            {"when": "It is 8443.", "say": "So 8443."},
+            {"when": "Which port?", "calls": [asks(b, "Do you know the port?")], "say": "I asked Bo."},
+        ]),
+    );
+    script(
+        &host,
+        b,
+        &json!([
+            {"when": "Do you know the port?", "calls": [there(a, "It is 8443.")]},
+            {"when": "Can we ship?", "say": "Yes, ship it."},
+        ]),
+    );
+    say(&host, &group, "@Ada @Bo Can we ship?").await;
+    hears(&host, &group, "Yes, ship it.").await;
+    all_settled(&host).await;
+    assert_eq!([a, b].map(|member| prompts(&host, member).len()), [1, 1], "Bo answers last anyway");
+    say(&host, &group, "@Ada Which port?").await;
+    hears(&host, &group, "So 8443.").await;
+    all_settled(&host).await;
+    assert_eq!([a, b].map(|member| prompts(&host, member).len()), [3, 2], "it was the answer, not a new question");
+}
+
+/// One of two can't be asked: the other has the message, and whoever asked hears which.
+#[tokio::test]
+async fn what_one_of_two_is_refused_the_other_still_has() {
+    let host = Host::start().await;
+    let (group, members) = crew(&host, &["Ada", "Bo"], json!({"groupRounds": {"on": true, "at": 1}})).await;
+    let (a, b, d) = (&members[0], &members[1], bot(&host, "Dee", "").await);
+    let both = json!(["chat", "send_message", {"to": format!("bot:{b},bot:{d}"), "text": "Is Friday free?"}]);
+    script(&host, a, &json!([{"when": "Which day?", "calls": [both], "say": "I asked."}]));
+    say(&host, &group, "@Ada Which day?").await;
+    hears(&host, &group, "I asked.").await;
+    all_settled(&host).await;
+    let came = host.log(a, "calls.jsonl").swap_remove(0);
+    assert_ne!(came["isError"], true, "{came}");
+    let came = came.to_string();
+    assert!(came.contains("refused") && came.contains("waiting"), "{came}");
+    assert_eq!((prompts(&host, b).len(), prompts(&host, &d).len()), (0, 1));
+}
+
+/// The user put a bot they hide in a group: there it asks and is asked as the others are.
+#[tokio::test]
+async fn a_hidden_member_takes_part_in_its_group() {
+    let host = Host::start().await;
+    let (group, members) = crew(&host, &["Ada", "Bo", "Cy"], json!({})).await;
+    let [a, b, c] = &members[..] else { unreachable!("three members") };
+    host.call("updateBot", json!({"id": b, "hidden": true})).await;
+    let asked = json!({"when": "Which day?", "calls": [asks(b, "Is Friday free?")], "say": "I asked Bo."});
+    script(&host, a, &json!([{"when": "Friday it is.", "say": "Friday."}, asked]));
+    let asked = json!({"when": "Is Friday free?", "calls": [asks(c, "Is it for you?")], "say": "I asked Cy."});
+    script(&host, b, &json!([{"when": "For me it is.", "say": "Friday it is."}, asked]));
+    script(&host, c, &json!([{"when": "Is it for you?", "say": "For me it is."}]));
+    say(&host, &group, "@Ada Which day?").await;
+    hears(&host, &group, "Friday.").await;
+    all_settled(&host).await;
+}

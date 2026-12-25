@@ -5,7 +5,7 @@
 //! room turn.
 
 use crate::analytics::errors::host_error;
-use crate::chat::team::{conclusion, conversation};
+use crate::chat::team::conclusion;
 use crate::chat::work::{FromGroup, Report, level};
 use crate::hub::Hub;
 use crate::store::{EntryKind, Lane};
@@ -79,11 +79,8 @@ pub fn hand_home(hub: &Hub, bot: &str, group: &str, reports: &[Report]) {
     }
 }
 
-/// `bot` said nothing in `group` of what `reports` tell: the group's line with how each task ended.
+/// `bot` said nothing in `group`, one the user made, of what `reports` tell: the group's line with how each task ended.
 pub fn passed(hub: &Hub, bot: &str, group: &str, reports: &[Report]) {
-    if conversation::get(&hub.store, group).is_none_or(|page| !conversation::is_group(&page)) {
-        return;
-    }
     for report in reports {
         ended_line(hub, bot, group, report);
     }

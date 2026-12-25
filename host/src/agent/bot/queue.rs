@@ -70,16 +70,9 @@ impl Actor {
                 self.round_over = Some(round);
                 self.end_round().await;
             }
-            // A group chat works for its room alone: the room's Stop is its Stop, which ends whatever it does
-            // (the work a card it raised goes on with too) and marks what waited as cancelled.
-            Cmd::CancelGroup { .. } if self.cfg.is_group_chat() => self.stop().await,
-            Cmd::CancelGroup { chat } => {
-                // Dropping a queued turn's reply tells the room it won't come.
-                self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane.chat == chat));
-                if self.active_group.as_ref().is_some_and(|g| g.lane.chat == chat) {
-                    self.cancel_turn().await;
-                }
-            }
+            // A side's chat for a page works for that page alone: the page's Stop is its Stop, which ends whatever it
+            // does (the work a card it raised goes on with too) and marks what waited as cancelled.
+            Cmd::CancelGroup => self.stop().await,
             Cmd::Records => {
                 if !self.queue.iter().any(|q| matches!(q, Queued::Records)) {
                     self.enqueue(Queued::Records, done_tx).await;
@@ -816,7 +809,8 @@ impl Actor {
         work::thread_turn_resumes(&self.hub, &self.cfg, hops);
     }
 
-    /// Whether a host restart resumes the turn starting now. A room turn isn't (the room that waited is gone). Nor is a call's
+    /// Whether a host restart resumes the turn starting now. A side's turn on a page isn't: its round takes that
+    /// up (`chat::rounds::restore`). Nor is a call's
     /// opening (the call is over). A turn on its records is, and so is a follow-up, which is gone from the list by now. A held
     /// turn is resumed held (`Inflight::hold`), words from elsewhere included. Nor is a workflow step: its run doesn't
     /// outlive the host.

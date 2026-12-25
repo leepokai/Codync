@@ -4,7 +4,8 @@
 
 use super::{Due, Pages};
 use crate::analytics::{self, Event};
-use crate::chat::group::{self, chats};
+use crate::chat::group;
+use crate::chat::team::conversation;
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::store::rounds::{Change, Panel, Picked, Seated, Stands};
@@ -133,27 +134,18 @@ pub(super) fn due(panel: &Panel) -> impl Iterator<Item = Due> {
 
 /// Who takes part in `page` now.
 pub(super) fn members(hub: &Hub, page: &str) -> Vec<String> {
-    chats::group(&hub.store, page).map(|page| page.members).unwrap_or_default()
+    conversation::get(&hub.store, page).map(|page| page.members).unwrap_or_default()
 }
 
-/// Writes how `side`'s turn on the user's messages `words` in round `n` of `page` went ([`Change::seated`]), and that
-/// nobody had anything to add once all of those asked passed. `there`: who takes part now.
-pub(super) fn went(
-    c: &mut Change<'_>,
-    there: &[String],
-    (page, n): (&str, i64),
-    side: &str,
-    words: &[String],
-    stands: Stands,
-) -> Result<Seated> {
-    let seated = c.seated((page, n), side, words, stands, |next| there.iter().any(|m| m == next))?;
+/// Says on `page` that nobody had anything to add, where all of those asked passed.
+pub(super) fn quiet(c: &mut Change<'_>, page: &str, seated: &Seated) -> Result<()> {
     for panel in &seated.over {
         if panel.seats.iter().all(|seat| seat.stands == Stands::Passed) {
             let data = json!({"text": NOBODY, "style": "info"});
             c.add(&Lane::main(page), EntryKind::Notice, c.max_turn(page)?, &data)?;
         }
     }
-    Ok(seated)
+    Ok(())
 }
 
 /// The page's line when nobody had anything to add.
@@ -161,11 +153,8 @@ const NOBODY: &str = "Nobody had anything to add.";
 
 /// What follows once that is written: whoever takes a message now has a turn coming, and what is over counts.
 pub(super) fn goes_on(hub: &Hub, pages: &mut Pages, page: &str, seated: &Seated) {
-    let round = hub.store.open_round(page).ok().flatten();
-    for (words, next) in &seated.next {
-        if let Some(panel) = round.as_ref().and_then(|round| round.panel(words)) {
-            pages.page(page).add(Due::for_user(next, panel));
-        }
+    for (panel, next) in &seated.next {
+        pages.page(page).add(Due::for_user(next, panel));
     }
     for panel in &seated.over {
         let count = |of: Stands| panel.seats.iter().filter(|seat| seat.stands == of).count();
@@ -177,15 +166,21 @@ pub(super) fn goes_on(hub: &Hub, pages: &mut Pages, page: &str, seated: &Seated)
     }
 }
 
-/// [`went`] and [`goes_on`], for a turn that never ran.
+/// `side`'s turn on the user's messages `words` never ran, as `stands` says: whoever comes next has it ([`goes_on`]).
 pub(super) fn never_went(hub: &Hub, page: &str, side: &str, words: &[String], stands: Stands) {
     if words.is_empty() {
         return;
     }
     let mut pages = hub.rounds.locked();
-    let Some(round) = hub.store.open_round(page).ok().flatten() else { return };
     let there = members(hub, page);
-    match hub.change_rounds(|c| went(c, &there, (page, round.n), side, words, stands)) {
+    let seated = hub.change_rounds(|c| {
+        let Some(mut round) = c.open_round(page)? else { return Ok(Seated::default()) };
+        let seated = round.seat(side, words, stands, &there);
+        c.save_round(&round)?;
+        quiet(c, page, &seated)?;
+        Ok(seated)
+    });
+    match seated {
         Ok(seated) => {
             goes_on(hub, &mut pages, page, &seated);
             super::go(hub, &mut pages, page);
@@ -199,6 +194,9 @@ pub(super) fn never_went(hub: &Hub, page: &str, side: &str, words: &[String], st
 /// Whether `text`, which `side` ended a turn on `page` with, tags another side there, whom that wakes no more
 /// (`stray_mention`).
 pub(super) fn strays(hub: &Hub, page: &BotConfig, side: &str, text: &str) -> bool {
+    if !text.contains('@') {
+        return false;
+    }
     let sides = named(hub, page);
     let names: Vec<String> = sides.iter().map(|(_, name)| name.clone()).collect();
     tags(text, &names).into_iter().any(|tag| match tag {

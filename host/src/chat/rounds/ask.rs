@@ -676,11 +676,11 @@ pub(super) fn to_read(
     asked_with(open, home, page, question).filter(news).cloned().collect()
 }
 
-/// What [`to_read`] says of `side`'s fork on `page`, by their ids: only what ended.
-pub(super) fn unread(hub: &Hub, page: &str, side: &str, question: Option<&str>) -> Vec<String> {
+/// What [`to_read`] says of `side`'s fork on `page`: only what ended.
+pub(super) fn unread(hub: &Hub, page: &str, side: &str, question: Option<&str>) -> Vec<Question> {
     let open = open_questions(hub);
     let unread = to_read(&hub.rounds.locked(), &open, side, page, question);
-    unread.into_iter().filter(|q| !q.waits()).map(|q| q.id).collect()
+    unread.into_iter().filter(|q| !q.waits()).collect()
 }
 
 /// Whoever asked question `id` has its answer.

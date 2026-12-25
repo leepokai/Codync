@@ -10,7 +10,7 @@ use crate::chat::group::{GroupTurn, HISTORY_LINES, TurnKind};
 use crate::chat::team::conversation::Side;
 use crate::chat::work;
 use crate::hub::BotStatus;
-use crate::store::rounds::records::How;
+use crate::store::rounds::records::{self, How};
 use crate::store::rounds::{Back, Concluded, Lead, Letter, Reason, RoundState, State, UnderWay, Via};
 use crate::store::{INTERRUPTED, PeerRule};
 use codync_network::Access;
@@ -923,6 +923,7 @@ async fn what_an_agent_left_running_is_part_of_its_turn() {
         let (side, turn) = talk.begins(&talk.page);
         talk.ends(&side, &turn, Ok(Some("Building.")), true);
         assert!(talk.question("q").waits() && !talk.settles(&talk.page));
+        assert!(talk.round(&talk.page).answering().iter().all(|one| !one.working), "no turn of its runs");
         talk
     };
     // It says nothing of it by itself: it is asked, once.
@@ -1568,6 +1569,27 @@ async fn what_a_thread_asked_comes_to_it_once_through_its_fork() {
         assert!(!heard.iter().any(|heard| heard.starts_with("a: ")), "nor its bot: {heard:?}");
         let news = talk.hub.store.unread_records("t").unwrap().remove(0).news.remove(0);
         assert_eq!(news.answers.map(|holds| holds.level), Some(Access::Ask), "{hands_on}: its turn is held as far");
+    }
+}
+
+/// Work has one capsule in its bot's chat: what its thread asks that bot on the way adds none until something came of it.
+#[tokio::test]
+async fn a_thread_that_asks_its_bot_shows_as_its_work_alone() {
+    for has_capsule in [true, false] {
+        let talk = Talk::new();
+        talk.has_thread("t");
+        let task = json!({"id": "task", "title": "Ship", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+            "startedAt": 1, "thread": "t"});
+        talk.hub.store.kv_set_json("work.a", &json!([task])).unwrap();
+        let page = page_of(&talk.hub, "a", "t");
+        if has_capsule {
+            let to = json!({"id": page, "name": "Ship", "work": true});
+            talk.hub.change_rounds(|c| c.capsule("a", &records::of_work("task"), &page, 1, &to)).unwrap();
+        }
+        let asked = talk.asks("which colour?", "t", "a", &With::default());
+        let capsule = |home: &str| talk.hub.store.record(home, &records::of_round(&page, asked.round)).unwrap();
+        assert_eq!(capsule("a").is_none(), has_capsule);
+        assert!(capsule("t").is_some(), "the thread shows what it asked");
     }
 }
 

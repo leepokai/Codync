@@ -64,7 +64,7 @@ use tokio::sync::oneshot;
 /// How long a page waits on one turn before it lets the next side speak; that turn goes on (a test shortens it).
 const TURN_WAIT: Duration = Duration::from_mins(10);
 
-/// What is due on every page of two sides, made again from the store as a host starts ([`restore`]).
+/// What is due on every page, made again from the store as a host starts ([`restore`]).
 pub struct Rounds {
     /// Held across each step of a round, so what is due and what the store keeps change together. Nothing that takes a
     /// box's lock (`chat::work`) is called under it: a task's end comes in from under that one ([`task_over`]).
@@ -159,6 +159,11 @@ impl Due {
         let apart = panel.is_apart(side).then(|| panel.words.clone());
         let last = panel.last.as_deref() == Some(side);
         Self { words: vec![panel.words.clone()], seq: panel.seq, apart, last, ..Self::new(side, Cause::User, None) }
+    }
+
+    /// This turn on the user's message as `card` has it, whose side reads it as the answer to its card.
+    fn reading(self, card: Self) -> Self {
+        Self { why: card.why, question: card.question, ..self }
     }
 
     /// The turn of whoever `question` asks, in a message that asks `others` too or nobody else.
@@ -654,9 +659,9 @@ pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value) -> anyhow::Result<En
     let entry = hub.store.entry(&id).ok_or_else(|| anyhow!("couldn't save the message"))?;
     let waits = !pages.page(&page.id).speaking.is_empty();
     for due in panel::due(&panel) {
-        let answers = cards::typed(hub, &page.id, round.n, &due.side, &entry, waits);
+        let answers = cards::typed(hub, (&page.id, round.n), (&due.side, panel.seats.len() > 1), &entry, waits);
         let due = match answers {
-            Some(card) => Due { words: due.words, seq: due.seq, ..card },
+            Some(card) => due.reading(card),
             None => due,
         };
         pages.page(&page.id).add(due);

@@ -487,7 +487,7 @@ struct Actor {
     /// The session the current turn prompts.
     #[handoff(durable)]
     turn_session: Option<String>,
-    /// A side's turn on its page survives, as `SideTurn`; a room's ends with the host, which waits for it.
+    /// It survives, as `SideTurn`.
     #[handoff(durable)]
     active_group: Option<GroupTurn>,
     /// The round this side's session is for (`chat::rounds`).

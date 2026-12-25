@@ -197,7 +197,7 @@ pub fn stop(hub: &Hub, page: &str) {
     };
     cards.count(hub);
     for member in &talk.members {
-        let _ = hub.send_cmd(&chats::id(page, member), Cmd::CancelGroup { chat: page.to_owned() });
+        let _ = hub.send_cmd(&chats::id(page, member), Cmd::CancelGroup);
     }
     for question in ended.iter().filter(|q| !q.waits()) {
         ask::stopped(hub, question);

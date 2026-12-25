@@ -3,6 +3,7 @@
 use super::{conversation, work};
 use crate::store::{Entry, EntryKind, Store};
 use serde_json::{Value, json};
+use std::cell::OnceCell;
 
 /// The most lines and characters of a text that shows whole.
 pub const FOLD_LINES: usize = 6;
@@ -16,6 +17,8 @@ fn long(text: &str) -> bool {
 /// The same for history, a reconnect and live updates.
 pub fn wire(store: &Store, e: &Entry) -> Value {
     let mut v = json!(e);
+    let read = OnceCell::new();
+    let page = || read.get_or_init(|| conversation::get(store, &e.bot_id)).as_ref();
     if e.kind == EntryKind::Notice.as_str() && e.data["exchange"].is_string() {
         v["kind"] = EntryKind::Agent.as_str().into();
         v["data"]["final"] = true.into();
@@ -28,23 +31,23 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
     }
     if v["data"]["fromThread"].is_object()
         && let Some(author) = e.data["author"].as_str()
-        && let Some(talk) = conversation::get(store, &e.bot_id)
+        && let Some(talk) = page()
     {
-        work::names::hide_title(store, &talk, author, &mut v["data"]["fromThread"]);
+        work::names::hide_title(store, talk, author, &mut v["data"]["fromThread"]);
     }
     if v["kind"] == "agent"
         && v["data"]["final"] == true
         && e.data["author"].is_string()
         && v["data"]["text"].as_str().is_some_and(long)
-        && conversation::get(store, &e.bot_id).is_some_and(|page| !conversation::is_group(&page))
+        && page().is_some_and(|page| !conversation::is_group(page))
     {
         v["data"]["foldable"] = true.into();
     }
     if let Some(asked) = v["data"]["request"]["to"].as_array_mut()
-        && let Some(page) = conversation::get(store, &e.bot_id)
+        && let Some(page) = page()
     {
         for one in asked {
-            let party = one["id"].as_str().and_then(|id| conversation::party(store, &page, id));
+            let party = one["id"].as_str().and_then(|id| conversation::party(store, page, id));
             if let (Some(one), Some(Value::Object(party))) = (one.as_object_mut(), party) {
                 one.extend(party);
             }

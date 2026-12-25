@@ -580,3 +580,50 @@ fn row_sides(talk: &Talk) -> Vec<String> {
     let sides = row["conversation"]["sides"].as_array().cloned().unwrap_or_default();
     sides.iter().filter_map(|side| Some(side["name"].as_str()?.to_owned())).collect()
 }
+
+/// Answers one side's own chat waits for reach it also where the limit leaves its fork no turn to read them.
+#[tokio::test]
+async fn an_answer_a_chat_waits_for_comes_home_past_the_limit_on_replies() {
+    let talk = talk(Kind::Group);
+    limited(&talk, LimitKey::GroupReplies, 1);
+    talk.asks_all("a", &["b"], false).unwrap();
+    talk.runs(&talk.page, Ok(Some("Friday.")));
+    assert_eq!(talk.due(&talk.page), ["a Answers"]);
+    assert!(talk.next(&talk.page).is_none(), "Bo's was the last");
+    let heard = talk.homes_hear();
+    assert!(heard.len() == 1 && heard[0].starts_with("a: ") && heard[0].contains("Friday."), "{heard:?}");
+}
+
+/// The count goes on until the user writes, however many rounds that takes.
+#[tokio::test]
+async fn a_groups_limit_on_replies_outlasts_a_round() {
+    let talk = talk(Kind::Group);
+    limited(&talk, LimitKey::GroupReplies, 1);
+    talk.user("@Ada Friday?", None);
+    talk.runs(&talk.page, Ok(Some("Friday.")));
+    assert!(talk.settles(&talk.page));
+    talk.asks_all("a", &["b"], false).unwrap();
+    assert!(talk.next(&talk.page).is_none(), "nobody wrote since");
+    assert_eq!(talk.question("b").reason, Some(Reason::Limited));
+    talk.user("@Bo now you", None);
+    assert_eq!(talk.runs(&talk.page, Ok(Some("Yes."))).0, "b");
+}
+
+/// What a side asked for something else, and still waits for, is no answer to what the user writes now.
+#[tokio::test]
+async fn a_side_that_passes_while_it_waits_for_another_answer_leaves_it_to_the_next() {
+    for kind in KINDS {
+        let talk = talk(kind);
+        talk.user("@Ada which day?", None);
+        let (side, turn) = talk.begins(&talk.page);
+        talk.asks_all("a", &["b"], true).unwrap();
+        talk.ends(&side, &turn, Ok(Some("I asked Bo.")), false);
+        talk.works("b", "task", Some("b"), None);
+        talk.runs(&talk.page, Ok(Some("I look it up.")));
+        assert_eq!(talk.runs(&talk.page, Ok(Some("Bo is on it."))).0, "a", "{kind:?}");
+        assert!(talk.question("b").waits(), "{kind:?}");
+        talk.user("And who brings lunch?", None);
+        assert_eq!(talk.runs(&talk.page, Ok(None)).0, "a", "{kind:?}");
+        assert_eq!(talk.due(&talk.page), ["b User"], "{kind:?}");
+    }
+}

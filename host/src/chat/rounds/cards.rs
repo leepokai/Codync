@@ -14,7 +14,7 @@ use crate::chat::group::{self, chats};
 use crate::chat::team::conversation;
 use crate::chat::work::level;
 use crate::hub::Hub;
-use crate::store::rounds::{Cause, Change, Levels, Question, USER};
+use crate::store::rounds::{Cause, Change, Levels, Question, Round, USER};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow, ensure};
 use serde::Deserialize;
@@ -27,6 +27,9 @@ const PAGE: &str = "page";
 
 /// The question a card was set for.
 const ASKED_FOR: &str = "askedFor";
+
+/// On a message that answers cards of several sides: each one's card, by side.
+const ANSWERS: &str = "answersCards";
 
 /// The copy of a card in the bot's chat.
 const COPY: &str = "copy";
@@ -168,7 +171,7 @@ pub(super) struct Stopped(Vec<Entry>);
 /// What a Stop on `page`, whose sides had `due` to come, ends of its cards.
 pub(super) fn stopped(hub: &Hub, page: &str, due: &VecDeque<Due>) -> Stopped {
     let unread = due.iter().filter(|due| due.left.is_none()).filter_map(|due| match &due.why {
-        Cause::Choice(answer) => decision::answered_card(&hub.store, &hub.store.entry(answer)?.data),
+        Cause::Choice(answer) => answered_by(hub, &due.side, &hub.store.entry(answer)?),
         _ => None,
     });
     let unread: Vec<Entry> = unread.collect();
@@ -265,16 +268,23 @@ fn answered(
 }
 
 /// The user's message `words`, in round `round` of `page`, is for `side`: it answers the newest card that side has up
-/// there, whatever it says (`decisions::message_answer`). The turn that reads it; none when it answers no card. Under the
-/// pages' lock.
-pub(super) fn typed(hub: &Hub, page: &str, round: i64, side: &str, words: &Entry, waits: bool) -> Option<Due> {
+/// there, whatever it says (`decisions::message_answer`). It quotes that card, unless others are `beside` that side, whose
+/// cards it may answer too. The turn that reads it; none when it answers no card. Under the pages' lock.
+pub(super) fn typed(
+    hub: &Hub,
+    (page, round): (&str, i64),
+    (side, beside): (&str, bool),
+    words: &Entry,
+    waits: bool,
+) -> Option<Due> {
     let card = of_side(hub, page, side).pop()?;
     let (choice, via) = message_answer(&card, words)?;
     let saved = hub.change_rounds(|c| {
         c.edit(&words.id, |data| {
             data["decisionId"] = card.id.as_str().into();
             data["decisionChoice"] = choice.as_str().into();
-            if data["replyTo"].is_null() {
+            data[ANSWERS][side] = card.id.as_str().into();
+            if data["replyTo"].is_null() && !beside {
                 data["replyTo"] = quote(&card);
             }
             true
@@ -290,17 +300,29 @@ pub(super) fn typed(hub: &Hub, page: &str, round: i64, side: &str, words: &Entry
     Some(due(&card, side, words.id.clone()))
 }
 
-/// `side` has yet to read `answer`, which the last host left: it has its turn.
-pub(super) fn left(hub: &Hub, page: &str, side: &str, answer: &str) {
-    let asked = hub.store.entry(answer).and_then(|answer| hub.store.entry(answer.data["decisionId"].as_str()?));
-    let Some(card) = asked else { return };
-    hub.rounds.locked().page(page).add(due(&card, side, answer.to_owned()));
+/// The card of `side`'s that `answer` answers.
+fn answered_by(hub: &Hub, side: &str, answer: &Entry) -> Option<Entry> {
+    match answer.data[ANSWERS][side].as_str() {
+        Some(card) => decision::answered_card(&hub.store, &json!({"decisionId": card})),
+        None => decision::answered_card(&hub.store, &answer.data),
+    }
+}
+
+/// `side` has yet to read `answer`, which the last host left in `round`: it has its turn.
+pub(super) fn left(hub: &Hub, round: &Round, side: &str, answer: &str) {
+    let Some(card) = hub.store.entry(answer).and_then(|answer| answered_by(hub, side, &answer)) else { return };
+    let reads = due(&card, side, answer.to_owned());
+    let reads = match round.panel(answer) {
+        Some(panel) => Due::for_user(side, panel).reading(reads),
+        None => reads,
+    };
+    hub.rounds.locked().page(&round.page).add(reads);
 }
 
 /// What a turn that reads `answer` is told, and what holds it: the card's own words. None when that is gone.
 pub(super) fn told(hub: &Hub, me: &BotConfig, answer: &str) -> Option<(String, Levels)> {
     let answer = hub.store.entry(answer)?;
-    let card = hub.store.entry(answer.data["decisionId"].as_str()?)?;
+    let card = answered_by(hub, &me.id, &answer)?;
     let prompt = crate::agent::bot::answer_prompt(hub, me, &card, &answer);
     Some((prompt, Levels::of_others(group::held_at(&card))))
 }
@@ -317,20 +339,20 @@ pub(super) fn unread(hub: &Hub, page: &str, side: &str, answer: &str) {
     if let Err(error) = saved {
         tracing::warn!(page, error = format!("{error:#}"), "couldn't let go of a choice nobody read");
     }
-    waits_no_more(hub, answer);
+    waits_no_more(hub, side, answer);
 }
 
 /// The turn that reads `answer` began: its card says no longer that it waits.
 pub(super) fn read(hub: &Hub, side: &str, answer: &str) {
-    let Some((why, since)) = waits_no_more(hub, answer) else { return };
+    let Some((why, since)) = waits_no_more(hub, side, answer) else { return };
     let agent = hub.store.bot(side).ok().flatten().map(|row| row.config.backend).unwrap_or_default();
     analytics::decision_answer_waited(hub, &agent, "group", why, (now_ms() - since) / 1000);
 }
 
-/// Takes off the card that `answer` answers, and off its copy, that the answer waits: why it did, and since when.
-fn waits_no_more(hub: &Hub, answer: &str) -> Option<(AnswerWait, i64)> {
+/// Takes off `side`'s card that `answer` answers, and off its copy, that the answer waits: why it did, and since when.
+fn waits_no_more(hub: &Hub, side: &str, answer: &str) -> Option<(AnswerWait, i64)> {
     let answer = hub.store.entry(answer)?;
-    let card = decision::answered_card(&hub.store, &answer.data)?;
+    let card = answered_by(hub, side, &answer)?;
     let why = AnswerWait::deserialize(&card.data[ANSWER_WAITS]).ok()?;
     let saved = hub.change_rounds(|c| change(c, &card, |data| decision::set_answer_waits(data, None)));
     if let Err(error) = saved {

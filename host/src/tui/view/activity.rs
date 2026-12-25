@@ -66,9 +66,10 @@ fn push_steps(out: &mut Built, app: &App, steps: &[&Entry], width: usize) {
 pub(super) fn answering(out: &mut Built, app: &App, b: &Bot, entries: &[&Entry], width: usize, details: bool) {
     let t = theme();
     gap(out);
-    let open = details
-        && app.steps_open.as_ref().is_some_and(|(id, turn)| id == &b.id && Some(*turn) == running_turn(entries));
+    let opened = app.steps_open.as_ref().filter(|(id, _)| details && id == &b.id).map(|(_, since)| *since);
     for one in &b.answering {
+        // Each turn starts folded.
+        let open = one.started_at.zip(opened).is_some_and(|(started, since)| started <= since);
         let (mark, does, tone) = doing(app, one);
         let since = Some(elapsed(one.started_at)).filter(|since| one.working && !since.is_empty());
         let since = since.map(|since| format!("  {since}")).unwrap_or_default();
@@ -104,7 +105,10 @@ pub(super) fn answering(out: &mut Built, app: &App, b: &Bot, entries: &[&Entry],
 fn doing(app: &App, one: &Answering) -> (String, String, Style) {
     let t = theme();
     let (mark, does) = match () {
-        () if one.needs_you => return (" ◆ ".into(), tr("Needs you").into_owned(), t.amber),
+        () if one.needs_you => {
+            let asks = if one.activity.is_empty() { "Needs you" } else { &one.activity };
+            return (" ◆ ".into(), tr(asks).into_owned(), t.amber);
+        }
         () if one.working && one.activity.is_empty() => (format!(" {} ", spin(app)), tr("Working…")),
         () if one.working => (format!(" {} ", spin(app)), tr(&one.activity)),
         () if one.sums_up => (" · ".into(), tr("Sums up at the end")),
@@ -312,6 +316,7 @@ mod tests {
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "g", "name": "Ship room", "kind": "group", "answering": [
             {"id": "a", "name": "Ada", "bot": "a", "working": true, "sumsUp": false, "activity": "Searching files…", "startedAt": 10},
             {"id": "b", "name": "Bo", "bot": "b", "working": true, "sumsUp": false, "needsYou": true},
+            {"id": "d", "name": "Di", "bot": "d", "working": true, "needsYou": true, "activity": "Asks: Which day?"},
             {"id": "c", "name": "Cy", "bot": "c", "working": false, "sumsUp": true}]}})));
         let step = |id: &str, author: &str, at| Entry {
             id: id.into(),
@@ -329,11 +334,12 @@ mod tests {
             out.lines.iter().map(ToString::to_string).collect::<Vec<_>>()
         };
         let folded = render(&app, false);
-        assert_eq!(folded.len(), 3, "{folded:?}");
+        assert_eq!(folded.len(), 4, "{folded:?}");
         assert!(folded[0].contains("Ada  Searching files…  "), "{folded:?}");
         assert_eq!(folded[1], " ◆ Bo  Needs you");
-        assert_eq!(folded[2], " · Cy  Sums up at the end");
-        app.steps_open = Some(("g".into(), 3));
+        assert_eq!(folded[2], " ◆ Di  Asks: Which day?");
+        assert_eq!(folded[3], " · Cy  Sums up at the end");
+        app.steps_open = Some(("g".into(), 10));
         let open = render(&app, true).join("\n");
         assert!(open.contains("rg TODO") && !open.contains("rg OLD"), "only of the turn it is in: {open}");
     }

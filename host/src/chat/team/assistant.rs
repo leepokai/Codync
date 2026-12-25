@@ -594,7 +594,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, message: Message<'_>) -> Result<
         }
     };
     limit()?;
-    let target = recipient_bot(hub, &to)?;
+    let target = recipient_bot(hub, &to, None)?;
     let level = asker.level_on(hub, &target);
     if !level.sends() {
         return Err(closed(&target.name, level));

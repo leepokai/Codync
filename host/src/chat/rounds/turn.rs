@@ -59,6 +59,11 @@ impl Turn {
         Self { words, apart, cut_off, ..Self::new(due.why.clone(), due.question.clone(), token) }
     }
 
+    /// The place on the page of the message that others answer at the same time, past which it reads nothing.
+    fn reads_to(&self, hub: &Hub) -> Option<i64> {
+        Some(hub.store.entry(self.apart.as_deref()?)?.seq)
+    }
+
     /// Its prompt, made for `told`, brings `brings` beside what its round has: it handles all of that. `left_out`: some
     /// of what was said there is only said to be there.
     fn reads(&mut self, hub: &Hub, told: &opening::Told<'_>, brings: Levels, left_out: bool) {
@@ -283,7 +288,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
     let for_user = is_for_user(&of.why, question.is_some());
     let whole = afresh || !session || for_user && state.left_out;
-    let until = of.apart.as_deref().and_then(|words| hub.store.entry(words)).map(|words| words.seq);
+    let until = of.reads_to(hub);
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole, until };
     // What its question's words carry holds this round too: those said there are in its own levels.
     let mut brings =
@@ -404,7 +409,7 @@ pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
     let question = of.question.as_ref().map(|id| hub.store.question(id)).transpose()?.flatten();
     let question = question.as_ref().filter(|q| q.waits());
     let for_user = is_for_user(&of.why, question.is_some());
-    let until = of.apart.as_deref().and_then(|words| hub.store.entry(words)).map(|words| words.seq);
+    let until = of.reads_to(hub);
     let told =
         opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole: true, until };
     let lead = turn.asked.lead.clone().unwrap_or_default();
@@ -575,6 +580,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
                 state.looked(looks, &watch::look_of(result, of.passed, turn));
             }
             state.looks_rest(looks, left, result.is_ok());
+            seated = round.seat(side, &of.words, stands, &there);
             has_looks = !state.watches.is_empty();
             // Told in a group, a report was read by the user: no home is owed it.
             if told && !state.handed_on && !in_group {
@@ -583,7 +589,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
                 }
             }
         })?;
-        seated = panel::went(c, &there, (page, of.round), side, &of.words, stands)?;
+        panel::quiet(c, page, &seated)?;
         // What an earlier turn left running ended during this one, whose words are the last on it.
         let waited = waited.as_ref().map(|id| c.question(id)).transpose()?.flatten().filter(Question::waits);
         if let Some((mut waited, said)) = waited.zip(said.as_ref()) {
@@ -655,8 +661,8 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         settle::alert(hub, page, &reply);
     }
     if let Some((talk, text)) = talk.as_ref().zip(said.as_ref())
+        && asked_there(&open, page, side).next().is_none()
         && panel::strays(hub, talk, side, text)
-        && !asks_there(&open, page, side)
     {
         analytics::capture(hub, Event::StrayMention, serde_json::Map::new());
     }
@@ -671,9 +677,10 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     settle::settle(hub, page);
 }
 
-/// Whether something `side` asked on `page` is still to be answered, or read.
-fn asks_there(open: &[Question], page: &str, side: &str) -> bool {
-    open.iter().any(|q| q.back.home() == Some(side) && q.from.as_ref().is_some_and(|from| from.page == page))
+/// What `side` asked from `page` that is still to be answered, or read.
+fn asked_there<'a>(open: &'a [Question], page: &'a str, side: &'a str) -> impl Iterator<Item = &'a Question> {
+    let there = move |q: &&Question| q.from.as_ref().is_some_and(|from| from.page == page);
+    open.iter().filter(move |q| q.back.home() == Some(side)).filter(there)
 }
 
 /// What `side`'s `turn` made of the user's messages it was to answer: what it said, posted, started or asked from there
@@ -692,7 +699,9 @@ fn stands(
         Ok(Some(_)) => Stands::Answered,
         Ok(None) => {
             let posted = || hub.store.posted_after(page, side, turn.shown).unwrap_or(false);
-            let at_work = left || turn.page.reacted || asks_there(open, page, side) || posted();
+            // Not what an earlier turn asked, which says nothing of these words.
+            let since = |q: &Question| hub.store.entry(&q.entry).is_some_and(|asked| asked.seq > turn.shown);
+            let at_work = left || turn.page.reacted || asked_there(open, page, side).any(since) || posted();
             if at_work { Stands::Answered } else { Stands::Passed }
         }
     }
@@ -908,16 +917,13 @@ pub fn taken_over(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
     pages.turns += 1;
     let token = pages.turns;
     let due = Due::again(side, &running, &round);
-    let turn = Turn::new(running.why.clone(), running.question.clone(), token);
     let turn = Turn {
         round: round.n,
         begun: true,
         about: running.about.clone(),
-        words: due.words.clone(),
-        apart: due.apart.clone(),
         depth: running.depth,
         told: state.told.clone(),
-        ..turn
+        ..Turn::of(&due, token, false)
     };
     let (turn, ends) = turn.on(page, running.hops);
     let on = pages.page(page);

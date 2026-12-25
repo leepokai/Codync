@@ -87,26 +87,24 @@ fn steps_id(answer: &Entry) -> String {
     format!("steps/{}", answer.id)
 }
 
-/// What each side did since its last answer, for the line under its next one. Several work at once, so the steps between
-/// two answers may be anyone's.
+/// What each side did in each turn, for the line under that turn's answer. Several work at once, so the steps between two
+/// answers may be anyone's, and what a side asks on the way is in no turn of its own.
 #[derive(Default)]
-struct Led<'a>(HashMap<&'a str, Vec<&'a Entry>>);
+struct Led<'a>(HashMap<(&'a str, i64), Vec<&'a Entry>>);
 
 impl<'a> Led<'a> {
     /// Takes `e` in, if it is a step of someone's.
     fn step(&mut self, e: &'a Entry) {
         if let Some(author) = e.data["author"].as_str().filter(|_| e.is_working_step()) {
-            self.0.entry(author).or_default().push(e);
+            self.0.entry((author, e.turn)).or_default().push(e);
         }
     }
 
     /// The steps of its turn that led to `answer`; those of a turn that ended without one are left out.
     fn to(&mut self, answer: &'a Entry, opened: &HashSet<String>) -> Option<Steps<'a>> {
         let author = answer.data["author"].as_str().filter(|_| answer.is_final())?;
-        let mut steps = self.0.remove(author)?;
-        steps.retain(|step| step.turn == answer.turn);
-        let open = opened.contains(&steps_id(answer));
-        (!steps.is_empty()).then_some(Steps { answer, rows: steps, open })
+        let rows = self.0.remove(&(author, answer.turn))?;
+        Some(Steps { answer, rows, open: opened.contains(&steps_id(answer)) })
     }
 }
 
@@ -314,6 +312,8 @@ mod tests {
             tool("a1", 2, "a"),
             tool("b1", 3, "b"),
             tool("a2", 2, "a"),
+            // Asks on the way, outside its turn: the steps stay with the answer.
+            says("a asks", 0, "a", "Which day?"),
             says("b says", 3, "b", "Friday."),
             says("a says", 2, "a", "Monday."),
             says("b again", 4, "b", "Then Monday."),
@@ -331,9 +331,9 @@ mod tests {
             group(&refs, shows, opened).iter().map(name).collect()
         };
         let steps = Shows { routine_runs: true, steps: true };
-        assert_eq!(rows(steps, &HashSet::new()), ["b says", "b1", "a says", "a1 a2", "b again"]);
+        assert_eq!(rows(steps, &HashSet::new()), ["a asks", "b says", "b1", "a says", "a1 a2", "b again"]);
         let opened = HashSet::from(["steps/a says".to_owned()]);
-        assert_eq!(rows(steps, &opened), ["b says", "b1", "a says", "open: a1 a2", "b again"]);
-        assert_eq!(rows(RUNS, &HashSet::new()), ["b says", "a says", "b again"], "with thinking details off");
+        assert_eq!(rows(steps, &opened), ["a asks", "b says", "b1", "a says", "open: a1 a2", "b again"]);
+        assert_eq!(rows(RUNS, &HashSet::new()), ["a asks", "b says", "a says", "b again"], "with thinking details off");
     }
 }

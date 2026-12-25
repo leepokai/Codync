@@ -186,7 +186,7 @@ pub struct Hub {
     pub work: crate::chat::work::Work,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
-    /// Whose turn it is on every page of two sides (`chat::rounds`).
+    /// Whose turn it is on every page (`chat::rounds`).
     pub rounds: crate::chat::rounds::Rounds,
     /// What the prompt of a home's turn has of its records until its agent has that, by home. Held while a thread is
     /// handed the rest, before a box's lock (`chat::team::conclusion`).
@@ -484,6 +484,7 @@ impl Hub {
 
     // MARK: bots
 
+    // interface-text-ok: stands for a bot's name
     pub fn bot_name(&self, id: &str) -> String {
         self.store.bot(id).ok().flatten().map_or_else(|| "A deleted bot".into(), |b| b.config.name)
     }

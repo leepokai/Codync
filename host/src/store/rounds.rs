@@ -1,4 +1,4 @@
-//! The rounds of every page of two sides, and the questions asked on them
+//! The rounds of every page, and the questions asked on them
 //! (docs/features/conversations.md#data-model): the one record of whose turn it is, what was asked and what became of
 //! it. Each step of a round ([`Change`]) is one transaction, so a host that dies leaves it before or after the step,
 //! never between. What the clients read of a question (its message's `data.request`, its capsules'
@@ -919,7 +919,8 @@ impl Change<'_> {
     }
 
     /// The page's open round, which `opener` opens when none is, held by `levels` too; and whether it was opened here,
-    /// from what is said on the page next. It takes along what the last one still owes a home.
+    /// from what is said on the page next. It takes along what the last one still owes a home, and how many replies there
+    /// were since the user wrote.
     pub fn join(&mut self, page: &str, opener: &str, levels: &Levels) -> Result<(Round, bool)> {
         if let Some(round) = self.open_round(page)? {
             return Ok((self.hold(round, levels)?, false));
@@ -927,6 +928,7 @@ impl Change<'_> {
         let n =
             self.tx.query_row("SELECT COALESCE(MAX(n), 0) + 1 FROM rounds WHERE page = ?1", [page], |r| r.get(0))?;
         let since = self.last_seq(page)?;
+        let last = self.newest_round(page)?;
         let round = Round {
             page: page.to_owned(),
             n,
@@ -938,11 +940,11 @@ impl Change<'_> {
             conclusions: Vec::new(),
             work: None,
             divider: Some(self.divider(page, n)?),
-            sides: self.newest_round(page)?.map(|last| last.owing()).unwrap_or_default(),
+            sides: last.as_ref().map(Round::owing).unwrap_or_default(),
             panels: Vec::new(),
             spoke: None,
-            replies: 0,
-            limited: false,
+            replies: last.as_ref().map_or(0, |last| last.replies),
+            limited: last.is_some_and(|last| last.limited),
         };
         self.save_round(&round)?;
         Ok((round, true))

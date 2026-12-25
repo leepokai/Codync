@@ -7,9 +7,9 @@ use super::ask::{self, End};
 use super::{Due, turn, watch};
 use crate::agent::bot::NoticeStyle;
 use crate::analytics::{self, Event};
-use crate::chat::group::chats;
+use crate::chat::team::{conclusion, conversation};
 use crate::hub::Hub;
-use crate::store::rounds::{Cause, Reason, Stands};
+use crate::store::rounds::{Cause, ForHome, Reason, Stands};
 use crate::store::{EntryKind, Lane, LimitKey};
 use anyhow::{Result, bail};
 use serde_json::json;
@@ -22,7 +22,7 @@ pub(super) struct Replies {
 
 /// The limit on `page`'s replies, where the user set one.
 pub(super) fn replies(hub: &Hub, page: &str) -> Option<Replies> {
-    let max = chats::group(&hub.store, page)?.limits.count(LimitKey::GroupReplies)?;
+    let max = conversation::get(&hub.store, page)?.limits.count(LimitKey::GroupReplies)?;
     let so_far = hub.store.open_round(page).ok().flatten().map_or(0, |round| round.replies);
     Some(Replies { left: max.saturating_sub(usize::try_from(so_far).unwrap_or(usize::MAX)), max })
 }
@@ -33,9 +33,13 @@ pub(super) fn left_out(hub: &Hub, page: &str, due: Vec<Due>, max: usize) {
     for due in due {
         super::panel::never_went(hub, page, &due.side, &due.words, Stands::LeftOut);
         if due.why == Cause::Answers {
-            // They are said there, where everybody reads them.
+            // They are said there, where everybody reads them, but for what its own chat or thread waits for.
             for question in ask::unread(hub, page, &due.side, due.question.as_deref()) {
-                ask::heard(hub, &question);
+                if question.for_home == ForHome::No {
+                    ask::heard(hub, &question.id);
+                } else {
+                    conclusion::answer_home(hub, &due.side, &question);
+                }
             }
         }
         // interface-text-ok: the bot that asked reads it
@@ -50,7 +54,7 @@ pub(super) fn left_out(hub: &Hub, page: &str, due: Vec<Due>, max: usize) {
 
 /// Refuses a question on `page` that would be the `depth`th in a row, where the user's limit on rounds is lower.
 pub(super) fn deep(hub: &Hub, page: &str, depth: u32) -> Result<()> {
-    let max = chats::group(&hub.store, page).and_then(|page| page.limits.count(LimitKey::GroupRounds));
+    let max = conversation::get(&hub.store, page).and_then(|page| page.limits.count(LimitKey::GroupRounds));
     let Some(max) = max.filter(|max| usize::try_from(depth).unwrap_or(usize::MAX) > *max) else { return Ok(()) };
     reached(hub, page, LimitKey::GroupRounds, max);
     // interface-text-ok: the bot that asked reads it

@@ -1,7 +1,7 @@
 //! Who answers a message of the user's on a page (docs/features/groups-and-replies.md#who-answers): kept with its round
 //! in the write that saves the message, so a host that stops anywhere finds who hasn't answered yet.
 
-use super::{Change, Round, RoundState};
+use super::{Cause, Round, RoundState};
 use crate::LockExt;
 use crate::store::Store;
 use anyhow::Result;
@@ -93,8 +93,8 @@ impl Round {
 /// What followed once somebody had their turn on the user's messages.
 #[derive(Default)]
 pub struct Seated {
-    /// Who takes the message now instead, by the message.
-    pub next: Vec<(String, String)>,
+    /// Who takes a message now instead, with who answers it.
+    pub next: Vec<(Panel, String)>,
     /// The messages that everybody asked has answered now, or let go.
     pub over: Vec<Panel>,
 }
@@ -103,7 +103,7 @@ pub struct Seated {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Answering {
     pub side: String,
-    /// Its turn runs; else it is still to come.
+    /// Its turn runs; else it is still to come. What its agent runs on with after a turn is no turn.
     pub working: bool,
     /// It goes last and reads the others' answers.
     pub sums_up: bool,
@@ -115,7 +115,10 @@ impl Round {
         if self.state != RoundState::Open {
             return Vec::new();
         }
-        let works = |side: &str| self.sides.get(side).is_some_and(|state| state.turn.is_some());
+        let works = |side: &str| {
+            let turn = self.sides.get(side).and_then(|state| state.turn.as_ref());
+            turn.is_some_and(|turn| turn.why != Cause::Background)
+        };
         let mut all: Vec<Answering> = Vec::new();
         for panel in &self.panels {
             for seat in panel.seats.iter().filter(|seat| seat.stands == Stands::Waits) {
@@ -152,41 +155,28 @@ impl Store {
     }
 }
 
-impl Change<'_> {
-    /// `side`'s turn on the user's messages `words` in round `n` of `page` is over, as `stands` says. Where it had
-    /// nothing for one that named nobody, the next one takes that, unless the round is over; `there` says who still is.
-    pub fn seated(
-        &mut self,
-        (page, n): (&str, i64),
-        side: &str,
-        words: &[String],
-        stands: Stands,
-        there: impl Fn(&str) -> bool,
-    ) -> Result<Seated> {
+impl Round {
+    /// `side`'s turn on the user's messages `words` is over, as `stands` says. Where it had nothing for one that named
+    /// nobody, the next one takes that, unless the round is over; `there`: who takes part now.
+    pub fn seat(&mut self, side: &str, words: &[String], stands: Stands, there: &[String]) -> Seated {
         let mut seated = Seated::default();
-        let Some(mut round) = self.round(page, n)?.filter(|_| !words.is_empty()) else { return Ok(seated) };
-        let open = round.state == RoundState::Open;
-        let mut changed = false;
-        for panel in round.panels.iter_mut().filter(|panel| words.contains(&panel.words)) {
+        let open = self.state == RoundState::Open;
+        for panel in self.panels.iter_mut().filter(|panel| words.contains(&panel.words)) {
             let seat = panel.seats.iter_mut().find(|seat| seat.side == side && seat.stands == Stands::Waits);
             let Some(seat) = seat else { continue };
             seat.stands = stands;
-            changed = true;
             if open && matches!(stands, Stands::Passed | Stands::Failed) {
-                panel.then.retain(|next| there(next));
+                panel.then.retain(|next| there.contains(next));
                 if !panel.then.is_empty() {
                     let next = panel.then.remove(0);
                     panel.seats.push(Seat { side: next.clone(), stands: Stands::Waits });
-                    seated.next.push((panel.words.clone(), next));
+                    seated.next.push((panel.clone(), next));
                 }
             }
             if open && panel.is_over() {
                 seated.over.push(panel.clone());
             }
         }
-        if changed {
-            self.save_round(&round)?;
-        }
-        Ok(seated)
+        seated
     }
 }

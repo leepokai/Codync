@@ -490,10 +490,11 @@ impl Change<'_> {
     /// The divider and the capsules of round `n` of `page` say where it stands now.
     pub(super) fn show(&mut self, page: &str, n: i64) -> Result<()> {
         let Some(round) = super::round(self.tx, page, n)? else { return Ok(()) };
-        let state = stands(&round, &super::questions_of(self.tx, page, n)?);
+        let asked = super::questions_of(self.tx, page, n)?;
+        let state = stands(&round, &asked);
         let level = Level::of(round.level()).word();
         // What isn't known yet stays unsaid, so what a capsule was made with stands.
-        let mut shows = json!({"level": level, "states": stands_each(&super::questions_of(self.tx, page, n)?)});
+        let mut shows = json!({"level": level, "states": stands_each(&asked)});
         if let Some(topic) = &round.topic {
             shows["topic"] = topic.as_str().into();
         }
@@ -566,8 +567,8 @@ impl Change<'_> {
         Ok(())
     }
 
-    /// The other side of `page` goes by `name` to `home` now: its capsules there, and what it is still to read.
-    /// The other side of `page` goes by `name` now, for `home`: of `several` there, the one with that id.
+    /// The other side of `page` goes by `name` to `home` now, of `several` there the one with that id: its capsules there,
+    /// and what it is still to read.
     pub fn rename_side(&mut self, home: &str, page: &str, several: Option<&str>, name: &str) -> Result<()> {
         for mut record in rows(self.tx, "SELECT data FROM records WHERE home = ?1 AND page = ?2", [home, page])? {
             if let Some(capsule) = &record.capsule {

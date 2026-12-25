@@ -13,13 +13,12 @@ use crate::chat::rounds::Ask;
 use crate::chat::work::{self, external::StartedBy};
 use crate::hub::Hub;
 use crate::network::addresses::Addresses;
-use crate::store::rounds::records::stands;
+use crate::store::rounds::records::{of_work, stands};
 use crate::store::rounds::{Levels, Round};
 use crate::store::{BotConfig, BotKind, Conversation, Peer, PeerRule, Store};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
 use serde_json::{Value, json};
-use std::fmt::Write as _;
 
 /// What holds `bot`'s fork in `conversation` now (docs/features/conversations.md#the-one-rule): the strictest of what the
 /// rules say now ([`rules`]), what was said in its open round, and this computer's own row, once it read something there
@@ -134,12 +133,8 @@ pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
         Some(json!({"id": cfg.id, "taskId": task, "title": title, "botId": cfg.owner()}))
     });
     v["threads"] = threads.collect();
-    v["sides"] = conversation
-        .members
-        .iter()
-        .chain(kept.peer.as_ref().map(|peer| &peer.id))
-        .filter_map(|id| party(&hub.store, conversation, id))
-        .collect();
+    let peer = kept.peer.as_ref().map(|peer| json!({"id": peer.id, "name": peer.name}));
+    v["sides"] = sides.iter().map(|side| party_of(&hub.store, conversation, side)).chain(peer).collect();
     v["topic"] = hub
         .store
         .kv_get(&topic_key(&conversation.id))
@@ -369,8 +364,12 @@ pub(crate) fn party(store: &Store, page: &BotConfig, id: &str) -> Option<Value> 
     if let Some(peer) = page.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|peer| peer.id == id) {
         return Some(json!({"id": id, "name": peer.name}));
     }
-    let side = side_of(store, id)?;
-    Some(json!({"id": id, "name": side_title(store, page, &side), "bot": side.owner()}))
+    Some(party_of(store, page, &side_of(store, id)?))
+}
+
+/// [`party`], for `side`, a bot or a thread here.
+fn party_of(store: &Store, page: &BotConfig, side: &BotConfig) -> Value {
+    json!({"id": side.id, "name": side_title(store, page, side), "bot": side.owner()})
 }
 
 /// [`side_title`] of the side `id`, for a card or a capsule of a conversation that may be gone.
@@ -394,11 +393,7 @@ fn seen_from(hub: &Hub, chat: &str, other: Side<'_>) -> (String, Option<String>)
 
 // interface-text-ok: the names of bots
 fn title(sides: &[String]) -> String {
-    let mut all = String::new();
-    for side in sides {
-        let _ = if all.is_empty() { write!(all, "{side}") } else { write!(all, " ⇄ {side}") };
-    }
-    all
+    sides.join(" ⇄ ")
 }
 
 /// The name of `bot`'s conversation with `other`. Two threads are named as each may see the other (an app's thread may
@@ -692,8 +687,8 @@ pub struct Placed {
 }
 
 /// The capsules of one message, which asks each of `asks`: one for each side that is a bot or a thread here, put there
-/// unless their round has one. A group's members have none, since the user reads them there: only a home that asked from
-/// outside it.
+/// unless their round has one, or the work of a thread that asks its own bot has. A group's members have none, since the
+/// user reads them there: only a home that asked from outside it.
 pub fn placed(hub: &Hub, asks: &[Ask<'_>]) -> Vec<Placed> {
     let Some(ask) = asks.first() else { return Vec::new() };
     if let Some(talk) = get(&hub.store, ask.page).filter(|talk| is_group(talk) || is_several(talk)) {
@@ -711,12 +706,25 @@ pub fn placed(hub: &Hub, asks: &[Ask<'_>]) -> Vec<Placed> {
     let of = |side: Side<'_>, other: Side<'_>, incoming: bool| {
         let Side::Bot(bot) = side else { return None };
         let home = asker.clone().filter(|_| !incoming).unwrap_or_else(|| bot.id.clone());
+        if incoming && has_works_capsule(hub, &home, other) {
+            return None;
+        }
         let (name, app) = seen_from(hub, &home, other);
         let mut to = json!({"id": ask.page, "name": name});
         marked(&mut to, if let Side::Bot(cfg) = other { Some(cfg.owner()) } else { None }, app);
         Some(Placed { home, opens_turn: incoming, to })
     };
     [of(ask.from, ask.to, false), of(ask.to, ask.from, true)].into_iter().flatten().collect()
+}
+
+/// Whether `asker` is a thread of `home`'s whose work has a capsule there: that one leads to the page of the two and says
+/// how the work stands, so what the thread asks on the way needs no second.
+fn has_works_capsule(hub: &Hub, home: &str, asker: Side<'_>) -> bool {
+    let Side::Bot(thread) = asker else { return false };
+    let Some((task, _)) = work::conversation_task(&hub.store, thread).filter(|_| thread.owner() == home) else {
+        return false;
+    };
+    hub.store.record(home, &of_work(&task)).ok().flatten().is_some_and(|record| record.capsule.is_some())
 }
 
 /// What `me` reads the page of `talk` by (`search_history`'s `where`): the address of the other side.

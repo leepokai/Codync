@@ -170,8 +170,8 @@ pub struct Bot {
     pub sides: Vec<Party>,
     /// Who has a turn in the group now, or is still to answer there.
     pub answering: Vec<Answering>,
-    /// A conversation's sides that are threads, which no list shows, with the bot and the title of each.
-    pub threads: std::collections::HashMap<String, (String, String)>,
+    /// The bot of each of a conversation's sides that is a thread, which no list shows.
+    pub threads: std::collections::HashMap<String, String>,
     /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
     pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
@@ -336,7 +336,7 @@ impl AgentModel {
 impl Bot {
     /// The bot of the side `id` of this conversation: itself, or a thread's.
     pub fn side_bot<'a>(&'a self, id: &'a str) -> &'a str {
-        self.threads.get(id).map_or(id, |(bot, _)| bot)
+        self.threads.get(id).map_or(id, String::as_str)
     }
 
     /// Whether the sides are of two bots, so a thread's title alone doesn't say whose it is. A group's members always are.
@@ -389,12 +389,7 @@ impl Bot {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|t| {
-                    Some((
-                        t["id"].as_str()?.to_owned(),
-                        (t["botId"].as_str()?.to_owned(), t["title"].as_str()?.to_owned()),
-                    ))
-                })
+                .filter_map(|t| Some((t["id"].as_str()?.to_owned(), t["botId"].as_str()?.to_owned())))
                 .collect(),
             sides: Party::all(&v["conversation"]["sides"]),
             answering: v["answering"].as_array().into_iter().flatten().filter_map(Answering::parse).collect(),

@@ -8,7 +8,7 @@ use super::ask::{self, End};
 use super::{Coming, Due, Left, cards, go, panel, settle, turn, watch};
 use crate::analytics::errors::host_error;
 use crate::chat::group::{self, chats};
-use crate::chat::team::conclusion;
+use crate::chat::team::{conclusion, conversation};
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::store::rounds::{Back, Cause, Look, Question, Reason, Round, Running, Stands, Via};
@@ -57,7 +57,7 @@ pub(super) fn take_up(hub: &Arc<Hub>) -> Result<()> {
             let reads =
                 |answer: &&String| state.turn.as_ref().is_none_or(|t| t.why != Cause::Choice((*answer).clone()));
             for answer in state.chosen.iter().filter(reads) {
-                cards::left(hub, &round.page, side, answer);
+                cards::left(hub, round, side, answer);
             }
             for stuck in watch::left(round, state) {
                 hub.rounds.locked().page(&round.page).add(Due::new(side, Cause::Watchdog(stuck), None));
@@ -136,9 +136,14 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
 /// The message that asked others too what `running` answers, who answer at the same time.
 fn asked_beside(hub: &Hub, round: &Round, running: &Running) -> Option<String> {
     let question = running.question.as_ref().filter(|_| running.why == Cause::Question)?;
-    let asked = hub.store.questions_of(&round.page, round.n).unwrap_or_default();
-    let entry = &asked.iter().find(|q| q.id == *question)?.entry;
-    asked.iter().any(|q| q.entry == *entry && q.id != *question).then(|| entry.clone())
+    let question = hub.store.question(question).ok().flatten().filter(|q| q.page == round.page)?;
+    asks_others(hub, &question).then_some(question.entry)
+}
+
+/// Whether the message of `question` asked others too.
+fn asks_others(hub: &Hub, question: &Question) -> bool {
+    let asked = hub.store.questions_of(&question.page, question.round).unwrap_or_default();
+    asked.iter().any(|q| q.entry == question.entry && q.id != question.id)
 }
 
 /// Whoever has still to answer one of the user's messages on `page` gets its turn, but for the turns that begin anew by
@@ -170,16 +175,16 @@ fn ask_again(hub: &Hub, question: &Question) {
         return;
     }
     let row = hub.store.bot(&question.recipient).ok().flatten();
-    let there = row.is_some_and(|row| !row.deleted && !row.config.hidden)
+    let in_group = || conversation::get(&hub.store, &question.page).is_some_and(|page| conversation::is_group(&page));
+    let there = row.is_some_and(|row| !row.deleted && (!row.config.hidden || in_group()))
         && chats::member_of(hub, &question.page, &question.recipient);
     if !there {
         end(Reason::Gone, RECIPIENT_GONE);
     } else if is_closed(hub, question) {
         end(Reason::Closed, CLOSED);
     } else {
-        let asked = hub.store.questions_of(&question.page, question.round).unwrap_or_default();
-        let others = asked.iter().any(|q| q.entry == question.entry && q.id != question.id);
-        hub.rounds.locked().page(&question.page).add(Due::asked(question, others));
+        let due = Due::asked(question, asks_others(hub, question));
+        hub.rounds.locked().page(&question.page).add(due);
     }
 }
 

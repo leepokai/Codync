@@ -161,13 +161,14 @@ pub(super) fn thread_named(to: &str) -> Option<&str> {
 
 pub async fn call(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
     let read = serde_json::from_value::<Message>(args.clone()).map_err(anyhow::Error::from);
-    let (kind, recipients) = match read.as_ref().map(Message::destination) {
-        Ok(Ok(to)) => (to.kind(), to.len()),
-        _ => ("invalid", 0),
-    };
-    let result = match &read {
-        Ok(message) => route(hub, caller, message).await,
+    let to = match &read {
+        Ok(message) => message.destination().map(|to| (message, to)),
         Err(error) => Err(anyhow::anyhow!("{error:#}")),
+    };
+    let (kind, recipients) = to.as_ref().map_or(("invalid", 0), |(_, to)| (to.kind(), to.len()));
+    let result = match to {
+        Ok((message, to)) => route(hub, caller, message, to).await,
+        Err(error) => Err(error),
     };
     let outcome = match &result {
         Ok(v) if kind == "thread" && v["requestId"].is_string() => "fork",
@@ -184,8 +185,7 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
     result
 }
 
-async fn route(hub: &Arc<Hub>, caller: &str, message: &Message) -> Result<Value> {
-    let to = message.destination()?;
+async fn route(hub: &Arc<Hub>, caller: &str, message: &Message, to: Destination<'_>) -> Result<Value> {
     let cfg = hub.store.bot(caller)?.filter(|r| !r.deleted).ok_or_else(|| anyhow::anyhow!("unknown session"))?.config;
     let source = ChatOf::of_config(&cfg);
     let runtime = hub.runtime(caller);
@@ -209,20 +209,30 @@ async fn route(hub: &Arc<Hub>, caller: &str, message: &Message) -> Result<Value>
     {
         return outbox::call(hub, caller, "send_message", &to_user).await;
     }
-    let mut sent = Vec::new();
-    for task in &to.threads {
-        sent.push((format!("thread:{task}"), to_thread(hub, caller, source, task, message).await));
-    }
-    if !to.bots.is_empty() || to.group.is_some() {
-        let bot = work::acting_as(hub, caller, work::SEND)?;
+    // Before anybody has it.
+    let bot = if to.bots.is_empty() && to.group.is_none() {
+        None
+    } else {
         ensure!(
             source != ChatOf::Thread || !cfg.plain && message.reply_to.is_none(),
             "no request belongs to this thread"
         );
+        Some(work::acting_as(hub, caller, work::SEND)?)
+    };
+    let mut sent = Vec::new();
+    for task in &to.threads {
+        sent.push((format!("thread:{task}"), to_thread(hub, caller, source, task, message).await));
+    }
+    if let Some(bot) = bot {
         let to_bots = team::ToBots { to: &to.bots, group: to.group, text, reply_to: message.reply_to.as_deref() };
-        let asked = team::send(hub, &bot, caller, to_bots).await?;
-        let address = |to: String| if to.starts_with("group:") { to } else { format!("bot:{to}") };
-        sent.extend(asked.into_iter().map(|(to, asked)| (address(to), asked)));
+        match team::send(hub, &bot, caller, to_bots).await {
+            Ok(asked) => sent.extend(asked.into_iter().map(|(to, asked)| (format!("bot:{to}"), asked))),
+            Err(error) if sent.is_empty() => return Err(error),
+            Err(error) => {
+                let refused = |to: &&str| (format!("bot:{to}"), Err(anyhow::anyhow!("{error:#}")));
+                sent.extend(to.bots.iter().map(refused));
+            }
+        }
     }
     of_each(sent)
 }

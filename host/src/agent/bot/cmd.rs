@@ -105,12 +105,10 @@ pub enum Cmd {
         data: Value,
         reply: super::Handover<String>,
     },
-    /// Its turn in a group's room turn.
+    /// Its turn on its page.
     Group(Box<GroupTurn>),
-    /// The group's room turns stopped: drop its queued turns, stop a running one.
-    CancelGroup {
-        chat: String,
-    },
+    /// The user stopped its page.
+    CancelGroup,
     /// The page's round of this number is over (`chat::rounds`): its side's session ends with it, and the next round
     /// starts a new one.
     RoundOver(i64),
@@ -169,7 +167,7 @@ pub enum Cmd {
     CardSettled {
         entry_id: String,
     },
-    /// The bot's main session starts over: who asked decides whether the chat shows it.
+    /// The bot's main session starts over.
     NewSession,
     /// The user rewound the chat to their message `entry_id` (`rewind`), with the bot's folder when `folder`. The
     /// reply carries the message's text for their message box.

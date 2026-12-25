@@ -19,10 +19,11 @@ pub(super) fn ask(hub: &Arc<Hub>, from: &str, turn: &str, to: &str, text: &str) 
     if let (true, Some(thread)) = (from == to, asks::asking(hub, turn)) {
         return ask_own_bot(hub, &source, &thread, turn, text);
     }
-    let target = here(hub, from, turn, to)?.expect("a bot here");
+    let page = conversation::at(hub, turn);
+    let target = here(hub, from, turn, to, page.as_ref())?.expect("a bot here");
     ensure!(target.id != source.id, "a bot cannot message itself");
-    let page = conversation::at(hub, turn).filter(|page| page.members.contains(&target.id));
-    ask_on(hub, &source, turn, &[(to, target)], page.as_ref(), text)?.pop().expect("one recipient").1
+    let page = page.filter(|page| page.members.contains(&target.id));
+    ask_on(hub, &source, turn, &[(to, target)], page.as_ref(), text).pop().expect("one recipient").1
 }
 
 /// [`send`] of `message`, which names one recipient: what came of it.

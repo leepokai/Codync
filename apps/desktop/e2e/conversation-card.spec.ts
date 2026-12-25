@@ -26,7 +26,7 @@ test("a card from a conversation shows in the bot's chat, says where it is from,
     await expect(copy).toHaveCount(1, { timeout: 60_000 })
     await expect(copy.locator('.thread-line')).toHaveText(`Conversation · ${title}`)
     await expect(copy.locator('button.decision-option')).toHaveCount(2)
-    await page.screenshot({ path: test.info().outputPath('copy.png') })
+    await page.locator('.transcript').first().screenshot({ path: test.info().outputPath('copy.png') })
 
     // The bot's work says what its thread waits for.
     await expect(page.getByText("Waiting for the chat's answer").first()).toBeVisible()
@@ -37,7 +37,7 @@ test("a card from a conversation shows in the bot's chat, says where it is from,
     await expect(original).toHaveCount(1)
     await expect(original.locator('.thread-line')).toHaveCount(0)
     await expect(original).toBeInViewport({ ratio: 1 })
-    await page.screenshot({ path: test.info().outputPath('page.png') })
+    await page.locator('.details-panel').screenshot({ path: test.info().outputPath('page.png'), animations: 'disabled' })
 
     await copy.getByRole('button', { name: 'Yes', exact: true }).click()
     await expect(copy.locator('button.decision-option')).toHaveCount(0)

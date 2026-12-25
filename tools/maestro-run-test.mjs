@@ -306,13 +306,14 @@ else console.log('up')
 
   test('a run whose flow reached for a real agent fails and names it, though the flow passed', async () => {
     const mac = lab(['a'])
+    const run = () => mac.run([...FLOW, '--name', 'a', '--phones', 'ios'])
     writeFileSync(join(mac.home, '.codync-dev-a/refused-real-agents.log'), 'codex\tinstalled CLI\n')
-    await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios']))
+    await passes(run())
     // An Install the host refused reached no account.
     writeFileSync(join(mac.home, 'refused.txt'), 'kilo\tinstall\n')
-    await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios']))
+    await passes(run())
     writeFileSync(join(mac.home, 'refused.txt'), 'claude\tinstalled CLI\n')
-    const { status, stderr } = await mac.run([...FLOW, '--name', 'a', '--phones', 'ios']).ended
+    const { status, stderr } = await run().ended
     assert.equal(status, 1)
     assert.match(stderr, /^  new-session\.yaml: claude installed CLI$/m)
     assert.match(stderr, /scripted agent/)

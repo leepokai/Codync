@@ -44,7 +44,8 @@ const NEVER_UP = /iOS driver not ready in time|Android driver did not start up i
 
 /**
  * Runs `maestro <args>` to its end, its lines starting with `mark`; resolves to whether everything `passed` and whether
- * its driver came `up` at all. `heard` gets each line. `signal` stops it with SIGTERM, on which it takes its driver off the phone.
+ * its driver came `up` at all. `heard` gets each line. `signal` stops it with SIGTERM, on which it takes its driver off
+ * the phone.
  */
 export function runMaestro(bin, args, mark, signal, heard) {
   // Stopped while its phone was made ready: the abort event is over, so the listener below would never hear of it.

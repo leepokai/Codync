@@ -80,6 +80,7 @@ impl Turn {
 /// Has `due`'s side take its turn on `page` and waits for its end, however long that takes. A turn that never runs
 /// leaves nobody waiting.
 pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) {
+    let begun = due.left.is_some();
     let ends = match due.left.take() {
         Some(Left::Running(_, ends)) => Ok(ends),
         left => hand_over(&hub, &page, token, &due, left.is_some()),
@@ -101,15 +102,15 @@ pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) 
             Err(error)
         }
     };
-    over(&hub, &page, token, &due, ran);
+    over(&hub, &page, token, &due, begun, ran);
 }
 
-/// Turn `token` on `page`, which `due` stood for, is over, or never ran.
-pub(super) fn over(hub: &Hub, page: &str, token: u64, due: &Due, ran: Result<()>) {
+/// Turn `token` on `page`, which `due` stood for, is over, or never ran here. `begun`: the last host had begun it.
+pub(super) fn over(hub: &Hub, page: &str, token: u64, due: &Due, begun: bool, ran: Result<()>) {
     let unsaid = hub.rounds.done(page, token);
     match (ran, &due.question) {
         (Err(_), _) if hub.routines.stopping() => {}
-        (Err(error), _) => never_ran(hub, page, due, &error),
+        (Err(error), _) => never_ran(hub, page, due, begun, &error),
         // Nothing was left of what it was for ([`Ready::Over`]): its question doesn't wait for it.
         (Ok(()), Some(question)) if unsaid => ask::work_over(hub, question, None),
         (Ok(()), _) => {}
@@ -135,9 +136,9 @@ fn side_of(hub: &Hub, talk: &BotConfig, side: &str) -> Result<BotConfig> {
 }
 
 /// The turn `due` stood for never ran, so nobody waits for it.
-fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
+fn never_ran(hub: &Hub, page: &str, due: &Due, begun: bool, error: &anyhow::Error) {
     let end = End::failed(Reason::NotStarted, team::no_reply::not_started(format!("{error:#}")));
-    comes_to_nothing(hub, page, &due.side, &due.why, due.question.as_deref(), due.left.is_some(), &end);
+    comes_to_nothing(hub, page, &due.side, &due.why, due.question.as_deref(), begun, &end);
 }
 
 /// `side`'s turn on `page` for `why` says nothing more of `question`, which ends as `end` says, unless there were
@@ -178,18 +179,12 @@ fn was_answered(hub: &Hub, id: &str) -> bool {
     hub.store.question(id).ok().flatten().is_some_and(|asked| asked.state == State::Answered)
 }
 
-/// What holds words that quote `question` and tell what came of it, `reply`: also where nothing did.
-fn told_at(question: &Question, reply: &BotReply) -> Access {
-    stricter(question.level(), reply.hold().access())
-}
-
 /// Answers `side`'s fork on `page` won't read go to its chat.
 pub(super) fn home_with_answers(hub: &Hub, page: &str, side: &str, question: Option<&str>) {
     let open = ask::open_questions(hub);
     let unread = ask::to_read(&hub.rounds.locked(), &open, side, page, question);
     for question in unread.iter().filter(|q| !q.waits()) {
-        let reply = BotReply::of(hub, question, side);
-        ask::to_chat(hub, side, page, told_at(question, &reply), reply);
+        ask::to_chat(hub, side, page, question, BotReply::of(hub, question, side));
     }
 }
 
@@ -633,7 +628,7 @@ fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<(V
         } else {
             continue;
         }
-        level = stricter(level, told_at(question, reply));
+        level = stricter(level, ask::told_at(question, reply));
     }
     Some((ended, Said::of(answers.join("\n\n"), level, hops)?))
 }

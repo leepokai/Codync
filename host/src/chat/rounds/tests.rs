@@ -14,6 +14,7 @@ use crate::hub::BotStatus;
 use crate::store::rounds::{Back, Concluded, Lead, Letter, Reason, RoundState, State, UnderWay, Via};
 use crate::store::{INTERRUPTED, PeerRule};
 use codync_network::Access;
+use futures::FutureExt;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 mod asks_on;
@@ -214,7 +215,7 @@ impl Talk {
         let (token, due) = self.hub.rounds.next(page).expect("a turn is due");
         let (mut turn, _) = Turn::new(due.why.clone(), due.question.clone(), token).on(page, due.hops);
         assert_eq!(ready(&self.hub, &mut turn, &due.side, true).unwrap(), Ready::Over);
-        turn::over(&self.hub, page, token, &due, Ok(()));
+        turn::over(&self.hub, page, token, &due, false, Ok(()));
     }
 
     /// The next turn due on `page` runs from start to end ([`Self::ends`]): whose it was, and its prompt.
@@ -671,7 +672,7 @@ async fn work_stopped_after_its_report_leaves_that_as_the_answer() {
             talk.ends(&side, &turn, says, false);
         } else {
             let (token, due) = talk.hub.rounds.next(page).expect("a turn is due");
-            turn::over(&talk.hub, page, token, &due, Err(anyhow!("no such agent")));
+            turn::over(&talk.hub, page, token, &due, false, Err(anyhow!("no such agent")));
         }
         let (question, said) = (talk.question("q"), talk.hub.store.messages_after(&Lane::main(page), 0, 50).unwrap());
         assert_eq!(question.state, State::Answered, "{reads:?}: {:?}", question.detail);
@@ -788,13 +789,20 @@ fn work_came_back(answered: bool) -> Talk {
 /// becomes of the turn.
 #[tokio::test]
 async fn work_a_message_answered_with_is_told_once_also_over_a_restart() {
-    let becomes: [(&str, bool, fn(&Talk)); 3] = [
+    type Becomes = fn(&Talk);
+    let becomes: [(&str, bool, Becomes); 4] = [
         ("its session is gone", false, |_| {}),
         ("the user stops the page before it goes on", true, |talk| stop(&talk.hub, &talk.page)),
         ("it can't go on", true, |talk| {
             let (side, turn) = talk.hands_over(&talk.page);
             assert!(turn.page.as_ref().unwrap().cut_off);
             talk.ends(&side, &turn, Err("no such agent"), false);
+        }),
+        ("it is handed to nobody", true, |talk| {
+            let (token, due) = talk.hub.rounds.next(&talk.page).expect("a turn is due");
+            talk.hub.store.delete_bot("b").unwrap();
+            let took = turn::take(talk.hub.clone(), talk.page.clone(), token, due);
+            took.now_or_never().expect("Bo is no longer in the conversation");
         }),
     ];
     for (case, session, then) in becomes {
@@ -839,7 +847,7 @@ async fn a_chat_told_that_no_answer_came_hears_the_question_at_its_level() {
     talk.runs(&ac, Ok(None));
     assert_eq!(talk.due(page), ["a Answers"]);
     let (token, due) = talk.hub.rounds.next(page).expect("a turn is due");
-    turn::over(&talk.hub, page, token, &due, Err(anyhow!("no such agent")));
+    turn::over(&talk.hub, page, token, &due, false, Err(anyhow!("no such agent")));
     assert!(talk.homes_hear().iter().any(|heard| heard.contains("HELD WORDS")), "{:?}", talk.homes_hear());
     let prompt = crate::chat::team::conclusion::take(&talk.hub, "a").expect("it waits for Ada's chat").prompt;
     assert!(prompt.contains("level=\"ask\""), "{prompt}");
@@ -1365,6 +1373,20 @@ async fn a_held_answer_its_thread_cant_take_comes_home_to_its_bot() {
     assert!(heard.len() == 1 && heard[0].starts_with("a: ") && heard[0].contains("Blue."), "{heard:?}");
     let prompt = crate::chat::team::conclusion::take(&talk.hub, "a").expect("it waits for Ada's chat").prompt;
     assert!(prompt.contains("level=\"ask\""), "{prompt}");
+}
+
+/// It has nothing to add: what the chat hears quotes the held question all the same.
+#[tokio::test]
+async fn a_held_question_its_thread_cant_hear_the_end_of_comes_home_at_its_level() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    let page = page_of(&talk.hub, "t", "b");
+    let gone = Asker { task_id: "gone".into(), title: "Build".into(), bot_id: "a".into(), app: None, to_chat: true };
+    let with = With { level: Some(Access::Ask), back: Some(Back::Thread(gone)), ..With::default() };
+    talk.asks("HELD WORDS", "t", "b", &with);
+    talk.runs(&page, Ok(None));
+    let prompt = crate::chat::team::conclusion::take(&talk.hub, "a").expect("it waits for Ada's chat").prompt;
+    assert!(prompt.contains("HELD WORDS") && prompt.contains("level=\"ask\""), "{prompt}");
 }
 
 /// The same on a page the bot itself is a side of, where its thread asked in its name: its fork there reads the held

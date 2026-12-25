@@ -2,6 +2,7 @@ import { appFormat } from '../../../shared/app-format.ts'
 import { isChat, type Entry } from '../../../shared/models.ts'
 import { foldsAway, linkOf } from './conversation-state.ts'
 import { settledAs } from './requests.ts'
+import { isWorkingStep } from './steps.ts'
 
 export type ChatItem =
   | { id: string; kind: 'separator'; date: number }
@@ -10,6 +11,8 @@ export type ChatItem =
   | { id: string; kind: 'conversation'; entry: Entry }
   /** Talks in a row that are over and brought nothing here, as one line; `entry` is the first. */
   | { id: string; kind: 'talks'; entry: Entry; entries: Entry[] }
+  /** What led to an answer, as one line under it; `entry` is the answer. */
+  | { id: string; kind: 'steps'; entry: Entry; entries: Entry[] }
   /** Approvals in a row that ended alike, as one line. */
   | { id: string; kind: 'requests'; entry: Entry; entries: Entry[] }
   /** One routine's runs in a row, as one counted line; `entry` is the latest (it has the routine's current name). */
@@ -40,14 +43,19 @@ const HOUR = 3_600_000
  * brought nothing here fold into one line, so do approvals in a row that ended alike, and one routine's runs
  * in a row however far apart: the line stands where its latest run would, with that run's separator before it. A
  * separator's id is `sep-` and the id of the row after it (`rowIndex` finds that row once the separator is gone).
+ * `steps`: what led to each answer is a line under it, where several bots answer.
  */
-export function buildChat(entries: Entry[]): ChatItem[] {
+export function buildChat(entries: Entry[], { steps = false } = {}): ChatItem[] {
   const out: ChatItem[] = []
+  // What each side did since its last answer: several work at once, so what lies between two answers may be anyone's.
+  const led = new Map<string, Entry[]>()
   let lastDate: number | null = null
   let lastAuthor: string | null = null
   // What came before the routine line at the end of `out`, for its separator.
   let dateBeforeLine: number | null = null
-  for (const e of entries.filter(isChat)) {
+  for (const e of entries) {
+    if (steps && e.data.author && isWorkingStep(e)) led.set(e.data.author, [...(led.get(e.data.author) ?? []), e])
+    if (!isChat(e)) continue
     const id = e.kind === 'user' && e.data.clientNonce ? `user-${e.data.clientNonce}` : e.id
     const routine = routineRun(e)
     const previous = out.at(-1)
@@ -85,13 +93,21 @@ export function buildChat(entries: Entry[]): ChatItem[] {
       continue
     }
     // In a group each bot is its own author, and each thread of its that asks.
-    const author = e.kind === 'user' ? 'user' : e.kind === 'agent' ? `agent:${e.data.author ?? ''}:${e.data.fromThread?.taskId ?? ''}` : e.kind
+    const author = e.kind === 'user' ? 'user' : e.kind === 'agent' ? speaker(e) : e.kind
     out.push({ id, kind: 'entry', entry: e, groupStart: author !== lastAuthor })
     lastAuthor = author === 'user' || e.kind === 'agent' ? author : null
     lastDate = e.createdAt
+    // Those of a turn that ended without an answer are left out.
+    const its = e.kind === 'agent' && e.data.author ? led.get(e.data.author)?.filter((step) => step.turn === e.turn) : undefined
+    if (its) led.delete(e.data.author!)
+    if (its?.length) out.push({ id: `steps-${id}`, kind: 'steps', entry: e, entries: its })
   }
   return out
 }
+
+/** Who says `e` and to whom, which the head of a run of messages says. */
+const speaker = ({ data }: Entry) =>
+  ['agent', data.author, data.fromThread?.taskId, data.fromChat, ...(data.request?.to ?? []).map(({ id }) => id)].join(':')
 
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 

@@ -1,6 +1,6 @@
 import { Action } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
-import { needsYou, type Bot, type Entry } from '@shared/models'
+import type { Entry } from '@shared/models'
 import { Reveal } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
@@ -13,18 +13,21 @@ import { useFollowEnd } from './follow-end'
 import { Nested, StepRow } from './StepRow'
 import { nestedSteps } from './steps'
 
-/** The bot's current activity and elapsed time; with thinking details on (Settings), a click unfolds the turn's steps. */
-export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
+/** What a turn does right now, since when, and whether it waits for the user. */
+export interface Now { activity?: string; startedAt?: number | null; needsYou?: boolean }
+
+/** A turn's current activity and elapsed time; with thinking details on (Settings), a click unfolds its steps. */
+export function WorkingIndicator({ now, steps }: { now: Now; steps: Entry[] }) {
   const tr = useTr()
   const [details] = usePref(prefs.thinkingDetails)
-  const waiting = needsYou(bot)
+  const waiting = !!now.needsYou
   const [expanded, setExpanded] = useState(false)
   const open = details && expanded
   const status = (
     <HStack as="span" gap={8} className="working-status">
       <ThinkingOrb state={waiting ? 'listening' : 'working'} size={16} color={waiting ? 'var(--warning)' : 'var(--secondary)'} />
-      <Text size="subheadline" tone={waiting ? 'attention' : 'secondary'} truncate grow>{tr(bot.activity || 'Working…')}</Text>
-      {bot.startedAt ? <Timer since={bot.startedAt} /> : null}
+      <Text size="subheadline" tone={waiting ? 'attention' : 'secondary'} truncate grow>{tr(now.activity || 'Working…')}</Text>
+      {now.startedAt ? <Timer since={now.startedAt} /> : null}
       {details ? (
         <span className={`disclosure-chevron${open ? ' open' : ''}`}>
           <Icon name="chevron.right" size={10} weight="semibold" />
@@ -33,7 +36,7 @@ export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
     </HStack>
   )
   return (
-    <VStack align="flex-start" className="agent-inset">
+    <VStack align="flex-start" className="working-room">
       <div className={open ? 'working expanded' : 'working'}>
         {details ? (
           <Action className="working-toggle" onClick={() => setExpanded((x) => !x)} aria-expanded={open} title={tr(open ? 'Hide steps' : 'Show steps')}>

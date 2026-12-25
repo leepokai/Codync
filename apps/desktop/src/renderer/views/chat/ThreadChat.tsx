@@ -37,7 +37,6 @@ import { useReading } from './reading'
 import { closeTerminal } from './TerminalTab'
 import { RequestRun } from './PermissionCard'
 import { ThreadRunOptions } from './RunOptions'
-import { workingSteps } from './steps'
 import { StopWorkDialog } from './WorkDialogs'
 import { TaskWordsSheet } from './TaskWordsSheet'
 import { useDoubleEsc } from './double-esc'
@@ -86,7 +85,6 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const { entries, told, rest, fetched, failed, error, retry } = useThreadEntries(thread, task)
   const chatOf = () => buildChat(told ? [told, ...rest] : rest)
   const all = useMemo(chatOf, [told, rest])
-  const steps = useMemo(() => workingSteps(entries), [entries])
   const live = isLive(task) && !store.isOffline
   // The bot as the working line reads it, with the thread's own activity and time.
   const working = useMemo<Bot>(
@@ -283,7 +281,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
           row={row}
           working={<>
             {failed ? <ThreadReadFailed error={error} retry={retry} /> : null}
-            <WorkingTransition bot={working} visible={live} steps={steps} />
+            <WorkingTransition bot={working} visible={live} entries={entries} />
           </>}
         />
       </PageFrame>

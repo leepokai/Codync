@@ -1,22 +1,30 @@
-import { useLayoutEffect, useRef } from 'react'
-import type { Bot, Entry } from '@shared/models'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { needsYou, type Bot, type Entry } from '@shared/models'
 import { usePresence } from '../../components/Overlay'
+import { AnsweringRows } from './Answering'
+import { workingSteps } from './steps'
 import { WorkingIndicator } from './WorkingIndicator'
 import { workingExitMs, workingTransition } from './working-transition'
 
-/** Keep the activity and its space alive until the exit finishes, including a quick restart. */
-export function WorkingTransition({ bot, visible, steps }: { bot: Bot; visible: boolean; steps: Entry[] }) {
+/** Keep the activity and its space alive until the exit finishes, including a quick restart. `entries`: the chat's, whose
+ * steps it unfolds. */
+export function WorkingTransition({ bot, visible, entries }: { bot: Bot; visible: boolean; entries: Entry[] }) {
   // Matches --working-duration; initial history appears without an entrance animation.
   const presence = usePresence(visible, workingExitMs, false)
   const lastActive = useRef(bot)
   const { active, indicator } = workingTransition(bot, lastActive.current, visible, presence.mounted)
+  const steps = useMemo(() => workingSteps(entries), [entries])
   useLayoutEffect(() => { lastActive.current = active }, [active])
   return (
     <div className={`chat-working ${presence.shown ? 'shown' : ''}`} inert={!visible} aria-hidden={!visible}>
       <div className="chat-working-clip">
         <div className="chat-working-content">
           {/* Each turn starts folded. */}
-          {indicator ? <WorkingIndicator key={indicator.startedAt ?? 0} bot={indicator} steps={steps} /> : null}
+          {!indicator ? null : indicator.answering.length ? <AnsweringRows chat={indicator} entries={entries} /> : (
+            <div className="agent-inset">
+              <WorkingIndicator key={indicator.startedAt ?? 0} now={{ activity: indicator.activity, startedAt: indicator.startedAt, needsYou: needsYou(indicator) }} steps={steps} />
+            </div>
+          )}
         </div>
       </div>
     </div>

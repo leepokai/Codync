@@ -100,3 +100,21 @@ test('a chat and a thread of one bot asking in a row each get their own name ove
   const named = buildChat([says('a'), says('a'), says('a', 't1'), says('a', 't1'), says('a', 't2'), says('b')]).flatMap((item) => (item.kind === 'entry' ? [item.groupStart] : []))
   assert.deepEqual(named, [true, false, true, false, true, true])
 })
+
+test('what led to each of two answers at once is one line under its own', () => {
+  const did = (id: string, turn: number, author: string, kind: Entry['kind'], data: Entry['data']) =>
+    ({ id, seq: 1, botId: 'g', rev: 1, kind, turn, createdAt: 1, updatedAt: 1, data: { author, ...data } })
+  const tool = (id: string, turn: number, author: string) => did(id, turn, author, 'tool', { bookkeeping: false })
+  const says = (id: string, turn: number, author: string) => did(id, turn, author, 'agent', { text: id, final: true })
+  const entries = [tool('passed', 1, 'b'), tool('a1', 2, 'a'), tool('b1', 3, 'b'), tool('a2', 2, 'a'), says('b says', 3, 'b'), says('a says', 2, 'a'), says('b again', 4, 'b')]
+  const rows = (steps: boolean) => buildChat(entries, { steps }).flatMap((item) => (item.kind === 'steps' ? [item.entries.map((e) => e.id).join(' ')] : item.kind === 'entry' ? [item.id] : []))
+  assert.deepEqual(rows(true), ['b says', 'b1', 'a says', 'a1 a2', 'b again'])
+  assert.deepEqual(rows(false), ['b says', 'a says', 'b again'])
+})
+
+test('a message that asks others, or was written elsewhere, says so over it', () => {
+  const says = (data: Entry['data']) => ({ id: String(Math.random()), seq: 1, botId: 'g', rev: 1, kind: 'agent' as const, turn: 1, createdAt: 1, updatedAt: 1, data: { author: 'a', text: 'x', final: true, ...data } })
+  const to = [{ id: 'b', name: 'B' }]
+  const heads = buildChat([says({}), says({}), says({ request: { to } }), says({ request: { to } }), says({ fromChat: true })]).flatMap((item) => (item.kind === 'entry' ? [item.groupStart] : []))
+  assert.deepEqual(heads, [true, false, true, false, true])
+})

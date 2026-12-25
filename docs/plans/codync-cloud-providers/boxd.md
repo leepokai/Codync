@@ -30,7 +30,8 @@ only, checked against the live API with a new account that has no payment method
   idempotency key, so a create sent twice is refused rather than made twice.
 - Made `isolated`: it reaches none of the organization's other machines, and boxd's CLI and sign-in aren't on it.
 - `HibernateVm` keeps memory and processes; the answer comes before it is done (the state says `running` for a moment).
-  `WakeVm` takes about a second. After four hours without traffic boxd hibernates a machine itself.
+  `WakeVm` takes about a second. After four hours without traffic boxd hibernates a machine itself. Its other sleep
+  (standby, `suspended` in the API) is off on the machines Codync makes: one left alone for 150 s never paused.
 
 ## What needed care
 

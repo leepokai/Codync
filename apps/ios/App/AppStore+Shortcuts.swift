@@ -5,20 +5,28 @@ import UIKit
 
 extension AppStore {
     func openShortcutLive(_ bot: ShortcutBotEntity) async throws {
-        let (ref, store) = try await shortcutTarget(bot)
-        show(ref)
-        try await store.requestVoiceCall(to: ref.botId)
+        do {
+            let (ref, store) = try await shortcutTarget(bot)
+            show(ref)
+            try await store.requestVoiceCall(to: ref.botId)
+        } catch {
+            throw ShortcutFailure.shown(error)
+        }
     }
 
     func sendShortcutText(_ text: String, to bot: ShortcutBotEntity, openChat: Bool) async throws -> SendProgress {
-        let (ref, store) = try await shortcutTarget(bot)
-        if openChat {
-            show(ref)
-        } else if UIApplication.shared.applicationState == .background {
-            // Only the target's pending send retains a connection while the app is backgrounded.
-            accounts.setActive(false)
+        do {
+            let (ref, store) = try await shortcutTarget(bot)
+            if openChat {
+                show(ref)
+            } else if UIApplication.shared.applicationState == .background {
+                // Only the target's pending send retains a connection while the app is backgrounded.
+                accounts.setActive(false)
+            }
+            return try await store.sendAndWait(text, to: ref.botId)
+        } catch {
+            throw ShortcutFailure.shown(error)
         }
-        return try await store.sendAndWait(text, to: ref.botId)
     }
 
     /// Waits for Clerk to restore the account first: an intent can run before the scene's userID observer.

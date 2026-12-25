@@ -149,6 +149,9 @@ Categories=Development;
 MimeType=x-scheme-handler/codync;x-scheme-handler/com.pokai.codync;
 StartupWMClass=Codync
 EOF
+  # The line under the name in other languages, which the AppImage's own entry has (apps/desktop/tools/package-texts.cjs).
+  (cd "$TMP" && "$BIN_DIR/codync" --appimage-extract codync.desktop >/dev/null 2>&1 &&
+    grep '^Comment\[' squashfs-root/codync.desktop) >> "$data/applications/codync.desktop" || true
   say "Installed the Codync desktop app to $BIN_DIR/codync"
   if command -v ldconfig >/dev/null && ! ldconfig -p 2>/dev/null | grep -q libfuse.so.2; then
     echo "   AppImages need FUSE 2 to start (Ubuntu: sudo apt install libfuse2t64)."

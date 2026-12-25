@@ -5,8 +5,29 @@
 import { PHONES } from './phone-design-values.mjs'
 import { CATALOG, Phrases, keyLine, quoted, worded } from './phrases.mjs'
 import { enclosing, lastStep, unlabelled } from './source-names.mjs'
-import { itemsOf } from './source-tree.mjs'
+import { HOLE, itemsOf } from './source-tree.mjs'
 import { TextFlow } from './text-flow.mjs'
+
+/** How the iPhone's code and the Mac helper's says things, as `CLIENTS` tells. */
+const SWIFT = {
+  language: 'swift',
+  translators: new Set(['tr', 'translate']),
+  speaks: new Set(['resetLine']),
+  fills: new Set(['L10n.fill']),
+  shows: {
+    Text: [0, 'verbatim'], Label: [0], LabeledContent: [0, 'value'], Button: [0], Toggle: [0], Picker: [0], Menu: [0], Link: [0], ShareLink: [0],
+    TextField: [0], SecureField: [0], searchable: ['prompt'], Section: [0], DisclosureGroup: [0], Stepper: [0], DatePicker: [0], Tab: [0],
+    ProgressView: [0], ContentUnavailableView: [0], navigationTitle: [0], alert: [0], confirmationDialog: [0], help: [0],
+    accessibilityLabel: [0], accessibilityHint: [0], accessibilityValue: [0], accessibilityAction: ['named'], accessibilityCustomContent: [0, 1],
+    UIAccessibilityCustomAction: ['name'], Announcement: [0], UNNotificationAction: ['title'], configurationDisplayName: [0], displayName: [0], description: [0],
+    UIAction: ['title'], UIMenu: ['title'], UIKeyCommand: ['title'], UIBarButtonItem: ['title'], UIAlertAction: ['title'], UIAlertController: ['title', 'message'],
+  },
+  labels: [],
+  sets: [
+    'accessibilityLabel', 'accessibilityHint', 'accessibilityValue', 'title', 'subtitle', 'body', 'placeholder', 'text', 'prompt',
+    'localizedReason', 'localizedCancelTitle', 'localizedFallbackTitle',
+  ],
+}
 
 /**
  * How each app says things. `translators` look their argument up in the catalogs, those of `lines` each part of it
@@ -33,25 +54,12 @@ const CLIENTS = [
     labels: ['contentDescription', 'onClickLabel', 'onLongClickLabel', 'onDoubleClickLabel', 'stateDescription'],
     sets: ['contentDescription', 'stateDescription', 'paneTitle', 'subtitle', 'label'],
   },
+  { ...SWIFT, files: [...PHONES.swift.files, 'apps/ios/NotificationService/**/*.swift'] },
   {
-    language: 'swift',
-    files: [...PHONES.swift.files, 'apps/ios/NotificationService/**/*.swift'],
-    translators: new Set(['tr', 'translate']),
-    speaks: new Set(['resetLine']),
-    fills: new Set(['L10n.fill']),
-    shows: {
-      Text: [0, 'verbatim'], Label: [0], LabeledContent: [0, 'value'], Button: [0], Toggle: [0], Picker: [0], Menu: [0], Link: [0], ShareLink: [0],
-      TextField: [0], SecureField: [0], searchable: ['prompt'], Section: [0], DisclosureGroup: [0], Stepper: [0], DatePicker: [0], Tab: [0],
-      ProgressView: [0], ContentUnavailableView: [0], navigationTitle: [0], alert: [0], confirmationDialog: [0], help: [0],
-      accessibilityLabel: [0], accessibilityHint: [0], accessibilityValue: [0], accessibilityAction: ['named'], accessibilityCustomContent: [0, 1],
-      UIAccessibilityCustomAction: ['name'], Announcement: [0], UNNotificationAction: ['title'], configurationDisplayName: [0], displayName: [0], description: [0],
-      UIAction: ['title'], UIMenu: ['title'], UIKeyCommand: ['title'], UIBarButtonItem: ['title'], UIAlertAction: ['title'], UIAlertController: ['title', 'message'],
-    },
-    labels: [],
-    sets: [
-      'accessibilityLabel', 'accessibilityHint', 'accessibilityValue', 'title', 'subtitle', 'body', 'placeholder', 'text', 'prompt',
-      'localizedReason', 'localizedCancelTitle', 'localizedFallbackTitle',
-    ],
+    // The Mac's screen helper: its badge, and what it answers whoever watches. The steps of a bot answer only the bot.
+    ...SWIFT,
+    files: ['apps/screen-macos/**/*.swift'],
+    except: ['apps/screen-macos/AXTree.swift', 'apps/screen-macos/Driver.swift'],
   },
   {
     language: 'rust',
@@ -72,7 +80,7 @@ const CLIENTS = [
   {
     // What the computer says in a chat, on a card, in an alert or as an error: the apps look it up, so nothing translates it here.
     language: 'rust',
-    files: ['host/src/**/*.rs', 'host/crates/*/src/**/*.rs'],
+    files: ['host/src/**/*.rs', 'host/crates/*/src/**/*.rs', 'apps/screen-linux/src/**/*.rs'],
     except: [
       // The terminal, above.
       'host/src/tui/**',
@@ -105,13 +113,43 @@ const CLIENTS = [
 ]
 
 /**
- * What Android reads from the package by itself: a `<string>`, which the build translates (`TranslatedStrings` in
- * `apps/android/app/build.gradle.kts`), and an attribute that shows a text, which should name one.
+ * What is read by its place in a file: a `phrase` a person sees, though no code of the apps has it.
+ *
+ * First what a system reads from the package by itself, which the build translates. Android: a `<string>` (`TranslatedStrings`
+ * in `apps/android/app/build.gradle.kts`), which an attribute that shows a text should name. iOS (`tools/apple-package-texts.py`):
+ * why a permission is asked for, and the texts of an App Intent, but not of one that is never shown. The desktop
+ * (`apps/desktop/tools/package-texts.cjs`): why macOS asks for a permission, and what the Windows installer says.
  */
-const PACKAGE = {
-  files: ['apps/android/app/src/main/AndroidManifest.xml', 'apps/android/app/src/main/res/**/*.xml'],
-  text: /<string name="\w+">([^<]*)<|\sandroid:(?:label|text|title|hint|description|contentDescription)="([^"@?][^"]*)"/g,
-}
+const WRITTEN = [
+  {
+    files: ['apps/android/app/src/main/AndroidManifest.xml', 'apps/android/app/src/main/res/**/*.xml'],
+    phrase: /(?<=<string name="\w+">)[^<]+/g,
+    literal: /(?<=\sandroid:(?:label|text|title|hint|description|contentDescription)=")[^"@?][^"]*/g,
+    home: 'a <string> of res/values/strings.xml',
+  },
+  { files: ['apps/project.yml', 'apps/desktop/electron-builder.yml'], phrase: /(?<=UsageDescription: ).+/g },
+  {
+    files: ['apps/desktop/resources/installer.nsh'],
+    phrase: /(?<=^LangString \w+ 1033 ").+(?="$)/gm,
+    // Any part of a box's text that stands beside its strings.
+    literal: /(?<=\bMessageBox \S+ "(?:[^"]*(?:\)|\$\\\w))?)[^"$]+/g,
+    home: 'a LangString 1033 at the top of the file',
+  },
+  {
+    files: PHONES.swift.files,
+    of: 'import AppIntents',
+    hidden: /^struct .+\{\n(?:(?!\}).*\n)*? +static let isDiscoverable = false\n(?:(?!\}).*\n)*\}/gm,
+    phrase: /(?<=(?:: (?:LocalizedStringResource|TypeDisplayRepresentation) = |\b(?:IntentDescription|Summary|needsValueError)\(|\b(?:title|requestValueDialog|dialog|shortTitle): )")(?:[^"\\]|\\.)+|(?:[^"\\]|\\.)*\\\(\.applicationName\)(?:[^"\\]|\\.)*/g,
+  },
+  {
+    // A sentence Codync Cloud or a private relay answers with, which the apps look up. SQL and settings start in capitals, a
+    // comment with its mark, and what a cloud assistant reads stays its own.
+    files: ['cloud/src/**/*.ts', 'private-relay/src/**/*.ts'],
+    except: ['cloud/src/routes/assistant*.ts'],
+    phrase: /(?<=^(?!\s*(?:\/\/|\/?\*)).*(["'`]))(?:[A-Z](?![A-Z])|\$\{)(?:(?!\1)[^\\\n]|\\.)* (?:(?!\1)[^\\\n]|\\.)*[.!?](?=\1)/gm,
+    place: /\$\{[^}]*\}/g,
+  },
+]
 
 /** Xcode's own previews of the widgets, with made-up data. */
 const PREVIEWS = 'apps/ios/Widgets/WidgetPreviews.swift'
@@ -126,7 +164,7 @@ const EXCUSE = /\/\/.*interface-text-ok: \S/
 export function interfaceText(src) {
   if (!src.exists(CATALOG)) return []
   const phrases = new Phrases(src.read(CATALOG))
-  return [...CLIENTS.flatMap((client) => inSources(src, client, phrases)), ...inPackage(src, phrases)]
+  return [...new Set([...CLIENTS.flatMap((client) => inSources(src, client, phrases)), ...WRITTEN.flatMap((part) => inFiles(src, part, phrases))])]
 }
 
 function inSources(src, client, phrases) {
@@ -167,17 +205,24 @@ function inSources(src, client, phrases) {
     // A line of parts can be a phrase, or each of them.
     if (phrases.missing(text).length) missing(text, Boolean(client.lines))
   }
-  const lines = [...found.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line).map(({ file, line, said }) => `${file}:${line}: ${said}`)
-  return [...new Set(lines)]
+  return [...found.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line).map(({ file, line, said }) => `${file}:${line}: ${said}`)
 }
 
-function inPackage(src, phrases) {
-  if (!src.list([...PACKAGE.files, CATALOG]).length) return []
-  return src.readAll(src.tree(PACKAGE.files)).flatMap(({ file, text }) => [...text.matchAll(PACKAGE.text)].flatMap(({ index, 1: phrase, 2: literal }) => {
-    const words = (phrase ?? literal).replaceAll('&amp;', '&').replaceAll("\\'", "'")
-    if (!worded(words) || (phrase && phrases.written(words))) return []
-    return [`${file}:${text.slice(0, index).split('\n').length}: ${quoted(words)} is ${phrase ? 'in no catalog' : 'shown untranslated (make it a <string> of res/values/strings.xml)'}`]
-  }))
+function inFiles(src, { files, except = [], of = '', hidden, phrase, place, literal, home }, phrases) {
+  if (!src.list([...files, CATALOG]).length) return []
+  const skipped = new Set(src.tree(except))
+  return src.readAll(src.tree(files).filter((file) => !skipped.has(file))).filter(({ text }) => text.includes(of)).flatMap(({ file, text }) => {
+    const read = hidden ? text.replace(hidden, (part) => part.replace(/.+/g, '')) : text
+    const wrong = (pattern, said, right = () => false) => [...read.matchAll(pattern)].flatMap(({ 0: written, index }) => {
+      // A shortcut's place is `\(\.$bot)` in Swift and `${bot}` in the package; any other holds a name.
+      const words = (place ? written.replace(place, HOLE) : written).replaceAll('&amp;', '&').replaceAll("\\'", "'").replace(/\\\(\\?\.\$?(\w+)\)/g, '${$1}').replace(/\\\(.+?\)/g, HOLE)
+      return worded(words.replaceAll('${', '{')) && !right(words) ? [`${file}:${read.slice(0, index).split('\n').length}: ${quoted(words)} is ${said}`] : []
+    })
+    return [
+      ...wrong(phrase, 'in no catalog', (words) => phrases.written(words)),
+      ...(literal ? wrong(literal, `shown untranslated (make it ${home})`) : []),
+    ]
+  })
 }
 
 /** Whether a reason stands beside a text, or beside the place that shows it. */

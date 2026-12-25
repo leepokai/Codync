@@ -26,7 +26,7 @@ export async function networkInvitesFor(env: Env, computerId: string, now: numbe
  * hears of it at once. */
 export async function hostSendNetworkInvite(c: Ctx) {
   const comp = await host(c);
-  if (!comp.owner_user_id) throw new ApiError("forbidden", "This computer isn't in a Codync account.");
+  if (!comp.owner_user_id) throw new ApiError("forbidden", "This computer isn't in your Codync account.");
   const b = body(c);
   const target = str(b, "computerId", 64);
   const network = str(b, "network", 128);

@@ -10,6 +10,7 @@ export interface TimeZoneOption {
 /** A zone's offset from UTC right now, as the runtime names it ("GMT+8"); empty for an unknown zone. */
 export function zoneOffset(zone: string, now = new Date()) {
   try {
+    // app-format-ok: "GMT+8", the same in every language here
     const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' }).formatToParts(now)
     return parts.find((p) => p.type === 'timeZoneName')?.value ?? ''
   } catch {

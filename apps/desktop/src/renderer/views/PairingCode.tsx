@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
+import { appFormat } from '@shared/app-format'
 import type { CloudStatus, PairingInfo } from '@shared/models'
 import { IconButton, Spinner } from '../components/Controls'
 import { ScrollPage } from '../components/PageFrame'
@@ -72,7 +73,7 @@ export function PairingCode({ name, cloud, requestCode, renew = 0 }: { name: str
             <HStack gap={4}>
               {expiresAt ? (
                 <Text size="caption2" tone="tertiary">
-                  {tr('Works once, until {time}').replaceAll('{time}', () => new Date(expiresAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}
+                  {tr('Works once, until {time}').replaceAll('{time}', () => appFormat.time(expiresAt))}
                 </Text>
               ) : null}
               <IconButton title="New code" icon="arrow.clockwise" onClick={() => void load()} />

@@ -28,6 +28,7 @@ is not translated.
 
 - [Writing a text](#writing-a-text)
 - [What the computer says](#what-the-computer-says)
+- [Dates, times and numbers](#dates-times-and-numbers)
 - [What is checked](#what-is-checked)
 - [Limits](#limits)
 - [Filling in](#filling-in)
@@ -55,15 +56,26 @@ A new one goes in all ten catalogs in the same change. Then give it to the clien
   `esc close` needs only `Close`. Write a key in lower case (`esc`, `tab`, `^k`, `j/k`), one wording for one act, and how to
   close the page last.
 - The terminal writes a day with `date` and `weekday` (`host/src/tui/view/time.rs`), which know each language's order and names.
-- What Android reads from the package by itself (the names in the widget picker and Quick Settings) stands in
-  `apps/android/app/src/main/res/values/strings.xml`. The build writes that file for every other language from the catalogs
-  (`translateStrings` in `apps/android/app/build.gradle.kts`): never add a `values-<language>` folder. These texts follow
-  the phone's language, not the one chosen in the app.
+- **What a system reads from the app's package by itself** follows the phone's or the computer's language, not the one chosen
+  in the app. Each build writes it from the catalogs, so a new text of these is a phrase and nothing else is added:
+  - Android, the names in the widget picker and Quick Settings: `translateStrings` in `apps/android/app/build.gradle.kts`
+    writes `apps/android/app/src/main/res/values/strings.xml` again for every other language. Never add a `values-<language>`
+    folder.
+  - iPhone, why it asks for a permission (`INFOPLIST_KEY_…UsageDescription` in `apps/project.yml`), Shortcuts, the phrases
+    Siri hears and a widget's settings (App Intents): `tools/apple-package-texts.py` writes them into the app, its widgets and
+    its share sheet. Never add a `.strings` file or a string catalog. With those languages in the package, iOS's own
+    controls (Copy, Cancel, a date picker) and errors follow the phone's language too.
+  - Desktop, why macOS asks for a permission (`extendInfo` in `apps/desktop/electron-builder.yml`), what the Windows installer
+    asks (a `LangString` of `apps/desktop/resources/installer.nsh`) and the line under Codync in a Linux menu:
+    `apps/desktop/tools/package-texts.cjs` writes them as the app is packaged, and stops when one isn't a phrase.
+  - The Mac's screen helper, on the badge it shows while someone watches (`L10n.tr` in `apps/screen-macos`):
+    `tools/apple-package-texts.py` too, since the helper doesn't know what was chosen in the app.
 
 ## What the computer says
 
 The host never translates: it writes English, and each client looks a text up as it shows it. So what the host says to a
-person is a phrase of the catalogs too, written so that it is found:
+person is a phrase of the catalogs too, and so is what the screen helper it starts (`apps/screen-macos`, `apps/screen-linux`),
+Codync Cloud (`cloud/`) and a private relay answer, written so that it is found:
 
 - **Filled in**: `format!("Couldn't start {name}.")` is found by `Couldn't start {name}.`, so a phrase has words of its own
   around each place, and two places never touch. What fills a place [the app owns](#filling-in) is looked up the same way,
@@ -83,6 +95,17 @@ person is a phrase of the catalogs too, written so that it is found:
   on the code meets starts in lower case, has no period and stays English. `.context("…")` on a failure is shown as
   `context: cause`: a person's sentence goes in `map_err`.
 
+## Dates, times and numbers
+
+Left to itself the system writes a date in the phone's or the computer's language, which can be another one than the app's.
+So each client has one home for what the system writes, in the app's language with the device's own region and clock:
+`AppFormat` on the iPhone (`CodyncKit/AppFormat.swift`) and Android (`design/AppFormat.kt`), `appFormat` on the desktop
+(`shared/app-format.ts`), `view::time` in the terminal, which always counts 24
+hours. A view asks it for a time, a date, an age, a length, a number or a
+size; what needs another form asks the system with a `locale` that comes from there. On Android a time comes only from
+`AppFormat`, since `java.time` doesn't know the phone's clock. Unit symbols (KB, %, the terminal's
+`3m05s`) are the same in every language.
+
 ## What is checked
 
 - **The catalogs**, by the desktop's unit test `apps/desktop/src/renderer/lib/catalogs.test.ts`: every one has the same keys,
@@ -90,10 +113,11 @@ person is a phrase of the catalogs too, written so that it is found:
   a translation keeps no English words; a Russian, Japanese, Korean or Chinese one in Latin letters alone was left in English
   (or put in the wrong file), so it is translated, or listed in the test as a name; and one that quotes a control
   (`“Reach from anywhere”`) calls it what the app shows on it in that language.
-- **The texts**, by one rule in two places: `interface-text` in `tools/repo-lint.mjs` for the iPhone, Android, the terminal
-  and the host (`tools/interface-text.mjs`, on every commit and in CI) and the ESLint rule `interface/text` for the desktop
-  (`apps/desktop/tools/interface-text.mjs`, which asks TypeScript what a name stands for). Their tests stand beside them
-  (`tools/interface-text-test.mjs`, `apps/desktop/tools/interface-text.test.mjs`). The rule fails on
+- **The texts**, by one rule in two places: `interface-text` in `tools/repo-lint.mjs` for the iPhone, Android, the terminal,
+  the host, its screen helpers and the cloud (`tools/interface-text.mjs`, on every commit and in CI) and the ESLint rule
+  `interface/text` for the desktop (`apps/desktop/tools/interface-text.mjs`, which asks TypeScript what a name stands for).
+  Their tests stand beside them (`tools/interface-text-test.mjs`, `apps/desktop/tools/interface-text.test.mjs`). The rule
+  fails on
   1. a text that reaches the screen, a screen reader, a notification, a shortcut or a system menu without the translator;
      it is followed through constants, functions, parameters, lists, states and the raw values of a Swift `enum`, so the
      finding stands on the line that writes it and names the one that shows it;
@@ -107,7 +131,10 @@ person is a phrase of the catalogs too, written so that it is found:
      a sentence, it is looked up with it: `tr(fill('Not held on {computer}: {reason}', …))`, not `fill(tr(…), …)`;
   5. the computer's own word for something, read off what it sent and shown as it is: `status`, `state`, `kind`, `phase`,
      `role` (`run.status` is `approval`; its phrase is `Needs you`);
-  6. in Android's package, a label or a string that isn't a phrase.
+  6. in an app's package, a label, a permission's reason, a text of an App Intent or of the Windows installer that isn't a phrase.
+- **What the system writes**: `app-format` in `tools/repo-lint.mjs` fails on a call for a date, a time, a number or a size
+  that names no `locale` on its line. One whose text is read, or the same in every language, says so with
+  `// app-format-ok: <reason>` on its line or the line above.
 - **Texts outside the apps' own screens**, by a test each: `PackageTextTest` reads what Android takes from the package on phones set to
   other languages (an instrumented test, so [CI's Android e2e](test-stack/phones-in-ci.md) runs it), and `RoundWidgetWordsTests` draws the
   iPhone's round Lock Screen widget in every language and fails when a word leaves its circle.
@@ -128,20 +155,10 @@ Settings, the terminal from its palette (`^k`, *App language…*).
 
 ## Limits
 
-- **Dates and times** are mostly in the system's language, and on the iPhone in English, the only language of its app bundle
-  (`RelativeTime` on both phones, `Intl.DateTimeFormat(undefined, …)` on the desktop). A routine's timeout and a bot's follow-ups are in
-  the app's (`appLocale()` on Android, SwiftUI's `locale` on the iPhone, `useIntlLocale()` on the desktop).
-- **File sizes on the iPhone** are in English for the same reason (`ByteCountFormatter`). On Android and the desktop `{count} bytes` is a
-  phrase, and `KB`, `MB` and `GB` stay as they are.
-- **The languages a call can hear** are named in the phone's language on Android (`PlatformSpeech.name`), in the app's on the iPhone
-  and the desktop.
-- **What iOS and macOS read from the app's bundle** is written there in English only: why the app asks for a permission
-  (`INFOPLIST_KEY_NS…UsageDescription` in `apps/project.yml`, `extendInfo` in `apps/desktop/electron-builder.yml`) and, on the iPhone,
-  the actions in Shortcuts (`BotShortcuts.swift`) and the options under Edit Widget (`CodyncWidgets.swift`). The catalogs have nearly
-  all of the iPhone's phrases, but iOS doesn't look there.
 - **What the computer says** is in English where it isn't Codync's: what an agent, a command or a server answered, and what a
   failed update of the host tells. So is an error only whoever works on the code meets, a schedule no phrase fits, and the page a
   browser shows after a sign-in.
+- **A package has only one of some texts**: the deb's description and the picture in the Mac's disk image stay in English.
 - **The iPhone's round Lock Screen widget** gives a long word a second line or smaller letters (`RoundWidgetCount`), since iOS cuts the
   widget to a circle. It hasn't been looked at on a real Lock Screen.
 

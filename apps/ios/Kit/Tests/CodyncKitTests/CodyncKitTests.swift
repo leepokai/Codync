@@ -21,13 +21,6 @@ import Testing
     #expect(id == "b2")
 }
 
-@Test func relativeTime() {
-    let now = Date(timeIntervalSince1970: 1_000_000)
-    #expect(RelativeTime.short(now.addingTimeInterval(-30), now: now) == "now")
-    #expect(RelativeTime.short(now.addingTimeInterval(-600), now: now) == "10m")
-    #expect(RelativeTime.short(now.addingTimeInterval(-7200), now: now) == "2h")
-}
-
 @Test func parsesScreenEvents() throws {
     let e = HostClient.parseEvent(Data(#"{"type":"screen","screen":{"enabled":true,"connected":true,"capture":true,"displays":[{"id":1,"name":"Built-in","width":1512,"height":982,"main":true}],"agentBot":"b1"}}"#.utf8))
     guard case let .screen(s) = e else { Issue.record("screen"); return }

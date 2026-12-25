@@ -290,6 +290,7 @@ private extension Box {
 }
 
 private extension CGFloat {
+    // app-format-ok: a check's own printout
     var short: String { Double(self).formatted(.number.precision(.fractionLength(1)).grouping(.never)) }
 }
 #endif

@@ -82,8 +82,9 @@ import kotlinx.coroutines.launch
     var language by remember { mutableStateOf(store.callLanguage()) }
     var heard by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(Unit) { heard = store.callLanguages() }
-    val collator = remember { java.text.Collator.getInstance() }
-    val named = (heard + language).filter { it.isNotEmpty() }.distinct().map { it to PlatformSpeech.name(it) }.sortedWith(compareBy(collator) { it.second })
+    val locale = appLocale()
+    val collator = remember(locale) { java.text.Collator.getInstance(locale) }
+    val named = (heard + language).filter { it.isNotEmpty() }.distinct().map { it to PlatformSpeech.name(it, locale) }.sortedWith(compareBy(collator) { it.second })
     ValueRow("Language", detail = "The language you speak in calls.") {
         ChoicePicker(language, listOf("" to "System") + named, { language = it; store.callLanguage(it) }, label = "Language")
     }

@@ -108,7 +108,7 @@ final class ScreenHelper {
 
     private static func requireComputerAccess() throws {
         guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else {
-            throw HelperError("Set up Computer access in Codync → Settings on this computer first.")
+            throw HelperError("Set up Computer access in Codync on the computer.")
         }
     }
 

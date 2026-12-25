@@ -111,25 +111,13 @@ public enum AvatarPalette {
 }
 
 public enum RelativeTime {
-    /// Grok-style compact age: now · 5m · 3h · 2d · Sep 3
-    public static func short(_ date: Date, now: Date = .now) -> String {
-        let s = max(0, now.timeIntervalSince(date))
-        switch s {
-        case ..<60: return "now"
-        case ..<3600: return "\(Int(s / 60))m"
-        case ..<86_400: return "\(Int(s / 3600))h"
-        case ..<(86_400 * 7): return "\(Int(s / 86_400))d"
-        default: return date.formatted(.dateTime.month(.abbreviated).day())
-        }
-    }
-
     /// Roster stamp: 3:45 AM · Yesterday · Wednesday · Sep 16
     public static func day(_ date: Date, now: Date = .now) -> String {
         let cal = Calendar.current
-        if cal.isDate(date, inSameDayAs: now) { return date.formatted(date: .omitted, time: .shortened) }
+        if cal.isDate(date, inSameDayAs: now) { return AppFormat.time(date) }
         if cal.isDateInYesterday(date) { return L10n.tr("Yesterday") }
-        if now.timeIntervalSince(date) < 6 * 86_400 { return date.formatted(.dateTime.weekday(.wide)) }
-        return date.formatted(.dateTime.month(.abbreviated).day())
+        if now.timeIntervalSince(date) < 6 * 86_400 { return AppFormat.weekday(date) }
+        return AppFormat.monthDay(date)
     }
 
     /// Chat separator: Today 3:27 AM · Yesterday 5:20 PM · Sep 16 9:02 AM
@@ -137,14 +125,14 @@ public enum RelativeTime {
         let cal = Calendar.current
         let day = cal.isDateInToday(date) ? L10n.tr("Today")
             : cal.isDateInYesterday(date) ? L10n.tr("Yesterday")
-            : date.formatted(.dateTime.month(.abbreviated).day())
-        return day + " " + date.formatted(date: .omitted, time: .shortened)
+            : AppFormat.monthDay(date)
+        return day + " " + AppFormat.time(date)
     }
 
     /// A time to come: 3:00 PM today, otherwise Tue 3:00 PM.
     public static func clock(_ date: Date, now: Date = .now) -> String {
-        let time = date.formatted(date: .omitted, time: .shortened)
-        return Calendar.current.isDate(date, inSameDayAs: now) ? time : "\(date.formatted(.dateTime.weekday(.abbreviated))) \(time)"
+        let time = AppFormat.time(date)
+        return Calendar.current.isDate(date, inSameDayAs: now) ? time : "\(AppFormat.weekday(date, .abbreviated)) \(time)"
     }
 
     public static func until(_ date: Date, now: Date = .now) -> String {

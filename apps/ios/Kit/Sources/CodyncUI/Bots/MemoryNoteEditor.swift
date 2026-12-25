@@ -91,7 +91,7 @@ struct MemoryNoteEditor: View {
     private var footer: String {
         file == "MEMORY.md"
             ? L10n.tr("Lines you delete are forgotten: neither the bot nor dreaming writes them back.")
-            : L10n.fill(L10n.tr("{count} / 2,000 tokens"), ["count": tokens.formatted()])
+            : L10n.fill(L10n.tr("{count} / 2,000 tokens"), ["count": AppFormat.number(tokens)])
     }
 
     /// The file as it is now, with what to do about the draft.
@@ -181,7 +181,7 @@ struct MemoryHistoryView: View {
         HStack(spacing: Space.s8) {
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(who(version))
-                Text(Date(milliseconds: version.at).formatted(.relative(presentation: .named)))
+                Text(AppFormat.ago(Date(milliseconds: version.at)))
                     .font(.caption).foregroundStyle(Palette.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

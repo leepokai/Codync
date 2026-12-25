@@ -1,6 +1,7 @@
 /** What the Network section says about this computer's networks (codync-network). */
 
 import type { Network, NetworkComputer, NetworkRole, NetworkRule, NetworkSession } from '@shared/network'
+import { appFormat } from '../../shared/app-format.ts'
 import { fill } from '../../shared/fill.ts'
 import { levelLabel } from './access-rules.ts'
 
@@ -28,7 +29,7 @@ export const presenceTitle = (c: NetworkComputer) => (c.me ? 'This computer' : c
 export const botsTemplate = (c: NetworkComputer) => (c.agents.length === 1 ? '1 bot' : '{count} bots')
 
 /** "3:27 PM" for an invite's expiry (Unix ms). */
-export const expiryTime = (expiresAt: number) => new Date(expiresAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+export const expiryTime = (expiresAt: number) => appFormat.time(expiresAt)
 
 export const ANY = '*'
 

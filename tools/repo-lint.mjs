@@ -175,7 +175,12 @@ export const CHECKS = [
   {
     name: 'interface-text',
     run: (src) => interfaceText(src),
-    message: "Every text a person sees or hears in the phone apps and the terminal goes through the translator, as a phrase of the ten catalogs in `CodyncKit/Resources/Languages/`: `tr(\"…\")` on Android (`translator()(\"…\")` where nothing is composed) and in the terminal (`keys(\"↵ open · esc close\")` for a line of keys), `L10n.tr(\"…\")` on iPhone, and what is filled in after that (`fill(tr(\"… {host}\"), \"host\" to name)`, `L10n.fill(L10n.tr(\"… {host}\"), [\"host\": name])`, `fill(&tr(\"… {host}\"), &[(\"host\", name)])`), but a reason or an error of the computer's before it (`tr(fill(\"… {reason}\", \"reason\" to why))`). What the host says to a person is a phrase too, line by line; an error only whoever works on the code reads starts in lower case and has no period. A new phrase goes in all ten. A name, a command, sample data or what only an agent reads says so with `// interface-text-ok: <reason>` on its line or the line above, in the host above its function, list or statement too (docs/guides/localization.md#what-is-checked).",
+    message: "Every text a person sees or hears in the phone apps and the terminal goes through the translator, as a phrase of the ten catalogs in `CodyncKit/Resources/Languages/`: `tr(\"…\")` on Android (`translator()(\"…\")` where nothing is composed) and in the terminal (`keys(\"↵ open · esc close\")` for a line of keys), `L10n.tr(\"…\")` on iPhone, and what is filled in after that (`fill(tr(\"… {host}\"), \"host\" to name)`, `L10n.fill(L10n.tr(\"… {host}\"), [\"host\": name])`, `fill(&tr(\"… {host}\"), &[(\"host\", name)])`), but a reason or an error of the computer's before it (`tr(fill(\"… {reason}\", \"reason\" to why))`). What the host, a screen helper or the cloud says to a person is a phrase too, line by line; an error only whoever works on the code reads starts in lower case and has no period. A new phrase goes in all ten. A name, a command, sample data or what only an agent reads says so with `// interface-text-ok: <reason>` on its line or the line above, in the host above its function, list or statement too (docs/guides/localization.md#what-is-checked).",
+  },
+  {
+    name: 'app-format',
+    run: (src) => systemFormats(src),
+    message: "What the system writes (a date, a time, a number, a size) follows the app's language, which can be another one than the computer's or the phone's: write it with `AppFormat` (CodyncKit `AppFormat.swift`, Android `design/AppFormat.kt`), the desktop's `appFormat` (`shared/app-format.ts`) or the terminal's `view::time`, or give the call a `locale` that comes from there (Android's `ofLocalizedTime` doesn't know the phone's 24-hour setting either: `AppFormat.time`). Text that is read, or the same in every language, says so with `// app-format-ok: <reason>` on its line or the line above (docs/guides/localization.md#dates-times-and-numbers).",
   },
   {
     name: 'prompt-format',
@@ -444,6 +449,29 @@ const unexcused = (src, pattern, paths, excuse) => {
 }
 /** A sleep line in the e2e code with no `sleep-ok:` reason. */
 const fixedSleep = (src) => unexcused(src, FIXED_SLEEP, E2E_PATHS, 'sleep-ok:')
+
+/**
+ * The calls that have the system write a date, a time, a number or a size, by client. Left to itself it uses the
+ * computer's or the phone's language, so each names a locale on its line, unless what it writes reads the `same` everywhere.
+ * A `never` one misses a setting of the device's even so.
+ */
+const SYSTEM_FORMATS = [
+  { paths: ['apps/*.swift', ':(exclude)*Tests/*'], same: /\.time\(pattern:|\.iso8601/,
+    calls: String.raw`\.formatted\(|(ByteCount|Date|Number|DateComponents|DateInterval|RelativeDateTime|Measurement|List|PersonNameComponents)Formatter\(` },
+  // `java.time` doesn't know whether the phone is set to 12 or 24 hours; `java.text` does.
+  { paths: ['apps/android/*.kt', ':(exclude)*/src/test/*', ':(exclude)*/src/androidTest/*'], never: /\.ofLocalized(Date)?Time\(/,
+    calls: String.raw`DateTimeFormatter\.of|DateFormat\.get|SimpleDateFormat\(|DateFormatSymbols(\(|\.get)|DateUtils\.|(Measure|Number|DecimalFormatSymbols|CompactDecimal)Format\.get|RelativeDateTimeFormatter\.get|format(Short)?FileSize` },
+  { paths: ['apps/desktop/src/*.ts', 'apps/desktop/src/*.tsx', ':(exclude)*.test.ts'], same: /resolvedOptions\(/,
+    calls: String.raw`\.toLocale(Date|Time)?String\(|Intl\.(DateTimeFormat|NumberFormat|RelativeTimeFormat|DurationFormat|ListFormat)\(` },
+  // chrono's names of days and months, and its forms by locale; its digits read the same everywhere.
+  { paths: ['host/src/tui/*.rs'], calls: String.raw`\.format\("[^"]*%[-_0^#]?[aAbBhcxXrpP]` },
+]
+/** A name for a locale: a literal one (`Locale.US`, `'en-US'`) is another language than the app's too. */
+const A_LOCALE = /\b(locale|[a-z]\w*Locale)\b/
+const systemFormats = (src) => SYSTEM_FORMATS.flatMap(({ paths, calls, same, never }) => unexcused(src, calls, paths, 'app-format-ok:').filter((line) => {
+  const text = line.replace(/^.+?:\d+:/, '')
+  return never?.test(text) || (!A_LOCALE.test(text) && !same?.test(text))
+}))
 
 /** Where agents are told how to wait: the workflows, the skills and the guides. */
 const WAIT_RULE_PATHS = ['.claude/workflows', '.agents/skills', 'docs/guides']

@@ -206,7 +206,7 @@ private val ROW_ICON = 26.dp
             Text(tr("Workflows"), Modifier.weight(1f), style = Type.body, color = Palette.text)
             if (online) Symbol("chevron.right", size = 14.dp, tint = Palette.tertiary)
         }
-        if (!online) Text(tr(computerStatusText(state, stale = false)), style = Type.footnote, color = Palette.secondary)
+        if (!online) Text(tr(computerStatusText(state, stale = false, appFormat()::day)), style = Type.footnote, color = Palette.secondary)
     }
 }
 
@@ -219,7 +219,7 @@ private val ROW_ICON = 26.dp
     val detail = if (link is LinkState.Ready) {
         val count = state.bots.count { !it.deleted && it.kind != "group" }
         fill(tr(if (count == 1) "1 bot" else "{count} bots"), "count" to "$count") + " · " + tr(routeLabel(link.route, computer.cloud))
-    } else tr(computerStatusText(state, stale))
+    } else tr(computerStatusText(state, stale, appFormat()::day))
     Column(Modifier.fillMaxWidth().contextActions(items = {
         listOfNotNull(
             MenuItem("Color", icon = "paintpalette", action = actions.color),
@@ -371,7 +371,7 @@ private const val NETWORK_ICON = "codync.network"
 
 /** An older account identity stays visible; only account management can remove it. */
 @Composable private fun OlderCopyRow(computer: CloudComputer) {
-    val seen = computer.lastSeenAt?.let { fill(tr("Older copy of this computer · last seen {when}"), "when" to RelativeTime.day(it, yesterday = tr("Yesterday"))) }
+    val seen = computer.lastSeenAt?.let { fill(tr("Older copy of this computer · last seen {when}"), "when" to appFormat().day(it)) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.graphicsLayer { alpha = 0.35f }) { ComputerBadge(computer.device, 40.dp) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {

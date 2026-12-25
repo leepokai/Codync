@@ -364,9 +364,9 @@ private val GROUP_INDENT = GROUP_FACE + Space.s8
         Symbol("chevron.down", Modifier.rotate(turn), size = 12.dp, tint = Palette.tertiary)
     }
     if (folded) return
-    val translate = translator()
+    val format = appFormat()
     val named = { row: ThreadRow<WorkingBot> ->
-        if (group.kind == ThreadGroupKind.Routine) RelativeTime.separator(row.task.createdAt, translate("Today"), translate("Yesterday")) else row.task.title
+        if (group.kind == ThreadGroupKind.Routine) format.separator(row.task.createdAt) else row.task.title
     }
     // Its plans first, apart above its other threads under a small Plans heading; their rows unmarked there.
     val plans = group.plans

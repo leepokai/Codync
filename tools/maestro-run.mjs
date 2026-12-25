@@ -33,6 +33,8 @@
 //   line the flow needs, stays up through the run and is stopped (SIGTERM, which cleans up after it) once the run ends.
 // - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`) run without it
 //   (they sit out, as their header says) unless it is in the environment.
+// - The sandbox must be one started with `--cdp`, whose host gives no message to an agent installed on this computer; a
+//   run in which it refused one fails, whatever its flows say (maestro-real-agents.mjs).
 //
 // Exits non-zero when a run fails; prints each run's command first.
 import { spawn } from 'node:child_process'
@@ -46,6 +48,7 @@ import { flowsDir, flowsWith, narrow, planRuns, repeated } from './maestro-flows
 import { maestroBin } from './maestro-install.mjs'
 import { answerLinks, bootAgain, mustStillRun, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
 import { endLeftover, GOODBYE, outputFolder, runMaestro } from './maestro-process.mjs'
+import { watchRefusals } from './maestro-real-agents.mjs'
 import { takeTurn } from './work-queue.mjs'
 import { coveredPhone } from './sandbox-phones.mjs'
 
@@ -108,7 +111,7 @@ const shown = (args) => `maestro ${args.map((a) => (a.startsWith('HOST_TOKEN=') 
  * One Maestro on a phone for `files`. Resolves to whether they all `passed`, whether it got to the phone (`up`), and its
  * JUnit `report` (null when it wrote none).
  */
-async function maestroOn({ phone, lane, mark }, files, envArgs, { sandbox, bin, signal }) {
+async function maestroOn({ phone, lane, mark }, files, envArgs, { sandbox, bin, signal, refusals }) {
   signal.throwIfAborted()
   mustStillRun(phone)
   const options = await reach(phone, lane, signal)
@@ -118,7 +121,7 @@ async function maestroOn({ phone, lane, mark }, files, envArgs, { sandbox, bin, 
   const report = join(output, 'report.xml')
   const args = ['--device', phone.id, ...options, 'test', '--debug-output', output, '--flatten-debug-output', '--format', 'junit', '--output', report, ...envArgs, ...files]
   console.log(`${mark}${shown(args)}`)
-  const { passed, up } = await runMaestro(bin, args, mark, signal)
+  const { passed, up } = await runMaestro(bin, args, mark, signal, refusals.heard)
   // A stopped run's flows neither passed nor failed.
   signal.throwIfAborted()
   if (!passed) {
@@ -263,6 +266,7 @@ async function runFlows(runs, seats, box, options) {
     console.log(`\n== ${heading(run, i, runs.length)}`)
     try {
       failed += await runOnPhones(run, seats, envArgs(run, box, setup?.env), options)
+      options.refusals.settle(run.flows.map((f) => f.file))
     } finally {
       await setup?.stop()
     }
@@ -317,6 +321,8 @@ async function main() {
     }
     return
   }
+  // Before its turn too: a sandbox it can't run on says so at once.
+  watchRefusals(box.home)
   // Before its turn: a download holds nobody up.
   const bin = await maestroBin()
   const stop = stopSignal()
@@ -325,7 +331,7 @@ async function main() {
   const timer = minutes && setTimeout(() => stop.abort(new Error(`Stopped: its ${minutes} minutes are up.`)), minutes * 60_000)
   try {
     const seats = phones.map((phone, i) => ({ phone, lane: turn.lanes[i], mark: phones.length > 1 ? `[${phone.kind} ${phone.id.slice(0, 13)}] ` : '' }))
-    await runFlows(runs, seats, box, { sandbox: box.name, bin, retries, results: values.results, signal: stop.signal })
+    await runFlows(runs, seats, box, { sandbox: box.name, bin, retries, results: values.results, signal: stop.signal, refusals: watchRefusals(box.home) })
   } finally {
     clearTimeout(timer)
     turn.leave()

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { basename, dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
@@ -116,7 +116,10 @@ const work = setInterval(() => {
   try { renameSync(process.env.HOME + '/fails.json', taken) } catch {}
   const fails = existsSync(taken) ? JSON.parse(readFileSync(taken, 'utf8')) : {}
   writeFileSync(option('--output'), '<testsuite>' + run.flows.map((f) => '<testcase id="' + f + '" name="' + f + '">' + (fails[f] ? '<failure>' + fails[f] + '</failure>' : '') + '</testcase>').join('') + '</testsuite>')
-  console.log('[Passed] flow (1s)')
+  // A flow's bot that the sandbox's host refused to start on a real agent.
+  const refused = process.env.HOME + '/refused.txt'
+  if (existsSync(refused)) appendFileSync(process.env.HOME + '/.codync-dev-a/refused-real-agents.log', readFileSync(refused, 'utf8'))
+  console.log('[Passed] ' + run.flows[0] + ' (1s)')
   // One that failed ends first, with the other phone's still running.
   if (Object.keys(fails).length) later('end', 1, 0)
   else later('end', 0, 200)
@@ -192,8 +195,8 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     assert.deepEqual([ios.homeThere, ios.key, android.key, ios.hostPort], [true, true, true, '19390'])
     assert.equal(existsSync(ios.home) || existsSync(android.home), false, 'their home folders go with them')
     assert.equal(readFileSync(join(mac.home, '.android/adbkey'), 'utf8'), 'key', 'the real key stays')
-    assert.match(said, new RegExp(`^\\[ios ${mac.ios[0].serial.slice(0, 13)}\\] \\[Passed\\] flow`, 'm'))
-    assert.match(said, /^\[android emulator-5554\] \[Passed\] flow/m)
+    assert.match(said, new RegExp(`^\\[ios ${mac.ios[0].serial.slice(0, 13)}\\] \\[Passed\\] new-session`, 'm'))
+    assert.match(said, /^\[android emulator-5554\] \[Passed\] new-session/m)
   })
 
   test('runs on different sandboxes go side by side, each iPhone on a port of its own', async () => {
@@ -299,6 +302,29 @@ else console.log('up')
     assert.deepEqual(runs.map((r) => r.flows[0]), ['new-session', 'new-session', 'mcp-access', 'mcp-access', 'welcome', 'welcome'])
     assert.equal(overlap(runs[2], runs[3]), false)
     for (const [i, run] of runs.entries()) for (const later of runs.slice(i + 1)) if (run.flows[0] !== later.flows[0]) assert.equal(overlap(run, later), false)
+  })
+
+  test('a run whose flow reached for a real agent fails and names it, though the flow passed', async () => {
+    const mac = lab(['a'])
+    writeFileSync(join(mac.home, '.codync-dev-a/refused-real-agents.log'), 'codex\tinstalled CLI\n')
+    await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios']))
+    // An Install the host refused reached no account.
+    writeFileSync(join(mac.home, 'refused.txt'), 'kilo\tinstall\n')
+    await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios']))
+    writeFileSync(join(mac.home, 'refused.txt'), 'claude\tinstalled CLI\n')
+    const { status, stderr } = await mac.run([...FLOW, '--name', 'a', '--phones', 'ios']).ended
+    assert.equal(status, 1)
+    assert.match(stderr, /^  new-session\.yaml: claude installed CLI$/m)
+    assert.match(stderr, /scripted agent/)
+  })
+
+  test("a sandbox whose host would start the computer's real agents runs no flow", async () => {
+    const mac = lab(['a'])
+    rmSync(join(mac.home, '.codync-dev-a/refused-real-agents.log'))
+    const { status, stderr } = await mac.run([...FLOW, '--name', 'a', '--phones', 'ios']).ended
+    assert.equal(status, 1)
+    assert.match(stderr, /npm run dev -- --cdp/)
+    assert.deepEqual(mac.notes(), [])
   })
 
   test('a retry runs what failed, on a simulator booted again, and the results note both attempts', async () => {

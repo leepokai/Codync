@@ -122,4 +122,6 @@ export const sandbox = (home, name, worktree, record = {}) => {
   mkdirSync(folder)
   writeFileSync(join(folder, 'sandbox.json'), JSON.stringify({ worktree, port: 19390, ...record }))
   writeFileSync(join(folder, 'token'), 'token')
+  // As `npm run dev -- --cdp` leaves it: its host refuses the computer's real agents.
+  writeFileSync(join(folder, 'refused-real-agents.log'), '')
 }

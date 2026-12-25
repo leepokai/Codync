@@ -67,7 +67,7 @@ pub struct Asked {
     /// The mailbox its answer goes to.
     pub mailbox: String,
     /// The message itself, once it is in the thread (`thread::send`): one no turn could be held to is answered by
-    /// itself (`exchange::not_held`).
+    /// itself (`outcome::not_held`).
     pub entry: String,
 }
 
@@ -134,7 +134,7 @@ pub(super) fn target_of(hub: &Hub, bot: &str, task: &Task) -> Target {
 
 /// The level `task` works at: an app's thread, its app's, which is the ceiling its turns run under (`access_of`); any
 /// other (the bot's, the user's, a routine's run) runs under none, whatever its agent's mode, so Allow. The one rule
-/// for what an app may act on and for which threads one may message (`peer::level`), so neither an app nor a thread
+/// for what an app may act on and for which threads one may message (`asks::level`), so neither an app nor a thread
 /// below Allow can have a thread without a ceiling act for it.
 pub(super) fn level_of(task: &Task) -> Level {
     task.started_by.as_ref().map_or(Level::Allow, |by| by.level)

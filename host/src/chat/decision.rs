@@ -38,6 +38,12 @@ const ASKED_THREAD: &str = "The card is up in your chat. When the user chooses, 
 message of its own, quoting this question. Don't ask it again or choose for them; go on with what doesn't depend on \
 it, or end your turn: your task waits for the choice and goes on with it.";
 
+/// What a call on a page returns: whoever asked waits along, and the talk rests meanwhile.
+// interface-text-ok: the agent reads it
+const ASKED_ON_PAGE: &str = "The card is up here and in your own chat. When the user chooses, you get a turn here that \
+says what they chose, and whoever asked you here waits for that. Don't ask it again or choose for them; go on with \
+what doesn't depend on it, or end your turn.";
+
 /// A choice card's lifecycle, stored lowercase in `data.status`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -81,7 +87,7 @@ pub enum AnswerWait {
 pub fn tool() -> Value {
     json!({
         "name": TOOL,
-        "description": "Ask the user to choose on a card in your own chat. The call puts the card up and returns at once; the user's choice (or their own words instead) comes back later as their next message, quoting the question. Ask one question at a time; do not repeat it in a message, ask again or choose for them. Older clients can reply with the full option or its number.",
+        "description": "Ask the user to choose on a card in your own chat or, from a conversation of two, there and in your own chat. The call puts the card up and returns at once; the user's choice (or their own words instead) comes back later as their next message, quoting the question. Ask one question at a time; do not repeat it in a message, ask again or choose for them. Older clients can reply with the full option or its number.",
         "inputSchema": {"type": "object", "properties": {
             "question": {"type": "string", "minLength": 1, "maxLength": MAX_QUESTION},
             "options": {"type": "array", "minItems": 2, "maxItems": MAX_OPTIONS,
@@ -193,6 +199,11 @@ pub fn pressed_only(mut data: Value) -> Value {
     data
 }
 
+/// Whether a side of a conversation put `card` up on its page, or it is the copy of such a one (`chat::rounds`).
+pub fn is_on_page(card: &Entry) -> bool {
+    crate::chat::rounds::card_place(&card.data).is_some()
+}
+
 pub fn is_card(card: &Entry) -> bool {
     card.kind == "notice" && card.data["decision"] == true
 }
@@ -281,15 +292,20 @@ fn without_answer(hub: &Hub, answer: &Entry) -> Option<Entry> {
         shown.data["removed"] = true.into();
         hub.set_entry(&shown.id, &shown.data);
     }
-    let line = answered_line(card.data["selected"].as_str().unwrap_or_default());
-    if let Some(asked) = card.data["text"].as_str().and_then(|text| text.strip_suffix(&line)) {
-        card.data["text"] = asked.to_owned().into();
+    take_answer_off(&mut card.data);
+    Some(card)
+}
+
+/// Takes the answer off a card's data, where it has one.
+pub fn take_answer_off(data: &mut Value) {
+    let line = answered_line(data["selected"].as_str().unwrap_or_default());
+    if let Some(asked) = data["text"].as_str().and_then(|text| text.strip_suffix(&line)) {
+        data["text"] = asked.to_owned().into();
     }
-    card.data["selected"] = Value::Null;
-    if let Some(fields) = card.data.as_object_mut() {
+    data["selected"] = Value::Null;
+    if let Some(fields) = data.as_object_mut() {
         fields.remove(ANSWER_WAITS);
     }
-    Some(card)
 }
 
 pub fn choices(card: &Entry) -> Vec<String> {
@@ -362,17 +378,28 @@ pub fn answer_card(card: &Entry, wanted: &str, typed: bool) -> Option<(String, V
 /// 30 s chat-call budget in `mcp.rs`.
 const POSTED: Duration = Duration::from_secs(10);
 
-/// `request_decision`: posts the card in the running turn's own chat and returns at once (`{asked: true, note}`).
+/// `request_decision`: posts the card in the running turn's own chat, or on its page, and returns at once (`{asked: true, note}`).
 pub async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let cfg = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     ensure!(!cfg.is_group(), "request_decision works only in a bot's own chat");
     let rt = hub.runtime(&cfg.id);
-    ensure!(rt.lane.is_some_and(|lane| lane.chat == cfg.id), "request_decision works only in your own chat");
+    let page = crate::chat::team::conversation::at(hub, &cfg.id);
+    let here = page.as_ref().map_or(cfg.id.as_str(), |page| page.id.as_str());
+    ensure!(
+        rt.lane.is_some_and(|lane| lane.chat == here),
+        "request_decision works only in your own chat, or in a conversation of two"
+    );
     let started_at = rt.started_at.ok_or_else(|| anyhow!("no running turn to ask from"))?;
     let data = card_data(args)?;
     let asked = |reply| Cmd::Ask { data, started_at, reply };
     let card = hand_over(hub, &cfg.id, Handed::Decision, POSTED, asked).await?;
-    let note = if cfg.cards_in_chat() { ASKED_THREAD } else { ASKED };
+    let note = if page.is_some() {
+        ASKED_ON_PAGE
+    } else if cfg.cards_in_chat() {
+        ASKED_THREAD
+    } else {
+        ASKED
+    };
     Ok(json!({"asked": true, "decisionId": card, "note": note}))
 }
 
@@ -388,6 +415,10 @@ pub async fn respond(
     // The host's own plan cards: no call waits on them.
     if crate::chat::work::plan::start::is_plan_card(&card) {
         return crate::chat::work::plan::start::answer(hub, &card, option);
+    }
+    if is_on_page(&card) {
+        ensure!(by.is_none(), "only the user answers a card in a conversation");
+        return crate::chat::rounds::choose(hub, card, option);
     }
     let owner = crate::chat::work::card_actor(&card);
     crate::chat::work::reopen_for_answer(hub, &card, option)?;

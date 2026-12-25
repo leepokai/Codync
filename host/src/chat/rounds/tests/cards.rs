@@ -1,0 +1,200 @@
+//! A choice card on a page: whoever asked waits for it, a round doesn't, its answer is one turn of the side that put it
+//! up, and the bot's chat has a copy that stands as it does, wherever a host stops.
+
+use super::*;
+use crate::chat::decision::{self, ANSWER_WAITS, Status};
+use crate::store::Entry;
+
+impl Talk {
+    /// `side`'s running turn on this page asks the user `question`.
+    fn asks_the_user(&self, side: &str, question: &str) -> anyhow::Result<Entry> {
+        let choices = ["Red".to_owned(), "Blue".to_owned()];
+        let data = decision::card(question, &choices, None, decision::Answers::OptionsOrOwnWords);
+        put_up(&self.hub, &chats::id(&self.page, side), data, i64::MAX)
+    }
+
+    fn entry(&self, id: &str) -> Entry {
+        self.hub.store.entry(id).expect("an entry")
+    }
+
+    /// The copy of `card` in its bot's chat.
+    fn copy(&self, card: &Entry) -> Entry {
+        self.entry(self.entry(&card.id).data["copy"].as_str().expect("a copy"))
+    }
+
+    /// How `card` and its copy stand.
+    fn stands(&self, card: &Entry) -> (Option<Status>, Option<Status>) {
+        (Status::of(&self.entry(&card.id).data), Status::of(&self.copy(card).data))
+    }
+
+    /// Bo, asked `q` by Ada, asks the user, says so and ends his turn: his card.
+    fn waits_on_a_card(&self) -> Entry {
+        self.asks("q", "a", "b", &With::default());
+        let (side, turn) = self.begins(&self.page);
+        let card = self.asks_the_user(&side, "Which colour?").unwrap();
+        self.ends(&side, &turn, Ok(Some("I asked the user.")), false);
+        card
+    }
+
+    async fn presses(&self, card: &Entry, option: &str) -> anyhow::Result<Value> {
+        decision::respond(&self.hub, &card.id, option, None).await
+    }
+}
+
+const ANSWERED: (Option<Status>, Option<Status>) = (Some(Status::Answered), Some(Status::Answered));
+const EXPIRED: (Option<Status>, Option<Status>) = (Some(Status::Expired), Some(Status::Expired));
+
+#[tokio::test]
+async fn whoever_asked_waits_for_the_users_choice_and_the_round_doesnt() {
+    let talk = Talk::new();
+    let card = talk.waits_on_a_card();
+    let (on_page, copy) = (talk.entry(&card.id), talk.copy(&card));
+    assert_eq!((on_page.bot_id.as_str(), copy.bot_id.as_str()), (talk.page.as_str(), "b"));
+    assert_eq!((&on_page.data["askedFor"], &copy.data["page"]["name"]), (&json!("q"), &json!("Ada")));
+    assert_eq!(work::card_actor(&copy), chats::id(&talk.page, "b"), "the chat's own agent has nothing to do with it");
+    assert!(talk.question("q").waits());
+    assert!(talk.settles(&talk.page));
+
+    talk.presses(&talk.copy(&card), "Blue").await.unwrap();
+    assert_eq!(talk.stands(&card), ANSWERED);
+    assert!(talk.presses(&card, "Red").await.is_err(), "it has its answer");
+    let (side, turn) = talk.begins(&talk.page);
+    assert_eq!(side, "b");
+    for said in ["Which colour?", "Blue", "request q"] {
+        assert!(turn.prompt.contains(said), "{}", turn.prompt);
+    }
+    talk.ends(&side, &turn, Ok(Some("Blue it is.")), false);
+    assert_eq!(talk.question("q").state, State::Answered);
+    assert!(talk.runs(&talk.page, Ok(None)).1.contains("Blue it is."));
+    assert!(talk.settles(&talk.page) && talk.due(&talk.page).is_empty());
+}
+
+/// Every place a host may stop between a card and what it was asked for.
+#[tokio::test]
+async fn a_card_and_its_answer_outlast_the_host_at_every_step() {
+    let talk = Talk::new();
+    let card = talk.waits_on_a_card();
+    talk.restarts();
+    sweep(&talk.hub);
+    assert!(talk.question("q").waits(), "the card is still to come");
+    assert_eq!(talk.stands(&card), (Some(Status::Pending), Some(Status::Pending)));
+    talk.presses(&card, "Red").await.unwrap();
+
+    // Before its turn came, and while its agent was starting.
+    let turn_for = |talk: &Talk| {
+        let due = talk.due(&talk.page);
+        due.into_iter().filter(|due| due.starts_with("b Choice")).count()
+    };
+    talk.restarts();
+    assert_eq!(turn_for(&talk), 1);
+    while talk.due(&talk.page)[0].starts_with("a ") {
+        talk.runs(&talk.page, Ok(None));
+    }
+    talk.takes_up(&talk.page);
+    talk.restarts();
+    assert_eq!(turn_for(&talk), 1);
+
+    // As it ran: it is that turn that goes on, and no other.
+    talk.begins(&talk.page);
+    talk.has_session(&talk.page, "b");
+    talk.restarts();
+    assert_eq!(turn_for(&talk), 1);
+    let (side, turn) = talk.begins(&talk.page);
+    talk.ends(&side, &turn, Ok(Some("Red it is.")), false);
+    assert_eq!(talk.question("q").state, State::Answered);
+    assert_eq!(turn_for(&talk), 0);
+}
+
+/// What the user writes on the page is the answer too, whatever it says, and its side reads it once.
+#[tokio::test]
+async fn the_users_own_words_on_the_page_answer_its_card() {
+    let talk = Talk::new();
+    let card = talk.waits_on_a_card();
+    let row = setup(&talk.hub, &talk.page);
+    user_says(&talk.hub, &row, &json!({"text": "@Ada is it done?"})).unwrap();
+    assert_eq!(talk.stands(&card).0, Some(Status::Pending), "that was for Ada");
+    talk.runs(&talk.page, Ok(Some("Not yet.")));
+
+    let words = user_says(&talk.hub, &row, &json!({"text": "@Bo neither, make it green"})).unwrap();
+    assert_eq!(talk.stands(&card), ANSWERED);
+    assert_eq!(talk.due(&talk.page), [format!("b {:?}", Cause::Choice(words.id.clone()))]);
+    talk.restarts();
+    assert_eq!(talk.due(&talk.page), [format!("b {:?}", Cause::Choice(words.id))], "not a turn on their words too");
+    let (side, prompt) = talk.runs(&talk.page, Ok(Some("Green it is.")));
+    assert_eq!((side.as_str(), prompt.matches("make it green").count()), ("b", 1), "{prompt}");
+    assert_eq!(talk.question("q").state, State::Answered);
+}
+
+#[tokio::test]
+async fn a_stop_ends_a_card_and_an_answer_nobody_read() {
+    let talk = Talk::new();
+    let card = talk.waits_on_a_card();
+    stop(&talk.hub, &talk.page);
+    assert_eq!(talk.stands(&card), EXPIRED);
+    assert!(talk.presses(&card, "Red").await.is_err());
+
+    let talk = Talk::new();
+    let card = talk.waits_on_a_card();
+    talk.presses(&card, "Red").await.unwrap();
+    stop(&talk.hub, &talk.page);
+    assert_eq!(talk.stands(&card), EXPIRED, "it doesn't read answered");
+    assert!(talk.due(&talk.page).is_empty() && talk.hub.store.open_round(&talk.page).unwrap().is_none());
+}
+
+/// A turn asks one thing, and a side's next card takes the place of the one it set for the same thing.
+#[tokio::test]
+async fn one_card_waits_for_each_thing_that_was_asked() {
+    let talk = Talk::new();
+    let first = talk.waits_on_a_card();
+    talk.asks("q2", "a", "b", &With::default());
+    let next = |talk: &Talk| {
+        while talk.due(&talk.page)[0].starts_with("a ") {
+            talk.runs(&talk.page, Ok(None));
+        }
+        talk.begins(&talk.page)
+    };
+    let (side, turn) = next(&talk);
+    let second = talk.asks_the_user(&side, "Which size?").unwrap();
+    assert_eq!(talk.stands(&first).0, Some(Status::Pending), "that one is for q");
+    talk.ends(&side, &turn, Ok(None), false);
+
+    talk.presses(&second, "Red").await.unwrap();
+    let (side, turn) = next(&talk);
+    let third = talk.asks_the_user(&side, "Which size, then?").unwrap();
+    let up = decision::card("Again?", &["A".into(), "B".into()], None, decision::Answers::OptionsOrOwnWords);
+    assert!(put_up(&talk.hub, &chats::id(&talk.page, &side), up, 0).is_err(), "one a turn");
+    let fourth = talk.asks_the_user(&side, "And now?").unwrap();
+    assert_eq!((talk.stands(&third), talk.stands(&fourth).0), (EXPIRED, Some(Status::Pending)));
+    talk.ends(&side, &turn, Ok(None), false);
+    assert!(talk.question("q").waits() && talk.question("q2").waits());
+}
+
+/// A card may repeat what its turn read, and so may the answer that quotes it.
+#[tokio::test]
+async fn an_answer_is_read_as_strictly_as_its_card_was_put_up() {
+    let talk = Talk::new();
+    talk.asks("q", "a", "b", &With::default());
+    talk.says(&talk.page, "a", "Outside words.", Access::Ask);
+    let (side, turn) = talk.begins(&talk.page);
+    let card = talk.asks_the_user(&side, "Outside words?").unwrap();
+    talk.ends(&side, &turn, Ok(None), false);
+    assert!(talk.settles(&talk.page));
+    talk.presses(&card, "Red").await.unwrap();
+    assert_eq!(talk.round(&talk.page).level(), Access::Ask);
+    assert_eq!(talk.begins(&talk.page).1.asked.hold.access(), Access::Ask);
+}
+
+/// A choice that comes while a turn runs there waits for it, as its card says.
+#[tokio::test]
+async fn a_card_says_that_its_answer_waits() {
+    let talk = Talk::new();
+    talk.asks("q", "a", "b", &With::default());
+    let (side, turn) = talk.begins(&talk.page);
+    let card = talk.asks_the_user(&side, "Which colour?").unwrap();
+    talk.presses(&card, "Red").await.unwrap();
+    assert_eq!(talk.copy(&card).data[ANSWER_WAITS], "other_turn");
+    talk.ends(&side, &turn, Ok(Some("I asked the user.")), false);
+    assert!(talk.question("q").waits(), "its answer is still to be read");
+    talk.begins(&talk.page);
+    assert!(talk.entry(&card.id).data[ANSWER_WAITS].is_null() && talk.copy(&card).data[ANSWER_WAITS].is_null());
+}

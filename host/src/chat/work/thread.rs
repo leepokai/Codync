@@ -8,7 +8,7 @@
 use super::external::Asked;
 use super::later::{self, By, note};
 use super::tasks::{self, Source, Status, Task};
-use super::tell::{KEPT, Passed};
+use super::tell::{KEPT, passed_on};
 use super::{prompts, worktree};
 use crate::LockExt;
 use crate::chat::decision;
@@ -178,10 +178,10 @@ pub(super) fn give(hub: &Arc<Hub>, task: &mut Task, thread: &BotConfig) -> Resul
         by.mark(&mut data, &text);
         data
     } else {
-        let mut data = Passed::Told.data(&text);
+        let mut data = passed_on(&text);
         // The user's own a new session is told apart (`later::before`), so they don't count.
         data[KEPT] = words.iter().filter(|later| later.by != By::User).count().into();
-        super::exchange::from_bot(hub, thread, task, &mut data)?;
+        super::outcome::from_bot(hub, thread, task, &mut data)?;
         data
     };
     let (entry, _) = post_to(hub, thread, data)?;
@@ -276,7 +276,7 @@ pub(super) fn send(
             }
             // A thread the user started takes no seat.
             let seated = task.source.seated();
-            let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);
+            let over = tasks::over_ceiling(super::dispatch::in_seats(hub, tasks, None), owner.max_threads);
             if let Some(over) = over.filter(|_| seated) {
                 tasks::note_over_ceiling(hub, over, tasks::OverCeiling::Reopened);
             }

@@ -19,7 +19,7 @@ use crate::access::{self as rules, Level, Row, Sender};
 use crate::analytics::ToolOutcome;
 use crate::chat::rounds::{self, Ask};
 use crate::chat::work::external::{Asked, StartedBy};
-use crate::chat::work::{SEND, peer};
+use crate::chat::work::{SEND, asks};
 use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::network::addresses::{Addresses, session_holder};
@@ -654,6 +654,7 @@ fn ask(hub: &Arc<Hub>, inbox: &Inbox, party: Side<'_>, words: Words<'_>) -> Resu
         via,
         lead: Some(lead),
         back,
+        signed: None,
         place: None,
         serves: None,
         hops: 1,
@@ -671,14 +672,14 @@ pub(super) fn full(hub: &Hub, inbox: &Inbox) -> bool {
     hub.assistant.running(&inbox.asker) >= MAX_RUNNING
 }
 
-/// `by` asks the thread of `task` `text` (`told`, once `peer::from_outside` let it through).
+/// `by` asks the thread of `task` `text` (`told`, once `asks::from_outside` let it through).
 /// The request's id.
 pub(super) fn ask_thread(
     hub: &Arc<Hub>,
     inbox: &Inbox,
     by: &StartedBy,
     task: &str,
-    told: &peer::FromOutside,
+    told: &asks::FromOutside,
     text: &str,
 ) -> Result<String> {
     let (id, name, rule) = party(hub, by)?;

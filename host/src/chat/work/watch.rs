@@ -1,12 +1,14 @@
-//! The watchdog's look at working tasks ([watchdog](../../../../docs/features/work.md#watchdog)): every five minutes,
-//! code alone reads each one's thread. A thread whose turn repeats one tool call, keeps failing or has shown nothing
-//! new for an hour gets its bot a turn in its chat to look at it (`Cmd::Watchdog`), at most once a look, or as seldom as
-//! the bot's `limits.watchdogWakes` says when the user turned that on; a card of its
-//! that has waited on the user for two hours reminds them, once. Only a turn is looked at that way: a thread whose
-//! work runs in the background, or that waits on someone, is never taken for stuck. A routine's run and another bot's
-//! request aren't watched so: their result has an owner other than the bot's chat. Every working task's report the
-//! host asked for (`settling`) is held to its deadline, and one in no phase at all is reported as a bug. On the same
-//! beat, apart from the look, `overlap` finds threads whose changes would conflict.
+//! The watchdog's look at every running turn ([watchdog](../../../../docs/features/work.md#watchdog)): every five minutes,
+//! code alone reads each one's steps. A thread whose turn repeats one tool call, keeps failing or has shown nothing new for
+//! an hour is flagged on the page its work was handed out from, where its bot's fork looks at it (`rounds::watchdog`), at
+//! most once a look, or as seldom as the bot's `limits.watchdogWakes` says when the user turned that on. The bot's chat
+//! hears only what that fork hands it, or that nobody could look. A fork's own turn is looked at the same way, once: the
+//! fork of whoever asked it something looks, and in a talk the user opened the page just says so. A card of a thread that
+//! has waited on the user for two hours reminds them, once. Only a turn is looked at that way: a thread whose work runs in
+//! the background, or that waits on someone, is never taken for stuck. A routine's run isn't watched so: its result has an
+//! owner other than the bot's chat. Every working task's report the host asked for (`settling`) is held to its deadline,
+//! and one in no phase at all is reported as a bug. On the same beat, apart from the look, `overlap` finds threads whose
+//! changes would conflict.
 
 use super::phase::{self, Phase};
 use super::plan::start::is_plan_card;
@@ -17,9 +19,12 @@ use crate::agent::bot::{Cmd, NETWORK};
 use crate::agent::fallback;
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
+use crate::chat::group::chats;
+use crate::chat::rounds::{self, Speaks};
 use crate::hub::{BotStatus, Hub};
 use crate::remote::push::{self, AlertKind, AlertSource, Words};
-use crate::store::{BotConfig, Entry, EntryKind, Store, now_ms};
+use crate::store::rounds::{Question, Stuck, StuckTurn};
+use crate::store::{BotConfig, Entry, EntryKind, now_ms};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -63,6 +68,15 @@ impl Signal {
         }
     }
 
+    /// The line its page shows of `name`'s turn: one of the phrases the apps translate.
+    fn line(&self, name: &str) -> String {
+        match self {
+            Self::Looping(_) => format!("{name} looks stuck: the same step {LOOP} times in a row"),
+            Self::Failing(titles) => format!("{name} looks stuck: its last {} steps failed", titles.len()),
+            Self::Quiet(minutes) => format!("{name} looks stuck: nothing new for {minutes} minutes"),
+        }
+    }
+
     /// What shows it, in words for the bot.
     fn evidence(&self) -> String {
         match self {
@@ -91,8 +105,10 @@ enum Skip {
 /// What a flag did.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Action {
-    /// A turn in the bot's chat.
+    /// A look of a fork's.
     Woke,
+    /// A line on its page, whose talk the user or someone outside opened.
+    Shown,
     /// A push to the user.
     Reminded,
     /// Neither, for this reason.
@@ -104,6 +120,7 @@ impl Action {
     fn properties(self, signal: &str) -> Map<String, Value> {
         let (action, reason) = match self {
             Self::Woke => ("woke", None),
+            Self::Shown => ("shown", None),
             Self::Reminded => ("reminded", None),
             Self::Skipped(reason) => ("skipped", Some(reason)),
         };
@@ -122,6 +139,10 @@ pub(super) struct Memory {
     woke: HashMap<String, i64>,
     /// Thread → why its last flag woke no one, so each reason is counted once in a row.
     skipped: HashMap<String, Skip>,
+    /// Threads something was done about, which haven't been fine since.
+    tried: HashSet<String>,
+    /// A fork's chat → when its turn that was flagged began.
+    forks: HashMap<String, i64>,
     /// The cards the user was reminded of.
     reminded: HashSet<String>,
     /// Threads found in no phase at the last look: found so again, they are reported (`thread_phase_invalid`) once.
@@ -148,27 +169,31 @@ impl Memory {
     }
 }
 
-/// One of a bot's tasks that looks stuck, for a turn in its chat (`Cmd::Watchdog`).
-pub struct Stuck {
-    task: String,
-    thread: String,
-    /// What shows it, in words for the bot.
-    evidence: String,
+/// What `side`'s fork is told to look at. None once nothing is left to: that turn's task ended or was set aside, or its
+/// question has its answer.
+pub fn look_prompt(hub: &Hub, side: &str, stuck: &Stuck) -> Option<String> {
+    match &stuck.turn {
+        StuckTurn::Work { task, thread } => {
+            let tasks = tasks::load(&hub.store, side);
+            tasks::of_thread(&tasks, thread).filter(|working| working.id == *task)?;
+            Some(prompts::stuck_work(stuck, task))
+        }
+        StuckTurn::Answer { question } => {
+            hub.store.question(question).ok().flatten().filter(Question::waits)?;
+            Some(prompts::stuck_answer(stuck, question))
+        }
+    }
 }
 
-impl Stuck {
-    /// The thread that looks stuck.
-    pub fn thread(&self) -> &str {
-        &self.thread
-    }
+/// What the home of a fork that was to look at `stuck` hears where that fork told it nothing itself: that it did something
+/// about it, or why it didn't look (`failed`).
+pub fn looked_words(stuck: &Stuck, failed: Option<&str>) -> String {
+    prompts::looked(stuck, failed)
+}
 
-    /// The prompt of `bot`'s turn for it and the hops a task added there carries on; none once the task no longer
-    /// works on that thread (it ended, or was set aside), which leaves nothing to look at.
-    pub fn turn(&self, store: &Store, bot: &str) -> Option<(String, u8)> {
-        let tasks = tasks::load(store, bot);
-        let task = tasks::of_thread(&tasks, &self.thread).filter(|task| task.id == self.task)?;
-        Some((prompts::stuck(task, &self.evidence), task.hops))
-    }
+/// Something was done about `thread`, which looked stuck.
+pub fn tried(hub: &Hub, thread: &str) {
+    hub.work.watch.locked().tried.insert(thread.to_owned());
 }
 
 /// Looks at every bot's working tasks every [`EVERY`], for as long as the host runs.
@@ -198,10 +223,10 @@ pub(super) fn start(hub: &Arc<Hub>) {
     });
 }
 
-/// One look at every bot's working tasks, and at what waits in the conversations; `awake`: since when the computer has
-/// been awake.
+/// One look at every bot's working tasks, at the turns of their forks and at what waits in the conversations; `awake`:
+/// since when the computer has been awake.
 fn look(hub: &Arc<Hub>, awake: i64) {
-    crate::chat::rounds::sweep(hub);
+    rounds::sweep(hub);
     let now = now_ms();
     let (mut threads, mut cards) = (HashSet::new(), HashSet::new());
     for bot in tasks::bots(&hub.store) {
@@ -231,13 +256,59 @@ fn look(hub: &Arc<Hub>, awake: i64) {
             }
         }
     }
+    let forks = look_at_forks(hub, awake, now);
     // What is no longer watched is forgotten.
     let mut memory = hub.work.watch.locked();
     memory.woke.retain(|thread, _| threads.contains(thread));
     memory.skipped.retain(|thread, _| threads.contains(thread));
+    memory.tried.retain(|thread| threads.contains(thread));
+    memory.forks.retain(|chat, _| forks.contains(chat));
     memory.phaseless.retain(|thread, _| threads.contains(thread));
     memory.reporting.retain(|thread, _| threads.contains(thread));
     memory.reminded.retain(|card| cards.contains(card));
+}
+
+/// Looks at each turn a fork has now, and flags one that looks stuck, once. The chats whose turns run.
+fn look_at_forks(hub: &Hub, awake: i64, now: i64) -> HashSet<String> {
+    let mut running = HashSet::new();
+    for Speaks { page, side, question } in rounds::speaking(hub) {
+        let chat = chats::id(&page, &side);
+        let rt = hub.runtime(&chat);
+        let Some(began) = rt.started_at.filter(|_| rt.status == BotStatus::Working) else { continue };
+        running.insert(chat.clone());
+        if hub.work.watch.locked().forks.get(&chat) == Some(&began) {
+            continue;
+        }
+        let Some(mut steps) = steps(hub, &page) else { continue };
+        // The page has the other side's too.
+        steps.retain(|step| step.data["author"] == side.as_str());
+        let Some(signal) = signal(&steps, Some(began), awake, now) else { continue };
+        hub.work.watch.locked().forks.insert(chat.clone(), began);
+        let action = fork_stuck(hub, (&page, &side, &chat), question.as_deref(), &signal);
+        analytics::capture(hub, Event::WatchdogFlagged, action.properties(signal.name()));
+    }
+    running
+}
+
+/// The turn of `side`'s fork on `page` looks stuck, as `signal` says: the page says so, and the fork of whoever asked what
+/// it answers looks at it. Nobody has a fork to look in a talk the user or someone outside opened.
+fn fork_stuck(hub: &Hub, (page, side, chat): (&str, &str, &str), question: Option<&str>, signal: &Signal) -> Action {
+    let name = hub.store.bot(side).ok().flatten().map(|row| super::side_name(&hub.store, &row.config));
+    let name = name.unwrap_or_else(|| hub.bot_name(side));
+    rounds::flag(hub, page, &signal.line(&name));
+    let question = question.and_then(|id| hub.store.question(id).ok().flatten()).filter(Question::waits);
+    let asked = question.as_ref().and_then(|question| Some((question, question.back.home()?)));
+    let Some((question, home)) = asked else { return Action::Shown };
+    let from = question.from.as_ref().map_or(page, |from| from.page.as_str());
+    let stuck = Stuck {
+        turn: StuckTurn::Answer { question: question.id.clone() },
+        name: question.name.clone(),
+        evidence: signal.evidence(),
+        level: hub.ceilings.access(chat),
+        hops: question.hops,
+        tried: false,
+    };
+    if rounds::watchdog(hub, home, from, stuck) { Action::Woke } else { Action::Shown }
 }
 
 /// Holds `task` of `bot` to its thread's `phase`: a report asked for and overdue fails the task (`work::overdue`), and
@@ -315,12 +386,14 @@ fn see(hub: &Hub, thread: &str, phase: Option<Phase>, awake: i64, now: i64) -> O
     let rt = hub.runtime(thread);
     let running = matches!(phase, Some(Phase::Turn | Phase::Settling)) && rt.status == BotStatus::Working;
     let turn = rt.started_at.filter(|_| running);
-    let entries = hub
-        .store
-        .history(thread, i64::MAX, RECENT)
-        .inspect_err(|error| tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's steps"))
-        .ok()?;
+    let entries = steps(hub, thread)?;
     signal(&entries, turn, awake, now)
+}
+
+/// The newest entries of `chat`, a thread's or a page's, oldest first.
+fn steps(hub: &Hub, chat: &str) -> Option<Vec<Entry>> {
+    let read = hub.store.history(chat, i64::MAX, RECENT);
+    read.inspect_err(|error| tracing::warn!(chat, error = format!("{error:#}"), "couldn't read a turn's steps")).ok()
 }
 
 /// What looks wrong with a working thread at `now`, if anything. `entries`: its newest transcript entries, oldest
@@ -395,11 +468,13 @@ fn remind(hub: &Hub, cfg: &BotConfig, card: &Entry) {
     analytics::capture(hub, Event::WatchdogFlagged, Action::Reminded.properties("card"));
 }
 
-/// Acts on what the look at `task`'s `thread` saw: something wrong wakes the bot.
+/// Acts on what the look at `task`'s `thread` saw: something wrong has the bot's fork look at it.
 fn act(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, signal: Option<Signal>, now: i64) {
     let Some(signal) = signal else {
-        // Fine again: a later flag's reason to wait is counted anew.
-        hub.work.watch.locked().skipped.remove(thread);
+        // Fine again: a later flag's reason to wait is counted anew, and nothing was done about that one yet.
+        let mut memory = hub.work.watch.locked();
+        memory.skipped.remove(thread);
+        memory.tried.remove(thread);
         return;
     };
     if let Some(action) = wake(hub, cfg, task, thread, &signal, now) {
@@ -407,20 +482,38 @@ fn act(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, signal: Option<Sig
     }
 }
 
-/// Wakes `cfg` for `task`, whose `thread` looks stuck: a turn in its chat, behind what the user wrote there.
-/// Answers what to count: the wake, or what held it back the first time in a row; none when it couldn't be handed
-/// over (logged).
+/// Has `cfg`'s fork look at `task`, whose `thread` looks stuck, on the page the work was handed out from. Answers what to
+/// count: the look, or what held it back the first time in a row; none while an earlier look goes on, or when there is no
+/// page to look on (logged).
 fn wake(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, signal: &Signal, now: i64) -> Option<Action> {
+    let turn = StuckTurn::Work { task: task.id.clone(), thread: thread.to_owned() };
+    let page = super::page_of(hub, &cfg.id, task);
+    if page.as_ref().is_some_and(|page| rounds::is_watched(hub, page, &cfg.id, &turn)) {
+        return None;
+    }
     if let Some(skip) = held(hub, cfg, thread, now) {
         let again = hub.work.watch.locked().skipped.insert(thread.to_owned(), skip) == Some(skip);
         return (!again).then_some(Action::Skipped(skip));
     }
-    let stuck = Stuck { task: task.id.clone(), thread: thread.to_owned(), evidence: signal.evidence() };
-    if let Err(error) = hub.send_cmd(&cfg.id, Cmd::Watchdog(stuck)) {
-        let error = format!("{error:#}");
-        tracing::warn!(bot = %cfg.id, task = task.id, error, "couldn't wake a bot for a stuck task");
+    let side = hub.store.bot(thread).ok().flatten().map(|row| row.config);
+    let stuck = Stuck {
+        turn,
+        name: task.title.clone(),
+        evidence: signal.evidence(),
+        level: side.as_ref().map(|side| super::ceiling_of(hub, side).0).unwrap_or_default(),
+        hops: task.hops,
+        tried: hub.work.watch.locked().tried.contains(thread),
+    };
+    let looks = page.as_ref().is_some_and(|page| rounds::watchdog(hub, &cfg.id, page, stuck));
+    let Some(page) = page.filter(|_| looks) else {
+        host_error!(hub, "nobody could look at a stuck task", bot = %cfg.id, task = task.id);
         return None;
-    }
+    };
+    rounds::flag(
+        hub,
+        &page,
+        &signal.line(&side.map_or_else(|| task.title.clone(), |side| super::side_name(&hub.store, &side))),
+    );
     let mut memory = hub.work.watch.locked();
     memory.woke.insert(thread.to_owned(), now);
     memory.skipped.remove(thread);
@@ -728,27 +821,84 @@ mod tests {
         assert_eq!(wake(&hub, &cfg, &task, "thread-1", &signal, now), None, "counted once in a row");
         hub.work.watch.locked().woke.insert("thread-1".into(), now - 61 * MINUTE);
         assert_eq!(held(&hub, &cfg, "thread-1", now), None, "an hour on");
-        // No actor takes it here: nothing is stamped, so the next look tries again.
+        // There is no thread to open a page with: nothing is stamped, so the next look tries again.
         assert_eq!(wake(&hub, &cfg, &task, "thread-1", &signal, now), None);
         assert_eq!(hub.work.watch.locked().woke.get("thread-1"), Some(&(now - 61 * MINUTE)));
     }
 
-    #[test]
-    fn the_bots_turn_names_the_task_and_is_dropped_once_the_task_moved_on() {
+    /// What the watchdog said and had looked at: the lines of `page`, and whose forks have a look there.
+    fn flagged(hub: &Hub, page: &str) -> (Vec<String>, Vec<String>) {
+        let said = hub.store.history(page, i64::MAX, 20).expect("read").into_iter();
+        let lines =
+            said.filter_map(|e| e.data["text"].as_str().filter(|text| text.contains("looks stuck")).map(str::to_owned));
+        let round = hub.store.open_round(page).expect("read");
+        let looks = round.into_iter().flat_map(|round| round.sides).filter(|(_, side)| !side.watches.is_empty());
+        (lines.collect(), looks.map(|(side, _)| side).collect())
+    }
+
+    #[tokio::test]
+    async fn a_stuck_thread_is_looked_at_on_its_page_one_look_at_a_time() {
         let hub = looping(None);
-        let stuck = Stuck {
-            task: "i1".into(),
-            thread: "thread-1".into(),
+        hub.rounds.hold();
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        look(&hub, 0);
+        look(&hub, 0);
+        let page = super::super::with_thread(&hub, "b1", &tasks::load(&hub.store, "b1")[0]).expect("their page");
+        let line = "Work looks stuck: the same step 6 times in a row".to_owned();
+        assert_eq!(flagged(&hub, &page), (vec![line], vec!["b1".to_owned()]));
+        assert!(hub.store.unread_records("b1").expect("read").is_empty(), "nothing goes to its chat yet");
+        assert!(!hub.work.watch.locked().tried.contains("thread-1"));
+
+        // Something was done, and it is still stuck: the next look is told so.
+        tried(&hub, "thread-1");
+        hub.change_rounds(|c| c.side(&page, 1, "b1", |_, side| side.watches.clear())).expect("saved");
+        look(&hub, 0);
+        let round = hub.store.open_round(&page).expect("read").expect("open");
+        assert!(round.side("b1").watches[0].stuck.tried);
+        hub.set_runtime("thread-1", |rt| rt.started_at = Some(now_ms()));
+        look(&hub, 0);
+        assert!(!hub.work.watch.locked().tried.contains("thread-1"), "fine again");
+    }
+
+    /// A fork's turn that loops: whoever asked it looks, once a turn; in the user's own talk its page says so.
+    #[tokio::test]
+    async fn a_stuck_fork_is_looked_at_by_whoever_asked_it() {
+        let hub = hub();
+        hub.rounds.hold();
+        for id in ["a", "b"] {
+            hub.store.save_bot(&bot(id, id, "/tmp")).expect("saved");
+        }
+        for (asked, looks) in [(true, vec!["a".to_owned()]), (false, vec![])] {
+            let page = rounds::turn_for_test(&hub, asked);
+            let chat = chats::id(&page, "b");
+            hub.set_runtime(&chat, |rt| (rt.status, rt.started_at) = (BotStatus::Working, Some(0)));
+            for author in ["b"; LOOP] {
+                let call = json!({"title": "Read build.log", "status": "completed", "author": author});
+                hub.store.insert_entry(&Lane::main(&page), EntryKind::Tool, 1, &call).expect("a step");
+            }
+            look(&hub, 0);
+            look(&hub, 0);
+            assert_eq!(flagged(&hub, &page), (vec!["b looks stuck: the same step 6 times in a row".into()], looks));
+        }
+    }
+
+    #[test]
+    fn a_look_names_the_task_and_is_dropped_once_the_task_moved_on() {
+        let hub = looping(None);
+        let on = |thread: &str| Stuck {
+            turn: StuckTurn::Work { task: "i1".into(), thread: thread.into() },
+            name: "Work".into(),
             evidence: "it has called \"x\" 6 times in a row".into(),
+            level: codync_network::Access::Allow,
+            hops: 3,
+            tried: false,
         };
-        let (prompt, hops) = stuck.turn(&hub.store, "b1").expect("still working");
-        assert_eq!(hops, 3, "a task it adds carries the chain on");
-        let said = "Task \"Work\" (i1) looks stuck: it has called \"x\" 6 times in a row. Look at it \
-             (work_status, recall_task) and do one thing: update_task with what to change, steer_task it (stop), or, if it is fine, reply exactly (pass). This is Codync checking on \
-             your work, not the user speaking: if you act, tell the user in a sentence what you did.";
-        let watchdog = crate::prompt::Element::new(crate::prompt::Tag::Watchdog).attr("task", "i1").data(said);
-        assert_eq!(prompt, watchdog.to_string());
-        let elsewhere = Stuck { thread: "thread-2".into(), ..stuck };
-        assert!(elsewhere.turn(&hub.store, "b1").is_none(), "set aside, or another thread has it now");
+        let prompt = look_prompt(&hub, "b1", &on("thread-1")).expect("still working");
+        assert!(prompt.contains("Task \"Work\" (i1) looks stuck: it has called \"x\" 6 times in a row."), "{prompt}");
+        assert!(!prompt.contains("before"), "{prompt}");
+        let again = look_prompt(&hub, "b1", &Stuck { tried: true, ..on("thread-1") }).expect("still working");
+        assert!(again.contains("still stuck"), "{again}");
+        assert!(look_prompt(&hub, "b1", &on("thread-2")).is_none(), "set aside, or another thread has it now");
     }
 }

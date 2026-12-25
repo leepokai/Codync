@@ -5,14 +5,14 @@
 //! nobody waits for good: the same look ([`sweep`]) runs with the watchdog's.
 
 use super::ask::{self, End};
-use super::{Coming, Due, Left, go, meant, settle, turn};
+use super::{Coming, Due, Left, cards, go, meant, settle, turn, watch};
 use crate::analytics::errors::host_error;
 use crate::chat::group::{self, chats};
-use crate::chat::team::conversation;
+use crate::chat::team::{conclusion, conversation};
 use crate::chat::work;
 use crate::hub::Hub;
-use crate::store::rounds::{Back, Cause, Question, Reason, Round, Running, Via};
-use crate::store::{EntryKind, INTERRUPTED, Lane};
+use crate::store::rounds::{Back, Cause, Look, Question, Reason, Round, Running, Via};
+use crate::store::{Entry, EntryKind, INTERRUPTED, Lane};
 use anyhow::{Result, anyhow};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -56,6 +56,14 @@ pub(super) fn take_up(hub: &Arc<Hub>) -> Result<()> {
         for (side, state) in &round.sides {
             if let Some(running) = &state.turn {
                 goes_on(hub, round, side, running);
+            }
+            let reads =
+                |answer: &&String| state.turn.as_ref().is_none_or(|t| t.why != Cause::Choice((*answer).clone()));
+            for answer in state.chosen.iter().filter(reads) {
+                cards::left(hub, &round.page, side, answer);
+            }
+            for stuck in watch::left(round, state) {
+                hub.rounds.locked().page(&round.page).add(Due::new(side, Cause::Watchdog(stuck), None));
             }
         }
         unread_words(hub, round)?;
@@ -101,7 +109,14 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
             page.due.push_front(Due { left: Some(Left::CutOff), ..due });
             return;
         }
-        let over = hub.change_rounds(|c| c.side(&round.page, round.n, side, |_, state| state.turn = None));
+        let over = hub.change_rounds(|c| {
+            c.side(&round.page, round.n, side, |_, state| {
+                state.turn = None;
+                if let Some(which) = running.why.looks() {
+                    state.looked(which, &Look::Failed(Some(INTERRUPTED.to_owned())));
+                }
+            })
+        });
         if let Err(error) = over {
             tracing::warn!(chat, error = format!("{error:#}"), "couldn't end a turn a restart cut off");
         }
@@ -110,7 +125,7 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
     if running.question.is_none() && round.side(side).handed_on {
         work::reported(hub, side, &work::unread(&hub.store, side, running.why.reports()));
     }
-    if running.why == Cause::User {
+    if matches!(running.why, Cause::User) || matches!(running.why, Cause::Choice(_)) && running.question.is_none() {
         // No question of theirs says so.
         group::couldnt_answer(hub, &Lane::main(&round.page), &hub.bot_name(side), &anyhow!(INTERRUPTED));
     }
@@ -123,9 +138,12 @@ fn unread_words(hub: &Hub, round: &Round) -> Result<()> {
     let Some(talk) = conversation::get(&hub.store, &round.page) else { return Ok(()) };
     let said = hub.store.messages_after(&Lane::main(&round.page), round.since, LOOK_BACK)?;
     let mut pages = hub.rounds.locked();
-    for words in said.iter().filter(|e| e.kind == EntryKind::User.as_str()) {
+    // What was pressed on a card is for the side that put it up, which has it ([`take_up`]).
+    let words = |e: &&Entry| e.kind == EntryKind::User.as_str() && e.data["from"].is_null();
+    for words in said.iter().filter(words) {
         for side in meant(hub, &talk, words) {
-            if round.side(&side).read < words.seq {
+            let state = round.side(&side);
+            if state.read < words.seq && !state.chosen.contains(&words.id) {
                 pages.page(&round.page).add(Due::new(&side, Cause::User, None));
             }
         }
@@ -167,9 +185,7 @@ fn is_closed(hub: &Hub, question: &Question) -> bool {
     };
     let asked_by_app = match &question.back {
         Back::Computer { .. } | Back::Mailbox { .. } => return false,
-        Back::Bot { .. } => false,
-        Back::Thread(asker) => asker.app.is_some(),
-        Back::Own { thread, .. } => of_app(thread),
+        Back::Home { home, .. } => of_app(home),
     };
     question.via != Via::OwnThread
         && !asked_by_app
@@ -181,6 +197,7 @@ fn is_closed(hub: &Hub, question: &Question) -> bool {
 /// and closes the rounds nobody has a turn left in. After a start, none should be there (`question_ended` with `lost`).
 pub fn sweep(hub: &Hub) {
     crate::chat::team::remote::look(hub);
+    conclusion::again(hub);
     let open = ask::open_questions(hub);
     let lost: Vec<String> = {
         let pages = hub.rounds.locked();
@@ -202,13 +219,8 @@ pub fn sweep(hub: &Hub) {
 /// The tasks whose threads wait for an answer: they keep their session for it (`work::restore`) rather than start their
 /// work over.
 pub fn waited_for(hub: &Hub) -> HashSet<String> {
-    ask::open_questions(hub)
-        .into_iter()
-        .filter(|question| question.waiter.is_some())
-        .filter_map(|question| match question.back {
-            Back::Thread(asker) => Some(asker.task_id),
-            Back::Own { task, .. } => Some(task),
-            _ => None,
-        })
-        .collect()
+    let threads =
+        hub.store.homes_with_news().unwrap_or_default().into_iter().filter(|home| conclusion::brings(hub, home));
+    let waiting = ask::waiting(hub).into_keys().chain(threads);
+    waiting.filter_map(|thread| work::task_id_of(&hub.store, &thread)).collect()
 }

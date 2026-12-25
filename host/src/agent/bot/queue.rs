@@ -45,11 +45,6 @@ impl Actor {
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
             Cmd::WorkflowStep { step_id } => self.enqueue(Queued::WorkflowStep(step_id), done_tx).await,
             Cmd::WorkflowStop { step_id } => self.stop_workflow(&step_id).await,
-            Cmd::Watchdog(stuck) => {
-                // A newer look at the thread stands for one still waiting.
-                self.queue.retain(|q| !matches!(q, Queued::Watchdog(s) if s.thread() == stuck.thread()));
-                self.enqueue(Queued::Watchdog(stuck), done_tx).await;
-            }
             // Stopped before it got here (`stop_on_the_way`).
             Cmd::Send { entry_id, .. }
                 if self.hub.store.entry(&entry_id).is_some_and(|e| e.data["status"] == "cancelled") => {}
@@ -105,9 +100,9 @@ impl Actor {
             Cmd::Ask { data, started_at, reply } => {
                 // A call gone since it was claimed was never told the card is up: it comes down again.
                 if let Some(reply) = reply.claim()
-                    && reply.send(self.ask(data, started_at)).is_err_and(|posted| posted.is_ok())
+                    && let Err(Ok(card)) = reply.send(self.ask(data, started_at))
                 {
-                    self.expire_open_card(crate::chat::decision::Expiry::Cancelled);
+                    self.take_card_down(&card);
                 }
             }
             Cmd::Decision { entry_id, choice, by, reply } => {
@@ -526,7 +521,7 @@ impl Actor {
                 Some(Queued::User { lane, text, .. }) if *lane == main && !self.is_compact(text) => {
                     Some(RebaseCause::Message)
                 }
-                Some(Queued::Watchdog(_) | Queued::FollowUp(_)) => Some(RebaseCause::NextTurn),
+                Some(Queued::FollowUp(_)) => Some(RebaseCause::NextTurn),
                 // A thread's end may also free the bot's own chat for it.
                 Some(Queued::Records) => Some(RebaseCause::ThreadEnd),
                 _ => None,
@@ -569,19 +564,6 @@ impl Actor {
                     self.host_turn = Some(HostTurn::Records { work: taken.work });
                     self.turn_hops = taken.hops;
                     let prompt = crate::chat::team::conclusion::woken();
-                    if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
-                        self.start_error(e, done_tx).await;
-                    }
-                    continue;
-                }
-                Some(Queued::Watchdog(_)) => {
-                    let Some(Queued::Watchdog(stuck)) = self.queue.pop_front() else {
-                        unreachable!("front is the watchdog's")
-                    };
-                    // The task ended or was set aside while this waited: nothing is left to look at.
-                    let Some((prompt, hops)) = stuck.turn(&self.hub.store, &self.cfg.id) else { continue };
-                    self.host_turn = Some(HostTurn::Watchdog);
-                    self.turn_hops = hops;
                     if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
                         self.start_error(e, done_tx).await;
                     }
@@ -721,7 +703,7 @@ impl Actor {
                 && !self.runs_in_background()
                 && self.open_card.is_none()
                 && !rounds::waits(&self.hub, &self.cfg.id);
-            work::peer::cant_hold(&self.hub, &self.cfg, &entries, idle);
+            work::asks::cant_hold(&self.hub, &self.cfg, &entries, idle);
             None
         } else {
             self.end_task(|| Outcome::start_failed(e))

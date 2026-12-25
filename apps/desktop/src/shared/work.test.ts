@@ -522,8 +522,6 @@ test("a thread's transcript folds what the host told the thread first, and leave
   assert.deepEqual(threadEntries([app]), { told: null, rest: [app] }, "nor is an outside app's")
   const answer = entry('e8', 'user', { text: 'Use returnTo.', from: 'host', relay: true })
   assert.deepEqual(threadEntries([typed, answer]), { told: null, rest: [typed, answer] }, "nor the chat's answer to a thread the user started")
-  const reply = { ...answer, data: { ...answer.data, relay: undefined, botReply: true } }
-  assert.deepEqual(threadEntries([typed, reply]), { told: null, rest: [typed, reply] }, "nor another bot's")
   assert.deepEqual(threadEntries([]), { told: null, rest: [] })
 })
 

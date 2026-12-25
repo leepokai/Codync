@@ -168,6 +168,11 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": relayed(records)}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
+    answered = next((record.body for record in records if "answered your message" in record.body), None)
+    if answered and "Carry on with your task with this in mind." in text:
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Result: " + answered.split("\n\n", 1)[1].strip()}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
     from_app = first(request["params"]["prompt"][0]["text"], "outside_app")
     if from_app and has(text, "group_chat"):
         # A thread's side session answering an app that wrote to it.
@@ -228,11 +233,9 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Refused: " + response["content"][0]["text"]}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
-    # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn; the answer comes back to the
-    # run's thread as a <bot_reply> of its own, and the run's result uses it.
-    answered = re.search(r"replied to your send_message request [^\n]*:\n+([^\n]+)", text)
-    if has(text, "bot_reply") and note(text, "bot_replies") is None and answered:
-        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Result: " + answered.group(1)}})
+    # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn. Its fork reads the answer and hands
+    # nothing on, so it comes to the run's thread as it came, and the run's result uses it.
+    if "What your thread asked for comes back here" in text:
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     run_ask = re.search(r"^RUN_ASK (\S+) (.+)$", text, re.M)

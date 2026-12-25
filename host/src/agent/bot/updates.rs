@@ -563,7 +563,7 @@ impl Actor {
         self.close_seg();
         let saved = self.add(EntryKind::Agent, turn, data);
         if self.cfg.in_box() && !crate::chat::work::direct(&self.hub, &self.cfg) {
-            // A local bubble cannot replace a separate report owed to the coordinator.
+            // A local bubble cannot replace the report its bot waits for.
             saved.ok_or_else(|| anyhow::anyhow!("couldn't save the message"))?;
             self.last_text = None;
         } else {

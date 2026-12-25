@@ -7,14 +7,14 @@
 pub mod submission;
 pub mod timeline;
 mod words;
-use super::{BotReply, conversation};
+use super::{BotReply, Hold, conversation};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::chat::{memory, rounds, work};
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag};
-use crate::store::rounds::records::{How, News, Record, of_round, of_work};
+use crate::store::rounds::records::{Holds, How, News, Record, of_round, of_work};
 use crate::store::rounds::{Change, Question, Reported, Said};
 use crate::store::{BotConfig, Put};
 use codync_agent::acp::truncate;
@@ -41,6 +41,10 @@ with the user's work. Your final reply goes to the user in this chat.";
 
 /// What a thread that is given its records is told.
 const THREAD_WOKEN: &str = "Carry on with your task with this in mind.";
+
+/// What a thread whose agent can't work as carefully as an answer to it needs is told instead.
+const CANT_HOLD: &str = "An answer to the request you sent with send_message came, but your agent has no mode careful \
+enough to read it here. Go on without it, and say in your last message that you couldn't read it.";
 
 /// Which record of a home something is of.
 pub(in crate::chat) struct Of {
@@ -88,9 +92,25 @@ pub(in crate::chat) fn coming(
             topic: said.topic.clone(),
             work,
             hops: said.hops,
+            answers: answers(hub, talk, &me, of.round, said),
             ..News::new(how, to["name"].as_str().unwrap_or(&talk.name), truncate(&said.text, MAX_BYTES), level)
         },
         to,
+    })
+}
+
+/// What holds the turn of `me`, a thread, that reads `said` from round `round` of `talk`, where it answers something the
+/// thread asked there itself: what the rules let the other side do with it now, and what was said on the way. A bot's
+/// chat is never held by its forks' words.
+fn answers(hub: &Hub, talk: &BotConfig, me: &BotConfig, round: i64, said: &Said) -> Option<Holds> {
+    let asked = me.in_box()
+        && hub.store.answered_in(&talk.id, round, &me.id).unwrap_or_else(|error| {
+            tracing::warn!(page = %talk.id, error = format!("{error:#}"), "couldn't look at what a thread asked");
+            true
+        });
+    asked.then(|| Holds {
+        level: crate::access::stricter(conversation::rules(hub, talk, &me.id).without_row(), said.stamp),
+        own_row: conversation::is_under_own_row(hub, talk),
     })
 }
 
@@ -136,30 +156,34 @@ pub fn report_home(hub: &Hub, bot: &str, page: Option<&str>, report: &work::Repo
     }
 }
 
-/// How `question` ended comes to `bot`'s home as it came: no fork of its could read it. Whoever asked has it then.
-pub(in crate::chat) fn answer_home(hub: &Hub, bot: &str, question: &Question) {
-    let reply = BotReply::of(hub, question, bot);
+/// How `question` ended comes to `home`, a bot's chat or a thread, as it came: no fork of its could read it. Whoever asked
+/// has it then.
+pub(in crate::chat) fn answer_home(hub: &Hub, home: &str, question: &Question) {
+    let reply = BotReply::of(hub, question, home);
+    let is_thread = hub.store.bot(home).ok().flatten().is_some_and(|row| row.config.in_box());
+    let holds = || Holds { level: reply.hold().of_answer().without_row(), own_row: reply.is_under_own_row() };
     let level = rounds::told_at(question, &reply);
     let coming = Coming {
-        home: bot.to_owned(),
+        home: home.to_owned(),
         id: of_round(&question.page, question.round),
         page: question.page.clone(),
         news: News {
-            at: at(hub, &question.page, bot),
+            at: at(hub, &question.page, home),
             hops: reply.hops(),
+            answers: is_thread.then(holds),
             ..News::new(How::Failed, &question.name, truncate(&reply.words(), MAX_BYTES), level)
         },
         to: json!({"id": question.page, "name": question.name, "state": question.state}),
     };
     let heard = |c: &mut Change<'_>| {
         if let Some(mut kept) = c.question(&question.id)?.filter(|q| !q.waits()) {
-            (kept.heard, kept.answer) = (true, None);
+            (kept.heard, kept.answer, kept.waiter) = (true, None, None);
             c.save(&kept)?;
         }
         Ok(())
     };
     if keep(hub, &coming, heard) {
-        wake(hub, bot);
+        wake(hub, home);
     }
 }
 
@@ -184,8 +208,7 @@ fn keep(hub: &Hub, coming: &Coming, also: impl FnOnce(&mut Change<'_>) -> anyhow
 /// Wakes `home` for what it should read at once: a bot's chat by a turn, a thread that works by words it reads at its
 /// next step. What can wait doesn't, and nothing takes up a thread's ended work again: it reads that when it works next.
 pub(in crate::chat) fn wake(hub: &Hub, home: &str) {
-    let news = unread(hub, home);
-    if !news.iter().flat_map(|record| &record.news).any(|news| !news.reading && news.how.wakes()) {
+    if !brings(hub, home) {
         return;
     }
     let Some(row) = hub.store.bot(home).ok().flatten().filter(|row| !row.deleted) else { return };
@@ -203,6 +226,11 @@ pub(in crate::chat) fn before_words(hub: &Arc<Hub>, thread: &str) {
     if let Some(row) = hub.store.bot(thread).ok().flatten().filter(|row| !row.deleted) {
         to_thread(hub, &row.config);
     }
+}
+
+/// Whether something that `home` should read at once waits for it.
+pub(in crate::chat) fn brings(hub: &Hub, home: &str) -> bool {
+    unread(hub, home).iter().flat_map(|record| &record.news).any(|news| !news.reading && news.how.wakes())
 }
 
 fn unread(hub: &Hub, home: &str) -> Vec<Record> {
@@ -227,22 +255,51 @@ fn to_thread(hub: &Arc<Hub>, thread: &BotConfig) {
         let news: Vec<&News> = record.news.iter().filter(|news| !news.reading && !taken.contains(&news.id)).collect();
         let Some(last) = news.last() else { continue };
         let ids: Vec<String> = news.iter().map(|news| news.id.clone()).collect();
-        let told = format!("{}\n\n{THREAD_WOKEN}", prompt(&news, memory::on(thread)));
-        let line = format!("{}: {}", last.from, truncate(&last.text, LINE_BYTES));
+        let hold = holds(hub, &news);
+        let held = hub.ceilings.can_hold(&hub.store, thread, hold.access());
+        let (told, line, hold) = if held {
+            let told = format!("{}\n\n{THREAD_WOKEN}", prompt(&news, memory::on(thread)));
+            (told, line_of(last), hold)
+        } else {
+            // It hears that the wait is over, never the words.
+            (CANT_HOLD.to_owned(), CANT_HOLD.to_owned(), Hold::FREE)
+        };
+        let own_row = held && news.iter().any(|news| news.answers.is_some_and(|holds| holds.own_row));
         let capsule = record.capsule.as_ref().and_then(|id| hub.store.entry(id)).map(|e| e.data).unwrap_or_default();
         let id = entry_of(last);
-        let words = work::Concluded { id: &id, line: &line, told: &told, capsule: &capsule };
+        let words = work::Concluded { id: &id, line: &line, told: &told, capsule: &capsule, hold, own_row };
         let given = work::conclude(hub, thread, &words)
             .and_then(|posted| hub.change_rounds(|c| c.posted(&thread.id, &record.id, &record.page, &posted, &ids)));
         match given {
-            Ok(()) => news.iter().for_each(|news| delivered(hub, "thread", news)),
+            Ok(()) => {
+                // What it asks next is one more round of the chain (`limit::hops`).
+                hub.work.carry(&thread.id, news.iter().map(|news| news.hops).max().unwrap_or(0));
+                for news in &news {
+                    delivered(hub, "thread", news);
+                }
+            }
             // It reads them when it works again.
-            Err(error) if analytics::category(&error) == work::TASK_ENDED => return,
+            Err(error) if analytics::category(&error) == work::NOT_WORKING => return,
             Err(error) => {
                 tracing::warn!(thread = %thread.id, error = format!("{error:#}"), "couldn't hand a thread its records");
             }
         }
     }
+}
+
+/// What the thread shows of `news` where it was told. What came as it was says whose it is.
+fn line_of(news: &News) -> String {
+    let text = truncate(&news.text, LINE_BYTES);
+    if text.starts_with(&news.from) { text } else { format!("{}: {text}", news.from) }
+}
+
+/// What holds the turn that reads `news` as words, as this computer's own row is now.
+fn holds(hub: &Hub, news: &[&News]) -> Hold {
+    let of = |holds: Holds| {
+        let row = if holds.own_row { conversation::own_row(hub) } else { codync_network::Access::Allow };
+        Hold::message(holds.level).with_row(row)
+    };
+    news.iter().filter_map(|news| news.answers).fold(Hold::FREE, |hold, news| hold.joined(of(news)))
 }
 
 /// What a home's turn reads of its records.
@@ -260,12 +317,20 @@ pub struct Taken {
 }
 
 /// What `home` hasn't read, for its turn that starts now, which nothing else hands it until that turn has it
-/// ([`reading`]) or is over ([`read_over`]). None when it has read everything.
+/// ([`reading`]) or is over ([`read_over`]). None when it has read everything. An answer to what a thread
+/// asked holds the turn that reads it, so it goes to it as words of its own ([`to_thread`]).
 pub fn take(hub: &Hub, home: &str) -> Option<Taken> {
     let mut held = hub.taken_home.locked();
     held.remove(home);
     let records = unread(hub, home);
-    let news: Vec<&News> = records.iter().flat_map(|record| &record.news).filter(|news| !news.reading).collect();
+    let (answers, news): (Vec<&News>, Vec<&News>) =
+        records.iter().flat_map(|record| &record.news).filter(|news| !news.reading).partition(|n| n.answers.is_some());
+    if !answers.is_empty()
+        && let Some(hub) = hub.me()
+    {
+        let home = home.to_owned();
+        tokio::task::spawn_blocking(move || wake(&hub, &home));
+    }
     let ids: Vec<String> = news.iter().map(|news| news.id.clone()).collect();
     if !ids.is_empty() {
         held.insert(home.to_owned(), ids.clone());
@@ -395,6 +460,16 @@ fn given(hub: &Hub) {
 pub fn restore(hub: &Hub) {
     for home in hub.store.homes_with_news().unwrap_or_default() {
         wake(hub, &home);
+    }
+}
+
+/// What a working thread should have read at once and wasn't given is handed to it again: it is given each once. A chat
+/// whose turn fails on its records isn't asked over and over.
+pub fn again(hub: &Hub) {
+    for home in hub.store.homes_with_news().unwrap_or_default() {
+        if hub.store.bot(&home).ok().flatten().is_some_and(|row| row.config.in_box()) {
+            wake(hub, &home);
+        }
     }
 }
 

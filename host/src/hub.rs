@@ -783,6 +783,9 @@ impl Hub {
         for s in news.shown.iter().filter(|s| s.added) {
             self.order_on_message(&s.entry);
         }
+        for s in news.shown.iter().filter(|s| crate::chat::decision::is_card(&s.entry)) {
+            self.cards_changed(&s.entry.bot_id);
+        }
         for page in &news.releveled {
             self.emit_bot(page);
         }

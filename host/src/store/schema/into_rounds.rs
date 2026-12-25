@@ -18,14 +18,14 @@ use super::super::rounds::{
     Running, Said, SideState, State, UnderWay, Via,
 };
 use super::super::{Entry, EntryKind, INTERRUPTED, Lane, group_chat_member, is_side_id, next_rev, now_ms};
+use super::into_homes::thread_of;
 use super::into_records::{Conclusion, WAITING, waits};
 use crate::access::{Level, stricter};
 use crate::chat::team::conclusion::outward;
 use crate::chat::team::{RequestStatus, query_prompt};
 use crate::chat::uploads;
 use crate::chat::work::level::{FIELD, stamp};
-use crate::chat::work::peer::FROM;
-use crate::chat::work::thread_reply::Asker;
+use crate::chat::work::names::{FROM, Signed};
 use anyhow::Result;
 use codync_network::Access;
 use rusqlite::{Connection, OptionalExtension, Params, Transaction, params};
@@ -678,7 +678,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
     } else {
         let peer = page.peer.as_ref().filter(|peer| peer.id == request.from).map(|peer| peer.name.clone());
         let name = peer.unwrap_or_else(|| name(from.as_ref(), &request.from));
-        Lead::Request { who: Asker::who(asker.as_ref(), &name), name, handle: request.from.clone() }
+        Lead::Request { who: Signed::who(asker.as_ref(), &name), name, handle: request.from.clone() }
     };
     let (state, reason) = match request.status {
         RequestStatus::Queued | RequestStatus::Sent => (State::Waiting, None),
@@ -686,6 +686,9 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         RequestStatus::Failed => (State::Failed, Some(Reason::Error)),
         RequestStatus::Cancelled => (State::Failed, Some(Reason::Stopped)),
     };
+    // A thread asked under its bot's name; one that is gone has nobody else to hear the answer.
+    let home = asker.as_ref().map(|asker| thread_of(c, &asker.bot_id, &asker.task_id)).transpose()?.flatten();
+    let home = home.unwrap_or_else(|| request.from.clone());
     let answer = if state == State::Answered { kept_at(c, &format!("{RELAYING}{}", entry.id))? } else { None };
     Ok(Question {
         id: request.id.clone(),
@@ -715,7 +718,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         lead: (request.status == RequestStatus::Queued).then_some(lead),
         hops: request.hops,
         waiter: asker.as_ref().map(|asker| waiting_thread(c, asker)).transpose()?.flatten(),
-        back: asker.map_or_else(|| Back::Bot { bot: request.from.clone() }, Back::Thread),
+        back: Back::Home { home, bot: request.from.clone() },
         asked: Levels::of_others(level(entry.data[FIELD].as_str())),
         begun: request.status != RequestStatus::Queued,
         under_way: None,
@@ -729,15 +732,11 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
 }
 
 /// The thread that asked `request`, if one did.
-fn asker(c: &Connection, entry: &Entry, request: &Request) -> Result<Option<Asker>> {
-    let Some(run) = &request.run else {
-        let asker: Option<Asker> = serde_json::from_value(entry.data[FROM].clone()).ok();
-        // What a sibling answers is the thread's alone (`team::tell_thread`).
-        return Ok(asker.map(|asker| Asker { to_chat: asker.to_chat && !is_side_id(&request.to), ..asker }));
-    };
+fn asker(c: &Connection, entry: &Entry, request: &Request) -> Result<Option<Signed>> {
+    let Some(run) = &request.run else { return Ok(serde_json::from_value(entry.data[FROM].clone()).ok()) };
     let title = tasks(c, &request.from)?.iter().find(|t| t["id"] == run.as_str()).map(|t| t["title"].clone());
     let title = title.and_then(|title| title.as_str().map(str::to_owned)).unwrap_or_default();
-    Ok(Some(Asker { task_id: run.clone(), title, bot_id: request.from.clone(), app: None, to_chat: true }))
+    Ok(Some(Signed { task_id: run.clone(), title, bot_id: request.from.clone(), app: None }))
 }
 
 /// `bot`'s box.
@@ -747,7 +746,7 @@ fn tasks(c: &Connection, bot: &str) -> Result<Vec<Value>> {
 }
 
 /// `asker`'s thread, while it works on the task it asked for: it waits for the answer.
-fn waiting_thread(c: &Connection, asker: &Asker) -> Result<Option<String>> {
+fn waiting_thread(c: &Connection, asker: &Signed) -> Result<Option<String>> {
     let tasks = tasks(c, &asker.bot_id)?;
     let task = tasks.iter().find(|t| t["id"] == asker.task_id.as_str() && t["status"] == "working");
     Ok(task.and_then(|task| task["thread"].as_str().map(str::to_owned)))
@@ -1021,7 +1020,7 @@ mod tests {
         db.run("INSERT INTO questions SELECT 'odd', page, round, asked_at, open, '{}' FROM questions", [])
             .run("UPDATE kv SET v = '22' WHERE k = 'schema'", []);
         let store = db.stops();
-        assert_eq!(store.kv_get("schema").as_deref(), Some("24"));
+        assert_eq!(store.kv_get("schema").as_deref(), Some("25"));
         assert!(store.question("fresh").expect("read").is_some());
     }
 
@@ -1193,7 +1192,7 @@ mod tests {
         assert!(store.question("away").expect("read").is_none(), "nobody waits for it here");
         assert_eq!(shown("away"), "failed");
         let sent = question("sent");
-        assert_eq!((sent.reason, sent.back), (Some(Reason::Restart), Back::Bot { bot: "b".into() }));
+        assert_eq!((sent.reason, sent.back), (Some(Reason::Restart), Back::Home { home: "b".into(), bot: "b".into() }));
         let lines = |page: &str| {
             let rows = store.history(page, i64::MAX, 30).expect("read");
             rows.iter().filter(|e| e.data["text"] == INTERRUPTED).count()
@@ -1510,7 +1509,7 @@ mod tests {
         assert_eq!(found(&store, "late").data[FIELD], "auto");
         assert_eq!(found(&store, "writing").data[FIELD], "auto", "its turn may run on and end with it");
         assert_eq!(kept(&store, "a"), [("Green.", Access::Allow)].map(own));
-        assert_eq!(store.kv_get("schema").as_deref(), Some("24"));
+        assert_eq!(store.kv_get("schema").as_deref(), Some("25"));
     }
 
     /// A host from before pages had a floor keeps the levels of its words beside them, also of those it writes until it
@@ -1620,7 +1619,7 @@ mod tests {
         ];
         assert_eq!(keys, kept);
         assert_eq!(found(&store, "ask").data["conversation"]["state"], "failed", "nobody holds that question any more");
-        assert_eq!(store.kv_get("schema").as_deref(), Some("24"));
+        assert_eq!(store.kv_get("schema").as_deref(), Some("25"));
     }
 
     /// Every message on a page of `CODYNC_UPGRADE_DB`, a copy of a real database at an older schema, stays at least as

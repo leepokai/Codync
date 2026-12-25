@@ -195,7 +195,6 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
         ("chat", "work_status") => Some((I::Task, "Check tasks".into())),
         ("chat", "report_conclusion") => Some((I::Task, "Report conclusion".into())),
         ("chat" | "codync", "send_message") => match input["to"].as_str() {
-            Some("coordinator") => Some((I::Question, "Ask the coordinator".into())),
             Some(to) if to.starts_with("thread:") => {
                 let id = &to["thread:".len()..];
                 with(

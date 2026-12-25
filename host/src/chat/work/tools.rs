@@ -46,7 +46,7 @@ fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
 /// the bot there, as its own chat is, but for `send_message` to a bot in a group the user made: the room is in the open,
 /// where bots talk by @-mention (two bots' conversation is where `send_message` goes). A thread on a routine run is its bot
 /// there, as that turn was when it ran in the chat (a run saves its progress and sets follow-ups); any other thread is
-/// for asking other bots alone (`thread_reply`).
+/// for asking other bots alone (`asks`).
 pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
     let Some(cfg) = hub.store.bot(bot)?.map(|row| row.config).filter(BotConfig::is_thread) else {
         return Ok(bot.to_owned());
@@ -62,7 +62,7 @@ pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
         }
         return Ok(cfg.owner().to_owned());
     }
-    let team = TEAM.contains(&what) && super::thread_reply::may_ask(&cfg);
+    let team = TEAM.contains(&what) && super::asks::may_ask(&cfg);
     if !team && sources::source_of(&hub.store, &cfg).own() {
         refuse_in_thread(hub, bot, what)?;
     }
@@ -91,7 +91,7 @@ fn chat_only(name: &str) -> bool {
 }
 
 /// Whether `chat`'s `chat` server answers tool `name` (every chat but a plan thread lists them all, `mcp::chat_tools`):
-/// a bot's every tool (`ask_chat` refuses a chat itself), a thread's none of the [`chat_only`] ones.
+/// a bot's every tool , a thread's none of the [`chat_only`] ones.
 pub fn thread_may(chat: ChatOf, name: &str) -> bool {
     use super::plan::tools::{IN_PLAN, IN_PLAN_SIDE, OPEN, PLAN_ONLY};
     match chat {
@@ -200,7 +200,9 @@ fn call_now(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Valu
         "steer_task" => {
             // A turn that winds down after a Stop changes no work any more (the others say so in their own count).
             crate::chat::rounds::check_open(hub, chat)?;
-            steer_task(hub, bot, users_words(hub, chat), args)
+            let steered = steer_task(hub, bot, users_words(hub, chat), args)?;
+            crate::chat::rounds::acted(hub, chat);
+            Ok(steered)
         }
         UPDATE => update_task(hub, chat, args),
         "work_status" => status(hub, bot),
@@ -404,8 +406,17 @@ fn admit(hub: &Hub, chat: &str, args: &Value) -> Result<Admitted, Refusal> {
     task.setup.place = place;
     let cap = cfg.limits.count(crate::store::LimitKey::WaitingTasks);
     let owner = cfg.id;
-    let id = tasks::change(hub, &owner, |tasks| Ok(place_task(tasks, task, cap)))
-        .map_err(|error| (Admission::Failed, error))??;
+    let id = tasks::change(hub, &owner, |tasks| {
+        // What the thread it follows asked can't wait for what waits for that thread.
+        let (after, place) = (task.after.clone(), task.asked_from.first_mut());
+        if let (Some(after), Some(place)) = (after, place)
+            && update::keeps_waiting(hub, tasks, &after, place.question.as_deref())
+        {
+            place.question = None;
+        }
+        Ok(place_task(tasks, task, cap))
+    })
+    .map_err(|error| (Admission::Failed, error))??;
     // Stopping the chat's turn that added it drops it; a group's task starts at once (its room turn takes no seat).
     if group.is_none() {
         hub.work.added.locked().entry(owner.clone()).or_default().push(id.clone());
@@ -557,6 +568,7 @@ fn updated(hub: &Arc<Hub>, bot: &str, chat: &str, args: &Value) -> Result<Done> 
         by_user: users_words(hub, chat).is_some(),
     };
     let (task, state) = update::update(hub, &owner, id, &update)?;
+    crate::chat::rounds::acted(hub, chat);
     let mut note = None;
     let named = match title {
         None => "none",
@@ -895,10 +907,7 @@ mod tests {
             .expect("told");
         assert_eq!(told["status"], "working");
         let posted = hub.store.history("thread-p", i64::MAX, 10).expect("its transcript");
-        assert!(
-            posted.iter().any(|e| crate::chat::work::Passed::of(&e.data) == Some(crate::chat::work::Passed::Told)),
-            "shown as passed on"
-        );
+        assert!(posted.iter().any(|e| crate::chat::work::is_passed_on(&e.data)), "shown as passed on");
 
         // Its turn ended: the words reopen it, to plan on with them.
         let told = call_now(&hub, "b1", UPDATE, &json!({"task": "p2", "text": "continue planning"})).expect("told");

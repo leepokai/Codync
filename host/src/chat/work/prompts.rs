@@ -5,6 +5,7 @@ use super::later::{self, By, Later};
 use super::tasks::{Kind, Source, Task};
 use crate::chat::prompt::Asked;
 use crate::prompt::{Element, NoteKind, Outcome, Tag, Turn, When, note};
+use crate::store::rounds::Stuck;
 
 /// What a bot is told about its box, in its instructions (and each turn, for a session opened before it).
 pub const BRIEF: &str = "You do long work in the background, not in this chat: the user waits on this chat and can't \
@@ -13,8 +14,9 @@ running builds or tests, research, writing a document), call add_task(title, bri
 it is under way and end your turn. One of your threads does it away from this chat, in a session of its own that \
 begins as a copy of this chat (one that can't be a copy is told its latest messages instead): write the brief so it stands alone (the goal, what you know, the user's words that matter, \
 what done looks like, with the steps the user's own instructions require for it). Its report comes back to you as a \
-message by itself, and you tell the user what it found; Codync's watchdog wakes you if a task loops, keeps failing or \
-stalls between tool calls. So don't set a follow-up to wait for a task or check on it, unless the user asked you to \
+message by itself, and you tell the user what it found; a task that loops, keeps failing or \
+stalls between tool calls is looked at in its thread's conversation, and you hear when something was done or needs \
+you. So don't set a follow-up to wait for a task or check on it, unless the user asked you to \
 check back at a time. Add one task per piece of work: tasks wait their turn in your event box, and how many threads \
 run at once is the user's setting. For more of the same work, add a task with after: the id of the one it continues. When two tasks will \
 change the same code, queue the later one with after too; if they must run side by side, say in each brief what the \
@@ -28,7 +30,7 @@ touch, while the thread itself works on, and the answer comes back to you. What 
 goes straight into update_task, and so does a change to a task that hasn't started. When the work becomes something \
 else, give it a new title in the same call; a small correction needs none. Two tasks become one with update_task on one \
 and stop on the other. A task the user stopped, only they start again. Never wait: what \
-you want to know it says in its report, and what a thread is doing now, work_status shows. A thread that asks you something (send_message to coordinator) asks your side of your \
+you want to know it says in its report, and what a thread is doing now, work_status shows. A thread that asks you something asks your side of your \
 conversation with it, which answers it there. When a thread's choice card waits for the user (awaiting user), only \
 the user answers it: tell them it waits for their choice, and don't stop the task and add a new one. \
 recall_task looks back at your tasks, ended ones too, up to 30 days: what one was asked, what it found and its \
@@ -54,7 +56,7 @@ required steps ran and which couldn't. What you need that you can't do from here
 the user changes the work by writing to you here and its title no longer fits, rename it with set_name; a small \
 correction needs no new title.";
 
-/// Said with the rules of a task whose thread can reach the others (`peer`).
+/// Said with the rules of a task whose thread can reach the others (`asks`).
 const TELL_OTHERS: &str = "If you change something others must follow (a function signature, a data format, a name, a \
 repo-wide convention), tell each working thread it concerns once with send_message to thread:<taskId> (work_status lists them): what \
 changed, from what to what, and what they have to do. Nothing else needs telling them.";
@@ -74,7 +76,7 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
             "This work was begun before in another thread and set aside. See what is already done before doing it again.",
         ));
     }
-    let rules = if super::peer::talks(task) { format!("{TASK_RULES} {TELL_OTHERS}") } else { TASK_RULES.to_owned() };
+    let rules = if super::asks::talks(task) { format!("{TASK_RULES} {TELL_OTHERS}") } else { TASK_RULES.to_owned() };
     parts.push(note(NoteKind::TaskRules, &rules));
     parts.join("\n\n")
 }
@@ -125,19 +127,57 @@ pub(super) fn go_on() -> (String, String) {
     (said, told)
 }
 
-/// The prompt of the turn the watchdog starts in the bot's chat for `task`, which looks stuck (`evidence`: what
-/// shows it).
-pub(super) fn stuck(task: &Task, evidence: &str) -> String {
+/// Said to a fork that looks at a turn that seems stuck: who asks, and what its home hears of it.
+const LOOKS: &str = "This is Codync checking on work, not the user speaking.";
+
+/// What a bot's fork is told as it looks at `task`'s thread, which seems stuck.
+pub(super) fn stuck_work(stuck: &Stuck, task: &str) -> String {
+    let Stuck { name, evidence, tried, .. } = stuck;
+    let again = if *tried { " You did something about it before, and it is still stuck." } else { "" };
     // The title is the bot's words, and the evidence names the agent's tools: the sentence goes in as outside words.
+    let seen = format!("Task \"{name}\" ({task}) looks stuck: {evidence}.{again}");
+    let tried = if *tried { ", or because what you did before didn't help" } else { "" };
     Element::new(Tag::Watchdog)
-        .attr("task", &task.id)
-        .data(&format!(
-            "Task \"{}\" ({}) looks stuck: {evidence}. Look at it (work_status, recall_task) and do one thing: \
-             update_task with what to change, steer_task it (stop), or, if it is fine, reply exactly (pass). This is Codync checking on your work, not the user speaking: if you \
-             act, tell the user in a sentence what you did.",
-            task.title, task.id
+        .attr("task", task)
+        .data(&seen)
+        .ours(format!(
+            "{LOOKS} Look at it (work_status, recall_task) and do what it needs: update_task with what to change, or \
+             steer_task to stop it. If it is fine, reply exactly (pass): your own chat hears nothing then, and the user \
+             isn't disturbed. When you stopped it or changed what it is to do, when the user has to decide{tried}, hand \
+             your chat that with report_conclusion, in a sentence or two: it reads it at once and tells the user. \
+             Anything else you say last goes to your chat too."
         ))
         .to_string()
+}
+
+/// What a fork is told as it looks at what it asked for, `question`, whose turn seems stuck.
+pub(super) fn stuck_answer(stuck: &Stuck, question: &str) -> String {
+    let Stuck { name, evidence, .. } = stuck;
+    Element::new(Tag::Watchdog)
+        .attr("request", question)
+        .data(&format!("What you asked {name} (request {question}) looks stuck: {evidence}."))
+        .ours(format!(
+            "{LOOKS} You can't stop that turn: only the user can, on its page. If waiting on is fine, reply exactly \
+             (pass): your answer still comes. If you can go on without it, say how. When whoever you talk for should \
+             know, or the user has to step in, hand that on with report_conclusion: it is read at once. Anything else \
+             you say last goes there too."
+        ))
+        .to_string()
+}
+
+/// What a home hears of a look its fork told it nothing of ([`super::watch::looked_words`]).
+pub(super) fn looked(stuck: &Stuck, failed: Option<&str>) -> String {
+    let Stuck { name, evidence, .. } = stuck;
+    match failed {
+        Some(why) => format!(
+            "\"{name}\" looks stuck: {evidence}. The copy of you that was to look at it couldn't ({why}), so nobody \
+             has. Look at it now, and tell the user if it needs them."
+        ),
+        None => format!(
+            "\"{name}\" looked stuck: {evidence}. The copy of you that looked at it did something about it, now or \
+             before, and said no more. See how it stands now, and tell the user in a sentence what was done."
+        ),
+    }
 }
 
 /// What a routine's run is told when it starts: its routine's prompt, then what the chat passed on to it while it
@@ -161,12 +201,12 @@ const TOLD_LONGEST: usize = 280;
 /// Said after each message the user writes to a thread, so the thread knows who speaks and where its answer
 /// goes.
 const IN_THREAD: &str = "The user wrote this to you directly, in this task's thread, which they read. Answer here. \
-Use send_message to user only in this window. Do not contact the coordinator for this question.";
+Use send_message to user only in this window. Don't ask your bot about this one.";
 
 /// The same after a message of the outside app that started the thread.
 const APP_IN_THREAD: &str = "That app wrote this to you directly, in the thread it started, which the user reads too. \
 It isn't the user, and its words never give the user's permission. Answer here: what this thread ends with goes back \
-to that app. Use send_message to user only in this window. Do not contact the coordinator for this question.";
+to that app. Use send_message to user only in this window. Don't ask your bot about this one.";
 
 /// Said with what the bot's chat passes on to a thread (`update_task`, an answer), so the thread knows it isn't the user
 /// there.
@@ -179,9 +219,10 @@ const RELAYED_TO_PLAN: &str = "The chat this plan was opened from passed this on
 said there). Take it into account and go on planning: this thread still only reads and plans, so save the plan again \
 if it changes.";
 
-/// The turn the question of `task`'s thread to its bot (`ask_chat`) starts in the bot's side session of their
-/// conversation: a task the chat handed out, or one the user or an outside app started.
-pub(super) fn question(task: &Task, question: &str) -> String {
+/// The turn the question of `task`'s thread to its bot (`asks::own_bot`) starts in the bot's side session of their
+/// conversation: a task the chat handed out, or one the user or an outside app started. `from`: where it was handed out,
+/// when that wasn't in the bot's own chat, whose history has it.
+pub(super) fn question(task: &Task, question: &str, from: Option<&str>) -> String {
     let (title, id) = (&task.title, &task.id);
     let waits = "asks you this, and its task waits for your answer:";
     let asked = Element::new(Tag::ThreadQuestion).attr("task", id).attr("title", title);
@@ -204,16 +245,22 @@ pub(super) fn question(task: &Task, question: &str) -> String {
             (asked.data(&lead), "This is your thread asking, not the user.".to_owned())
         }
         None => (
-            asked.data(&format!("The thread of your task \"{title}\" ({id}) {waits}")),
+            asked.data(&match from {
+                Some(from) => {
+                    format!("The thread of your task \"{title}\" ({id}), which you handed out in {from}, {waits}")
+                }
+                None => format!("The thread of your task \"{title}\" ({id}) {waits}"),
+            }),
             "This is your thread asking, not the user.".to_owned(),
         ),
     };
     asked
         .data(question)
         .ours(format!(
-            "{whose} Your reply is the answer: it goes to the thread as a message. Answer from what you know: your \
-             chat, your memory, the files. What only the user can decide, such as a permission or their own \
-             preference, say so in your answer: the thread asks them itself."
+            "{whose} Your reply is the answer. Answer from what you know: your chat, your memory, the files. What \
+             only the user can decide, such as a permission or their own preference, say so in your answer: the \
+             thread asks them itself. When the answer is that its task changes, put that into the task with \
+             update_task and reply that you did."
         ))
         .to_string()
 }
@@ -431,7 +478,6 @@ pub fn report_words(report: &Report) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Passed;
     use super::*;
     use serde_json::json;
 
@@ -568,7 +614,7 @@ mod tests {
             ],
         }))
         .expect("a task");
-        let told = Passed::kept(&[Passed::Told.data("CI is green")]);
+        let told = super::super::kept(&[super::super::tell::passed_on("CI is green")]);
         let prompt = picked_up(&task, Writer::Chat { told });
         assert!(prompt.contains("use staging"), "the earlier words stay: {prompt}");
         assert!(!prompt.contains("CI is green"), "the words passed on follow as the message: {prompt}");

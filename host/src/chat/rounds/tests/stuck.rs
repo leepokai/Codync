@@ -1,0 +1,165 @@
+//! A side's look at a turn that seems stuck: its chat hears what it did or needs, and that nobody could look, wherever a
+//! host stops; it hears nothing where all is well.
+
+use super::*;
+use crate::store::rounds::{Stuck, StuckTurn};
+
+impl Talk {
+    /// Bo handed task `t` to a thread of his on this page, whose turn looks stuck.
+    fn stuck() -> Self {
+        let talk = Self::new();
+        talk.works("b", "t", None, None);
+        let mut tasks: Vec<Value> = talk.hub.store.kv_get_json("work.b").unwrap();
+        tasks[0]["thread"] = "thread-t".into();
+        talk.hub.store.kv_set_json("work.b", &tasks).unwrap();
+        talk
+    }
+
+    /// The watchdog has Bo's fork look at it.
+    fn flags(&self, tried: bool) {
+        let stuck = Stuck {
+            turn: StuckTurn::Work { task: "t".into(), thread: "thread-t".into() },
+            name: "Build".into(),
+            evidence: "it has called \"Read\" 6 times in a row".into(),
+            level: Access::Allow,
+            hops: 2,
+            tried,
+        };
+        assert!(watchdog(&self.hub, "b", &self.page, stuck));
+    }
+
+    /// What Bo's chat should read at once.
+    fn wakes_bos_chat(&self) -> Vec<String> {
+        let records = self.hub.store.unread_records("b").unwrap();
+        let news = records.into_iter().flat_map(|record| record.news);
+        news.filter(|news| news.how.wakes()).map(|news| news.text).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_look_that_finds_all_well_says_nothing_to_the_chat() {
+    let talk = Talk::stuck();
+    talk.flags(false);
+    let (side, mut turn) = talk.begins(&talk.page);
+    assert_eq!((side.as_str(), turn.asked.kind, turn.asked.hops), ("b", TurnKind::Watchdog, 2));
+    for said in ["Task \"Build\" (t) looks stuck: it has called", "steer_task", "report_conclusion", "(pass)"] {
+        assert!(turn.prompt.contains(said), "{}", turn.prompt);
+    }
+    turn.page.as_mut().unwrap().passes();
+    talk.ends("b", &turn, Ok(None), false);
+    assert!(talk.settles(&talk.page));
+    assert_eq!(talk.homes_hear(), Vec::<String>::new());
+}
+
+/// What the chat has to hear reaches it at once, however the fork marks it, and the fork's last words add nothing.
+#[tokio::test]
+async fn what_a_look_hands_on_wakes_the_chat_at_once() {
+    let talk = Talk::stuck();
+    talk.flags(false);
+    let (side, turn) = talk.begins(&talk.page);
+    acted(&talk.hub, &chats::id(&talk.page, "b"));
+    talk.hands_on(&talk.page, "b", "I stopped it: it read one file again and again.").unwrap();
+    assert_eq!(talk.wakes_bos_chat(), ["I stopped it: it read one file again and again."]);
+    talk.ends(&side, &turn, Ok(Some("Stopped.")), false);
+    assert!(talk.settles(&talk.page));
+    assert_eq!(talk.wakes_bos_chat().len(), 1);
+}
+
+/// Whatever becomes of a look that hands nothing on, its chat hears of it unless the look said that all is well.
+#[tokio::test]
+async fn no_look_goes_quiet_unless_it_said_all_is_well() {
+    type Went = fn(&Talk, &str, GroupTurn);
+    let went: [(&str, bool, Went); 6] = [
+        ("couldn't (no agent)", false, |talk, side, turn| talk.ends(side, &turn, Err("no agent"), false)),
+        ("couldn't (it ended without a word)", false, |talk, side, turn| talk.ends(side, &turn, Ok(None), false)),
+        ("Which branch?", false, |talk, side, turn| talk.ends(side, &turn, Ok(Some("Which branch?")), false)),
+        ("Changed it.", false, |talk, side, turn| {
+            acted(&talk.hub, &chats::id(&talk.page, side));
+            talk.ends(side, &turn, Ok(Some("Changed it.")), false);
+        }),
+        ("did something about it", false, |talk, side, mut turn| {
+            acted(&talk.hub, &chats::id(&talk.page, side));
+            turn.page.as_mut().unwrap().passes();
+            talk.ends(side, &turn, Ok(None), false);
+        }),
+        ("did something about it", true, |talk, side, mut turn| {
+            turn.page.as_mut().unwrap().passes();
+            talk.ends(side, &turn, Ok(None), false);
+        }),
+    ];
+    for (hears, tried, went) in went {
+        let talk = Talk::stuck();
+        talk.flags(tried);
+        let (side, turn) = talk.begins(&talk.page);
+        went(&talk, &side, turn);
+        assert!(talk.settles(&talk.page));
+        let heard = talk.wakes_bos_chat();
+        assert!(heard.len() == 1 && heard[0].contains(hears), "{hears}: {heard:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_look_that_never_ran_is_told_and_one_with_nothing_left_to_look_at_isnt() {
+    let talk = Talk::stuck();
+    talk.flags(false);
+    let (token, due) = talk.hub.rounds.next(&talk.page).unwrap();
+    turn::over(&talk.hub, &talk.page, token, &due, false, Err(anyhow!("no fork")));
+    assert!(talk.settles(&talk.page));
+    let heard = talk.wakes_bos_chat();
+    assert!(heard.len() == 1 && heard[0].contains("couldn't (no fork)"), "{heard:?}");
+
+    let talk = Talk::stuck();
+    talk.flags(false);
+    talk.works("b", "t", None, Some(Ok("Done.")));
+    talk.passes_over(&talk.page);
+    assert!(talk.settles(&talk.page));
+    assert_eq!(talk.wakes_bos_chat(), Vec::<String>::new());
+}
+
+/// The next host has the look again, before its turn, in it and after it was cut off twice.
+#[tokio::test]
+async fn a_look_outlasts_the_host_at_every_step() {
+    let talk = Talk::stuck();
+    talk.flags(false);
+    talk.restarts();
+    assert_eq!(talk.due(&talk.page).len(), 1, "it hadn't begun");
+    talk.begins(&talk.page);
+    talk.has_session(&talk.page, "b");
+    talk.restarts();
+    assert_eq!(talk.due(&talk.page).len(), 1, "cut off once, it goes on");
+    let (_, turn) = talk.begins(&talk.page);
+    assert_eq!(turn.asked.hops, 2);
+    talk.restarts();
+    assert_eq!(talk.due(&talk.page), Vec::<String>::new());
+    assert!(talk.settles(&talk.page));
+    let heard = talk.wakes_bos_chat();
+    assert!(heard.len() == 1 && heard[0].contains("nobody"), "{heard:?}");
+}
+
+/// A look that asked the thread goes on with the answer, whose turn has the last word.
+#[tokio::test]
+async fn a_look_that_asked_goes_on_with_the_answer() {
+    let talk = Talk::stuck();
+    talk.flags(false);
+    let (side, turn) = talk.begins(&talk.page);
+    let page = talk.asks("q", "b", "c", &With::from(&talk.page, None)).page;
+    talk.ends(&side, &turn, Ok(Some("I asked how far it is.")), false);
+    assert!(!talk.settles(&talk.page), "its answer is still to come");
+    talk.runs(&page, Ok(Some("A long test runs.")));
+    let (side, mut turn) = talk.begins(&talk.page);
+    turn.page.as_mut().unwrap().passes();
+    talk.ends(&side, &turn, Ok(None), false);
+    assert!(talk.settles(&talk.page));
+    assert_eq!(talk.wakes_bos_chat(), Vec::<String>::new());
+}
+
+/// The user stopped the talk: they know, and the next look finds what is still stuck.
+#[tokio::test]
+async fn a_look_on_a_page_the_user_stopped_says_nothing() {
+    let talk = Talk::stuck();
+    talk.flags(false);
+    let (side, turn) = talk.begins(&talk.page);
+    stop(&talk.hub, &talk.page);
+    talk.ends(&side, &turn, Err("cancelled"), false);
+    assert_eq!(talk.wakes_bos_chat(), Vec::<String>::new());
+}

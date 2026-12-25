@@ -73,10 +73,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
     // A turn a network rule holds to a ceiling calls only the host's tools that read or answer the user. `botId`
     // is whoever's turn calls, a thread included. The computer and connector servers are the agent's own tools, which
     // its mode holds. A thread's own `work_status` lists only threads at its level or below
-    // (`work::peer::level`), the level its ceiling comes from, so a ceiling doesn't hold it.
+    // (`work::asks::level`), the level its ceiling comes from, so a ceiling doesn't hold it.
     if BOT_TOOL_CALLS.contains(&method) {
         let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
-        if !(method == "chatCall" && work::peer::takes(hub, bot, name)?) {
+        if !(method == "chatCall" && work::asks::takes(hub, bot, name)?) {
             hub.ceilings.check_tool(bot, name)?;
         }
     }
@@ -141,12 +141,12 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "chatCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
             // A thread's `work_status` is its own, of its siblings (`work::peer`).
-            let peer = work::peer::takes(hub, bot, name)?;
+            let peer = work::asks::takes(hub, bot, name)?;
             if !peer {
                 work::refuse_chat_only(hub, bot, name)?;
             }
             if peer {
-                work::peer::status(hub, bot).await?
+                work::asks::status(hub, bot).await?
             } else if work::TOOLS.contains(&name) {
                 work::call(hub, bot, name, &b["arguments"]).await?
             } else if work::plan::tools::is_plan_tool(name) {

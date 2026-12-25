@@ -235,7 +235,8 @@ impl Actor {
         let mut taken: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for card in removed {
             let actor = work::card_actor(card);
-            if actor == self.cfg.id {
+            // The copy of a page's card goes alone: the page still has it.
+            if actor == self.cfg.id || decision::is_on_page(card) {
                 continue;
             }
             let pending = Status::of(&card.data) == Some(Status::Pending);

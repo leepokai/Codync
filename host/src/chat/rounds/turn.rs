@@ -4,7 +4,7 @@
 //! what came of it ([`rested`]).
 
 use super::ask::{self, End, Heard};
-use super::{Busy, Coming, Due, Handled, Left, Page, Pages, Speaking, Turn, go, opening, settle};
+use super::{Busy, Coming, Due, Handled, Left, Page, Pages, Speaking, Turn, cards, go, opening, settle, watch};
 use crate::access::stricter;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
@@ -15,7 +15,7 @@ use crate::hub::Hub;
 use crate::prompt::{NoteKind, note};
 use crate::store::rounds::records::{of_round, of_work};
 use crate::store::rounds::{
-    Back, Cause, ForHome, Levels, Question, Reason, Reported, Round, RoundState, Running, Said, State, Via,
+    Cause, ForHome, Levels, Question, Reason, Reported, Round, RoundState, Running, Said, State, Via,
 };
 use crate::store::{BotConfig, INTERRUPTED, Lane};
 use anyhow::{Result, anyhow};
@@ -41,6 +41,7 @@ impl Turn {
             brings: Levels::default(),
             left_out: false,
             own_row: false,
+            passed: false,
             begun: false,
             late: false,
         }
@@ -59,9 +60,11 @@ impl Turn {
     pub(super) fn on(self, page: &str, hops: u8) -> (GroupTurn, Ends) {
         let kind = match self.why {
             Cause::User => TurnKind::Room,
-            Cause::Question | Cause::Answers => TurnKind::Exchange,
+            Cause::Choice(_) if self.question.is_none() => TurnKind::Room,
+            Cause::Question | Cause::Answers | Cause::Choice(_) => TurnKind::Exchange,
             Cause::Report(_) | Cause::Background => TurnKind::Report,
             Cause::FollowUp(_) => TurnKind::FollowUp,
+            Cause::Watchdog(_) => TurnKind::Watchdog,
         };
         let (reply, ends) = oneshot::channel();
         let turn = GroupTurn {
@@ -139,6 +142,9 @@ fn side_of(hub: &Hub, talk: &BotConfig, side: &str) -> Result<BotConfig> {
 
 /// The turn `due` stood for never ran, so nobody waits for it.
 fn never_ran(hub: &Hub, page: &str, due: &Due, begun: bool, error: &anyhow::Error) {
+    if let Cause::Watchdog(stuck) = &due.why {
+        watch::not_looked(hub, page, &due.side, &stuck.turn, Some(error));
+    }
     let end = End::failed(Reason::NotStarted, team::no_reply::not_started(format!("{error:#}")));
     comes_to_nothing(hub, page, &due.side, &due.why, due.question.as_deref(), begun, &end);
 }
@@ -172,7 +178,14 @@ pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: O
         Cause::Report(reports) => hand_home(hub, side, page, question, &work::unread(&hub.store, side, reports)),
         Cause::Answers if !begun => home_with_answers(hub, page, side, question),
         Cause::FollowUp(id) if !begun => hub.routines.drop_group_follow_up(hub, id),
-        Cause::User | Cause::Question | Cause::Answers | Cause::FollowUp(_) | Cause::Background => {}
+        // What its home hears of a look goes by the round ([`watch::unsaid`]).
+        Cause::User
+        | Cause::Question
+        | Cause::Answers
+        | Cause::FollowUp(_)
+        | Cause::Choice(_)
+        | Cause::Watchdog(_)
+        | Cause::Background => {}
     }
 }
 
@@ -243,7 +256,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let afresh = state.turns == 0 && session;
     let open = hub.store.open_questions()?;
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
-    let for_user = of.why == Cause::User;
+    let for_user = is_for_user(&of.why, question);
     let whole = afresh || !session || for_user && state.left_out;
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole };
     // What its question's words carry holds this round too: those said there are in its own levels.
@@ -256,9 +269,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
                 analytics::capture(hub, Event::BotRequestStoppedStarting, serde_json::Map::new());
                 return Ok(Ready::Over);
             };
-            of.own_row = matches!(
-                &question.back, Back::Own { thread, .. } if work::ask_chat::is_under_own_row(hub, thread)
-            );
+            of.own_row = work::asks::is_under_own_row(hub, &question.asker, side);
             (opening::Lead::Asked(question), question.hops, Hold::FREE)
         }
         Cause::Answers => {
@@ -297,6 +308,20 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             hub.routines.resume_follow_up(&chats::id(&page, side), begun.chain);
             (opening::Lead::Work { prompt: begun.prompt, question }, begun.hops, Hold::FREE)
         }
+        Cause::Choice(answer) => {
+            let Some((prompt, card)) = cards::told(hub, &me, answer) else { return Ok(Ready::Over) };
+            of.late = question.is_none();
+            brings.join(&card);
+            (opening::Lead::Choice { answer, prompt, question }, question.map_or(0, |q| q.hops), Hold::FREE)
+        }
+        Cause::Watchdog(stuck) => {
+            let Some(prompt) = work::look_prompt(hub, side, stuck) else {
+                watch::not_looked(hub, &page, side, &stuck.turn, None);
+                return Ok(Ready::Over);
+            };
+            of.about = watch::about(hub, side, stuck);
+            (opening::Lead::Work { prompt, question: None }, stuck.hops, Hold::FREE)
+        }
         Cause::Background => {
             // What it was for is over already.
             if of.question.is_some() && question.is_none() {
@@ -323,6 +348,12 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     Ok(Ready::Runs { afresh })
 }
 
+/// Whether a turn for `why`, part of answering `question`, is for the user alone: they wrote there, or chose on a card
+/// that was set for nobody else.
+fn is_for_user(why: &Cause, question: Option<&Question>) -> bool {
+    *why == Cause::User || matches!(why, Cause::Choice(_)) && question.is_none()
+}
+
 /// `page`'s open round, which a turn there is part of. None is left once a Stop overtook the turn: what it was to read
 /// goes home then ([`ended`]).
 fn open_round(hub: &Hub, page: &str) -> Result<Round> {
@@ -339,7 +370,7 @@ pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
     let state = round.side(side);
     let question = of.question.as_ref().map(|id| hub.store.question(id)).transpose()?.flatten();
     let question = question.as_ref().filter(|q| q.waits());
-    let for_user = of.why == Cause::User;
+    let for_user = is_for_user(&of.why, question);
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole: true };
     let lead = turn.asked.lead.clone().unwrap_or_default();
     let said = opening::said(hub, &told, &opening::Lead::Made(lead), turn.asked.hold, of.brings.clone())?;
@@ -389,6 +420,9 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
             if reported.is_some() {
                 state.reported = reported;
             }
+            if let Cause::Choice(answer) = &of.why {
+                state.chosen.retain(|unread| unread != answer);
+            }
         })?;
         let asked = of.question.as_ref().filter(|_| of.why == Cause::Question);
         if let Some(mut question) = asked.map(|id| c.question(id)).transpose()?.flatten().filter(Question::waits) {
@@ -412,8 +446,10 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
         return;
     }
     // Once its round says so: whenever the host stops, one of the two has it still.
-    if let Cause::FollowUp(id) = &of.why {
-        hub.routines.follow_up_began(hub, id);
+    match &of.why {
+        Cause::FollowUp(id) => hub.routines.follow_up_began(hub, id),
+        Cause::Choice(answer) => cards::read(hub, side, answer),
+        _ => {}
     }
     // Its asker's list of what runs says so (none for a question of a bot or thread here).
     if let Some(question) = &of.question {
@@ -485,6 +521,9 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
             told &= question.is_some() || answered || round.state == RoundState::Open;
             told |= question.is_none() && state.handed_on;
             state.turn = runs;
+            if let Some(looks) = of.why.looks().filter(|_| of.question.is_none()) {
+                state.looked(looks, &watch::look_of(result, of.passed, turn));
+            }
             if told && !state.handed_on {
                 for (about, said, report) in owed {
                     state.owe_report(round.n, about, said, report);
@@ -513,8 +552,10 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         }
         Ok(Some(question))
     });
-    if matches!(of.why, Cause::User | Cause::Background)
-        && of.question.is_none()
+    // A card it put up had its alert.
+    if matches!(of.why, Cause::User | Cause::Choice(_) | Cause::Background)
+        && question.is_none()
+        && !cards::is_up(hub, page, side)
         && let Some(text) = &said
     {
         pages.page(page).reply = Some((side.to_owned(), text.clone()));
@@ -714,9 +755,8 @@ impl Outcome<'_> {
         };
         match pages.coming(hub, open, question, self.reports) {
             Coming::Turn => return Fate::Waits,
-            // A thread waits for its bot's word on its question, not for work that word led to.
-            Coming::Work if question.via != Via::AskChat => return Fate::UnderWay,
-            Coming::Work | Coming::Nothing => {}
+            Coming::Work => return Fate::UnderWay,
+            Coming::Nothing => {}
         }
         Fate::Over(match (text, original) {
             (Some(text), _) => End::Answered { text, held: self.held.clone(), shown: true },

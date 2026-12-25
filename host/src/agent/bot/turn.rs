@@ -479,7 +479,7 @@ impl Actor {
     /// question).
     fn told_to_thread(&self, entry_ids: &[String]) -> usize {
         let entries: Vec<_> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
-        work::Passed::kept(entries.iter().map(|e| &e.data))
+        work::kept(entries.iter().map(|e| &e.data))
     }
 
     /// A thread's turn for what the user wrote to its thread (`written`) begins: its task keeps their words for its
@@ -664,6 +664,11 @@ impl Actor {
             // text and the run still says nothing; any other reply that says something loses only the token.
             let pass: fn(&str) -> bool =
                 if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::only_passes };
+            if text.as_ref().is_some_and(|text| !text.trim().is_empty() && pass(text))
+                && let Some(page) = self.active_group.as_mut().and_then(|turn| turn.page.as_mut())
+            {
+                page.passes();
+            }
             if let Some(text) = text.filter(|text| !pass(text)) {
                 let said = crate::chat::group::without_parting_pass(&text);
                 if said.is_some() {
@@ -1063,6 +1068,7 @@ impl Actor {
                 crate::chat::group::TurnKind::Report => TurnSource::Host,
                 crate::chat::group::TurnKind::Exchange => TurnSource::Bot,
                 crate::chat::group::TurnKind::FollowUp => TurnSource::FollowUp,
+                crate::chat::group::TurnKind::Watchdog => TurnSource::Watchdog,
             }
         } else {
             self.host_turn.map_or(TurnSource::User, HostTurn::source)
@@ -1105,7 +1111,6 @@ const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
     match host_turn {
         None | Some(HostTurn::Opening | HostTurn::Own) => AlertSource::Reply,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
-        Some(HostTurn::Watchdog) => AlertSource::Watchdog,
         Some(HostTurn::Records { work: true }) => AlertSource::Report,
         Some(HostTurn::Records { work: false }) => AlertSource::Continuation,
     }

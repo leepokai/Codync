@@ -6,18 +6,20 @@
 use super::external::{Asked, StartedBy, Target};
 use super::later::{By, note, note_waiting};
 use super::tasks::{self, AskedFrom, Kind, Party, ReplyTo, Status, Task, TaskChat};
-use super::tell::{Passed, followed_by};
+use super::tell::{followed_by, passed_on};
 use super::thread::{self, Author, Refused, bots_own, post_to, take_up, thread_of};
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::chat::group::chats;
+use crate::chat::rounds;
 use crate::chat::team::{conclusion, conversation};
 use crate::hub::Hub;
-use crate::store::rounds::Via;
+use crate::store::rounds::{Question, Via};
 use crate::store::{BotConfig, now_ms};
 use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// What words did for the task they came to: `work_updated`'s `state`.
@@ -53,33 +55,31 @@ pub(super) fn update(hub: &Arc<Hub>, owner: &BotConfig, id: &str, update: &Updat
         conclusion::before_words(hub, &thread);
     }
     // Whether it had ended, and waits for a seat again.
-    let mut again = false;
+    let (mut again, mut waits_on_itself) = (false, false);
     let (task, updated, steer) = tasks::change(hub, bot, |tasks| {
         let last = tasks::last(tasks);
         let named = tasks::find(tasks, id)?.clone();
         may_change(&named)?;
         let next = followed_by(tasks, &named);
-        let task = tasks::find(tasks, next.as_deref().unwrap_or(id))?;
+        let now = next.unwrap_or_else(|| id.clone());
+        waits_on_itself = keeps_waiting(hub, tasks, &now, update.from.question.as_deref());
+        // Only waiting for an answer, with its place taken since: it is given the words as it goes on, once one is free.
+        super::dispatch::back_in_line(hub, owner, tasks, &now);
+        let task = tasks::find(tasks, &now)?;
         again = task.status.ended();
-        let from = asked_from(hub, bot, task, &update.from);
+        let from = asked_from(hub, bot, task, &update.from, waits_on_itself);
         let (updated, steer) = match task.status {
             Status::Waiting => {
                 note_waiting(task, By::Bot, update.text);
-                task.asked_too(from);
+                asks_too(task, from);
                 (Updated::Waiting, None)
             }
             // One that waits on the user (never saved so) works all the same.
             Status::Working | Status::NeedsYou => {
                 let thread = thread_of(&hub.store, task)?;
-                // The user talked to it there since its last report: from here on it owes one again.
-                if task.reply_to == ReplyTo::Thread {
-                    task.reply_to = ReplyTo::Source;
-                    task.asked_from = vec![from];
-                } else {
-                    task.asked_too(from);
-                }
-                let mut data = Passed::Told.data(update.text);
-                super::exchange::from_bot(hub, &thread, task, &mut data)?;
+                asks_too(task, from);
+                let mut data = passed_on(update.text);
+                super::outcome::from_bot(hub, &thread, task, &mut data)?;
                 let (entry, queued) = post_to(hub, &thread, data)?;
                 note(task, By::Bot, update.text);
                 (Updated::Working, queued.then_some((thread.id, entry.id)))
@@ -112,6 +112,10 @@ pub(super) fn update(hub: &Arc<Hub>, owner: &BotConfig, id: &str, update: &Updat
         }
         Ok((task.clone(), updated, steer))
     })?;
+    // Its own question: these words are what it hears of it.
+    if let Some(question) = asked_itself(hub, &task, update.from.question.as_deref()) {
+        rounds::answered_in_words(hub, &question);
+    }
     if let Some((thread, entry_id)) = steer {
         hub.send_cmd(&thread, Cmd::Steer { entry_id })?;
     }
@@ -121,20 +125,58 @@ pub(super) fn update(hub: &Arc<Hub>, owner: &BotConfig, id: &str, update: &Updat
     Ok((task, updated))
 }
 
+/// `from` is brought `task`'s report too. Where the user talked to its thread since its last one, it owes one again from
+/// here on.
+fn asks_too(task: &mut Task, from: AskedFrom) {
+    if task.reply_to == ReplyTo::Thread {
+        task.reply_to = ReplyTo::Source;
+        task.asked_from = vec![from];
+    } else {
+        task.asked_too(from);
+    }
+}
+
 /// `from` as `task` of `bot` keeps it. The bot's fork on its page with the task's own thread stands where the bot's chat
-/// does, whose report that page is brought too; and what that thread itself asked there can't wait for its work.
-fn asked_from(hub: &Hub, bot: &str, task: &Task, from: &AskedFrom) -> AskedFrom {
+/// does, whose report that page is brought too. `waits_on_itself`: its question isn't kept waiting ([`keeps_waiting`]).
+fn asked_from(hub: &Hub, bot: &str, task: &Task, from: &AskedFrom, waits_on_itself: bool) -> AskedFrom {
     let mut place = from.clone();
+    if waits_on_itself {
+        place.question = None;
+    }
     let Some(thread) = task.thread.as_deref() else { return place };
     let page = place.chat.group().and_then(|page| conversation::get(&hub.store, &page.id));
     if page.is_some_and(|page| [bot, thread].iter().all(|side| page.members.iter().any(|member| member == side))) {
         place.chat = TaskChat::Own;
     }
-    let asker = |id: &str| hub.store.question(id).ok().flatten().map(|question| question.asker);
-    if place.question.as_deref().and_then(asker).as_deref() == Some(thread) {
-        place.question = None;
-    }
     place
+}
+
+/// Question `id`, when the thread of `task` asked it itself.
+fn asked_itself(hub: &Hub, task: &Task, id: Option<&str>) -> Option<String> {
+    let question = hub.store.question(id?).ok().flatten().filter(Question::waits)?;
+    (task.thread.as_deref() == Some(&question.asker)).then_some(question.id)
+}
+
+/// Whether question `id` would wait for itself if it waited for task `task` of `tasks`: whoever asked it, or what it was
+/// asked for, is a thread that task needs. It goes on there, or after what that thread does, which goes on once it has its
+/// answer.
+pub(super) fn keeps_waiting(hub: &Hub, tasks: &[Task], task: &str, id: Option<&str>) -> bool {
+    let mut needs = HashSet::new();
+    let mut next = Some(task.to_owned());
+    while let Some(on) = next.take().and_then(|id| tasks.iter().find(|task| task.id == id)) {
+        needs.extend(on.thread.as_deref());
+        next = on.after.clone().filter(|_| !on.status.ended() && on.thread.is_none());
+    }
+    let mut asked = id.map(str::to_owned);
+    let mut seen = HashSet::new();
+    while let Some(id) = asked.take().filter(|id| seen.insert(id.clone())) {
+        let Some(question) = hub.store.question(&id).ok().flatten() else { break };
+        if needs.contains(question.asker.as_str()) {
+            return true;
+        }
+        asked = question.serves;
+    }
+    false
 }
 
 /// Whether the bot may give `task` new words: not the user's own thread, nor work the user stopped, nor a routine's run
@@ -432,7 +474,7 @@ pub(super) mod tests {
         let page = conversation::handed(&hub, "b1", "thread-1", "i1").expect("their page");
         for (id, asker) in [("theirs", "thread-1"), ("another", "b2")] {
             let question = json!({"id": id, "page": page.id, "round": 1, "entry": "e", "asker": asker, "name": "Mika",
-                "recipient": "b1", "state": "waiting", "via": "ownThread", "back": {"to": "bot", "bot": "b1"}, "hops": 1, "askedAt": 1});
+                "recipient": "b1", "state": "waiting", "via": "toBot", "back": {"to": "home", "home": asker, "bot": "b1"}, "hops": 1, "askedAt": 1});
             let question = serde_json::from_value(question).expect("a question");
             hub.store.change_rounds(|c| c.save(&question)).expect("saved");
         }
@@ -491,7 +533,7 @@ pub(super) mod tests {
         let given = read.iter().find(|entry| entry.data["relay"] == true).expect("given");
         assert_eq!(given.data["text"], "again\n\nthat one first");
         let now = task(&hub, "i2");
-        let ahead = later::before(&now, Passed::kept([&given.data].into_iter())).into_iter();
+        let ahead = later::before(&now, super::super::kept([&given.data].into_iter())).into_iter();
         assert_eq!(ahead.map(|later| later.text.as_str()).collect::<Vec<_>>(), ["earlier", "that one first"]);
     }
 

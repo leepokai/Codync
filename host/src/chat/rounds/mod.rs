@@ -12,10 +12,12 @@
 //! goes on from there ([`restore`]). Groups with several members keep their own path (`chat::group`).
 
 mod ask;
+mod cards;
 mod opening;
 mod restart;
 mod settle;
 mod turn;
+mod watch;
 
 #[cfg(test)]
 mod tests;
@@ -25,15 +27,19 @@ pub use ask::count_waiting;
 #[cfg(test)]
 pub(in crate::chat) use ask::tell;
 pub(in crate::chat) use ask::told_at;
-pub use ask::{Ask, End, Heard, ask, asked_of, end, gone, heard, task_over, waiting, waits, work_over};
-pub(crate) use ask::{answer, answering, end_after, open_questions, refused, takes_long, took, wait_over};
+pub use ask::{
+    Ask, End, Heard, WaitsFor, ask, asked_for_nothing, asked_of, end, gone, heard, task_over, waiting, waits, work_over,
+};
+pub(crate) use ask::{answer, answered_in_words, answering, end_after, open_questions, refused, takes_long, took};
+pub use cards::{choose, place as card_place, put_up, take_down};
 pub use opening::PAGE;
 pub use restart::{restore, sweep, waited_for};
 pub(crate) use settle::check_open;
 pub use settle::{Handing, forget, stop, submit};
 #[cfg(test)]
-pub use tests::{on_users_words, put_asked, put_waiting};
+pub use tests::{on_users_words, put_asked, turn_for_test};
 pub use turn::{Ready, ended, lost_session, nth, own_turn, ready, rested, started, summarized, taken_over};
+pub use watch::{Speaks, acted, flag, is_watched, speaking, watchdog};
 
 use crate::LockExt;
 use crate::analytics::{self, Event};
@@ -181,6 +187,8 @@ pub struct Turn {
     left_out: bool,
     /// Whether some of that comes under this computer's own row (`SideState::own_row`).
     own_row: bool,
+    /// Its last word was that it has nothing to add.
+    passed: bool,
     /// It began ([`started`]).
     begun: bool,
     /// Its question had ended before it began, so whoever asked hears nothing of what it reads.
@@ -201,6 +209,11 @@ impl Turn {
     /// The number of the round it is in, once [`ready`].
     pub const fn round(&self) -> i64 {
         self.round
+    }
+
+    /// Its last word was that it has nothing to add, which is said, unlike nothing at all.
+    pub const fn passes(&mut self) {
+        self.passed = true;
     }
 
     /// Whether its agent has its prompt ([`started`]).
@@ -364,7 +377,9 @@ impl Rounds {
         let next = pages.turns;
         let state = pages.all.get_mut(page)?;
         let first = |of: fn(&Due) -> bool| state.due.iter().position(of);
-        let at = first(|due| due.left.is_some()).or_else(|| first(|due| due.why == Cause::User)).unwrap_or(0);
+        let at = first(|due| due.left.is_some())
+            .or_else(|| first(|due| matches!(due.why, Cause::User | Cause::Choice(_))))
+            .unwrap_or(0);
         let Some(due) = state.due.remove(at) else {
             state.running = false;
             return None;
@@ -426,6 +441,11 @@ fn wake(hub: &Hub, page: &str, levels: &Levels, due: Due) -> bool {
             round.work = work;
             c.save_round(&round)?;
         }
+        if let Cause::Watchdog(stuck) = &due.why {
+            c.side(page, round.n, &due.side, |_, state| {
+                state.watch(stuck);
+            })?;
+        }
         Ok((round, opened))
     });
     if joined.is_ok() {
@@ -463,18 +483,19 @@ fn meant(hub: &Hub, page: &BotConfig, words: &Entry) -> Vec<String> {
 }
 
 /// The user writes `data` on `page`: the message, in the round it opens or joins, and a turn coming for whom it is meant
-/// ([`meant`]). They speak once [`user_wrote`] says so.
+/// ([`meant`]), who reads it as the answer to a card of theirs that waits there. They speak once [`user_wrote`] says so.
 pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value) -> anyhow::Result<Entry> {
     let mut pages = hub.rounds.locked();
-    let (id, round) = hub.change_rounds(|c| {
+    let (id, n, round) = hub.change_rounds(|c| {
         let (round, opened) = c.join(&page.id, USER, &Levels::default())?;
         let id = c.add(&Lane::main(&page.id), EntryKind::User, c.max_turn(&page.id)? + 1, data)?;
-        Ok((id, opened.then_some(round)))
+        Ok((id, round.n, opened.then_some(round)))
     })?;
     let entry = hub.store.entry(&id).ok_or_else(|| anyhow!("couldn't save the message"))?;
-    let state = pages.page(&page.id);
+    let waits = !pages.page(&page.id).speaking.is_empty();
     for side in meant(hub, page, &entry) {
-        state.add(Due::new(&side, Cause::User, None));
+        let answers = cards::typed(hub, &page.id, n, &side, &entry, waits);
+        pages.page(&page.id).add(answers.unwrap_or_else(|| Due::new(&side, Cause::User, None)));
     }
     drop(pages);
     if let Some(round) = round {

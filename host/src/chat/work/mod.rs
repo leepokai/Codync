@@ -14,24 +14,24 @@
 //!
 //! Here: a thread's life from its turn's end to its report. [`steer`] has what the user and the bot do to a task,
 //! [`tools`] the bot's tools ([`update`] new words for a task, [`tell`] how they reach its session, [`recall`] looking back,
-//! [`ask_chat`] a thread's question to its bot), [`prompts`] the words, [`worktree`] the git worktree of a thread that
+//! [`asks`] whom a thread may ask), [`prompts`] the words, [`worktree`] the git worktree of a thread that
 //! works beside another in one repository ([`fill`] what a new one is given), [`plain`] threads without a bot,
 //! [`watch`] the watchdog that wakes the bot for a thread that looks stuck, [`archive`] the threads that ended over a
 //! week ago.
 
 pub mod archive;
-pub mod ask_chat;
+pub mod asks;
 pub mod context_use;
 mod details;
 mod dispatch;
-mod exchange;
 pub mod external;
 mod fill;
 mod later;
 mod leftovers;
 pub mod level;
+pub mod names;
+mod outcome;
 mod overlap;
-pub mod peer;
 mod phase;
 pub mod plain;
 pub mod plan;
@@ -51,7 +51,6 @@ mod thread;
 mod thread_chain;
 mod thread_model;
 mod thread_options;
-pub mod thread_reply;
 mod tools;
 mod update;
 mod watch;
@@ -72,7 +71,7 @@ pub use tasks::{
     waiting_threads, wire, working_threads,
 };
 pub use tasks::{Party, rewrite_approvals, task_title, thread_ended_by, thread_of_task, thread_works, threads_working};
-pub use tell::{Concluded, Passed, TASK_ENDED, conclude, tell_choice};
+pub use tell::{Concluded, NOT_WORKING, conclude, is_passed_on, kept, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, reopen_for_answer, rest, thread as thread_of, unhear,
     users_words, wake, went_on, written,
@@ -83,7 +82,7 @@ pub use thread_options::{Options as ThreadOptions, set_options as set_thread_opt
 pub use tools::thread_may;
 pub use tools::{SEND, TOOLS, acting_as, call, chat_owner, own_thread, refuse_chat_only, tools};
 pub use update::by_app;
-pub use watch::Stuck;
+pub use watch::{look_prompt, looked_words, tried};
 pub use worktree::{
     Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
 };
@@ -301,7 +300,7 @@ impl Work {
     }
 
     /// `thread` is `hops` into its chain, or further when it already was.
-    fn carry(&self, thread: &str, hops: u8) {
+    pub(crate) fn carry(&self, thread: &str, hops: u8) {
         self.chain.locked().entry(thread.to_owned()).and_modify(|at| *at = (*at).max(hops)).or_insert(hops);
     }
 
@@ -564,8 +563,11 @@ pub fn owner(store: &Store, id: &str) -> String {
 }
 
 /// The actor that waits on an approval card's answer: the thread that raised it, else in a group the member's group
-/// chat there (`chat::group::chats`), else the chat's own.
+/// chat there (`chat::group::chats`), as a side's on its page, else the chat's own.
 pub fn card_actor(card: &Entry) -> String {
+    if let Some((page, side)) = rounds::card_place(&card.data) {
+        return chats::id(page, side);
+    }
     if let Some(thread) = card.data["thread"]["id"].as_str() {
         return thread.to_owned();
     }
@@ -589,6 +591,12 @@ pub fn direct(hub: &Hub, cfg: &BotConfig) -> bool {
         .message
         .and_then(|id| hub.store.entry(&id))
         .is_some_and(|entry| direct_input(&entry.data))
+}
+
+/// The id of the task that `thread` works on.
+pub(crate) fn task_id_of(store: &Store, thread: &str) -> Option<String> {
+    let cfg = store.bot(thread).ok().flatten()?.config;
+    task_of(store, &cfg).map(|task| task.id)
 }
 
 fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
@@ -706,7 +714,7 @@ pub fn began(hub: &Hub, cfg: &BotConfig) {
 }
 
 /// A turn of thread `cfg` starts on `messages`: one the user or an app wrote starts a new chain. Any other goes on in
-/// the one it is in (`thread_reply::answer`, `update::update`); a task's first, in the one it was added in
+/// the one it is in (`update::update`); a task's first, in the one it was added in
 /// (`dispatch::begin`, or here after a host restart). One that is further into its chain takes the thread's work along.
 pub fn thread_turn_starts(hub: &Hub, cfg: &BotConfig, messages: &[String]) {
     // A side of a page, or a member of a group, has no work of its own.
@@ -735,6 +743,11 @@ pub fn thread_turn_resumes(hub: &Hub, cfg: &BotConfig, hops: u8) {
     if cfg.in_box() {
         hub.work.answering(&cfg.id, hops);
     }
+}
+
+/// Thread `cfg`'s turn ended, and its task waits for an answer: others may have its place meanwhile.
+pub fn rests(hub: &Arc<Hub>, cfg: &BotConfig) {
+    dispatch::run(hub, cfg.owner(), Some(&cfg.id));
 }
 
 /// `bot`'s own turn ended: the tasks it added may start now, since stopping that turn drops them. A turn the user
@@ -1336,7 +1349,7 @@ fn hand_on(hub: &Hub, bot: &str, task: &Task, report: Report) {
     };
     if let Some(page) = &page {
         if chat.is_own()
-            && let Err(error) = exchange::reported(hub, page, task, &report)
+            && let Err(error) = outcome::reported(hub, page, task, &report)
         {
             tracing::warn!(error = format!("{error:#}"), "couldn't record the thread report");
             return;
@@ -1346,6 +1359,13 @@ fn hand_on(hub: &Hub, bot: &str, task: &Task, report: Report) {
         }
     }
     conclusion::report_home(hub, bot, page.as_deref(), &report);
+}
+
+/// The page `bot`'s fork looks at `task` on while it works: the one it was handed out from, else that of the two. A
+/// group of several has no page of the bot's.
+fn page_of(hub: &Hub, bot: &str, task: &Task) -> Option<String> {
+    let page = task.chat.group().filter(|room| conversation::get(&hub.store, &room.id).is_some());
+    page.map_or_else(|| with_thread(hub, bot, task), |page| Some(page.id.clone()))
 }
 
 /// The conversation of `bot` with the thread that worked on its `task`.
@@ -1360,15 +1380,14 @@ fn with_thread(hub: &Hub, bot: &str, task: &Task) -> Option<String> {
 /// `thread`'s task ended (at `ended_at`) or was set aside: what it waited on goes unanswered (its question to its bot,
 /// another bot's answer, its open choice card), and what others asked it too: its side sessions stop.
 fn task_over(hub: &Hub, thread: &str, ended_at: Option<i64>) {
-    if rounds::task_over(hub, thread) {
-        ask_chat::counted(hub, Event::ChatAnswered, ask_chat::Closed::Unanswered);
-    }
+    rounds::task_over(hub, thread);
     // Its actor may be gone already: then nothing of it waits.
     let _ = hub.send_cmd(thread, Cmd::TaskOver);
     told_over(hub, thread, ended_at);
 }
 
-/// What others asked `thread` (`peer`) for its task that ended goes unanswered, and its side sessions on it stop. A task
+/// What others asked `thread` (`asks`) for its task that ended goes unanswered, and so does what it asked itself that
+/// nobody took up; its side sessions on it stop. A task
 /// that followed it there may work already (its worktree was looked over first): what that one was asked since
 /// `ended_at` stays. Both are picked here, so nothing that comes later is.
 fn told_over(hub: &Hub, thread: &str, ended_at: Option<i64>) {
@@ -1379,8 +1398,10 @@ fn told_over(hub: &Hub, thread: &str, ended_at: Option<i64>) {
     let until = followed.unwrap_or_else(now_ms);
     let unanswered = rounds::asked_of(&hub, thread, until);
     let sides = sides_until(&hub, thread, until, followed.is_some());
+    let thread = thread.to_owned();
     // Off the box's lock, which this may be called under and which telling whoever asked takes.
     runtime.spawn_blocking(move || {
+        rounds::asked_for_nothing(&hub, &thread, until);
         for question in &unanswered {
             rounds::end(&hub, &question.id, &End::cut(question, Reason::Over));
         }
@@ -1451,7 +1472,7 @@ fn called_off(hub: &Hub, task: &Task, why: &str) {
 /// A deleted bot's box goes with it, and the apps its threads still owed an answer (`Task::asked`) hear so.
 pub fn forget(hub: &Hub, bot: &str) {
     let tasks = tasks::forget(hub, bot);
-    exchange::deleted(hub, &tasks);
+    outcome::deleted(hub, &tasks);
     worktree::leave(None, &tasks);
     plain::forget_folders(&tasks);
     plan::forget(&tasks);

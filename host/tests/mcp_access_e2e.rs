@@ -701,15 +701,15 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     let talks = talks.filter(|b| b["conversation"]["peer"]["name"] == "AppX" && b["members"] == json!([bo]));
     assert_eq!(talks.count(), 1);
 
-    // Closed to X, Bo hears nothing; and the owner is addressed as coordinator.
+    // Closed to X, Bo hears nothing; the thread's own bot, open to X, is asked like any other.
     rule(&host, "read").await;
     // A word nothing else puts in Bo's prompts.
     let id = launch(&host, format!("BOTQ:{bo} quokka-417;")).await;
     let refused = result(&host, &id, "Refused:").await;
     assert!(refused.contains("access rules don't let this thread's app message Bo"), "{refused}");
     let id = launch(&host, format!("BOTQ:{mika} hello;")).await;
-    let own = result(&host, &id, "Refused:").await;
-    assert!(own.contains("your own bot") && own.contains("coordinator"), "{own}");
+    let own = result(&host, &id, "Heard bot:").await;
+    assert!(own.contains("Chat: hello"), "{own}");
     assert!(!std::fs::read_to_string(host.workspace(&bo).join("prompts.jsonl")).expect("read").contains("quokka-417"));
 
     // A host restart cuts Bo's work off: Bo goes on with it, told so, and the thread that waits for it has its answer.
@@ -723,7 +723,7 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     task(&host, &mika, &id, |t| t["awaiting"] == "bot").await;
     host.restart(|_| {}).await;
     let cut = result(&host, &id, "Heard bot:").await;
-    assert!(cut.contains("replied to your send_message request") && cut.contains("Codync restarted"), "{cut}");
+    assert!(cut.contains("answered your message") && cut.contains("Codync restarted"), "{cut}");
 }
 
 /// The modes of the session of `bot`'s agent that first heard `words`, in order.

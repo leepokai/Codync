@@ -263,7 +263,7 @@ pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<String> {
         Standing::Wait(Wait::LimitReset { .. }) => LIMIT_RESET,
         // A thread that gave way, or was told to stop, still ends its turn.
         Standing::Wait(Wait::Next | Wait::Behind { .. })
-            if dispatch::capacity(hub, &cfg, &tasks, None).running > tasks::working(&tasks) =>
+            if dispatch::capacity(hub, &cfg, &tasks, None).running > dispatch::at_work(hub, &tasks, None).count() =>
         {
             STOPPING
         }
@@ -381,7 +381,7 @@ pub fn drop_task(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
         Ok(task)
     })?;
     if dropped.status == Status::Waiting {
-        super::exchange::app_answered(hub, &dropped, &dropped.asked);
+        super::outcome::app_answered(hub, &dropped, &dropped.asked);
         sources::deliver(hub, bot, &dropped);
         // The group it came from last heard that it started, and no report will tell it more.
         if let Some(group) = dropped.chat.group() {

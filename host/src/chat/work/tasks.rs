@@ -886,7 +886,7 @@ type Over = Vec<(Task, Vec<super::external::Asked>)>;
 
 fn answer_apps(hub: &Hub, over: &Over) {
     for (task, asked) in over {
-        super::exchange::app_answered(hub, task, asked);
+        super::outcome::app_answered(hub, task, asked);
     }
 }
 
@@ -912,7 +912,7 @@ fn changed<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Resul
         Ok(())
     })?;
     for (task, _) in &over {
-        super::exchange::app_ended(hub, bot, task);
+        super::outcome::app_ended(hub, bot, task);
     }
     Ok((out, over))
 }
@@ -948,11 +948,6 @@ pub(super) fn last(tasks: &[Task]) -> i64 {
     tasks.iter().map(|i| i.order).max().unwrap_or(0) + 1
 }
 
-/// How many of `tasks` a thread works on.
-pub(super) fn working(tasks: &[Task]) -> usize {
-    tasks.iter().filter(|i| i.status == Status::Working).count()
-}
-
 /// Why more of a bot's work than its `maxThreads` takes seats (`work_over_ceiling`'s `cause`).
 #[derive(Clone, Copy, Debug)]
 pub(super) enum OverCeiling {
@@ -984,12 +979,6 @@ pub(super) fn note_over_ceiling(hub: &Hub, over: usize, cause: OverCeiling) {
         crate::analytics::Event::WorkOverCeiling,
         properties.as_object().cloned().unwrap_or_default(),
     );
-}
-
-/// The working tasks of `tasks` that take one of the bot's seats under `maxThreads`: all but threads the user started.
-/// One whose thread waits on the user (a card, a sign-in) keeps its seat.
-pub(super) fn in_seats(tasks: &[Task]) -> usize {
-    tasks.iter().filter(|i| i.status == Status::Working && i.source.seated()).count()
 }
 
 /// The task `id`.
@@ -1132,8 +1121,9 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
         .map(|Shown { task, status, activity, wait, background, dot, phase }| {
             let task_id = task.id.clone();
             let own_approval = keeps_own(&task, &own);
-            // It takes one of the bot's seats, waiting on the user too.
-            let seat = task.source.seated() && status.live();
+            // It takes one of the bot's seats, waiting on the user too, but not while it only waits for an answer.
+            let waits = |thread: &str| dispatch::only_waits(hub, thread, None);
+            let seat = task.source.seated() && status.live() && !task.thread.as_deref().is_some_and(waits);
             let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
             let context = task.thread.as_deref().and_then(|thread| super::context_use::wire(&hub.store, thread));
             let planned;
@@ -1467,7 +1457,7 @@ pub fn thread_works(store: &Store, bot: &str, thread: &str) -> bool {
 
 /// Whether any of bot `bot`'s threads works on a task now.
 pub fn threads_working(store: &Store, bot: &str) -> bool {
-    working(&load(store, bot)) > 0
+    load(store, bot).iter().any(|task| task.status == Status::Working)
 }
 
 /// How the last task thread `thread` (of bot `bot`) worked on ended, for analytics: `done`, `stopped`, or `failed`

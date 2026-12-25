@@ -2,7 +2,7 @@
 // folder of its own and stand-ins for `xcrun`, `adb` and the emulator that keep their devices in a file, so the tests run
 // on Linux too and never ask the real ones.
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after } from 'node:test'
@@ -12,14 +12,22 @@ export const skip = process.platform === 'win32' && 'the stand-ins are scripts'
 const homes = []
 after(() => homes.forEach((home) => rmSync(home, { recursive: true })))
 
+/** Puts a new file in `file`'s place: one written over is empty for a moment, which a stand-in reading it then dies on. */
+function replaceFile(file, text) {
+  const next = `${file}.${process.pid}`
+  writeFileSync(next, text)
+  renameSync(next, file)
+}
+
 /** What both stand-ins share: `devices` is the file's list ({ name, serial, on }), `log` notes a change made to one. */
 const STAND_IN = `#!${process.execPath}
-const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
+const { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } = require('node:fs')
 const { spawn, spawnSync } = require('node:child_process')
 const args = process.argv.slice(2)
 const file = process.env.HOME + '/' + KIND + '.json'
 const devices = JSON.parse(readFileSync(file, 'utf8'))
-const save = (list) => writeFileSync(file, JSON.stringify(list))
+${replaceFile}
+const save = (list) => replaceFile(file, JSON.stringify(list))
 const log = (what) => appendFileSync(process.env.HOME + '/' + KIND + '.log', what + '\\n')
 const fail = (why) => { console.error(why); process.exit(2) }
 // The app, opened with this token: it leaves what came of its sign-in in its data.
@@ -93,8 +101,9 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
   for (const nothingListens of ['lsof', 'ss']) script(`bin/${nothingListens}`, '#!/bin/sh\nexit 1\n')
   script('platform-tools/adb', ADB)
   script('emulator/emulator', EMULATOR)
-  writeFileSync(join(home, 'ios.json'), JSON.stringify(ios))
-  writeFileSync(join(home, 'android.json'), JSON.stringify(android))
+  const setDevices = (kind, devices) => replaceFile(join(home, `${kind}.json`), JSON.stringify(devices))
+  setDevices('ios', ios)
+  setDevices('android', android)
   // Nothing but the stand-ins and /bin: the computer's own xcrun and adb are never asked.
   const env = { HOME: home, PATH: `${home}/bin:/bin`, ANDROID_HOME: home, ANDROID_AVD_HOME: join(home, 'avd') }
   const node = (args, extra) => {
@@ -103,6 +112,8 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
   }
   return {
     home,
+    /** Gives the computer these devices of a kind (`ios` or `android`), also while a run asks for them. */
+    setDevices,
     on: (kind) => JSON.parse(readFileSync(join(home, `${kind}.json`), 'utf8')).filter((d) => d.on).map((d) => d.name),
     log: (kind) => readFileSync(join(home, `${kind}.log`), 'utf8').trim().split('\n'),
     node,

@@ -1,20 +1,25 @@
 # The account's cloud assistant apps on a computer's Network sheet on the phones (docs/features/cloud-assistants.md):
 # each with its name, address and domain, and how many letters wait for it; one renamed and another forgotten from its
-# ⋯ menu. The host must already
-# hold the account's ChatGPT (chatgpt@cloud) and Claude (claude@cloud) apps, as the sandbox's own local cloud gives
-# them (apps/desktop/e2e/cloud-assistants.spec.ts seeds the same rows), with one letter waiting for ChatGPT (a bot's
-# send_message to chatgpt@cloud); the script stops the flow when they're missing.
+# ⋯ menu. cloud-assistants-setup.mjs stands in for the Codync cloud that holds them (ChatGPT and Claude, a bot's letter
+# waiting for ChatGPT), on a host whose cloud is its address: CI's, or a sandbox started as the script says.
 # The phone must be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it
-# apart from `welcome`. The flow renames and forgets on the account, so seed again before each phone, one at a time:
+# apart from `welcome`:
 #   node tools/maestro-run.mjs --flows cloud-assistants.yaml
-# maestro-run: not in CI: needs the account's cloud assistant apps from a Codync cloud (a sandbox's `--local-cloud`
-# with seeded `assistant_clients` rows, as apps/desktop/e2e/cloud-assistants.spec.ts does) and a letter waiting; CI's
-# host runs with CODYNC_CLOUD=off.
+# maestro-run: setup cloud-assistants-setup.mjs
+# maestro-run: alone. It renames and forgets on the account, which both phones would share.
 appId: com.pokai.Codync.ios.dev
 tags:
   - network
 ---
-- runScript: cloud-assistants.js
+# Both assistants afresh, also after an earlier try or phone changed them. Asked again until they are there, as one
+# request that waited it out would time out in Maestro.
+- repeat:
+    while:
+      true: ${!output.seeded}
+    times: 30
+    commands:
+      - runScript: cloud-assistants.js
+- assertTrue: ${output.seeded}
 - runFlow:
     when:
       platform: iOS
@@ -59,12 +64,11 @@ tags:
     centerElement: true
 - tapOn: "Network"
 - extendedWaitUntil:
-    visible: "Agents"
+    visible: "Cloud assistants"
     timeout: 20000
 - scrollUntilVisible:
     element: ".*claude@cloud · claude.ai.*"
     centerElement: true
-- assertVisible: "Cloud assistants"
 - assertVisible: ".*chatgpt@cloud · chatgpt.com · 1 letter waiting.*"
 - takeScreenshot: cloud-assistants
 # Renamed: a new address on the account.
@@ -72,11 +76,10 @@ tags:
     id: "network.assistant.claude"
 - tapOn: "Rename…"
 - assertVisible: "Rename assistant"
-- eraseText: 20
-- inputText: "Claude Phone"
-# The keyboard moves the dialog: let it go first, so the tap lands on Save.
-- hideKeyboard
-- tapOn: "Save"
+- runFlow:
+    file: subflows/save-typed.yaml
+    env:
+      VALUE: "Claude Phone"
 - extendedWaitUntil:
     visible: ".*claude-phone@cloud · claude.ai.*"
     timeout: 20000

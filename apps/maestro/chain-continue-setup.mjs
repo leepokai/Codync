@@ -8,18 +8,9 @@
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { until } from '../../tools/until.mjs'
+import { api, leavingNothing, port, token } from './setup-host.mjs'
 
-const [port, token] = process.argv.slice(2)
 const agent = resolve(import.meta.dirname, '../../host/tests/fixtures/team_agent.py')
-const api = async (method, body) => {
-  const res = await fetch(`http://127.0.0.1:${port}/api/${method}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error(`${method}: ${res.status} ${await res.text()}`)
-  return res.json()
-}
 const made = []
 const bot = async (name, backend) => {
   const { bot } = await api('createBot', {
@@ -38,16 +29,13 @@ const claudeUsage = async (percent) => {
   })
   if (!res.ok) throw new Error(`statusline: ${res.status}`)
 }
-const cleanUp = async () => {
+leavingNothing(async () => {
   await claudeUsage(0).catch(() => {})
   for (const botId of made) {
     await api('stop', { botId }).catch(() => {})
     await api('deleteBot', { botId }).catch(() => {})
   }
-}
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => cleanUp().then(() => process.exit(0)))
-// A setup that fails leaves nothing behind either.
-process.on('uncaughtException', (error) => { console.error(error); cleanUp().then(() => process.exit(1)) })
+})
 
 // A reading left by an earlier run that never cleaned up (it lasts an hour) would pause the chain at once.
 await claudeUsage(0)

@@ -138,8 +138,8 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
   Cancelling the tool stops the command; a lost connection leaves it running as a job.
 - **Copy** (`remote_copy`): a file or folder between this computer and another, or two others, in 160 KiB pieces (at
   most 2 GiB and 20 000 files a copy, 30 minutes); written beside the target and renamed into place when whole. A
-  folder's git-ignored entries, links and `.git` are left out and the answer names the first 20 (each copies by its own
-  path); a source that is missing or can't be read whole fails the copy.
+  folder's git-ignored entries, links and `.git` are left out and the answer names the first 20 (each but `.git`
+  copies by its own path); a source that is missing or can't be read whole fails the copy.
 
 ### What the agent is told
 

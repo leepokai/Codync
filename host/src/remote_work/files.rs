@@ -8,6 +8,7 @@ use super::paths::{self, Inside, Private, Refusal};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -34,6 +35,8 @@ pub const PIECE: usize = 160 * 1024;
 /// The largest file a copy moves, and how many files at most.
 pub const COPY_MAX: u64 = 2 * 1024 * 1024 * 1024;
 const COPY_FILES: usize = 20_000;
+/// How many of the entries a copy left out it names.
+const LEFT_OUT_NAMED: usize = 20;
 /// What a copy writes into before its last piece renames it over the file.
 const PARTIAL: &str = "codync-copy";
 
@@ -283,13 +286,8 @@ pub fn edit(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
     Ok(Answer::of(json!({"replaced": changed.1}), target))
 }
 
-/// The files under `root` still inside `folder`: `.gitignore` respected, `.git` and links not followed.
-fn walk<'f>(
-    fence: &'f Fence,
-    folder: &'f Path,
-    root: &Path,
-    glob: Option<&str>,
-) -> Result<impl Iterator<Item = PathBuf> + 'f> {
+/// What is under `root`, whatever fence holds it: `.gitignore` respected, `.git` and links not followed.
+fn walker(root: &Path, glob: Option<&str>) -> Result<ignore::Walk> {
     let mut builder = ignore::WalkBuilder::new(root);
     builder.follow_links(false).hidden(false).git_ignore(true).require_git(false);
     builder.filter_entry(|e| e.file_name() != ".git");
@@ -298,8 +296,17 @@ fn walk<'f>(
         over.add(glob).with_context(|| format!("`{glob}` isn't a glob"))?;
         builder.overrides(over.build()?);
     }
-    Ok(builder
-        .build()
+    Ok(builder.build())
+}
+
+/// The files under `root` still inside `folder`, for a search: what can't be read is passed over.
+fn walk<'f>(
+    fence: &'f Fence,
+    folder: &'f Path,
+    root: &Path,
+    glob: Option<&str>,
+) -> Result<impl Iterator<Item = PathBuf> + 'f> {
+    Ok(walker(root, glob)?
         .flatten()
         .filter(|e| e.file_type().is_some_and(|t| t.is_file()))
         .map(ignore::DirEntry::into_path)
@@ -408,7 +415,33 @@ pub fn browse(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
     Ok(Answer::of(json!({"folders": folders}), shown(&at.path)))
 }
 
-/// `list {path}`: every file under a folder (or the file itself) with its size, relative to it, for a copy.
+/// `path` relative to `root`, with `/` on every OS.
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/")
+}
+
+/// What a copy of `root` leaves out, though the fence lets it be read: git-ignored entries, `.git` and links, which are
+/// those in the folders it has `seen` that it didn't come by.
+fn left_out(fence: &Fence, folder: &Path, root: &Path, seen: &HashSet<PathBuf>) -> Result<Vec<String>> {
+    let mut left = Vec::new();
+    for dir in seen.iter().filter(|p| p.is_dir()) {
+        for entry in std::fs::read_dir(dir).with_context(|| format!("can't read {}", shown(dir)))? {
+            let entry = entry?;
+            let path = entry.path();
+            // A link is named by itself, wherever it leads: nothing behind it was read.
+            let link = entry.file_type()?.is_symlink();
+            if !seen.contains(&path) && (link || fence.keeps(folder, &path)) {
+                left.push(relative(root, &path));
+            }
+        }
+    }
+    left.sort();
+    Ok(left)
+}
+
+/// `list {path}`: every file under a folder (or the file itself) with its size, relative to it, for a copy, and how
+/// many entries it leaves out, the first of them by name. What can't be read fails it, so a copy never passes for whole
+/// when it isn't.
 pub fn list(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
     let at = fence.place(args, "path")?;
     let target = shown(&at.path);
@@ -416,17 +449,29 @@ pub fn list(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
         let size = std::fs::metadata(&at.path)?.len();
         return Ok(Answer::of(json!({"folder": false, "files": [{"path": "", "size": size}]}), target));
     }
-    let (mut files, mut total) = (Vec::new(), 0u64);
-    for path in walk(fence, &at.folder, &at.path, None)? {
-        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+    let (mut files, mut total, mut seen) = (Vec::new(), 0u64, HashSet::new());
+    for entry in walker(&at.path, None)? {
+        let entry = entry.with_context(|| format!("can't read all of {target}"))?;
+        if entry.path_is_symlink() {
+            continue;
+        }
+        let is_file = entry.file_type().is_some_and(|t| t.is_file());
+        let path = entry.into_path();
+        seen.insert(path.clone());
+        if !is_file || !fence.keeps(&at.folder, &path) {
+            continue;
+        }
+        let size = std::fs::metadata(&path).with_context(|| format!("can't read {}", shown(&path)))?.len();
         total += size;
         if files.len() >= COPY_FILES || total > COPY_MAX {
             return Err(anyhow!("{target} holds more than a copy moves (20,000 files, 2 GiB): copy less").into());
         }
-        let rel = path.strip_prefix(&at.path).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-        files.push(json!({"path": rel, "size": size}));
+        files.push(json!({"path": relative(&at.path, &path), "size": size}));
     }
-    Ok(Answer::of(json!({"folder": true, "files": files}), target))
+    let mut left = left_out(fence, &at.folder, &at.path, &seen)?;
+    let count = left.len();
+    left.truncate(LEFT_OUT_NAMED);
+    Ok(Answer::of(json!({"folder": true, "files": files, "leftOut": {"count": count, "first": left}}), target))
 }
 
 /// `get {path}`: a whole file as the call's data, for a copy.

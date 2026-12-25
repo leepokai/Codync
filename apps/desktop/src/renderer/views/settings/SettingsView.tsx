@@ -24,6 +24,7 @@ import { ComputersView } from './ComputersView'
 import { NetworkView } from './NetworkView'
 import { errorText, isMac, thisMac } from './parts'
 import { UsageSection } from './UsageLimits'
+import { LocalTokensSection } from '../usage/LocalTokensSection'
 import { VoiceChatSettingsView } from './VoiceChatSettingsView'
 import { ComputerAccessView } from '../computer-access/ComputerAccessView'
 import { FormSheet } from '../marketplace/pieces'
@@ -332,7 +333,9 @@ function UsageLimitsList() {
   const tr = useTr()
   const app = useApp()
   const stores = app.computers.flatMap((c) => app.store(c.id) ?? [])
-  const withUsage = stores.filter((s) => s.usage.providers.length > 0 || s.usage.services?.length)
+  const withUsage = stores.filter(
+    (s) => s.usage.providers.length > 0 || s.usage.services?.length || s.usage.localTokens?.agents.length,
+  )
   if (withUsage.length === 0) return <Text tone="secondary">{tr(`No usage information yet.`)}</Text>
   return (
     <>
@@ -346,7 +349,15 @@ function UsageLimitsList() {
           usage={store.usage}
           onShown={(id, shown) => void store.setUsageShown(id, shown).catch((e: unknown) => app.setError(errorText(e)))}
           onOrder={(ids) => store.setUsageOrder(ids).catch((e: unknown) => app.setError(errorText(e)))}
-        />
+        >
+          {store.usage.localTokens ? (
+            <LocalTokensSection
+              local={store.usage.localTokens}
+              onOptIn={(id, enabled) => void store.setLocalTokensOptIn(id, enabled).catch((e: unknown) => app.setError(errorText(e)))}
+              onFilter={(filter) => void store.filterLocalTokens(filter).catch((e: unknown) => app.setError(errorText(e)))}
+            />
+          ) : null}
+        </UsageSection>
       ))}
     </>
   )

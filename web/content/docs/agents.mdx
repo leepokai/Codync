@@ -22,6 +22,12 @@ Codex needs its CLI installed and signed in on the computer. The host reads curr
 
 If Claude Code runs on a token from `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN`), Claude's limits show after a bot's first turn, and only the ones Claude reports with its answers.
 
+## Observed local token usage
+
+On desktop, the **Usage** page also has an **Observed token usage** section for Codex, Pi and Claude Code sessions on that computer, including sessions started directly from their CLI rather than by Codync. It is off until you turn on each agent's switch there, and reads only token counts, timestamps and the model/provider identifiers the agent itself recorded: never prompts, chat content, file paths, credentials or API keys, and never starting a model turn. Only aggregate numbers are sent to your paired devices.
+
+You can group by today, the last 7 or 30 days or a custom date range, and filter by agent or model. It shows input, cached input, output, total tokens, requests and sessions where the agent reported them; an unknown value shows as `—`, never zero. These are observed tokens, separate from the plan limits above, and Codync does not estimate a cost from a price list; only a cost the agent itself reported (Pi) is shown when every row in the sum has one.
+
 ## Agents Codync knows by name
 
 For these agents, Codync knows the command it looks for, how to install it and how to sign in. The agent must be installed on the computer before a bot can use it.

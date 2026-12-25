@@ -23,6 +23,7 @@ pub mod junie;
 pub mod kilo;
 pub mod kimi;
 pub mod kiro;
+pub mod local_tokens;
 pub mod omp;
 pub mod opencode;
 pub mod vibe;

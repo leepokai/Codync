@@ -1029,10 +1029,57 @@ export interface UsageService {
   registry?: string
 }
 
+/** Observed local agent/model token usage, distinct from subscription plan limits. */
+export interface LocalTokensAgent {
+  id: 'codex' | 'pi' | 'claude'
+  name: string
+  enabled: boolean
+  /** `ok`, `disabled`, `unavailable`, `corrupt` or `unsupported`. */
+  status: string
+  skippedFiles?: number
+}
+
+export interface LocalTokensFilter {
+  range: 'today' | '7d' | '30d' | 'custom' | string
+  fromMs?: number
+  toMs?: number
+  agent?: string
+  model?: string
+}
+
+export interface LocalTokensTotals {
+  input?: number | null
+  cachedInput?: number | null
+  output?: number | null
+  total?: number | null
+  requests?: number | null
+  sessions: number
+  /** Cost reported by an agent itself, never a guessed price; absent when unknown. */
+  cost?: number | null
+  currency?: string | null
+}
+
+export interface LocalTokensRow extends LocalTokensTotals {
+  agent: string
+  agentName: string
+  provider?: string
+  model?: string
+}
+
+export interface LocalTokens {
+  agents: LocalTokensAgent[]
+  summary?: LocalTokensTotals
+  rows: LocalTokensRow[]
+  filter: LocalTokensFilter
+  updatedAt: number
+}
+
 export interface Usage {
   providers: UsageProvider[]
   /** Absent from a host older than the chooser. */
   services?: UsageService[]
+  /** Observed local token usage; absent from a host without it. */
+  localTokens?: LocalTokens
 }
 
 /** Which model of the bot's own agent dreaming runs on: the bot's, the agent's cheapest, or one per agent. */

@@ -217,7 +217,19 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             if b["refresh"].as_bool().unwrap_or(false) {
                 usage::refresh(hub).await;
             }
+            let filter = usage::local_tokens::requested_filter(hub, &b["localTokens"]);
+            let local = usage::local_tokens::aggregate(hub, filter).await;
+            hub.update_usage(|usage| usage.local_tokens = Some(local));
             serde_json::to_value(hub.usage.locked().visible())?
+        }
+        // Explicit per-agent opt-in for reading observed local token usage (off by default).
+        "setLocalTokensOptIn" => {
+            let id = str_arg(&b, "id")?.to_owned();
+            let enabled = b["enabled"].as_bool();
+            let for_read = Arc::clone(hub);
+            let hub = Arc::clone(hub);
+            tokio::task::spawn_blocking(move || usage::local_tokens::set_opt_in(&hub, &id, enabled)).await??;
+            serde_json::to_value(for_read.usage.locked().visible())?
         }
         // Whether the Usage screens list this agent's limits.
         "setUsageShown" => {

@@ -1,0 +1,5 @@
+{"type": "session", "id": "pi-sess-1", "timestamp": "2026-12-20T11:00:00.000Z"}
+{"type": "model_change", "timestamp": "2026-12-20T11:00:01.000Z", "provider": "magpie", "modelId": "group/model-a"}
+{"type": "usage", "id": "u-1", "timestamp": "2026-12-20T11:00:02.000Z", "provider": "magpie", "model": "group/model-a", "kind": "cache_warm", "usage": {"input": 1000, "output": 50, "cacheRead": 200, "cacheWrite": 100, "totalTokens": 1350, "cost": {"total": 0.02, "totalFromProvider": false}}}
+{"type": "model_change", "timestamp": "2026-12-20T11:05:00.000Z", "provider": "magpie", "modelId": "group/model-b"}
+{"type": "usage", "id": "u-2", "timestamp": "2026-12-20T11:05:02.000Z", "provider": "magpie", "model": "group/model-b", "usage": {"input": 400, "output": 30, "cacheRead": 100, "cacheWrite": 0, "totalTokens": 530}}

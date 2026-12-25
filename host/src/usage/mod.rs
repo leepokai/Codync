@@ -6,6 +6,7 @@
 //! ([`services`]), lands each reading on its login, and reports failures ([`reading`]).
 
 mod claude;
+pub mod local_tokens;
 mod reading;
 mod ring;
 mod services;
@@ -102,6 +103,9 @@ pub struct Usage {
     pub providers: Vec<Provider>,
     /// The agents the user can choose among in the Usage screen.
     pub services: Vec<Service>,
+    /// Observed local agent/model token usage, separate from plan limits. Additive; older clients ignore it.
+    #[serde(rename = "localTokens", skip_serializing_if = "Option::is_none")]
+    pub local_tokens: Option<local_tokens::LocalTokens>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -191,7 +195,7 @@ impl Usage {
         let mut providers: Vec<Provider> =
             self.providers.iter().filter(|provider| !self.hidden(provider.id)).cloned().collect();
         providers.sort_by_key(|provider| rank(provider.id));
-        Self { providers, services: self.services.clone() }
+        Self { providers, services: self.services.clone(), local_tokens: self.local_tokens.clone() }
     }
 
     /// The windows of `backend`'s login: `profile`'s, or the default one's.
@@ -727,6 +731,7 @@ mod tests {
                 Service { id: "claude", name: "Claude Code", registry: None, shown: true },
                 Service { id: "cursor", name: "Cursor", registry: None, shown: false },
             ],
+            local_tokens: None,
         };
         let visible = usage.visible();
         let ids: Vec<_> = visible.providers.iter().map(|p| p.id).collect();

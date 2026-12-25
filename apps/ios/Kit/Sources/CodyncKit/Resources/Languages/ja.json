@@ -4350,5 +4350,7 @@
   "1 more talk": "ほか 1 件のやり取り",
   "{count} more talks": "ほか {count} 件のやり取り",
   "Carries the last round's record": "前回のやり取りの記録を引き継ぎ",
-  "Carries the last {count} rounds' records": "前回までの {count} 件の記録を引き継ぎ"
+  "Carries the last {count} rounds' records": "前回までの {count} 件の記録を引き継ぎ",
+  "Brief": "指示",
+  "Added later": "あとから追加"
 }

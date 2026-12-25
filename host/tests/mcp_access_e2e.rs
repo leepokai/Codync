@@ -101,14 +101,11 @@ async fn an_app_at_ask_starts_follows_and_writes_to_a_thread_that_runs_no_freer_
     let result = row["result"].as_str().unwrap();
     assert!(result.starts_with("mode ") && !result.starts_with("mode agent-full-access"), "{result}");
 
-    // A message to it is the app's, framed as such for the agent; the same request id sends nothing more (the
-    // launch's id is another tool's: it sends).
-    // A thread that ended works again only when asked to.
-    let more = json!({"clientRequestId": "r1"});
-    let ended = refused("send_message", to(&thread, "and the docs", more)).await;
-    assert!(ended.contains("intent \"resume\""), "{ended}");
-    let first =
-        tool("send_message", to(&thread, "and the docs", json!({"intent": "resume", "clientRequestId": "r1"}))).await;
+    // New words for its work are the app's, framed as such for the agent, and the thread that ended works again; the same
+    // request id gives nothing more (the launch's id is another tool's: it gives).
+    let words = json!({"text": "and the docs", "clientRequestId": "r1"});
+    let first = tool("thread_update", with(&thread, words)).await;
+    assert_eq!(first["state"], "ended", "{first}");
     // The retry comes from a session that still has the tool list from before the rename.
     let second = tool("thread_send", with(&thread, json!({"message": "and the docs", "clientRequestId": "r1"}))).await;
     assert!(first["replayed"] == false && first["entryId"].is_string(), "{first}");
@@ -182,7 +179,7 @@ async fn an_apps_answer_to_a_choice_is_marked_as_the_apps_never_the_users_words(
     }
     let card = tool("thread_pending", thread.clone()).await["pending"][0].clone();
     // What the app writes in the thread is no answer of the user's, even when it names an option: the card stays open.
-    tool("send_message", to(&thread, "Left", json!({"clientRequestId": "not-an-answer"}))).await;
+    tool("thread_update", with(&thread, json!({"text": "Left", "clientRequestId": "not-an-answer"}))).await;
     let still = tool("thread_pending", thread.clone()).await["pending"][0].clone();
     assert_eq!(still["requestId"], card["requestId"], "{still}");
     let answer = with(&thread, json!({"action": "answer", "requestId": card["requestId"], "option": "Right"}));
@@ -287,7 +284,7 @@ async fn a_message_an_app_holds_lower_in_its_own_thread_says_its_turn_was_lowere
     let id = thread["taskId"].as_str().expect("a task id").to_owned();
     for (words, more) in [("one", json!({"accessLimit": "ask"})), ("two", json!({}))] {
         task(&host, &bot, &id, |t| t["status"] == "done").await;
-        tool("send_message", to(&thread, words, with(&json!({"intent": "resume"}), more))).await;
+        tool("thread_update", with(&thread, with(&json!({"text": words}), more))).await;
     }
     let done = |t: &Value| t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains("two"));
     let ended = task(&host, &bot, &id, done).await;
@@ -318,7 +315,7 @@ async fn app_all_threads(host: &Host, label: &str, access: &str) -> (String, Val
 }
 
 /// An app at Ask writes to the user's thread on a Bypass bot: its side session answers, held to Ask, while the thread's
-/// own turn goes on free; the app can neither steer nor restart it.
+/// own turn goes on free; the app can't change its work.
 #[tokio::test]
 async fn the_side_session_of_a_thread_an_app_didnt_start_answers_it() {
     let host = Host::start().await;
@@ -335,10 +332,9 @@ async fn the_side_session_of_a_thread_an_app_didnt_start_answers_it() {
 
     assert!(refused(&reader, to(&thread, "hi", json!({}))).await.contains("capability_denied"));
     assert!(refused(&narrow, to(&thread, "hi", json!({}))).await.contains("not_found"), "it doesn't see it");
-    for more in [json!({"now": true}), json!({"intent": "resume"})] {
-        let why = refused(&token, to(&thread, "hi", more)).await;
-        assert!(why.contains("only steer or restart a thread you started"), "{why}");
-    }
+    let update = with(&thread, json!({"text": "hi"}));
+    let why = host.refused("agentCall", call(&token, "thread_update", update)).await;
+    assert!(why.contains("only change the work of a thread you started"), "{why}");
     let sent = host
         .call(
             "agentCall",
@@ -374,7 +370,7 @@ async fn the_side_session_of_a_thread_an_app_didnt_start_answers_it() {
     assert_eq!(own.last().map(String::as_str), Some("bypassPermissions"), "{own:?}");
     assert!(refused(&token, to(&thread, "and now?", json!({}))).await.contains("has ended"));
     let old = host.refused("agentCall", call(&token, "thread_send", with(&thread, json!({"message": "again"})))).await;
-    assert!(old.contains("only steer or restart a thread you started"), "nor under the old name: {old}");
+    assert!(old.contains("has ended"), "nor under the old name: {old}");
 }
 
 #[tokio::test]
@@ -399,8 +395,8 @@ async fn a_stricter_steer_waits_for_its_own_held_turn_whose_card_offers_no_alway
     }
 
     // A call X itself holds to Ask, for the running Bypass turn: must wait, neither joining nor interrupting.
-    let args = to(&started, "PERMISSION PERM_ALWAYS", json!({"now": true, "accessLimit": "ask"}));
-    host.call("agentCall", call(&token_x, "send_message", args)).await;
+    let args = with(&started, json!({"text": "PERMISSION PERM_ALWAYS", "accessLimit": "ask"}));
+    host.call("agentCall", call(&token_x, "thread_update", args)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let still_working = task(&host, &bot, &id, |t| t["status"] == "working").await;
     assert_eq!(still_working["status"], "working");
@@ -476,8 +472,8 @@ async fn a_host_restart_mid_held_turn_resumes_held_and_the_next_turn_runs_free()
     task(&host, &bot, &id, |t| t["status"] == "done").await;
 
     // A message X itself holds to Ask, which holds mid-turn.
-    let args = to(&started, "HOLD:cut", json!({"intent": "resume", "accessLimit": "ask"}));
-    let sent = host.call("agentCall", call(&token_x, "send_message", args)).await;
+    let args = with(&started, json!({"text": "HOLD:cut", "accessLimit": "ask"}));
+    let sent = host.call("agentCall", call(&token_x, "thread_update", args)).await;
     let deadline = Instant::now() + Duration::from_secs(20);
     let prompts_path = host.workspace(&bot).join("prompts.jsonl");
     while !std::fs::read_to_string(&prompts_path).unwrap_or_default().contains("HOLD:cut") {

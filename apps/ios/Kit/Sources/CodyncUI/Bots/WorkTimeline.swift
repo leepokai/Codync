@@ -5,7 +5,7 @@ import SwiftUI
 /// then one of the ones outside the limit, each with an ⓘ that says so: the threads that take no seat and its group
 /// group chats) and the event box (what waits for one) above `between` (what it does later and keeps running), Recent below. A row opens its task's thread
 /// (`openThread`), one that needs the user too (its card shows there), else its card in the chat; a group chat's opens
-/// its group's chat.
+/// its group's chat; a waiting task's opens what it was given (`TaskWordsSheet`).
 struct WorkTimeline<Between: View>: View {
     let bot: Bot
     /// Shows the bot's chat at the card a task waits on; nil where the details aren't over that chat.
@@ -20,6 +20,8 @@ struct WorkTimeline<Between: View>: View {
     @Environment(\.dismissModal) private var dismiss
     /// What Stop or Cut in asks about.
     @State private var question: WorkQuestion?
+    /// The waiting task whose brief and later words show.
+    @State private var reading: TaskWordsTarget?
 
     var body: some View {
         let work = WorkSections(bot.work)
@@ -59,6 +61,7 @@ struct WorkTimeline<Between: View>: View {
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.work.map(\.status))
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.groupChats.map(\.group))
         .workQuestion($question)
+        .codyncSheet(item: $reading) { TaskWordsSheet(botId: bot.id, task: $0.task) }
     }
 
     /// The rows outside the limit: the threads that take no seat, then the group chats.
@@ -96,6 +99,8 @@ struct WorkTimeline<Between: View>: View {
             }
         }
         if task.status == .needsYou, let openCard { return { openCard(task) } }
+        // Nothing worked on it yet: what it was given.
+        if task.status == .waiting { return { reading = TaskWordsTarget(task: task) } }
         return nil
     }
 

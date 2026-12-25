@@ -4350,5 +4350,7 @@
   "1 more talk": "1 autre échange",
   "{count} more talks": "{count} autres échanges",
   "Carries the last round's record": "Reprend le compte rendu du tour précédent",
-  "Carries the last {count} rounds' records": "Reprend les comptes rendus des {count} derniers tours"
+  "Carries the last {count} rounds' records": "Reprend les comptes rendus des {count} derniers tours",
+  "Brief": "Consigne",
+  "Added later": "Ajouté ensuite"
 }

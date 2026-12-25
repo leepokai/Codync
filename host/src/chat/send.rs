@@ -13,14 +13,6 @@ pub(super) struct Message {
     text: String,
     quote: Option<String>,
     reply_to: Option<String>,
-    now: Option<bool>,
-    intent: Option<Intent>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Intent {
-    Resume,
 }
 
 enum Destination<'a> {
@@ -54,13 +46,6 @@ impl Message {
             self.reply_to.is_none() || matches!(destination, Destination::Bot(_) | Destination::Thread(_)),
             "replyTo must answer a request"
         );
-        ensure!(
-            self.intent.is_none() && self.now.is_none()
-                || matches!(destination, Destination::Thread(_))
-                    && self.reply_to.is_none()
-                    && !(self.intent.is_some() && self.now.is_some()),
-            "now and resume are separate task actions"
-        );
         Ok(destination)
     }
 }
@@ -73,8 +58,6 @@ pub(super) struct FromOutside {
     to: String,
     text: String,
     reply_to: Option<String>,
-    now: Option<bool>,
-    intent: Option<Intent>,
     client_request_id: Option<String>,
     /// Read by every call that takes one (`team::control`).
     access_limit: Option<String>,
@@ -85,8 +68,6 @@ pub(super) struct ToThread {
     /// The thread's task.
     pub task: String,
     pub text: String,
-    pub now: bool,
-    pub resume: bool,
     pub client_request_id: Option<String>,
 }
 
@@ -100,11 +81,8 @@ impl FromOutside {
             );
         };
         ensure!(
-            self.now.is_none()
-                && self.intent.is_none()
-                && self.client_request_id.is_none()
-                && self.access_limit.is_none(),
-            "now, intent, clientRequestId and accessLimit are only for a thread: leave them out for a bot"
+            self.client_request_id.is_none() && self.access_limit.is_none(),
+            "clientRequestId and accessLimit are only for a thread: leave them out for a bot"
         );
         Ok(team::Message { to, text: self.text.trim(), reply_to: self.reply_to.as_deref() })
     }
@@ -115,14 +93,8 @@ impl FromOutside {
         let task = task.ok_or_else(|| anyhow::anyhow!("to: \"thread:<taskId>\", with a taskId from thread_list"))?;
         ensure!(!self.text.trim().is_empty(), "`text` is required");
         ensure!(self.reply_to.is_none(), "no thread waits for an answer from you: leave replyTo out");
-        ensure!(
-            self.now.is_none() || self.intent.is_none(),
-            "now is for a thread that works, intent \"resume\" for one that ended: give one of them"
-        );
         Ok(ToThread {
             task: task.to_owned(),
-            now: self.now == Some(true),
-            resume: self.intent.is_some(),
             client_request_id: self.client_request_id.filter(|id| !id.is_empty()),
             text: self.text,
         })
@@ -151,7 +123,6 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
     };
     let outcome = match &result {
         Ok(v) if destination == "thread" && v["requestId"].is_string() => "fork",
-        Ok(_) if args["intent"] == "resume" => "resumed",
         Ok(_) => "sent",
         Err(e) => e.downcast_ref::<work::ThreadRefused>().map_or("refused", |r| r.category),
     };
@@ -171,11 +142,8 @@ async fn route(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
     let source = ChatOf::of_config(&cfg);
     let runtime = hub.runtime(caller);
     ensure!(source == ChatOf::Bot || runtime.turn_runs() && !runtime.turn_ended(), "no turn is running");
-    ensure!(source != ChatOf::Plan, "a plan thread cannot send messages");
+    ensure!(!matches!(source, ChatOf::Plan | ChatOf::PlanSide), "a plan thread cannot send messages");
     rounds::check_open(hub, caller)?;
-    if source == ChatOf::ThreadSide {
-        ensure!(message.intent.is_none() && message.now.is_none(), "a side session cannot steer work");
-    }
     let text = &message.text;
     match destination {
         Destination::User => {
@@ -195,16 +163,11 @@ async fn route(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
         }
         Destination::Thread(id) if source != ChatOf::ThreadSide => {
             ensure!(message.reply_to.is_none(), "answer in the request's conversation");
-            let words = json!({"thread":id,"text":text,"now":message.now,"resume":message.intent.is_some()});
             if source == ChatOf::Thread {
-                ensure!(
-                    message.now.is_none() && message.intent.is_none(),
-                    "only the coordinator controls task delivery"
-                );
-                work::peer::call(hub, caller, work::TELL, &words).await
+                work::peer::tell(hub, caller, id, text).await
             } else {
-                hub.ceilings.check_tool(caller, work::TELL)?;
-                work::call(hub, caller, work::TELL, &words).await
+                let (hub, caller, id, text) = (hub.clone(), caller.to_owned(), id.to_owned(), text.trim().to_owned());
+                tokio::task::spawn_blocking(move || team::ask_own_thread(&hub, &caller, &id, &text)).await?
             }
         }
         Destination::Thread(_) | Destination::Bot(_) => {
@@ -233,9 +196,10 @@ mod tests {
             json!({"text":"x"}),
             json!({"to":"user","from":"other"}),
             json!({"to":"bot:"}),
-            json!({"to":"thread:x","now":true,"intent":"resume"}),
+            json!({"to":"thread:x","now":true}),
+            json!({"to":"thread:x","intent":"resume"}),
             json!({"to":"user","replyTo":"x"}),
-            json!({"to":"coordinator","now":false}),
+            json!({"to":"coordinator","replyTo":"x"}),
             json!({"to":"bot:x","quote":"x"}),
         ] {
             let mut args = bad;

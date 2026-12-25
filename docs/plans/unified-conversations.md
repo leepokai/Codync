@@ -1,7 +1,7 @@
 # Unified conversations
 
-**Status: approved 2026-12-22, with the go-ahead to build all of it.** The first of its six pull requests,
-[rounds](#1-rounds), is built. The other five aren't yet. This page is the plan. The feature docs describe what runs
+**Status: approved 2026-12-22, with the go-ahead to build all of it.** The first three of its six pull requests are
+built: [rounds](#1-rounds), [records](#2-records), [threads and their work](#3-threads-and-their-work). This page is the plan. The feature docs describe what runs
 today, and each part moves there in the pull request that builds it. All six ship together or not at all.
 
 Every talk between agents becomes one kind of conversation: bot ⇄ bot, thread ⇄ thread, a bot ⇄ its thread, an outside
@@ -38,62 +38,16 @@ don't fence](../architecture/overview.md#guide-agents-dont-fence-them)).
 thread's home reads only its work and what its own forks bring home. (The host's own notes stay, such as one that two
 threads work in the same files.)
 
-**Work has three tools**, for the task's owner:
+**Built**, in [new words for work](../features/work/updates.md): what `update_task` does in each state of a task, how a
+change is talked through with the thread's fork first, who may start stopped work again, and what a title follows.
 
-| Tool | For |
-|---|---|
-| `add_task` | New work |
-| `update_task {task, text, title?}` | New words for work that exists |
-| `steer_task` | When it runs: `first`, `start` (today's `now`) or `stop`. It takes no words, so `replace` and `brief` go |
-
-What the new words do depends on the task alone:
-
-| The task | Its new words |
-|---|---|
-| Waits | Become part of its brief |
-| Works | Are read at its thread's next step, and it goes on in the same session. An agent that takes no words in the middle of a turn stops for them and goes on, as with today's `now` |
-| Ended or failed, or its bot stopped it | Have the same thread take up the work again when there is room, and report again |
-| Was stopped by the user | Are refused, with the reason |
-
-- An outside party has the same three for the threads it started: `thread_launch`, `thread_update` and `thread_steer`.
-- A plan thread takes new words too, and plans on. A routine's run takes them while it runs, and isn't taken up again
-  once it ended: its next run is.
-- When a later task has gone on in the ended one's thread, the words go to that one, since it is the same session. The
-  answer says so.
 - Two tasks become one with `update_task` on one and `stop` on the other. Nothing merges them, and what the stopped one
   had half done isn't moved. A task that waited for the stopped one starts on its own, as today.
-
-**How a change goes.** By default it is talked through first. The chat asks the thread with `send_message`, and the
-forks talk while the thread keeps working: how far the work is, what the change would touch. The chat's fork brings the
-conclusion home, and the chat decides, or asks the user where it is theirs to decide. Then it calls `update_task` once,
-with the whole change.
-
-- **Why not at once.** Words that drop into a working thread break its rhythm and can pull it off its task. Half-thought
-  pieces, and the corrections to them, stay in its context for the rest of the session. The talk itself stays out of
-  both homes, and the chat knows how far the work is before it writes, so the thread gets one better prompt.
-- **How its words are written.** The thread reads them in the middle of its work. So they say what changes, what stays
-  as it was, and what to finish first.
-- **The price** is the forks' turns for every change, about what one question to a bot costs ([usage](#usage)).
-- **Straight into `update_task`** goes a change that one sentence makes clear, or one that has to stop or turn the work
-  right away. So does a change to a task that hasn't started: there is no session to ask yet.
+- **Why a change is talked through first.** Words that drop into a working thread break its rhythm and can pull it off
+  its task. Half-thought pieces, and the corrections to them, stay in its context for the rest of the session. **The
+  price** is the forks' turns for every change, about what one question to a bot costs ([usage](#usage)).
 - **It is the same the other way.** A thread's report is read by the chat's fork first, which hands the chat what it
   needs and says where the original is ([how results come back](#4-how-results-come-back)).
-
-This is guidance, with no rule in the host. A fork may call `update_task` itself when its chat, or the user on that
-page, had already decided the change, as with `add_task`. A change that was only talked about isn't lost: the thread's
-fork answers that it has to come as the task, and has its bot put it there when the user was the one who asked.
-
-**A task's title follows its work.** Today only the user can rename a thread, and a new brief keeps the old title.
-
-- `update_task` takes a title for when the old one no longer fits. When the user changes the work by typing in the
-  thread, the thread renames itself with `set_name`, which in a thread means its title (threads are refused it today). A
-  small correction the title still covers changes nothing. This is guidance, with no rule in the host.
-- A name the user gave stays: neither the thread nor its bot can rename over it.
-- The task stays one row in the list. Its brief stays as it was handed out, with the later words listed under it, who
-  said them and when. Every client shows both in the task's details. The apps show neither today beyond the thread's own
-  transcript, and a task that hasn't started has no page at all.
-- The list, the capsule, the page's header, the record and the report all read that one title. Today the report and a
-  page's stored name keep a copy of it.
 
 ## 2. Where
 
@@ -317,7 +271,7 @@ Ask only what you need, and reply "(pass)" when you have nothing to add.
 | `work_status`, `list_bots` | Tasks and open talks in one list; every row has its address, and the bot's groups are listed |
 | Messages | `data.round {id, n}`; `data.request.to` is a list with a state each |
 | Page row | `conversation.rounds`: the open and recent records |
-| Work row | `titleBy: "user"` when the user named it, `stoppedBy` on a stopped one. A new method answers a task's brief and its later words |
+| Work row | **Built.** `titleBy: "user"` when the user named it, `stoppedBy` on a stopped one, `later`. `taskWords` answers a task's brief and its later words |
 
 The one set of states replaces the request statuses, the question outcomes and the capsule's own words, in the tools and
 on every client. `minApp` and `minHost` rise with the release ([compatibility](../reference/compatibility.md)); there is
@@ -330,9 +284,8 @@ conclusions, and per participant what it read, was told and handed on, and the t
 from which round, whom, the state with its reason, the question the asking turn was itself answering, and where the
 answer goes. A task and a follow-up keep the page and the question they were started for.
 
-**Still to come**: a card keeps the question it was set for, and a task every page and question it was updated for. A
-task's later words become one list, each with who said it and when, and a stop keeps who made it: today there are two
-lists without either (`notes`, `relayed`), and a stop doesn't say whose it was.
+**Built with threads** (schema 24): a task keeps every page and question it was updated for, one list of its later words
+with who and when, and who stopped it. **Still to come**: a card keeps the question it was set for.
 
 **The upgrade** (schema 22, `store/schema/into_rounds.rs`) is one transaction:
 
@@ -352,15 +305,14 @@ lists without either (`notes`, `relayed`), and a stop doesn't say whose it was.
 
 - **Four ways to ask or answer a thread**: `ask_chat`, `thread_reply`, `peer` and `query_thread`, and the rule that a
   thread's fork may only answer
-- **Words that go straight into a thread's session**: `now` and `intent` on `send_message`, `replace` on `steer_task`,
-  and refusing new words while the user writes in that thread or while no thread is free
 - **Rooms' own path**: the 60-turn rollover (`chats::MAX_TURNS`), three late turns (`rooms::MAX_LATE_TURNS`), one answer
   each after a member speaks up, dropping reports and follow-ups when the user writes, and refusing `send_message` to a
   bot in a group (`work::tools::acting_as`)
 - **Refusing** follow-ups and cards outside a chat
 - **The watchdog's turn in a chat**
 
-Gone with rounds: a question holding a round open until the work behind it is done, a page per floor, the drafts of a
+Gone with threads: words that go straight into a thread's session (`now` and `intent` on `send_message`, `replace` on
+`steer_task`), and refusing new words while the user writes there. Gone with rounds: a question holding a round open until the work behind it is done, a page per floor, the drafts of a
 conclusion, and a restart that loses questions. Gone with records: conclusions that wait for the round to settle, joining
 a round's into one, waking a home for every one, and an answer that goes straight into a chat.
 
@@ -380,8 +332,7 @@ Rounds replaced these there: outstanding work kept an exchange open, a new excha
 boundary, a pair had one row for each floor, and the asker's home read the answer to what its fork had asked.
 
 It also replaces how a group picks who answers and how members reach each other in [groups and
-replies](../features/groups-and-replies.md), how a thread is told and asked in [talking to a
-thread](../features/work.md#talking-to-a-thread), and `replace` in [steering](../features/work.md#steering).
+replies](../features/groups-and-replies.md).
 
 ## Pull requests
 
@@ -389,7 +340,7 @@ thread](../features/work.md#talking-to-a-thread), and `replace` in [steering](..
 |---|---|---|
 | 1 | **Built.** [**Rounds**](#1-rounds) on every page of two sides: one open round, questions with their state, longer work, the round's level, its opening, Stop and restart, the upgrade, the real-agent test tool | The circle above resolves, every restart point and the upgrade are tested, the old boundary code is gone |
 | 2 | **Built.** [**Records**](#2-records): conclusions at once, the original words, the home's list, reading a page by its address. The capsule, the divider and the page's conclusion on every client | No bot's answer enters a chat directly, and no client draws a round twice |
-| 3 | [**Threads and their work**](#3-threads-and-their-work): talk always with a thread's fork, `update_task`, `steer_task` without words; siblings, outside parties and the cloud connector. Titles that follow the work, and the brief with later words on every client | A thread's own session holds only what the user typed there, its work and what its forks brought home; no client shows an old title |
+| 3 | **Built.** [**Threads and their work**](#3-threads-and-their-work): talk always with a thread's fork, `update_task`, `steer_task` without words; siblings, outside parties and the cloud connector. Titles that follow the work, and the brief with later words on every client | A thread's own session holds only what the user typed there, its work and what its forks brought home; no client shows an old title |
 | 4 | [**What comes back**](#4-what-comes-back): reports, a thread's questions, late answers, follow-ups, cards and the watchdog on one way in | `ask_chat`, `thread_reply` and `peer` are gone, and a bot limited to one thread never waits for itself |
 | 5 | [**Several recipients and groups**](#5-several-recipients-and-groups): lists in `to`, `group:<id>`, who answers the user, no @ between bots. Every client | The code only rooms used is gone; the user's own limits still hold |
 | 6 | [**Release**](#6-release): prompts tuned with real agents, the website and its demo, dashboards, the version and store notes | The real-agent criteria hold |
@@ -436,24 +387,14 @@ order its events arrive.
 
 ### 3. Threads and their work
 
-- **New.** `update_task` out of `work/tell.rs`, and `thread_update` out of `to_own` in `team/control/threads/send.rs`,
-  with `schema.rs`, `access.rs` and `cloud/src/routes/assistant-tools.ts`. It keeps `clientRequestId` and the level
-  checks. `set_name` works in a thread (`profile.rs`, `work/rename.rs`).
-- **Stored.** `notes` and `relayed` become one list with who and when. `titleBy` and `stoppedBy` are new. Ended work
-  with new words waits in line like new work, where a full bot refuses it today (`room_to_reopen`).
-- **Changes.** `send_message` to a thread always reaches its fork (`send.rs`, and `tell` in `work/tools.rs`). Words
-  between threads do already. Its bot's words to work that runs or waits don't yet, nor an outside party's to a thread
-  it started. `steer_task` keeps `first`, `start` and `stop`. `thread_steer`'s `retry` is refused for what the user
-  stopped. The chat's guidance (`BRIEF` and `EACH_TURN` in `work/prompts.rs`) says [how a change goes](#1-who-talks).
-- **Goes.** `now` and `intent` on `send_message`, `replace` in `work/steer.rs`, refusing words while the user writes in
-  the thread, and the copies of a brief and its later words on the page (`assigned` and `mirror` in
-  `work/exchange.rs`): the task shows them now.
-- **Clients.** The task's details show the brief and the later words, with who and when; a waiting task has them too.
-  Every place reads the one title. Today's line about whose words a thread got (`shared/threads.ts`, `ThreadTold.swift`,
-  `ThreadTold.kt`, `tui/view/thread.rs`) becomes that list. New tool names in `agent/bot/tool_label.rs`.
-- **Proof.** `update_task` in every state of a task, from the chat, a fork and an outside party, and refused for a fork
-  held to a level. A name the user gave is never written over. `work_e2e.rs`, the cloud tests, Playwright
-  `thread-sources.spec.ts` and Maestro `thread-asker`.
+**Built.** How it works is in [new words for work](../features/work/updates.md): `work/update.rs` gives a task its words,
+`team/control/threads/send.rs` does it for an outside party, and every client opens a task's details from its title.
+
+**Decided while building it**: [the list, each with its reason](unified-conversations/threads.md).
+
+**Tested** with stand-in agents: `update_task` in every state of a task, from the chat, a fork and an outside party, and
+refused for a fork held to a level; a name the user gave is never written over, and work they stopped starts only for
+them (`work_e2e.rs`, `mcp_access_e2e.rs`, the cloud tests, Playwright `thread-sources.spec.ts`, Maestro `thread-asker`).
 
 ### 4. What comes back
 

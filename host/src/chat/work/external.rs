@@ -100,6 +100,8 @@ pub struct Target {
     pub ended_at: Option<i64>,
     /// It ended, and its thread works on a task that followed it there (`add_task`'s `after`): someone else's work.
     pub followed: bool,
+    /// The user stopped it: only they start it again.
+    pub users_stop: bool,
     /// The bot's own work or the user's (`Source::own`), not a routine's run or another bot's request.
     pub own: bool,
 }
@@ -113,7 +115,7 @@ pub fn target(hub: &Hub, bot: &str, id: &str) -> Option<Target> {
 }
 
 /// What `bot`'s `task` is to an app's call.
-fn target_of(hub: &Hub, bot: &str, task: &Task) -> Target {
+pub(super) fn target_of(hub: &Hub, bot: &str, task: &Task) -> Target {
     let level = level_of(task);
     let works = |thread: &str| tasks::thread_works(&hub.store, bot, thread);
     Target {
@@ -126,6 +128,8 @@ fn target_of(hub: &Hub, bot: &str, task: &Task) -> Target {
         started_at: task.started_at,
         ended_at: task.ended_at,
         followed: task.status.ended() && task.thread.as_deref().is_some_and(works),
+        users_stop: task.status == Status::Stopped
+            && task.stopped_by.unwrap_or(tasks::Party::User) == tasks::Party::User,
         own: task.source.own(),
     }
 }
@@ -147,24 +151,6 @@ pub fn live(store: &Store, client: &str) -> usize {
 /// Starts a thread of `bot`'s for app `by` (with no bot, the computer's box of them: `plain::owner`).
 pub fn launch(hub: &Arc<Hub>, bot: &str, text: &str, setup: Setup, by: &StartedBy) -> Result<String> {
     super::sources::add_thread_by(hub, bot, text, &[], setup, Some(by))
-}
-
-/// App `by` writes `text` to the thread of `bot`'s task `id`, which it started (`nonce`: a message sent twice is one;
-/// `asked`: the request its answer goes to); `check` sees the task under the box's lock first, so nothing changes it
-/// between the check and the message.
-#[expect(clippy::too_many_arguments, reason = "one message, each part from another place")]
-pub fn message(
-    hub: &Arc<Hub>,
-    bot: &str,
-    id: &str,
-    text: &str,
-    nonce: &str,
-    by: &StartedBy,
-    asked: Option<&Asked>,
-    check: impl Fn(&Target) -> Result<()>,
-) -> Result<Value> {
-    let looked = |task: &Task, _: &BotConfig| check(&target_of(hub, bot, task));
-    super::thread::send(hub, bot, id, text, nonce, super::thread::Author::App { by, asked }, looked)
 }
 
 /// The bot `id`'s box rows an app may be shown: the bot's `work` rows (live, and ended in the last day).

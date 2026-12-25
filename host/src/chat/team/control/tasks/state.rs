@@ -116,7 +116,7 @@ fn thread(hub: &Hub, p: &Principal, bot: &str, task: &str) -> Result<State> {
     let result = (status == Status::Completed).then(|| {
         let body = json!({"thread": {"botId": cfg.id, "taskId": task}, "title": target.title, "status": target.status,
             "result": target.result.as_deref().map(clip), "startedAt": target.started_at, "endedAt": target.ended_at,
-            "next": "thread_read reads its steps; send_message to thread:<taskId> with intent resume has it work again."});
+            "next": "thread_read reads its steps; thread_update has it work again."});
         tool_result(&body, target.status == work::Status::Failed)
     });
     Ok(State {

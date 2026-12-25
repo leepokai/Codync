@@ -4350,5 +4350,7 @@
   "1 more talk": "다른 대화 1건",
   "{count} more talks": "다른 대화 {count}건",
   "Carries the last round's record": "지난 차례의 기록을 이어받음",
-  "Carries the last {count} rounds' records": "지난 {count}차례의 기록을 이어받음"
+  "Carries the last {count} rounds' records": "지난 {count}차례의 기록을 이어받음",
+  "Brief": "지시 내용",
+  "Added later": "나중에 추가됨"
 }

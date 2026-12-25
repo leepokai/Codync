@@ -137,7 +137,7 @@ own contract.
 | `user` | Post in the originating chat, room or ordinary work thread. An optional `quote` names a message there. No fallback to the bot's chat. |
 | `coordinator` | Ask from delegated work or an eligible external task. A bot side session answers. A user-initiated thread turn stays local. |
 | `bot:<id>` | Use a visible address from `list_bots`, including remote addresses. Groups use mentions. An external task can reach only its permitted local bots. |
-| `thread:<taskId>` | Pass words to managed work, or ask a working sibling through its own side session. A sibling cannot schedule or resume work. |
+| `thread:<taskId>` | Ask its side session: the bot one of its own threads, a thread a working sibling. The thread's work goes on; new words for the work go through [`update_task`](work/updates.md). |
 
 A thread side session can answer only its own open request. `replyTo` identifies that request, and answers it at once.
 The host checks the recipient, current conversation and open request together. Without the ID it is the request the turn
@@ -148,25 +148,26 @@ or failure arrives asynchronously.
 ### An outside party and a thread
 
 `send_message` from outside to `thread:<taskId>` is a message of the one conversation between that party and that
-thread (`control/threads/send.rs`). A task id is a random UUID, so it names the thread without its bot. Who started the
-thread decides who answers:
+thread (`control/threads/send.rs`). A task id is a random UUID, so it names the thread without its bot. A side session
+answers, a fork of the thread, as for another thread's message: the thread's own work goes on, and the conclusion goes
+home to it.
 
-| The thread | Who answers | `now` | `intent: "resume"` |
-| --- | --- | --- | --- |
-| One the party started (`thread_launch`) | The thread itself: it was born of this conversation, so it is its side. The words go into its work, and what it ends with answers every message sent into it | read at its next step | an ended one works again; without it, refused with that hint |
-| Any other it may see | A side session, a fork of the thread, as for another thread's message. The thread's own work goes on, and the conclusion goes home to it | refused | refused: only the user or whoever started it restarts it |
+What the party wants a thread to *do* it says with `thread_update`, only for a thread it started
+([new words for work](work/updates.md)): the words go into the work, and what that ends with answers every message
+sent into it.
 
 - **Each party is its own** (decided 2026-12-22): a coding agent's session is a party, so a thread another session
-  started answers from its side session too, though both count as "a session on this computer" for `thread_list` and
+  started takes no `thread_update` from it, though both count as "a session on this computer" for `thread_list` and
   `thread_steer`. It stays the same party, in the same conversation, once `set_name` gave it another address
   (`access::Sender::parse`).
-- A side session answers only for a thread that works now. A waiting, ended or stopped one, and a plan thread, refuse,
-  as between threads. An ended thread's result is in `thread_read`.
-- An ended thread whose session went on with a task that followed it (`add_task`'s `after`) takes no message,
+- For a thread the party started, a side session answers after it ended too. For any other it answers only while that
+  works, as between threads: a waiting, ended or stopped one, and a plan thread, refuse. An ended thread's result is in
+  `thread_read`.
+- An ended thread whose session went on with a task that followed it (`add_task`'s `after`) takes no update,
   interrupt or choice from the party that started it until that one ends too: that work is someone else's
   (`threads::not_followed`).
 - The answer is a letter in the party's inbox with `replyTo`, from `thread:<taskId>`, or ends its MCP task. When a thread
-  the party started got several messages, the newest gets the result and the earlier ones point to it. Whom to answer
+  the party started got several updates, the newest gets the result and the earlier ones point to it. Whom to answer
   is kept on the task (`Task::asked`), or on the question a side session answers, so either outlives a
   [host restart](conversations/restart.md). Deleting the bot, or taking a thread that waits again out of the box,
   answers whatever was still owed, as cancelled. A message whose turn turns out to need a mode the thread's agent
@@ -178,16 +179,14 @@ thread decides who answers:
 
 ### Task delivery and scheduling
 
-`add_task` starts delegated work and `steer_task` still controls order, starting, replacement and stopping.
-`send_message({to:"thread:t1", text:"Check the new tests", now:true})` asks a running task to read the
-message at its next step. Waiting work keeps its place. See [work](work.md#tools-on-the-chat-mcp-server).
+`add_task` starts delegated work, `update_task` gives it [new words](work/updates.md) and `steer_task` controls when it
+runs. See [work](work.md#tools-on-the-chat-mcp-server).
 
-For done or failed work, `send_message({to:"thread:t1", text:"What did CI report?"})` asks a fork of the saved
-thread session. The task keeps its status and result, even with all seats occupied. The question and answer
+`send_message({to:"thread:t1", text:"What did CI report?"})` asks a fork of the thread, while it works and once it ended.
+The task keeps its status and result, even with all seats occupied. The question and answer
 belong to the conversation. The bot's own fork there reads the answer, and what it hands on is the one delivery to
-the chat; when it hands on nothing, the chat gets the answer as it came. What the thread's fork hands on stays with
-the round's record and wakes nobody, even if the task works again by then. An explicit `intent:"resume"` hands the
-thread its task again, with the usual ownership, capacity and usage checks. A stopped task still needs new work.
+the chat; when it hands on nothing, the chat gets the answer as it came. What the thread's fork hands on goes home to the
+thread ([records](conversations/records.md)): one whose work ended reads it when it works again.
 
 When the user writes directly in a thread, that turn has its own task context and replies only there. It
 cannot contact the coordinator or generate a report to it. Queued direct words start a separate turn after
@@ -474,7 +473,7 @@ behave there, and what a talk costs them: [`tools/conversation-eval`](../../tool
 - **Sides are read, not stored.** A thread is a bot row, so a conversation's `members` are this computer's sides and
   `peer` the one elsewhere. `origin` names the task the conversation handed out.
 - **One conversation for a thread's life.** Each later task of a thread is a new message in it. A task that starts over
-  (`steer_task`'s `replace`, or one that gave way to `now`) gets a new thread and so a new conversation.
+  (tried again, or one that gave way) gets a new thread and so a new conversation.
 - **A thread's `send_message` to `bot:<id>` opens (thread, other)**, not (its bot, other).
 - **A report no fork takes** (its conversation couldn't be opened, the bot left it, its turn never ran, failed or was
   stopped) answers what its work was for, once nothing else is left for that. Else it comes home as it is

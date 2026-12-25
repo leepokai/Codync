@@ -193,6 +193,7 @@ impl App {
             Overlay::Memory(m) => self.memory_key(m, k),
             Overlay::Thread(s) => self.thread_key(s, k),
             Overlay::Plan(p) => self.plan_key(p, k),
+            Overlay::TaskWords(p) => self.task_words_key(p, k),
             Overlay::CutIn(c) => self.cut_in_key(c, k),
             Overlay::AllWork(p) => self.all_work_key(p, k),
             Overlay::DevServers(sheet) => self.dev_servers_key(sheet, k),

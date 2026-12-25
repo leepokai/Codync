@@ -161,6 +161,8 @@ data class WorkTask(
     val folder: String? = null,
     /** [folder] is the one Codync made for a thread without a bot, which reads "Own folder". False from an older host. */
     val ownFolder: Boolean = false,
+    /** How often something was said about it since it was handed out: its words ([TaskWords]) are read again as it grows. */
+    val later: Int = 0,
     /** The agent its thread runs on (a backend id); null for the bot's own, and from an older host. */
     val agent: String? = null,
     /** It takes one of the bot's seats, as the host says (a thread the user started takes none); null from an older host ([takesSeat]). */

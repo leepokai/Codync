@@ -97,7 +97,7 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     asked.within(tag.children(replying.as_ref())).to_string()
 }
 
-/// What the host wrote to a thread, as it hears it: what a bot's chat passed on to its task's thread (`tell_thread`)
+/// What the host wrote to a thread, as it hears it: what a bot's chat passed on to its task's thread (`update_task`)
 /// says so; so does another bot's or thread's answer to a message it sent.
 fn passed(bot: &BotConfig, data: &Value, asked: &Asked) -> String {
     let kind = if bot.plan { crate::chat::work::Kind::Plan } else { crate::chat::work::Kind::Work };

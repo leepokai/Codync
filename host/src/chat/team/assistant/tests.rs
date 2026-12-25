@@ -914,12 +914,7 @@ async fn an_outside_agent_writes_only_to_what_it_can_list() {
     }
     refused(&call(hub, "user_1", SEND, &json!({"to": "user", "text": "hi"})).await, "takes to \"bot:<id>\"");
     // What only a thread takes is refused for a bot, never ignored.
-    let only_thread = [
-        ("now", json!(true)),
-        ("intent", json!("resume")),
-        ("clientRequestId", json!("r1")),
-        ("accessLimit", json!("ask")),
-    ];
+    let only_thread = [("clientRequestId", json!("r1")), ("accessLimit", json!("ask"))];
     for (more, value) in only_thread {
         let mut args = json!({"to": "bot:b", "text": "hi"});
         args[more] = value;
@@ -978,6 +973,12 @@ async fn to_thread(hub: &Arc<Hub>, caller: &Caller, task: &str, text: &str, shap
     local_call(hub, caller, None, SEND, &json!({"to": format!("thread:{task}"), "text": text}), shape).await.unwrap()
 }
 
+/// `caller` gives the work of `task`, a thread of bot `a` it started, the words `text`.
+async fn to_work(hub: &Arc<Hub>, caller: &Caller, task: &str, text: &str, shape: Shape) -> Value {
+    let words = json!({"botId": "a", "taskId": task, "text": text});
+    local_call(hub, caller, None, "thread_update", &words, shape).await.unwrap()
+}
+
 /// A thread this session started answers each of its messages when it ends; one another session started answers from
 /// its side session, as a task for a client that takes them.
 #[tokio::test]
@@ -986,8 +987,8 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
     let hub = &f.hub;
     let (claude, _busy) = with_threads(hub).await;
 
-    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
-    let second = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let first = to_work(hub, &claude, "mine", "look", Shape::Result).await;
+    let second = to_work(hub, &claude, "mine", "look", Shape::Result).await;
     assert!(first["entryId"].is_string() && first["requestId"] != second["requestId"], "{first} {second}");
     crate::chat::work::stop(hub, "a", Some("mine")).unwrap();
     let key = claude.key();
@@ -1041,7 +1042,7 @@ async fn a_threads_end_answers_into_a_full_mailbox_and_leaves_the_box_free() {
     for _ in 0..99 {
         crate::chat::team::mailbox::post(hub, &session, Mail::new(None, "someone", "a letter", None)).unwrap();
     }
-    let sent = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let sent = to_work(hub, &claude, "mine", "look", Shape::Result).await;
 
     // On a thread of its own: a box left locked would keep this test from ever ending.
     let (hub2, runtime) = (hub.clone(), tokio::runtime::Handle::current());
@@ -1063,8 +1064,8 @@ async fn a_message_its_threads_agent_cant_be_held_to_fails_by_itself() {
     let f = Fixture::new();
     let hub = &f.hub;
     let (claude, _busy) = with_threads(hub).await;
-    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
-    let second = to_thread(hub, &claude, "mine", "and here", Shape::Result).await;
+    let first = to_work(hub, &claude, "mine", "look", Shape::Result).await;
+    let second = to_work(hub, &claude, "mine", "and here", Shape::Result).await;
     let thread = hub.store.bot("thread-mine").unwrap().unwrap().config;
     let key = claude.key();
     let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap());
@@ -1091,7 +1092,7 @@ async fn deleting_the_bot_answers_what_its_threads_still_owed() {
     let f = Fixture::new();
     let hub = &f.hub;
     let (claude, _busy) = with_threads(hub).await;
-    let mine = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let mine = to_work(hub, &claude, "mine", "look", Shape::Result).await;
     let theirs = to_thread(hub, &claude, "theirs", "BLOCK look", Shape::Result).await;
     let key = claude.key();
     let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap());
@@ -1152,14 +1153,14 @@ async fn a_sessions_threads_stay_its_own_at_its_new_address() {
     let f = Fixture::new();
     let hub = &f.hub;
     let (claude, _busy) = with_threads(hub).await;
-    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let first = to_work(hub, &claude, "mine", "look", Shape::Result).await;
+    to_thread(hub, &claude, "mine", "how far is it?", Shape::Result).await;
     let talks = || crate::chat::team::conversation::of(&hub.store, "thread-mine");
     let before = talks();
     assert_eq!(before.len(), 1);
 
     local_call(hub, &claude, None, "set_name", &json!({"name": "reviewer"}), Shape::Result).await.unwrap();
-    let steer = json!({"to": "thread:mine", "text": "stop at the first one", "now": true});
-    let second = local_call(hub, &claude, None, SEND, &steer, Shape::Result).await.unwrap();
+    let second = to_work(hub, &claude, "mine", "stop at the first one", Shape::Result).await;
     crate::chat::work::stop(hub, "a", Some("mine")).unwrap();
     for sent in [&first, &second] {
         let letter = reply(hub, &claude.key(), sent["requestId"].as_str().unwrap()).expect("a letter");
@@ -1178,7 +1179,7 @@ async fn a_thread_taken_out_while_it_waits_again_answers_what_it_still_owed() {
     let f = Fixture::new();
     let hub = &f.hub;
     let (claude, _busy) = with_threads(hub).await;
-    let sent = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let sent = to_work(hub, &claude, "mine", "look", Shape::Result).await;
     let mut tasks: Value = serde_json::from_str(&hub.store.kv_get("work.a").unwrap()).unwrap();
     let mine = tasks.as_array_mut().unwrap().iter_mut().find(|t| t["id"] == "mine").unwrap();
     (mine["status"], mine["thread"]) = ("waiting".into(), Value::Null);

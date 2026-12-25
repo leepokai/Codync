@@ -744,8 +744,7 @@ mod tests {
         let (prompt, hops) = stuck.turn(&hub.store, "b1").expect("still working");
         assert_eq!(hops, 3, "a task it adds carries the chain on");
         let said = "Task \"Work\" (i1) looks stuck: it has called \"x\" 6 times in a row. Look at it \
-             (work_status, recall_task) and do one thing: send_message to thread:<taskId> with what to change, steer_task it (stop, \
-             or replace it with a better brief), or, if it is fine, reply exactly (pass). This is Codync checking on \
+             (work_status, recall_task) and do one thing: update_task with what to change, steer_task it (stop), or, if it is fine, reply exactly (pass). This is Codync checking on \
              your work, not the user speaking: if you act, tell the user in a sentence what you did.";
         let watchdog = crate::prompt::Element::new(crate::prompt::Tag::Watchdog).attr("task", "i1").data(said);
         assert_eq!(prompt, watchdog.to_string());

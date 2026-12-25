@@ -25,18 +25,19 @@ pub(super) fn current<'a>(hub: &Hub, tool: &'a str, args: &'a Value) -> (&'a str
         MESSAGE_BOT => {
             json!({"to": format!("bot:{}", named("botId")), "text": text, "replyTo": args["replyTo"].as_str()})
         }
+        // Into the work of a thread an app started, which this host still checks is the caller's.
+        THREAD_SEND
+            if external::target(hub, named("botId"), named("taskId")).is_some_and(|t| t.started_by.is_some()) =>
+        {
+            let call = json!({
+                "botId": named("botId"), "taskId": named("taskId"), "text": text,
+                "clientRequestId": args["clientRequestId"].as_str(), "accessLimit": args["accessLimit"].as_str(),
+            });
+            return ("thread_update", Cow::Owned(call));
+        }
         THREAD_SEND => {
-            // It restarted a thread that had ended without being asked to, whatever its mode.
-            let ended = external::target(hub, named("botId"), named("taskId")).is_some_and(|t| t.status.ended());
-            // Its other modes (queue, auto) waited for the turn; a mode it never had is refused below as it was.
-            let now = match args["mode"].as_str() {
-                None | Some("queue" | "auto") => Value::Null,
-                Some("steer") => true.into(),
-                Some(_) => args["mode"].clone(),
-            };
             json!({
                 "to": format!("thread:{}", named("taskId")), "text": text,
-                "now": if ended { Value::Null } else { now }, "intent": ended.then_some("resume"),
                 "clientRequestId": args["clientRequestId"].as_str(), "accessLimit": args["accessLimit"].as_str(),
             })
         }

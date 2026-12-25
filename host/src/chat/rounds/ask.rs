@@ -817,10 +817,10 @@ pub fn task_over(hub: &Hub, thread: &str) -> bool {
     })
 }
 
-/// What others asked `thread` up to `until` (ms) and it hasn't answered: its task is over. Its own bot's questions about
-/// finished work stand, whatever becomes of a later task.
+/// What others asked `thread` up to `until` (ms) and it hasn't answered: its task is over. Its own bot's
+/// questions stand: its fork answers those after the work ended too.
 pub fn asked_of(hub: &Hub, thread: &str, until: i64) -> Vec<Question> {
-    let asked = |q: &Question| q.waits() && q.recipient == thread && q.via != Via::Finished && q.asked_at <= until;
+    let asked = |q: &Question| q.waits() && q.recipient == thread && q.via != Via::OwnThread && q.asked_at <= until;
     open_questions(hub).into_iter().filter(asked).collect()
 }
 

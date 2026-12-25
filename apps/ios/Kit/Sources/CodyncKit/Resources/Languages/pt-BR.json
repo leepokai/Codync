@@ -4350,5 +4350,7 @@
   "1 more talk": "Mais 1 conversa",
   "{count} more talks": "Mais {count} conversas",
   "Carries the last round's record": "Traz o registro da rodada anterior",
-  "Carries the last {count} rounds' records": "Traz os registros das últimas {count} rodadas"
+  "Carries the last {count} rounds' records": "Traz os registros das últimas {count} rodadas",
+  "Brief": "Instruções",
+  "Added later": "Adicionado depois"
 }

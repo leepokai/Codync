@@ -15,7 +15,7 @@ use crate::chat::{memory, work};
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag};
 use crate::store::rounds::records::{How, News, Record, of_round, of_work};
-use crate::store::rounds::{Change, Question, Reported, Said, Via};
+use crate::store::rounds::{Change, Question, Reported, Said};
 use crate::store::{BotConfig, Put};
 use codync_agent::acp::truncate;
 use serde_json::{Value, json};
@@ -61,8 +61,7 @@ pub(in crate::chat) struct Coming {
     pub news: News,
 }
 
-/// `said`, on its way from `talk` to the home of its side `side`: `reported` is the work it tells of. None when its home
-/// hears nothing of that round: it only told its bot of finished work.
+/// `said`, on its way from `talk` to the home of its side `side`: `reported` is the work it tells of.
 pub(in crate::chat) fn coming(
     hub: &Hub,
     talk: &BotConfig,
@@ -73,10 +72,6 @@ pub(in crate::chat) fn coming(
     reported: Option<&Reported>,
 ) -> Option<Coming> {
     let me = hub.store.bot(side).ok().flatten().filter(|row| !row.deleted)?.config;
-    let asked = hub.store.questions_of(&talk.id, of.round).unwrap_or_default();
-    if asked.iter().any(|q| q.recipient == side && q.via == Via::Finished) {
-        return None;
-    }
     let work = conversation::own_work(hub, talk);
     let level = crate::access::stricter(conversation::level(hub, talk, side), said.level);
     let mut to = conversation::capsule(hub, talk, &me);
@@ -198,6 +193,14 @@ pub(in crate::chat) fn wake(hub: &Hub, home: &str) {
         to_thread(&hub, &row.config);
     } else if let Err(error) = hub.send_cmd(home, Cmd::Records) {
         tracing::warn!(bot = home, error = format!("{error:#}"), "couldn't wake a chat for its records");
+    }
+}
+
+/// `thread` hears now what its talks left for it, whether it could wait or not: new words for its work follow
+/// (`work::update`). One whose task ended reads it as it takes the work up.
+pub(in crate::chat) fn before_words(hub: &Arc<Hub>, thread: &str) {
+    if let Some(row) = hub.store.bot(thread).ok().flatten().filter(|row| !row.deleted) {
+        to_thread(hub, &row.config);
     }
 }
 
@@ -662,7 +665,7 @@ mod tests {
             level: Some(crate::access::Level::Ask),
             stayed_done: false,
             at: 0,
-            question: None,
+            from: work::AskedFrom::default(),
         };
         report_home(&hub, "b1", None, &report);
         let shown = capsules(&hub, "b1").remove(0)["conversation"].clone();

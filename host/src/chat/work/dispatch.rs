@@ -122,6 +122,15 @@ pub(super) fn standings(
             if held(task) {
                 return Some(Standing::Wait(Wait::Next));
             }
+            // It goes on in the thread it has: a place in line as any task's, once nothing else runs there.
+            if let Some(own) = task.thread.as_deref() {
+                let other = tasks::of_thread(tasks, own).is_some();
+                return match thread(own) {
+                    _ if other => Some(Standing::Wait(Wait::After)),
+                    ThreadState::Busy => Some(Standing::Wait(Wait::Next)),
+                    ThreadState::Idle | ThreadState::Gone => None,
+                };
+            }
             match follows(tasks, task, &thread) {
                 Follows::Nothing => None,
                 Follows::Thread(id) if !taken.contains(&id) => {
@@ -141,8 +150,14 @@ pub(super) fn standings(
     for (task, standing) in waiting.iter().zip(found.iter_mut()).filter(|(_, s)| s.is_none()) {
         // The user started it by hand: it starts now, past the bot's ceiling and its own turn. One added from a group
         // doesn't wait for the bot's own turn either: that chat isn't the one it reports to.
+        // Nor does one that goes on: stopping that turn takes back only what the turn added.
         let user = task.source.is_user();
-        let chat_busy = !capacity.chat_free && task.chat.is_own();
+        let own = task.thread.as_deref();
+        let chat_busy = !capacity.chat_free && task.chat.is_own() && own.is_none();
+        if own.is_some_and(|own| taken.contains(&own)) {
+            *standing = Some(Standing::Wait(Wait::After));
+            continue;
+        }
         *standing = Some(if !user && (free == 0 || chat_busy) {
             in_line(&mut ahead)
         } else if capacity.near_limit && running > 0 && !task.past_limit {
@@ -153,7 +168,8 @@ pub(super) fn standings(
                 free -= 1;
             }
             running += 1;
-            Standing::Start
+            taken.extend(own);
+            own.map_or(Standing::Start, |own| Standing::Join(own.to_owned()))
         });
     }
     waiting.iter().zip(found).filter_map(|(task, standing)| Some((task.id.clone(), standing?))).collect()
@@ -277,6 +293,8 @@ struct Plan {
     start: Vec<(BotConfig, Task)>,
     /// A thread and the task it takes next.
     join: Vec<(String, Task)>,
+    /// A thread and the task it had, which it takes up again.
+    again_in: Vec<(BotConfig, Task)>,
     /// Threads with no task left to work on: their actor stops, their transcript stays.
     end: Vec<String>,
     /// Thread bots no task names any more.
@@ -316,6 +334,9 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
         } else {
             host_error!(hub, "a thread that took more work is gone", thread);
         }
+    }
+    for (thread, task) in plan.again_in {
+        go_on(hub, bot, &thread, &task.id);
     }
     for thread in plan.end {
         // Looked at again under the box's lock: a message the user wrote to its thread since reopened its task
@@ -403,6 +424,12 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
             usage_guard(hub, cfg, GuardAction::Held);
         }
         if matches!(standing, Standing::Wait(_)) {
+            continue;
+        }
+        if matches!(&standing, Standing::Join(own) if again(tasks, &id, own)) {
+            let on = take_up_again(hub, cfg, tasks, &id)?;
+            plan.again |= on.is_none();
+            plan.again_in.extend(on);
             continue;
         }
         // What it follows began its thread's session, which it goes on in.
@@ -498,6 +525,25 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
     Ok(plan)
 }
 
+/// Whether `thread` is the one waiting task `id` of `tasks` has already.
+fn again(tasks: &[Task], id: &str, thread: &str) -> bool {
+    tasks.iter().any(|task| task.id == id && task.thread.as_deref() == Some(thread))
+}
+
+/// Task `id` of `tasks` works again in the thread it has. One whose thread went meanwhile starts over in another.
+fn take_up_again(hub: &Hub, cfg: &BotConfig, tasks: &mut [Task], id: &str) -> Result<Option<(BotConfig, Task)>> {
+    let front = tasks::front(tasks);
+    let task = tasks::find(tasks, id)?;
+    let Ok(mut thread) = super::thread::thread_of(&hub.store, task) else {
+        tracing::warn!(task = id, "a thread that was to go on is gone: its work starts over in another");
+        task.set_aside(front);
+        task.cut_in = true;
+        return Ok(None);
+    };
+    super::thread::reopen(hub, cfg, task, &mut thread)?;
+    Ok(Some((thread, task.clone())))
+}
+
 /// How many past the ceiling `most` a pass put the bot's work, which took `before` seats and now `after`: none when it
 /// seated nothing more (the box may be over it already, by design: a thread the user wrote to after it ended).
 fn seated_past(before: usize, after: usize, most: Option<u8>) -> Option<usize> {
@@ -510,6 +556,25 @@ fn followed_in(tasks: &[Task], thread: &str) -> bool {
     let finished_there =
         |id: &str| tasks.iter().any(|i| i.id == id && i.status == Status::Done && i.thread.as_deref() == Some(thread));
     tasks.iter().any(|i| i.status == Status::Waiting && i.after.as_deref().is_some_and(finished_there))
+}
+
+/// Gives `thread` the words that take `bot`'s task `id` up again, in the session it kept, as [`begin`] gives a task: under
+/// the box's lock, and only while the task is still on that thread.
+fn go_on(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, id: &str) {
+    let given = {
+        let _g = hub.work.boxes.locked();
+        tasks::change_held(hub, bot, |tasks| {
+            let Some(task) = tasks::of_thread_mut(tasks, &thread.id).filter(|task| task.id == id) else {
+                return Ok(());
+            };
+            hub.work.answering(&thread.id, task.hops);
+            super::thread::give(hub, task, thread)
+        })
+    };
+    if let Err(error) = given {
+        host_error!(hub, "couldn't hand work to a thread", error: &error, thread = %thread.id);
+        finished(hub, thread, Outcome::not_dispatched(&error));
+    }
 }
 
 /// Hands `task` of `bot` to `thread` as its next turn. `first`: the thread is new, and starts here. A routine run's
@@ -573,27 +638,13 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
             }
         };
         message.and_then(|mut message| {
-            let group = super::exchange::incoming(hub, thread, task, &mut message)?;
-            if let Some(id) = &group {
-                message["conversationAnchor"] = format!("exchange:{id}:assignment:{}", task.id).into();
-            }
-            let entry = super::thread::post(hub, thread, message)?;
+            super::exchange::from_bot(hub, thread, task, &mut message)?;
+            super::thread::post(hub, thread, message)?;
             if let Some(by) = &task.started_by {
-                let shown = tasks::change_held(hub, bot, |tasks| {
-                    let task = tasks::find(tasks, &task.id)?;
-                    super::exchange::app_wrote(hub, thread, by, task, "assignment", &entry);
-                    Ok(())
-                });
-                if let Err(error) = shown {
-                    tracing::warn!(error = format!("{error:#}"), "couldn't open an app's conversation with its thread");
-                }
+                super::exchange::opened_by_app(hub, thread, by, task);
             }
-            if let Some(group) = group
-                && let Err(error) = super::exchange::assigned(hub, &group, bot, task)
-            {
-                tracing::warn!(error = format!("{error:#}"), "couldn't record the assignment");
-            }
-            Ok(entry)
+            // What was said before a thread of the user's own began follows its first message.
+            tasks::change_held(hub, bot, |tasks| super::thread::give(hub, tasks::find(tasks, &task.id)?, thread))
         })
     };
     if let Err(error) = posted {

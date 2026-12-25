@@ -2,6 +2,7 @@
 
 mod into_records;
 mod into_rounds;
+mod into_updates;
 
 use super::Store;
 use anyhow::Result;
@@ -11,7 +12,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 23;
+pub const SCHEMA: i64 = 24;
 
 /// How far [`Store::open`] brings an older database.
 const OPENED: i64 = 21;
@@ -39,7 +40,7 @@ const OPENED: i64 = 21;
 /// 20: a bot's guessed cache lifetime (`cache.life.<bot>`) goes; each session keeps its own TTL (`cache.<bot>.<session>`).
 /// 21: a mode that is one of pi's thinking levels goes, and so do pi's kept model lists (see [`thinking_levels_out`]).
 ///
-/// 22 and 23 are the serving host's steps ([`take_over`]).
+/// 22 to 24 are the serving host's steps ([`take_over`]).
 fn migrate(c: &Connection) -> Result<()> {
     let version = version(c)?;
     if version >= OPENED {
@@ -111,11 +112,18 @@ fn version(c: &Connection) -> Result<i64> {
 /// The steps that move what an older host uses while it serves, so this host takes them once it alone does
 /// ([`Store::take_over`]).
 /// 22: the pages of two sides run in rounds, one page for each pair (see [`into_rounds`]). Answers the pages whose files
-/// are with another one now. 23: what a round leaves behind is its record (see [`into_records`]).
+/// are with another one now. 23: what a round leaves behind is its record (see [`into_records`]). 24: a task takes
+/// new words (see [`into_updates`]).
 pub(super) fn take_over(tx: &Transaction<'_>) -> Result<Vec<String>> {
     let moved = if version(tx)? < 22 { into_rounds::migrate(tx)? } else { Vec::new() };
+    if version(tx)? < 24 {
+        into_updates::questions(tx)?;
+    }
     if version(tx)? < 23 {
         into_records::migrate(tx)?;
+    }
+    if version(tx)? < 24 {
+        into_updates::migrate(tx)?;
     }
     Ok(moved)
 }

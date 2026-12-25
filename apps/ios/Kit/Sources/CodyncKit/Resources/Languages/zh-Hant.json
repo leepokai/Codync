@@ -4350,5 +4350,7 @@
   "1 more talk": "另外 1 段談話",
   "{count} more talks": "另外 {count} 段談話",
   "Carries the last round's record": "帶著前 1 輪的紀錄",
-  "Carries the last {count} rounds' records": "帶著前 {count} 輪的紀錄"
+  "Carries the last {count} rounds' records": "帶著前 {count} 輪的紀錄",
+  "Brief": "交代",
+  "Added later": "後來加的"
 }

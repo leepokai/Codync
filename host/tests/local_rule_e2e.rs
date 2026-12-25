@@ -188,7 +188,7 @@ async fn at_read_and_deny_messages_are_refused_and_handed_out_work_goes_on() {
 
         host.reply(&mika, &format!("ADD {works}|HOLD:{level}")).await;
         task(&host, &mika, &works, "working", |_| true).await;
-        host.reply(&mika, &format!("TELL {works}|mind the {level} docs")).await;
+        host.reply(&mika, &format!("UPDATE {works}|mind the {level} docs")).await;
         release(&host, &mika, level);
         let heard = format!("Heard mind the {level} docs");
         task(&host, &mika, &works, "done", |t| t["result"].as_str().is_some_and(|r| r.contains(&heard))).await;

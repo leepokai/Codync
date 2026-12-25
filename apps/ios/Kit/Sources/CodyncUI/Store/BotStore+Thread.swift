@@ -1,6 +1,14 @@
 import CodyncKit
 import Foundation
 
+public extension BotStore {
+    /// What `taskId` was handed out with and what was said about it since; `opened` when its details have just been
+    /// opened.
+    func taskWords(_ botId: String, taskId: String, opened: Bool) async throws -> TaskWords {
+        try await withLink(replay: true) { try await $0.taskWords(botId: botId, taskId: taskId, opened: opened) }
+    }
+}
+
 /// Writing to a task's thread: its messages are entries of the thread's transcript (`threadEntries`), never a chat's.
 extension BotStore {
     /// A thread's entry as it came in. The computer's copy of a message sent from here replaces the one shown at once.

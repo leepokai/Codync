@@ -54,7 +54,7 @@ fn one(hub: &Hub, all: &[Task], id: &str, before: i64) -> Result<Value> {
     };
     let mut found = json!({
         "taskId": task.id, "title": task.title, "status": task.status, "brief": task.brief,
-        "usersWords": task.words, "usersNotes": task.notes, "chatPassedOn": task.relayed, "result": task.result,
+        "usersWords": task.words, "saidSince": said_since(task), "result": task.result,
         "after": task.after, "followedBy": followed_by, "created": local_time(task.created_at),
         "started": task.started_at.map(local_time), "ended": task.ended_at.map(local_time), "steps": steps,
         "earlierSteps": earlier,
@@ -63,6 +63,15 @@ fn one(hub: &Hub, all: &[Task], id: &str, before: i64) -> Result<Value> {
         phase.put(&mut found);
     }
     Ok(found)
+}
+
+/// What was said about `task` since it was handed out: who, when and the words.
+fn said_since(task: &Task) -> Vec<Value> {
+    let mut said = super::later::wire(task);
+    for row in &mut said {
+        row["at"] = row["at"].as_i64().map(local_time).into();
+    }
+    said
 }
 
 /// The tasks of `all` whose title, brief or result has `query` (any case), all of them without one: what still runs

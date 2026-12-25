@@ -1,6 +1,7 @@
 //! A bot's box: its tasks (kv `work.<bot>`, one JSON list), how they read on the wire and to the bot itself.
 
 use super::dispatch::{self, Standing, Wait};
+use super::later::Later;
 use super::worktree::{Left, Place, PlaceChoice, Worktree};
 use super::{Failure, Report, phase};
 use crate::LockExt;
@@ -414,6 +415,9 @@ pub(super) struct Task {
     #[serde(default, skip_serializing_if = "Kind::is_work")]
     pub kind: Kind,
     pub title: String,
+    /// Who named it: a name the user gave stays, whatever the bot or its thread call it (`rename`).
+    #[serde(default, skip_serializing_if = "Party::is_bot")]
+    pub title_by: Party,
     /// What its thread is told: the bot's brief, a routine run's prompt (written when it starts) or the request.
     pub brief: String,
     #[serde(default, skip_serializing_if = "Source::is_bot")]
@@ -424,12 +428,9 @@ pub(super) struct Task {
     /// The user's own words that led to it, word for word.
     #[serde(default)]
     pub words: Option<String>,
-    /// What the user said about it since, word for word.
-    #[serde(default)]
-    pub notes: Vec<String>,
-    /// What the bot's chat passed on to it since (`tell_thread`), word for word: never the user's own.
+    /// What was said about it since, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub relayed: Vec<String>,
+    pub later: Vec<Later>,
     pub status: Status,
     /// Its place among the waiting, lowest first.
     pub order: i64,
@@ -548,10 +549,43 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
-    /// The question it is for now (`store::rounds`), which waits for its next report: the one that the turn that handed
-    /// it out, or had its thread go on last, was answering.
+    /// The places this round of it was asked for in, the one that began it first: each is brought its report
+    /// (`work::deliver`), and a question among them waits for it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked_from: Vec<AskedFrom>,
+    /// Who stopped it, while it is stopped: what the user stopped, only they start again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_by: Option<Party>,
+}
+
+/// Where a round of work was asked for: the bot's chat its report goes back to, and the question (`store::rounds`) the
+/// turn that asked was answering there.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AskedFrom {
+    #[serde(default, skip_serializing_if = "TaskChat::is_own")]
+    pub chat: TaskChat,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<String>,
+}
+
+/// Who did something to a task.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Party {
+    User,
+    /// Its bot, or one of the bot's forks or threads.
+    #[default]
+    Bot,
+    /// The outside app that started it.
+    App,
+}
+
+impl Party {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
+    pub fn is_bot(&self) -> bool {
+        *self == Self::Bot
+    }
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -582,7 +616,7 @@ impl FolderKind {
 }
 
 impl Task {
-    /// Whether the bot's chat sees and steers it (`work_status`, `recall_task`, `tell_thread`, `steer_task`): every
+    /// Whether the bot's chat sees and steers it (`work_status`, `recall_task`, `update_task`, `steer_task`): every
     /// task but a thread the user started, which is theirs. A plan thread is the user's too (`Source::User`: no seat,
     /// it notifies them), but it opens from the bot's chat (`/plan`, `open_plan`), so it is that chat's thread as well.
     pub(super) fn seen_by_bot(&self) -> bool {
@@ -616,12 +650,12 @@ impl Task {
             id: uuid::Uuid::new_v4().to_string(),
             kind: Kind::Work,
             title: title.to_owned(),
+            title_by: Party::Bot,
             brief: brief.to_owned(),
             source: Source::Bot,
             setup: Setup::default(),
             words,
-            notes: Vec::new(),
-            relayed: Vec::new(),
+            later: Vec::new(),
             status: Status::Waiting,
             order: 0,
             after: after.map(str::to_owned),
@@ -659,15 +693,53 @@ impl Task {
             copy_of: None,
             start_card: None,
             chat: TaskChat::Own,
-            question: None,
+            asked_from: Vec::new(),
+            stopped_by: None,
             asked: Vec::new(),
         }
     }
 
-    /// A round of it ended with `report` (None: the user stopped it). What it reported before that is still to be read
-    /// stays beside it.
+    /// The places this round of it was asked for in: at least the chat it was handed out in.
+    pub(super) fn places(&self) -> Vec<AskedFrom> {
+        if self.asked_from.is_empty() {
+            return vec![AskedFrom { chat: self.chat.clone(), question: None }];
+        }
+        self.asked_from.clone()
+    }
+
+    /// It is asked for from `place` too, in the round that goes on.
+    pub(super) fn asked_too(&mut self, place: AskedFrom) {
+        let mut places = self.places();
+        if !places.contains(&place) {
+            places.push(place);
+        }
+        self.asked_from = places;
+    }
+
+    /// Whether this round of it is for question `id`.
+    pub(super) fn is_for(&self, id: &str) -> bool {
+        self.asked_from.iter().any(|place| place.question.as_deref() == Some(id))
+    }
+
+    /// A round of it ended with `report` (None: it was stopped), which goes to each of its [`Self::places`]. What it
+    /// reported before that is still to be read stays beside it.
     pub(super) fn came_to(&mut self, report: Option<Report>) {
-        self.earlier.extend(std::mem::replace(&mut self.report, report));
+        self.earlier.extend(self.report.take());
+        let Some(report) = report else { return };
+        let mut reports = self.places().into_iter().map(|from| Report { from, ..report.clone() });
+        self.report = reports.next();
+        self.earlier.extend(reports);
+    }
+
+    /// The reports its last round ended with, one for each place that asked.
+    pub(super) fn last_reports(&self) -> Vec<Report> {
+        let Some(last) = &self.report else { return Vec::new() };
+        std::iter::once(last).chain(self.earlier.iter().filter(|report| report.at == last.at)).cloned().collect()
+    }
+
+    /// Whether it waits to be taken up again in the thread that has it.
+    pub(super) fn waits_in_thread(&self) -> bool {
+        self.status == Status::Waiting && self.thread.is_some()
     }
 
     /// Its reports that haven't reached where they go yet, oldest first.
@@ -689,6 +761,9 @@ impl Task {
         self.order = front;
         self.thread = None;
         self.reply_to = ReplyTo::Source;
+        self.stopped_by = None;
+        // Its new thread's first prompt has all that was said.
+        self.later.iter_mut().for_each(|later| later.waits = false);
         self.started_at = None;
         self.began = false;
         self.new_round();
@@ -937,11 +1012,12 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
     let mut waits: HashMap<String, Wait> = HashMap::new();
     if tasks.iter().any(|i| i.status == Status::Waiting) {
         waits.extend(dispatch::standings_now(hub, cfg, &tasks).into_iter().map(|(id, standing)| {
+            let again = |id: &str| tasks.iter().any(|task| task.id == id && task.waits_in_thread());
             let wait = match standing {
                 Standing::Wait(wait) => wait,
                 // About to start, or to be taken.
-                Standing::Start => Wait::Next,
-                Standing::Join(_) => Wait::After,
+                Standing::Join(_) if !again(&id) => Wait::After,
+                Standing::Start | Standing::Join(_) => Wait::Next,
             };
             (id, wait)
         }));
@@ -1173,7 +1249,7 @@ pub(super) fn row(
         "id": task.id, "title": task.title, "status": status, "activity": activity, "thread": task.thread,
         "wait": wait, "cutIn": task.cut_in, "createdAt": task.created_at, "startedAt": task.started_at,
         "endedAt": task.ended_at,
-        "result": task.result.map(|r| codync_agent::acp::truncate(&r, WIRE_RESULT)),
+        "result": task.result.as_deref().map(|r| codync_agent::acp::truncate(r, WIRE_RESULT)),
         // The user may write to its thread, any task's (a routine's run too) whose thread is still there (parked too);
         // with files too, which a host from before them doesn't say.
         "talk": writable,
@@ -1181,6 +1257,10 @@ pub(super) fn row(
         "seat": seat,
         "origin": task.source.origin(),
     });
+    // The user named it: nobody else's title takes that name's place.
+    if task.title_by == Party::User {
+        row["titleBy"] = json!(Party::User);
+    }
     // A folder on another computer it works in with the remote tools (`remote_work::folder`).
     if let Some(remote) = &task.setup.remote {
         row["remote"] = json!(remote);
@@ -1204,6 +1284,16 @@ pub(super) fn row(
     // The outside app that started it (`external`): every client names it on the thread.
     if let Some(by) = &task.started_by {
         row["startedBy"] = json!(by);
+    }
+    // Who stopped it, which says who may start it again: the user (also of one stopped before this was kept) or its
+    // bot or app.
+    if task.status == Status::Stopped {
+        row["stoppedBy"] = json!(task.stopped_by.unwrap_or(Party::User));
+    }
+    // How often something was said about it since: its details (`taskWords`) are read again when that changes.
+    let later = super::later::wire(&task).len();
+    if later > 0 {
+        row["later"] = later.into();
     }
     // The group chat it was started from: every client names it on the thread.
     if let Some(group) = task.chat.group() {

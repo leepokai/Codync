@@ -4350,5 +4350,7 @@
   "1 more talk": "Ещё 1 разговор",
   "{count} more talks": "Ещё разговоров: {count}",
   "Carries the last round's record": "С записью прошлого раунда",
-  "Carries the last {count} rounds' records": "С записями прошлых раундов: {count}"
+  "Carries the last {count} rounds' records": "С записями прошлых раундов: {count}",
+  "Brief": "Задание",
+  "Added later": "Добавлено позже"
 }

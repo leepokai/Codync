@@ -1039,3 +1039,14 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect(GroupTask.target(found: nil, memberKnown: true) == .chat)
     #expect(GroupTask.target(found: nil, memberKnown: false) == nil)
 }
+
+@Test func aTasksWordsAreItsBriefAndWhatWasSaidSinceWithWhoAndWhen() throws {
+    let json = #"{"title":"Docs","by":"bot","name":null,"at":5,"brief":"Write them.","later":[{"by":"user","at":null,"text":"short"},{"by":"app","name":"Linear","at":9,"text":"ship it"},{"by":"someone","at":10,"text":""}]}"#
+    let words = try JSONDecoder().decode(TaskWords.self, from: Data(json.utf8))
+    #expect(words.brief == TaskWords.Said(by: .bot, name: nil, at: 5, text: "Write them."))
+    #expect(words.later.map(\.text) == ["short", "ship it"], "nothing without words")
+    #expect(words.later.map(\.at) == [nil, 9])
+    #expect((words.later + [words.brief]).map { $0.who(bot: "Ada") } == [L10n.tr("You"), "Linear", "Ada"])
+    // What this app can't read shows nothing instead of failing.
+    #expect(try JSONDecoder().decode(TaskWords.self, from: Data(#"{"by":"someone"}"#.utf8)).brief.by == .bot)
+}

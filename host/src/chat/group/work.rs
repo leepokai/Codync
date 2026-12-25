@@ -69,6 +69,19 @@ pub fn ended(
     post(hub, bot, group, task, title, line, came);
 }
 
+/// A line about a task, which goes by `title` now (`data`: its entry's). Whether that changed it.
+pub fn renamed(data: &mut serde_json::Value, title: &str) -> bool {
+    let of = &mut data["groupTask"];
+    let Ok(line) = serde_json::from_value::<Line>(of["status"].clone()) else { return false };
+    if of["title"] == title {
+        return false;
+    }
+    of["title"] = title.into();
+    let summary = of["summary"].as_str().map(|summary| format!("\n\n{summary}")).unwrap_or_default();
+    data["text"] = format!("{}{summary}", line.text(title)).into();
+    true
+}
+
 /// The first line of a task's result, short enough for the group.
 fn summary(result: &str) -> Option<String> {
     let line = result.lines().map(str::trim).find(|l| !l.is_empty())?;

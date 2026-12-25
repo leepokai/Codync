@@ -81,7 +81,8 @@ private let pullRefreshEvery: Duration = .seconds(120)
 /// the chat's bubbles, what it put in the bot's chat (a card to answer, a file, an artifact) as the chat's own rows,
 /// what it was told folded on top, and while it works the chat's working line with its steps and, over the composer,
 /// what its agent runs in the background. On top: Back, the bot
-/// (a thread without a bot: its agent) and the title over how it stands, its pull request (a tap opens it), and one
+/// (a thread without a bot: its agent) and the title over how it stands (a tap opens its brief and what was added to it,
+/// `TaskWordsSheet`), its pull request (a tap opens it), and one
 /// capsule with Try again after a failure, the ring of its plan's usage (a tap opens Usage), and ⋯ (Rename, Details, Stop,
 /// copy, Drop). Under it:
 /// the chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or
@@ -105,6 +106,8 @@ struct ThreadChatView: View {
     @State private var rewinding: RewindTarget?
     @State private var question: WorkQuestion?
     @State private var showingUsage = false
+    /// Its brief and what was added to it, from a tap on its title.
+    @State private var showingWords = false
     @State private var renaming: ThreadRename?
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
@@ -166,6 +169,7 @@ struct ThreadChatView: View {
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }
             .workQuestion($question)
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
+            .codyncSheet(isPresented: $showingWords) { TaskWordsSheet(botId: botId, task: task) }
             .codyncSheet(item: $plan) { PlanSheet(botId: botId, target: $0) }
             // A pushed destination doesn't inherit this view's environment objects: the store goes along (as
             // `threadChat` gives it), and the tab bar stays hidden.
@@ -263,11 +267,16 @@ struct ThreadChatView: View {
                 }
             }
             VStack(alignment: .leading, spacing: Space.s2) {
-                Text(task.title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
+                Button { showingWords = true } label: {
+                    Text(task.title)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHint(L10n.tr("Details"))
+                .accessibilityIdentifier("thread-title")
                 if task.isPlan {
                     PlanReadOnlyLine(task: task)
                 } else {
@@ -276,6 +285,9 @@ struct ThreadChatView: View {
                 }
             }
         }
+        // The title is the button; the rest of the bar's middle opens it too.
+        .contentShape(Rectangle())
+        .onTapGesture { showingWords = true }
     }
 
     private func takesMessages(_ task: WorkTask) -> Bool { task.talk && task.thread != nil }

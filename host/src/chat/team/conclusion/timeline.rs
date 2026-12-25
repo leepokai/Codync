@@ -16,14 +16,6 @@ fn long(text: &str) -> bool {
 /// The same for history, a reconnect and live updates.
 pub fn wire(store: &Store, e: &Entry) -> Value {
     let mut v = json!(e);
-    // A forwarded message was posted before its display copy. Its immutable row ID links the two.
-    if e.kind == EntryKind::User.as_str()
-        && e.data["relay"] == true
-        && e.data["conversationAnchor"].is_null()
-        && let Some(group) = e.data["conversation"]["id"].as_str()
-    {
-        v["data"]["conversationAnchor"] = format!("exchange:{group}:followup:{}", e.id).into();
-    }
     if e.kind == EntryKind::Notice.as_str() && e.data["exchange"].is_string() {
         v["kind"] = EntryKind::Agent.as_str().into();
         v["data"]["final"] = true.into();

@@ -452,7 +452,8 @@ fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>, n: i
         let hops = ready["hops"].as_u64().and_then(|hops| u8::try_from(hops).ok()).unwrap_or_default();
         let held = level(ready["held"].as_str());
         let words = said(&ready["text"][0], &ready["topic"], (held, held), hops);
-        let report = word(&ready["title"]).map(|title| Reported { title, failed: ready["failed"] == true });
+        let report =
+            word(&ready["title"]).map(|title| Reported { task: String::new(), title, failed: ready["failed"] == true });
         // Else a report's own words, or an answer's, stand in.
         match (words, &report) {
             (Some(words), _) if ready["text"][1] == true => handed.push(words),
@@ -672,7 +673,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
     // A bot asks about its thread's finished work.
     let finished = asker.is_none() && to.as_ref().is_some_and(|to| to["threadOf"] == request.from.as_str());
     let lead = if finished {
-        Lead::Words { prompt: query_prompt(text) }
+        Lead::Words { prompt: query_prompt(text, Access::Allow) }
     } else {
         let peer = page.peer.as_ref().filter(|peer| peer.id == request.from).map(|peer| peer.name.clone());
         let name = peer.unwrap_or_else(|| name(from.as_ref(), &request.from));
@@ -704,7 +705,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         detail: request.detail.clone(),
         serves: None,
         via: if finished {
-            Via::Finished
+            Via::OwnThread
         } else if is_side_id(&request.to) {
             Via::ToThread
         } else {
@@ -1014,7 +1015,7 @@ mod tests {
         db.run("INSERT INTO questions SELECT 'odd', page, round, asked_at, open, '{}' FROM questions", [])
             .run("UPDATE kv SET v = '22' WHERE k = 'schema'", []);
         let store = db.stops();
-        assert_eq!(store.kv_get("schema").as_deref(), Some("23"));
+        assert_eq!(store.kv_get("schema").as_deref(), Some("24"));
         assert!(store.question("fresh").expect("read").is_some());
     }
 
@@ -1123,7 +1124,7 @@ mod tests {
                 {"id": "v", "status": "done", "createdAt": 9000, "chat": {"group": {"id": PAGE, "name": "x"}}},
                 {"id": "w", "status": "done", "createdAt": 1000, "endedAt": 1500, "report": {"task": "w", "hops": 1}},
                 {"id": "x", "status": "done", "createdAt": 2000, "chat": {"group": {"id": PAGE, "name": "x"}},
-                    "report": {"task": "x", "hops": 1}},
+                    "report": {"task": "x", "outcome": {"Ok": "Green."}, "hops": 1}},
             ]),
         )
         .keep("reply.relaying.told", &json!("Green."))
@@ -1147,11 +1148,12 @@ mod tests {
         assert_eq!((&link["conversation"]["bot"], &link["conversation"]["state"]), (&json!("b"), &json!("waiting")));
         let tasks: Value = serde_json::from_str(&store.kv_get("work.b").expect("a box")).expect("a box");
         assert_eq!(
-            (&tasks[0]["question"], &tasks[1]["question"], &tasks[2]["question"]),
+            (&tasks[0]["askedFrom"][0]["question"], &tasks[1]["askedFrom"], &tasks[2]["askedFrom"]),
             (&json!("worked"), &Value::Null, &Value::Null)
         );
         assert_eq!(tasks[3]["report"]["at"], 1500, "what nobody has read yet was made as its task ended");
-        let questions = |task: &Value| (task["question"].clone(), task["report"]["question"].clone());
+        let questions =
+            |task: &Value| (task["askedFrom"][0]["question"].clone(), task["report"]["from"]["question"].clone());
         assert_eq!(questions(&tasks[3]), (Value::Null, Value::Null));
         assert_eq!(questions(&tasks[4]), (json!("worked"), json!("worked")), "and was made for it");
 
@@ -1255,7 +1257,11 @@ mod tests {
         assert_eq!((news.how, news.from.as_str(), news.topic.as_deref()), (How::Now, "Bo", Some("Build")));
         assert_eq!((news.text.as_str(), news.level, news.hops), ("Green.", Access::Auto, 3));
         assert_eq!(round.conclusions[0].text, "Green.");
-        assert_eq!(side.reported, Some(Reported { title: "Export".into(), failed: true }), "the report it read");
+        assert_eq!(
+            side.reported,
+            Some(Reported { task: String::new(), title: "Export".into(), failed: true }),
+            "the report it read"
+        );
     }
 
     /// A pair's pages each settled by themselves: what a side had ready on more than one of them all goes home.
@@ -1272,7 +1278,7 @@ mod tests {
         let round = store.open_round(PAGE).expect("read").expect("open");
         assert_eq!(kept(&store, "a"), [("Blue.", Access::Auto), ("Green.", Access::Allow)].map(own));
         let side = round.side("b");
-        let build = Some(Reported { title: "Build".into(), failed: false });
+        let build = Some(Reported { task: String::new(), title: "Build".into(), failed: false });
         let report = Owed { report: build, ..owed(words("Built: 42.", Access::Allow, 1)) };
         assert_eq!(side.owed, [report, owed(words("Bo replied: 7.", Access::Auto, 1))]);
         assert_eq!(side.reported.map(|report| report.title).as_deref(), Some("Build"));
@@ -1496,7 +1502,7 @@ mod tests {
         let store = db.stops();
         assert_eq!(found(&store, "late").data[FIELD], "auto");
         assert_eq!(kept(&store, "a"), [("Green.", Access::Allow)].map(own));
-        assert_eq!(store.kv_get("schema").as_deref(), Some("23"));
+        assert_eq!(store.kv_get("schema").as_deref(), Some("24"));
     }
 
     fn words(text: &str, level: Access, hops: u8) -> Said {
@@ -1584,7 +1590,7 @@ mod tests {
         ];
         assert_eq!(keys, kept);
         assert_eq!(found(&store, "ask").data["conversation"]["state"], "failed", "nobody holds that question any more");
-        assert_eq!(store.kv_get("schema").as_deref(), Some("23"));
+        assert_eq!(store.kv_get("schema").as_deref(), Some("24"));
     }
 
     /// Every message on a page of `CODYNC_UPGRADE_DB`, a copy of a real database at an older schema, stays at least as

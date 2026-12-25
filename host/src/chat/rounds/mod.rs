@@ -490,7 +490,7 @@ pub fn user_wrote(hub: &Hub, page: &BotConfig) {
 /// `report`, on work `side` handed out from `page`, comes back to its fork there. False when it can't ([`wake`]): its
 /// home takes it.
 pub fn report(hub: &Hub, side: &str, page: &str, report: &Report) -> bool {
-    let due = Due::new(side, Cause::Report(vec![report.clone()]), report.question.clone());
+    let due = Due::new(side, Cause::Report(vec![report.clone()]), report.question().map(str::to_owned));
     wake(hub, page, &Levels::of_others(report.access()), due)
 }
 

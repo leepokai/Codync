@@ -100,9 +100,10 @@ Codync Cloud (`cloud/`) and a private relay answer, written so that it is found:
 Left to itself the system writes a date in the phone's or the computer's language, which can be another one than the app's.
 So each client has one home for what the system writes, in the app's language with the device's own region and clock:
 `AppFormat` on the iPhone (`CodyncKit/AppFormat.swift`) and Android (`design/AppFormat.kt`), `appFormat` on the desktop
-(`shared/app-format.ts`), `view::time` in the terminal. A view asks it for a time, a date, an age, a length, a number or a
+(`shared/app-format.ts`), `view::time` in the terminal, which always counts 24
+hours. A view asks it for a time, a date, an age, a length, a number or a
 size; what needs another form asks the system with a `locale` that comes from there. On Android a time comes only from
-`AppFormat`, since `java.time` doesn't know the phone's 24-hour setting. Unit symbols (KB, %, the terminal's
+`AppFormat`, since `java.time` doesn't know the phone's clock. Unit symbols (KB, %, the terminal's
 `3m05s`) are the same in every language.
 
 ## What is checked

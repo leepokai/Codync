@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { appFormat } from './app-format.ts'
+import { intlLocale } from './l10n.ts'
 
 const at = new Date(2026, 9, 20, 15, 5).getTime()
 
@@ -17,9 +18,15 @@ test('dates, times and numbers follow the language chosen in Settings, not the c
   assert.equal(appFormat.monthDay(at), '10月20日')
   assert.equal(appFormat.dateTime(at), '2026年10月20日 下午3:05')
   speak('de')
-  assert.equal(appFormat.monthDayTime(at), '20. Okt., 15:05')
+  assert.equal(appFormat.monthDay(at), '20. Okt.')
   assert.equal(appFormat.date(at), '20. Okt. 2026')
   assert.equal(appFormat.number(2000), '2.000')
+})
+
+test('a language chosen in Settings keeps the clock of the computer', () => {
+  assert.equal(appFormat.time(at, intlLocale('en', 'de-DE')), '15:05')
+  assert.equal(appFormat.time(at, intlLocale('de', 'en-US')).replace(/\s/, ' '), '3:05 PM')
+  assert.equal(appFormat.dateTime(at, intlLocale('zh-Hant', 'fr-FR')), '2026年10月20日 15:05')
 })
 
 test('a language chosen in Settings takes effect at once', () => {

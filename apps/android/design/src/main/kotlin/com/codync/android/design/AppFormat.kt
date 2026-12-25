@@ -11,13 +11,14 @@ import android.icu.util.MeasureUnit
 import android.icu.util.ULocale
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
+import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Date
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /**
@@ -30,8 +31,12 @@ class AppFormat(private val locale: Locale, private val tr: (String) -> String) 
     private fun written(day: ZonedDateTime, skeleton: String) = day.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale))
     private fun monthDay(day: ZonedDateTime) = written(day, "MMMd")
 
-    /** 3:45 PM, or 15:45 where the phone is set to 24 hours, which `java.time` doesn't know. */
-    fun time(milliseconds: Long): String = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, locale).format(Date(milliseconds))
+    /** 3:45 PM, or 15:45 where the phone's own clock says so: by its setting, else by its language, neither of which `java.time` knows. */
+    fun time(milliseconds: Long): String {
+        // app-format-ok: not shown, only asked whether the phone counts 24 hours.
+        val phones = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, Locale.getDefault()) as SimpleDateFormat
+        return written(at(milliseconds), if (phones.toPattern().any { it in "Hk" }) "Hm" else "hm")
+    }
 
     /** Oct 20, 2026 */
     fun date(milliseconds: Long): String = at(milliseconds).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
@@ -73,7 +78,8 @@ class AppFormat(private val locale: Locale, private val tr: (String) -> String) 
     fun ago(milliseconds: Long, place: DisplayContext = DisplayContext.CAPITALIZATION_FOR_BEGINNING_OF_SENTENCE): String {
         val words = RelativeDateTimeFormatter.getInstance(ULocale.forLocale(locale), null, RelativeDateTimeFormatter.Style.LONG, place)
         val minutes = maxOf(0L, System.currentTimeMillis() - milliseconds) / 60_000
-        val days = minutes / (24 * 60)
+        // As the calendar counts: 46 hours can be two days ago.
+        val days = if (minutes < 24 * 60) 0 else ChronoUnit.DAYS.between(at(milliseconds).toLocalDate(), LocalDate.now())
         fun past(amount: Long, unit: RelativeUnit) = words.format(amount.toDouble(), Direction.LAST, unit)
         return when {
             minutes < 1 -> words.format(Direction.PLAIN, AbsoluteUnit.NOW)

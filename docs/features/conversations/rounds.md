@@ -45,9 +45,9 @@ Its forks end: the session leaves the agent's history where the agent can do tha
 
 **Stop** on a page ends the running turn and what waits there. Its questions fail with "stopped" and whoever asked hears
 so: that goes to the chat that asked, or to the fork of another page that did. What the stopped turn still says stays on the page, held as its round
-was, and it sends and hands on nothing more, and adds no task or follow-up (`settle::check_open`). What was asked from there goes on, but its answer
-stays where it is given, and nothing asked later waits for it. Work handed out there goes on too, and what comes back
-opens a round.
+was, and it sends and hands on nothing more, adds no task or follow-up, and changes no task, thread or routine
+(`settle::check_open`); it may still read them. What was asked from there goes on, but its answer stays where it is
+given, and nothing asked later waits for it. Work handed out there goes on too, and what comes back opens a round.
 
 ## While a thread works
 

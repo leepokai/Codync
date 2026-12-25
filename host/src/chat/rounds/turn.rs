@@ -137,7 +137,7 @@ fn side_of(hub: &Hub, talk: &BotConfig, side: &str) -> Result<BotConfig> {
 /// The turn `due` stood for never ran, so nobody waits for it.
 fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
     let end = End::failed(Reason::NotStarted, team::no_reply::not_started(format!("{error:#}")));
-    comes_to_nothing(hub, page, &due.side, &due.why, due.question.as_deref(), false, &end);
+    comes_to_nothing(hub, page, &due.side, &due.why, due.question.as_deref(), due.left.is_some(), &end);
 }
 
 /// `side`'s turn on `page` for `why` says nothing more of `question`, which ends as `end` says, unless there were
@@ -159,9 +159,13 @@ pub(super) fn comes_to_nothing(
 
 /// `side` lets go of a turn it had on `page` for `why`, part of answering `question`: it never ran, was stopped or
 /// failed. What it was to read goes to its home: the reports, unless they answer `question` ([`hand_home`]), and, where
-/// it hadn't `begun`, the answers, whoever asked for them. A follow-up that hadn't begun is cancelled.
+/// it hadn't `begun`, the answers, whoever asked for them. A follow-up that hadn't begun is cancelled. Reports go
+/// nowhere else once a message of the turn answered `question` with them.
 pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: Option<&str>, begun: bool) {
     match why {
+        Cause::Report(reports) if begun && question.is_some_and(|id| was_answered(hub, id)) => {
+            work::reported(hub, side, &work::unread(&hub.store, side, reports));
+        }
         Cause::Report(reports) => hand_home(hub, side, page, question, &work::unread(&hub.store, side, reports)),
         Cause::Answers if !begun => home_with_answers(hub, page, side, question),
         Cause::FollowUp(id) if !begun => hub.routines.drop_group_follow_up(hub, id),
@@ -169,12 +173,23 @@ pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: O
     }
 }
 
+/// Whether question `id` has its answer.
+fn was_answered(hub: &Hub, id: &str) -> bool {
+    hub.store.question(id).ok().flatten().is_some_and(|asked| asked.state == State::Answered)
+}
+
+/// What holds words that quote `question` and tell what came of it, `reply`: also where nothing did.
+fn told_at(question: &Question, reply: &BotReply) -> Access {
+    stricter(question.level(), reply.hold().access())
+}
+
 /// Answers `side`'s fork on `page` won't read go to its chat.
 pub(super) fn home_with_answers(hub: &Hub, page: &str, side: &str, question: Option<&str>) {
     let open = ask::open_questions(hub);
     let unread = ask::to_read(&hub.rounds.locked(), &open, side, page, question);
     for question in unread.iter().filter(|q| !q.waits()) {
-        ask::to_chat(hub, side, page, BotReply::of(hub, question, side));
+        let reply = BotReply::of(hub, question, side);
+        ask::to_chat(hub, side, page, told_at(question, &reply), reply);
     }
 }
 
@@ -448,14 +463,12 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let said = result.as_ref().ok().and_then(Option::clone).map(|text| conclusion::outward(&text));
     // Whoever asked for the work hears what came of it, also from a message of this turn's that answered them; else its
     // home does as the round ends, whatever its fork hands on.
-    let answered = of.question.as_ref().filter(|_| question.is_none() && !of.late).is_some_and(|id| {
-        let asked = hub.store.question(id).ok().flatten();
-        asked.is_some_and(|asked| asked.state == State::Answered)
-    });
+    let its_own = of.question.as_deref().filter(|_| !of.late);
+    let answered = question.is_none() && its_own.is_some_and(|id| was_answered(hub, id));
     let owed = (question.is_none() && !answered)
         .then(|| Said::of(came(&reports), strictest(&reports), turn.asked.hops))
         .flatten();
-    let mut told = result.is_ok() || answered;
+    let mut told = result.is_ok();
     let saved = hub.change_rounds(|c| {
         c.side(page, of.round, side, |round, state| {
             told &= question.is_some() || answered || round.state == RoundState::Open;
@@ -516,7 +529,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         work::reported(hub, side, &reports);
     } else {
         // It couldn't read them, or a Stop closed its round first.
-        let_go(hub, page, side, &of.why, of.question.as_deref(), of.begun);
+        let_go(hub, page, side, &of.why, its_own, of.begun || of.cut_off);
     }
     // With its reports read: the user may have stopped the work it waits for since.
     let under_way = of.question.as_ref().filter(|_| matches!(fate, Some(Fate::UnderWay)));
@@ -620,8 +633,7 @@ fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<(V
         } else {
             continue;
         }
-        // Words that quote the question are held by that also where nothing came of it.
-        level = stricter(level, stricter(question.level(), reply.hold().access()));
+        level = stricter(level, told_at(question, reply));
     }
     Some((ended, Said::of(answers.join("\n\n"), level, hops)?))
 }

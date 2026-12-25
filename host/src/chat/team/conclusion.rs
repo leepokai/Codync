@@ -266,15 +266,15 @@ pub fn report_home(hub: &Hub, bot: &str, conversation: Option<&str>, report: &wo
     }
 }
 
-/// `reply`, held below Allow, comes home as [`report_home`] has a report do: the fork that was to read it on page
+/// `reply`, at a `level` below Allow, comes home as [`report_home`] has a report do: the fork that was to read it on page
 /// `conversation` couldn't, and the chat itself is never held. False when it couldn't be kept.
-pub fn answer_home(hub: &Hub, bot: &str, conversation: &str, reply: &BotReply) -> bool {
+pub fn answer_home(hub: &Hub, bot: &str, conversation: &str, level: Access, reply: &BotReply) -> bool {
     let conclusion = Conclusion {
         conversation: conversation.to_owned(),
         from: reply.from_name.clone(),
         topic: None,
         text: reply.words(),
-        level: reply.hold().access(),
+        level,
         work: false,
         failed: false,
         hops: reply.hops(),

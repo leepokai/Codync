@@ -513,15 +513,15 @@ fn to_bot(hub: &Hub, bot: &str, question: &Question) {
     if reply.hold().access().is_ceiling() && chats::member_of(hub, &question.page, bot) {
         return to_fork(hub, bot, &question.page, question, &reply);
     }
-    to_chat(hub, bot, &question.page, reply);
+    to_chat(hub, bot, &question.page, reply.hold().access(), reply);
 }
 
-/// `reply` goes to `bot`'s chat, from `page`. The chat is never held
+/// `reply` goes to `bot`'s chat, from `page`, at `level`. The chat is never held
 /// (docs/features/conversations.md#the-private-chat-is-never-held): one below Allow comes as a conclusion at its level.
-pub(super) fn to_chat(hub: &Hub, bot: &str, page: &str, reply: BotReply) {
+pub(super) fn to_chat(hub: &Hub, bot: &str, page: &str, level: Access, reply: BotReply) {
     let id = reply.id().to_owned();
-    let over = if reply.hold().access().is_ceiling() {
-        team::conclusion::answer_home(hub, bot, page, &reply)
+    let over = if level.is_ceiling() {
+        team::conclusion::answer_home(hub, bot, page, level, &reply)
     } else {
         // A chat that took it says so as its turn on it begins.
         let sent = hub.send_cmd(bot, Cmd::BotReply(reply));

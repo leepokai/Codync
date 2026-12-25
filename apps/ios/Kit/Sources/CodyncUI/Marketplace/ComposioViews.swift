@@ -80,9 +80,9 @@ struct ComposioConnectSheet: View {
                         VStack(alignment: .leading, spacing: Space.s4) {
                             Group {
                                 if f.secret {
-                                    SecureField(f.label, text: binding(f.name))
+                                    SecureField(L10n.tr(f.label), text: binding(f.name))
                                 } else {
-                                    TextField(f.label, text: binding(f.name))
+                                    TextField(L10n.tr(f.label), text: binding(f.name))
                                 }
                             }
                             .plainTextInput()

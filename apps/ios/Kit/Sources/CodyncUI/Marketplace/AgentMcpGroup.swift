@@ -45,18 +45,16 @@ struct AgentMcpGroup: View {
     private func row(_ server: AgentMcpServer) -> some View {
         let reason = server.reason.flatMap { $0.isEmpty ? nil : $0 }
         return VStack(alignment: .leading, spacing: Space.s4) {
-            HStack(spacing: Space.s8) {
-                VStack(alignment: .leading, spacing: Space.s2) {
-                    Text(verbatim: server.name).font(.subheadline).foregroundStyle(Palette.text).lineLimit(1)
-                    if !server.detail.isEmpty {
-                        Text(verbatim: server.detail).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
-                    }
+            WordsRow {
+                Text(verbatim: server.name).font(.subheadline).foregroundStyle(Palette.text).lineLimit(1)
+                if !server.detail.isEmpty {
+                    Text(verbatim: server.detail).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
                 }
-                Spacer(minLength: Space.s8)
-                Text(L10n.tr(server.state.label)).font(.subheadline).foregroundStyle(server.state.ink).lineLimit(1)
+            } beside: {
+                Text(L10n.tr(server.state.label)).font(.subheadline).foregroundStyle(server.state.ink)
             }
             if let reason, opened == server.id {
-                Text(verbatim: reason).font(.caption).foregroundStyle(Palette.secondary).textSelection(.enabled)
+                Text(L10n.tr(reason)).font(.caption).foregroundStyle(Palette.secondary).textSelection(.enabled)
             }
         }
         .contentShape(Rectangle())

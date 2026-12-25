@@ -6,8 +6,9 @@ use ratatui::layout::Rect;
 use super::super::app::{App, Bot, Click};
 use super::super::l10n::tr;
 use super::super::manage::{DevServer, DevServerSummary, DevServersSheet, LogsView, dev_server_summary};
-use super::super::md::truncate;
-use super::buffer::{centered, frame_box, hline, put, rput, u, window};
+use super::super::md::width as w;
+use super::buffer::{centered, frame_box, hline, put, put_text, rput, text_lines, u, window};
+use super::foot::{ruled_foot, ruled_height};
 use super::network::wrapped;
 use super::style::theme;
 use crate::dev_servers::Status;
@@ -25,12 +26,11 @@ pub(super) fn in_header(buf: &mut Buffer, r: Rect, from: u16, end: u16, app: &mu
         Some(DevServerSummary::Failed) => (format!("× {}", tr("Failed to start")), t.red),
     };
     let right = if end < r.right() - 1 { end.saturating_sub(2) } else { end };
-    let room = right.saturating_sub(from);
-    if room == 0 {
+    let start = rput(buf, from, right, r.y, &text, style);
+    if start >= right {
         return end;
     }
-    let start = rput(buf, right, r.y, &truncate(&text, usize::from(room)), style);
-    app.hits.clicks.push((Rect::new(start, r.y, right.saturating_sub(start), 1), Click::DevServers));
+    app.hits.clicks.push((Rect::new(start, r.y, right - start, 1), Click::DevServers));
     start
 }
 
@@ -48,14 +48,22 @@ fn list(buf: &mut Buffer, area: Rect, app: &App, sheet: &DevServersSheet) {
     let server = servers.get(selected);
     // Anywhere else its addresses stay on screen: a hint fades and cuts them off, and this device may reach only some.
     let addresses = server.filter(|_| !app.on_this_computer).map(DevServer::reachable).unwrap_or_default();
-    let height = u(servers.len() + addresses.len()).saturating_add(7);
-    let r = centered(area, WIDTH, height.min(area.height.saturating_sub(2)));
+    let keys = server.map(DevServer::key_hints).unwrap_or_default().join(" · ");
+    let width = centered(area, WIDTH, 0).width.saturating_sub(4);
+    // Under the servers: the picked one's addresses, then what it is or how it ended.
+    let about = Rect::new(0, 0, width.saturating_sub(2), 0);
+    let note = server.map(DevServer::note).unwrap_or_default();
+    let note = text_lines(&note, about.width, usize::MAX);
+    let addresses: Vec<String> = addresses.iter().flat_map(|a| text_lines(a, about.width, usize::MAX)).collect();
+    let height = u(servers.len() + addresses.len() + note.len() + 4) + ruled_height(width, None, &keys);
+    let r = centered(area, WIDTH, height);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&tr("Dev servers"), t.text)));
-    if inner.height < 4 {
-        return;
-    }
-    let address_lines = u(addresses.len()).min(inner.height - 4);
-    let rows = usize::from(inner.height - 3 - address_lines);
+    let inner = ruled_foot(buf, inner, None, &keys);
+    let under = u(addresses.len() + note.len()).min(inner.height.saturating_sub(1));
+    let rows = usize::from(inner.height - under);
+    // The name and how it runs get their columns, the command what they leave.
+    let status = u(servers.iter().map(|s| w(&tr(&s.value()))).max().unwrap_or_default()).min(20);
+    let name = inner.width.saturating_sub(2 + 1 + status).min(18);
     for (y, (i, server)) in (inner.y..).zip(servers.iter().enumerate().skip(window(selected, rows)).take(rows)) {
         let chosen = i == selected;
         let row = if chosen { t.sel.patch(t.panel) } else { t.panel };
@@ -63,36 +71,34 @@ fn list(buf: &mut Buffer, area: Rect, app: &App, sheet: &DevServersSheet) {
             buf[(x, y)].set_style(row);
         }
         put(buf, inner.x, y, 2, if chosen { "▸" } else { " " }, t.text.patch(row));
-        put(buf, inner.x + 2, y, 18, &server.name, t.text.patch(row));
+        put(buf, inner.x + 2, y, name, &server.name, t.text.patch(row));
         let style = if server.status == Status::Failed { t.red } else { t.dim };
-        put(buf, inner.x + 21, y, 20, &tr(&server.value()), style.patch(row));
-        put(buf, inner.x + 42, y, inner.width.saturating_sub(42), &server.command, t.dim.patch(row));
+        let x = inner.x + 2 + name + 1;
+        put(buf, x, y, status, &tr(&server.value()), style.patch(row));
+        let x = x + status + 1;
+        let room = inner.right().saturating_sub(x);
+        // A letter and "…" say nothing; its log has the whole command.
+        if room >= 8 {
+            put(buf, x, y, room, &server.command, t.dim.patch(row));
+        }
     }
-    let Some(server) = server else { return };
-    let first_address = inner.bottom() - 3 - address_lines;
-    for (y, address) in (first_address..inner.bottom() - 3).zip(&addresses) {
-        put(buf, inner.x + 2, y, inner.width.saturating_sub(2), address, t.dim.patch(t.panel));
+    for (y, line) in (inner.bottom() - under..inner.bottom()).zip(addresses.iter().chain(&note)) {
+        put(buf, inner.x + 2, y, inner.width.saturating_sub(2), line, t.dim.patch(t.panel));
     }
-    put(buf, inner.x + 2, inner.bottom() - 3, inner.width.saturating_sub(2), &server.note(), t.dim.patch(t.panel));
-    hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    let keys: Vec<String> = server.key_hints().into_iter().map(|key| tr(key).into_owned()).collect();
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &format!(" {}", keys.join(" · ")), t.dim.patch(t.panel));
 }
 
 fn log_view(buf: &mut Buffer, area: Rect, logs: &LogsView) {
     let t = theme();
     let r = centered(area, WIDTH, area.height.saturating_sub(4));
     let inner = frame_box(buf, r, t.text, t.panel, Some((&logs.name, t.text)));
-    if inner.height < 4 {
-        return;
-    }
-    put(buf, inner.x, inner.y, inner.width, &logs.detail, t.dim.patch(t.panel));
-    hline(buf, inner.x, inner.y + 1, inner.width, t.dim.patch(t.panel));
-    let body = Rect::new(inner.x, inner.y + 2, inner.width, inner.height - 4);
+    let inner = ruled_foot(buf, inner, None, "↑↓ scroll · r refresh · esc back");
+    let end = put_text(buf, Rect { height: inner.height / 3, ..inner }, &logs.detail, t.dim.patch(t.panel));
+    hline(buf, inner.x, end, inner.width, t.dim.patch(t.panel));
+    let body = Rect { y: end + 1, height: inner.bottom().saturating_sub(end + 1), ..inner };
     match (&logs.error, logs.text.as_deref()) {
         (Some(error), text) => {
             let mut y = body.y;
-            wrapped(buf, body, &mut y, error, t.red);
+            wrapped(buf, body, &mut y, &tr(error), t.red);
             let below = Rect::new(body.x, y, body.width, body.bottom().saturating_sub(y));
             log_lines(buf, below, text.unwrap_or_default(), logs.scroll);
         }
@@ -104,14 +110,12 @@ fn log_view(buf: &mut Buffer, area: Rect, logs: &LogsView) {
         }
         (None, Some(text)) => log_lines(buf, body, text, logs.scroll),
     }
-    hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &tr(" ↑↓ scroll · r refresh · esc back"), t.dim.patch(t.panel));
 }
 
 /// The end of `text` that fits `body`, `scroll` lines up from the last.
 fn log_lines(buf: &mut Buffer, body: Rect, text: &str, scroll: usize) {
     let t = theme();
-    let lines: Vec<&str> = text.lines().collect();
+    let lines: Vec<String> = text.lines().flat_map(|line| text_lines(line, body.width, usize::MAX)).collect();
     let height = usize::from(body.height);
     let end = lines.len().saturating_sub(scroll).max(height.min(lines.len()));
     let start = end.saturating_sub(height);

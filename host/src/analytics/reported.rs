@@ -294,7 +294,13 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<VoiceNoteFailure>,
     },
-    /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the recording pill already ran, so
+    /// A dictation a message box showed is over; `during` is the last phase it showed.
+    DictationEnded {
+        outcome: DictationOutcome,
+        during: DictationPhase,
+        engine: DictationEngine,
+    },
+    /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the dictation bar already ran, so
     /// what was said meanwhile was lost.
     DictationSoundLate {
         delay_ms: u64,
@@ -419,6 +425,11 @@ pub enum Reported {
     /// that didn't give way with an ellipsis, fixed in 2.65.0; it stays at 0. Never the request or outcome text.
     ApprovalOutcomeOverflow {
         row: ApprovalRow,
+    },
+    /// A text of the desktop's window ran past the button or title it stands on, as the pointer came to it (once per
+    /// app session and part), fixed in 2.65.0; it stays at 0. Never the text.
+    TextOverflow {
+        part: TextPart,
     },
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
@@ -1069,6 +1080,17 @@ pub enum PastedText {
     Other,
 }
 
+/// What a text ran out of (`text_overflow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextPart {
+    /// A title between the buttons of a bar.
+    Title,
+    Button,
+    #[serde(other)]
+    Other,
+}
+
 /// Which settled approval line ran over (`approval_outcome_overflow`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1134,6 +1156,40 @@ pub enum VoiceFailure {
     Microphone,
     Connection,
     Provider,
+    #[serde(other)]
+    Other,
+}
+
+/// How a dictation into a message box ended. `Discarded`: its X. `Interrupted`: another chat, a call, the box went away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationOutcome {
+    Stopped,
+    Sent,
+    Discarded,
+    Interrupted,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationPhase {
+    Downloading,
+    Listening,
+    Transcribing,
+    #[serde(other)]
+    Other,
+}
+
+/// Who wrote a dictation down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationEngine {
+    OnDevice,
+    Openai,
+    Gemini,
     #[serde(other)]
     Other,
 }
@@ -1630,6 +1686,14 @@ mod tests {
                 Event::VoiceNotePlayed,
             ),
             (
+                json!({"event": "dictation_ended", "app": "desktop", "outcome": "discarded", "during": "transcribing", "engine": "openai"}),
+                Event::DictationEnded,
+            ),
+            (
+                json!({"event": "dictation_ended", "app": "desktop", "outcome": "sent", "during": "listening", "engine": "on_device"}),
+                Event::DictationEnded,
+            ),
+            (
                 json!({"event": "dictation_sound_late", "app": "desktop", "delay_ms": 900, "pill_shown": false}),
                 Event::DictationSoundLate,
             ),
@@ -1801,6 +1865,7 @@ mod tests {
                 json!({"event": "approval_outcome_overflow", "app": "desktop", "row": "grouped"}),
                 Event::ApprovalOutcomeOverflow,
             ),
+            (json!({"event": "text_overflow", "app": "desktop", "part": "title"}), Event::TextOverflow),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),

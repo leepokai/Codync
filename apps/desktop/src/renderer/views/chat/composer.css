@@ -74,8 +74,8 @@
 
 /* Files, as a round + at the row's start. */
 .composer-add {
-  width: 25px;
-  height: 25px;
+  width: var(--button);
+  height: var(--button);
   border-radius: 50%;
   background: var(--field);
   display: grid;
@@ -95,13 +95,30 @@
 }
 /* The field over a row of controls, one box. */
 .composer-box {
+  container: composer / inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
   padding: var(--space-12) var(--space-10) var(--space-8);
+  transition: padding-top var(--layout);
 }
 .composer-box > .composer-field {
+  flex: none;
   padding: 0 var(--space-4);
+  interpolate-size: allow-keywords;
+  transition: height var(--layout), margin-bottom var(--layout), opacity var(--morph);
+}
+/* A dictation with no words yet: the bar is the whole box. */
+.composer-box.bar-alone {
+  padding-top: var(--space-8);
+}
+.composer-box.bar-alone > .composer-field {
+  height: 0;
+  margin-bottom: calc(-1 * var(--space-10));
+  opacity: 0;
+}
+.composer-box.bar-alone > .composer-fold {
+  display: none;
 }
 /* What folds the box away, beside the field's first line. */
 .composer-box:has(> .composer-fold) {
@@ -116,16 +133,31 @@
   right: var(--space-8);
 }
 .composer-toolbar {
+  /* Its round buttons, as large as the icons in them grow. */
+  --button: calc(25px * var(--scale));
   display: flex;
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
 }
+.composer-toolbar.returns > :not(.composer-send, .dictation-bar) {
+  animation: fade-in var(--morph) both;
+}
 .composer-toolbar-space {
   flex: 1;
 }
-.composer-toolbar .thread-option {
-  flex: 0 1 auto;
+/* Three choices or more in a box too narrow for their names: each shows its picture alone, its name on hover. */
+@container composer (max-width: 34em) {
+  .composer-toolbar:has(> .thread-option ~ .thread-option ~ .thread-option) > .thread-option {
+    justify-content: center;
+    min-width: 24px;
+    padding-inline: var(--space-4);
+    > :is(.truncate-first, .truncate-whole, .thread-option-more) {
+      position: absolute;
+      width: 1px;
+      clip-path: inset(50%);
+    }
+  }
 }
 .composer-field {
   flex: 1;
@@ -163,15 +195,16 @@
 }
 /* A picked skill: one token in the text, a quiet fill of the ink like the other chips, its name a step bolder. */
 .command-capsule {
-  /* Inline, so its fill and padding never make the line taller than the text around it. */
-  display: inline;
+  /* It goes to the next line whole, and breaks only where it is longer than a line. The margin takes back what its
+     padding adds, so the line is never taller than the text around it. */
+  display: inline-block;
+  max-width: calc(100% - 2 * var(--space-2));
   padding: var(--space-2) var(--space-6);
-  margin: 0 var(--space-2);
+  margin: calc(-1 * var(--space-2)) var(--space-2);
   border-radius: var(--radius-xs);
   background: var(--field);
   color: var(--text);
   font-weight: 500;
-  white-space: nowrap;
   cursor: default;
   user-select: all;
 }
@@ -201,18 +234,17 @@
   transition: opacity var(--morph), transform var(--morph);
 }
 .composer-symbol.active { opacity: 1; transform: scale(1) rotate(0); }
-/* Dictation, beside send / call (Grok Bot's): a light circle; a recording pill while it listens. */
-/* The mic and its engine menu share one light capsule. */
+/* Dictation, beside send / call (Grok Bot's): a light circle; while it listens the row is the dictation bar. */
 /* The mic and its engine menu, one capsule on one fill. */
 .composer-mic-group {
   flex: none;
-  height: 25px;
+  height: var(--button);
   border-radius: var(--radius-pill);
   background: var(--field);
 }
 .composer-mic {
-  width: 25px;
-  height: 25px;
+  width: var(--button);
+  height: var(--button);
   display: grid;
   place-items: center;
   flex: none;
@@ -223,8 +255,8 @@
   color: var(--text);
 }
 .composer-engine {
-  width: 18px;
-  height: 25px;
+  width: calc(18px * var(--scale));
+  height: var(--button);
   display: grid;
   place-items: center;
   flex: none;
@@ -235,13 +267,9 @@
 .composer-engine:hover {
   color: var(--text);
 }
-/* In the mic's place in the row. */
-.composer-recording {
-  height: 25px;
-}
 .composer-send {
-  width: 25px;
-  height: 25px;
+  width: var(--button);
+  height: var(--button);
   border-radius: var(--radius-pill);
   display: grid;
   place-items: center;

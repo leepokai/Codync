@@ -5,17 +5,17 @@ import { isGroup, type Bot } from '@shared/models'
 import { BotAvatar, GroupAvatar } from '../../components/Avatar'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { Dialog, ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
+import { ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ScrollPage } from '../../components/PageFrame'
 import { useStore } from '../../store/context'
+import { DeleteBotDialog } from './DeleteBotDialog'
 import { errorText } from './drafts'
 import { GroupLimitsSection } from './Limits'
 import { AutoTextArea } from './parts'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
-import { fill } from '@shared/fill'
 
 /**
  * Change a group chat's name, what it's for and who's in it. Bots are added from a
@@ -75,7 +75,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
             {picked.map((bot) => (
               <div key={bot.id} className="member-row fade-in">
                 <BotAvatar bot={bot} size={32} animated={false} />
-                <span className="member-name">{bot.name}</span>
+                <Text tone="text" truncate grow>{bot.name}</Text>
                 <IconButton title={tr('Remove {name}').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => toggle(bot.id)} />
               </div>
             ))}
@@ -95,7 +95,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
                 {candidates.map((bot) => (
                   <Action key={bot.id} className="member-row press fade-in" aria-label={tr('Add {name}').replaceAll('{name}', () => bot.name)} onClick={() => toggle(bot.id)}>
                     <BotAvatar bot={bot} size={32} animated={false} />
-                    <Text tone="secondary" className="member-name">{bot.name}</Text>
+                    <Text tone="secondary" truncate grow>{bot.name}</Text>
                     <Icon name="plus.circle" size={18} color="var(--secondary)" />
                   </Action>
                 ))}
@@ -105,7 +105,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
                 <span className="member-add-icon">
                   <Icon name="plus" size={16} color="var(--secondary)" />
                 </span>
-                <Text tone="secondary" className="member-name">{tr(`Add Member`)}</Text>
+                <Text tone="secondary" grow>{tr(`Add Member`)}</Text>
               </Action>
             ) : null}
             <Text as="div" size="caption" tone="tertiary" className="group-note">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>
@@ -119,31 +119,14 @@ export function GroupEditorView({ group }: { group: Bot }) {
           ) : null}
         </div>
       </ScrollPage>
-      <DeleteBotDialog bot={confirmDelete} onClose={() => setConfirmDelete(null)} onDeleted={dismiss} />
+      <DeleteBotDialog
+        bot={confirmDelete}
+        onDelete={(group) => {
+          store.delete(group)
+          dismiss()
+        }}
+        onClose={() => setConfirmDelete(null)}
+      />
     </SheetPage>
-  )
-}
-
-/** The one "Delete <bot>?" confirmation (kit `deleteBotConfirmation`). */
-function DeleteBotDialog({ bot, onClose, onDeleted }: { bot: Bot | null; onClose: () => void; onDeleted: () => void }) {
-  const store = useStore()
-  const tr = useTr()
-  return (
-    <Dialog
-      open={bot !== null}
-      title={fill(tr('Delete {name}?'), { name: bot?.name ?? 'bot' })}
-      message={tr(bot && isGroup(bot) ? 'Its bots and their own chats stay.' : 'Files it changed on your computer stay as they are.')}
-      actions={[
-        {
-          title: 'Delete bot and its conversation',
-          destructive: true,
-          action: () => {
-            if (bot) store.delete(bot)
-            onDeleted()
-          },
-        },
-      ]}
-      onClose={onClose}
-    />
   )
 }

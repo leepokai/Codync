@@ -124,7 +124,7 @@ private func keys(_ change: BotComputerChange) throws -> [String: Any] {
     #expect(remote.remoteComputer == "vps")
     let other = try decode(EntryData.self, #"{"tool":{"server":"chat","name":"add_task","title":"Add task","icon":"task"},"input":{"computer":"vps"}}"#)
     #expect(other.remoteComputer == nil, "only the remote tools ran elsewhere")
-    let card = try decode(EntryData.self, #"{"title":"lead on laptop asks to use this computer: files","actionKind":"remoteGrant","status":"pending"}"#)
+    let card = try decode(EntryData.self, #"{"title":"lead on laptop asks to use this computer: Files","actionKind":"remoteGrant","status":"pending"}"#)
     #expect(card.isGrantRequest)
     #expect(try !decode(EntryData.self, #"{"title":"Start a dev server"}"#).isGrantRequest)
 }

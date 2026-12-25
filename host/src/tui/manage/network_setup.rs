@@ -1,5 +1,7 @@
 //! The network sheet's form for creating a network or joining one with an invite.
 
+use std::borrow::Cow;
+
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
@@ -14,6 +16,14 @@ pub const CONNECTORS: [(&str, &str, &str); 3] = [
     ("Private: direct only", "private", "Same network, Tailscale or a VPN."),
     ("Your own relay", "", "An iroh-relay you run."),
 ];
+
+/// What a network's `connector` is called: your own relay by its address.
+pub fn connector_name(connector: &str) -> Cow<'_, str> {
+    match CONNECTORS.iter().find(|(_, id, _)| *id == connector) {
+        Some((name, ..)) => tr(name),
+        None => Cow::Borrowed(connector),
+    }
+}
 
 /// Creating a network, or joining one with an invite.
 #[derive(Default)]

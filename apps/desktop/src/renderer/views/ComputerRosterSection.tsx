@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconButton, Spinner } from '../components/Controls'
 import { Icon } from '../components/Icon'
 import { NotificationDot } from '../components/NotificationDot'
+import { Text } from '../components/Text'
 import type { Dot } from '@shared/dot'
 import type { pointerDrag } from '../lib/pointer-drag'
 import { useTr } from '../lib/use-language'
@@ -10,6 +11,7 @@ import { fill } from '@shared/fill'
 import { useSlide } from '../lib/slide'
 import type { BotStore } from '../store/bot-store'
 import { ComputerBadge } from './ComputerBadge'
+import { reachable } from './workflows/pins'
 import './computer-roster.css'
 
 interface Props {
@@ -76,9 +78,9 @@ export function ComputerHeadingLabel({ store, collapsed, dot = null }: { store: 
   return (
     <>
       <ComputerBadge computer={store.computer} size={20} />
-      <span className="computer-roster-label">
-        <strong>{store.hostName}</strong>
-        <span className={`computer-roster-status ${store.isUnreachable ? 'warning' : ''}`}>{tr(store.connectionLabel)}</span>
+      <span className={`computer-roster-label${reachable(store) ? ' well' : ''}`}>
+        <strong className="truncate">{store.hostName}</strong>
+        <Text size="caption" tone={store.isUnreachable ? 'attention' : 'tertiary'}>{tr(store.connectionLabel)}</Text>
       </span>
       {dot ? <NotificationDot dot={dot} /> : null}
       <span className={`computer-roster-chevron ${collapsed ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>

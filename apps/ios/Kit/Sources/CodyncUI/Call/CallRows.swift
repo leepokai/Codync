@@ -1,13 +1,20 @@
 import CodyncKit
 import SwiftUI
 
-/// A voice call's line in the chat: its title (written once the call ends) and length; tapping it opens the call.
+/// A call's title: what was talked about, as the bot words it once the call ends. Until then the computer calls it
+/// "Voice chat".
+private func callTitle(_ line: Entry) -> String {
+    guard let title = line.data.text, title != "Voice chat" else { return L10n.tr("Voice chat") }
+    return title
+}
+
+/// A voice call's line in the chat: its title and length; tapping it opens the call.
 struct CallLineRow: View {
     let entry: Entry
     let open: () -> Void
 
     var body: some View {
-        let title = L10n.tr(entry.data.text ?? "Voice chat")
+        let title = callTitle(entry)
         let length = callLength(entry.data.callSeconds)
         Button(action: open) {
             HStack(spacing: Space.s6) {
@@ -41,7 +48,7 @@ struct CallConversationView: View {
         let entry = model.chat(line.botId).first { $0.id == line.id } ?? line
         let messages = model.chat(line.botId).withCallEntries(fetched ?? []).callConversation(entry)
         VStack(spacing: 0) {
-            ModalHeader(entry.data.text ?? "Voice chat")
+            ModalHeader { Text(verbatim: callTitle(entry)) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     CallHeader(line: entry)

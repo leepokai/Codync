@@ -4,7 +4,7 @@ import { artifactDraftKey, artifactQuote, type Artifact } from '@shared/artifact
 import { isGroup, isWorkingIn, type Bot, type ReplyQuote } from '@shared/models'
 import { Icon } from '../../components/Icon'
 import { IconButton } from '../../components/Controls'
-import { RecordingPill } from '../../components/RecordingPill'
+import { DictationBar } from '../../components/DictationBar'
 import { Dialog, Sheet, usePresence } from '../../components/Overlay'
 import { VoiceChatSettingsView } from '../settings/VoiceChatSettingsView'
 import { HStack, VStack } from '../../components/Stack'
@@ -122,7 +122,11 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const [starting, setStarting] = useState(false)
   /** Why Plan can't run here, shown once the unavailable Plan item is picked (the host's words). */
   const [planWhy, setPlanWhy] = useState<string | null>(null)
-  const canSend = !empty && !starting && (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
+  const isDictating = dictation.phase !== 'idle'
+  /** Its controls came back after a dictation: they fade in. */
+  const hasDictated = useRef(false)
+  if (isDictating) hasDictated.current = true
+  const canSend = (!empty || dictation.hasWordsToCome) && !starting && (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
 
   const members = bot && isGroup(bot) ? store.members(bot) : []
 
@@ -209,7 +213,11 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
     const command = files.length || thread ? null : builtInCommand(bot, draft, store.hasPlanThreads)
     if (!command && !canSend) return
     // Sent once the words still on their way are in the box, with what was typed.
-    if (dictation.busy) return dictation.finish(submitLater)
+    if (dictation.busy) {
+      dictation.finish(submitLater)
+      // Typing goes on in the box, which the bar may hide: no click reaches it there.
+      return field.current?.focus()
+    }
     if (command) return run(command)
     const sent = () => {
       cancelReply?.()
@@ -228,7 +236,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   const submitLater = useSubmitAfterRender(submit)
   useVoiceShortcut(dictation, draft, submitLater, () => field.current?.focus())
 
-  const trailing: Trailing = onInterrupt && !draft && !files.length ? 'interrupt' : working && !draft && !files.length ? 'stop' : onCall && !draft && !files.length ? 'call' : 'send'
+  // Beside the dictation bar it sends, and never stops the bot.
+  const trailing: Trailing = isDictating ? 'send' : onInterrupt && !draft && !files.length ? 'interrupt' : working && !draft && !files.length ? 'stop' : onCall && !draft && !files.length ? 'call' : 'send'
   const [symbol, label] = ({
     interrupt: ['stop.fill', tr('Interrupt')],
     stop: ['stop.fill', tr('Stop')],
@@ -258,9 +267,10 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
           </ComposerReveal>
           <RecallFlash draftKey={draftKey} />
           <ComposerFiles files={files} remove={attach.remove} />
-          <div className="composer-box">
+          <div className={isDictating && !draft ? 'composer-box bar-alone' : 'composer-box'}>
             {/* The field on top; under it a row of what it sends with: files, what the bot runs on, the mic and send /
-                stop / call. */}
+                stop / call, or while it dictates the dictation bar and send. Until there are words the bar is alone, the
+                field unseen: what is typed goes in, and it keeps the focus. */}
             <ComposerField
               field={field}
               value={draft}
@@ -301,20 +311,25 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
               }}
             />
             {about ? <IconButton title="Collapse" icon="chevron.down" size={24} className="composer-fold" onClick={() => about.fold('button')} /> : null}
-            <div className="composer-toolbar">
-            {canAttach ? <AddFilesButton pick={attach.pick} /> : null}
-            <span className="composer-toolbar-space" />
-            {thread ? thread.controls : bot && !isGroup(bot) ? <BotRunOptions bot={bot} /> : null}
-            {dictation.phase !== 'idle' ? (
-              <RecordingPill dictation={dictation} className="composer-recording" />
-            ) : dictation.available ? (
-              <HStack as="span" gap={0} className="composer-mic-group">
-                <Action className="press composer-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(draft)}>
-                  <Icon name="mic" size={13} weight="medium" />
-                </Action>
-                <DictationEngineMenu />
-              </HStack>
-            ) : null}
+            <div className={hasDictated.current ? 'composer-toolbar returns' : 'composer-toolbar'}>
+            {isDictating ? <DictationBar dictation={dictation} /> : (
+              <>
+                {canAttach ? <AddFilesButton pick={attach.pick} /> : null}
+                <span className="composer-toolbar-space" />
+                {thread ? thread.controls : bot && !isGroup(bot) ? <BotRunOptions bot={bot} /> : null}
+                {dictation.available ? (
+                  <HStack as="span" gap={0} className="composer-mic-group">
+                    <Action className="press composer-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => {
+                      dictation.start(draft)
+                      field.current?.focus()
+                    }}>
+                      <Icon name="mic" size={13} weight="medium" />
+                    </Action>
+                    <DictationEngineMenu />
+                  </HStack>
+                ) : null}
+              </>
+            )}
             <Action
               className={trailing === 'interrupt' ? 'press composer-send interrupt' : 'press composer-send'}
               disabled={!enabled}
@@ -341,7 +356,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
       <Sheet open={voiceSettings} onClose={() => setVoiceSettings(false)}>
         <VoiceChatSettingsView />
       </Sheet>
-      <Dialog open={planWhy !== null} title={tr('Plan')} message={planWhy} actions={[]} cancel="OK" onClose={() => {
+      <Dialog open={planWhy !== null} title={tr('Plan')} message={planWhy && tr(planWhy)} actions={[]} cancel="OK" onClose={() => {
         setPlanWhy(null)
         field.current?.focus()
       }} />

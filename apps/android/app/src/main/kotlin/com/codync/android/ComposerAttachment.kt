@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,7 +66,7 @@ private val THUMBNAIL = 112.dp
     } else Row(Modifier.clip(Capsule()).background(Palette.surface).padding(start = Space.s10, end = Space.s4, top = Space.s4, bottom = Space.s4),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol(AttachmentIcon.symbol(file.name), size = 18.dp, tint = Palette.secondary)
-        Text(file.name, Modifier.widthIn(max = 160.dp), style = Type.footnote, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        Text(file.name, Modifier.widthIn(max = Type.footnote.ems(12)), style = Type.footnote, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         RemoveButton(file.name, Palette.secondary, action = remove)
     }
 }

@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use super::super::l10n::tr;
 use super::{After, App, Overlay};
 use crate::analytics::reported::{App as Reporter, Reported, Screen, Track};
 
@@ -88,11 +89,8 @@ impl App {
 
     pub(super) fn analytics_set(&mut self, v: &Value) {
         self.analytics = v["enabled"].as_bool();
-        self.flash(if self.analytics == Some(true) {
-            "Sharing usage analytics"
-        } else {
-            "Not sharing usage analytics"
-        });
+        let shared = tr(if self.analytics == Some(true) { "On" } else { "Off" });
+        self.flash(&format!("{}: {shared}", tr("Share usage analytics")));
     }
 }
 
@@ -100,11 +98,12 @@ impl App {
 mod tests {
     use super::super::{Width, test_app};
     use super::*;
+    use crate::tui::manage::Scroll;
 
     #[tokio::test]
     async fn screens_count_as_they_open_and_chats_as_the_bot_changes() {
         let mut app = test_app();
-        app.overlays.push(Overlay::Usage(0));
+        app.overlays.push(Overlay::Usage(Scroll::default()));
         app.report_screen();
         assert_eq!(app.seen.screen, None, "nothing before the first hello");
         app.seen.opened = true;

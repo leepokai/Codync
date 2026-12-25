@@ -4,17 +4,17 @@ import { readFileSync } from 'node:fs'
 const src = readFileSync(new URL('../../.claude/workflows/after-code-change.js', import.meta.url), 'utf8')
   .replace('export const meta', 'const meta')
 const AsyncFunction = (async () => {}).constructor
-const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', src)
+const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', 'setTimeout', src)
 
 // Each agent label gets the answer of the longest key it starts with.
-const run = async (args, answers) => {
+const run = async (args, answers, timer = setTimeout) => {
   const prompts = {}
   const agent = async (prompt, opts) => {
     prompts[opts.label] = prompt
     const key = Object.keys(answers).filter((k) => opts.label.startsWith(k)).sort((a, b) => b.length - a.length)[0]
-    return key ? answers[key] : null
+    return key ? (typeof answers[key] === 'function' ? answers[key]() : answers[key]) : null
   }
-  const result = await body(args, agent, (t) => Promise.all(t.map((f) => f())), () => {}, () => {}, async () => null)
+  const result = await body(args, agent, (t) => Promise.all(t.map((f) => f())), () => {}, () => {}, async () => null, timer)
   return { result, prompts, ran: (p) => Object.keys(prompts).some((l) => l.startsWith(p)) }
 }
 
@@ -72,12 +72,10 @@ check(x.prompts['gate-fix:1'].includes('gh pr edit <n> --title'), 'the fix step 
 check(x.prompts['gate-fix:1'].includes('`Fixed in <sha>: ...`') && !x.prompts['gate-fix:1'].includes('\\`'), 'the fix step is told the reply form the gate accepts')
 // A rejected Greptile finding gets one call back, then our judgment stands: never a question for the user.
 check(x.prompts['gate-fix:1'].includes('end that thread reply with `@greptileai`') && x.prompts['gate-fix:1'].includes('Never ask the user to settle a disagreement'), 'the fix step is told how a rejected finding is settled')
-// The final run brings Claude's review of what was pushed since its first: the wait says so, and a review that couldn't be
-// made there, whatever stopped it, has the local reviewer read the change before the merge.
+// The final run is the slow jobs' alone: no reviewer reads anything there, so nothing it waits for is a review.
 const due = { ...held, status: 'final_due', findings: [], claudeSkipped: false, needsReader: false }
-x = await run({ change: 'ours' }, { ...shipping, 'gate:1': due, 'gate:2': { ...due, status: 'ready', claudeSkipped: true }, 'gate:3': { ...due, status: 'ready' } })
-check(x.prompts['gate:2'].includes('--final') && x.prompts['gate:2'].includes("Claude's review of the code pushed since its last one"), 'the final wait knows Claude reviews there')
-check(x.ran('review') && x.ran('gate:3') && x.result.pr?.merged === true, `a review that failed at the final run is made here, then the gate is read again: ${x.result.next}`)
+x = await run({ change: 'ours' }, { ...shipping, 'gate:1': due, 'gate:2': { ...due, status: 'ready' } })
+check(x.prompts['gate:2'].includes('--final') && x.prompts['gate:2'].includes('starts the slow jobs this head deferred, and waits') && !x.ran('review') && x.result.pr?.merged === true, `the final wait is for the slow jobs only: ${x.result.next}`)
 // On an outside pull request the same replies are posted and resolved, so its gate can pass too.
 x = await run({ ...outside, ship: true }, shipping)
 check(x.result.pr?.merged === true && x.prompts['gate-fix:1'].includes('in its thread and then resolve it') && x.prompts['gate-fix:1'].includes('gets no second one') && !x.prompts['gate-fix:1'].includes('post nothing'), `replies on an outside pull request are posted, once: ${x.result.next}`)
@@ -117,6 +115,21 @@ x = await run({ change: 'ours', ship: false }, answers({ phone: 'android' }))
 check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on another computer draws no iPhone screen')
 x = await run(outside, answers({ phone: 'ios' }))
 check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'outside code is never built for the iPhone here')
+
+// Every step that works starts its clock, and a wait for a turn isn't charged to it (tools/step-clock.py).
+x = await run({ change: 'ours' }, shipping)
+for (const label of ['simplify', 'e2e:1', 'gate:1', 'gate-fix:1', 'merge']) check(x.prompts[label]?.includes(`step-clock.py start ${label} `), `${label} starts its own clock`)
+check(x.prompts['gate-fix:1'].includes("--queue-limit 1800 -- 'python3 tools/host-tests.py'") && x.prompts['gate-fix:1'].includes('CODYNC_PUSH_UNTESTED'), 'host tests queued for 30 minutes let the push go')
+// The script's own timer gives a step the minutes its clock says it was queued, and then leaves it behind.
+const waited = []
+const quick = (done, ms) => { waited.push(ms / 60_000); return setTimeout(done, 0) }
+let asked = 0
+x = await run({ change: 'ours' }, { ...shipping, simplify: () => new Promise(() => {}), 'clock:simplify': () => ({ minutes: [30, 45, 45][asked++] }) }, quick)
+check(JSON.stringify(waited.filter((m) => m !== 8 && m !== 2)) === '[25,30,15]', `a queued step gets its minutes back, a stuck one still ends: ${waited}`)
+check(x.result.unfinished?.includes('simplify') && !x.ran('e2e'), 'and is reported as unfinished')
+// A clock that never answers doesn't hold the step's limit up.
+x = await run({ change: 'ours' }, { ...shipping, simplify: () => new Promise(() => {}), 'clock:simplify': () => new Promise(() => {}) }, quick)
+check(x.result.unfinished?.includes('simplify'), 'a step whose clock never answers is still left behind')
 
 if (failures) process.exit(1)
 console.log('ok')

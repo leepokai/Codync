@@ -123,6 +123,7 @@ pub async fn target(store: &Store, c: &Connector, url: &str) -> Result<Option<Va
     // lookup made from its previous definition, or overwrite it with stale secrets.
     let _guard = store.connector_lock.locked();
     if super::connectors(store)?.iter().find(|saved| saved.id == c.id) != Some(c) {
+        // interface-text-ok: the connector's bridge reads it
         bail!("The connector changed while resolving its target. Retry the request.");
     }
     if !resolved.is_empty() {

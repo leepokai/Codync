@@ -3,14 +3,12 @@ package com.codync.android
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,7 +80,7 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
                 else -> null
             }
             val counted = if (list == WorkRowList.Outside) open?.let { { Analytics.capture(AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Thread)); it() } } else open
-            WorkRow(task, ask ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, counted, state.home,
+            WorkRow(task, ask ?: taskLine(task, translator(), appFormat()::clock), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, counted, state.home,
                 number = (index + 1).takeIf { list == WorkRowList.Numbered }, outside = list == WorkRowList.Outside, source = { SourceMark(task, state.bots) }) {
                 store.runWork(it, task, bot, ask = { question = it }, settings = openSettings)
             }
@@ -128,28 +126,27 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
     val ended = task.status.ended
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).contextActions(onClick = open) {
         actions.map { action -> MenuItem(action.title, icon = action.symbol, destructive = action.destructive, enabled = enabled) { run(action) } }
-    }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
-            if (number == null) WorkMark(task.status)
-            else Text("$number", Modifier.widthIn(min = 16.dp), style = Type.footnote.monospacedDigit, color = Palette.tertiary, textAlign = TextAlign.Center)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-                    source()
-                    Text(task.title, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Text(subtitle, style = Type.footnote, color = if (ended && task.status != WorkStatus.Done) Palette.danger else Palette.secondary,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                whereLine(task, home)?.let { WhereLabel(it) }
+    }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+        if (number == null) WorkMark(task.status)
+        else Text("$number", Modifier.widthIn(min = 16.dp), style = Type.footnote.monospacedDigit, color = Palette.tertiary, textAlign = TextAlign.Center)
+        WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+                source()
+                Text(task.title, style = Type.body, color = Palette.text, maxLines = 1)
             }
+            Text(subtitle, style = Type.footnote, color = if (ended && task.status != WorkStatus.Done) Palette.danger else Palette.secondary,
+                maxLines = 2)
+            whereLine(task, home)?.let { WhereLabel(it) }
+        }) {
             WorkElapsed(task)
             if (open != null && ended) Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
+            if (outside) OutsideLimitInfo()
+            val primary = actions.firstOrNull() ?: return@WordsRow
+            // Icon-only, but Cut in: no icon says it.
+            if (primary == WorkAction.CutIn) Text(tr(primary.title), Modifier.plainButton(enabled) { run(primary) }.outline().pill(Color.Transparent),
+                style = Type.footnote.medium, color = Palette.text)
+            else IconButton(primary.title, primary.symbol, enabled = enabled) { run(primary) }
         }
-        if (outside) OutsideLimitInfo()
-        val primary = actions.firstOrNull() ?: return@Row
-        // Icon-only, but Cut in: no icon says it.
-        if (primary == WorkAction.CutIn) Text(tr(primary.title), Modifier.plainButton(enabled) { run(primary) }.outline().pill(Color.Transparent),
-            style = Type.footnote.medium, color = Palette.text)
-        else IconButton(primary.title, primary.symbol, enabled = enabled) { run(primary) }
     }
 }
 
@@ -173,16 +170,17 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
     val group = bots.firstOrNull { it.id == reply.group }
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         WorkMark(reply.status)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Symbol("bubble.left.and.bubble.right", size = 13.dp, tint = Palette.secondary, contentDescription = tr(if (group?.conversation != null) "Conversation" else "Group chat"))
                 Text(group?.name ?: tr("Group chat"), style = Type.body, color = Palette.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(groupChatLine(reply, translator()), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }) {
+            reply.startedAt?.let { Elapsed(it) }
+            OutsideLimitInfo()
         }
-        reply.startedAt?.let { Elapsed(it) }
-        OutsideLimitInfo()
     }
 }
 

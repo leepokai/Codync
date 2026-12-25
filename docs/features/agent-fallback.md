@@ -278,8 +278,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   and the line ends `switched` with `resumed: true` ("Same session"). The handoff is still owed (`Owed.resume`) for
   when the session doesn't open there: the new session hears the recap and the line says "Context handed off". A
   bot's chat and a thread alike.
-- **Every agent failed** (the turn ran out of agents): the failure notice as before, saying how each agent is ("No agent in this bot's list could
-  answer: Claude Code reached its usage limit (resets in 2 h); Codex …"). When every agent that rests, but for a
+- **Every agent failed** (the turn ran out of agents): the failure notice as before, saying how each agent is on a line each ("No agent in this bot's list could
+  answer:", "Claude Code: Usage limit (resets in 2 hours)", …). When every agent that rests, but for a
   sign-in, does so for a limit (usage, rate, overload) and **Resend when the limit resets** is on (the computer's setting,
   `setAutoResend`, on by default), they wait for the earliest of those rests to end and go out again by themselves
   (`fallback::resend`, `kv` `fallback.resend.<bot>`, armed again after a host restart): the notice carries `resend:
@@ -446,7 +446,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   the phones, the command palette in the terminal), on by default.
 - **Terminal**: the bot form's Fallbacks field (←→ pick, space adds the next step (the bot's own agent on a login the
   chain doesn't have, then another agent on one, else the bot's own login again) or cycles a fallback's model,
-  `a` changes its agent, `c` changes its login (the bot's own included: another model on it), `[`/`]` move, `x` removes) and "Bot edits" (whether the bot may change them),
+  `a` changes its agent, `c` changes its login (the bot's own included: another model on it), `[`/`]` move, `x` removes) and "Let the bot change its fallbacks",
   then Thread settings (←→ or space turns it on or off), Threads' agent (←→ its agent, space its model, `c` its login profile), Threads' Fast mode, Threads' summarize and Threads' permissions (the chat's fields' keys, from a host with `hello.threadOptions`) and
   Threads' fallbacks (the Fallbacks field's keys); while the bot is on a fallback the Settings page says which agent is in use, in the Agent card's words ("Using Codex: Claude Code reached its usage limit, resets 15:00", "Using Codex while Claude Code is signed out", "Claude Code has recovered; your next message goes back to it"),
   and `b` on its Agent field switches back; the chat and thread page headers say the same after ↪ ("↪ Using Codex: Claude

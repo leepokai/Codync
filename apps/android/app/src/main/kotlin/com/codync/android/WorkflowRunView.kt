@@ -19,7 +19,6 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.WorkflowRunDetail
 import com.codync.android.core.WorkflowStep
+import com.codync.android.core.shownTitle
 import com.codync.android.core.stepStatusLabel
 import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
@@ -104,7 +104,7 @@ import kotlinx.coroutines.launch
                 val names = state::workflowBotName
                 for (step in shown.steps) {
                     val node = shown.graph.nodes.firstOrNull { it.id == step.nodeId }
-                    val title = node?.let { stepHeading(it, names) } ?: stepTitle(step)
+                    val title = node?.let { stepHeading(it, names) } ?: step.shownTitle(translator())
                     RunStep(step, title, step.id in openOutput, step.id in openInput, busy, onToggle = {
                         openOutput = if (step.id in openOutput) openOutput - step.id else openOutput + step.id
                     }, onToggleInput = {
@@ -137,19 +137,17 @@ import kotlinx.coroutines.launch
         catch (failure: Exception) { if (step == null) error = failure.message }
     }
     val shown = step
-    WorkflowScreen(shown?.let { stepTitle(it) } ?: "", back) {
+    WorkflowScreen(shown?.shownTitle(translator()).orEmpty(), back) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) { if (error == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary) }
-            else RunStep(shown, stepTitle(shown), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },
+            else RunStep(shown, shown.shownTitle(translator()), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },
                 onToggleInput = { inputOpen = !inputOpen }, onDecide = { approved ->
                     scope.decideStep(store, shown.id, approved, { busy = it }, { error = it }) { step = store.fetchWorkflowStep(stepId) }
                 })
         }
     }
 }
-
-@Composable private fun stepTitle(step: WorkflowStep) = tr(step.title.ifBlank { step.kind })
 
 /** Answers an approval, busy while it goes, then [after] (the screen reading the step again). */
 private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved: Boolean, busy: (Boolean) -> Unit, error: (String?) -> Unit,
@@ -182,11 +180,12 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
             Box(Modifier.size(32.dp).clip(RoundedCornerShape(Radius.tile(32.dp))).background(Palette.background), contentAlignment = Alignment.Center) {
                 Symbol(stepSymbol(NodeKind.fromWire(step.kind)), size = 16.dp, tint = Palette.text)
             }
-            Text(title, Modifier.weight(1f), style = Type.body.medium, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            RunPill(step.status, ink)
+            WordsRow(Modifier.weight(1f), words = {
+                Text(title, style = Type.body.medium, color = Palette.text, maxLines = 2)
+            }) { RunPill(step.status, ink) }
         }
         step.error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
-        if (step.status == "approval") Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+        if (step.status == "approval") SideBySide {
             PrimaryButton("Approve", enabled = !busy) { onDecide(true) }
             SecondaryButton("Reject", enabled = !busy) { onDecide(false) }
         }
@@ -224,7 +223,7 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
     Row(Modifier.clip(Capsule()).background(ink.copy(alpha = 0.14f)).padding(horizontal = Space.s8, vertical = Space.s4),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         if (mark != null) Symbol(mark, size = 12.dp, tint = ink)
-        Text(tr(stepStatusLabel(status)), style = Type.footnote.medium, color = ink, maxLines = 1)
+        Text(tr(stepStatusLabel(status)), style = Type.footnote.medium, color = ink)
     }
 }
 
@@ -258,5 +257,5 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
     val started = step.startedAt
     val ended = step.endedAt
     if (open || started == null || ended == null) return verb
-    return "$verb · ${workflowStamp(ended)} · ${workflowDuration(started, ended)}"
+    return "$verb · ${appFormat().dateTime(ended)} · ${workflowDuration(started, ended)}"
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { AccessLevel } from '@shared/network'
 import { CardSection, ChoiceList, ChoicePicker, IconButton, Reveal, Spinner, ValueRow } from '../../components/Controls'
-import { ModalHeader, useDismiss } from '../../components/Overlay'
+import { ModalHeader, SheetBody, useDismiss } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ANY, defaultFor, levelChoices, levelLabel, ruleApps } from '../../lib/access-rules'
@@ -72,7 +72,7 @@ export function AccessRuleSheet({ store }: { store: BotStore }) {
         subtitle={tr('Who may do what here')}
         trailing={busy ? <Spinner /> : <IconButton title="Add rule" icon="checkmark" onClick={() => void save()} />}
       />
-      <VStack gap={16} className="network-sheet-body">
+      <SheetBody gap={16}>
         <CardSection>
           <ChoiceList selection={access} options={levelChoices(kind, levels)} onChange={setAccess} />
         </CardSection>
@@ -87,7 +87,7 @@ export function AccessRuleSheet({ store }: { store: BotStore }) {
         <Reveal show={problem !== null}>
           <Text size="caption" tone="danger">{problem && tr(problem)}</Text>
         </Reveal>
-      </VStack>
+      </SheetBody>
     </VStack>
   )
 }

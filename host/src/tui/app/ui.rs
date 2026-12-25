@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use super::super::manage::{
     AgentSetup, AllWork, AnalyticsSheet, ComputerPage, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
-    Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
+    Library, Market, MemorySheet, NetworkSheet, RoutineForm, Scroll, SkillSheet, ThreadSheet, WorkflowSheet,
 };
 use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
@@ -30,11 +30,11 @@ pub enum Width {
 }
 
 pub const FILTERS: [(&str, Option<Mark>); 5] = [
-    ("all", None),
-    ("needs you", Some(Mark::Need)),
-    ("working", Some(Mark::Work)),
-    ("unread", Some(Mark::Unread)),
-    ("error", Some(Mark::Error)),
+    ("All", None),
+    ("Needs you", Some(Mark::Need)),
+    ("Working", Some(Mark::Work)),
+    ("Unread", Some(Mark::Unread)),
+    ("Error", Some(Mark::Error)),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -76,20 +76,21 @@ pub const ACTIONS: [(&str, &str, Action); 34] = [
     ("Extensions: agents, connectors, skills…", "A", Action::Market),
     ("Memory of this bot…", "M", Action::Memory),
     ("Details of this bot…", "R", Action::Details),
-    ("Library of this bot: artifacts and files…", "L", Action::Library),
+    ("Library of this bot…", "L", Action::Library),
     ("New session for this bot…", "", Action::NewSession),
     ("Refresh agents", "", Action::RefreshAgents),
     ("Move active bots to the top", "", Action::AutoOrder),
     ("Resend when the limit resets", "", Action::AutoResend),
-    // Each choice its own row, as the apps' menus offer them: nothing changes on the way to another.
-    ("Delete old threads: Keep forever", "", Action::ThreadKeep(0)),
-    ("Delete old threads: After 7 days", "", Action::ThreadKeep(7)),
-    ("Delete old threads: After 30 days", "", Action::ThreadKeep(30)),
-    ("Delete old threads: After 90 days", "", Action::ThreadKeep(90)),
-    ("Notifications: Off", "", Action::NotifyLevel(LevelPick::Off)),
-    ("Notifications: All", "", Action::NotifyLevel(LevelPick::All)),
-    ("Notifications: Important", "", Action::NotifyLevel(LevelPick::Important)),
-    ("Notifications: Only when needed", "", Action::NotifyLevel(LevelPick::Needed)),
+    // Each choice its own row, as the apps' menus offer them: nothing changes on the way to another. `palette_label`
+    // adds the choice.
+    ("Delete old threads", "", Action::ThreadKeep(0)),
+    ("Delete old threads", "", Action::ThreadKeep(7)),
+    ("Delete old threads", "", Action::ThreadKeep(30)),
+    ("Delete old threads", "", Action::ThreadKeep(90)),
+    ("Notifications", "", Action::NotifyLevel(LevelPick::Off)),
+    ("Notifications", "", Action::NotifyLevel(LevelPick::All)),
+    ("Notifications", "", Action::NotifyLevel(LevelPick::Important)),
+    ("Notifications", "", Action::NotifyLevel(LevelPick::Needed)),
     ("Computer name", "", Action::ComputerName),
     ("Pair phone…", "P", Action::Pair),
     ("Network: your other computers…", "N", Action::Network),
@@ -97,11 +98,11 @@ pub const ACTIONS: [(&str, &str, Action); 34] = [
     ("Usage", "U", Action::Usage),
     ("Check for updates", "", Action::CheckUpdate),
     ("Share usage analytics", "", Action::Analytics),
-    ("About usage analytics…", "", Action::AboutAnalytics),
+    ("About usage analytics", "", Action::AboutAnalytics),
     ("Reset saved credentials…", "", Action::ResetCredentials),
-    ("Appearance: System", "", Action::Appearance(super::super::appearance::Appearance::System)),
-    ("Appearance: Light", "", Action::Appearance(super::super::appearance::Appearance::Light)),
-    ("Appearance: Dark", "", Action::Appearance(super::super::appearance::Appearance::Dark)),
+    ("Appearance", "", Action::Appearance(super::super::appearance::Appearance::System)),
+    ("Appearance", "", Action::Appearance(super::super::appearance::Appearance::Light)),
+    ("Appearance", "", Action::Appearance(super::super::appearance::Appearance::Dark)),
     ("App language…", "", Action::Language),
     ("Show thinking details", "", Action::ThinkingDetails),
     ("Show routine runs", "", Action::RoutineRuns),
@@ -185,6 +186,8 @@ pub struct Confirm {
     pub note: String,
     pub button: &'static str,
     pub act: ConfirmAct,
+    /// How far down what it says shows, in a window too short for all of it.
+    pub scroll: Scroll,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -234,6 +237,10 @@ pub struct FolderPicker {
 }
 
 pub use crate::store::{AVATAR_COLORS as COLORS, AVATAR_SHAPES as SHAPES};
+
+/// What each of `COLORS` is called, the other apps' phrases.
+pub const COLOR_NAMES: [&str; COLORS.len()] =
+    ["Black", "Brown", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Violet", "Magenta", "Gray"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Field {
@@ -563,10 +570,17 @@ pub enum PairCode {
     Failed(String),
 }
 
+/// The keys: what is typed narrows them, the arrows scroll.
+#[derive(Default)]
+pub struct HelpSheet {
+    pub filter: Editor,
+    pub scroll: Scroll,
+}
+
 pub enum Overlay {
     Goto(Goto),
-    Help(Editor),
-    LeadAgent(usize),
+    Help(HelpSheet),
+    LeadAgent(Scroll),
     Confirm(Confirm),
     NewBot(NewBot),
     Folder(FolderPicker),
@@ -575,7 +589,7 @@ pub enum Overlay {
     ProjectFiles(ProjectFilesSheet),
     Group(GroupForm),
     /// How far its list is scrolled.
-    Usage(usize),
+    Usage(Scroll),
     /// Which agents' limits show: the row under the cursor, and whether a move is on its way to the host (the next waits
     /// for its answer).
     UsageChooser {

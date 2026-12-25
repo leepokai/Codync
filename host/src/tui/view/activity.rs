@@ -4,7 +4,7 @@
 use ratatui::text::{Line, Span};
 
 use super::super::app::{App, Bot, Click, Entry, nested, running_turn, working_steps};
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::super::md::truncate;
 use super::buffer::u;
 use super::step::push_nested;
@@ -27,13 +27,12 @@ pub(super) fn activity(out: &mut Built, app: &App, bot: &Bot, entries: &[&Entry]
         Span::styled(format!(" {} ", spin(app)), t.secondary),
         Span::styled(truncate(text.as_ref(), width.saturating_sub(8)), t.secondary),
     ];
-    let hint = if details {
+    let mut hint = format!("   {}", fill(&tr("{count} steps"), &[("count", &steps.len().to_string())]));
+    if details {
         out.buttons.push((out.lines.len(), 0, u(width), Click::Steps));
         row.push(Span::styled(if open { "  v" } else { "  >" }, t.dim));
-        format!("   {} steps so far · > {}", steps.len(), if open { "hide" } else { "show" })
-    } else {
-        format!("   {} steps so far", steps.len())
-    };
+        hint = format!("{hint} · > {}", tr(if open { "Hide steps" } else { "Show steps" }));
+    }
     out.lines.push(Line::from(row));
     out.lines.push(Line::from(Span::styled(hint, t.dim)));
     if open {
@@ -47,7 +46,8 @@ pub(super) fn activity(out: &mut Built, app: &App, bot: &Bot, entries: &[&Entry]
         }
         let earlier = lines.len().saturating_sub(STEP_LINES);
         if earlier > 0 {
-            out.lines.push(Line::from(Span::styled(format!("   … {earlier} earlier lines"), t.dim)));
+            let earlier = fill(&tr("{count} more lines"), &[("count", &earlier.to_string())]);
+            out.lines.push(Line::from(Span::styled(format!("   … {earlier}"), t.dim)));
         }
         out.lines.extend(lines.into_iter().skip(earlier));
     }
@@ -87,8 +87,8 @@ mod tests {
         }];
         app.steps_open = Some(("bot".into(), 1));
         let (text, buttons) = render_with(&app, &entries, false);
-        assert!(text.contains("1 steps so far"));
-        assert!(!text.contains("> show") && !text.contains("> hide") && !text.contains("rg TODO"));
+        assert!(text.contains("1 steps"));
+        assert!(!text.contains("Show steps") && !text.contains("Hide steps") && !text.contains("rg TODO"));
         assert_eq!(buttons, 0);
     }
 
@@ -128,13 +128,13 @@ mod tests {
         ];
         let (folded, buttons) = render(&app, &entries);
         assert!(folded.contains("Searching files…"));
-        assert!(folded.contains("2 steps so far · > show"));
+        assert!(folded.contains("2 steps · > Show steps"));
         assert!(!folded.contains("Looking for the parser") && !folded.contains("rg TODO"));
         assert_eq!(buttons, 1);
 
         app.steps_open = Some(("bot".into(), 2));
         let (open, _) = render(&app, &entries);
-        assert!(open.contains("> hide"));
+        assert!(open.contains("> Hide steps"));
         assert!(open.contains("rg TODO") && open.contains("Looking for the parser"));
 
         // A new turn starts folded.
@@ -150,7 +150,7 @@ mod tests {
         let entries =
             [Entry { id: "u".into(), seq: 1, turn: 1, kind: Kind::User, data: json!({"text": "hi"}), created_at: 0 }];
         let (folded, buttons) = render(&app, &entries);
-        assert!(folded.contains("Thinking…  >") && folded.contains("> show") && !folded.contains("Nothing yet."));
+        assert!(folded.contains("Thinking…  >") && folded.contains("> Show steps") && !folded.contains("Nothing yet."));
         assert_eq!(buttons, 1);
         app.steps_open = Some(("bot".into(), 1));
         assert!(render(&app, &entries).0.contains("Nothing yet."));
@@ -232,7 +232,7 @@ mod tests {
         ];
         app.steps_open = Some(("bot".into(), 1));
         let (text, _) = render(&app, &entries);
-        assert!(text.contains("task     Add task: Fix login"), "{text}");
+        assert!(text.contains("Task     Add task: Fix login"), "{text}");
         assert!(text.contains("title: Fix login · brief: Keep the return URL"), "{text}");
         assert!(text.contains("github   GitHub · Create pull request"), "{text}");
         assert!(!text.contains("mcp__"), "{text}");

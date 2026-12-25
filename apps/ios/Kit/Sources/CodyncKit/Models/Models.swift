@@ -246,7 +246,7 @@ public struct UsageWindow: Codable, Hashable, Sendable, Identifiable {
         guard let hour12 = Int(match.2) else { return nil }
         var parts = cal.dateComponents([.year, .month, .day], from: now)
         if let day = match.1 {
-            let f = DateFormatter()
+            let f = DateFormatter() // app-format-ok: reads Claude Code's English
             f.locale = Locale(identifier: "en_US_POSIX")
             f.dateFormat = "MMM d"
             guard let md = f.date(from: String(day)) else { return nil }

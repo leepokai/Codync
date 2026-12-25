@@ -22,7 +22,7 @@ export function ArtifactCard({ botId, card, open }: { botId: string; card: Card;
       <div className="artifact-card-preview">{html ? <ArtifactFrame id={card.id} html={html} title={title} /> : null}</div>
       <HStack gap={12} className="artifact-card-footer">
         <Icon name="chart.bar.doc.horizontal" size={26} color="var(--secondary)" />
-        <VStack shrink>
+        <VStack>
           <Text size="subheadline" weight="semibold" truncate>{title}</Text>
           <Text size="caption" tone="secondary">{tr('Artifact')}</Text>
         </VStack>

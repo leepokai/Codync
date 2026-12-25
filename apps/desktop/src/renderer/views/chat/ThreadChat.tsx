@@ -163,11 +163,11 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     if (isTold(e)) return <ToldQuote entry={e} />
     if (e.data.planDoc) {
       const version = e.data.planDoc.version
-      return <div className="chat-row notice"><PlanNotice icon="doc.text" text={e.data.text ?? ''} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>
+      return <div className="chat-row notice"><PlanNotice icon="doc.text" text={tr(e.data.text ?? '')} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>
     }
     if (e.data.planWork?.length) {
       const [first] = e.data.planWork
-      return <div className="chat-row notice"><PlanNotice icon="arrow.triangle.branch" text={e.data.text ?? ''} open={first ? () => openTask(first) : undefined} /></div>
+      return <div className="chat-row notice"><PlanNotice icon="arrow.triangle.branch" text={tr(e.data.text ?? '')} open={first ? () => openTask(first) : undefined} /></div>
     }
     if (e.kind === 'user') {
       return (
@@ -192,7 +192,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     <WorkDot mark={WORK_MARK[task.status]} />
     <Text size="body" tone="secondary">{tr(workStatusWord(task.status))}</Text>
     {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
-    {origin.map((line) => <Text key={line} size="caption" tone="tertiary" truncate title={line} className="title-detail">{line}</Text>)}
+    {origin.map((line) => <Text key={line} size="caption" tone="tertiary" truncate="first">{line}</Text>)}
   </>
   const trail = <>
     {pr ? <PullChip pr={pr} /> : null}

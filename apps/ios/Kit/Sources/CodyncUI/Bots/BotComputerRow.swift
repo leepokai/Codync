@@ -66,17 +66,17 @@ struct BotComputerRow: View {
         Toggle(isOn: Binding(get: { row.isOn }, set: { switchTo($0) })) {
             HStack(spacing: Space.s8) {
                 ComputerBadge(os: row.os, size: Self.badge)
-                Text(verbatim: row.computer)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                Spacer(minLength: Space.s8)
-                if busy { Spinner(size: 12) }
-                Text(status)
-                    .font(.subheadline)
-                    .foregroundStyle(row.status == .tooOld ? Palette.tertiary : Palette.secondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.trailing)
+                WordsRow(spacing: Space.s8) {
+                    Text(verbatim: row.computer)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                } beside: {
+                    if busy { Spinner(size: 12) }
+                    Text(status)
+                        .font(.subheadline)
+                        .foregroundStyle(row.status == .tooOld ? Palette.tertiary : Palette.secondary)
+                }
             }
         }
         .toggleStyle(.codync)
@@ -95,9 +95,7 @@ struct BotComputerRow: View {
 
     /// A time today, else its day too.
     private static func time(_ date: Date) -> String {
-        Calendar.current.isDateInToday(date)
-            ? date.formatted(date: .omitted, time: .shortened)
-            : date.formatted(date: .abbreviated, time: .shortened)
+        Calendar.current.isDateInToday(date) ? AppFormat.time(date) : AppFormat.dateTime(date)
     }
 
     // MARK: grants
@@ -129,7 +127,7 @@ struct BotComputerRow: View {
                 .disabled(!row.editable || busy)
                 .transition(.opacity)
             if on, row.sandboxSupport == .partial, !row.sandboxGaps.isEmpty {
-                Text(L10n.fill(L10n.tr("Not held on {computer}: {reason}"), ["computer": row.computer, "reason": row.sandboxGaps]))
+                Text(L10n.tr(L10n.fill("Not held on {computer}: {reason}", ["computer": row.computer, "reason": row.sandboxGaps])))
                     .font(.caption).foregroundStyle(Palette.secondary)
             }
         } else if row.runsUnsandboxed {

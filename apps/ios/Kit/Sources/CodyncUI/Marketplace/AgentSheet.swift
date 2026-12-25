@@ -130,7 +130,7 @@ struct AgentSheet: View {
                 ScreenHeader {
                     BackButton(action: back).keyboardShortcut(.cancelAction)
                 } title: {
-                    Text(L10n.tr("Login profiles")).font(.body.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                    Text(L10n.tr("Login profiles")).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
                 } trailing: {
                     EmptyView()
                 }
@@ -157,7 +157,7 @@ struct AgentSheet: View {
                     VStack(alignment: .leading, spacing: Space.s2) {
                         Text(backend.name).font(.title3.weight(.semibold))
                         if let d = backend.description, !d.isEmpty {
-                            Text(L10n.tr(d)).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(3)
+                            Text(L10n.tr(d)).font(.subheadline).foregroundStyle(Palette.secondary)
                         }
                     }
                 }
@@ -247,7 +247,7 @@ struct AgentSheet: View {
     /// What the agent says about its sign-in, and the ways to sign the computer's own login in.
     @ViewBuilder private var signInOptions: some View {
         if signedIn != true, let detail = auth?.detail, !detail.isEmpty {
-            Text(detail).font(.footnote).foregroundStyle(Palette.secondary).textSelection(.enabled)
+            Text(L10n.tr(detail)).font(.footnote).foregroundStyle(Palette.secondary).textSelection(.enabled)
         }
         // A registry agent downloads on its first start; an app's own CLI comes from Install above.
         if !setUp, !curated, !checking, !backend.needsNode {
@@ -385,13 +385,14 @@ struct SetupOptionRow: View {
             HStack(spacing: Space.s12) {
                 Image(systemName: icon)
                     .font(.body)
+                    .fixedTextSize()
                     .foregroundStyle(Palette.secondary)
                     .frame(width: 26)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr(title)).font(.body.weight(.medium)).foregroundStyle(Palette.text)
                     if let detail {
-                        Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(3)
+                        Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary)
                     }
                 }
                 Spacer(minLength: Space.s8)
@@ -416,11 +417,11 @@ struct StepAction: View {
         Button(L10n.tr(label), action: action)
             .buttonStyle(.plain)
             .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
             .foregroundStyle(Palette.text)
             .padding(.horizontal, Space.s14)
             .padding(.vertical, Space.s8)
             .background(Palette.bubbleAgent, in: Capsule())
-            .fixedSize()
     }
 }
 
@@ -443,7 +444,7 @@ private struct AgentKeysForm: View {
             ScreenHeader {
                 BackButton(action: back).keyboardShortcut(.cancelAction)
             } title: {
-                Text(L10n.tr(method.name)).font(.body.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                Text(L10n.tr(method.name)).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
             } trailing: {
                 if saving {
                     Spinner()
@@ -531,28 +532,29 @@ private struct SetupStepRow: View {
 
     var body: some View {
         HStack(spacing: Space.s12) {
-            // The step reads as one element; its action stays a button of its own.
-            HStack(spacing: Space.s12) {
-                ZStack {
-                    Circle().fill(done ? Palette.accentFill : Palette.bubbleAgent)
-                    if done {
-                        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Palette.onAccent)
-                    } else {
-                        Text(L10n.tr("\(number)")).font(.caption.weight(.semibold)).foregroundStyle(Palette.secondary)
-                    }
+            ZStack {
+                Circle().fill(done ? Palette.accentFill : Palette.bubbleAgent)
+                if done {
+                    Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Palette.onAccent)
+                } else {
+                    Text(L10n.tr("\(number)")).font(.caption.weight(.semibold)).foregroundStyle(Palette.secondary)
                 }
-                .frame(width: 26, height: 26)
-                .accessibilityHidden(true)
+            }
+            .fixedTextSize()
+            .frame(width: 26, height: 26)
+            .accessibilityHidden(true)
+            WordsRow {
+                // The step reads as one element; its action stays a button of its own.
                 VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr(title)).font(.body.weight(.medium)).foregroundStyle(Palette.text)
                     Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).textSelection(.enabled)
                 }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(L10n.tr(done ? "Done" : ""))
-            Spacer(minLength: Space.s8)
-            if let action {
-                StepAction(label: action.label, action: action.run)
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(L10n.tr(done ? "Done" : ""))
+            } beside: {
+                if let action {
+                    StepAction(label: action.label, action: action.run)
+                }
             }
         }
         .padding(.vertical, Space.s4)

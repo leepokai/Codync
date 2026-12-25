@@ -70,9 +70,9 @@ pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
 pub use thread_items::{ThreadItem, picks};
 pub use thread_keep::palette_label;
 pub use ui::{
-    ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,
-    FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, Runs,
-    SHAPES, Scope, Toast, Toggle, Width,
+    ACTIONS, Action, BothOn, COLOR_NAMES, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus,
+    FolderMode, FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, HelpSheet, Hits, NewBot, NewBotField,
+    Overlay, PairCode, Runs, SHAPES, Scope, Toast, Toggle, Width,
 };
 pub use whats_new::WhatsNew;
 pub use work::{
@@ -80,7 +80,7 @@ pub use work::{
     Threads, WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once, waiting_card, word,
 };
 
-use crate::tui::l10n::tr;
+use crate::tui::l10n::{fill, tr};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write as _;
@@ -496,7 +496,7 @@ impl App {
             let peer = || self.bots.values().filter_map(|b| b.peer.as_ref()).find(|(p, _)| p == id);
             self.bots.get(id).map(|b| b.name.clone()).or_else(|| peer().map(|(_, name)| name.clone()))
         })
-        .unwrap_or_else(|| "A deleted bot".into())
+        .unwrap_or_else(|| tr("A deleted bot").into_owned())
     }
 
     /// Whether every older entry of this bot is loaded.
@@ -554,7 +554,7 @@ impl App {
             None => self.flash(match want {
                 Mark::Need => "No bot needs you",
                 Mark::Unread => "Nothing unread",
-                _ => "No match",
+                _ => "No matches",
             }),
         }
     }
@@ -652,13 +652,25 @@ impl App {
 
 /// What to update, in the words every client uses (docs/reference/compatibility.md).
 pub fn mismatch_text(m: &crate::compat::Mismatch, host: &str) -> String {
-    let host = if host.is_empty() { "the computer" } else { host };
+    let unnamed = tr("Your computer");
+    let host = if host.is_empty() { &unnamed } else { host };
     match m {
-        crate::compat::Mismatch::UpdateApp { minimum } => {
-            format!("Update this app: the app on this computer needs Codync {minimum} or newer ({host} requires it).")
-        }
+        crate::compat::Mismatch::UpdateApp { minimum } => format!(
+            "{}: {}",
+            tr("Update this app"),
+            fill(
+                &tr("The app on this computer needs to be {minimum} or newer ({host} requires it)."),
+                &[("minimum", minimum), ("host", host)],
+            )
+        ),
         crate::compat::Mismatch::UpdateHost { version, minimum } => format!(
-            "Update Codync on {host}: it runs {version}; that computer needs Codync {minimum} or newer. ^k → Check for updates."
+            "{}: {} ^k → {}",
+            tr("Update Codync"),
+            fill(
+                &tr("Codync on {host} is {version}; that computer needs Codync {minimum} or newer."),
+                &[("host", host), ("version", version), ("minimum", minimum)],
+            ),
+            tr("Check for updates")
         ),
     }
 }

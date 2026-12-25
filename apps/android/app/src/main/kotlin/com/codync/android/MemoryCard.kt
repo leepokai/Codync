@@ -9,12 +9,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -193,10 +191,8 @@ internal val AppState.editsMemory: Boolean
 
 @Composable private fun HarnessMemoryRow(bot: Bot, harness: String, store: AppStore, about: () -> Unit, turnOn: () -> Unit) {
     val own = tr("{name}'s own memory").replace("{name}", harness)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
-        Text(own, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        IconButton(tr("About {name}'s own memory").replace("{name}", harness), "info.circle", action = about)
-        Spacer(Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+        LabelWithInfo(own, tr("About {name}'s own memory").replace("{name}", harness), open = about)
         val on = bot.harnessMemory
         // Codync's memory is on whenever the harness's is off, so turning this on always leaves both on: ask first.
         if (on != null) CodyncSwitch(on, { if (it) turnOn() else store.setHarnessMemory(bot, false) }, Modifier.width(34.dp)) {}
@@ -219,7 +215,7 @@ private fun CardRows.dreamRows(runs: List<DreamRun>, failure: DreamFailure?, lin
     for (run in runs) row {
         val limit = lines(run.id)
         Column(Modifier.fillMaxWidth().plainButton { unfold(run.id) }, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-            Text(relativeDate(run.at) + if (run.undone) tr(" · undone") else "", style = Type.body.semibold, color = Palette.text)
+            Text(appFormat().ago(run.at) + if (run.undone) tr(" · undone") else "", style = Type.body.semibold, color = Palette.text)
             for (change in run.added) Text("+ ${change.text}", style = Type.body, color = Palette.added, maxLines = limit, overflow = TextOverflow.Ellipsis)
             for (change in run.archived) Text("− ${change.text}", style = Type.body, color = Palette.removed, maxLines = limit, overflow = TextOverflow.Ellipsis)
             for (file in run.files.orEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
@@ -235,7 +231,7 @@ private fun CardRows.dreamRows(runs: List<DreamRun>, failure: DreamFailure?, lin
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Symbol("exclamationmark.triangle", size = 16.dp, tint = Palette.attention)
-            Text(tr("Dreaming failed") + " · " + relativeDate(failure.at), style = Type.body.semibold, color = Palette.attention)
+            Text(tr("Dreaming failed") + " · " + appFormat().ago(failure.at), style = Type.body.semibold, color = Palette.attention)
         }
         Text(tr("Tried {count} times in a row. It tries again later; until then nothing new is remembered.")
             .replace("{count}", "${failure.failures}"), style = Type.footnote, color = Palette.secondary)

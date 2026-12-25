@@ -481,12 +481,12 @@ function normalizeBackground(raw: unknown): BackgroundTask[] {
 
 /** The capsule over a thread's message box while its agent runs work in the background: what the one piece does, or
  * the names of several, since the oldest began. Null while nothing runs there. */
-export function backgroundLabel(task: WorkTask): { text: string; since: number } | null {
+export function backgroundLabel(task: WorkTask, tr: Translate): { text: string; since: number } | null {
   const [first] = task.background
   if (!first) return null
   const text = task.background.length === 1
-    ? [first.name, first.activity].filter(Boolean).join(' · ')
-    : task.background.map((t) => t.name).join(', ')
+    ? [tr(first.name), first.activity].filter(Boolean).join(' · ')
+    : task.background.map((t) => tr(t.name)).join(', ')
   return { text, since: first.startedAt }
 }
 
@@ -756,9 +756,17 @@ export function rosterLine(bot: { status: string; activity: string; work: WorkTa
 
 /** A bot's line outside the chat window (the tray menu, the notch island), in the roster row's order: it needs the
  * user, what its chat does, how many tasks work and wait, then its last message. Null with none of them. */
-export function summaryLine(bot: { status: string; activity: string; work: WorkTask[]; lastMessage?: string | null }, tr: Translate): string | null {
+export function summaryLine(bot: { status: string; activity: string; work: WorkTask[] } & LastMessage, tr: Translate): string | null {
   if (bot.status === 'needsYou') return tr('Needs your response')
-  return rosterLine(bot, tr)?.text ?? bot.lastMessage ?? null
+  return rosterLine(bot, tr)?.text ?? lastLine(bot, tr)
+}
+
+type LastMessage = { lastMessage?: string | null; lastMine?: boolean }
+
+/** A bot's newest message as a list shows it: the user's own says so in the app's language. */
+export function lastLine({ lastMessage, lastMine }: LastMessage, tr: Translate): string | null {
+  if (!lastMine || !lastMessage?.startsWith('You: ')) return lastMessage ?? null
+  return fill(tr('You: {text}'), { text: lastMessage.slice('You: '.length) })
 }
 
 /** A task's status in a word. */
@@ -832,7 +840,7 @@ export function taskLine(task: WorkTask, tr: Translate): string {
       return tr(phaseWords(task) ?? (task.activity || 'Working'))
     case 'failed':
     case 'stopped':
-      return task.result || tr(workStatusWord(task.status))
+      return tr(task.result || workStatusWord(task.status))
     case 'done':
       return tr(isOpenPlan(task) ? PLAN_OPEN_LINE : workStatusWord(task.status))
     default:

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotDraft
@@ -144,7 +142,7 @@ private fun CardRows.instructionsRow(draft: BotDraft, change: (BotDraft) -> Unit
 
 private fun CardRows.createdByRow(state: AppState, bot: Bot?) {
     val creator = bot?.createdBy ?: return
-    row { ValueRow("Created by", "${state.bots.firstOrNull { it.id == creator }?.name ?: tr("A bot")} · ${RelativeTime.calendarDay(bot.createdAt)}") }
+    row { ValueRow("Created by", "${state.bots.firstOrNull { it.id == creator }?.name ?: tr("A bot")} · ${appFormat().date(bot.createdAt)}") }
 }
 
 /** While the bot runs on a fallback: which, and Switch back. */
@@ -172,9 +170,9 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
             // Where Codync summarizes the bot's chat (the host sends a choice) or it has a cache switch.
             compaction = compactionControl(draft, bot, backendName(state, bot?.backend ?: draft.backend), change),
             loginProfile = draft.loginProfile, store = store, botId = bot?.id) {
-                bot?.restOf(draft.login)?.let { Text(tr(it.line(RelativeTime.clock(it.until))), style = Type.caption, color = Palette.secondary) }
+                bot?.restOf(draft.login)?.let { Text(tr(it.line(appFormat().clock(it.until))), style = Type.caption, color = Palette.secondary) }
                 backends(state).firstOrNull { it.text("id") == draft.backend && !it.available }?.text("installHint")?.takeIf(String::isNotBlank)?.let {
-                    Text(it, style = Type.caption, color = Palette.warning)
+                    Text(tr(it), style = Type.caption, color = Palette.warning)
                 }
                 if (draft.backend == "custom") FieldBox(draft.command.orEmpty(), { change(draft.copy(command = it.ifEmpty { null })) },
                     "ACP command, e.g. my-agent --acp", style = Type.callout.monospaced, capitalize = false)
@@ -213,12 +211,7 @@ private fun CardRows.workspaceRows(state: AppState, draft: BotDraft, change: (Bo
                     MenuItem("Own folder", selected = draft.cwd.isEmpty()) { change(draft.copy(cwd = "")) },
                     MenuItem("Choose project folder…", selected = draft.cwd.isNotEmpty(), action = chooseFolder),
                 ) }, label = "Workspace") {
-                    Row(Modifier.outline().pill(androidx.compose.ui.graphics.Color.Transparent), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-                        Text(if (draft.cwd.isEmpty()) tr("Own folder") else draft.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { "/" },
-                            style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
-                    }
+                    ChoicePill(if (draft.cwd.isEmpty()) tr("Own folder") else draft.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { "/" })
                 }
             }
             // The folder as the computer has it saved: a new bot has none yet, and an older host doesn't say.

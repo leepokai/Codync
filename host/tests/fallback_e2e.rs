@@ -61,7 +61,7 @@ async fn the_next_agent_carries_the_turn_on_and_the_bot_goes_back() {
     let switch = &line["data"]["agentSwitch"];
     assert_eq!((switch["from"].as_str(), switch["to"].as_str()), (Some("custom"), Some("codex")));
     assert_eq!(switch["reason"], "usageLimit");
-    assert_eq!(line["data"]["text"], "Custom command reached its usage limit (resets in 1 h). Codex carried on.");
+    assert_eq!(line["data"]["text"], "Custom command reached its usage limit (resets in 1 hour). Codex carried on.");
     assert!(switch["carried"].as_str().is_some_and(|c| c.contains("partway through this turn")), "{switch}");
     let prompt = last_prompt(&host, &bot, "standin");
     assert!(prompt.contains("Custom command reached its usage limit partway through this turn"), "{prompt}");
@@ -104,10 +104,10 @@ async fn the_next_agent_carries_the_turn_on_and_the_bot_goes_back() {
     let failed = wait_for(&host, &bot, "failure", |e| e["data"]["style"] == "error").await;
     let text = failed["data"]["text"].as_str().unwrap();
     assert!(
-        text.contains("No agent in this bot's list could answer: Custom command reached its usage limit"),
+        text.contains("No agent in this bot's list could answer:\nCustom command: Usage limit (resets in "),
         "{text}"
     );
-    assert!(text.contains("Codex reached its usage limit (resets in 1 h)"), "{text}");
+    assert!(text.contains("\nCodex: Usage limit (resets in 1 hour)"), "{text}");
 }
 
 /// #783: the chat says the next agent carried on only once it started; a start that fails says so instead.
@@ -141,7 +141,7 @@ async fn a_next_agent_that_cant_start_is_not_said_to_carry_on() {
     let reply = wait_for(&host, &bot, "reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
     assert_eq!(reply["data"]["text"], "standin answered");
     let history = host.call("history", json!({"botId": bot})).await;
-    let line = "Custom command reached its usage limit (resets in 1 h). Codex carried on.";
+    let line = "Custom command reached its usage limit (resets in 1 hour). Codex carried on.";
     assert_eq!(switches(&history), vec![json!(line)], "{history}");
 }
 
@@ -165,7 +165,10 @@ async fn a_move_past_an_agent_that_cant_start_is_told_once_from_the_first_agent(
     let entries = history["entries"].as_array().expect("entries is a list");
     let lines: Vec<_> = entries.iter().filter(|e| e["data"]["agentSwitch"].is_object()).collect();
     assert_eq!(lines.len(), 1, "{history}");
-    assert_eq!(lines[0]["data"]["text"], "Custom command reached its usage limit (resets in 1 h). Codex carried on.");
+    assert_eq!(
+        lines[0]["data"]["text"],
+        "Custom command reached its usage limit (resets in 1 hour). Codex carried on."
+    );
     assert_eq!(lines[0]["data"]["agentSwitch"]["from"], "custom");
 }
 
@@ -206,7 +209,7 @@ async fn a_move_past_a_resting_agent_keeps_its_reason_while_the_next_one_starts(
     std::fs::write(&go, "").expect("write the test file");
 
     let line = wait_for(&host, second, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
-    assert_eq!(line["data"]["text"], "Custom command reached its usage limit (resets in 1 h). Codex carried on.");
+    assert_eq!(line["data"]["text"], "Custom command reached its usage limit (resets in 1 hour). Codex carried on.");
     let switch = &line["data"]["agentSwitch"];
     assert_eq!(switch["reason"], "usageLimit");
     assert!(switch["resetsAt"].is_number(), "{switch}");
@@ -692,7 +695,7 @@ async fn one_providers_refusal_rests_its_model_and_not_the_login() {
     host.call("updateBot", json!({"id": refused, "fallbacks": []})).await;
     host.call("send", json!({"botId": refused, "text": "Again"})).await;
     let failed = wait_for(&host, &refused, "failure", |e| e["data"]["style"] == "error").await;
-    assert!(failed["data"]["text"].as_str().unwrap().contains("the provider gateway refused"), "{failed}");
+    assert!(failed["data"]["text"].as_str().unwrap().contains("The provider gateway refused"), "{failed}");
 }
 
 /// How `CodeBuddy`'s CLI (`WorkBuddy`'s) says it's signed out: a refusal with the error in its meta.

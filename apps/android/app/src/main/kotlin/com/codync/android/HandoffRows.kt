@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +41,7 @@ import kotlinx.serialization.json.JsonObject
     val label: @Composable RowScope.() -> Unit = {
         Symbol("arrow.triangle.branch", size = 13.dp, tint = Palette.secondary)
         Spacer(Modifier.width(Space.s6))
-        Text(entry.text, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
+        Text(tr(entry.text), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
     }
     val what: @Composable () -> Unit = {
         SelectionContainer {
@@ -59,7 +58,7 @@ import kotlinx.serialization.json.JsonObject
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 if ("handoff:${entry.id}" in state.busy) Spinner()
                 else {
-                    SecondaryButton("Keep this conversation") { store.keepConversation(entry) }
+                    SecondaryButton("Keep this conversation", Modifier.weight(1f, fill = false)) { store.keepConversation(entry) }
                     IconButton("Edit what it carries", "pencil") { editing = true }
                 }
             }

@@ -324,7 +324,7 @@ fn routine_result(hub: &Hub, bot: &str, task: &Task, run: &str) -> Result<()> {
         (_, Some(Failure::Start), Some(Err(why))) => {
             (Run::Failed, Some(routines::could_not_start(why.strip_prefix(NOT_STARTED).unwrap_or(why))), None)
         }
-        (_, _, Some(Err(why))) => (Run::Failed, Some(routines::did_not_finish(why)), None),
+        (_, _, Some(Err(why))) => (Run::Failed, Some(why.clone()), None),
     };
     if let Some(text) = &text {
         let line = hub.store.entry(&routines::notice_id(run));

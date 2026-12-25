@@ -64,7 +64,7 @@ private struct BadgeView: View {
                 .opacity(pulse ? 0.35 : 1)
                 .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: pulse)
                 .onAppear { pulse = true }
-            Text(model.viewers == 1 ? "Phone is viewing" : "\(model.viewers) viewers")
+            Text(model.viewers == 1 ? L10n.tr("Your phone is viewing") : L10n.fill(L10n.tr("{count} viewers"), ["count": "\(model.viewers)"]))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.white)
             Button(action: disconnect) {
@@ -76,8 +76,8 @@ private struct BadgeView: View {
             }
             .buttonStyle(.plain)
             .onHover { hovering = $0 }
-            .help("Disconnect")
-            .accessibilityLabel("Disconnect")
+            .help(L10n.tr("Disconnect"))
+            .accessibilityLabel(L10n.tr("Disconnect"))
         }
         .padding(.leading, 12)
         .padding(.trailing, 5)

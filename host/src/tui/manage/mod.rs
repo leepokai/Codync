@@ -46,7 +46,7 @@ pub(in crate::tui) use connector::{connection, last_error, reconnect, setup_rows
 pub use dev_servers::{DevServer, DevServerSummary, DevServersSheet, LogsView, summary as dev_server_summary};
 pub use fields::{handoff_fields, name_fields};
 pub use gear::{Gear, GearRow};
-pub use gear_mcp::{Mcp, McpState, ago};
+pub use gear_mcp::{Mcp, McpState};
 pub use icons::icon_fields;
 pub use library::{ArtifactTitles, LibraryItem};
 pub use login_keys::KeyImport;
@@ -57,29 +57,31 @@ pub use mcp_access::{
 };
 pub use memory::{MemoryMode, MemorySheet, Section};
 pub use memory_edit::MemoryEdit;
-pub use memory_import::{IMPORT_TYPES, Import};
+pub use memory_import::{IMPORT_TYPES, Import, ImportNote};
 pub use network::{NetReply, NetworkSheet, Recovery, Step};
 pub use network_rules::{RuleField, RuleForm, label, level_detail, level_name};
-pub use network_setup::{CONNECTORS, Setup, SetupField};
+pub use network_setup::{CONNECTORS, Setup, SetupField, connector_name};
 pub use older::OlderThreads;
 #[cfg(test)]
 pub(in crate::tui) use other_computers::tests::row as computer_row;
 pub use other_computers::{AddFolder, ComputerPage, Line as ComputerLine, Other, State as ComputerState};
 pub use pages::Page;
 pub use plan::{PlanFetched, PlanLink, PlanRead, PlanSheet};
+pub(in crate::tui) use routines::has_webhook;
 pub use scroll::Scroll;
 pub use skill::SkillSheet;
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
 pub use when::complete_zone;
 pub use work::{CutIn, DetailRow, DetailSection, Offers, WorkAct, giving_way};
 pub(in crate::tui) use workflow_edit::{Lane, step_rows};
-pub(in crate::tui) use workflow_outline::{add_kinds, feeds, field_rows, kind_name};
+pub(in crate::tui) use workflow_outline::{add_kinds, feeds, field_rows, kind_name, trigger_name};
 pub use workflows::{WorkflowAdd, WorkflowDetail, WorkflowEdit, WorkflowPage, WorkflowRun, WorkflowSheet};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
 use super::app::{After, App, Editor};
+use super::l10n::{keys, tr};
 
 /// Quick reactions, as the other apps offer them.
 pub const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "🎉", "👀", "✅"];
@@ -231,6 +233,8 @@ pub struct DetailsPage {
     pub older: Box<OlderThreads>,
     /// Over `rows`.
     pub cursor: usize,
+    /// How far on from it the page shows.
+    pub scroll: Scroll,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -452,7 +456,7 @@ impl App {
     fn cancel_download(&mut self) -> bool {
         let running = self.download.take().is_some();
         if running {
-            self.flash("Download cancelled · f retries");
+            self.flash(&keys("Download cancelled · f try again"));
         }
         running
     }
@@ -469,7 +473,7 @@ impl App {
         if let Some(meta) = data["files"].as_array().and_then(|files| files.first()) {
             match serde_json::from_value(meta.clone()) {
                 Ok(file) => self.download_shared(entry.to_owned(), file),
-                Err(error) => self.flash(&format!("Invalid file: {error}")),
+                Err(error) => self.flash(&format!("{} {error}", tr("Invalid file metadata."))),
             }
             return;
         }
@@ -489,7 +493,7 @@ impl App {
     /// Saves a file the bot shared (`readFile`), with progress; `f` again cancels.
     fn download_shared(&mut self, entry: String, file: crate::chat::files::SharedFile) {
         self.download = Some(self.client.download_file(entry, file, self.tx.clone()));
-        self.flash("Downloading… · f cancels");
+        self.flash(&keys("Loading… · f cancel"));
     }
 
     /// Saves files the user attached (`(upload id, name)`, `readUpload`).

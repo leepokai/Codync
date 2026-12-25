@@ -2,6 +2,7 @@ import { Action, TextInput } from '../../components/Primitives'
 import { useCallback, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
 import { BOT_LEVELS } from '@shared/alerts'
+import { appFormat } from '@shared/app-format'
 import { restLine, restOf, threadsOptions, withBackend, withThreadBackend, withThreadSettings } from '@shared/fallbacks'
 import { type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
 import { CharacterAvatar } from '../../components/Avatar'
@@ -85,9 +86,8 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
 function CreatedBy({ bot, creator }: { bot: Bot; creator: string }) {
   const tr = useTr()
   const store = useStore()
-  const date = new Date(bot.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   return (
-    <ValueRow label="Created by" value={`${store.bots.get(creator)?.name ?? tr(`A bot`)} · ${date}`} truncate />
+    <ValueRow label="Created by" value={`${store.bots.get(creator)?.name ?? tr(`A bot`)} · ${appFormat.date(bot.createdAt)}`} truncate />
   )
 }
 
@@ -148,7 +148,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
       fast={fastShown ? { on: draft.fastMode ?? false, set: (on) => set('fastMode', on) } : null} modes={modes}
       compaction={compaction}>
       {ownRest && <Text size="caption" tone="secondary">{tr(restLine(ownRest, Date.now()))}</Text>}
-      {backend && !backend.available && <Text size="caption" tone="attention">{backend.installHint}</Text>}
+      {backend && !backend.available && <Text size="caption" tone="attention">{tr(backend.installHint)}</Text>}
       {draft.backend === 'custom' && <TextInput className="field-box bot-command" value={draft.command ?? ''} placeholder={tr('ACP command, e.g. my-agent --acp')} spellCheck={false} onChange={(e) => set('command', e.target.value || null)} />}
       {fastShown && refusal ? <Text size="caption" tone="attention">{refusal}</Text> : null}
       <Text size="caption" tone="secondary">{tr('Changing the model starts a new agent session. Chat history is kept.')}</Text>

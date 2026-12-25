@@ -314,7 +314,7 @@ pub fn set_automatic(enabled: bool) -> Result<Value> {
     if enabled {
         crate::environment::Environment::current().require_release_updates()?;
         install::require_standalone(&executable)?;
-        ensure!(service::installed(), "install the background host service before enabling automatic updates");
+        ensure!(service::installed(), "Install the background service first: run `codync-host install`.");
         service::require_executable(&executable)?;
     }
     write("update-config.json", &Config { automatic: enabled })?;
@@ -330,7 +330,7 @@ async fn check_for(trigger: Option<Trigger>) -> Result<Value> {
     crate::environment::Environment::current().require_release_updates()?;
     let _lock = lock()?;
     let mut state: State = read("update-state.json")?;
-    ensure!(!awaiting_worker(&state), "a host update is starting");
+    ensure!(!awaiting_worker(&state), "An update is already starting.");
     state.checked_at = Some(crate::store::now_ms());
     state.trigger = trigger;
     match release::latest().await {
@@ -423,7 +423,7 @@ pub fn spawn_worker(port: u16, force: bool, target: Option<&str>, trigger: Trigg
     crate::environment::Environment::current().require_release_updates()?;
     let _lock = lock()?;
     let previous: State = read("update-state.json")?;
-    ensure!(!awaiting_worker(&previous), "a host update is already starting");
+    ensure!(!awaiting_worker(&previous), "An update is already starting.");
     let mut state = State {
         phase: "scheduled".into(),
         checked_at: Some(crate::store::now_ms()),

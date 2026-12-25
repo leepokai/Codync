@@ -1,46 +1,47 @@
 //! Import from Claude Code: its notes grouped by type, each with a box to pick it.
 
-use super::{Buffer, Rect, put, row, theme, u, window};
-use crate::tui::l10n::tr;
-use crate::tui::manage::{IMPORT_TYPES, Import};
+use super::{Buffer, Rect, paged, put, put_text, theme};
+use crate::tui::l10n::{fill, tr};
+use crate::tui::manage::{IMPORT_TYPES, Import, ImportNote, Scroll};
+use crate::tui::view::entries;
 
-pub fn draw(buf: &mut Buffer, body: Rect, import: &Import) {
+pub fn draw(buf: &mut Buffer, body: Rect, import: &Import, scroll: &Scroll) {
     let palette = theme();
-    let muted = palette.secondary.patch(palette.panel);
-    put(buf, body.x, body.y, body.width, &tr("Import from Claude Code"), palette.text.patch(palette.panel));
-    let Some(notes) = &import.notes else {
-        put(buf, body.x, body.y + 2, body.width, &tr("Loading…"), palette.dim.patch(palette.panel));
-        return;
-    };
-    if notes.is_empty() {
-        put(buf, body.x, body.y + 2, body.width, &tr("Claude Code has no memory for this bot's folders."), muted);
-        return;
-    }
-    // One line a note, its type's heading over the first of each type.
-    let mut lines = Vec::new();
-    for (index, note) in notes.iter().enumerate() {
-        if index == 0 || notes[index - 1].kind != note.kind {
-            let heading = IMPORT_TYPES.iter().find(|(k, _)| *k == note.kind).map_or("Project", |(_, h)| h);
-            lines.push(Err(heading));
+    paged(buf, body, scroll, |buf, r| {
+        put(buf, r.x, r.y, r.width, &tr("Import from Claude Code"), palette.text.patch(palette.panel));
+        let (mut y, mut on) = (r.y + 2, r.y..r.y);
+        let says = |buf: &mut Buffer, text: &str, style: ratatui::style::Style| {
+            put_text(buf, Rect { y, height: r.height - 2, ..r }, &tr(text), style.patch(palette.panel))
+        };
+        let Some(notes) = &import.notes else {
+            let end = says(buf, "Loading…", palette.dim);
+            return (on, end);
+        };
+        if notes.is_empty() {
+            let end = says(buf, "Claude Code has no memory for this bot's folders.", palette.secondary);
+            return (on, end);
         }
-        lines.push(Ok(index));
-    }
-    let at = lines.iter().position(|l| *l == Ok(import.cursor)).unwrap_or(0);
-    let height = usize::from(body.height.saturating_sub(2));
-    for (position, line) in lines.iter().skip(window(at, height)).take(height).enumerate() {
-        let y = body.y + 2 + u(position);
-        match *line {
-            Err(heading) => {
-                put(buf, body.x, y, body.width, &tr(heading), palette.bold.patch(palette.panel));
+        let mut first = 0;
+        for group in notes.chunk_by(|a, b| a.kind == b.kind) {
+            let heading = IMPORT_TYPES.iter().find(|(k, _)| *k == group[0].kind).map_or("Project", |(_, h)| h);
+            put(buf, r.x, y, r.width, &tr(heading), palette.bold.patch(palette.panel));
+            y += 1;
+            // Past the group's end none of its notes is the picked one.
+            let picked = import.cursor.checked_sub(first).filter(|at| *at < group.len());
+            let rows = entries(buf, r, &mut y, group.iter().map(entry), picked.unwrap_or(usize::MAX));
+            if picked.is_some() {
+                on = rows;
             }
-            Ok(index) => {
-                let note = &notes[index];
-                let base = row(buf, body, y, index == import.cursor);
-                let mark = if note.picked { "[x]" } else { "[ ]" };
-                let done = if note.imported { format!(" · {}", tr("Imported")) } else { String::new() };
-                let text = format!("{mark} {} · {} tokens · → {}{done}", note.description, note.tokens, note.to);
-                put(buf, body.x, y, body.width, &text, palette.text.patch(base));
-            }
+            first += group.len();
         }
-    }
+        (on, y)
+    });
+}
+
+/// A note's box, and its words: what it says, how long it is and the name it gets here.
+fn entry(note: &ImportNote) -> (String, String) {
+    let done = if note.imported { format!(" · {}", tr("Imported")) } else { String::new() };
+    let mark = if note.picked { "[x] " } else { "[ ] " };
+    let tokens = fill(&tr("{tokens} tokens"), &[("tokens", &note.tokens.to_string())]);
+    (mark.to_owned(), format!("{} · {tokens} · → {}{done}", note.description, note.to))
 }

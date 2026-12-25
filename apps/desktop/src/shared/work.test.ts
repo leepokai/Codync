@@ -47,10 +47,11 @@ test("a thread's background work reads as the host sends it, and its capsule say
     { id: 'b1', name: 'npm test', activity: null, startedAt: 9 },
   ], 'what it can do nothing with is left out')
   assert.deepEqual(normalizeWork([{ id: 'o', status: 'working' }])[0]!.background, [], 'an older host says nothing')
-  assert.equal(backgroundLabel(task('a')), null)
+  assert.equal(backgroundLabel(task('a'), (words) => words), null)
   const one = task('a', 'working', { background: [read!.background[0]!] })
-  assert.deepEqual(backgroundLabel(one), { text: 'code-change · Review: diff', since: 7 })
-  assert.deepEqual(backgroundLabel(task('a', 'working', { background: read!.background })), { text: 'code-change, npm test', since: 7 })
+  assert.deepEqual(backgroundLabel(one, (words) => words), { text: 'code-change · Review: diff', since: 7 })
+  assert.deepEqual(backgroundLabel(task('a', 'working', { background: read!.background }), (words) => words), { text: 'code-change, npm test', since: 7 })
+  assert.equal(backgroundLabel(one, (words) => `<${words}>`)?.text, '<code-change> · Review: diff', "work without a name has the computer's words for one")
 })
 
 test('the most threads at once is a whole number from 1 to 99', () => {
@@ -151,8 +152,10 @@ test("the tray menu and the notch island say a bot's line in the roster row's or
   assert.equal(summaryLine(bot('idle', [task('c', 'waiting')]), same), '1 waiting')
   assert.equal(summaryLine(bot('idle', [task('a', 'done')]), same), 'All done.')
   assert.equal(summaryLine(bot('idle', [], '', null), same), null, 'the surface says where the bot works')
-  const hant = (text: string) => ({ '{count} working': '{count} 進行中', '{count} waiting': '{count} 等待中' })[text] ?? text
+  const hant = (text: string) => ({ '{count} working': '{count} 進行中', '{count} waiting': '{count} 等待中', 'You: {text}': '你：{text}' })[text] ?? text
   assert.equal(summaryLine(bot('idle', work), hant), '2 進行中 · 1 等待中')
+  assert.equal(summaryLine({ ...bot('idle', [], '', 'You: hi'), lastMine: true }, hant), '你：hi')
+  assert.equal(summaryLine(bot('idle', [], '', 'You: hi'), hant), 'You: hi', "a bot's own words stay as written")
 })
 
 test('only a task held by the usage guard can start anyway', () => {
@@ -198,6 +201,7 @@ test("how a task stands is why it waits, what its thread does, or how it ended",
   assert.equal(taskLine(task('a', 'needsYou', { activity: 'Reading' }), same), 'Needs you')
   assert.equal(taskLine(task('a', 'done', { result: 'All green.' }), same), 'Done')
   assert.equal(taskLine(task('a', 'failed', { result: 'The agent is signed out.' }), same), 'The agent is signed out.')
+  assert.equal(taskLine(task('a', 'failed', { result: 'This step took too long' }), (words) => `<${words}>`), '<This step took too long>', "why it didn't finish is the computer's")
   assert.equal(taskLine(task('a', 'failed'), same), 'Failed')
   assert.equal(taskLine(task('a', 'stopped'), same), 'Stopped')
   assert.deepEqual((['waiting', 'working', 'needsYou', 'done', 'failed', 'stopped'] as const).map(workStatusWord), ['Waiting', 'Working', 'Needs you', 'Done', 'Failed', 'Stopped'])

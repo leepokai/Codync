@@ -4,7 +4,7 @@ use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 
 use super::super::app::{App, Bot, Click, Entry, tilde};
-use super::super::l10n::{fill, tr};
+use super::super::l10n::{self, fill, tr};
 use super::super::md::{self, truncate, width as w};
 use super::buffer::u;
 use super::style::{spin, theme};
@@ -82,7 +82,6 @@ fn option_keys(opts: &[(String, String, String)]) -> Vec<String> {
 pub(super) fn decision_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, width: usize) {
     let t = theme();
     let answering = app.answering.get(&e.id);
-    let question = e.data["question"].as_str().unwrap_or_default();
     let bw = width.saturating_sub(1).max(20);
     let inner = bw.saturating_sub(4);
     card_head(out, &format!(" ◆ {} ", truncate(&b.name, inner.saturating_sub(4))), bw);
@@ -90,7 +89,7 @@ pub(super) fn decision_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, widt
     if let Some(from) = &from {
         card_row(out, vec![Span::styled(truncate(from, inner), t.dim)], inner);
     }
-    for l in md::wrap(&[Span::styled(question.to_owned(), t.text.add_modifier(Modifier::BOLD))], inner, &[], &[]) {
+    for l in md::wrap(&[Span::styled(e.question(), t.text.add_modifier(Modifier::BOLD))], inner, &[], &[]) {
         card_row(out, l.spans, inner);
     }
     card_row(out, vec![], inner);
@@ -99,7 +98,11 @@ pub(super) fn decision_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, widt
         let number = format!("F{}", i + 1);
         let key = format!(" {} ", if answering == Some(option) { spin(app) } else { number.as_str() });
         let suggested = recommended == Some(i);
-        let label = if suggested { format!("{option} · {} ", tr("Suggested")) } else { format!("{option} ") };
+        let mut label = e.choice_label(option);
+        if suggested {
+            label = format!("{label} · {}", tr("Suggested"));
+        }
+        label.push(' ');
         let style = if answering.is_some_and(|a| a != option) {
             t.dim.patch(t.btn)
         } else if suggested || i == 0 {
@@ -157,24 +160,23 @@ fn card_foot(out: &mut Built, bw: usize) {
 /// agent hasn't read the answer, that it will, with the key that hands it over now when `S` does (`Built::sends_now`).
 pub(super) fn chosen_line(out: &mut Built, e: &Entry) {
     let t = theme();
-    let question = e.data["question"].as_str().unwrap_or_default();
     let (g, gs, what) = match (Status::of(&e.data), e.data["selected"].as_str()) {
         (Some(Status::Answered), Some(chosen)) if e.data["forUser"].is_object() => {
-            ("✓", t.green, format!("{chosen} · {}", tr("Answered for you")))
+            ("✓", t.green, format!("{} · {}", e.choice_label(chosen), tr("Answered for you")))
         }
-        (Some(Status::Answered), Some(chosen)) => ("✓", t.green, chosen.to_owned()),
+        (Some(Status::Answered), Some(chosen)) => ("✓", t.green, e.choice_label(chosen)),
         _ if e.data["askedAgain"] == true => ("·", t.dim, tr("Asked again below").into_owned()),
         _ => ("·", t.dim, tr("No answer — the bot moved on").into_owned()),
     };
     out.lines.push(Line::from(vec![
         Span::styled(format!(" {g} "), gs),
         Span::styled(what, t.secondary),
-        Span::styled(format!(" · {}", truncate(question, 60)), t.dim),
+        Span::styled(format!(" · {}", truncate(&e.question(), 60)), t.dim),
         Span::styled(format!(" · {}", clock(e.created_at)), t.dim),
     ]));
     if e.answer_waits() {
         let sends = out.sends_now.as_ref() == Some(&e.id);
-        let key = if sends { format!(" · {}", tr("S sends now")) } else { String::new() };
+        let key = if sends { format!(" · {}", l10n::keys("S send now")) } else { String::new() };
         let waits = format!("   ↳ {}{key}", tr("The bot reads it once this turn ends"));
         out.lines.push(Line::from(Span::styled(waits, t.dim)));
     }
@@ -256,7 +258,9 @@ fn whole_request(out: &mut Built, app: &App, e: &Entry, b: &Bot, inner: usize) {
         wrapped(out, &format!("{name}: {value}"), t.secondary, "");
     }
     if let Some(detail) = e.data["detail"].as_str().filter(|d| !d.trim().is_empty()) {
-        wrapped(out, detail, t.secondary, "");
+        // One of Codync's own cards says it in the terminal's language, an agent's request as it came.
+        let detail = if e.data["actionKind"].is_string() { tr(detail) } else { detail.into() };
+        wrapped(out, &detail, t.secondary, "");
     }
 }
 
@@ -271,13 +275,20 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
     let inner = bw.saturating_sub(4);
     let title = shown_tool_title(&e.data, "Use a tool");
     let template = tr("{name} wants to: {title}");
-    let room = inner.saturating_sub(w(&fill(&template, &[("name", &b.name), ("title", "")])) + 4);
-    let head = format!(" ◆ {} ", fill(&template, &[("name", &b.name), ("title", &truncate(&title, room))]));
+    let name = truncate(&b.name, inner / 2);
+    let room = inner.saturating_sub(w(&fill(&template, &[("name", &name), ("title", "")])) + 4);
+    let head = format!(" ◆ {} ", fill(&template, &[("name", &name), ("title", &truncate(&title, room))]));
     card_head(out, &head, bw);
     if let Some(from) = background_line(e) {
         card_row(out, vec![Span::styled(truncate(&from, inner), t.dim)], inner);
     }
     let asked = out.lines.len();
+    // What the head has no room for: an answer is never about half a sentence. A command follows whole anyway.
+    if w(&title) > room && e.data["command"] != title.as_str() {
+        for line in md::wrap(&[Span::styled(title, t.bold)], inner, &[], &[]) {
+            card_row(out, line.spans, inner);
+        }
+    }
     whole_request(out, app, e, b, inner);
     let shown = out.lines.len() - asked;
     if shown > MOST_AT_A_GLANCE {
@@ -304,7 +315,7 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
             out.buttons.push((li, 3, u(inner), Click::Option { entry: e.id.clone(), option: id.clone() }));
         }
     }
-    card_row(out, vec![Span::styled(tr("N reject + say why").into_owned(), t.dim)], inner);
+    card_row(out, vec![Span::styled(l10n::keys("N reject and say why"), t.dim)], inner);
     card_foot(out, bw);
 }
 
@@ -316,12 +327,11 @@ fn grant_card(out: &mut Built, app: &App, e: &Entry, width: usize) {
     let bw = width.saturating_sub(1).max(20);
     let inner = bw.saturating_sub(4);
     card_head(out, &format!(" ◆ {} ", tr("Other computers")), bw);
-    let title = e.data["title"].as_str().unwrap_or_default().to_owned();
-    for l in md::wrap(&[Span::styled(title, t.bold)], inner, &[], &[]) {
+    let words = |key: &str| tr(e.data[key].as_str().unwrap_or_default()).into_owned();
+    for l in md::wrap(&[Span::styled(words("title"), t.bold)], inner, &[], &[]) {
         card_row(out, l.spans, inner);
     }
-    let detail = e.data["detail"].as_str().unwrap_or_default();
-    for l in md::wrap(&[Span::styled(detail.to_owned(), t.secondary)], inner, &[], &[]) {
+    for l in md::wrap(&[Span::styled(words("detail"), t.secondary)], inner, &[], &[]) {
         card_row(out, l.spans, inner);
     }
     card_row(out, vec![], inner);
@@ -383,7 +393,7 @@ mod tests {
         let app = crate::tui::app::test_app();
         let bot = Bot::parse(&json!({"id": "lead", "name": "Lead"})).expect("a bot with an id parses");
         let card = |action_kind: &str| {
-            let data = json!({"title": "lead on laptop asks to use this computer: files, shell", "toolKind": "other",
+            let data = json!({"title": "lead on laptop asks to use this computer: Files, Shell", "toolKind": "other",
                 "command": null, "diffs": [], "action": "a1", "actionKind": action_kind, "status": "pending",
                 "detail": "Files: reads and changes files in /srv/app.\nShell: runs commands on this computer as you.",
                 "options": [{"optionId": "allow", "name": "", "kind": "allow_once"},
@@ -477,7 +487,7 @@ mod tests {
         };
         assert_eq!(lines(json!({}), Some("d")).len(), 1, "the agent has it");
         let waits = lines(json!({"answerWaits": "agent"}), Some("d"));
-        assert_eq!(waits[1], "   ↳ The bot reads it once this turn ends · S sends now");
+        assert_eq!(waits[1], "   ↳ The bot reads it once this turn ends · S send now");
         let behind = lines(json!({"answerWaits": "agent"}), Some("a queued message"));
         assert_eq!(behind[1], "   ↳ The bot reads it once this turn ends", "S sends that message first");
     }

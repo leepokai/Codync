@@ -3,7 +3,6 @@ package com.codync.android
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
@@ -33,11 +32,7 @@ import kotlinx.coroutines.launch
     // Closing hands a running call to a different engine picked here.
     DisposableEffect(Unit) { onDispose { store.switchVoiceEngine() } }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ModalHeader({
-            Symbol("waveform", size = 24.dp, tint = Palette.text)
-            Spacer(Modifier.width(Space.s8))
-            Text(tr("Voice chat"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        })
+        PageHeader("Voice chat", icon = "waveform")
         CardForm {
             val provider = engine
             var speech by remember(provider) { mutableStateOf(provider?.let(choices::speechMode) == true) }
@@ -87,8 +82,9 @@ import kotlinx.coroutines.launch
     var language by remember { mutableStateOf(store.callLanguage()) }
     var heard by remember { mutableStateOf(emptyList<String>()) }
     LaunchedEffect(Unit) { heard = store.callLanguages() }
-    val collator = remember { java.text.Collator.getInstance() }
-    val named = (heard + language).filter { it.isNotEmpty() }.distinct().map { it to PlatformSpeech.name(it) }.sortedWith(compareBy(collator) { it.second })
+    val locale = appLocale()
+    val collator = remember(locale) { java.text.Collator.getInstance(locale) }
+    val named = (heard + language).filter { it.isNotEmpty() }.distinct().map { it to PlatformSpeech.name(it, locale) }.sortedWith(compareBy(collator) { it.second })
     ValueRow("Language", detail = "The language you speak in calls.") {
         ChoicePicker(language, listOf("" to "System") + named, { language = it; store.callLanguage(it) }, label = "Language")
     }

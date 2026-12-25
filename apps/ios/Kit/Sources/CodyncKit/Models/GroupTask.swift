@@ -27,7 +27,7 @@ public struct GroupTask: Codable, Hashable, Sendable {
     public var title: String
     /// Nil for one this app doesn't know (a newer host's).
     public var status: Status?
-    /// The first line of what the task reported, once it ended.
+    /// The first line of what the task reported, or the computer's words for why it didn't finish, once it ended.
     public var summary: String?
 
     public init(bot: String, task: String, title: String, status: Status?, summary: String? = nil) {
@@ -64,9 +64,10 @@ public struct GroupTask: Codable, Hashable, Sendable {
     }
 
     /// The bubble's lines: how the task stands (the template translated first, then the title, which is content), and
-    /// the summary under it. Nil when it doesn't read as a task of a member's, which then shows as its message's text.
+    /// the summary under it, content too when the task finished. Nil when it doesn't read as a task of a member's, which
+    /// then shows as its message's text.
     public func lines(_ tr: (String) -> String = { L10n.tr($0) }) -> (head: String, summary: String?)? {
         guard let status, !bot.isEmpty, !task.isEmpty else { return nil }
-        return (L10n.fill(tr(status.template), ["title": title]), summary)
+        return (L10n.fill(tr(status.template), ["title": title]), status == .done ? summary : summary.map(tr))
     }
 }

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -108,7 +107,7 @@ private fun AccountContext.cloudBusy(offer: CloudOffer) =
     // Its glyph near the sheet's edge, as the close button's is on the other side.
     Row(Modifier.offset(x = (-8).dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton("Back", "chevron.left", enabled = canGoBack, action = back)
-        Text(title, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        HeaderTitle(title)
     }
 }
 

@@ -291,7 +291,7 @@ struct RoutineEditorView: View {
                     Text(scheduleNextLine(next)).font(.caption).monospacedDigit().foregroundStyle(Palette.tertiary)
                 }
                 if let warning = preview.warning {
-                    Text(warning).font(.caption).foregroundStyle(Palette.secondary)
+                    Text(L10n.tr(warning)).font(.caption).foregroundStyle(Palette.secondary)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -385,6 +385,6 @@ struct RoutineEditorView: View {
 }
 
 func scheduleNextLine(_ at: Int64) -> String {
-    let when = Date(milliseconds: at).formatted(date: .abbreviated, time: .shortened)
+    let when = AppFormat.dateTime(Date(milliseconds: at))
     return L10n.tr("Next {when}").replacingOccurrences(of: "{when}", with: when)
 }

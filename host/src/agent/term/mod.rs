@@ -254,10 +254,10 @@ impl Terms {
                 h.install.and_then(backends::Install::command).ok_or_else(|| anyhow!("{}", h.setup))?
             }
             // Some CLIs (codex) delete the current credentials the moment a new sign-in starts.
-            Step::Login if backends::signed_in(backend) == Some(true) => bail!("{name} is already signed in"),
+            Step::Login if backends::signed_in(backend) == Some(true) => bail!("{name} is already signed in."),
             Step::Login => match method {
                 Some(m) => crate::agent::auth::terminal_command(backend, m)
-                    .ok_or_else(|| anyhow!("That sign-in option is gone; check {name} again"))?,
+                    .ok_or_else(|| anyhow!("That sign-in option is gone. Check {name} again."))?,
                 None => mode.command(backend).await?,
             },
             Step::Shell => bail!("a shell opens from its bot"),

@@ -105,13 +105,15 @@ enum Request {
         }
     }
 
-    /// A request's detail as worth showing: without the Markdown fence agents wrap it in, nil when it is empty.
-    static func detail(_ text: String?) -> String? {
-        var bare = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    /// A request's detail as worth showing: without the Markdown fence agents wrap it in, nil when it is empty. One of
+    /// Codync's own cards (`actionKind`) says it in the app's language.
+    static func detail(_ d: EntryData) -> String? {
+        var bare = (d.detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if bare.hasPrefix("```"), bare.hasSuffix("```"), let open = bare.firstIndex(of: "\n") {
             bare = String(bare[bare.index(after: open)...].dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return ["", "{}", "[]"].contains(bare) ? nil : bare
+        guard !["", "{}", "[]"].contains(bare) else { return nil }
+        return d.actionKind == nil ? bare : L10n.tr(bare)
     }
 
     /// "<server>-<tool>: <tool>"
@@ -145,7 +147,7 @@ struct RequestLine: View {
                 Group {
                     if let data { ToolMark(data: data, fallback: icon, size: 14) } else { Image(systemName: icon).foregroundStyle(Palette.secondary) }
                 }
-                .font(.caption).frame(width: 16)
+                .font(.caption).fixedTextSize().frame(width: 16)
                 Text(name).font(literal ? .subheadline.monospaced() : .subheadline).foregroundStyle(Palette.text).lineLimit(1)
                 if let source { Text(source).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1) }
                 Spacer(minLength: Space.s8)

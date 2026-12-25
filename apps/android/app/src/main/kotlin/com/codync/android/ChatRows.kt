@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -146,7 +146,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
 
 /** A chat's time separator: Today 3:27 AM. */
 @Composable internal fun TimeSeparator(at: Long) {
-    Text(RelativeTime.separator(at, tr("Today"), tr("Yesterday")), Modifier.fillMaxWidth().padding(top = Space.s16, bottom = Space.s6), style = Type.footnote,
+    Text(appFormat().separator(at), Modifier.fillMaxWidth().padding(top = Space.s16, bottom = Space.s6), style = Type.footnote,
         color = Palette.tertiary, textAlign = TextAlign.Center)
 }
 
@@ -160,7 +160,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
     when (entry.kind) {
         "user" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) Space.s12 else Space.s4).animateContentSize(Motion.layoutSize),
             horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-            if (chat?.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
+            if (chat?.conversation != null) Text(appFormat().clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
             UserBubble(entry, state, store, reply, selectText, openQuote, rewind)
             ReactionsRow(entry, state, store)
             RoundReports(entry)
@@ -173,7 +173,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                     Box(Modifier.weight(1f, fill = false)) {
                         AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, chat.hasTwoBots, openAsker)
                     }
-                    if (chat.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
+                    if (chat.conversation != null) Text(appFormat().clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
                 }
             }
             AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
@@ -196,7 +196,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             SessionDivider(entry.text)
         } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = Space.s10)) {
             val change = entry.data["agentSwitch"] as JsonObject
-            val note = change.switchNote(translator(), RelativeTime::clock)
+            val note = change.switchNote(translator(), appFormat()::clock)
             if (change["manual"]?.jsonPrimitive?.booleanOrNull == true || note != null) SwitchDivider(change, state, note)
             else AgentSwitchLine(tr(entry.text), change.text("carried"))
         } else if (entry.data["handoff"] is JsonObject) Box(Modifier.padding(top = Space.s10)) {
@@ -252,6 +252,10 @@ internal val Entry.reactions: List<String> get() = (data["reactions"] as? JsonAr
 
 internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.jsonArray?.map { WireJson.decodeFromJsonElement<Attachment>(it) }.orEmpty()
 
+/** A message in the user's place as its bubble shows it: the computer's own sentence ([ours], a connection's setup is done)
+ *  in the app's language, what someone wrote as it is. */
+internal fun Entry.sentText(translate: (String) -> String): String = if (ours) translate(text) else text
+
 @Composable private fun UserBubble(entry: Entry, state: AppState, store: AppStore, reply: (() -> Unit)?, selectText: (() -> Unit)?,
     openQuote: ((String) -> Unit)?, rewind: (() -> Unit)?) {
     val context = LocalContext.current
@@ -261,16 +265,17 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     Column(Modifier.fillMaxWidth().padding(start = Space.s40), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
+        val text = entry.sentText(translator())
         val owner = state.bots.firstOrNull { it.id == entry.botId }
         val marks = sentCommands(entry, owner, state, inThread = false)
         // A command with no bot to read it from shows as text: counted once per message, so a later version shows whether it still happens.
         LaunchedEffect(entry.id) {
             if (entry.text.startsWith("/") && owner == null && unresolvedReported.add(entry.id)) Analytics.capture(AnalyticsEvent.CommandBubbleUnresolved)
         }
-        if (entry.text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleUser)
-            .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(entry.text, quote) } }) {
-                menu.textItems(textCopyItem(context, entry.text))
-            }) { UserText(entry.text, quote, openQuote, marks) { agentRegistry(state, it) } }
+        if (text.isNotEmpty() || quote != null) Box(Modifier.clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleUser)
+            .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { SelectionContainer { UserText(text, quote) } }) {
+                menu.textItems(textCopyItem(context, text))
+            }) { UserText(text, quote, openQuote, marks) { agentRegistry(state, it) } }
         SendStatusLine(entry.status)
     }
 }
@@ -372,7 +377,8 @@ private val unresolvedReported = mutableSetOf<String>()
             SendStatus.Delivering -> Text(tr("Delivered to the computer"), style = Type.caption2, color = Palette.tertiary)
             SendStatus.Waiting, SendStatus.Held -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                 val cancel = tr("Don't send")
-                Text(tr("Waiting for the computer to come online"), style = Type.caption2, color = Palette.tertiary)
+                Text(tr("Waiting for the computer to come online"), Modifier.weight(1f, fill = false), style = Type.caption2, color = Palette.tertiary,
+                    textAlign = TextAlign.End)
                 Box(Modifier.clickable(role = Role.Button) { store.cancelQueued(send) }.semantics { contentDescription = cancel }) {
                     Symbol("xmark.circle", size = 14.dp, tint = Palette.tertiary)
                 }
@@ -493,7 +499,7 @@ private val unresolvedReported = mutableSetOf<String>()
     val theirs = entry.botReactions.mapValues { (_, ids) -> ids.mapNotNull { id -> state.bots.firstOrNull { it.id == id } } }
         .filterValues { it.isNotEmpty() }
     if (mine.isEmpty() && theirs.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         for (emoji in mine) {
             val (source, pressed) = rememberPress()
             val label = fill(tr("Remove reaction {emoji}"), "emoji" to emoji)
@@ -602,15 +608,17 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 /** When a turn waiting for a usage limit to reset goes out again ("Will resend at 3:00 PM") with Cancel, then "Resent at
  *  3:00 PM" or "Resend cancelled" (iOS `ResendRow`). */
 @Composable private fun ResendLine(resend: ResendNotice, cancel: ResendCancel) {
-    val time = RelativeTime.clock(resend.at)
+    val time = appFormat().clock(resend.at)
     val line = when (resend.state) {
         ResendState.Pending -> fill(tr("Will resend at {time}"), "time" to time)
         ResendState.Sent -> fill(tr("Resent at {time}"), "time" to time)
         ResendState.Cancelled -> tr("Resend cancelled")
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-        Symbol("clock.arrow.circlepath", size = 14.dp, tint = Palette.secondary)
-        Text(line, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s6), itemVerticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+            Symbol("clock.arrow.circlepath", size = 14.dp, tint = Palette.secondary)
+            Text(line, style = Type.footnote, color = Palette.secondary)
+        }
         if (resend.state == ResendState.Pending) { if (cancel.busy) Spinner(14.dp) else SecondaryButton("Cancel", action = cancel.cancel) }
     }
 }

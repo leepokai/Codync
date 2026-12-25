@@ -67,7 +67,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
             return
           }
           if (state.status === 'failed' || state.status === 'expired') {
-            setError(fill(tr("Signing in to {name} didn't work ({status}). Close and try again."), { name: app.name, status: String(state.status) }))
+            setError(tr(fill("Signing in to {name} didn't work ({status}). Close and try again.", { name: app.name, status: state.status })))
             return
           }
         }
@@ -93,7 +93,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
         if (requestId) await market.finishConnectionRequest(client, requestId, { connectorId: `composio-${app.slug}` })
         markConnected()
       } else {
-        setError(fill(tr('{name} says the connection is {status}.'), { name: app.name, status: String(state.status) }))
+        setError(tr(fill('{name} says the connection is {status}.', { name: app.name, status: String(state.status) })))
       }
     } catch (e) {
       setError(errorText(e))
@@ -124,7 +124,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
         <CardSection>
           <HStack gap={14} className="market-card-header">
             <AppLogo url={app.logo} name={app.name} size={52} />
-            <VStack gap={2} shrink>
+            <VStack gap={2}>
               <Text size="title3" weight="semibold">{app.name}</Text>
               {app.description ? <Text size="subheadline" tone="secondary" lines={3}>{app.description}</Text> : null}
             </VStack>

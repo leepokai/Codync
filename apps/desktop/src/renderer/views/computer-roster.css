@@ -39,32 +39,31 @@
 .computer-roster-label {
   display: flex;
   flex: 1;
+  flex-wrap: wrap;
   min-width: 0;
   align-items: baseline;
-  gap: var(--space-6);
+  gap: 0 var(--space-6);
   font-size: var(--text-caption);
+  line-height: 1.5;
   text-align: left;
 }
-
-.computer-roster-label strong {
+/* The name takes what the connection leaves, so that sits at the trailing edge, before the chevron; it goes to a line
+   below rather than leave the name less than a word. */
+.computer-roster-label > strong {
+  flex-grow: 1;
+  flex-basis: calc-size(max-content, min(size, 5em));
+}
+/* A state's one long word breaks where a narrow list has no room for it, rather than lie over the chevron. */
+.computer-roster-label > :last-child {
+  min-width: 0;
+}
+/* That all is well needs no line of its own: without room beside the whole name it goes unsaid (the heading's tooltip has it). */
+.computer-roster-label.well {
+  height: 1lh;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-
-.computer-roster-label > span {
-  color: var(--tertiary);
-  font-size: var(--text-caption);
-  white-space: nowrap;
-}
-
-/* The connection sits at the trailing edge, before the chevron. */
-.computer-roster-label > .computer-roster-status {
-  margin-left: auto;
-}
-
-.computer-roster-label > .warning {
-  color: var(--attention);
+.computer-roster-label.well > strong {
+  flex-basis: auto;
 }
 
 /* A computer's own Screen and Extensions, always beside its heading. */

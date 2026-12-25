@@ -40,7 +40,7 @@ struct SendTextToBotIntent: AppIntent {
     @Parameter(title: "Text", requestValueDialog: "What would you like to send?")
     var text: String
 
-    @Parameter(title: "Open Chat", default: false)
+    @Parameter(title: "Open chat", default: false)
     var openChat: Bool
 
     static var parameterSummary: some ParameterSummary {

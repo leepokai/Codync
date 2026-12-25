@@ -254,7 +254,8 @@ pub enum Event {
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
-    /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)). Usage readings aren't counted.
+    /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)), and `cli_moved` when the
+    /// `agy` checked before had been replaced, removed or put behind another. Usage readings aren't counted.
     AgentServerStarted,
     /// A Turbo-mode Antigravity launch, for a bot's own turns or a side question (`work`: `bot`/`side`), started,
     /// failed, or was refused before prompt dispatch (`outcome`: `started`/`failed`/`refused`; `error` or `reason`,
@@ -691,6 +692,8 @@ pub enum Event {
     FileShared,
     /// A voice note played from its start, or failed to (`outcome`).
     VoiceNotePlayed,
+    /// A dictation a message box showed is over (`outcome`, `during`, `engine`).
+    DictationEnded,
     /// Dictation's open microphone delivered its first sound late (`delay_ms`, `pill_shown`).
     DictationSoundLate,
     /// On-device speech ended, or couldn't start, in a dictation or a call (`use`, `engine`, `outcome`, `error`).
@@ -781,6 +784,8 @@ pub enum Event {
     MarkdownMarkerShown,
     /// A desktop settled approval line's outcome ran past the line.
     ApprovalOutcomeOverflow,
+    /// A text of the desktop's window ran past the button or title it stands on.
+    TextOverflow,
     BotDragRefused,
     /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
     HiddenSectionToggled,
@@ -1179,6 +1184,7 @@ impl Event {
             Self::VoiceNoteSent => "voice_note_sent",
             Self::FileShared => "file_shared",
             Self::VoiceNotePlayed => "voice_note_played",
+            Self::DictationEnded => "dictation_ended",
             Self::DictationSoundLate => "dictation_sound_late",
             Self::OnDeviceSpeech => "on_device_speech",
             Self::SpeechModelDownload => "speech_model_download",
@@ -1225,6 +1231,7 @@ impl Event {
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",
             Self::ApprovalOutcomeOverflow => "approval_outcome_overflow",
+            Self::TextOverflow => "text_overflow",
             Self::BotDragRefused => "bot_drag_refused",
             Self::HiddenSectionToggled => "hidden_section_toggled",
             Self::BotUnhidden => "bot_unhidden",

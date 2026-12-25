@@ -1,7 +1,6 @@
 package com.codync.android
 
 import androidx.compose.foundation.clickable
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,7 +12,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import com.codync.android.design.*
@@ -67,7 +65,7 @@ import java.io.IOException
         back = step?.headBack == true) { open = true }
     CodyncSheet(open, { open = false }) {
         val notes = buildList {
-            bot.restOf(if (state.picksChatModel) pick.login else draft.login)?.let { add(tr(it.line(RelativeTime.clock(it.until))) to Palette.secondary) }
+            bot.restOf(if (state.picksChatModel) pick.login else draft.login)?.let { add(tr(it.line(appFormat().clock(it.until))) to Palette.secondary) }
             add(tr("Changing the model starts a new agent session. Chat history is kept.") to Palette.secondary)
             saveError?.let { add(tr(it) to Palette.danger) }
         }
@@ -108,7 +106,7 @@ import java.io.IOException
     ChipLabel(modifier.clip(Capsule()).clickable(enabled = enabled, role = Role.Button, onClick = open).semantics { contentDescription = label }) {
         if (fallback) FallbackMark(back)
         AgentIcon(registry, 14.dp)
-        Text(model ?: tr("Default"), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(model ?: tr("Default"), Modifier.goneWithoutRoom(whole = model == null), style = Type.subheadline, color = Palette.secondary, maxLines = 1)
     }
 }
 

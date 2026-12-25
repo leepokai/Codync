@@ -120,7 +120,7 @@ struct MemoryCard: View {
         let name = host.backendName(bot.backend)
         let own = L10n.tr("{name}'s own memory").replacingOccurrences(of: "{name}", with: name)
         return HStack(spacing: Space.s4) {
-            Text(own).lineLimit(1).layoutPriority(1)
+            Text(own).layoutPriority(1)
             IconButton(L10n.tr("About {name}'s own memory").replacingOccurrences(of: "{name}", with: name), systemImage: "info.circle") {
                 show(.info(.harness))
             }
@@ -157,11 +157,11 @@ struct MemoryCard: View {
         if runs.isEmpty { empty("moon", "No dreams yet.") }
         ForEach(runs) { run in
             VStack(alignment: .leading, spacing: Space.s4) {
-                Text("\(Date(milliseconds: run.at).formatted(.relative(presentation: .named)))\(run.undone ? L10n.tr(" · undone") : "")")
+                Text("\(AppFormat.ago(Date(milliseconds: run.at)))\(run.undone ? L10n.tr(" · undone") : "")")
                     .fontWeight(.semibold)
                 let limit = lines(run.id)
-                ForEach(run.added, id: \.id) { Text(L10n.tr("+ \($0.text)")).foregroundStyle(Palette.added).lineLimit(limit) }
-                ForEach(run.archived, id: \.id) { Text(L10n.tr("− \($0.text)")).foregroundStyle(Palette.removed).lineLimit(limit) }
+                ForEach(run.added, id: \.id) { Text(verbatim: "+ \($0.text)").foregroundStyle(Palette.added).lineLimit(limit) }
+                ForEach(run.archived, id: \.id) { Text(verbatim: "− \($0.text)").foregroundStyle(Palette.removed).lineLimit(limit) }
                 ForEach(run.files ?? [], id: \.version) { Label(L10n.fill(L10n.tr("Added to {name}"), ["name": $0.name]), systemImage: "doc.text").foregroundStyle(Palette.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -174,7 +174,7 @@ struct MemoryCard: View {
     /// Dreaming keeps failing: since when, how often, and the error, until a run goes through.
     private func dreamFailure(_ failure: DreamFailure) -> some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            Label("\(L10n.tr("Dreaming failed")) · \(Date(milliseconds: failure.at).formatted(.relative(presentation: .named)))",
+            Label("\(L10n.tr("Dreaming failed")) · \(AppFormat.ago(Date(milliseconds: failure.at)))",
                   systemImage: "exclamationmark.triangle")
                 .fontWeight(.semibold).foregroundStyle(Palette.attention)
             Text(L10n.tr("Tried {count} times in a row. It tries again later; until then nothing new is remembered.")
@@ -251,7 +251,7 @@ struct MemoryMainFile: View {
                            edit: host.editsMemory ? { edit() } : nil)
             }
         } accessory: {
-            Text(L10n.fill(L10n.tr("{used} of {cap}"), ["used": layer.used.formatted(), "cap": layer.cap.formatted()]))
+            Text(L10n.fill(L10n.tr("{used} of {cap}"), ["used": AppFormat.number(layer.used), "cap": AppFormat.number(layer.cap)]))
                 .font(.caption).foregroundStyle(Palette.tertiary)
             if host.editsMemory {
                 if !shared { IconButton("Import from Claude Code", systemImage: "square.and.arrow.down") { open(.importClaude) } }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.RoutineWebhook
 import com.codync.android.design.*
@@ -87,7 +85,7 @@ import kotlinx.coroutines.launch
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(tr(label), style = Type.caption, color = Palette.tertiary)
-            SelectionContainer { Text(text, style = Type.footnote.monospaced, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.MiddleEllipsis) }
+            SelectionContainer { Text(text, style = Type.footnote.monospaced, color = Palette.secondary) }
         }
         // Only the buttons reach toward the card's edge; the label lines up with the group's other rows.
         Row(Modifier.offset(x = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) { buttons() }

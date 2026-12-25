@@ -34,6 +34,8 @@ struct AgentModelPicker: View {
     var unavailable: Set<AgentLogin> = []
     /// Models not to be picked ("" the agent's default): the chain's other steps run them on this login.
     var taken: Set<String> = []
+    /// Whether the chat runs on this step now: "In use", at the end of the summary or, where that would leave the names no room, under it.
+    var inUse = false
     private enum Stage { case closed, agents, models, settings }
     /// A row of the agent or model list.
     private struct Choice: Identifiable {
@@ -100,10 +102,19 @@ struct AgentModelPicker: View {
         VStack(alignment: .leading, spacing: Space.s10) {
             Button { open(stage == .closed ? .models : .closed) } label: {
                 HStack(spacing: Space.s6) {
-                    Text(summary).font(.subheadline).lineLimit(2)
-                        .contentTransition(.opacity)
-                        .animation(Motion.reduced(Motion.fade, reduceMotion), value: summary)
-                    Spacer(minLength: 0)
+                    WordsRow(spacing: Space.s8) {
+                        Text(summary).font(.subheadline).lineLimit(2)
+                            .contentTransition(.opacity)
+                            .animation(Motion.reduced(Motion.fade, reduceMotion), value: summary)
+                    } beside: {
+                        if inUse {
+                            Text(L10n.tr("In use"))
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, Space.s8)
+                                .padding(.vertical, Space.s2)
+                                .background(Palette.bubbleUser, in: Capsule())
+                        }
+                    }
                     Image(systemName: stage == .closed ? "chevron.down" : "chevron.up").font(.caption)
                 }
                 .foregroundStyle(Palette.text)
@@ -123,7 +134,7 @@ struct AgentModelPicker: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Palette.text)
                 if let restLine { Text(restLine).font(.caption).foregroundStyle(Palette.secondary) }
-                if let installHint { Text(installHint).font(.caption).foregroundStyle(Palette.warning) }
+                if let installHint { Text(L10n.tr(installHint)).font(.caption).foregroundStyle(Palette.warning) }
                 if backend == "custom", let command {
                     TextField(L10n.tr("ACP command, e.g. my-agent --acp"), text: Binding(get: { command.wrappedValue ?? "" }, set: { command.wrappedValue = $0.isEmpty ? nil : $0 }))
                         .plainTextInput().fieldBox()

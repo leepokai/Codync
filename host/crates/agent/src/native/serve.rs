@@ -124,6 +124,7 @@ impl Client {
         self.write(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await?;
         match rx.await.context("the client went away before answering")? {
             Ok(result) => Ok(result),
+            // interface-text-ok: what the host answered its own adapter, for the log
             Err(error) => anyhow::bail!("{method} refused: {error}"),
         }
     }

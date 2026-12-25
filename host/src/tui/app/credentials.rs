@@ -2,6 +2,7 @@
 //! whose key is gone (`resetCredentials`, the same as the desktop app's Settings, under Computers).
 
 use super::super::l10n::{fill, tr};
+use super::super::manage::Scroll;
 use super::{App, Confirm, ConfirmAct, Overlay};
 
 impl App {
@@ -12,6 +13,7 @@ impl App {
             note: "Agents signed in on their own stay signed in.".into(),
             button: "Reset",
             act: ConfirmAct::ResetCredentials,
+            scroll: Scroll::default(),
         };
         self.overlays.push(Overlay::Confirm(c));
     }
@@ -24,6 +26,7 @@ impl App {
             note: String::new(),
             button: "Delete saved credentials",
             act: ConfirmAct::DeleteCredentials,
+            scroll: Scroll::default(),
         };
         self.overlays.push(Overlay::Confirm(c));
     }

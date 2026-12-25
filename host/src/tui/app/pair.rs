@@ -28,7 +28,7 @@ impl App {
                         // In place of the code, which may have expired.
                         Err(e) => PairCode::Failed(e),
                         Ok(v) => v["pairingUrl"].as_str().map_or_else(
-                            || PairCode::Failed("The host sent no pairing code.".into()),
+                            || PairCode::Failed("The computer sent no pairing code.".into()),
                             |url| PairCode::Ready {
                                 url: url.to_owned(),
                                 short_code: v["shortCode"].as_str().map(str::to_owned),

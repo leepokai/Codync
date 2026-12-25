@@ -4,6 +4,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,7 +28,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.LinkState
@@ -52,8 +51,7 @@ import kotlinx.serialization.json.JsonObject
     // Opening Usage asks the computer for a current report (it answers from cache when it can).
     LaunchedEffect(online) { if (online) refresh(false) }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(leading = { IconButton("Close", "xmark", action = dismiss) },
-            title = { Text(tr("Usage"), style = Type.body.semibold, color = Palette.text) }, trailing = { trailing() })
+        ScreenHeader("Usage", { IconButton("Close", "xmark", action = dismiss) }, { trailing() })
         if (state == null) {
             EmptyState("chart.bar", "No computer yet", Modifier.fillMaxWidth().padding(top = Space.s40), "Usage shows up once a computer is connected.")
             return@Column
@@ -107,11 +105,11 @@ import kotlinx.serialization.json.JsonObject
         val logins = provider.logins
         for (login in logins) key(login.id.orEmpty()) {
             if (logins.size > 1) {
-                Text(login.name ?: tr("Default login profile"), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (login.windows.isEmpty()) Text(tr("No reading yet"), style = Type.subheadline, color = Palette.secondary, maxLines = 1)
+                Text(login.name ?: tr("Default login profile"), style = Type.footnote, color = Palette.secondary)
+                if (login.windows.isEmpty()) Text(tr("No reading yet"), style = Type.subheadline, color = Palette.secondary)
             }
             for (window in login.windows) key(window.id) { WindowLimit(window, tint) }
-            if (login.isOutOfDate) Text(tr("Out of date"), style = Type.subheadline, color = Palette.secondary, maxLines = 1)
+            if (login.isOutOfDate) Text(tr("Out of date"), style = Type.subheadline, color = Palette.secondary)
         }
     }
 }
@@ -147,17 +145,14 @@ import kotlinx.serialization.json.JsonObject
 @Composable private fun WindowLimit(window: UsageWindow, tint: Color) {
     val note = window.text?.takeIf { it.isNotBlank() }
     Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-            if (note != null) {
-                Text(tr(window.title), style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(note, Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
-            } else {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-                    Text(tr(window.title), Modifier.weight(1f, fill = false), style = Type.subheadline, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(window.resetsShort()?.let { resetLine(it) }.orEmpty(), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                PercentUsed(window.reportedPercent)
+        // One stop for TalkBack: "Session, resets 2h 24m, 38% used".
+        WordsRow(Modifier.semantics(mergeDescendants = true) {}, gap = Space.s8, words = {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+                Text(tr(window.title), style = Type.subheadline, color = Palette.text)
+                if (note == null) window.resetsShort()?.let { Text(resetLine(it), style = Type.subheadline, color = Palette.secondary) }
             }
+        }) {
+            if (note != null) Text(tr(note), style = Type.subheadline, color = Palette.secondary) else PercentUsed(window.reportedPercent)
         }
         if (note == null) window.reportedPercent?.let { UsageTicks(it, tint, 5.dp) }
     }

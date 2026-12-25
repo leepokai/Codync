@@ -12,6 +12,7 @@ pub const BACKEND: &str = "antigravity";
 pub const SKIP_PERMISSIONS: &str = "--dangerously-skip-permissions";
 
 /// What clients see for Turbo, when the agent doesn't already list a mode by its id.
+// interface-text-ok: one of the agent's own modes, which every app shows as the agent lists them
 pub fn mode() -> Value {
     json!({
         "id": BYPASS,

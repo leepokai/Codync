@@ -133,14 +133,15 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
         <Action ref={anchor} className="thread-option" title={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={12} />
           {status?.fallback ? <span className="model-picker-mark fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={status.line} /></span> : null}
-          <Text size="caption" tone="secondary" truncate>{chipText}</Text>
+          <Text size="caption" tone="secondary" truncate="first">{chipText}</Text>
           {status?.back ? <span className="model-picker-back fade-in" role="img" aria-label={tr('Recovered')} title={status.line} /> : null}
-          <Icon name="chevron.down" size={8} color="var(--tertiary)" />
+          <Icon name="chevron.down" size={8} color="var(--tertiary)" className="thread-option-more" />
         </Action>
       ) : (
         <Action ref={anchor} className="model-picker-field" title={`${seatName} · ${running}${modes ? `\n${tr('Permissions')}: ${modes.label}` : ''}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={14} />
-          <Text tone="text" truncate>{seatName}</Text>
+          {/* An agent without a seat here is one word, or the app's own two (Custom agent). */}
+          <Text tone="text" truncate={onSeat !== undefined}>{seatName}</Text>
           <Text tone="secondary" truncate className="model-picker-field-running">{running}</Text>
           {fast?.on ? <Icon name="bolt" size={11} title={tr('Fast mode')} /> : null}
           {/* The mode the panel's footer sets, kept in view however long the model's name: Settings shows where

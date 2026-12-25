@@ -118,7 +118,7 @@ uses a temporary copy rather than exposing the private cache.
   Liquid Glass), sheets, menus, dialogs, controls and avatars. `Symbol("sf.name")`
   draws the Material Symbols Rounded stand-in for each SF Symbol the iOS app names
   (`python3 tools/symbols.py` regenerates them; SF Symbols may not ship on Android).
-  Screens use these components, never Material widgets beyond `Text`, and each
+  Screens use these components, `Text` included, never Material widgets, and each
   component looks as much like its iOS counterpart as it can, iOS's system ones
   included ([Android looks like iOS](../../docs/design/ui-conventions.md#android-looks-like-ios)).
 

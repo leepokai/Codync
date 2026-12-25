@@ -1,6 +1,7 @@
 import { Action } from '../../components/Primitives'
 import { Fragment, useEffect, useState } from 'react'
 import type { Screen } from '@shared/analytics'
+import { appFormat } from '@shared/app-format'
 import { APPEARANCES, type Appearance } from '@shared/appearance'
 import { DEVICE_LEVELS, type DeviceLevel } from '@shared/alerts'
 import { islandLabel } from '@shared/island'
@@ -69,7 +70,7 @@ export function SettingsView({ page, setPage }: { page: SettingsPage; setPage: (
                   <IconSlot width={18} tone="secondary">
                     <Icon name={item.icon} size={13} />
                   </IconSlot>
-                  <Text truncate grow>{tr(item.title)}</Text>
+                  <Text grow>{tr(item.title)}</Text>
                 </Action>
               ))}
             </Fragment>
@@ -162,7 +163,7 @@ function GeneralSettings() {
       <CardSection title="Account" footer={account.errorMessage}>
         <div className="settings-row">
           <Icon name="person.crop.circle" size={26} color="var(--secondary)" />
-          <VStack grow className="settings-stack">
+          <VStack grow="words" className="settings-stack">
             <Text truncate>
               {account.isSignedIn ? (account.user?.email ?? tr(`Signed in`)) : tr(`Not signed in`)}
             </Text>
@@ -175,7 +176,7 @@ function GeneralSettings() {
               {account.isBusy ? 'Please wait…' : 'Sign out'}
             </Button>
           ) : (
-            <>
+            <HStack gap={10} wrap>
               <Button kind="secondary" onClick={() => void account.signIn('apple')} disabled={account.isBusy}>
                 Apple
               </Button>
@@ -185,7 +186,7 @@ function GeneralSettings() {
               <Button kind="secondary" onClick={() => void account.signIn('github')} disabled={account.isBusy}>
                 GitHub
               </Button>
-            </>
+            </HStack>
           )}
         </div>
       </CardSection>
@@ -360,7 +361,7 @@ function UpdateSettings() {
   if (!updates) return null
   const footer = updates.supported ? null : 'Updates are available in release builds.'
   const lastChecked = updates.lastCheck
-    ? `Last checked ${new Date(updates.lastCheck).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+    ? `Last checked ${appFormat.dateTime(updates.lastCheck)}`
     : null
   return (
     <CardForm>
@@ -388,7 +389,7 @@ function UpdateSettings() {
           ...(updates.error
             ? [
                 <div key="error" className="settings-row settings-appear">
-                  <Text tone="attention" grow>{tr(updates.error)}</Text>
+                  <Text tone="attention" grow="words">{tr(updates.error)}</Text>
                   <Button kind="secondary" onClick={() => window.codync.updates.check()} disabled={updates.checking}>
                     Retry
                   </Button>

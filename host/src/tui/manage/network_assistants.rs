@@ -24,12 +24,14 @@ impl NetworkSheet {
 }
 
 /// The list: move, or open renaming or forgetting the one picked.
-pub(super) fn assistants_key(n: &NetworkSheet, at: usize, k: KeyEvent) -> Step {
+pub(super) fn assistants_key(n: &mut NetworkSheet, at: usize, k: KeyEvent) -> Step {
     let last = n.cloud_assistants().len().saturating_sub(1);
+    let mut to = at;
+    if n.scroll.rows_key(&mut to, last + 1, k) {
+        return Step::Assistants(to);
+    }
     match k.code {
         KeyCode::Esc | KeyCode::Char('q') => Step::List,
-        KeyCode::Down | KeyCode::Char('j') => Step::Assistants((at + 1).min(last)),
-        KeyCode::Up | KeyCode::Char('k') => Step::Assistants(at.saturating_sub(1)),
         KeyCode::Char('n') => match n.client_at(at) {
             Some(client) => {
                 let address = n.cloud_assistants()[at]["address"].as_str().unwrap_or_default();

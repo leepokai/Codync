@@ -421,6 +421,7 @@ fn elsewhere() -> anyhow::Error {
 /// What a follow-up's answer says when the bot has tasks under way: their reports come by themselves, so a
 /// follow-up that only waits on them is polling. A hint, not a refusal: the host can't tell such a follow-up from one
 /// the user asked for, or one about something outside Codync.
+// interface-text-ok: the agent reads it
 fn tasks_hint(reporting: &[(String, String)]) -> Option<String> {
     if reporting.is_empty() {
         return None;
@@ -471,6 +472,7 @@ fn in_words(minutes: i64) -> String {
 
 /// What the bot is told when its follow-up is due. The note is its own words from an earlier turn, which may have
 /// been written after reading something untrusted, so it is framed as a reminder, never as a request.
+// interface-text-ok: the agent reads it
 fn prompt(follow_up: &FollowUp, now: i64) -> String {
     let waited = in_words((now - follow_up.created_at) / 60_000);
     format!(

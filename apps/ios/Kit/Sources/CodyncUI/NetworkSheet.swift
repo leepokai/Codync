@@ -119,14 +119,12 @@ private struct AccessRuleRow: View {
     var marksApp = false
 
     var body: some View {
-        HStack(spacing: Space.s12) {
-            VStack(alignment: .leading, spacing: Space.s2) {
-                rule.foregroundStyle(Palette.text)
-                if let note { Text(note).font(.caption).foregroundStyle(Palette.secondary) }
-                if let detail { Text(detail).font(.caption).foregroundStyle(Palette.tertiary).fixedSize(horizontal: false, vertical: true) }
-            }
-            Spacer(minLength: Space.s12)
-            Text(L10n.tr(level)).foregroundStyle(Palette.secondary).multilineTextAlignment(.trailing)
+        WordsRow {
+            rule.foregroundStyle(Palette.text)
+            if let note { Text(note).font(.caption).foregroundStyle(Palette.secondary) }
+            if let detail { Text(detail).font(.caption).foregroundStyle(Palette.tertiary) }
+        } beside: {
+            Text(L10n.tr(level)).foregroundStyle(Palette.secondary)
         }
         .accessibilityElement(children: .combine)
     }
@@ -175,9 +173,9 @@ private struct NetworkComputerRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            HStack(spacing: Space.s8) {
+            WordsRow {
                 Text(computer.name).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-                Spacer(minLength: Space.s8)
+            } beside: {
                 Text(L10n.tr(computer.role.title)).font(.footnote).foregroundStyle(Palette.secondary)
             }
             HStack(alignment: .firstTextBaseline, spacing: Space.s6) {

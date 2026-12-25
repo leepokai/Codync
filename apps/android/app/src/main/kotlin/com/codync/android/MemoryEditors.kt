@@ -1,12 +1,10 @@
 package com.codync.android
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -161,7 +159,7 @@ internal sealed interface MemoryEdit {
                         }
                     }) {
                         Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-                            Text("${memoryAuthor(version.author, version.authorBot, names)} · ${relativeDate(version.at)}", style = Type.body, color = Palette.text)
+                            Text("${memoryAuthor(version.author, version.authorBot, names)} · ${appFormat().ago(version.at)}", style = Type.body, color = Palette.text)
                             Text(version.content.orEmpty().trim(), style = Type.caption.copy(fontFamily = FontFamily.Monospace), color = Palette.secondary,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
@@ -185,7 +183,3 @@ internal sealed interface MemoryEdit {
 @Composable internal fun Failure(message: String?) {
     message?.let { SelectionContainer { Text(tr(it), style = Type.footnote, color = Palette.danger) } }
 }
-
-/** "5 minutes ago", "Yesterday": the system's relative date, as iOS's `.relative(presentation: .named)`. */
-internal fun relativeDate(milliseconds: Long): String =
-    DateUtils.getRelativeTimeSpanString(milliseconds, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()

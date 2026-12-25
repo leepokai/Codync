@@ -16,7 +16,7 @@ pub async fn verify(store: &Store, id: &str, port: u16) -> Result<Value> {
         }
         bail!("Finish signing in before checking this connection.");
     }
-    let c = super::connectors(store)?.into_iter().find(|c| c.id == id).ok_or_else(|| anyhow!("Unknown connector"))?;
+    let c = super::connectors(store)?.into_iter().find(|c| c.id == id).ok_or_else(|| anyhow!("unknown connector"))?;
     check_connector(store, &c, port).await
 }
 
@@ -57,8 +57,8 @@ pub(super) async fn tools(store: &Store, c: &super::Connector, port: u16) -> Res
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| anyhow!("Could not start the connector. Install its runtime on this computer and retry."))?;
-    let mut input = child.stdin.take().ok_or_else(|| anyhow!("Connector input unavailable"))?;
-    let output = child.stdout.take().ok_or_else(|| anyhow!("Connector output unavailable"))?;
+    let mut input = child.stdin.take().ok_or_else(|| anyhow!("connector input unavailable"))?;
+    let output = child.stdout.take().ok_or_else(|| anyhow!("connector output unavailable"))?;
     let mut lines = BufReader::new(output).lines();
     let check = async {
         for (id, method, params) in [
@@ -73,9 +73,12 @@ pub(super) async fn tools(store: &Store, c: &super::Connector, port: u16) -> Res
             input.write_all(wire.as_bytes()).await?;
             input.flush().await?;
             loop {
-                let line = lines.next_line().await?.ok_or_else(|| anyhow!("Connector exited during setup"))?;
+                let line = lines
+                    .next_line()
+                    .await?
+                    .ok_or_else(|| anyhow!("The connector stopped while it was being set up."))?;
                 if line.len() > 4 * 1024 * 1024 {
-                    bail!("Connector response too large");
+                    bail!("The connector's answer was too large.");
                 }
                 let Ok(reply) = serde_json::from_str::<Value>(&line) else {
                     continue;
@@ -88,19 +91,19 @@ pub(super) async fn tools(store: &Store, c: &super::Connector, port: u16) -> Res
                 }
                 if id == 1 {
                     if !reply["result"]["protocolVersion"].is_string() {
-                        bail!("Invalid MCP handshake");
+                        bail!("The connector didn't answer as an MCP server.");
                     }
                     input.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await?;
                 } else {
                     let tools = reply["result"]["tools"]
                         .as_array()
-                        .ok_or_else(|| anyhow!("Connector did not return its tools"))?;
+                        .ok_or_else(|| anyhow!("The connector didn't return its tools."))?;
                     return Ok(tools.clone());
                 }
                 break;
             }
         }
-        bail!("Connector verification did not complete")
+        bail!("The connector's check didn't finish.")
     };
     let result = tokio::time::timeout(Duration::from_secs(90), check)
         .await

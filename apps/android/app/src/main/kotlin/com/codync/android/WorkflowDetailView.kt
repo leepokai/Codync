@@ -4,15 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,7 +80,7 @@ import kotlinx.coroutines.CancellationException
             StepSection(shown.graph, names, lines)
             TriggerSection(shown.graph, names)
             RunHistory(recent, moreRuns, { store.showWorkflow(id, it) }, showRuns)
-            Text(tr("Version {revision} · Saved {time}").replace("{revision}", shown.revision.toString()).replace("{time}", workflowStamp(shown.updatedAt)),
+            Text(tr("Version {revision} · Saved {time}").replace("{revision}", shown.revision.toString()).replace("{time}", appFormat().dateTime(shown.updatedAt)),
                 style = Type.caption, color = Palette.tertiary)
         }
     }
@@ -136,16 +137,20 @@ private fun stepCount(graph: Graph): Int = readingOrder(graph).count { id ->
 @Composable internal fun StepLine(node: WorkflowNode, names: (String) -> String?, number: Int? = null, parents: List<Int> = emptyList()) {
     val schedule = node.schedule?.field("expression")
     val heading = stepHeading(node, names)
-    val summary = tr(node.stepSummary(names, schedule))
+    val summary = node.stepSummary(names, schedule, translator())
     val showsDetail = summary.isNotBlank() && summary != heading
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.s10), verticalAlignment = Alignment.CenterVertically) {
-        if (number != null) Text(number.toString(), style = Type.body.semibold, color = Palette.text)
-        Box(Modifier.size(32.dp).background(Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
-            Symbol(stepSymbol(node.kind), size = 16.dp, tint = Palette.text)
+    // Steps that run side by side have half the page each: the words go under the symbol where that is too little for them.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s10), verticalArrangement = Arrangement.spacedBy(Space.s6),
+        itemVerticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s10), verticalAlignment = Alignment.CenterVertically) {
+            if (number != null) Text(number.toString(), style = Type.body.semibold, color = Palette.text)
+            Box(Modifier.size(32.dp).background(Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
+                Symbol(stepSymbol(node.kind), size = 16.dp, tint = Palette.text)
+            }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        Column(Modifier.weight(1f).widthIn(min = Type.body.ems(6)), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(heading, style = if (showsDetail) Type.footnote else Type.body,
-                color = if (showsDetail) Palette.secondary else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = if (showsDetail) Palette.secondary else Palette.text, maxLines = 2)
             if (showsDetail) Text(summary, style = Type.body, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             StepSources(parents)
         }
@@ -174,7 +179,7 @@ private fun stepCount(graph: Graph): Int = readingOrder(graph).count { id ->
 
 @Composable private fun runSubtitle(run: WorkflowRunSummary): String {
     val parts = mutableListOf(tr(runStatusLabel(run.status)))
-    if (run.startedAt > 0) parts += java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(run.startedAt))
+    if (run.startedAt > 0) parts += appFormat().date(run.startedAt)
     run.endedAt?.let { parts += workflowDuration(run.startedAt, it) }
     return parts.joinToString(" · ")
 }

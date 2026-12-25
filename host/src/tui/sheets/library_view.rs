@@ -1,10 +1,11 @@
 //! A bot's Library tab: its artifacts and the files shared in its chat, newest first, under Today /
 //! Yesterday / This week / Earlier.
 
-use super::{App, Buffer, Rect, centered, footer, frame_box, name_of, page_tabs, put, row, rput, theme, u, window};
+use super::{
+    App, Buffer, Rect, centered, frame_box, keys_foot, name_of, page_tabs, put, put_text, row, rput, theme, window,
+};
 use crate::tui::l10n::tr;
 use crate::tui::manage::{Library, LibraryItem, Page};
-use crate::tui::md::truncate;
 use crate::tui::view::{file_size, when};
 use chrono::TimeZone as _;
 
@@ -14,6 +15,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &Library) {
     let title = name_of(app, &l.bot);
     let inner = frame_box(buf, r, t.text, t.panel, Some((&title, t.text)));
     let inner = page_tabs(buf, inner, Page::Library);
+    let inner = keys_foot(buf, inner, None, "↵ open in browser · f download · r rename · esc close");
     match l.items.as_deref() {
         None => {
             put(buf, inner.x, inner.y, inner.width, &tr("Loading…"), t.dim.patch(t.panel));
@@ -21,7 +23,8 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &Library) {
         Some([]) => {
             put(buf, inner.x, inner.y, inner.width, &tr("Library is empty"), t.bold.patch(t.panel));
             let note = format!("Artifacts {title} makes and files shared in this chat show here.");
-            put(buf, inner.x, inner.y + 1, inner.width, &tr(&note), t.secondary.patch(t.panel));
+            let under = Rect { y: inner.y + 1, height: inner.height.saturating_sub(1), ..inner };
+            put_text(buf, under, &tr(&note), t.secondary.patch(t.panel));
         }
         Some(items) => {
             let now = crate::store::now_ms();
@@ -35,8 +38,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &Library) {
                 lines.push((Some(i), heading));
             }
             let at = lines.iter().position(|(i, _)| *i == Some(l.cursor)).unwrap_or(0);
-            let h = usize::from(inner.height.saturating_sub(3));
-            let room = usize::from(inner.width.saturating_sub(10));
+            let h = usize::from(inner.height);
             for (y, (i, heading)) in (inner.y..).zip(lines.iter().skip(window(at, h)).take(h)) {
                 let Some(i) = *i else {
                     put(buf, inner.x, y, inner.width, &tr(heading), t.dim.patch(t.panel));
@@ -44,12 +46,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, l: &Library) {
                 };
                 let item = &items[i];
                 let base = row(buf, inner, y, i == l.cursor);
-                put(buf, inner.x, y, u(room) + 2, &truncate(&label(item), room + 2), t.text.patch(base));
-                rput(buf, inner.right(), y, &when(item.at()), t.dim.patch(base));
+                let end = rput(buf, inner.x, inner.right(), y, &when(item.at()), t.dim.patch(base));
+                let room = end.saturating_sub(inner.x + 2);
+                put(buf, inner.x, y, room, &label(item), t.text.patch(base));
             }
         }
     }
-    footer(buf, inner, None, "↵ open an artifact in the browser · f save to Downloads · r rename · esc");
 }
 
 /// A row as the chat shows it: `▤ <title>` for an artifact, `▤ name · size` for a file.

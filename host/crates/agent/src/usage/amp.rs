@@ -15,8 +15,7 @@ fn parse(text: &str) -> Vec<Window> {
         let Some((raw, rest)) = line.split_once(':') else { continue };
         let rest = rest.trim();
         let Some(money) = rest.strip_prefix('$') else { continue };
-        let label = amp_label(raw.trim());
-        let id = label.to_ascii_lowercase().replace(' ', "_");
+        let (id, label) = amp_limit(raw.trim());
         // "$17.59/$20 remaining …" or "$0 remaining …".
         let head = money.split(" remaining").next().unwrap_or(money).trim();
         if let Some((left, total)) = head.split_once('/') {
@@ -27,17 +26,18 @@ fn parse(text: &str) -> Vec<Window> {
             let percent = ((total - left) / total * 100.0).clamp(0.0, 100.0);
             windows.push(Window::new(id, label, percent, None));
         } else if let Some(left) = dollars(head) {
-            windows.push(Window::note(id, label, format!("${left:.2} left")));
+            windows.push(Window::note(id, label, format!("${left:.2} remaining")));
         }
     }
     windows
 }
 
-fn amp_label(raw: &str) -> String {
+/// The id and the label of what a line is about.
+fn amp_limit(raw: &str) -> (String, String) {
     match raw {
-        "Amp Free" => "Free".to_owned(),
-        "Individual credits" => "Individual".to_owned(),
-        other => other.to_owned(),
+        "Amp Free" => ("free".to_owned(), "Free plan".to_owned()),
+        "Individual credits" => ("individual".to_owned(), "Individual credits".to_owned()),
+        other => (other.to_ascii_lowercase().replace(' ', "_"), other.to_owned()),
     }
 }
 
@@ -60,6 +60,6 @@ Individual credits: $0 remaining - https://ampcode.com\n";
         let w = parse(text);
         assert_eq!(w[0].id, "free");
         assert!((w[0].percent - 12.05).abs() < 0.01, "{}", w[0].percent);
-        assert_eq!(w[1].text.as_deref(), Some("$0.00 left"));
+        assert_eq!(w[1].text.as_deref(), Some("$0.00 remaining"));
     }
 }

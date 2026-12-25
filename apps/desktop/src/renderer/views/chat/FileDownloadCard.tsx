@@ -69,7 +69,7 @@ function FileCard({ entry, file, menu, audio, toggle, seek, icon }: {
         <HStack gap={12}>
           {icon ?? <Icon name={attachmentSymbol(file.name)} size={24} color="var(--secondary)" />}
           <VStack grow>
-            <Text as="div" size="subheadline" weight="semibold" truncate title={file.name}>{file.name}</Text>
+            <Text as="div" size="subheadline" weight="semibold" truncate>{file.name}</Text>
             <Text as="div" size="caption2" tone={stop.failed ? 'danger' : 'secondary'} className="file-card-detail">{stop.detail}</Text>
             {audio && seek ? <AudioProgress snapshot={audio} seek={seek} /> : null}
           </VStack>

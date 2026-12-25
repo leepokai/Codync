@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentAuth
@@ -153,7 +153,7 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
             is SetupRoute.ProfileKeys -> LoginProfileKeysForm(backend, shown.profile, state, store) { route = null }
             SetupRoute.Logins -> Column(Modifier.fillMaxSize().background(Palette.background)) {
                 BackHandler(onBack = back)
-                ScreenHeader({ BackButton(back) }, { Text(tr("Login profiles"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                ScreenHeader("Login profiles", { BackButton(back) })
                 CardForm(Modifier.weight(1f)) { AgentLogins(backend, state, store, back, startLogin = startLogin) }
             }
             is SetupRoute.Keys -> AgentKeysForm(backend, shown.method, auth?.savedEnv.orEmpty(), state, store, back) { auth = it }
@@ -208,7 +208,7 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         // The computer's own login: what the agent said of it, then the ways to sign it in.
         val signInRows: CardRows.() -> Unit = {
             val detail = auth?.detail
-            if (signedIn != true && !detail.isNullOrEmpty()) row { SelectionContainer { Text(detail, style = Type.footnote, color = Palette.secondary) } }
+            if (signedIn != true && !detail.isNullOrEmpty()) row { SelectionContainer { Text(tr(detail), style = Type.footnote, color = Palette.secondary) } }
             // A registry agent downloads on its first start; an app's own CLI comes from Install above.
             if (!setUp && !curated && !checking && !backend.needsNode) row {
                 OptionRow("Set up", "Downloads ${backend.name} on $host if it needs to, then checks its sign-in.", "arrow.down.circle",
@@ -301,18 +301,19 @@ private fun statusText(backend: AgentBackend, setUp: Boolean, auth: AgentAuth?, 
             if (done) Symbol("checkmark", size = 13.dp, tint = Palette.onAccent)
             else Text("$number", style = Type.caption.semibold, color = Palette.secondary)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        WordsRow(Modifier.weight(1f), words = {
             Text(tr(title), style = Type.body.medium, color = Palette.text)
             Text(tr(detail), style = Type.subheadline, color = Palette.secondary)
+        }) {
+            action?.let { (label, run) -> StepAction(label, action = run) }
         }
-        action?.let { (label, run) -> StepAction(label, action = run) }
     }
 }
 
 /** The capsule action at the end of a setup row. */
-@Composable internal fun StepAction(label: String, enabled: Boolean = true, action: () -> Unit) =
-    Text(tr(label), Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(enabled = enabled, action = action).padding(horizontal = Space.s14, vertical = Space.s8),
-        style = Type.subheadline.semibold, color = Palette.text)
+@Composable internal fun StepAction(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, action: () -> Unit) =
+    Text(tr(label), modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(enabled = enabled, action = action).padding(horizontal = Space.s14, vertical = Space.s8),
+        style = Type.subheadline.semibold, color = Palette.text, textAlign = TextAlign.Center)
 
 /** Keys an agent reads from its environment, kept on the computer (iOS `AgentKeysForm`). */
 @Composable private fun AgentKeysForm(backend: AgentBackend, method: AgentAuthMethod, saved: List<String>, state: AppState, store: AppStore,
@@ -332,7 +333,7 @@ private fun statusText(backend: AgentBackend, setUp: Boolean, auth: AgentAuth?, 
     }
     val savedHere = method.vars.any { it.name in saved }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ScreenHeader({ BackButton(back) }, { Text(tr(method.name), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }) {
+        ScreenHeader(method.name, { BackButton(back) }) {
             if (saving) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Spinner() }
             else IconButton("Save", "checkmark", enabled = method.complete(values, saved)) { save(values.filterValues(String::isNotEmpty)) }
         }

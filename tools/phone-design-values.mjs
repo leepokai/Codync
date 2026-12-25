@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { argumentEnd, closing, code } from './source-text.mjs'
+import { argumentEnd, closing, code, unexcused } from './source-text.mjs'
 
 /** What each phone is written in: where its sources and its tokens are, and how it says a length, a style and a color. */
 export const PHONES = {
@@ -70,9 +70,6 @@ export const PHONES = {
 /** Where a token gets its value, and what is drawn rather than laid out (visual-language.md#what-is-checked). */
 const DEFINITIONS = /\/(?:Theme|DesignValues|AgentBrand|Palette|WidgetPalette|SystemLook|Type|CodyncTheme|AgentIcon)\.(?:swift|kt)$/
 const DRAWN = /\/(?:ThinkingOrb\w*|CharacterAvatar|ProviderMascot|NotificationDotView|NotificationDots?|LeadAgentBadge|LevelDots|ProviderIcon\w*|UsageRing|ReasoningSlider|WidgetSetupDemo|DrawnSymbols|Symbols?|Glass|QrViewfinder|VoiceControls|CustomIcon(?:View)?)\.(?:swift|kt)$/
-
-/** The reason on the finding's line or the line above that lets it stand. */
-const EXCUSE = /\/\/.*design-value-ok: \S/
 
 /** Numbers in a length that aren't one: the size a tile's corner comes from, and a count (`CGFloat(depth + 1) * indent`). */
 const COUNTED = /\bRadius\.tile\([^()]*\)|\bCGFloat\([^()]*[a-z][^()]*\)/g
@@ -160,8 +157,7 @@ export function designValues(text, language, tokens) {
   each(phone.tint, (m, _, expression) => {
     if (FRACTION.test(expression)) add(m.index, { message: `${m[0]}…) is a tint of its own: a fill is Palette.field (a well, a row), or Palette.fieldStrong (pressed, chosen).` })
   })
-  const lines = text.split('\n')
-  return [...found.values()].filter(({ line }) => !EXCUSE.test(lines[line - 1]) && !EXCUSE.test(lines[line - 2] ?? '')).sort((a, b) => a.index - b.index)
+  return unexcused([...found.values()], text, 'design-value').sort((a, b) => a.index - b.index)
 }
 
 /** Whether the modifier at `index` is on a symbol (`Image(systemName:)`), whose size is an icon's and not a text's. */

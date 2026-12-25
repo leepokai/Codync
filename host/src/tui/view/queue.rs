@@ -4,11 +4,13 @@ use std::borrow::Cow;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
 
 use super::super::app::{App, Bot, Entry};
-use super::super::l10n::tr;
-use super::super::md::truncate;
+use super::super::l10n::{self, fill, tr};
+use super::super::md::width as w;
 use super::buffer::{put, rput, u};
+use super::foot::key_lines;
 use super::style::theme;
 
 /// Draws `bot`'s waiting messages over the composer, down to `bottom` (the composer, or the background line over
@@ -20,15 +22,34 @@ pub(super) fn queue_band(buf: &mut Buffer, r: Rect, app: &App, bot: &Bot, bottom
         (true, false) => QueueKeys::Ready,
         (true, true) => QueueKeys::AfterEsc,
     };
-    let rows = queued_rows(&app.queued(&bot.id), keys, app.recalls_queued().then_some("Y edits"));
-    let strip_top = bottom.saturating_sub(u(rows.len()));
-    for (i, (text, hint)) in rows.iter().enumerate() {
-        let y = strip_top + u(i);
-        let room = rput(buf, r.right() - 1, y, hint, t.dim).saturating_sub(r.x + 3);
-        put(buf, r.x + 1, y, room, &truncate(text, usize::from(room)), t.secondary);
-    }
-    strip_top
+    let rows = queued_rows(&app.queued(&bot.id), keys, app.recalls_queued().then_some("Y edit"));
+    draw_queued(buf, Rect::new(r.x + 1, r.y, r.width - 2, bottom.saturating_sub(r.y)), &rows, t.text)
 }
+
+/// Draws the queue's `rows` at the bottom of `r`: a message's keys beside it, or under it where they would leave it
+/// fewer than [`WORDS`] cells. Returns the row they start at.
+pub(super) fn draw_queued(buf: &mut Buffer, r: Rect, rows: &[(String, String)], base: Style) -> u16 {
+    let t = theme();
+    let lines: Vec<(&str, String)> = rows
+        .iter()
+        .flat_map(|(text, keys)| {
+            if keys.is_empty() || w(keys) + WORDS < usize::from(r.width) {
+                return vec![(text.as_str(), keys.clone())];
+            }
+            let under = key_lines(keys, r.width).into_iter().map(|keys| ("", keys));
+            std::iter::once((text.as_str(), String::new())).chain(under).collect()
+        })
+        .collect();
+    let top = r.bottom().saturating_sub(u(lines.len())).max(r.y);
+    for (y, (text, keys)) in (top..r.bottom()).zip(&lines) {
+        let end = rput(buf, r.x, r.right(), y, keys, base.patch(t.dim));
+        put(buf, r.x, y, end.saturating_sub(r.x + 1), text, base.patch(t.secondary));
+    }
+    top
+}
+
+/// The fewest cells a waiting message is worth reading in.
+const WORDS: usize = 12;
 
 /// Which keys the queue band names.
 #[derive(Clone, Copy)]
@@ -50,7 +71,8 @@ pub(super) fn queued_rows(queued: &[&Entry], keys: QueueKeys, edit: Option<&str>
     };
     let mut rows: Vec<(String, String)> = if queued.len() > 3 {
         let mut rows: Vec<_> = queued[..2].iter().map(|e| (label(e), String::new())).collect();
-        rows.push((format!("  +{} more", queued.len() - 2), String::new()));
+        let more = fill(&tr("+ {count} more"), &[("count", &(queued.len() - 2).to_string())]);
+        rows.push((format!("  {more}"), String::new()));
         rows
     } else {
         queued.iter().map(|e| (label(e), String::new())).collect()
@@ -58,19 +80,20 @@ pub(super) fn queued_rows(queued: &[&Entry], keys: QueueKeys, edit: Option<&str>
     // `first`: the band's label leads.
     let hint = |first: bool, said: &[&str]| {
         let mut parts: Vec<Cow<str>> = if first { vec![tr("queued")] } else { vec![] };
-        match keys {
-            QueueKeys::Hidden => {}
-            QueueKeys::Ready => parts.extend(said.iter().map(|s| tr(s))),
-            QueueKeys::AfterEsc => parts.extend(std::iter::once("esc".into()).chain(said.iter().map(|s| tr(s)))),
+        if matches!(keys, QueueKeys::AfterEsc) {
+            parts.push("esc".into());
+        }
+        if !matches!(keys, QueueKeys::Hidden) {
+            parts.push(l10n::keys(&said.join(" · ")).into());
         }
         parts.join(" · ")
     };
     match rows.as_mut_slice() {
         [] => {}
-        [only] => only.1 = hint(true, &["S sends now", "D removes"].into_iter().chain(edit).collect::<Vec<_>>()),
+        [only] => only.1 = hint(true, &["S send now", "D remove"].into_iter().chain(edit).collect::<Vec<_>>()),
         [first, .., last] => {
-            first.1 = hint(true, &["S sends this now"]);
-            last.1 = hint(false, &["D removes the last"].into_iter().chain(edit).collect::<Vec<_>>());
+            first.1 = hint(true, &["S send now"]);
+            last.1 = hint(false, &["D remove"].into_iter().chain(edit).collect::<Vec<_>>());
         }
     }
     rows
@@ -95,21 +118,21 @@ mod tests {
         let file = entry("2", serde_json::json!({"attachments": [{"name": "a.png", "size": 1}], "status": "queued"}));
         assert_eq!(queued_rows(&[], QueueKeys::Ready, None), Vec::<(String, String)>::new());
         assert_eq!(
-            queued_rows(&[&one], QueueKeys::Ready, Some("Y edits")),
-            [("› first".to_owned(), "queued · S sends now · D removes · Y edits".to_owned())]
+            queued_rows(&[&one], QueueKeys::Ready, Some("Y edit")),
+            [("› first".to_owned(), "queued · S send now · D remove · Y edit".to_owned())]
         );
         assert_eq!(
             queued_rows(&[&one, &file], QueueKeys::AfterEsc, None),
             [
-                ("› first".to_owned(), "queued · esc · S sends this now".to_owned()),
-                ("› ▤ a.png".to_owned(), "esc · D removes the last".to_owned())
+                ("› first".to_owned(), "queued · esc · S send now".to_owned()),
+                ("› ▤ a.png".to_owned(), "esc · D remove".to_owned())
             ]
         );
         let rows = queued_rows(&[&one, &one, &one, &file], QueueKeys::Ready, None);
         assert_eq!(rows.len(), 3);
-        assert_eq!(rows[2], ("  +2 more".to_owned(), "D removes the last".to_owned()));
+        assert_eq!(rows[2], ("  + 2 more".to_owned(), "D remove".to_owned()));
         // An older host takes neither key: the band only says what waits.
-        let rows = queued_rows(&[&one, &file], QueueKeys::Hidden, Some("Y edits"));
+        let rows = queued_rows(&[&one, &file], QueueKeys::Hidden, Some("Y edit"));
         assert_eq!((rows[0].1.as_str(), rows[1].1.as_str()), ("queued", ""));
     }
 }

@@ -120,6 +120,8 @@ impl Hub {
         v["waiting"] = badge.waiting.into();
         // The one mark the roster shows for it: amber while a card waits, else white while something is unread.
         v["dot"] = json!(crate::hub::Dot::of_chat(badge));
+        // Apps since `lastMine` say "You" in their own language, and drop the one here.
+        v["lastMine"] = last.as_ref().is_some_and(|l| l.author.is_none()).into();
         let preview = last.as_ref().map(|l| match &l.author {
             // A group names who spoke.
             Some(author) if cfg.is_group() => format!("{}: {}", self.bot_name(author), l.text),

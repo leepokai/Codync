@@ -7,8 +7,9 @@ import { HStack, IconSlot, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useModel } from '../../lib/observable'
 import type { BotStore } from '../../store/bot-store'
-import { deviceIcon, errorText, liveClient, relativeDay } from './parts'
+import { deviceIcon, errorText, liveClient } from './parts'
 import { useTr } from '../../lib/use-language'
+import { relativeTime } from '../chat/chat-items'
 
 /** The devices that can use a computer this app manages, each one revocable. */
 export function AuthorizedDevicesSection({ store }: { store: BotStore }) {
@@ -57,7 +58,7 @@ export function AuthorizedDevicesSection({ store }: { store: BotStore }) {
                     <IconSlot width={18} tone="secondary">
                       <Icon name={deviceIcon(device.platform)} size={13} />
                     </IconSlot>
-                    <VStack grow className="settings-stack">
+                    <VStack grow="words" className="settings-stack">
                       <span>{device.name}</span>
                       <Text size="caption" tone="tertiary">{deviceDetail(device, tr)}</Text>
                     </VStack>
@@ -82,6 +83,6 @@ function deviceDetail(device: AuthorizedDevice, tr: (text: string) => string) {
   // Two phrases, not a `{paired} · connected` key: as a template it would also match the routine notice `Routine · connected`.
   if (device.connected) return `${tr(paired)} · ${tr('connected')}`
   if (!device.lastSeenAt) return tr(paired)
-  const when = relativeDay(new Date(device.lastSeenAt))
-  return tr('{paired} · seen {when}').replaceAll('{paired}', () => tr(paired)).replaceAll('{when}', () => when === 'Yesterday' ? tr('Yesterday') : when)
+  const when = relativeTime.day(device.lastSeenAt, tr)
+  return tr('{paired} · seen {when}').replaceAll('{paired}', () => tr(paired)).replaceAll('{when}', () => when)
 }

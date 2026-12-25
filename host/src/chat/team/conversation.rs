@@ -380,6 +380,7 @@ fn seen_from(hub: &Hub, chat: &str, other: Side<'_>) -> (String, Option<String>)
     (seen.unwrap_or_else(|| other_name(hub, other)), app)
 }
 
+// interface-text-ok: the names of two bots
 fn title(first: &str, second: &str) -> String {
     format!("{first} ⇄ {second}")
 }
@@ -624,6 +625,7 @@ pub fn capsules(hub: &Hub, ask: &Ask<'_>) -> Vec<Capsule> {
         let chat = asker.clone().filter(|_| !incoming).unwrap_or_else(|| bot.id.clone());
         let (name, app) = seen_from(hub, &chat, other);
         let own = ask.via == Via::AskChat;
+        // interface-text-ok: the apps draw this capsule from its lead and name, in their own language
         let asked = if incoming { format!("Asked by {name}") } else { format!("Asked {name}") };
         let link = Link {
             conversation: ask.page,

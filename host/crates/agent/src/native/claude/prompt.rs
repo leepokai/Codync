@@ -19,6 +19,7 @@ fn block(b: &Value) -> Option<Value> {
             let resource = &b["resource"];
             let uri = resource["uri"].as_str().unwrap_or_default();
             let text = resource["text"].as_str()?;
+            // interface-text-ok: the agent reads it
             Some(json!({"type": "text", "text": format!("<context ref=\"{uri}\">\n{text}\n</context>")}))
         }
         "resource_link" => {

@@ -12,11 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
@@ -30,7 +27,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -41,7 +37,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -69,6 +64,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -79,11 +76,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import kotlin.math.roundToInt
 
 // Codync's own controls, as CodyncUI `Controls.swift` draws them. Anything with a background
 // fill gets no border line.
@@ -110,10 +109,10 @@ import com.kyant.shapes.RoundedRectangle
 
 /** A filled capsule button: `.buttonStyle(.primary)` (accent) or `.secondary`. */
 @Composable fun PrimaryButton(title: String, modifier: Modifier = Modifier, enabled: Boolean = true, action: () -> Unit) =
-    PrimaryButton(action, modifier, enabled) { Text(tr(title), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    PrimaryButton(action, modifier, enabled) { Text(tr(title), textAlign = TextAlign.Center) }
 
 @Composable fun SecondaryButton(title: String, modifier: Modifier = Modifier, enabled: Boolean = true, action: () -> Unit) =
-    SecondaryButton(action, modifier, enabled) { Text(tr(title), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    SecondaryButton(action, modifier, enabled) { Text(tr(title), textAlign = TextAlign.Center) }
 
 /** `.buttonStyle(.primary)` around any label (the label sets its own font and frame). */
 @Composable fun PrimaryButton(action: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: @Composable () -> Unit) =
@@ -122,10 +121,10 @@ import com.kyant.shapes.RoundedRectangle
 @Composable fun SecondaryButton(action: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: @Composable () -> Unit) =
     StyledButton(Palette.bubbleUser, Palette.text, modifier, enabled, action, label)
 
-/** A small [SecondaryButton] in a one-line row (a status row's Switch back): footnote text, never wrapping. */
+/** A small [SecondaryButton] in a row of text (a status row's Switch back): footnote text. */
 @Composable fun CompactSecondaryButton(title: String, action: () -> Unit) =
     StyledButton(Palette.bubbleUser, Palette.text, Modifier, true, action, {
-        Text(title, style = Type.footnote.medium, maxLines = 1, softWrap = false)
+        Text(title, style = Type.footnote.medium, textAlign = TextAlign.Center)
     }, compact = true)
 
 @Composable private fun StyledButton(fill: Color, ink: Color, modifier: Modifier, enabled: Boolean, action: () -> Unit,
@@ -183,21 +182,38 @@ import com.kyant.shapes.RoundedRectangle
     Box(modifier.semantics(mergeDescendants = true) { contentDescription = label }) { ThinkingOrb(size = size, color = color) }
 }
 
-/** Picks one of a few values side by side: the replacement for `.segmented`. */
+/**
+ * Picks one of a few values side by side, or one under the other where a label's longest word has no room in its share of
+ * the width: the replacement for `.segmented`.
+ */
 @Composable fun <T> SegmentedChoice(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier.fillMaxWidth().clip(Capsule()).background(Palette.bubbleUser).padding(Space.s2)) {
-        val index = options.indexOfFirst { it.first == selection }
-        val segment = (maxWidth - 2.dp * (options.size - 1)) / options.size
-        val thumb by animateDpAsState((segment + 2.dp) * index, Motion.morph(), label = "Thumb")
-        if (index >= 0) Box(Modifier.offset(x = thumb).width(segment).height(36.dp).clip(Capsule()).background(Palette.background))
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
-            for ((id, label) in options) {
-                val on = id == selection
-                Box(Modifier.width(segment).height(36.dp).clip(Capsule())
-                    .selectable(on, role = Role.Tab) { select(id) }, contentAlignment = Alignment.Center) {
-                    Text(tr(label), style = Type.subheadline.medium, color = if (on) Palette.text else Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+    val index = options.indexOfFirst { it.first == selection }
+    val thumb by animateFloatAsState(index.toFloat(), Motion.morph(), label = "Thumb")
+    // Capsules, as long as a label takes one line.
+    val segment = RoundedRectangle(Radius.xl - Space.s2)
+    Layout({
+        Box(Modifier.clip(segment).background(if (index < 0) Color.Transparent else Palette.background))
+        for ((id, label) in options) {
+            val on = id == selection
+            Box(Modifier.clip(segment).selectable(on, role = Role.Tab) { select(id) }.padding(horizontal = Space.s4, vertical = Space.s6),
+                contentAlignment = Alignment.Center) {
+                Text(tr(label), style = Type.subheadline.medium, color = if (on) Palette.text else Palette.secondary, textAlign = TextAlign.Center)
             }
+        }
+    }, modifier.fillMaxWidth().clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleUser).padding(Space.s2)) { parts, constraints ->
+        val labels = parts.drop(1)
+        val gap = Space.s2.roundToPx()
+        val share = (constraints.maxWidth - gap * (labels.size - 1)) / labels.size
+        val stacked = labels.any { it.minIntrinsicWidth(Constraints.Infinity) > share }
+        val width = if (stacked) constraints.maxWidth else share
+        // As tall as the label that wraps onto the most lines.
+        val height = maxOf(36.dp.roundToPx(), labels.maxOf { it.maxIntrinsicHeight(width) })
+        val placed = parts.map { it.measure(Constraints.fixed(width, height)) }
+        layout(constraints.maxWidth, if (stacked) (height + gap) * labels.size - gap else height) {
+            fun Placeable.placeAt(at: Float) = if (stacked) placeRelative(0, ((height + gap) * at).roundToInt())
+                else placeRelative(((width + gap) * at).roundToInt(), 0)
+            placed.first().placeAt(thumb)
+            placed.drop(1).forEachIndexed { at, label -> label.placeAt(at.toFloat()) }
         }
     }
 }
@@ -213,7 +229,7 @@ import com.kyant.shapes.RoundedRectangle
             val fill by animateColorAsState(if (on) Palette.bubbleUser else Color.Transparent, Motion.morph(), label = "Chip")
             Text(tr(label), Modifier.clip(Capsule()).background(fill).selectable(on, role = Role.RadioButton) { select(id) }
                 .padding(horizontal = Space.s12, vertical = Space.s8),
-                style = if (on) Type.subheadline.medium else Type.subheadline, color = if (on) Palette.text else Palette.secondary, maxLines = 1)
+                style = if (on) Type.subheadline.medium else Type.subheadline, color = if (on) Palette.text else Palette.secondary)
         }
     }
 }
@@ -249,20 +265,19 @@ import com.kyant.shapes.RoundedRectangle
 
 /** Shows the current choice in a pill with a chevron and opens the menu: `ChoicePicker`. */
 @Composable fun <T> ChoicePicker(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier,
-    fill: Color = Color.Transparent, label: String? = null, enabled: Boolean = true, wide: Boolean = false) {
+    label: String? = null, enabled: Boolean = true) {
     val rows = options.map { (id, text) -> id to tr(text) }
     val current = rows.firstOrNull { it.first == selection }?.second ?: tr("Choose")
     DropdownMenu({ rows.map { (id, text) -> MenuItem(text, selected = id == selection) { select(id) } } }, modifier,
-        enabled = enabled, label = label?.let { "${tr(it)}: $current" }) {
-        val row = if (wide) {
-            Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).padding(horizontal = Space.s16, vertical = Space.s16)
-        } else {
-            Modifier.then(if (fill == Color.Transparent) Modifier.outline() else Modifier).pill(fill)
-        }
-        Row(row, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-            Text(current, Modifier.weight(1f, fill = wide), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
-        }
+        enabled = enabled, label = label?.let { "${tr(it)}: $current" }) { ChoicePill(current) }
+}
+
+/** What a menu of choices opens from: the one picked ([value], as it shows) in a pill, and a chevron. */
+@Composable fun ChoicePill(value: String) {
+    Row(Modifier.outline().pill(Color.Transparent), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+        // A choice of the app's own fits on two lines; a name someone gave may be longer.
+        Text(value, Modifier.weight(1f, fill = false), style = Type.body, color = Palette.text, maxLines = 2)
+        Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
     }
 }
 
@@ -310,16 +325,12 @@ class CardRows internal constructor() {
     val folded = fold != null && fold in foldedKeys
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "fold")
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
-        if (title != null) Row(Modifier.padding(start = Space.s2), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-            if (fold != null) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.plainButton { toggleFold(fold) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-                    SectionHeading(title)
-                    Symbol("chevron.down", Modifier.rotate(turn), size = 10.dp, tint = Palette.tertiary)
-                }
-            } else SectionHeading(title, Modifier.weight(1f))
-            if (!folded) accessory()
-        }
+        if (title != null) WordsRow(Modifier.padding(start = Space.s2), gap = Space.s8, words = {
+            if (fold != null) Row(Modifier.plainButton { toggleFold(fold) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+                SectionHeading(title, Modifier.weight(1f, fill = false))
+                Symbol("chevron.down", Modifier.rotate(turn), size = 10.dp, tint = Palette.tertiary)
+            } else SectionHeading(title)
+        }) { if (!folded) accessory() }
         AnimatedVisibility(!folded, enter = expandVertically(Motion.layout()) + fadeIn(Motion.fade()), exit = shrinkVertically(Motion.layout()) + fadeOut(Motion.fade())) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().cardGroup(style)) {
@@ -389,28 +400,14 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     Box(modifier.fillMaxWidth().height(px).background(Palette.border))
 }
 
-/**
- * Label on the left, value on the right: the replacement for `LabeledContent`. A long value (a
- * language's full name) takes at most 60% of the row and truncates, so the label never breaks mid-word.
- */
-@Composable fun ValueRow(label: String, modifier: Modifier = Modifier, detail: String? = null, value: @Composable () -> Unit) {
-    Layout({
-        Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Text(tr(label), style = Type.body, color = Palette.text)
-            if (detail != null) Text(tr(detail), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f), color = Palette.secondary)
-        }
+/** Label on the left, value on the right, or under the label where that has no room left: the replacement for `LabeledContent`. */
+@Composable fun ValueRow(label: String, modifier: Modifier = Modifier, detail: String? = null, value: @Composable () -> Unit) =
+    WordsRow(modifier, words = {
+        Text(tr(label), style = Type.body, color = Palette.text)
+        if (detail != null) Text(tr(detail), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f), color = Palette.secondary)
+    }) {
         CompositionLocalProvider(LocalContentColor provides Palette.secondary, LocalTextStyle provides Type.body.copy(color = Palette.secondary)) { value() }
-    }, modifier.fillMaxWidth()) { (labels, values), constraints ->
-        val width = constraints.maxWidth
-        val shown = values.measure(Constraints(maxWidth = (width * 0.6f).toInt()))
-        val text = labels.measure(Constraints(maxWidth = (width - shown.width - 12.dp.roundToPx()).coerceAtLeast(0)))
-        val height = maxOf(text.height, shown.height)
-        layout(width, height) {
-            text.place(0, (height - text.height) / 2)
-            shown.place(width - shown.width, (height - shown.height) / 2)
-        }
     }
-}
 
 @Composable fun ValueRow(label: String, value: String, modifier: Modifier = Modifier, detail: String? = null) =
     ValueRow(label, modifier, detail) { Text(tr(value), style = Type.body, color = Palette.secondary) }
@@ -485,10 +482,19 @@ private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, si
 /** An outlined value pill, like ChatGPT's settings dropdowns (outline or fill, never both). */
 @Composable fun Modifier.outline() = border(1.dp, Palette.border, RoundedRectangle(Radius.s))
 
-/** A chip's label in a row of chips (a chat's model chip, New thread's bot and model; iOS `ChipLabel`): [content], then a small chevron. */
+/** A chip's label in a row of chips (a chat's model chip, New thread's bot and model; iOS `ChipLabel`): [content], then a small
+ *  chevron, for which a long name makes room. */
 @Composable fun ChipLabel(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Row(modifier.height(34.dp).padding(horizontal = Space.s8), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
-        content()
+    Layout({
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4), content = content)
         Symbol("chevron.down", size = 9.dp, tint = Palette.tertiary)
+    }, modifier.height(34.dp).padding(horizontal = Space.s8)) { (words, chevron), constraints ->
+        val end = chevron.measure(Constraints())
+        val gap = Space.s4.roundToPx()
+        val said = words.measure(constraints.copy(minWidth = 0, minHeight = 0).offset(horizontal = -end.width - gap))
+        layout(said.width + gap + end.width, constraints.maxHeight) {
+            said.placeRelative(0, (constraints.maxHeight - said.height) / 2)
+            end.placeRelative(said.width + gap, (constraints.maxHeight - end.height) / 2)
+        }
     }
 }

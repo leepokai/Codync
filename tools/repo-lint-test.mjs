@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { designValues, fixed, PHONES, phoneTokens } from './phone-design-values.mjs'
+import { textFit } from './phone-text-fit.mjs'
 import { CATALOG } from './phrases.mjs'
 import { lint } from './repo-lint.mjs'
 
@@ -56,6 +57,7 @@ try {
   }
   for (const [path, text] of Object.values(scale)) write(path, text)
   write('host/src/prompt/tag.rs', '    Handoff => "handoff",\n    CodyncNote => "codync_note",\n')
+  write('host/src/tui/a.rs', 'let day = at.format("%Y-%m-%d");\n')
   write('host/src/prompt/element.rs', 'format!("<{name}>[Codync: x]")\n')
   // Rust slices and paths, other markup and comments aren't prompt text.
   write('host/src/f.rs', 'fn f(t: &[Task], r: Option<handoff::Reason>) {}\nlet s = "<div><handoffs>";\n/// A `<handoff>` and a [Codync: note].\n')
@@ -202,26 +204,61 @@ try {
         '/* .padding(7.dp) */', 'Text(".padding(7.dp)")', 'Modifier.offset(y = (-3).dp)'],
     },
   }
-  for (const [language, { view, wrong, right }] of Object.entries(phones)) {
-    const values = () => lint(repo).find(([{ name }]) => name === 'design-values')?.[1] ?? []
-    for (const [line, says] of wrong) {
+  // And nothing there keeps a text from wrapping or ending in "…"; the message names what to write.
+  const texts = {
+    swift: {
+      view: phones.swift.view,
+      wrong: [
+        ['Text(name).fixedSize()', 'put what stands after words in `WordsRow`'],
+        ['Text(name).fixedSize(horizontal: true, vertical: false)', '`.layoutPriority(1)`'],
+        ['Image(systemName: "link").frame(width: 18)', '`.fixedTextSize()` before the `.frame`'],
+        ['Image(systemName: on ? "a" : "b").font(.body.weight(.medium)).foregroundStyle(ink).frame(width: 44, height: 44)', '`.fixedTextSize()` before the `.frame`'],
+        ['Image(systemName: "link")\n  // its slot\n  .frame(width: 18)', '`.fixedTextSize()` before the `.frame`'],
+      ],
+      right: ['Text(name).lineLimit(1)', 'Text(note).fixedSize(horizontal: false, vertical: true)', '// Text(name).fixedSize()', 'Text(".fixedSize()")',
+        'Image(systemName: "link").font(.body)', 'Image(systemName: "link").font(.body).fixedTextSize().frame(width: 18)', 'Image(systemName: "link").font(.system(size: 9)).frame(width: 18)',
+        'Image(systemName: "link").resizable().frame(width: 18)', 'Image(systemName: "link").frame(minWidth: 18)', 'Image(systemName: "link")\nText(name).frame(width: 18)'],
+    },
+    kotlin: {
+      view: phones.kotlin.view,
+      wrong: [
+        ['import androidx.compose.material3.Text', 'import `com.codync.android.design.Text`'],
+        ['import androidx.compose.material3.*', 'import `com.codync.android.design.Text`'],
+        ['import androidx.compose.foundation.text.BasicText', 'import `com.codync.android.design.Text`'],
+        ['androidx.compose.material3.Text(name)', 'import `com.codync.android.design.Text`'],
+        ['Text(name, maxLines = 1, overflow = TextOverflow.Clip)', 'leave `overflow` out'],
+        ['Text(name, softWrap = false)', '`maxLines = 1` ends it in "…"'],
+        ['Text(name, Modifier.wrapContentWidth(Alignment.Start, unbounded = true))', 'let the text wrap'],
+      ],
+      right: ['import com.codync.android.design.Text', 'import androidx.compose.material3.TextField', 'Text(name, maxLines = 1)', '// softWrap = false', 'Text("softWrap = false")',
+        'Modifier.wrapContentHeight(Alignment.Top, unbounded = true)'],
+    },
+  }
+  const tokensOf = (language) => Object.fromEntries(['Space', 'Radius'].map((group) => [group.toLowerCase(), phoneTokens(scale[language][1], PHONES[language], group)]))
+  const rules = [['design-values', phones, (text, language) => designValues(text, language, tokensOf(language))], ['text-fit', texts, textFit]]
+  for (const [rule, cases, read] of rules) {
+    for (const [language, { view, wrong, right }] of Object.entries(cases)) {
+      const said = (text) => read(`${text}\n`, language).map(({ line, message }) => `${line}: ${message}`)
+      for (const [line, says] of wrong) {
+        const found = said(`first\n${line}`)
+        check(found.length === 1 && found[0].startsWith('2: ') && found[0].includes(says), `${line} says "${says}": ${found}`)
+      }
+      check(!said(right.join('\n')).length, `${rule} in ${language}: lets what is right, comments and words pass: ${said(right.join('\n'))}`)
+      // An exception says why, on its line or the line above.
+      const [[line]] = wrong
+      const reason = `${rule.replace(/s$/, '')}-ok:`
+      for (const [excuse, passes] of [[`${line} // ${reason} drawn`, true], [`// ${reason} drawn\n${line}`, true], [`${line} // ${reason}`, false]]) {
+        check(!said(excuse).length === passes, `${excuse} ${passes ? 'passes' : 'fails'}: ${said(excuse)}`)
+      }
+      // The repository's lint runs it on the phone's sources.
       write(view, `first\n${line}\n`)
-      check(values().length === 1 && values()[0].startsWith(`${view}:2: `) && values()[0].includes(says), `${line} says "${says}": ${values()}`)
+      const found = lint(repo).find(([{ name }]) => name === rule)?.[1] ?? []
+      check(found.length === 1 && found[0].startsWith(`${view}:2: `), `${rule} runs on ${language}: ${found}`)
+      rmSync(join(repo, view))
     }
-    write(view, `${right.join('\n')}\n`)
-    check(!values().length, `${language}: lets tokens, sizes, comments and words pass: ${values()}`)
-    // An exception says why, on its line or the line above.
-    for (const [excuse, passes] of [[`${wrong[0][0]} // design-value-ok: drawn`, true], [`// design-value-ok: drawn\n${wrong[0][0]}`, true], [`${wrong[0][0]} // design-value-ok:`, false]]) {
-      write(view, `${excuse}\n`)
-      check(!values().length === passes, `${excuse} ${passes ? 'passes' : 'fails'}: ${values()}`)
-    }
-    rmSync(join(repo, view))
   }
   // `--fix` writes a number that a token holds as that token, and imports it.
-  const fix = (language, text, file) => {
-    const tokens = Object.fromEntries(['Space', 'Radius'].map((group) => [group.toLowerCase(), phoneTokens(scale[language][1], PHONES[language], group)]))
-    return fixed(text, language, designValues(text, language, tokens), file)
-  }
+  const fix = (language, text, file) => fixed(text, language, designValues(text, language, tokensOf(language)), file)
   check(fix('swift', 'view.padding(.top, min(items.count, 2) > 1 ? 8 : 0)', phones.swift.view).includes('min(items.count, 2) > 1 ? Space.s8 : 0'), 'fixes lengths only in a conditional')
   check(fix('swift', 'import SwiftUI\nview.padding(8).padding(9)\n', phones.swift.view) === 'import CodyncKit\nimport SwiftUI\nview.padding(Space.s8).padding(9)\n', 'fixes and imports in Swift')
   check(fix('kotlin', 'package a\n\nimport androidx.compose.ui.unit.dp\nimport b.C\n\nval x = PaddingValues(8.dp, 2.dp)\n', phones.kotlin.view)
@@ -248,6 +285,27 @@ try {
   write('tools/pr-gate.py', 'time.sleep(30)\n')
   check(!names().includes('fixed-sleep'), `lets a reasoned sleep and other code sleep: ${names()}`)
   for (const path of ['tools/ci-e2e-x.sh', 'apps/android/app/src/androidTest/T.kt', 'tools/pr-gate.py']) rmSync(join(repo, path))
+  // What the system writes names the app's locale on its line; a literal one is another language than the app's too.
+  const formats = {
+    'apps/ios/Kit/Sources/CodyncUI/D.swift': {
+      found: ['Text(date.formatted(date: .abbreviated, time: .shortened))', 'let f = DateFormatter()', 'let f = ByteCountFormatter()'],
+      passed: ['Text(date.formatted(Date.FormatStyle(date: .abbreviated, locale: locale)))', 'Text(taken.formatted(.time(pattern: .minuteSecond)))', 'let g = DateFormatter() // app-format-ok: reads English'] },
+    'apps/android/app/src/main/D.kt': {
+      found: ['val a = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)', 'DateUtils.getRelativeTimeSpanString(at)', 'val b = DateTimeFormatter.ofPattern("MMM d", Locale.US)',
+        'val e = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)'],
+      passed: ['val c = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)', 'import java.text.DateFormatSymbols', '// app-format-ok: reads English', 'val d = DateTimeFormatter.ofPattern("MMM d", Locale.US)'] },
+    'apps/desktop/src/d.ts': {
+      found: ['at.toLocaleTimeString()', "new Intl.NumberFormat(undefined, { style: 'unit' })", "at.toLocaleString('en-US')"],
+      passed: ["at.toLocaleTimeString(dateLocale, { timeStyle: 'short' })", 'Intl.DateTimeFormat().resolvedOptions().timeZone', 'const dates = new Map<string, Intl.DateTimeFormat>()'] },
+    'host/src/tui/d.rs': {
+      found: ['at.format("%b %-d")', 'at.format("%-I:%M %p")'],
+      passed: ['at.format("%Y-%m-%d %H:%M")', 'day.format_localized(format, language)'] },
+    'apps/desktop/src/d.test.ts': { found: [], passed: ['at.toLocaleTimeString()'] },
+  }
+  for (const [path, { found, passed }] of Object.entries(formats)) write(path, `${[...found, ...passed].join('\n')}\n`)
+  const flagged = lint(repo).find(([check]) => check.name === 'app-format')?.[1].map((line) => line.replace(/^.+?:\d+:/, '')).sort()
+  check(flagged?.join('\n') === Object.values(formats).flatMap(({ found }) => found).sort().join('\n'), `flags what the system writes in its own language, no more: ${flagged}`)
+  for (const path of Object.keys(formats)) rmSync(join(repo, path))
   // The agents' instructions wait for CI through pr-gate.py --watch; a line naming a polling command says why.
   for (const poll of ['gh pr checks 1 --watch', 'gh run watch <id> --exit-status', 'gh event listen --resource x',
     'sleep 60', 'python3 tools/pr-gate.py <n> --wait 540 --approve-ci <sha>', '${gate} 12 --wait 540']) {

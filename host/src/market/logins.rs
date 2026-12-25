@@ -42,7 +42,7 @@ pub fn get(store: &Store, id: &str) -> Result<Login> {
     all(store)?
         .into_iter()
         .find(|l| l.id == id)
-        .ok_or_else(|| anyhow!("No saved login `{id}`; ask for one with request_login"))
+        .ok_or_else(|| anyhow!("no saved login `{id}`; ask for one with request_login"))
 }
 
 pub fn list(store: &Store) -> Result<Value> {
@@ -62,10 +62,10 @@ pub fn normalize_site(site: &str) -> String {
 pub fn save(store: &Store, site: &str, username: &str, password: &str) -> Result<Login> {
     let site = normalize_site(site);
     if site.is_empty() || site.len() > 200 {
-        bail!("Give the website or app this login is for");
+        bail!("give the website or app this login is for");
     }
     if password.is_empty() || password.len() > 4096 || username.len() > 512 {
-        bail!("Invalid password");
+        bail!("invalid password");
     }
     let mut items = all(store)?;
     let username = username.trim().to_owned();

@@ -2,6 +2,7 @@ import { TextArea, TextInput } from '../../components/Primitives'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Screen } from '@shared/analytics'
+import { appFormat } from '@shared/app-format'
 import { Button, IconButton } from '../../components/Controls'
 import { Dialog } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
@@ -22,7 +23,7 @@ import { WorkflowChat } from './WorkflowChat'
 import { ChatSidePanel, useSidePanelWidth } from '../chat/ChatSidePanel'
 import type { BotRef } from '../../lib/bot-ref'
 import type { RosterItem } from '../../store/app-model'
-import { cloneGraphNewIds, copyTitle, emptyGraph, latestStepByNode, type Graph, type RunDetail, type RunSummary, type WorkflowDetail, type WorkflowStep, type WorkflowVersion } from './workflow'
+import { cloneGraphNewIds, copyTitle, emptyGraph, latestStepByNode, runStatusLabel, stepTitle, type Graph, type RunDetail, type RunSummary, type WorkflowDetail, type WorkflowStep, type WorkflowVersion } from './workflow'
 import './workflows.css'
 
 /** What the canvas keeps beside the chat. */
@@ -411,14 +412,14 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
         <div className="workflow-calls">
           {calls.map((step) => (
             <VStack key={step.id} gap={4}>
-              <Text weight="semibold">{step.title || step.kind}</Text>
+              <Text weight="semibold">{stepTitle(step, tr)}</Text>
               {step.status === 'approval' ? (
                 <HStack gap={8}>
                   <Button onClick={() => void decide(step.id, true)}>Approve</Button>
                   <Button onClick={() => void decide(step.id, false)}>Reject</Button>
                 </HStack>
               ) : (
-                <Text tone={runTone(step.status)}>{step.status}</Text>
+                <Text tone={runTone(step.status)}>{tr(runStatusLabel(step.status))}</Text>
               )}
             </VStack>
           ))}
@@ -578,7 +579,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     setPreviewId(version.id)
     setViewed(null)
     setVersionGraph(snapshot)
-    setVersionLabelText(tr('Version {revision} · Saved {time}').replaceAll('{revision}', String(version.revision)).replaceAll('{time}', new Date(version.createdAt).toLocaleString()))
+    setVersionLabelText(tr('Version {revision} · Saved {time}').replaceAll('{revision}', String(version.revision)).replaceAll('{time}', appFormat.dateTime(version.createdAt)))
   }
 
   function showCurrent() {

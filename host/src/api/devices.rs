@@ -169,7 +169,7 @@ impl RejectCode {
 
     pub fn message(self) -> &'static str {
         match self {
-            Self::Unauthorized => "This device isn't allowed on this computer. Pair it again.",
+            Self::Unauthorized => "This device isn't allowed on the computer. Pair it again.",
             Self::Revoked => "This device's access was removed on the computer.",
             Self::LeaseExpired => "The computer can't confirm this device's access right now. Try again shortly.",
             Self::BadSignature => "The device's signature didn't check out.",

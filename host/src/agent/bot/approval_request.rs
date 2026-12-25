@@ -167,7 +167,7 @@ mod tests {
         );
         let patch = card["diffs"][0]["patch"].as_str().expect("a patch");
         let shown = patch.lines().count() - 1;
-        assert!(patch.ends_with(&format!("… {} more lines", 10_000 - shown)), "{:?}", patch.lines().last());
+        assert!(patch.ends_with(&format!("… +{}", 10_000 - shown)), "{:?}", patch.lines().last());
         assert!(cut);
     }
 

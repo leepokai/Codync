@@ -9,6 +9,6 @@ import Testing
     let olderHost = try JSONDecoder().decode(PushAlert.self, from: Data(#"{"title":"Reviewer","body":"All tests passed."}"#.utf8))
     #expect(olderHost.subtitle == nil)
     #expect(olderHost.from == nil)
-    let group = try JSONDecoder().decode(PushAlert.self, from: Data(#"{"title":"Bob in Team","body":"Done.","from":"b"}"#.utf8))
+    let group = try JSONDecoder().decode(PushAlert.self, from: Data(#"{"title":"Bob · Team","body":"Done.","from":"b"}"#.utf8))
     #expect(group.from == "b")
 }

@@ -8,6 +8,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{After, App, Editor, Overlay, copy, cycle};
+use super::Scroll;
 use crate::access::{Kind, Level};
 
 /// The groups of the access rules the sheet lists before the apps and their rules: the host's kind, its name, what it is.
@@ -134,6 +135,8 @@ pub struct McpSheet {
     /// The access rules, grouped, as the network view last brought them (`accessRules`).
     pub rules: Value,
     pub cursor: usize,
+    /// How far on from it the page shows.
+    pub scroll: Scroll,
     pub step: McpStep,
     pub error: Option<String>,
     /// Changes waiting for the one the host is taking now: sent one at a time, so they land in the order made.
@@ -425,6 +428,7 @@ impl App {
             }
             (McpReply::Created, Ok(v)) => {
                 s.step = McpStep::Token(v["command"].as_str().unwrap_or_default().to_owned());
+                s.scroll = Scroll::default();
                 self.call("mcpClients", json!({}), After::Mcp(McpReply::View));
             }
             (McpReply::Changed, Ok(_)) => {}
@@ -432,6 +436,16 @@ impl App {
     }
 
     pub(in crate::tui) fn mcp_key(&mut self, mut s: Box<McpSheet>, k: KeyEvent) -> Option<Overlay> {
+        let read_on = match &s.step {
+            // The list's rows come first, and any key answers whether to revoke.
+            McpStep::List | McpStep::Revoke(_) => false,
+            McpStep::Token(_) => s.scroll.key(k),
+            McpStep::Name(_) | McpStep::NewRule(_) => s.scroll.form_key(k),
+        };
+        if read_on {
+            return Some(Overlay::Mcp(s));
+        }
+        let shown = std::mem::discriminant(&s.step);
         s.step = match std::mem::take(&mut s.step) {
             McpStep::List => return self.mcp_list_key(s, k),
             McpStep::Name(name) => self.mcp_name_key(&mut s, name, k),
@@ -444,6 +458,10 @@ impl App {
                 McpStep::List
             }
         };
+        // Another step starts at its top.
+        if std::mem::discriminant(&s.step) != shown {
+            s.scroll = Scroll::default();
+        }
         Some(Overlay::Mcp(s))
     }
 
@@ -559,12 +577,16 @@ impl App {
 
     fn mcp_list_key(&mut self, mut s: Box<McpSheet>, k: KeyEvent) -> Option<Overlay> {
         let app = s.cursor.checked_sub(s.rows_before_apps()).and_then(|i| s.apps().get(i).map(|a| (*a).clone()));
+        let rows = s.rows();
+        let McpSheet { scroll, cursor, .. } = &mut *s;
+        if scroll.rows_key(cursor, rows, k) {
+            return Some(Overlay::Mcp(s));
+        }
+        s.scroll = Scroll::default();
         match k.code {
             // It stays open until every change it sent has landed, so closing it never drops one.
             KeyCode::Esc | KeyCode::Char('q') if s.saving() => self.flash("Saving…"),
             KeyCode::Esc | KeyCode::Char('q') => return None,
-            KeyCode::Up | KeyCode::Char('k') => s.cursor = s.cursor.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => s.cursor = (s.cursor + 1).min(s.rows().saturating_sub(1)),
             KeyCode::Char('n') => s.step = McpStep::Name(Editor::default()),
             KeyCode::Char('a') => s.step = McpStep::NewRule(self.rule_draft(&s)),
             KeyCode::Left | KeyCode::Right | KeyCode::Char('h' | 'l') => {
@@ -603,6 +625,8 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::app::test_app;
+    use super::super::network::tests::key;
     use super::*;
 
     fn rules() -> Value {
@@ -668,6 +692,27 @@ mod tests {
         sheet.cursor = 0;
         let (_, body) = sheet.delete_selected().unwrap();
         assert_eq!(body["rows"].as_array().unwrap().len(), 3, "a rule naming one bot goes");
+    }
+
+    #[tokio::test]
+    async fn the_list_shows_its_picked_row_again_after_a_token_page_read_to_its_end() {
+        let mut app = test_app();
+        let sheet = McpSheet {
+            data: Some(json!({"clients": []})),
+            rules: rules(),
+            step: McpStep::Token("claude mcp add codync".into()),
+            ..McpSheet::default()
+        };
+        sheet.scroll.max.set(9);
+        sheet.scroll.page.set(4);
+        let Some(Overlay::Mcp(sheet)) = app.mcp_key(Box::new(sheet), key(KeyCode::PageDown)) else {
+            panic!("kept open")
+        };
+        let Some(Overlay::Mcp(sheet)) = app.mcp_key(sheet, key(KeyCode::Char('y'))) else { panic!("kept open") };
+        assert_eq!(sheet.scroll.at(), 2, "copying the command doesn't lose the place");
+        let Some(Overlay::Mcp(sheet)) = app.mcp_key(sheet, key(KeyCode::Enter)) else { panic!("kept open") };
+        assert!(matches!(sheet.step, McpStep::List));
+        assert_eq!(sheet.scroll.top, None, "the list starts at the row that is picked");
     }
 
     #[test]

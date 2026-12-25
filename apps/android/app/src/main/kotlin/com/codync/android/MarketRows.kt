@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +33,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -48,25 +48,30 @@ import com.kyant.shapes.RoundedRectangle
 
 // The Extensions page's building blocks (iOS `MarketRows`): rows, agent cards and logos.
 
-/** One catalog item: its icon, name and line, then Add (or a check once added). */
+/**
+ * One catalog item: its icon, name and line, then Add (or a check once added). [own]: the app's own words (a connector or a
+ * skill of your own), which take the lines they need, where a listed item's name and description keep to one each.
+ */
 @Composable internal fun MarketRow(title: String, subtitle: String, added: Boolean, busy: Boolean = false, addLabel: String = "Add",
-    open: (() -> Unit)? = null, icon: @Composable () -> Unit, add: () -> Unit) {
+    own: Boolean = false, open: (() -> Unit)? = null, icon: @Composable () -> Unit, add: () -> Unit) {
     // The whole row opens the item's details; without it the row does what its button does.
     val rowAction = open ?: if (added || busy) null else add
     Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).then(if (rowAction != null) Modifier.plainButton(action = rowAction) else Modifier)
         .padding(horizontal = Space.s12, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
         Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { icon() }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Text(tr(title), style = Type.body.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(tr(subtitle), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        when {
-            busy -> Box(Modifier.width(60.dp), contentAlignment = Alignment.Center) { ThinkingOrb(size = 18.dp, color = Palette.secondary) }
-            added -> Box(Modifier.width(60.dp), contentAlignment = Alignment.Center) {
-                Symbol("checkmark", size = 16.dp, tint = Palette.secondary, contentDescription = tr("Added"))
+        val lines = if (own) Int.MAX_VALUE else 1
+        WordsRow(Modifier.weight(1f), words = {
+            Text(tr(title), style = Type.body.medium, color = Palette.text, maxLines = lines)
+            Text(tr(subtitle), style = Type.subheadline, color = Palette.secondary, maxLines = lines)
+        }) {
+            when {
+                busy -> Box(Modifier.width(60.dp), contentAlignment = Alignment.Center) { ThinkingOrb(size = 18.dp, color = Palette.secondary) }
+                added -> Box(Modifier.width(60.dp), contentAlignment = Alignment.Center) {
+                    Symbol("checkmark", size = 16.dp, tint = Palette.secondary, contentDescription = tr("Added"))
+                }
+                else -> Text(tr(addLabel), Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(action = add)
+                    .padding(horizontal = Space.s16, vertical = Space.s8), style = Type.subheadline.semibold, color = Palette.text)
             }
-            else -> Text(tr(addLabel), Modifier.clip(Capsule()).background(Palette.bubbleAgent).plainButton(action = add)
-                .padding(horizontal = Space.s16, vertical = Space.s8), style = Type.subheadline.semibold, color = Palette.text)
         }
     }
 }
@@ -97,7 +102,7 @@ import com.kyant.shapes.RoundedRectangle
                     AgentSetup.State.NeedsInput -> Symbol("exclamationmark.bubble.fill", size = 13.dp, tint = Palette.attention)
                     else -> {}
                 }
-                Text(tr(status), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr(status), style = Type.caption, color = Palette.secondary, textAlign = TextAlign.Center)
             }
         }
     }
@@ -189,7 +194,7 @@ internal fun serviceDomain(website: String?, name: String, registryName: String?
             failed = runCatching { uri.openUri(url) }.isFailure
             if (!failed) opened()
         }, style = style.copy(textDecoration = TextDecoration.Underline),
-        color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        color = Palette.text)
 }
 
 /** A quiet "nothing here" message. */

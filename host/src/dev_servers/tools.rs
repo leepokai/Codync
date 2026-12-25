@@ -123,12 +123,12 @@ async fn start(hub: &Arc<Hub>, caller: &str, bot: &str, args: &Value) -> Result<
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
         .or_else(|| Path::new(&folder).file_name().map(|name| name.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "dev server".to_owned());
+        .unwrap_or_else(|| folder.clone());
     let ask = Ask {
         kind: Kind::DevServer,
-        detail: format!("{command}\n{folder}"),
+        detail: format!("Folder: {folder}\nCommand:\n{command}"),
+        title: format!("Start dev server: {name}"),
         payload: json!({"bot": bot, "name": name, "command": command, "folder": folder}),
-        title: "Start a dev server".to_owned(),
         gate: Gate::Own(OwnAction::DevServer, &cfg),
         deadline: actions::deadline(),
     };

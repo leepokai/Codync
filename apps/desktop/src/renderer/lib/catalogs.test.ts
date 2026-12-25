@@ -57,7 +57,7 @@ const SCRIPTS: Record<string, RegExp> = { ja: /[\p{sc=Hira}\p{sc=Kana}\p{sc=Han}
 /** Names, units and what is typed, which a language may keep in Latin letters. */
 const KEPT = new Set([
   'Apple', 'English', 'Google', 'Linux', 'Mac', 'Anthropic Console', 'Codync Cloud', 'Codync Screen', 'Dynamic Island', 'Live Activity', 'Secret Service',
-  'App', 'Artifact', 'Bot', 'CLI', 'Cron', 'Dev servers', 'Event box', 'Git repository', 'OK', 'Pull request #{number}, {status}', 'Regex', 'Shell', 'Threads', 'URL', 'Webhook',
+  'App', 'Artifact', 'Bot', 'CLI', 'Cron', 'Dev servers', 'Event box', 'Git repository', 'OK', 'Pull request #{number}, {status}', 'Regex', 'Shell', 'Thread', 'Threads', 'URL', 'Webhook',
   'API_KEY=…', 'Authorization: Bearer …', 'Zero KB', '{count} tokens', '{count} / 2,000 tokens',
 ])
 
@@ -69,8 +69,11 @@ test('a translation is in its own language: none is left in English, or in the l
 })
 
 test('a translation keeps no English words, except a name and what is typed as it stands', () => {
-  // The message is sent to an assistant as it is, so every language quotes it in English.
-  const kept = new Set(['Send it: “Export my agents for Codync”'])
+  // The message is sent to an assistant as it is, and `Log in with Google` is what the agent calls that sign-in, so every language quotes them in English.
+  const kept = new Set([
+    'Send it: “Export my agents for Codync”',
+    'Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then sign in from Codync with Log in with Google.',
+  ])
   // Among Latin letters a word tells only when no other language has it; elsewhere three in a row do.
   const latin = /\b(?:the|and|your|you|with|this|that|until|which|isn't|can't|couldn't)\b/
   const others = /(?<![\w/.-])[a-z']+ [a-z']+ [a-z']+(?![\w/.-])/
@@ -92,6 +95,15 @@ test('a translation that names a control calls it what the app shows on it', () 
   assert.deepEqual(wrong, [], 'use the name the app shows, so people find it')
 })
 
+test('what goes ahead is called otherwise than what cancels', () => {
+  // `Undo` never stands beside `Cancel`, and some languages have one word for both.
+  const same = languages.flatMap((locale) => {
+    const catalog = read(locale)
+    return Object.keys(catalog).filter((key) => catalog[key] === catalog.Cancel && !['Cancel', 'Undo'].includes(key)).map((key) => `${locale}: ${key} → ${catalog[key]}`)
+  })
+  assert.deepEqual(same, [], 'use another word: in a question both buttons would read the same')
+})
+
 test("every What's new phrase is translated in every catalog, and the clips beside the file are the ones it names, each under 300 KB", () => {
   const folder = new URL('../../../CodyncUI/Resources/Announcements/', directory)
   const clips = readdirSync(folder).filter((name) => name.endsWith('.mp4'))
@@ -102,22 +114,4 @@ test("every What's new phrase is translated in every catalog, and the clips besi
     const catalog = read(locale)
     for (const note of phrases(announcements)) assert.ok(Object.hasOwn(catalog, note), `${locale}: ${note}`)
   }
-})
-
-// The desktop's and the phones' own text is held to the catalogs by their lint rules: interface/text here,
-// interface-text in tools/repo-lint.mjs (docs/guides/localization.md#what-is-checked).
-test('every literal phrase the terminal app translates has a catalog entry (#488)', () => {
-  const root = new URL('../../../../../host/src/tui/', import.meta.url)
-  const catalog = read('zh-Hans')
-  const missing: string[] = []
-  for (const path of readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((path) => path.endsWith('.rs') && !/Tests?\b|_tests\.rs$/.test(path))) {
-    for (const [, literal] of readFileSync(new URL(path, root), 'utf8').matchAll(/\btr\("((?:\\.|[^"\\\n])+)"\)/g)) {
-      // No words to translate: a bullet, a cron line, the product name.
-      if (!/[a-z]/.test(literal) || literal === 'Codync') continue
-      const key = literal.replace(/\\(.)/g, (_, char: string) => (char === 'n' ? '\n' : char))
-      // The terminal retries a miss trimmed.
-      if (!Object.hasOwn(catalog, key) && !Object.hasOwn(catalog, key.trim())) missing.push(`${path}: ${key}`)
-    }
-  }
-  assert.deepEqual(missing.sort(), [])
 })

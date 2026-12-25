@@ -1,5 +1,6 @@
 import { test, expect, type Locator } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
+import { isCut } from '../src/renderer/lib/cut-text.ts'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, setPref, toolCallAgent } from './sandbox.ts'
 
@@ -9,17 +10,13 @@ const longActivity = 'cd "/Users/example/.codync/bots/0bcd2c28-ac38-4db8-b932-4e
 const longAgent = toolCallAgent([{ kind: 'execute', title: longActivity }])
 
 /** Whether the pill's activity line ends inside the pill, is ellipsized, and leaves nothing painted outside. */
-const fits = (pill: Locator) =>
-  pill.evaluate((el) => {
-    const activity = el.querySelector('.working-status .truncate')!
-    const text = activity.getBoundingClientRect()
-    const box = el.getBoundingClientRect()
-    return {
-      inside: text.right <= box.right + 0.5,
-      truncated: activity.scrollWidth > activity.clientWidth,
-      contained: el.scrollWidth <= el.clientWidth,
-    }
-  })
+const fits = async (pill: Locator) => ({
+  ...await pill.evaluate((el) => ({
+    inside: el.querySelector('.working-status .truncate')!.getBoundingClientRect().right <= el.getBoundingClientRect().right + 0.5,
+    contained: el.scrollWidth <= el.clientWidth,
+  })),
+  truncated: await pill.locator('.working-status .truncate').first().evaluate(isCut),
+})
 
 test('a long activity truncates inside the working pill', async () => {
   const { browser, page } = await attach()

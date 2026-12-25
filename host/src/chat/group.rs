@@ -25,7 +25,7 @@ use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::routines::Begun;
 use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, LimitKey, Store};
 use anyhow::{Result, anyhow, bail};
@@ -44,9 +44,11 @@ pub(super) const HISTORY_LINES: i64 = 24;
 pub(super) const LINE_CHARS: usize = 2000;
 pub(super) const PASS: &str = "(pass)";
 /// When a bot reacts, in a room and on a page.
+// interface-text-ok: the agent reads it
 pub(super) const REACTIONS: &str = "Reactions are rare: react(emoji, to) only where a person would, never to a \
 question or a request, `to` naming whose newest message (\"user\" or a participant).";
 /// How a message there is named.
+// interface-text-ok: the agent reads it
 pub(super) const MESSAGE_IDS: &str = "Each room_message carries its message's id: send_message to user takes it as \
 quote, send_file as reply_to.";
 
@@ -387,8 +389,9 @@ pub(super) fn alert(
     source: AlertSource,
 ) -> Result<()> {
     if let Some(group) = hub.store.bot(group_id)?.map(|r| r.config) {
-        let title = format!("{name} in {}", group.name);
-        push::notify(hub, &group, Some(from), &title, text, AlertKind::Done, source, None);
+        let title = format!("{name} · {}", group.name);
+        let (title, said) = (Words::Theirs(&title), Words::Theirs(text));
+        push::notify(hub, &group, Some(from), title, said, AlertKind::Done, source, None);
     }
     Ok(())
 }
@@ -563,6 +566,7 @@ fn mentions(text: &str, handle: &str) -> bool {
         .any(|(i, _)| lower[i + needle.len()..].chars().next().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_')))
 }
 
+// interface-text-ok: what the agent's turn begins with
 fn member_prompt(
     hub: &Hub,
     group: &BotConfig,
@@ -637,6 +641,7 @@ fn member_prompt(
 
 /// What a turn reads of a message held further than it: that it is there, never its words, which are for a turn held as
 /// strictly.
+// interface-text-ok: the agent reads it
 pub(super) const WITHHELD: &str =
     "(A message held to a lower level by the user's access rules: this turn can't read it.)";
 

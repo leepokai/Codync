@@ -358,7 +358,7 @@ async fn a_session_on_this_computer_asks_without_the_cloud_and_reads_only_its_ow
     let inbox = local_call(hub, &claude, None, "check_inbox", &json!({}), Shape::Result).await.unwrap();
     let letters = inbox["letters"].as_str().unwrap();
     assert!(letters.contains("status=\"completed\"") && letters.contains(&format!("replyTo=\"{request}\"")), "{inbox}");
-    assert_eq!(f.asked(&request).1.as_deref(), Some("api-claude (this computer)"));
+    assert_eq!(f.asked(&request).1.as_deref(), Some("api-claude"));
     f.shutdown().await;
 }
 
@@ -1167,7 +1167,7 @@ async fn a_sessions_threads_stay_its_own_at_its_new_address() {
     }
     assert_eq!(talks(), before, "one conversation, under either address");
     let talk = hub.store.bot(&before[0]).unwrap().unwrap().config;
-    assert!(talk.name.contains("reviewer (this computer)"), "{}", talk.name);
+    assert!(talk.name.contains("reviewer"), "{}", talk.name);
     f.shutdown().await;
 }
 

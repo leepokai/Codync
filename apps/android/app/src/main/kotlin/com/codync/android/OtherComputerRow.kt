@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.BotComputerChange
@@ -72,10 +70,12 @@ private enum class FolderAsk { SwitchOn, Add }
         CodyncSwitch(row.on, { on -> if (on) ask(FolderAsk.SwitchOn) else send(BotComputerChange(on = false)) }, Modifier.fillMaxWidth(), enabled = editable) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 ComputerBadge(if (row.os == "linux") "linux" else null, ROW_BADGE)
-                Text(row.computer, Modifier.weight(1f), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (busy) Spinner(12.dp)
-                Text(statusLine(row), style = Type.subheadline, color = if (row.status == RemoteStatus.TooOld) Palette.tertiary else Palette.secondary,
-                    maxLines = 2, textAlign = TextAlign.End)
+                WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+                    Text(row.computer, style = Type.body.semibold, color = Palette.text, maxLines = 1)
+                }) {
+                    if (busy) Spinner(12.dp)
+                    Text(statusLine(row), style = Type.subheadline, color = if (row.status == RemoteStatus.TooOld) Palette.tertiary else Palette.secondary)
+                }
             }
         }
         AnimatedVisibility(row.waitsForAllow, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
@@ -146,7 +146,7 @@ private fun shown(row: OtherComputer): RemoteGrant = row.shown ?: RemoteGrant()
                 else "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold."),
                 on, { send(BotComputerChange.sandbox(it)) }, enabled = editable)
             if (on && row.sandboxSupport == SandboxSupport.Partial && row.sandboxGaps.isNotEmpty()) {
-                Text(fill(tr("Not held on {computer}: {reason}"), "computer" to row.computer, "reason" to row.sandboxGaps),
+                Text(tr(fill("Not held on {computer}: {reason}", "computer" to row.computer, "reason" to row.sandboxGaps)),
                     style = Type.caption, color = Palette.secondary)
             }
         }
@@ -189,6 +189,6 @@ private fun shown(row: OtherComputer): RemoteGrant = row.shown ?: RemoteGrant()
 /** Online, "Away since 09:12" (or Away when it never answered), or why it can't be used. */
 @Composable private fun statusLine(row: OtherComputer): String = when (val status = row.status) {
     RemoteStatus.Online -> tr("Online")
-    is RemoteStatus.Away -> status.since?.let { fill(tr("Away since {time}"), "time" to RelativeTime.clock(it)) } ?: tr("Away")
+    is RemoteStatus.Away -> status.since?.let { fill(tr("Away since {time}"), "time" to appFormat().clock(it)) } ?: tr("Away")
     RemoteStatus.TooOld -> tr(fill("Codync on {computer} is too old for this", "computer" to row.computer))
 }

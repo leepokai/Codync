@@ -13,7 +13,7 @@ export const mascotShape = (id: string) => (id === 'codex' ? 'hex' : 'blob')
 
 /** The used percent, or the note when this window isn't a share of a cap. */
 export function windowReading(w: UsageWindow, tr: (text: string) => string) {
-  return w.text || usedText(w.percent, tr)
+  return w.text ? tr(w.text) : usedText(w.percent, tr)
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -48,6 +48,7 @@ export function parseReset(text: string, now = new Date()): Date | null {
 
 function zonedParts(date: Date, zone?: string) {
   try {
+    // app-format-ok: read as numbers, never shown
     const f = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric' })
     const p = Object.fromEntries(f.formatToParts(date).map((x) => [x.type, x.value]))
     return { year: Number(p.year), month: Number(p.month), day: Number(p.day) }
@@ -59,6 +60,7 @@ function zonedParts(date: Date, zone?: string) {
 function fromZoned(year: number, month: number, day: number, hour: number, minute: number, zone?: string) {
   const guess = Date.UTC(year, month - 1, day, hour, minute)
   try {
+    // app-format-ok: read as numbers, never shown
     const f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
     const p = Object.fromEntries(f.formatToParts(new Date(guess)).map((x) => [x.type, x.value]))
     const asZone = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute))

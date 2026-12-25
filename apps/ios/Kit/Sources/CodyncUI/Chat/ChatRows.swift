@@ -54,7 +54,7 @@ struct ChatRow: View {
                 if chat?.isGroup == true, groupStart {
                     HStack(spacing: Space.s8) {
                         AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, owned: chat?.hasTwoBots ?? true, openAsker: openAsker)
-                        if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary).fixedSize() }
+                        if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1).layoutPriority(1) }
                     }
                 }
                 AgentBubble(entry: entry, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
@@ -127,14 +127,14 @@ struct SessionDivider: View {
     var body: some View {
         HStack(spacing: Space.s10) {
             rule
-            Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.tertiary).fixedSize()
+            Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.tertiary).multilineTextAlignment(.center).layoutPriority(1)
             rule
         }
         .accessibilityElement(children: .combine)
     }
 
     private var rule: some View {
-        Rectangle().fill(Palette.border).frame(height: 1)
+        Rectangle().fill(Palette.border).frame(minWidth: Space.s16, minHeight: 1, maxHeight: 1)
     }
 }
 
@@ -201,7 +201,7 @@ struct QuoteLine: View {
 
     private var line: some View {
         Label {
-            Text(L10n.tr("“\(MessagePreview.text(text))”")).lineLimit(1)
+            Text(verbatim: "“\(MessagePreview.text(text))”").lineLimit(1)
         } icon: {
             Image(systemName: "text.bubble")
         }
@@ -238,7 +238,7 @@ struct UserBubble: View {
     private var text: some View {
             VStack(alignment: .leading, spacing: Space.s4) {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
-                if let text = entry.data.text, !text.isEmpty {
+                if let text = entry.data.sentText(), !text.isEmpty {
                     let commands = SlashCommands.sent(entry, in: thread, model: model)
                     words(text, marks: SlashCommands.capsuleWords(text, commands: commands, later: entry.data.userWrote), commands: commands)
                 }
@@ -566,7 +566,7 @@ struct ReactionsRow: View {
             .map { (emoji: $0.emoji, bots: $0.bots.compactMap { model.bots[$0] }) }
             .filter { !$0.bots.isEmpty }
         if !mine.isEmpty || !theirs.isEmpty {
-            HStack(spacing: Space.s4) {
+            WrapLayout(spacing: Space.s4, fill: .greedy) {
                 ForEach(mine, id: \.self) { emoji in
                     Button { model.react(entry, emoji) } label: {
                         Text(emoji)

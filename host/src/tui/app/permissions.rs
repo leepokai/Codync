@@ -94,9 +94,15 @@ impl App {
         (choices, selected)
     }
 
-    /// What a thread's permissions show as, named as the agent it runs on lists its mode (a thread's page header).
-    pub fn permissions_shown_for(&self, bot_id: Option<&str>, p: &super::Permissions) -> String {
-        let (mut choices, selected) = self.choices_for(bot_id, &p.agent, p.login_profile.as_deref(), p.mode.as_deref());
+    /// What `mode` shows as, named as the agent it runs on lists it (the headers of a chat and of a thread's page).
+    pub fn mode_shown(
+        &self,
+        bot_id: Option<&str>,
+        backend: &str,
+        login_profile: Option<&str>,
+        mode: Option<&str>,
+    ) -> String {
+        let (mut choices, selected) = self.choices_for(bot_id, backend, login_profile, mode);
         choices.swap_remove(selected).label
     }
 
@@ -104,18 +110,6 @@ impl App {
     pub fn mode_choice(&self, f: &Form, scope: Scope) -> ModeChoice {
         let (mut choices, selected) = self.mode_choices(f, scope);
         choices.swap_remove(selected)
-    }
-
-    /// What a bot's mode is called on its agent, as far as the list that came says.
-    pub fn mode_name<'a>(&'a self, backend: &str, login_profile: Option<&str>, id: &'a str) -> &'a str {
-        let Some(modes) = self.modes.get(&Self::model_key(backend, login_profile)) else { return id };
-        if let Some(mode) = modes.iter().find(|m| m.id == id) {
-            return &mode.name;
-        }
-        if matches!(id, AUTO | ASK | APPROVE) || modes.iter().all(|m| matches!(m.id.as_str(), ASK | APPROVE)) {
-            return id;
-        }
-        "Not available"
     }
 
     pub(super) fn cycle_mode(&mut self, f: &mut Form, scope: Scope, d: isize) {
@@ -156,7 +150,7 @@ mod tests {
         let auto = app.mode_choice(&f, Scope::Chat);
         assert_eq!((auto.label.as_str(), auto.note.as_deref()), ("Auto review", Some("Only ask for unsafe actions")));
         assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access"]);
-        assert_eq!(app.mode_name("codex", None, "read-only"), "Read-only");
+        assert_eq!(app.mode_shown(Some("b"), "codex", None, Some("read-only")), "Read-only");
         app.cycle_mode(&mut f, Scope::Chat, 1);
         assert_eq!(f.chat.mode.as_deref(), Some("read-only"));
         app.cycle_mode(&mut f, Scope::Chat, 1);

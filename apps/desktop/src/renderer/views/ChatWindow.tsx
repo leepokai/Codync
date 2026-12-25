@@ -38,6 +38,7 @@ import { queueVoiceKey } from './chat/voice-shortcut-keys'
 import { NewBotView, NewGroupView } from './bots/NewBotView'
 import { ImportBotsSheet } from './bots/ImportBotsView'
 import { BotEditorView } from './bots/BotEditorView'
+import { DeleteBotDialog } from './bots/DeleteBotDialog'
 import type { ExtensionFocus } from './marketplace/market-models'
 import { MarketplaceView } from './marketplace/MarketplaceView'
 import { ScreenViewer } from './screen/ScreenViewer'
@@ -634,7 +635,7 @@ function ChatSplitView() {
             {/* Keeps its width while the sidebar opens or closes: the list slides under the edge instead of squeezing. */}
             <ListFrame width={listWidth} header={<>
                 <Icon name={pageIcon(page)} size={18} weight="semibold" className="sidebar-title crowded" />
-                <Text size="title3" weight="semibold" tone="text" truncate className="sidebar-title crowded">{tr(list.title)}</Text>
+                <Text size="title3" weight="semibold" tone="text" truncate="whole" className="sidebar-title crowded">{tr(list.title)}</Text>
                 <Spacer />
                 <HStack gap={6} className="no-drag">
                   <ComputerFilterHeader hidden={hidden} setHidden={setHidden} manage={() => setPage('computers')} options={listOptions} />
@@ -763,13 +764,7 @@ function ChatSplitView() {
       <Sheet open={screenStore !== null} onClose={() => app.openScreen(null)} width={windowSize.width - 48} height={sheetHeight}>
         {screenStore ? <ScreenViewer key={screenStore.computer.id} store={screenStore} watching={app.screenWatching} /> : null}
       </Sheet>
-      <Dialog
-        open={confirmDelete !== null}
-        title={tr('Delete {name}?').replaceAll('{name}', () => confirmDelete?.bot.name ?? 'bot')}
-        message={tr('Files it changed on your computer stay as they are.')}
-        actions={confirmDelete ? [{ title: 'Delete bot and its conversation', destructive: true, action: () => confirmDelete.store.delete(confirmDelete.bot) }] : []}
-        onClose={() => setConfirmDelete(null)}
-      />
+      <DeleteBotDialog bot={confirmDelete?.bot ?? null} onDelete={(bot) => confirmDelete?.store.delete(bot)} onClose={() => setConfirmDelete(null)} />
       <Dialog
         open={newSessionBot !== null}
         title={tr('Start a new session?')}

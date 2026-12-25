@@ -105,17 +105,17 @@ function SavedKey({ provider, credential, model, replace }: { provider: CloudPro
     <VStack gap={6}>
       <HStack gap={10} className="settings-row">
         <Icon name="key.fill" size={13} color={credential.problem ? 'var(--danger)' : 'var(--secondary)'} />
-        <VStack grow className="settings-stack">
+        <VStack grow="words" className="settings-stack">
           <Text tone="text" truncate>{tr('API key')}</Text>
           <Text size="caption" tone="tertiary" mono truncate>{credential.hint}</Text>
         </VStack>
         {model.busy === `removeKey:${provider.provider}` ? (
           <Spinner />
         ) : (
-          <>
+          <HStack gap={10}>
             <IconButton title="Replace key" icon="pencil" onClick={replace} disabled={model.busy !== null} />
             {model.canRemoveKey(provider.provider) ? <IconButton title="Remove key" icon="trash" onClick={() => void model.removeKey(provider.provider)} disabled={model.busy !== null} /> : null}
-          </>
+          </HStack>
         )}
       </HStack>
       {credential.problem ? <Text size="caption" tone="danger">{tr(credential.problem)}</Text> : null}
@@ -163,7 +163,7 @@ function OfferRow({ provider, offer, model }: { provider: string; offer: CloudPr
   const tr = useTr()
   return (
     <HStack gap={8} className="settings-row">
-      <Text size="footnote" tone="secondary" grow>{tr(offer.detail)}</Text>
+      <Text size="footnote" tone="secondary" grow="words">{tr(offer.detail)}</Text>
       <Action className="settings-link" onClick={() => model.openOffer(provider, offer.url)}>
         <Text size="footnote">{tr(offer.label)}</Text>
       </Action>

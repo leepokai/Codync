@@ -44,7 +44,7 @@ struct AgentCard: View {
                         Text(L10n.tr(status))
                             .font(.caption)
                             .foregroundStyle(Palette.secondary)
-                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
                     }
                 }
             }
@@ -66,6 +66,9 @@ struct MarketRow<Icon: View>: View {
     let added: Bool
     var busy = false
     var addLabel = "Add"
+    /// The app's own words (a connector or skill of your own): they take the lines they need, where a listed item's
+    /// name and description keep to one each.
+    var own = false
     /// The whole row opens the item's details; without it the row does what its button does.
     var open: (() -> Void)?
     @ViewBuilder let icon: Icon
@@ -77,28 +80,28 @@ struct MarketRow<Icon: View>: View {
     var body: some View {
         HStack(spacing: Space.s14) {
             icon.frame(width: 46, height: 46)
-            VStack(alignment: .leading, spacing: Space.s2) {
-                Text(L10n.tr(title)).font(.body.weight(.medium)).foregroundStyle(Palette.text).lineLimit(1)
-                Text(L10n.tr(subtitle)).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(1)
-            }
-            Spacer(minLength: Space.s8)
-            if busy {
-                ThinkingOrb(size: 18, color: Palette.secondary).frame(width: 60)
-            } else if added {
-                Label(L10n.tr("Added"), systemImage: "checkmark")
-                    .labelStyle(.iconOnly)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.secondary)
-                    .frame(width: 60)
-                    .accessibilityLabel(L10n.tr("Added"))
-            } else {
-                Button(L10n.tr(addLabel), action: add)
-                    .buttonStyle(.plain)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .padding(.horizontal, Space.s16)
-                    .padding(.vertical, Space.s8)
-                    .background(Palette.bubbleAgent, in: Capsule())
+            WordsRow {
+                Text(L10n.tr(title)).font(.body.weight(.medium)).foregroundStyle(Palette.text).lineLimit(own ? nil : 1)
+                Text(L10n.tr(subtitle)).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(own ? nil : 1)
+            } beside: {
+                if busy {
+                    ThinkingOrb(size: 18, color: Palette.secondary).frame(width: 60)
+                } else if added {
+                    Label(L10n.tr("Added"), systemImage: "checkmark")
+                        .labelStyle(.iconOnly)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.secondary)
+                        .frame(width: 60)
+                        .accessibilityLabel(L10n.tr("Added"))
+                } else {
+                    Button(L10n.tr(addLabel), action: add)
+                        .buttonStyle(.plain)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.text)
+                        .padding(.horizontal, Space.s16)
+                        .padding(.vertical, Space.s8)
+                        .background(Palette.bubbleAgent, in: Capsule())
+                }
             }
         }
         .padding(.horizontal, Space.s12)
@@ -209,7 +212,7 @@ struct SkillGlyph: View {
     var body: some View {
         RoundedRectangle(cornerRadius: Radius.tile(46), style: .continuous)
             .fill(Palette.bubbleAgent)
-            .overlay(Image(systemName: "book.pages").foregroundStyle(Palette.text))
+            .overlay(Image(systemName: "book.pages").fixedTextSize().foregroundStyle(Palette.text))
     }
 }
 

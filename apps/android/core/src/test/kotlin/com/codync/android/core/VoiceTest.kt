@@ -137,6 +137,8 @@ class VoiceTest {
     @Test fun theComputersCuesForACallDecodeByKind() {
         fun event(kind: String) = buildJsonObject { put("type", "call"); put("call", "c1"); put("kind", kind); put("text", "Ada: Running tests"); put("owner", "phone"); put("seq", 7) }
         assertEquals(MirrorEvent.Call(CallCue("c1", CallCue.Kind.Progress, "Ada: Running tests", 7)), MirrorEvent.decode(event("progress")))
+        val named = JsonObject(event("progress") + ("activity" to JsonPrimitive("Running tests")))
+        assertEquals("what a screen shows", "Running tests", (MirrorEvent.decode(named) as MirrorEvent.Call).cue.activity)
         // A newer host's new kind is passed over, never a reason to fetch everything again.
         assertEquals(MirrorEvent.Ignored, MirrorEvent.decode(event("whisper")))
     }

@@ -4,6 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{App, Editor, Entry, Overlay};
+use super::super::l10n::{fill, tr};
 use super::market::{connector_inputs, missing_runtime};
 use super::{Fields, Input, Reply, Submit, ctrl, newline};
 use crate::analytics::reported::{ConnectStep, ConnectorFrom, Reported};
@@ -52,7 +53,7 @@ impl App {
             return;
         }
         if let Some(i) = f.inputs.iter().find(|i| i.required && i.ed.text.trim().is_empty()) {
-            f.error = Some(format!("{} is required.", i.label));
+            f.error = Some(fill(&tr("{name} is required."), &[("name", &tr(&i.label))]));
             return;
         }
         let values = f.typed();

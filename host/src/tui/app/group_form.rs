@@ -82,7 +82,7 @@ impl App {
             return;
         }
         if g.members.is_empty() {
-            g.error = Some("Pick at least one bot.".into());
+            g.error = Some("Choose at least one bot.".into());
             return;
         }
         let typed = g.name.text.trim();

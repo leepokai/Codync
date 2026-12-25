@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -112,7 +111,8 @@ internal val Entry.takesOwnWords: Boolean
             d.text("command")?.takeIf(String::isNotEmpty)?.let { CodeBox(it) }
             for (diff in diffs) DiffView(diff)
             d.toolParams?.let { ParamRows(it) }
-            requestDetail(d.text("detail"))?.let { CodeBox(it) }
+            // One of Codync's own cards (`actionKind`) says it in the app's language, an agent's request as it came.
+            requestDetail(d.text("detail"))?.let { CodeBox(if (d.text("actionKind") == null) it else tr(it)) }
         }
         WorkThreadLine(entry, Modifier.padding(horizontal = Space.s8))
         if (pending) {

@@ -35,7 +35,7 @@ A bot's [thread](/docs/conversations#work) can ask another bot too. The capsule 
 
 The conversation isn't read-only. Write in it as in any group chat, with files, replies and reactions:
 
-- **@-mention one bot** to ask it, or write without a mention and both answer in turn.
+- **@-mention one bot** to ask it. Without a mention, the one that answered here last answers. With `@all`, one answers, and the other then reads that answer and sums up ([who answers](/docs/groups#who-answers)).
 - **You don't interrupt.** The bot that's speaking finishes, then it's your message's turn, ahead of requests that haven't started. Those still run afterwards.
 - **A request stays open** while you talk. What a bot says to you stays in the conversation; only its answer to the request goes back to the bot that asked.
 - **Stop** in the conversation ends the round: it cancels the open requests, and each bot that asked is told. Work a bot already handed out goes on.
@@ -64,7 +64,7 @@ When a bot's own [thread](/docs/conversations#work) asks it something, what the 
 - **Shared folders.** If two bots work in the same project, tell them who edits which files.
 - **Subagents.** Agents that start their own subagents (Claude Code, Codex) keep doing that themselves. Codync doesn't turn those into bots.
 
-In a [group chat](/docs/groups), members don't message each other this way; they @-mention each other in the room.
+In a [group chat](/docs/groups), members ask each other in the group itself, and the answers appear there.
 
 ### Only through Codync
 

@@ -11,7 +11,7 @@ use super::{BotReply, conversation};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
-use crate::chat::{memory, work};
+use crate::chat::{memory, rounds, work};
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag};
 use crate::store::rounds::records::{How, News, Record, of_round, of_work};
@@ -139,6 +139,7 @@ pub fn report_home(hub: &Hub, bot: &str, page: Option<&str>, report: &work::Repo
 /// How `question` ended comes to `bot`'s home as it came: no fork of its could read it. Whoever asked has it then.
 pub(in crate::chat) fn answer_home(hub: &Hub, bot: &str, question: &Question) {
     let reply = BotReply::of(hub, question, bot);
+    let level = rounds::told_at(question, &reply);
     let coming = Coming {
         home: bot.to_owned(),
         id: of_round(&question.page, question.round),
@@ -146,7 +147,7 @@ pub(in crate::chat) fn answer_home(hub: &Hub, bot: &str, question: &Question) {
         news: News {
             at: at(hub, &question.page, bot),
             hops: reply.hops(),
-            ..News::new(How::Failed, &question.name, truncate(&reply.words(), MAX_BYTES), reply.hold().access())
+            ..News::new(How::Failed, &question.name, truncate(&reply.words(), MAX_BYTES), level)
         },
         to: json!({"id": question.page, "name": question.name, "state": question.state}),
     };

@@ -530,6 +530,11 @@ fn to_bot(hub: &Hub, bot: &str, question: &Question, with_thread: Option<String>
     }
 }
 
+/// What holds words that quote `question` and tell what came of it, `reply`: also where nothing did.
+pub(in crate::chat) fn told_at(question: &Question, reply: &BotReply) -> Access {
+    stricter(question.level(), reply.hold().access())
+}
+
 /// The conversation of the bot of `asker`'s thread with that thread.
 fn with_thread(hub: &Hub, asker: &thread_reply::Asker) -> Option<String> {
     let thread = work::thread_of_task(&hub.store, &asker.bot_id, &asker.task_id)?;

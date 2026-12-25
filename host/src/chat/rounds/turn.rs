@@ -42,6 +42,7 @@ impl Turn {
             left_out: false,
             own_row: false,
             begun: false,
+            late: false,
         }
     }
 
@@ -81,6 +82,7 @@ impl Turn {
 /// Has `due`'s side take its turn on `page` and waits for its end, however long that takes. A turn that never runs
 /// leaves nobody waiting.
 pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) {
+    let begun = due.left.is_some();
     let ends = match due.left.take() {
         Some(Left::Running(_, ends)) => Ok(ends),
         left => hand_over(&hub, &page, token, &due, left.is_some()),
@@ -102,15 +104,15 @@ pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) 
             Err(error)
         }
     };
-    over(&hub, &page, token, &due, ran);
+    over(&hub, &page, token, &due, begun, ran);
 }
 
-/// Turn `token` on `page`, which `due` stood for, is over, or never ran.
-pub(super) fn over(hub: &Hub, page: &str, token: u64, due: &Due, ran: Result<()>) {
+/// Turn `token` on `page`, which `due` stood for, is over, or never ran here. `begun`: the last host had begun it.
+pub(super) fn over(hub: &Hub, page: &str, token: u64, due: &Due, begun: bool, ran: Result<()>) {
     let unsaid = hub.rounds.done(page, token);
     match (ran, &due.question) {
         (Err(_), _) if hub.routines.stopping() => {}
-        (Err(error), _) => never_ran(hub, page, due, &error),
+        (Err(error), _) => never_ran(hub, page, due, begun, &error),
         // Nothing was left of what it was for ([`Ready::Over`]): its question doesn't wait for it.
         (Ok(()), Some(question)) if unsaid => ask::work_over(hub, question, None),
         (Ok(()), _) => {}
@@ -136,9 +138,9 @@ fn side_of(hub: &Hub, talk: &BotConfig, side: &str) -> Result<BotConfig> {
 }
 
 /// The turn `due` stood for never ran, so nobody waits for it.
-fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
+fn never_ran(hub: &Hub, page: &str, due: &Due, begun: bool, error: &anyhow::Error) {
     let end = End::failed(Reason::NotStarted, team::no_reply::not_started(format!("{error:#}")));
-    comes_to_nothing(hub, page, &due.side, &due.why, due.question.as_deref(), false, &end);
+    comes_to_nothing(hub, page, &due.side, &due.why, due.question.as_deref(), begun, &end);
 }
 
 /// `side`'s turn on `page` for `why` says nothing more of `question`, which ends as `end` says, unless there were
@@ -160,14 +162,23 @@ pub(super) fn comes_to_nothing(
 
 /// `side` lets go of a turn it had on `page` for `why`, part of answering `question`: it never ran, was stopped or
 /// failed. What it was to read goes to its home: the reports, unless they answer `question` ([`hand_home`]), and, where
-/// it hadn't `begun`, the answers, whoever asked for them. A follow-up that hadn't begun is cancelled.
+/// it hadn't `begun`, the answers, whoever asked for them. A follow-up that hadn't begun is cancelled. Reports go
+/// nowhere else once a message of the turn answered `question` with them.
 pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: Option<&str>, begun: bool) {
     match why {
+        Cause::Report(reports) if begun && question.is_some_and(|id| was_answered(hub, id)) => {
+            work::reported(hub, side, &work::unread(&hub.store, side, reports));
+        }
         Cause::Report(reports) => hand_home(hub, side, page, question, &work::unread(&hub.store, side, reports)),
         Cause::Answers if !begun => home_with_answers(hub, page, side, question),
         Cause::FollowUp(id) if !begun => hub.routines.drop_group_follow_up(hub, id),
         Cause::User | Cause::Question | Cause::Answers | Cause::FollowUp(_) | Cause::Background => {}
     }
+}
+
+/// Whether question `id` has its answer.
+fn was_answered(hub: &Hub, id: &str) -> bool {
+    hub.store.question(id).ok().flatten().is_some_and(|asked| asked.state == State::Answered)
 }
 
 /// Answers `side`'s fork on `page` won't read go to its chat as they came.
@@ -274,10 +285,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             if reports.is_empty() {
                 return Ok(Ready::Over);
             }
-            // What was over before is told of none of this: only what still waits is this turn's to answer.
-            if question.is_none() {
-                of.question = None;
-            }
+            of.late = question.is_none();
             let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
             brings.join(&Levels::of_others(strictest(reports)));
             of.reported = reports.last().map(Reported::of);
@@ -355,7 +363,8 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
         cut: of.cut_off,
         follow_up: matches!(of.why, Cause::FollowUp(_)).then(chain).flatten(),
         about: of.about.clone(),
-        ..Running::of(of.why.clone(), of.question.clone(), hops)
+        // The next host has it answer nothing that was over before.
+        ..Running::of(of.why.clone(), of.question.clone().filter(|_| !of.late), hops)
     });
     let (owed, reported) = (of.owed.take(), of.reported.take());
     let pages = hub.rounds.locked();
@@ -459,10 +468,8 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let said = result.as_ref().ok().and_then(Option::clone).map(|text| conclusion::outward(&text));
     // Whoever asked for the work hears what came of it, also from a message of this turn's that answered them; else its
     // home does as the round ends, unless this turn handed it something on.
-    let answered = of.question.as_ref().filter(|_| question.is_none()).is_some_and(|id| {
-        let asked = hub.store.question(id).ok().flatten();
-        asked.is_some_and(|asked| asked.state == State::Answered)
-    });
+    let its_own = of.question.as_deref().filter(|_| !of.late);
+    let answered = question.is_none() && its_own.is_some_and(|id| was_answered(hub, id));
     let owed: Vec<(String, Said, Reported)> = reports
         .iter()
         .filter(|_| question.is_none() && !answered)
@@ -536,7 +543,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         work::reported(hub, side, &reports);
     } else {
         // It couldn't read them, or a Stop closed its round first.
-        let_go(hub, page, side, &of.why, of.question.as_deref(), of.begun);
+        let_go(hub, page, side, &of.why, its_own, of.begun || of.cut_off);
     }
     // With its reports read: the user may have stopped the work it waits for since.
     let under_way = of.question.as_ref().filter(|_| matches!(fate, Some(Fate::UnderWay)));
@@ -660,7 +667,7 @@ fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<(V
         } else {
             continue;
         }
-        level = stricter(level, reply.hold().access());
+        level = stricter(level, ask::told_at(question, reply));
     }
     Some((ended, Said::of(answers.join("\n\n"), level, hops)?))
 }

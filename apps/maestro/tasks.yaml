@@ -100,7 +100,11 @@ onFlowComplete:
 - assertVisible: "No bot"
 # Without a bot, the chip beside it opens the model panel on the agent's models. A thread without a bot runs on one of
 # the computer's installed agents, not the flow's stand-in, so the flow sends with its bot (as the desktop's work.spec.ts).
-- tapOn: "Model"
+# The row scrolls sideways where its chips don't fit, and an agent with an effort ("Default · Medium") makes the model
+# chip's middle lie past the row's edge, under Send, where Maestro would tap: tap its start, the part that shows.
+- tapOn:
+    text: "Model"
+    point: "15%,50%"
 - runFlow: subflows/model-panel-shown.yaml
 # Without a bot the thread's own mode: the permission control.
 - assertVisible: "Permissions"

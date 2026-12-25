@@ -198,6 +198,7 @@ fn call_now(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Valu
     match name {
         ADD => add(hub, chat, args),
         "steer_task" => {
+            // A turn that winds down after a Stop changes no work any more (the others say so in their own count).
             crate::chat::rounds::check_open(hub, chat)?;
             steer_task(hub, bot, users_words(hub, chat), args)
         }

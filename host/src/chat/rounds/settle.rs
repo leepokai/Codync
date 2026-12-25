@@ -186,7 +186,7 @@ pub fn stop(hub: &Hub, page: &str) {
     }
     // Also of one the last host left running: its turn finds nothing left to tell as it ends.
     for due in due {
-        turn::let_go(hub, page, &due.side, &due.why, due.question.as_deref(), false);
+        turn::let_go(hub, page, &due.side, &due.why, due.question.as_deref(), due.left.is_some());
     }
     for side in &talk.members {
         turn::home_with_answers(hub, page, side, None);

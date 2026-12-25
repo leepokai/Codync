@@ -24,6 +24,7 @@ mod tests;
 pub use ask::count_waiting;
 #[cfg(test)]
 pub(in crate::chat) use ask::tell;
+pub(in crate::chat) use ask::told_at;
 pub use ask::{Ask, End, Heard, ask, asked_of, end, gone, heard, task_over, waiting, waits, work_over};
 pub(crate) use ask::{answer, answering, end_after, open_questions, refused, takes_long, took, wait_over};
 pub use opening::PAGE;
@@ -182,6 +183,8 @@ pub struct Turn {
     own_row: bool,
     /// It began ([`started`]).
     begun: bool,
+    /// Its question had ended before it began, so whoever asked hears nothing of what it reads.
+    late: bool,
 }
 
 impl Turn {

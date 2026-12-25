@@ -35,7 +35,8 @@ class AppFormat(private val locale: Locale, private val tr: (String) -> String) 
     fun time(milliseconds: Long): String {
         // app-format-ok: not shown, only asked whether the phone counts 24 hours.
         val phones = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, Locale.getDefault()) as SimpleDateFormat
-        return written(at(milliseconds), if (phones.toPattern().any { it in "Hk" }) "Hm" else "hm")
+        // A narrow space that never breaks: the system's pattern has an ordinary one, and "3:45" and "PM" stay on one line.
+        return written(at(milliseconds), if (phones.toPattern().any { it in "Hk" }) "Hm" else "hm").replace(' ', '\u202f')
     }
 
     /** Oct 20, 2026 */

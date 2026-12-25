@@ -42,7 +42,7 @@ class AppFormat(private val locale: Locale, private val tr: (String) -> String) 
     /** Roster stamp: 3:45 AM · Yesterday · Wednesday · Sep 16. */
     fun day(milliseconds: Long): String {
         val day = at(milliseconds)
-        val today = LocalDate.now(ZoneId.systemDefault())
+        val today = LocalDate.now()
         return when {
             day.toLocalDate() == today -> time(milliseconds)
             day.toLocalDate() == today.minusDays(1) -> tr("Yesterday")
@@ -54,13 +54,13 @@ class AppFormat(private val locale: Locale, private val tr: (String) -> String) 
     /** When something ahead happens: 3:00 PM today, Tue 3:00 PM another day. */
     fun clock(milliseconds: Long): String {
         val day = at(milliseconds)
-        return if (day.toLocalDate() == LocalDate.now(ZoneId.systemDefault())) time(milliseconds) else written(day, "EEE") + " " + time(milliseconds)
+        return if (day.toLocalDate() == LocalDate.now()) time(milliseconds) else written(day, "EEE") + " " + time(milliseconds)
     }
 
     /** Chat separator: Today 3:27 AM · Yesterday 5:20 PM · Sep 16 9:02 AM. */
     fun separator(milliseconds: Long): String {
         val day = at(milliseconds)
-        val today = LocalDate.now(ZoneId.systemDefault())
+        val today = LocalDate.now()
         val name = when (day.toLocalDate()) {
             today -> tr("Today")
             today.minusDays(1) -> tr("Yesterday")

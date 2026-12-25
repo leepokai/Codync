@@ -17,8 +17,8 @@ const made = new Map<string, Intl.DateTimeFormat>()
 
 const writes = (style: keyof typeof styles) => (at: number, locale = appLocale()) => {
   const key = `${style} ${locale} ${new Date(at).getTimezoneOffset()}`
-  const format = made.get(key) ?? new Intl.DateTimeFormat(locale, styles[style])
-  made.set(key, format)
+  let format = made.get(key)
+  if (!format) made.set(key, format = new Intl.DateTimeFormat(locale, styles[style]))
   return format.format(at)
 }
 

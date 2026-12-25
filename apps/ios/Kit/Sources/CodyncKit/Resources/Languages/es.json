@@ -1059,6 +1059,7 @@
   "Didn't complete": "No se completó",
   "Direct when it can, through a shared relay otherwise.": "Directo cuando se puede; si no, a través de un relé compartido.",
   "Disabled": "Desactivado",
+  "Discard dictation": "Descartar dictado",
   "Disconnect": "Desconectar",
   "Disconnect {name}?": "¿Desconectar {name}?",
   "Dismiss": "Cerrar",

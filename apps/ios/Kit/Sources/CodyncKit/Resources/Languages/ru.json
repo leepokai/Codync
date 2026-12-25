@@ -1059,6 +1059,7 @@
   "Didn't complete": "Не завершено",
   "Direct when it can, through a shared relay otherwise.": "Напрямую, когда возможно, иначе через общий ретранслятор.",
   "Disabled": "Отключено",
+  "Discard dictation": "Отменить диктовку",
   "Disconnect": "Отключить",
   "Disconnect {name}?": "Отключить {name}?",
   "Dismiss": "Закрыть",

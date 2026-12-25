@@ -1059,6 +1059,7 @@
   "Didn't complete": "완료되지 않음",
   "Direct when it can, through a shared relay otherwise.": "가능하면 직접, 아니면 공유 릴레이를 거쳐 연결합니다.",
   "Disabled": "사용 안 함",
+  "Discard dictation": "받아쓰기 취소",
   "Disconnect": "연결 해제",
   "Disconnect {name}?": "{name} 연결을 해제할까요?",
   "Dismiss": "해고하다",

@@ -1059,6 +1059,7 @@
   "Didn't complete": "完了しませんでした",
   "Direct when it can, through a shared relay otherwise.": "可能なら直接、だめなら共有リレー経由で接続します。",
   "Disabled": "無効",
+  "Discard dictation": "音声入力を破棄",
   "Disconnect": "切断する",
   "Disconnect {name}?": "{name} の接続を解除しますか?",
   "Dismiss": "閉じる",

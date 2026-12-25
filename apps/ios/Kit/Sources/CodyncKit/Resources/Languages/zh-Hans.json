@@ -1059,6 +1059,7 @@
   "Didn't complete": "未完成",
   "Direct when it can, through a shared relay otherwise.": "能直连就直连，否则经过共享中继。",
   "Disabled": "已停用",
+  "Discard dictation": "放弃听写",
   "Disconnect": "断开",
   "Disconnect {name}?": "断开与 {name} 的连接？",
   "Dismiss": "关闭",

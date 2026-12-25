@@ -22,15 +22,14 @@ async function recordByShortcut(page: Page) {
   // A double tap reaches the window as the key watcher reports it (CommandTaps): its first tap, then the double.
   await voiceKey(page, 'tap')
   await voiceKey(page, 'double')
-  await expect(page.locator('.composer-recording')).toBeVisible()
-  // A recording must last half a second to be sent: its timer reads 0:01 once it has.
-  await expect(page.locator('.composer-recording')).toContainText('0:01', { timeout: 5_000 })
+  // A recording must last half a second to be sent: its time reads 0:01 once it has.
+  await expect(page.locator('.dictation-bar').getByRole('timer', { name: 'Listening, 0:01' })).toBeVisible({ timeout: 5_000 })
 }
 
 async function dictateByShortcut(page: Page) {
   await recordByShortcut(page)
   await voiceKey(page, 'tap')
-  await expect(page.locator('.composer-recording')).toHaveCount(0, { timeout: 20_000 })
+  await expect(page.locator('.dictation-bar')).toHaveCount(0, { timeout: 20_000 })
 }
 
 /**
@@ -135,9 +134,10 @@ async function openArtifact(page: Page, add: (bot: { id: string }) => void) {
 test("A double tap opens an artifact's message box, which folds away with the words said", () => dictating(async (page, add) => {
   const { layer, unfold } = await openArtifact(page, add)
   await recordByShortcut(page)
-  await expect(layer.locator('.composer-recording')).toBeVisible()
-  // Folded while still recording: the box goes once the words are in it, and keeps them.
-  await layer.getByRole('button', { name: 'Collapse', exact: true }).click()
+  await expect(layer.locator('.dictation-bar')).toBeVisible()
+  // Folded while still recording, by Escape as the bar is the whole box: it goes once the words are in it, and keeps them.
+  await expect(layer.getByRole('button', { name: 'Collapse', exact: true })).toBeHidden()
+  await layer.locator('.composer .composer-input').press('Escape')
   await expect(layer.locator('.composer')).toHaveCount(0, { timeout: 20_000 })
   await unfold.click()
   await expect(layer.locator('.composer .composer-input')).toHaveAttribute('data-value', 'check the parser')
@@ -152,7 +152,7 @@ test("An artifact's message box stays open when the words it waits for fail to c
   await recordByShortcut(page)
   await collapse.click()
   await page.getByRole('alertdialog', { name: 'Something went wrong' }).getByRole('button', { name: 'OK', exact: true }).click({ timeout: 20_000 })
-  await expect(layer.locator('.composer-recording')).toHaveCount(0)
+  await expect(layer.locator('.dictation-bar')).toHaveCount(0)
   await expect(input).toHaveAttribute('data-value', 'Please')
   // With nothing to wait for it folds.
   await collapse.click()
@@ -172,7 +172,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
       await input.fill('Please')
       await recordByShortcut(page)
       await layer.getByRole('button', { name: 'Send', exact: true }).click()
-      await expect(layer.locator('.composer-recording')).toHaveText('Transcribing…')
+      await expect(layer.locator('.dictation-bar')).toHaveText('Transcribing…')
       await layer.getByRole('button', { name: 'Collapse', exact: true }).click()
       sayWords()
       await expect(page.locator('.message.user').last()).toContainText('Please check the parser')

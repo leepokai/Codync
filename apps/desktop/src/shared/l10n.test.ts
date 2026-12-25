@@ -20,6 +20,11 @@ test('chinese follows the choice, and a system preference follows the computer',
   assert.equal(systemScript('en-US'), null)
 })
 
+test('the private relay setup guide follows the chosen Chinese script', () => {
+  assert.equal(translate('Private relay setup guide', 'zh', 'en'), '私人中继部署指南')
+  assert.equal(translate('Private relay setup guide', 'zh-Hant', 'en'), '私人中繼部署指南')
+})
+
 test('known chrome becomes Chinese and everything else stays', () => {
   assert.equal(translate('Pair a computer', 'zh', false), '配对一台电脑')
   assert.equal(translate('  Pair a computer\n', 'zh', false), '配对一台电脑')

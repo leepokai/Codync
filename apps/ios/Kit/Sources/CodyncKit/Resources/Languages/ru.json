@@ -357,6 +357,7 @@
   "Wi-Fi or Tailscale only, never Cloudflare": "Только Wi-Fi или Tailscale, никогда Cloudflare",
   "Auto": "Авто",
   "Cloudflare first": "Сначала Cloudflare",
+  "Private relay setup guide": "Руководство по настройке приватного ретранслятора",
   "Private relay first": "Сначала приватный ретранслятор",
   "Wi-Fi/Tailscale only": "Только Wi-Fi/Tailscale",
   "Widget": "Виджет",

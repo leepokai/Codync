@@ -357,6 +357,7 @@
   "Wi-Fi or Tailscale only, never Cloudflare": "只用 Wi-Fi 或 Tailscale，不走 Cloudflare",
   "Auto": "自动",
   "Cloudflare first": "Cloudflare 优先",
+  "Private relay setup guide": "私人中继部署指南",
   "Private relay first": "私人中继优先",
   "Wi-Fi/Tailscale only": "只用 Wi-Fi/Tailscale",
   "Widget": "小组件",

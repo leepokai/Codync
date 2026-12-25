@@ -93,7 +93,7 @@ fn migrate(c: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// None in a new database.
+/// 0 in a new database.
 fn version(c: &Connection) -> Result<i64> {
     let row = "SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'";
     Ok(c.query_row(row, [], |r| r.get(0)).optional()?.unwrap_or_default())
@@ -303,14 +303,12 @@ fn floor_conversations(c: &Connection) -> Result<()> {
         // One it has already stays: this only makes it stricter.
         let mut kept = rows(
             "SELECT 'floor', json_extract(config, '$.conversation.floor') FROM bots
-               WHERE id = ?1 AND json_type(config, '$.conversation.floor') = 'text'",
-            &id,
-        )?;
-        kept.extend(rows(
-            "SELECT 'request', json_extract(data, '$.request.level') FROM entries
+               WHERE id = ?1 AND json_type(config, '$.conversation.floor') = 'text'
+             UNION ALL
+             SELECT 'request', json_extract(data, '$.request.level') FROM entries
                WHERE bot_id = ?1 AND json_valid(data) AND json_type(data, '$.request.level') = 'text'",
             &id,
-        )?);
+        )?;
         let prefix = format!("conversation.ceiling.{id}.");
         let brought = rows("SELECT k, v FROM kv WHERE substr(k, 1, length(?1)) = ?1", &prefix)?;
         kept.extend(brought.into_iter().filter(|(k, _)| k[prefix.len()..] != peer || peer.is_empty()));

@@ -149,3 +149,14 @@ private func talk(waiting: Int = 0) throws -> Bot {
     let entries = try [step("old", "a", 5), step("now", "a", 12), step("other", "b", 13)]
     #expect(Entry.steps(of: bot.answering[0], in: entries).map(\.id) == ["now"], "of the turn it is in")
 }
+
+@Test func whomAMessageAsksIsReadWhateverElseItsRequestSays() throws {
+    func to(_ request: String) throws -> [Asked]? {
+        try JSONDecoder().decode(EntryData.self, from: Data(#"{"text":"x","request":\#(request)}"#.utf8)).request?.to
+    }
+    // The key of an agent's own question.
+    #expect(try to(#""q1""#) == nil)
+    #expect(try to(#"{"to":[{"id":"b","name":"Bo","state":"answered"}]}"#) == [Asked(id: "b", name: "Bo", state: "answered")])
+    // Its bot is gone.
+    #expect(try to(#"{"to":[{"id":"b"}]}"#)?.map(\.name) == [L10n.tr("A deleted bot")])
+}

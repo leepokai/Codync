@@ -27,6 +27,12 @@ class GroupStepsTest {
         assertEquals(listOf("b says", "a says", "b again"), rows(emptyMap()))
     }
 
+    /** Desktop `the steps before a question on the way are with those of the answer`. */
+    @Test fun `the steps before a question on the way are with those of the answer`() {
+        val entries = listOf(tool("before", 2, "a"), says("asks", 0, "a", ""","request":{"to":[{"id":"b","name":"Bo"}]}"""), tool("after", 2, "a"), says("answers", 2, "a"))
+        assertEquals(mapOf("answers" to listOf("before", "after")), stepsByAnswer(entries).mapValues { (_, its) -> its.map { it.id } })
+    }
+
     @Test fun `a message that asks others, or was written elsewhere, says so over it`() {
         val to = ""","request":{"to":[{"id":"b","name":"Bo"}]}"""
         val entries = listOf("", "", to, to, ""","fromChat":true""").mapIndexed { index, more -> says("$index", 1, "a", more) }

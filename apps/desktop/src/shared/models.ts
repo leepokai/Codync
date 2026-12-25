@@ -612,7 +612,7 @@ export interface Conversation {
 export interface Party { id: string; name: string; bot?: string }
 
 /** One that was asked and how its answer stands; no `state` for a side that wasn't asked. */
-export interface Asked extends Party { state?: RoundState }
+export interface Asked extends Omit<Party, 'name'> { name?: string; state?: RoundState }
 
 /** One with a turn in a group or a conversation now (`working`), or still to answer there. */
 export interface Answering extends Party {

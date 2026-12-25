@@ -296,8 +296,8 @@ On the terminal, with thinking details turned on (`^k` › Show thinking details
 `tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last
 14 lines), and the working line keeps the count of steps so far.
 
-Once a turn is over no client shows its steps, except the terminal on a task's thread page. The host keeps them all the
-same, with what the turn wrote but didn't send and each `(pass)`.
+Past turns show steps only [in groups](conversations/records.md#where-it-shows) and on the terminal's task pages. The host
+keeps them all, with its unsent words and each `(pass)`.
 
 On desktop, hovering over a text message or reaching its action row with the keyboard exposes Copy beside the reaction
 and reply actions. A clicked button keeps the focus, but the row still goes with the pointer.

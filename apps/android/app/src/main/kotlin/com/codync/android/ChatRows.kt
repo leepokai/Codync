@@ -282,7 +282,7 @@ internal val AUTHOR_FACE = 26.dp
             val bot = state.bots.firstOrNull { it.id == one.bot }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                 if (bot != null) BotAvatar(bot, state.bots, 18.dp, animated = false)
-                Text(one.name, Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = bot.nameColor(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(one.name.ifEmpty { tr("A deleted bot") }, Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = bot.nameColor(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (one.state != RoundState.Answered) AnswerMark(one.state)
             }
         }

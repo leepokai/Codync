@@ -23,6 +23,7 @@ group](../../features/groups-and-replies.md#a-member-in-a-group), [bot collabora
 | A question one of the first ones puts to the last? | Starts no turn. The last one reads it with the answer | It speaks last anyway |
 | An `@` in a bot's answer? | Wakes nobody, also when it is quoted | Bots ask with `send_message` |
 | New words while they answer? | Interrupt nobody and go before what hasn't started. Whom they wake doesn't depend on who was asked before | The newest words are the ones the user waits on, and nothing already asked is lost |
+| One message of the user answers cards of several? | Each gets the answer to its own | It is one message to all of them |
 | When nobody has anything to add? | One quiet line says so | Silence would look like a fault |
 
 ## Several asked by a bot
@@ -33,6 +34,8 @@ group](../../features/groups-and-replies.md#a-member-in-a-group), [bot collabora
 | Several from outside at once? | They share one page of their own set. Deleting one of them deletes that page, as with two | One page for each set of participants |
 | When does the asker go on? | Once, when all of them have answered, passed or failed | One turn instead of several |
 | `group:<id>` alone? | Puts the words there and wakes nobody. Its round opens and is over at once | It is a place |
+| `group:` of the page it writes on? | Changes nothing: whoever is asked there is asked as without it | It is where the words go anyway |
+| One of several can't be asked? | The others are, and the bot is told which one wasn't and why | The rest of the question still stands |
 | When is it refused? | When the user closed the way to it by the bot's own row, and for a thread an outside app started | The user's rules, and they let that app talk to the bot, not to its groups |
 | A thread that asks in a group? | Gets the answer as it came | Its fork there is its bot's, so nobody would hand it on |
 | `send_message` back to whoever asked, within the turn? | Is the answer | The same as everywhere |
@@ -46,6 +49,8 @@ group](../../features/groups-and-replies.md#a-member-in-a-group), [bot collabora
 | A report or follow-up while others answer? | Waits its turn, and wakes the one it is for alone | Nobody else asked for it |
 | And when that one left, or the user pressed Stop? | A report goes to its own chat, and so does a follow-up that comes due after its bot left. After Stop a follow-up is off | Nothing done is lost, and what the user stopped stays stopped |
 | What does the limit on replies count? | Answers since the user last wrote, running ones too. One place is kept for the one that sums up | Those that start at once would otherwise all pass it |
+| Does a new round count from zero? | No, only the user's next message does | Else each report would lift the user's limit |
+| May a bot hidden from others take part? | In a group the user put it in, it asks and is asked like any member. Elsewhere it stays hidden | The user made the group with it |
 | And the limit on rounds? | How deep a chain of questions goes. The answer to the user is the first round. Reports, follow-ups, a look by the watchdog and a choice on a card aren't refused | The user's limit is on bots that keep asking each other |
 | Did the notifications change? | No | A new kind of push is the user's to decide |
 

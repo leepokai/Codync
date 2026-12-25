@@ -139,7 +139,7 @@ private struct AskedMark: View {
     }
 }
 
-/// How the answer of one of several stands, beside its name.
+/// How the answer of one of several stands, beside its name; nothing for one that the user stopped.
 struct AnswerMark: View {
     let state: RoundState
 
@@ -149,7 +149,8 @@ struct AnswerMark: View {
             case .waiting: ThinkingOrb(size: 13, color: Palette.secondary)
             case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger)
             case .passed: Image(systemName: "minus.circle").foregroundStyle(Palette.tertiary)
-            case .answered, .done, .stopped: Image(systemName: "checkmark").foregroundStyle(Palette.secondary)
+            case .stopped: EmptyView()
+            case .answered, .done: Image(systemName: "checkmark").foregroundStyle(Palette.secondary)
             }
         }
         .font(.caption2.weight(.semibold))

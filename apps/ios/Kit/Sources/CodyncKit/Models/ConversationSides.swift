@@ -28,11 +28,27 @@ public struct Asked: Codable, Hashable, Sendable, Identifiable {
         self.bot = bot
         self.state = state
     }
+
+    /// The computer has no name for one that is gone.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(id: c.decode(String.self, forKey: .id),
+                      name: c.decodeIfPresent(String.self, forKey: .name) ?? L10n.tr("A deleted bot"),
+                      bot: c.decodeIfPresent(String.self, forKey: .bot),
+                      state: c.decodeIfPresent(String.self, forKey: .state))
+    }
 }
 
-/// `data.request` of a message that asks others there.
+/// `data.request` of a message that asks others there. Lenient: on an agent's own question card it is that request's key,
+/// not whom anyone asks, and the card must decode all the same.
 public struct AskRequest: Codable, Hashable, Sendable {
     public var to: [Asked]?
+
+    public init(to: [Asked]? = nil) { self.to = to }
+
+    public init(from decoder: Decoder) throws {
+        to = try? decoder.container(keyedBy: CodingKeys.self).decodeIfPresent([Asked].self, forKey: .to)
+    }
 }
 
 /// One with a turn in a group or a conversation now (`working`), or still to answer there.

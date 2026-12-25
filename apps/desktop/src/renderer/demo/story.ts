@@ -1,5 +1,5 @@
 import type { Dot } from '@shared/dot'
-import type { Asked, Bot, Conclusion, ConversationLink, EntryData, RoundInfo, RoundState, Usage } from '@shared/models'
+import type { Asked, Bot, Conclusion, ConversationLink, EntryData, Party, RoundInfo, RoundState, Usage } from '@shared/models'
 import type { WorkStatus, WorkTask } from '@shared/work'
 
 // The website demo's story, on two computers. The MacBook Pro: four bots on a small `pace` project (an
@@ -23,7 +23,7 @@ const CLAUDE_IDLE: Bot['idleCompactionAdvice'] = {
 }
 
 /** Scout and Pacer, each as asked, with how it stands. */
-const asked = (scout: RoundState, pacer: RoundState): Asked[] => [{ id: 'scout', name: 'Scout', bot: 'scout', state: scout }, { id: 'pacer', name: 'Pacer', bot: 'pacer', state: pacer }]
+const asked = (scout: RoundState, pacer: RoundState): (Asked & Party)[] => [{ id: 'scout', name: 'Scout', bot: 'scout', state: scout }, { id: 'pacer', name: 'Pacer', bot: 'pacer', state: pacer }]
 
 const bots: SeedBot[] = [
   { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', mode: 'default', status: 'needsYou', activity: 'Needs approval: Edit src/pace.js', unread: 1,

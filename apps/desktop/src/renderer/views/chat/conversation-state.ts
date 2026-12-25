@@ -16,10 +16,6 @@ type Talk = Pick<Bot, 'name' | 'members' | 'conversation'>
 
 const threadIn = ({ conversation }: Pick<Bot, 'conversation'>, id: string) => conversation?.threads.find((t) => t.id === id)
 
-/** The bot of the side `id`: itself, or a thread's. */
-export const sideBot = (talk: Pick<Bot, 'conversation'>, id: string, bots: Bots): Bot | undefined =>
-  bots.get(id) ?? bots.get(threadIn(talk, id)?.botId ?? '')
-
 /** Whether the sides are of two bots, so a thread's title alone doesn't say whose it is. A group's members always are. */
 export const twoBots = (talk: Pick<Bot, 'members' | 'conversation'>) =>
   !talk.conversation || !!talk.conversation.peer || new Set(talk.members.map((id) => threadIn(talk, id)?.botId ?? id)).size > 1

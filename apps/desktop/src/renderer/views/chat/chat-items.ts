@@ -47,14 +47,20 @@ const HOUR = 3_600_000
  */
 export function buildChat(entries: Entry[], { steps = false } = {}): ChatItem[] {
   const out: ChatItem[] = []
-  // What each side did since its last answer: several work at once, so what lies between two answers may be anyone's.
+  // What each side did in each turn: several work at once, so what lies between two answers may be anyone's. A message that
+  // asks somebody on the way is in no turn of its side's, and leaves that turn's steps for its answer.
   const led = new Map<string, Entry[]>()
+  const turnOf = (e: Entry) => `${e.data.author}:${e.turn}`
   let lastDate: number | null = null
   let lastAuthor: string | null = null
   // What came before the routine line at the end of `out`, for its separator.
   let dateBeforeLine: number | null = null
   for (const e of entries) {
-    if (steps && e.data.author && isWorkingStep(e)) led.set(e.data.author, [...(led.get(e.data.author) ?? []), e])
+    if (steps && e.data.author && isWorkingStep(e)) {
+      const its = led.get(turnOf(e))
+      if (its) its.push(e)
+      else led.set(turnOf(e), [e])
+    }
     if (!isChat(e)) continue
     const id = e.kind === 'user' && e.data.clientNonce ? `user-${e.data.clientNonce}` : e.id
     const routine = routineRun(e)
@@ -98,9 +104,10 @@ export function buildChat(entries: Entry[], { steps = false } = {}): ChatItem[] 
     lastAuthor = author === 'user' || e.kind === 'agent' ? author : null
     lastDate = e.createdAt
     // Those of a turn that ended without an answer are left out.
-    const its = e.kind === 'agent' && e.data.author ? led.get(e.data.author)?.filter((step) => step.turn === e.turn) : undefined
-    if (its) led.delete(e.data.author!)
-    if (its?.length) out.push({ id: `steps-${id}`, kind: 'steps', entry: e, entries: its })
+    const its = e.kind === 'agent' ? led.get(turnOf(e)) : undefined
+    if (!its) continue
+    led.delete(turnOf(e))
+    out.push({ id: `steps-${id}`, kind: 'steps', entry: e, entries: its })
   }
   return out
 }

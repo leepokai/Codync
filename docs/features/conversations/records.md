@@ -62,7 +62,8 @@ JWTs for an hour. Ruled out opaque tokens: every service would have to call back
 
 **The capsule** is made when the round opens and changes where it stands. When something comes home it moves to the end
 of the chat: the old entry is marked `removed` and a new one says `brought`. That lights the unread dot and never
-pushes. Work handed out has one capsule of its own, in the place of the round that reports it.
+pushes. Work handed out has one capsule of its own, in the place of the round that reports it. What its thread asks its
+bot shows there too and makes no second one.
 
 **Talks that are over and brought nothing** fold into one line, "3 more talks", also a single one. It opens in place.
 Work, and a talk that still waits, never fold.

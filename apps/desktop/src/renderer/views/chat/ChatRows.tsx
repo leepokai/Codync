@@ -155,7 +155,7 @@ function MessageHead({ chat, entry: { data, createdAt } }: { chat: Bot; entry: E
         return (
           <HStack as="span" key={id} gap={4} className="asked-side">
             {side ? <BotAvatar bot={side} size={18} animated={false} /> : null}
-            <Text size="subheadline" weight="medium" tone="secondary" truncate style={side ? { color: avatarColor(side.avatarColor) } : undefined}>{name}</Text>
+            <Text size="subheadline" weight="medium" tone="secondary" truncate style={side ? { color: avatarColor(side.avatarColor) } : undefined}>{name ?? tr('A deleted bot')}</Text>
             {state === 'answered' ? null : <AnswerMark state={state} />}
           </HStack>
         )

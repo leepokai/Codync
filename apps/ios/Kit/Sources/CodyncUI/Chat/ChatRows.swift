@@ -224,6 +224,7 @@ struct StepsLine: View {
 struct AnsweringRows: View {
     let chat: Bot
     let entries: [Entry]
+    @AppStorage(ThinkingDetails.storageKey) private var details = false
     @Environment(BotStore.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -235,7 +236,7 @@ struct AnsweringRows: View {
                 line {
                     name(one)
                     if one.working {
-                        WorkingIndicator(now: WorkingNow(one), steps: Entry.steps(of: one, in: entries)).id(one.startedAt)
+                        WorkingIndicator(now: WorkingNow(one), steps: details ? Entry.steps(of: one, in: entries) : []).id(one.startedAt)
                     } else {
                         Text(L10n.tr(one.sumsUp ? "Sums up at the end" : "Waiting"))
                             .font(.footnote)
@@ -592,6 +593,7 @@ struct WorkingIndicator: View {
     @AppStorage(ThinkingDetails.storageKey) private var details = false
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var open: Bool { details && expanded }
 
@@ -629,15 +631,19 @@ struct WorkingIndicator: View {
     private var status: some View {
         HStack(spacing: Space.s8) {
             ThinkingOrb(state: now.needsYou ? .listening : .working, size: 16, color: now.needsYou ? Palette.warning : Palette.secondary)
-            Text(L10n.tr(now.activity.isEmpty ? "Working…" : now.activity))
-                .font(.subheadline)
-                .foregroundStyle(now.needsYou ? Palette.warning : Palette.secondary)
-                .lineLimit(1)
-                .frame(maxWidth: open ? .infinity : nil, alignment: .leading)
-            if let started = now.startedAt {
-                Text(Date(milliseconds: started), style: .timer)
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(Palette.tertiary)
+            // The time beside what it does, or under it where the text is large and would leave that no room.
+            let words = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s4)) : AnyLayout(HStackLayout(spacing: Space.s8))
+            words {
+                Text(L10n.tr(now.activity.isEmpty ? "Working…" : now.activity))
+                    .font(.subheadline)
+                    .foregroundStyle(now.needsYou ? Palette.warning : Palette.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: open ? .infinity : nil, alignment: .leading)
+                if let started = now.startedAt {
+                    Text(Date(milliseconds: started), style: .timer)
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(Palette.tertiary)
+                }
             }
             if details {
                 Image(systemName: "chevron.right")

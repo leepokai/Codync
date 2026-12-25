@@ -489,14 +489,15 @@ struct ChatItem: Identifiable {
     /// separator before it. `steps`: what led to each answer is a line under it, where several bots answer.
     static func build(_ entries: [Entry], steps: Bool = false) -> [ChatItem] {
         var out: [ChatItem] = []
-        // What each side did since its last answer: several work at once, so what lies between two may be anyone's.
-        var led: [String: [Entry]] = [:]
+        // What each side did in each turn: several work at once, so what lies between two answers may be anyone's. A
+        // message that asks somebody on the way is in no turn of its side's, and leaves that turn's steps for its answer.
+        var led: [SideTurn: [Entry]] = [:]
         var lastDate: Date?
         var lastAuthor: String?
         // What came before the routine line at the end of `out`, for its separator.
         var dateBeforeLine: Date?
         for e in entries {
-            if steps, let author = e.data.author, e.isWorkingStep { led[author, default: []].append(e) }
+            if steps, let turn = SideTurn(e), e.isWorkingStep { led[turn, default: []].append(e) }
             guard e.isChat else { continue }
             let date = e.date
             // Bot-originated messages carry an empty nonce. Their entry IDs
@@ -552,11 +553,22 @@ struct ChatItem: Identifiable {
             out.append(ChatItem(id: id, kind: .entry(e, groupStart: author != lastAuthor)))
             lastAuthor = (author == "user" || e.kind == "agent") ? author : nil
             // Those of a turn that ended without an answer are left out.
-            if e.kind == "agent", let its = e.data.author.flatMap({ led.removeValue(forKey: $0) })?.filter({ $0.turn == e.turn }), !its.isEmpty {
+            if e.kind == "agent", let its = SideTurn(e).flatMap({ led.removeValue(forKey: $0) }) {
                 out.append(ChatItem(id: "steps-\(id)", kind: .steps(its)))
             }
         }
         return out
+    }
+
+    /// One turn of one side.
+    private struct SideTurn: Hashable {
+        let side: String
+        let turn: Int64
+
+        init?(_ e: Entry) {
+            guard let author = e.data.author else { return nil }
+            (side, turn) = (author, e.turn)
+        }
     }
 
     /// Who says `e` and to whom, which the head of a run of messages says.

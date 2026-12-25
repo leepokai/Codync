@@ -317,6 +317,24 @@ import Testing
     #expect(rows(false) == ["b says", "a says", "b again"])
 }
 
+@Test func theStepsBeforeAQuestionOnTheWayAreWithThoseOfTheAnswer() throws {
+    func entry(_ id: String, _ turn: Int64, _ kind: String, _ more: String) throws -> Entry {
+        let data = try JSONDecoder().decode(EntryData.self, from: Data(#"{"author":"a",\#(more)}"#.utf8))
+        return Entry(id: id, seq: 1, botId: "g", rev: 1, kind: kind, turn: turn, data: data, createdAt: 0, updatedAt: 0)
+    }
+    let entries = try [entry("before", 2, "tool", #""bookkeeping":false"#),
+                       entry("asks", 0, "agent", #""text":"x","final":true,"request":{"to":[{"id":"b","name":"Bo"}]}"#),
+                       entry("after", 2, "tool", #""bookkeeping":false"#), entry("answers", 2, "agent", #""text":"x","final":true"#)]
+    let rows = ChatItem.build(entries, steps: true).compactMap { item in
+        switch item.kind {
+        case .entry(let e, _): e.id
+        case .steps(let steps): steps.map(\.id).joined(separator: " ")
+        default: nil
+        }
+    }
+    #expect(rows == ["asks", "answers", "before after"])
+}
+
 @Test func aMessageThatAsksOthersOrWasWrittenElsewhereSaysSoOverIt() throws {
     let more = ["", #","request":{"to":[{"id":"b","name":"Bo"}]}"#, #","request":{"to":[{"id":"b","name":"Bo"}]}"#, #","fromChat":true"#]
     let entries = try more.enumerated().map { at, more in

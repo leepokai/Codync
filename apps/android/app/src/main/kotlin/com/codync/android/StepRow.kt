@@ -42,14 +42,15 @@ internal fun stepsOf(one: Answering, entries: List<Entry>): List<Entry> {
 }
 
 /** What led to each answer of a group's or a page's [entries], by the answer's id. Several work at once, so what lies
- *  between two answers may be anyone's; the steps of a turn that ended without an answer are left out. */
+ *  between two answers may be anyone's; the steps of a turn that ended without an answer are left out. A message that asks
+ *  somebody on the way is in no turn of its side's, and leaves that turn's steps for its answer. */
 internal fun stepsByAnswer(entries: List<Entry>): Map<String, List<Entry>> {
-    val led = mutableMapOf<String, MutableList<Entry>>()
+    val led = mutableMapOf<Pair<String, Long>, MutableList<Entry>>()
     val out = mutableMapOf<String, List<Entry>>()
     for (entry in entries) {
-        val author = entry.author ?: continue
-        if (entry.isWorkingStep) led.getOrPut(author) { mutableListOf() } += entry
-        else if (entry.kind == "agent" && entry.isChat) led.remove(author)?.filter { it.turn == entry.turn }?.takeIf { it.isNotEmpty() }?.let { out[entry.id] = it }
+        val turn = (entry.author ?: continue) to entry.turn
+        if (entry.isWorkingStep) led.getOrPut(turn) { mutableListOf() } += entry
+        else if (entry.kind == "agent" && entry.isChat) led.remove(turn)?.let { out[entry.id] = it }
     }
     return out
 }

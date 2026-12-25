@@ -14,6 +14,17 @@ public enum ShortcutError: LocalizedError {
     }
 }
 
+/// What went wrong in a shortcut. Shortcuts and Siri show an error's text as it is, so it leaves the app in the app's language.
+public struct ShortcutFailure: LocalizedError, CustomLocalizedStringResourceConvertible {
+    public let errorDescription: String?
+    public var localizedStringResource: LocalizedStringResource { "\(errorDescription ?? "")" }
+
+    /// `error` as a shortcut throws it; a canceled one stays canceled.
+    public static func shown(_ error: any Error, tr: (String) -> String = { L10n.tr($0) }) -> any Error {
+        error is CancellationError ? error : ShortcutFailure(errorDescription: tr(error.localizedDescription))
+    }
+}
+
 extension BotStore {
     /// Wait for the connection before choosing normal delivery or the relay mailbox.
     private func prepareShortcut(to botId: String, allowQueue: Bool = false) async throws {

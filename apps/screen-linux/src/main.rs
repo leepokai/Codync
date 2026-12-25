@@ -236,7 +236,7 @@ impl Helper {
             .await
             .clone()
             .filter(Backend::is_active)
-            .ok_or_else(|| anyhow!("Set up Computer access in Codync on this computer first."))
+            .ok_or_else(|| anyhow!("Set up Computer access in Codync on the computer."))
     }
 
     /// One input event from `owner`'s session. An `Up` lets go of the modifiers its `Down`

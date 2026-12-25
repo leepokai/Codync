@@ -3,6 +3,7 @@ import { useTr } from '../../lib/use-language'
 import { Spacer } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import type { BotStore } from '../../store/bot-store'
+import { relativeTime } from '../chat/chat-items'
 import './settings.css'
 
 export const isMac = window.codync.platform === 'darwin'
@@ -28,16 +29,6 @@ export function SectionHeader({ title, children }: { title: string; children?: R
 
 export { errorText } from '../../lib/error-text'
 
-/** "3:27 PM", "Yesterday", "Monday" or "Sep 16" (kit's `RelativeTime.day`). */
-export function relativeDay(date: Date, now = new Date()) {
-  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  const days = Math.round((day(now) - day(date)) / 86_400_000)
-  if (days === 0) return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  if (days === 1) return 'Yesterday'
-  if (now.getTime() - date.getTime() < 6 * 86_400_000) return date.toLocaleDateString(undefined, { weekday: 'long' })
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-}
-
 /** One short line for a computer's connection, used next to its name. */
 export function statusText(store: BotStore) {
   if (store.isUpdating) return 'Updating…'
@@ -49,7 +40,7 @@ export function statusText(store: BotStore) {
       return 'Connecting…'
     case 'computerOffline':
       if (store.isWaking) return 'Waking the computer…'
-      return c.lastSeen ? `Offline · seen ${relativeDay(new Date(c.lastSeen))}` : 'Offline'
+      return c.lastSeen ? `Offline · seen ${relativeTime.day(c.lastSeen)}` : 'Offline'
     case 'offline':
       return "Can't reach"
     case 'unauthorized':

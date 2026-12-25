@@ -81,13 +81,15 @@ impl Portal {
 
     pub fn display(&self, id: Option<u32>) -> Result<Display> {
         let found = self.0.displays.get(id.unwrap_or(0) as usize);
-        found.cloned().ok_or_else(|| anyhow!("no such display"))
+        found
+            .cloned()
+            .ok_or_else(|| anyhow!("That display isn't connected anymore."))
     }
 
     /// The monitor shown as `d`.
     fn monitor(&self, d: &Display) -> Result<&Monitor> {
         let found = self.0.session.monitors().get(d.id as usize);
-        found.ok_or_else(|| anyhow!("no such display"))
+        found.ok_or_else(|| anyhow!("That display isn't connected anymore."))
     }
 
     /// The display's stream on a fresh PipeWire remote (each pipeline owns its fd).

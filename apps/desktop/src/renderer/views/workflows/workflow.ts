@@ -382,21 +382,3 @@ export function progressOf(graph: Graph, steps: Iterable<WorkflowStep>) {
   return { done, total }
 }
 
-export function runClock(startedAt: number, endedAt: number | null | undefined, now = Date.now()) {
-  const end = endedAt ?? now
-  const seconds = Math.max(0, Math.round((end - startedAt) / 1000))
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.floor(seconds / 60)
-  const rest = seconds % 60
-  if (minutes < 60) return rest ? `${minutes}m ${rest}s` : `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  return `${hours}h ${minutes % 60}m`
-}
-
-/** A time today, otherwise a short date. */
-export function runWhen(startedAt: number, now = Date.now()) {
-  const date = new Date(startedAt)
-  const today = new Date(now)
-  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-}

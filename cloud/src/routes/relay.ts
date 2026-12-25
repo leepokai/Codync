@@ -103,7 +103,7 @@ export async function routineHook(c: Ctx, [computerId, hookId]: string[]): Promi
     .first<{ status: string; owner_user_id: string | null }>();
   if (!row || row.status !== "active") throw new ApiError("notFound");
   if (relayNeedsAccount(c.env) && !row.owner_user_id) {
-    throw new ApiError("needsAccount", "Public webhooks need this computer in a Codync account.");
+    throw new ApiError("needsAccount", "public webhooks need this computer in a Codync account");
   }
   const headers = new Headers(c.req.headers);
   headers.set("X-Codync-Internal", "1");

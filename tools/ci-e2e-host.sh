@@ -5,6 +5,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 home="$HOME/.codync-dev-$(basename "$root")"
 port=19300
+cloud="http://127.0.0.1:$((port + 20000))"
 # The workflow's host job has built it already (android-e2e.yml, ios-e2e.yml); else it is built here.
 [ -x "$root/host/target/debug/codync-host" ] || (cd "$root/host" && cargo build --locked)
 mkdir -p "$home"
@@ -13,7 +14,8 @@ mkdir -p "$home"
 : > "$home/refused-real-agents.log"
 # As `npm run dev -- --cdp` starts a sandbox's host (apps/desktop/tools/dev.mjs): the credential key in the data folder
 # (a Linux runner has no keyring), stand-in agent CLIs, always online, no usage read from real logins. And no cloud, so
-# a run never registers a computer there.
+# a run never registers a computer there: its address is this machine's own, where nothing listens but the stand-in of
+# cloud-assistants.yaml (apps/maestro/cloud-assistants-setup.mjs), which turns the cloud on for that flow alone.
 # What a Mac a person uses has and a runner lacks: a skill the agents bring from the home folder
 # (extensions-login-profiles.yaml).
 mkdir -p "$HOME/.agents/skills/ci-brought"
@@ -22,14 +24,17 @@ printf -- '---\nname: ci-brought\ndescription: A skill the agents bring by defau
 # fail and nothing is installed; npx (connectors) still fetches.
 # CODYNC_SCREEN_HELPER_UNVERIFIED: remote-screen.yaml connects the unsigned stand-in screen helper (host/src/screen/peer.rs).
 npm_config_prefix=/nonexistent/codync-ci \
-CODYNC_HOME="$home" CODYNC_VAULT=folder CODYNC_CLOUD=off CODYNC_PATH_FIRST="$root/host/tests/fixtures/bin" \
+CODYNC_HOME="$home" CODYNC_VAULT=folder CODYNC_CLOUD_URL="$cloud" CODYNC_PATH_FIRST="$root/host/tests/fixtures/bin" \
     CODYNC_SCREEN_HELPER_UNVERIFIED=1 \
     CODYNC_NET_PROBE="127.0.0.1:$port" CODYNC_DEFAULT_LOGIN_USAGE=off \
     nohup "$root/host/target/debug/codync-host" serve --port "$port" > "$home/host.log" 2>&1 &
 for _ in $(seq 1 60); do
     if curl -sf "http://127.0.0.1:$port/health" > /dev/null; then
-        # With the worktree, as npm run dev writes it, so a sandbox run here after it still finds its own record.
-        printf '{"port":%s,"worktree":"%s"}\n' "$port" "$root" > "$home/sandbox.json"
+        curl -sSf -H "Authorization: Bearer $(cat "$home/token")" -H 'Content-Type: application/json' \
+            -d '{"enabled":false}' "http://127.0.0.1:$port/api/setCloud" > /dev/null
+        # With the worktree, as npm run dev writes it, so a sandbox run here after it still finds its own record, and the
+        # cloud, which the host doesn't name while it is off.
+        printf '{"port":%s,"worktree":"%s","cloudUrl":"%s"}\n' "$port" "$root" "$cloud" > "$home/sandbox.json"
         exit 0
     fi
     sleep 1 # sleep-ok: the poll interval of this loop, which exits the moment /health answers.

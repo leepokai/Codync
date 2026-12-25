@@ -1,5 +1,5 @@
-// The check for untranslated interface text on the phones, in the terminal and in what the computer sends them: node
-// tools/interface-text-test.mjs. Each case is an app of a few lines, held only in memory, and what the check says about it.
+// The check for untranslated interface text on the phones, in the terminal and in what the computer or its screen helper sends
+// them: node tools/interface-text-test.mjs. Each case is an app of a few lines, held only in memory, and what the check says about it.
 import assert from 'node:assert/strict'
 import { matchesGlob } from 'node:path'
 import { test } from 'node:test'
@@ -7,14 +7,14 @@ import { interfaceText } from './interface-text.mjs'
 import { CATALOG } from './phrases.mjs'
 import { Settled } from './settled.mjs'
 
-const PHRASES = ['New bot', 'No bots yet', 'Working', 'Working · read only', 'Offline', 'Try again', '{name} is {status}.', 'Connect {host} first.', '{count} bots', 'Its status: {status}', "Couldn't open the file.", 'Not here: {reason}', 'Its words:\n{text}']
+const PHRASES = ['New bot', 'No bots yet', 'Working', 'Working · read only', 'Offline', 'Try again', '{name} is {status}.', 'Connect {host} first.', '{count} bots', 'Its status: {status}', "Couldn't open the file.", 'Not here: {reason}', 'Its words:\n{text}', 'Talk to ${bot}']
 const catalog = JSON.stringify(Object.fromEntries(PHRASES.map((phrase) => [phrase, phrase])))
-const FOLDERS = { kt: 'apps/android/app/src/main/kotlin/com/codync/android/', swift: 'apps/ios/Views/', rs: 'host/src/tui/', xml: 'apps/android/app/src/main/' }
+const FOLDERS = { kt: 'apps/android/app/src/main/kotlin/com/codync/android/', swift: 'apps/ios/Views/', rs: 'host/src/tui/', xml: 'apps/android/app/src/main/', nsh: 'apps/desktop/resources/' }
 
-/** What the check says about an app of `files` (`{ 'Screen.kt': text }`, one of the host's own by its whole path): `Screen.kt:2: …`. */
+/** What the check says about an app of `files` (`{ 'Screen.kt': text }`, one of the host's own or the project by its whole path): `Screen.kt:2: …`. */
 function said(files, changed) {
   const app = { [CATALOG]: catalog }
-  for (const [name, text] of Object.entries(files)) app[name.startsWith('host/') ? name : FOLDERS[name.split('.').at(-1)] + name] = text
+  for (const [name, text] of Object.entries(files)) app[/^(host|apps|cloud|private-relay)\//.test(name) ? name : FOLDERS[name.split('.').at(-1)] + name] = text
   const among = (names) => (globs) => names.filter((file) => globs.some((glob) => matchesGlob(file, glob)))
   const src = {
     exists: (file) => file in app,
@@ -491,10 +491,60 @@ test("what only agents or the terminal's commands read is left out, as the list 
   assert.equal(host(code, 'host/src/chat/cards.rs').length, 1)
 })
 
+test('what a screen helper shows on a Mac or answers whoever watches is a phrase, but not what only a bot reads', () => {
+  const mac = (text, file = 'ViewingBadge.swift') => said({ [`apps/screen-macos/${file}`]: text }).map((line) => line.replace('apps/screen-macos/', ''))
+  assert.deepEqual(mac('struct Badge: View { var body: some View { Text("New bot") } }'), ['ViewingBadge.swift:1: "New bot" is shown untranslated (Text, ViewingBadge.swift:1)'])
+  passes(mac('struct Badge: View { var body: some View { Text(L10n.tr("New bot")) } }'))
+  const refuse = (text) => `func read(_ on: Bool) throws { guard on else { throw HelperError("${text}") } }`
+  assert.deepEqual(mac(refuse('Nothing here.'), 'Capture.swift'), ['Capture.swift:1: "Nothing here." is in no catalog'])
+  passes(mac(refuse('nothing here'), 'Capture.swift'))
+  passes(mac(refuse('Nothing here.'), 'Driver.swift'))
+  assert.deepEqual(said({ 'apps/screen-linux/src/main.rs': 'fn read() -> Result<()> { bail!("Nothing here.") }' }), ['apps/screen-linux/src/main.rs:1: "Nothing here." is in no catalog'])
+})
+
+test('a sentence the cloud or a private relay answers with is a phrase; its SQL, its log and what an assistant reads are not', () => {
+  const cloud = (text, file = 'cloud/src/routes/host.ts') => said({ [file]: text })
+  assert.deepEqual(cloud('throw new ApiError("conflict", "Nothing here.");'), ['cloud/src/routes/host.ts:1: "Nothing here." is in no catalog'])
+  assert.deepEqual(cloud("return jsonError(403, 'forbidden', 'Nothing here.')", 'private-relay/src/http.ts'), ['private-relay/src/http.ts:1: "Nothing here." is in no catalog'])
+  assert.deepEqual(cloud('return `${name} is nothing here.`'), ['cloud/src/routes/host.ts:1: "… is nothing here." is in no catalog'])
+  passes(cloud('throw new ApiError("gone", "Couldn\'t open the file.");\nthrow new ApiError("first", `Connect ${host} first.`);'))
+  passes(cloud('// It says "Nothing here."\nthrow new ApiError("conflict", "nothing here");\nawait db.prepare("SELECT id FROM hosts WHERE name = ?").first();\nlog(`Clerk said: ${status}`);'))
+  passes(cloud('const TOLD = "Nothing here.";', 'cloud/src/routes/assistant-tools.ts'))
+})
+
 test("a text of Android's own files is a string of a catalog's phrase", () => {
   passes(said({ 'res/values/strings.xml': '<resources>\n    <string name="offline">Couldn\\\'t open the file.</string>\n</resources>', 'AndroidManifest.xml': '<service android:label="@string/offline" android:name="Tile" />' }))
   assert.deepEqual(said({ 'res/values/strings.xml': '<resources>\n    <string name="offline">Nothing here</string>\n</resources>' }), ['res/values/strings.xml:2: "Nothing here" is in no catalog'])
   assert.deepEqual(said({ 'AndroidManifest.xml': '<service\n    android:label="New bot" />\n<receiver android:label="Codex" />' }), ['AndroidManifest.xml:2: "New bot" is shown untranslated (make it a <string> of res/values/strings.xml)'])
+})
+
+test('what iOS reads from the package by itself is a phrase, but not an intent that is never shown', () => {
+  const intent = (title, more = '') => `import AppIntents\n\nstruct OpenIntent: AppIntent {\n    static let title: LocalizedStringResource = "${title}"\n${more}}`
+  passes(swift(intent('New bot')))
+  assert.deepEqual(swift(intent('Nothing here')), ['Screen.swift:4: "Nothing here" is in no catalog'])
+  passes(swift(intent('Nothing here', '    static let isDiscoverable = false\n')))
+  const asks = (text) => swift(intent('New bot', `    @Parameter(title: "Working", requestValueDialog: "${text}") var bot: Bot?\n`))
+  passes(asks('Try again'))
+  assert.deepEqual(asks('Which one?'), ['Screen.swift:5: "Which one?" is in no catalog'])
+  // Its places stand in the catalogs as the package writes them, and what a name fills has nothing to translate.
+  passes(swift(intent('New bot', '    static var parameterSummary: some ParameterSummary { Summary("Talk to \\(\\.$bot)") }\n')))
+  assert.deepEqual(swift(intent('New bot', '    static let phrases = ["Call \\(.applicationName)"]\n')), ['Screen.swift:5: "Call ${applicationName}" is in no catalog'])
+  passes(swift('import AppIntents\n\nstruct Bot: AppEntity {\n    var shown: DisplayRepresentation { DisplayRepresentation(title: "\\(name)") }\n}'))
+  const asked = (reason) => said({ 'apps/project.yml': `targets:\n  iOS:\n    INFOPLIST_KEY_NSCameraUsageDescription: ${reason}` })
+  passes(asked('Try again'))
+  assert.deepEqual(asked('Take photos.'), ['apps/project.yml:3: "Take photos." is in no catalog'])
+})
+
+test("what the desktop's packages say is a phrase too: why macOS asks for a permission, and the Windows installer", () => {
+  const asked = (reason) => said({ 'apps/desktop/electron-builder.yml': `mac:\n  extendInfo:\n    NSMicrophoneUsageDescription: ${reason}` })
+  passes(asked('Try again'))
+  assert.deepEqual(asked('Take photos.'), ['apps/desktop/electron-builder.yml:3: "Take photos." is in no catalog'])
+  const installer = (box, text = 'New bot') => said({ 'installer.nsh': `LangString codyncOther 1033 "${text}"\n!macro customInstall\n  MessageBox MB_OK|MB_ICONQUESTION "${box}" /SD IDOK\n!macroend` })
+  passes(installer('$(codyncOther)$\\n$\\nhttps://www.codync.dev/privacy$\\n$\\n$(codyncOther)'))
+  assert.deepEqual(installer('$(codyncOther)', 'Nothing here.'), ['installer.nsh:1: "Nothing here." is in no catalog'])
+  for (const box of ['New bot', '$(codyncOther)$\\nNew bot', '$(codyncOther) New bot$\\n$(codyncOther)']) {
+    assert.deepEqual(installer(box), ['installer.nsh:3: "New bot" is shown untranslated (make it a LangString 1033 at the top of the file)'])
+  }
 })
 
 test('a commit that touches no app and no catalog is not held up by either', () => {

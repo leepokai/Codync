@@ -21,7 +21,7 @@ import com.codync.android.design.*
                 { model, options -> edit(agent.copy(model = model, modelOptions = options)) }, run?.setFast, agents = pickerSeats(agentBackends(state), agent.login),
                 chooseAgent = chooseAgent, mode = run?.mode, setMode = run?.setMode, compaction = run?.compaction,
                 loginProfile = agent.loginProfile, store = store, botId = if (run != null) bot?.id else null)
-            if (rest != null) Text(tr(rest.line(RelativeTime.clock(rest.until))), style = Type.caption, color = Palette.secondary)
+            if (rest != null) Text(tr(rest.line(appFormat().clock(rest.until))), style = Type.caption, color = Palette.secondary)
         }
     }
 }

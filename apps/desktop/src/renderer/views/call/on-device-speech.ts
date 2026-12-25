@@ -20,7 +20,7 @@ const counted = (text: string, { share }: SpeechDownload) => (share === null ? t
 export const downloadLine = (download: SpeechDownload) =>
   counted(fill(trNow('Getting {language} speech ready…'), { language: languageName(download.language) }), download)
 
-/** The recording pill's, which has little room: "Getting ready… 42%". */
+/** The dictation bar's: "Getting ready… 42%". */
 export const downloadLabel = (download: SpeechDownload) => counted(trNow('Getting ready…'), download)
 
 /** What the user is told, and what helps. */

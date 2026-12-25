@@ -90,6 +90,8 @@ export type VoiceCallEngine = 'on_device' | 'openai' | 'gemini' | 'cloud'
 export type VoiceStuck = 'none' | 'connecting' | 'reconnecting' | 'speaking'
 /** What on-device speech was for. */
 export type SpeechUse = 'dictation' | 'call'
+/** How a dictation into a message box ended; `discarded`: its X. */
+export type DictationOutcome = 'stopped' | 'sent' | 'discarded' | 'interrupted' | 'failed'
 /** Why a call's engine gave up. */
 export type VoiceFailure = 'none' | 'microphone' | 'connection' | 'provider'
 
@@ -174,8 +176,10 @@ export type AnalyticsEvent =
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
       /** Gemini's Google Search was on; `searches`: answers with its suggestions (never the query). */
       google_search?: true; searches?: number }
-  /** Dictation with a provider: the open microphone's first sound came late (`SOUND_LATE_MS`). `pill_shown`: the pill already
-   * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the pill waited for the sound. */
+  /** A dictation a message box showed is over: `during` is its last phase. `interrupted`: another chat, a call, the box went away. */
+  | { event: 'dictation_ended'; outcome: DictationOutcome; during: 'downloading' | 'listening' | 'transcribing'; engine: 'on_device' | 'openai' | 'gemini' }
+  /** Dictation with a provider: the open microphone's first sound came late (`SOUND_LATE_MS`). `pill_shown`: the bar already
+   * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the bar waited for the sound. */
   | { event: 'dictation_sound_late'; delay_ms: number; pill_shown: boolean }
   /** On-device speech ended, or couldn't start (macOS); `engine` is left out when it didn't get that far. `last_words_missing`: the
    * recognizer never gave the last words of something said in it. */

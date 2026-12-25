@@ -104,13 +104,7 @@ public enum WorkflowCopy {
     }
 
     public static func duration(from start: Int64, to end: Int64) -> String {
-        let seconds = max(0, (end - start) / 1000)
-        if seconds < 60 { return "\(seconds)s" }
-        let minutes = seconds / 60
-        if minutes < 60 { return "\(minutes)m" }
-        let hours = minutes / 60
-        let rest = minutes % 60
-        return rest == 0 ? "\(hours)h" : "\(hours)h \(rest)m"
+        AppFormat.length(seconds: max(0, (end - start) / 1000))
     }
 
     private static func namedBot(_ id: String, botName: (String) -> String?) -> String? {

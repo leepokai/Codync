@@ -69,9 +69,22 @@ struct GuardedPress: ButtonStyle {
     let calls: CallGuard
 
     func makeBody(configuration: Configuration) -> some View {
-        PressScale().makeBody(configuration: configuration)
-            .onChange(of: configuration.isPressed) { _, isPressed in
-                if isPressed {
+        PressScale().makeBody(configuration: configuration).modifier(PressWatch(calls: calls, isPressed: configuration.isPressed))
+    }
+}
+
+/// Tells `calls` of each press. A finger that slides off the button and back is one press, though `isPressed` turns
+/// false and true again on the way, so a touch lasts until it lifts. Other presses (a hardware keyboard's) are `isPressed` alone.
+private struct PressWatch: ViewModifier {
+    let calls: CallGuard
+    let isPressed: Bool
+    @GestureState private var isTouched = false
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(DragGesture(minimumDistance: 0).updating($isTouched) { _, touched, _ in touched = true })
+            .onChange(of: isPressed || isTouched) { _, isDown in
+                if isDown {
                     calls.pressBegan()
                 } else {
                     // The button acts on the same touch, before or after this: only then is the press over.

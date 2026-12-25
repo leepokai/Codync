@@ -41,7 +41,7 @@ the client.
   are one size.
 - **A press meant for Stop never starts a call.** The button turns into Call under the finger when a reply ends, so
   Call takes a press only once it has been there for 500 ms, and only one that began on it: a press that began on Stop
-  does nothing when it is let go, however long it was held. The same after Send and Interrupt, so the second tap of a
+  does nothing when it is let go, however long it was held, also when it slid off the button and back. The same after Send and Interrupt, so the second tap of a
   double tap on Send doesn't call either. An ignored press starts the 500 ms again, for taps in a row. A box that opens
   with Call calls at once, and Send, Stop and Interrupt never wait. One guard per client: `call-guard.ts` on the
   desktop, `CallGuard.swift`, `CallGuard.kt`. 500 ms is about what it takes to see the change (some 250 ms) and to hold

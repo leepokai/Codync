@@ -6,17 +6,27 @@ import { CallGuard, type ComposerButton } from './call-guard'
 export function useCallGuard(button: ComposerButton, act: () => void) {
   const [guard] = useState(() => new CallGuard((replaced) => analytics.track({ event: 'call_press_ignored', replaced })))
   useLayoutEffect(() => guard.shows(button), [guard, button])
+  /** A press begins, and lasts until what `released` tells is let go, wherever the pointer or the focus is by then. */
+  const pressBegan = <E extends 'pointerup' | 'pointercancel' | 'keyup'>(ends: readonly E[], released: (e: WindowEventMap[E]) => boolean) => {
+    guard.pressBegan()
+    const listening = new AbortController()
+    for (const end of ends) {
+      window.addEventListener(end, (e) => {
+        if (!released(e)) return
+        listening.abort()
+        // The click comes right after, in the same task: only then is the press over.
+        setTimeout(() => guard.pressEnded())
+      }, { capture: true, signal: listening.signal })
+    }
+  }
   return {
-    onPointerDown: () => guard.pressBegan(),
-    // Dragged off the button while held. A finger lifted off a touchscreen leaves it too, before its click.
-    onPointerLeave: (e: PointerEvent) => { if (e.buttons) guard.pressEnded() },
+    onPointerDown: ({ pointerId }: PointerEvent) => pressBegan(['pointerup', 'pointercancel'], (e) => e.pointerId === pointerId),
     onKeyDown: (e: KeyboardEvent) => {
       if (e.key !== 'Enter' && e.key !== ' ') return
       // One press acts once: a held Enter would click whatever the button becomes.
       if (e.repeat) e.preventDefault()
-      else guard.pressBegan()
+      else pressBegan(['keyup'], ({ key }) => key === e.key)
     },
-    onBlur: () => guard.pressEnded(),
     onClick: () => {
       const acts = button !== 'call' || guard.startsCall()
       guard.pressEnded()

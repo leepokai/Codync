@@ -40,6 +40,21 @@ test('a press on Stop as the reply ends starts no call', async () => {
       await expect(call, 'tapped again').toHaveCount(0)
       await expect(button).toBeEnabled()
     }
+
+    // Off the button and back while held is still the press that began on Stop, let go once Call takes presses.
+    await typeMessage(page, 'LOSE')
+    await expect(button).toHaveAccessibleName('Stop')
+    await button.hover()
+    await page.mouse.down()
+    await api(page, 'stop', { botId })
+    await expect(button).toHaveAccessibleName('Call')
+    const isCallSince = await page.evaluate(() => performance.now())
+    await rosterRow(page, name).hover()
+    await button.hover()
+    await page.waitForFunction((since) => performance.now() - since > 600, isCallSince)
+    await page.mouse.up()
+    await expect(call, 'dragged off and back').toHaveCount(0)
+    await expect(button).toBeEnabled()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

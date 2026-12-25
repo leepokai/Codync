@@ -185,12 +185,6 @@ pub fn look_prompt(hub: &Hub, side: &str, stuck: &Stuck) -> Option<String> {
     }
 }
 
-/// What the home of a fork that was to look at `stuck` hears where that fork told it nothing itself: that it did something
-/// about it, or why it didn't look (`failed`).
-pub fn looked_words(stuck: &Stuck, failed: Option<&str>) -> String {
-    prompts::looked(stuck, failed)
-}
-
 /// Something was done about `thread`, which looked stuck.
 pub fn tried(hub: &Hub, thread: &str) {
     hub.work.watch.locked().tried.insert(thread.to_owned());

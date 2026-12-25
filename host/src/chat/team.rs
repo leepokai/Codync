@@ -730,8 +730,9 @@ fn ask_own_bot(hub: &Hub, owner: &BotConfig, thread: &BotConfig, turn: &str, mes
     )?;
     // Its task may have ended meanwhile (`work::task_over`): then nobody waits for the answer.
     if !crate::chat::work::thread_works(&hub.store, &owner.id, &thread.id) {
-        rounds::task_over(hub, &thread.id);
-        return Err(crate::chat::work::ThreadRefused::error("ended", "your task ended: nothing was asked".to_owned()));
+        let ended = crate::chat::work::ThreadRefused::error("ended", "your task ended: nothing was asked".to_owned());
+        rounds::refused(hub, &id, &ended);
+        return Err(ended);
     }
     msg_level::record_cross_domain(hub, by.as_ref(), None, msg_level::VIA_BOT, access::Level::of(level), "sent");
     Ok(json!({

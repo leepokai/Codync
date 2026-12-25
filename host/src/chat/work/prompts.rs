@@ -165,8 +165,9 @@ pub(super) fn stuck_answer(stuck: &Stuck, question: &str) -> String {
         .to_string()
 }
 
-/// What a home hears of a look its fork told it nothing of ([`super::watch::looked_words`]).
-pub(super) fn looked(stuck: &Stuck, failed: Option<&str>) -> String {
+/// What the home of a fork that was to look at `stuck` hears where that fork told it nothing itself: that it did something
+/// about it, or why it didn't look (`failed`).
+pub fn looked_words(stuck: &Stuck, failed: Option<&str>) -> String {
     let Stuck { name, evidence, .. } = stuck;
     match failed {
         Some(why) => format!(

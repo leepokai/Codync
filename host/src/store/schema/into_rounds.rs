@@ -740,7 +740,7 @@ fn asker(c: &Connection, entry: &Entry, request: &Request) -> Result<Option<Sign
 }
 
 /// `bot`'s box.
-fn tasks(c: &Connection, bot: &str) -> Result<Vec<Value>> {
+pub(super) fn tasks(c: &Connection, bot: &str) -> Result<Vec<Value>> {
     let tasks = kept_at(c, &format!("work.{bot}"))?.and_then(|text| serde_json::from_str(&text).ok());
     Ok(tasks.unwrap_or_default())
 }

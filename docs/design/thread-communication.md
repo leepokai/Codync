@@ -169,6 +169,6 @@ straight:
 
 ## Where it is in the code
 
-`host/src/chat/work/overlap.rs` (detection, called from `watch.rs`'s look), `peer.rs` (`send_message`, its words, the
+`host/src/chat/work/overlap.rs` (detection, called from `watch.rs`'s look), `asks.rs` and `names.rs` (`send_message`, its words, the
 `afterOverlap` count), `prompts.rs` (the chat's rule and the thread's rule), `host/src/agent/bot/launch.rs` (closing
 Claude's session messaging for threads), `.gitattributes` (files the notice leaves out).

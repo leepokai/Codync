@@ -163,3 +163,50 @@ async fn a_look_on_a_page_the_user_stopped_says_nothing() {
     talk.ends(&side, &turn, Err("cancelled"), false);
     assert_eq!(talk.wakes_bos_chat(), Vec::<String>::new());
 }
+
+/// A fork that hangs keeps its round open for as long as it does: whoever's fork looked at it hears of that meanwhile.
+#[tokio::test]
+async fn what_a_look_came_to_is_told_while_the_stuck_turn_runs_on() {
+    for (says, hears) in [(Err("no agent"), "couldn't (no agent)"), (Ok(Some("Bo is stuck.")), "Bo is stuck.")] {
+        let talk = Talk::new();
+        talk.asks("q", "a", "b", &With::default());
+        let (_, hangs) = talk.begins(&talk.page);
+        let stuck = Stuck {
+            turn: StuckTurn::Answer { question: "q".into() },
+            name: "Bo".into(),
+            evidence: "its turn has shown no new step for 60 minutes".into(),
+            level: Access::Allow,
+            hops: 1,
+            tried: false,
+        };
+        assert!(watchdog(&talk.hub, "a", &talk.page, stuck));
+        talk.runs(&talk.page, says);
+        assert!(!talk.settles(&talk.page), "Bo's turn runs");
+        let heard = talk.homes_hear();
+        assert!(heard.len() == 1 && heard[0].starts_with("a: ") && heard[0].contains(hears), "{heard:?}");
+        talk.ends("b", &hangs, Ok(Some("Done.")), false);
+        talk.runs(&talk.page, Ok(None));
+        assert!(talk.settles(&talk.page));
+        let told = talk.homes_hear().iter().filter(|told| told.contains(hears)).count();
+        assert_eq!(told, 1, "once");
+    }
+}
+
+/// What a look found stands whatever that side's next turn, on something else, comes to.
+#[tokio::test]
+async fn an_answer_to_something_else_takes_nothing_of_what_a_look_found() {
+    let talk = Talk::stuck();
+    let user = conversation::get(&talk.hub.store, &talk.page).unwrap();
+    user_says(&talk.hub, &user, &json!({"text": "@Bo ask Cy"})).unwrap();
+    let (side, turn) = talk.begins(&talk.page);
+    let page = talk.asks("q", "b", "c", &With::from(&talk.page, None)).page;
+    talk.ends(&side, &turn, Ok(Some("I asked Cy.")), false);
+    talk.flags(false);
+    talk.runs(&talk.page, Ok(Some("Which branch?")));
+    talk.runs(&page, Ok(Some("Blue.")));
+    let (side, mut turn) = talk.begins(&talk.page);
+    turn.page.as_mut().unwrap().passes();
+    talk.ends(&side, &turn, Ok(None), false);
+    assert!(talk.settles(&talk.page));
+    assert_eq!(talk.wakes_bos_chat(), ["Which branch?"]);
+}

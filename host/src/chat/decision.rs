@@ -255,15 +255,19 @@ pub fn answer_waits(hub: &Hub, answer: &Value, why: Option<AnswerWait>) -> Optio
     let mut card = answered_card(&hub.store, answer)?;
     let before = AnswerWait::deserialize(&card.data[ANSWER_WAITS]).ok();
     if before != why {
-        if let Some(fields) = card.data.as_object_mut() {
-            match why {
-                Some(why) => fields.insert(ANSWER_WAITS.into(), json!(why)),
-                None => fields.remove(ANSWER_WAITS),
-            };
-        }
+        set_answer_waits(&mut card.data, why);
         hub.set_entry(&card.id, &card.data);
     }
     before
+}
+
+/// Has a card's data say why its answer waits, or (`None`) that it doesn't.
+pub fn set_answer_waits(data: &mut Value, why: Option<AnswerWait>) {
+    let Some(fields) = data.as_object_mut() else { return };
+    match why {
+        Some(why) => fields.insert(ANSWER_WAITS.into(), json!(why)),
+        None => fields.remove(ANSWER_WAITS),
+    };
 }
 
 /// The asker never hears message `answer` (a Stop dropped it, no one is left to take it): its card expires (`why`),
@@ -303,9 +307,7 @@ pub fn take_answer_off(data: &mut Value) {
         data["text"] = asked.to_owned().into();
     }
     data["selected"] = Value::Null;
-    if let Some(fields) = data.as_object_mut() {
-        fields.remove(ANSWER_WAITS);
-    }
+    set_answer_waits(data, None);
 }
 
 pub fn choices(card: &Entry) -> Vec<String> {

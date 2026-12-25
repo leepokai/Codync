@@ -274,13 +274,13 @@ pub(super) fn back_in_line(hub: &Hub, cfg: &BotConfig, tasks: &mut [Task], id: &
         let thread = task.thread.as_deref().filter(|_| task.id == id && task.status == Status::Working);
         task.source.seated() && thread.is_some_and(|thread| only_waits(hub, thread, None))
     };
-    let taken = in_seats(hub, tasks, None) + stopping(hub, cfg, tasks, None);
-    let front = tasks::front(tasks);
-    let Some(task) = tasks.iter_mut().find(|task| waits(task)) else { return false };
-    if seats_left(cfg, taken) > 0 {
+    let Some(at) = tasks.iter().position(waits) else { return false };
+    if seats_left(cfg, in_seats(hub, tasks, None) + stopping(hub, cfg, tasks, None)) > 0 {
         return false;
     }
-    (task.status, task.order) = (Status::Waiting, front);
+    let front = tasks::front(tasks);
+    let task = &mut tasks[at];
+    (task.status, task.order, task.paused) = (Status::Waiting, front, true);
     let properties = json!({"agent": cfg.backend});
     let properties = properties.as_object().cloned().unwrap_or_default();
     crate::analytics::capture(hub, crate::analytics::Event::WorkWaitsForSeat, properties);
@@ -373,6 +373,8 @@ pub(super) fn run(hub: &Arc<Hub>, bot: &str, over: Option<&str>) {
         }
     }
     for (thread, task) in plan.again_in {
+        // A run's time limit counts on, also where this host didn't start it.
+        sources::watch(hub, bot, &thread.id, &task);
         go_on(hub, bot, &thread, &task.id);
     }
     for thread in plan.end {

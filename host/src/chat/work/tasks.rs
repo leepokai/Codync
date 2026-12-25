@@ -454,6 +454,10 @@ pub(super) struct Task {
     /// The next restart fails it.
     #[serde(default)]
     pub restarted: bool,
+    /// While it waits in its thread: it only waits for a place, which it gave up as it waited for an answer. It goes on
+    /// where it was: nothing of it ended, so it isn't `restarted` ([`super::dispatch::back_in_line`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
     /// The host asked its thread for its report and waits for it ([`phase::Phase::Settling`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settling: Option<phase::Settling>,
@@ -664,6 +668,7 @@ impl Task {
             past_limit: false,
             usage_held: false,
             restarted: false,
+            paused: false,
             settling: None,
             progress: None,
             hops,
@@ -748,6 +753,11 @@ impl Task {
         self.status == Status::Waiting && self.thread.is_some()
     }
 
+    /// Whether it is on its thread's hands, at work or waiting for a place to go on in.
+    pub(super) fn under_way(&self) -> bool {
+        self.status == Status::Working || self.waits_in_thread() && self.paused
+    }
+
     /// Its reports that haven't reached where they go yet, oldest first.
     pub(super) fn unread(&self) -> impl Iterator<Item = &Report> {
         self.earlier.iter().chain(&self.report)
@@ -763,6 +773,7 @@ impl Task {
     pub(super) fn new_round(&mut self) {
         self.settling = None;
         self.progress = None;
+        self.paused = false;
     }
 
     /// One that ended waits again at `order`, to be done from the start in a new thread.

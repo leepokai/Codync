@@ -47,6 +47,22 @@ pub struct Watch {
     /// It stopped the work, or changed what it is.
     #[serde(default)]
     pub acted: bool,
+    /// The questions its turns asked: it goes on with their answers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<String>,
+    /// What has it go on now, after its first turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goes_on: Option<GoesOn>,
+}
+
+/// What a look goes on with.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum GoesOn {
+    /// A turn reads what it asked.
+    Answers,
+    /// Its agent runs something in the background still, or the turn that tells of that runs.
+    Background,
 }
 
 /// How far a look came.
@@ -93,18 +109,22 @@ impl Watch {
 pub enum Looks<'a> {
     /// The one at this turn.
     At(&'a StuckTurn),
-    /// Each it has had a turn for: a turn on what it asked for or left running.
-    Had,
+    /// Those that go on with this.
+    On(GoesOn),
 }
 
 impl SideState {
-    /// Has a look at `stuck` to come, unless it has one at that turn already. Whether it is new.
-    pub fn watch(&mut self, stuck: &Stuck) -> bool {
-        let new = !self.watches.iter().any(|watch| watch.stuck.turn == stuck.turn);
-        if new {
-            self.watches.push(Watch { stuck: stuck.clone(), look: Look::ToCome, acted: false });
+    /// Has a look at `stuck` to come, unless it has one at that turn already.
+    pub fn watch(&mut self, stuck: &Stuck) {
+        if !self.watches.iter().any(|watch| watch.stuck.turn == stuck.turn) {
+            self.watches.push(Watch {
+                stuck: stuck.clone(),
+                look: Look::ToCome,
+                acted: false,
+                asked: Vec::new(),
+                goes_on: None,
+            });
         }
-        new
     }
 
     /// Nothing is left to look at in `turn`.
@@ -116,7 +136,7 @@ impl SideState {
     fn looks(&mut self, which: Looks<'_>) -> impl Iterator<Item = &mut Watch> {
         self.watches.iter_mut().filter(move |watch| match which {
             Looks::At(turn) => watch.stuck.turn == *turn,
-            Looks::Had => watch.look != Look::ToCome,
+            Looks::On(what) => watch.goes_on == Some(what),
         })
     }
 
@@ -129,12 +149,51 @@ impl SideState {
 
     /// Its running turn came to `look`. A later one that fails, or says nothing, leaves what an earlier one said.
     pub fn looked(&mut self, which: Looks<'_>, look: &Look) {
-        if which == Looks::Had && matches!(look, Look::Failed(_)) {
+        if matches!(which, Looks::On(_)) && matches!(look, Look::Failed(_)) {
             return;
         }
         for watch in self.looks(which) {
             watch.look = look.clone();
         }
+    }
+
+    /// The looks its running turn is about have it ask `question`.
+    pub fn looks_ask(&mut self, question: &str) {
+        self.on_looks(|side, which| side.looks(which).for_each(|watch| watch.asked.push(question.to_owned())));
+    }
+
+    /// Lets `edit` change it with the looks its running turn is about. None when that is about none.
+    pub fn on_looks<T>(&mut self, edit: impl FnOnce(&mut Self, Looks<'_>) -> T) -> Option<T> {
+        let running = self.turn.clone().filter(|running| running.question.is_none())?;
+        Some(edit(self, running.why.looks()?))
+    }
+
+    /// Its turn that begins reads the answers to `questions`: what asked them goes on.
+    pub fn looks_go_on(&mut self, questions: &[String]) {
+        for watch in &mut self.watches {
+            if watch.asked.iter().any(|asked| questions.contains(asked)) {
+                watch.goes_on = Some(GoesOn::Answers);
+            }
+        }
+    }
+
+    /// A turn of it about `which`, if any, ended. `left`: its agent runs something in the background still. `went`: the
+    /// turn didn't fail, so it told of what an earlier one had left running.
+    pub fn looks_rest(&mut self, which: Option<Looks<'_>>, left: bool, went: bool) {
+        if let Some(which) = which {
+            self.looks(which).for_each(|watch| watch.goes_on = left.then_some(GoesOn::Background));
+        }
+        if !left && went {
+            self.looks(Looks::On(GoesOn::Background)).for_each(|watch| watch.goes_on = None);
+        }
+    }
+
+    /// Takes the looks that nothing more comes of: they had their turns, and no question they asked is still open.
+    pub fn looks_over(&mut self, is_open: impl Fn(&String) -> bool) -> Vec<Watch> {
+        let over = |watch: &mut Watch| {
+            watch.look != Look::ToCome && watch.goes_on.is_none() && !watch.asked.iter().any(&is_open)
+        };
+        self.watches.extract_if(.., over).collect()
     }
 
     /// Its running turn handed its home something: that is what it hears of what the turn looks at. Whether that was
@@ -170,13 +229,16 @@ mod tests {
     /// What its home hears where the turn about it came to `looks`, and `acted`.
     fn hears(tried: bool, acted: bool, looks: &[Look]) -> Option<Unsaid> {
         let (stuck, mut side) = (stuck(tried), SideState::default());
-        assert!(side.watch(&stuck) && !side.watch(&stuck), "one look at a turn at a time");
+        side.watch(&stuck);
+        side.watch(&stuck);
+        assert_eq!(side.watches.len(), 1, "one look at a turn at a time");
         for (n, look) in looks.iter().enumerate() {
-            let which = if n == 0 { Looks::At(&stuck.turn) } else { Looks::Had };
+            let which = if n == 0 { Looks::At(&stuck.turn) } else { Looks::On(GoesOn::Background) };
             if acted {
                 side.acted(which);
             }
             side.looked(which, look);
+            side.looks_rest(Some(which), n + 1 < looks.len(), true);
         }
         side.watches.pop().expect("its look").unsaid()
     }
@@ -201,9 +263,13 @@ mod tests {
     fn what_a_turn_hands_on_stands_for_the_looks_it_is_about() {
         let mut side = SideState::default();
         side.watch(&stuck(false));
-        assert!(!side.told_of_looks(Looks::Had), "its turn is still to come");
-        assert_eq!(side.watches.len(), 1);
+        let answers = Looks::On(GoesOn::Answers);
+        assert!(!side.told_of_looks(answers), "its turn is still to come");
+        side.watches[0].asked.push("q".into());
         side.looked(Looks::At(&stuck(false).turn), &Look::Said(said("asked it")));
-        assert!(side.told_of_looks(Looks::Had) && side.watches.is_empty());
+        side.looks_go_on(&["another".to_owned()]);
+        assert!(!side.told_of_looks(answers), "that answer isn't its");
+        side.looks_go_on(&["q".to_owned()]);
+        assert!(side.told_of_looks(answers) && side.watches.is_empty());
     }
 }

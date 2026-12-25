@@ -25,7 +25,7 @@ pub mod records;
 mod watches;
 
 pub use levels::Levels;
-pub use watches::{Look, Looks, Stuck, StuckTurn, Unsaid};
+pub use watches::{GoesOn, Look, Looks, Stuck, StuckTurn, Unsaid, Watch};
 
 /// The tables, made with the others (`Store::open`). `rounds_open`: a page has one open round at most. A question is
 /// `open` until whoever asked heard how it ended, so what a host looks at while it runs is a handful of rows.
@@ -121,6 +121,9 @@ pub struct SideState {
     /// round takes along.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub owed: Vec<Owed>,
+    /// It read an answer there that its home asked for itself, or that its fork asked on about one ([`ForHome`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub answers: bool,
     /// The newest report it read there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reported: Option<Reported>,
@@ -137,7 +140,7 @@ pub struct SideState {
     pub chosen: Vec<String>,
     /// What the watchdog has it look at there, until its home heard of that or the round is over.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub watches: Vec<watches::Watch>,
+    pub watches: Vec<Watch>,
     /// The turn it is in, or what its agent still runs in the background after one ([`Cause::Background`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<Running>,
@@ -182,6 +185,7 @@ impl SideState {
         }
         owed.said = owed.said.after(before);
         self.owed.push(owed);
+        self.answers = true;
     }
 
     /// Its fork asked `question` on about the last answer it read for its home in round `n`.
@@ -337,7 +341,8 @@ impl Cause {
     pub const fn looks(&self) -> Option<Looks<'_>> {
         match self {
             Self::Watchdog(stuck) => Some(Looks::At(&stuck.turn)),
-            Self::Answers | Self::Background => Some(Looks::Had),
+            Self::Answers => Some(Looks::On(GoesOn::Answers)),
+            Self::Background => Some(Looks::On(GoesOn::Background)),
             Self::User | Self::Question | Self::Report(_) | Self::FollowUp(_) | Self::Choice(_) => None,
         }
     }
@@ -507,7 +512,7 @@ pub enum Lead {
 pub enum Via {
     /// `send_message` to a bot, a thread's own too.
     ToBot,
-    /// `send_message` to another thread of the box (`work::siblings`), or from outside to one.
+    /// `send_message` to another thread of the box (`work::asks`), or from outside to one.
     ToThread,
     /// `send_message` from a bot to its own thread, whose work goes on, or ended.
     OwnThread,
@@ -791,6 +796,12 @@ impl Store {
         open_questions(&self.db.locked())
     }
 
+    /// Whether `thread`'s task waits for the answer to a question.
+    pub fn has_waiter(&self, thread: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM questions WHERE open = 1 AND json_extract(data, '$.waiter') = ?1)";
+        Ok(self.db.locked().query_row(sql, [thread], |r| r.get(0))?)
+    }
+
     /// The page's newest round, open or over.
     pub fn newest_round(&self, page: &str) -> Result<Option<Round>> {
         newest_round(&self.db.locked(), page)
@@ -803,14 +814,6 @@ impl Store {
 
     pub fn question(&self, id: &str) -> Result<Option<Question>> {
         question(&self.db.locked(), id)
-    }
-
-    /// Whether something `home` asked itself was answered in round `n` of the page, where its fork read that.
-    pub fn answered_in(&self, page: &str, n: i64, home: &str) -> Result<bool> {
-        let sql = "SELECT EXISTS(SELECT 1 FROM questions WHERE page = ?1
-             AND json_extract(data, '$.from.round') = ?2 AND json_extract(data, '$.back.home') = ?3
-             AND json_extract(data, '$.forHome') = 'asked')";
-        Ok(self.db.locked().query_row(sql, params![page, n, home], |r| r.get(0))?)
     }
 
     /// What was asked in round `n` of the page, oldest first.

@@ -3,9 +3,9 @@
 //!
 //! - what a thread asked goes back to that thread, its bot's own question too, as any home's does ([`questions`]);
 //! - what its words hold a round by is kept under the thread, not under its task;
-//! - the answers a thread was given are words passed on, as all that comes home is.
+//! - the answers a thread was given are words passed on, as all that comes home is, which its task kept none of.
 
-use super::into_rounds::pairs;
+use super::into_rounds::{pairs, tasks};
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Map, Value, json};
@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 pub(super) fn migrate(tx: &Transaction<'_>) -> Result<()> {
     tx.execute(
-        "UPDATE entries SET data = json_set(json_remove(data, '$.botReply'), '$.relay', json('true'))
+        "UPDATE entries SET data = json_set(json_remove(data, '$.botReply'), '$.relay', json('true'), '$.kept', 0)
          WHERE instr(data, '\"botReply\"') > 0 AND json_valid(data) AND json_extract(data, '$.botReply') = 1",
         [],
     )?;
@@ -36,8 +36,11 @@ pub(super) fn questions(c: &Connection) -> Result<()> {
     }
     for (row, data) in pairs(c, "SELECT page || '#' || n, data FROM rounds", [])? {
         let Ok(mut round) = serde_json::from_str::<Value>(&data) else { continue };
-        if by_thread(&mut round["levels"], &threads) {
-            c.execute("UPDATE rounds SET data = ?2 WHERE page || '#' || n = ?1", params![row, round.to_string()])?;
+        if let Some((page, n)) = row.rsplit_once('#')
+            && by_thread(&mut round["levels"], &threads)
+        {
+            let n: i64 = n.parse()?;
+            c.execute("UPDATE rounds SET data = ?3 WHERE page = ?1 AND n = ?2", params![page, n, round.to_string()])?;
         }
     }
     Ok(())
@@ -83,9 +86,7 @@ fn by_thread(levels: &mut Value, threads: &HashMap<String, String>) -> bool {
 
 /// The thread that works, or worked, on `task` of `bot`'s.
 pub(super) fn thread_of(c: &Connection, bot: &str, task: &str) -> Result<Option<String>> {
-    let kept: Option<String> =
-        c.query_row("SELECT v FROM kv WHERE k = ?1", [format!("work.{bot}")], |row| row.get(0)).optional()?;
-    let tasks: Vec<Value> = kept.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    let tasks = tasks(c, bot)?;
     let thread = tasks.iter().find(|t| t["id"] == task).and_then(|t| t["thread"].as_str());
     if thread.is_some() {
         return Ok(thread.map(str::to_owned));
@@ -149,6 +150,6 @@ mod tests {
         assert_eq!(of("app")["back"]["to"], "mailbox");
         assert_eq!(of("now")["asked"], json!({"t1": "ask", "": "auto"}));
         assert_eq!(read("SELECT data FROM rounds")["levels"], json!({"t1": "ask"}));
-        assert_eq!(read("SELECT data FROM entries"), json!({"text": "Bo replied", "relay": true}));
+        assert_eq!(read("SELECT data FROM entries"), json!({"text": "Bo replied", "relay": true, "kept": 0}));
     }
 }

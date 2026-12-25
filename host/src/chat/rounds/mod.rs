@@ -442,9 +442,7 @@ fn wake(hub: &Hub, page: &str, levels: &Levels, due: Due) -> bool {
             c.save_round(&round)?;
         }
         if let Cause::Watchdog(stuck) = &due.why {
-            c.side(page, round.n, &due.side, |_, state| {
-                state.watch(stuck);
-            })?;
+            c.side(page, round.n, &due.side, |_, state| state.watch(stuck))?;
         }
         Ok((round, opened))
     });

@@ -37,7 +37,7 @@ event box) are the [Names](file-structure.md#names) table's.
  startThread / MCP ────▶ threads: thread bots, each its own actor + agent + session
 ```
 
-A thread's report and its `send_message` to `coordinator` questions go to the bot's side session in their (bot, thread)
+A thread's report and what it asks its own bot with `send_message` go to the bot's side session in their (bot, thread)
 conversation, in the [round](../features/conversations.md#rounds) open there. Once that is over, on a question [while the
 thread works](../features/conversations/rounds.md#while-a-thread-works), what the side session handed on, or else the
 report as it came, is the one turn the chat gets.

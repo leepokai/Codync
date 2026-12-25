@@ -88,7 +88,7 @@ pub struct OwnBot {
 /// Whether thread `me` of `owner` may ask it `text` in `turn`, and what it is then: work its bot handed out, or a thread
 /// the user or an outside app started. A routine's run and a plan have no bot that waits for them.
 pub fn own_bot(hub: &Hub, owner: &BotConfig, me: &BotConfig, turn: &str, text: &str) -> Result<OwnBot> {
-    let asks = |task: &Task| !owner.plain && task.kind == Kind::Work && task.source.own();
+    let asks = |task: &Task| takes_part(owner, task) && task.source.own();
     let Some(task) = super::task_of(&hub.store, me).filter(asks) else {
         let why = "a routine's run or a plan has nobody to ask here: say what you need in your message, or call \
                    request_decision when the user must choose";
@@ -344,7 +344,7 @@ struct Reach<'a> {
     sender: &'a str,
 }
 
-/// How `viewer`'s thread and the clients are told which thread `other` is ([`FROM`]): its title, or where `viewer` may
+/// How `viewer`'s thread and the clients are told which thread `other` is ([`super::names::FROM`]): its title, or where `viewer` may
 /// not see it, a stand-in marked `titleHidden`; and the outside app that started it.
 fn named(hub: &Hub, viewer: &Task, other: &Task) -> Value {
     let mut from = json!({"taskId": other.id, "title": visible_title(&hub.store, viewer, other)});

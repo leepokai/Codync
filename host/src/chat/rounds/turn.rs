@@ -113,12 +113,17 @@ pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) 
 /// Turn `token` on `page`, which `due` stood for, is over, or never ran here. `begun`: the last host had begun it.
 pub(super) fn over(hub: &Hub, page: &str, token: u64, due: &Due, begun: bool, ran: Result<()>) {
     let unsaid = hub.rounds.done(page, token);
+    // One that ran says so as it ends ([`ended`]).
+    let looks = unsaid || ran.is_err();
     match (ran, &due.question) {
         (Err(_), _) if hub.routines.stopping() => {}
         (Err(error), _) => never_ran(hub, page, due, begun, &error),
         // Nothing was left of what it was for ([`Ready::Over`]): its question doesn't wait for it.
         (Ok(()), Some(question)) if unsaid => ask::work_over(hub, question, None),
         (Ok(()), _) => {}
+    }
+    if looks {
+        watch::over(hub, page, &due.side);
     }
     settle::settle(hub, page);
 }
@@ -178,6 +183,7 @@ pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: O
         Cause::Report(reports) => hand_home(hub, side, page, question, &work::unread(&hub.store, side, reports)),
         Cause::Answers if !begun => home_with_answers(hub, page, side, question),
         Cause::FollowUp(id) if !begun => hub.routines.drop_group_follow_up(hub, id),
+        Cause::Choice(answer) if !begun => cards::unread(hub, page, side, answer),
         // What its home hears of a look goes by the round ([`watch::unsaid`]).
         Cause::User
         | Cause::Question
@@ -256,7 +262,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let afresh = state.turns == 0 && session;
     let open = hub.store.open_questions()?;
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
-    let for_user = is_for_user(&of.why, question);
+    let for_user = is_for_user(&of.why, question.is_some());
     let whole = afresh || !session || for_user && state.left_out;
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole };
     // What its question's words carry holds this round too: those said there are in its own levels.
@@ -348,10 +354,10 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     Ok(Ready::Runs { afresh })
 }
 
-/// Whether a turn for `why`, part of answering `question`, is for the user alone: they wrote there, or chose on a card
-/// that was set for nobody else.
-fn is_for_user(why: &Cause, question: Option<&Question>) -> bool {
-    *why == Cause::User || matches!(why, Cause::Choice(_)) && question.is_none()
+/// Whether a turn for `why`, part of answering a question or not (`answers`), is for the user alone: they wrote there, or
+/// chose on a card that was set for nobody else.
+pub(super) fn is_for_user(why: &Cause, answers: bool) -> bool {
+    *why == Cause::User || matches!(why, Cause::Choice(_)) && !answers
 }
 
 /// `page`'s open round, which a turn there is part of. None is left once a Stop overtook the turn: what it was to read
@@ -370,7 +376,7 @@ pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
     let state = round.side(side);
     let question = of.question.as_ref().map(|id| hub.store.question(id)).transpose()?.flatten();
     let question = question.as_ref().filter(|q| q.waits());
-    let for_user = is_for_user(&of.why, question);
+    let for_user = is_for_user(&of.why, question.is_some());
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole: true };
     let lead = turn.asked.lead.clone().unwrap_or_default();
     let said = opening::said(hub, &told, &opening::Lead::Made(lead), turn.asked.hold, of.brings.clone())?;
@@ -413,6 +419,7 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
             state.turn = Some(running);
             // One that goes on after a restart is the same turn.
             state.handed_on &= of.cut_off;
+            state.looks_go_on(&of.reads);
             if let Some((answers, said)) = owed {
                 let about = of.about.clone().unwrap_or_else(|| of_round(&page, round.n));
                 state.owe(round.n, about, &answers, said);
@@ -515,15 +522,18 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
             Some((about, said, Reported::of(report)))
         })
         .collect();
-    let mut told = result.is_ok();
+    let (mut told, mut has_looks) = (result.is_ok(), false);
     let saved = hub.change_rounds(|c| {
         c.side(page, of.round, side, |round, state| {
             told &= question.is_some() || answered || round.state == RoundState::Open;
             told |= question.is_none() && state.handed_on;
             state.turn = runs;
-            if let Some(looks) = of.why.looks().filter(|_| of.question.is_none()) {
+            let looks = of.why.looks().filter(|_| of.question.is_none());
+            if let Some(looks) = looks {
                 state.looked(looks, &watch::look_of(result, of.passed, turn));
             }
+            state.looks_rest(looks, left, result.is_ok());
+            has_looks = !state.watches.is_empty();
             if told && !state.handed_on {
                 for (about, said, report) in owed {
                     state.owe_report(round.n, about, said, report);
@@ -593,6 +603,9 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     }
     if let Some((side, text)) = alert {
         settle::alert(hub, page, &side, &text);
+    }
+    if has_looks {
+        watch::over(hub, page, side);
     }
     // One its agent began by itself has nobody else to look whether it was the last.
     settle::settle(hub, page);

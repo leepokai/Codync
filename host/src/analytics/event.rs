@@ -570,7 +570,7 @@ pub enum Event {
     /// A thread sent another thread of its bot a message (`send_message` there), or was refused.
     ThreadMessaged,
     /// A message crossed trust domains (`from`, `to`: `local` | `app` | `session` | `cloud`; `via`: `tell` |
-    /// `message_bot` | `answer` | `thread_send` (an outside party's `send_message` to a thread); `level`;
+    /// `message_bot` | `thread_send` (an outside party's `send_message` to a thread); `level`;
     /// `outcome`: `sent` | `refused` | `cant_hold`).
     CrossDomainMessage,
     /// A thread was told its changes would conflict with another thread's (`files`).

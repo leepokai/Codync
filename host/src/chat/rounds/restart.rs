@@ -125,7 +125,7 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
     if running.question.is_none() && round.side(side).handed_on {
         work::reported(hub, side, &work::unread(&hub.store, side, running.why.reports()));
     }
-    if matches!(running.why, Cause::User) || matches!(running.why, Cause::Choice(_)) && running.question.is_none() {
+    if turn::is_for_user(&running.why, running.question.is_some()) {
         // No question of theirs says so.
         group::couldnt_answer(hub, &Lane::main(&round.page), &hub.bot_name(side), &anyhow!(INTERRUPTED));
     }

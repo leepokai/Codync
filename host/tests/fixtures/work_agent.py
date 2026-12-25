@@ -249,6 +249,7 @@ def elsewhere(kind, text, session):
     if "FOLLOW" in text:
         arguments = {"minutes": 5, "note": "look again"}
         notes.append(said(server_tool("routines", "follow_up", arguments), "Follow-up: ")[:60])
+    notes.extend(ask_bot(text))
     hold(text)
     # A word the thread that asked doesn't hold on itself.
     hold(text, "PAUSE")

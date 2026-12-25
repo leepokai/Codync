@@ -543,7 +543,7 @@ impl Store {
         )
     }
 
-    /// Chat-visible messages (the user's, final replies, what a page shows of work: `chat::work::exchange`) in `chats`
+    /// Chat-visible messages (the user's, final replies, what a page shows of work: `chat::work::outcome`) in `chats`
     /// that contain every term (case-insensitive for ASCII), newest first across them (every chat shares one `seq`), from `from` (a `seq`) back.
     // ponytail: substring scan, no index (CJK needs no tokenizer this way): 0.6 s over 180k messages of one bot.
     // An FTS5 trigram table once a bot's search passes a second.

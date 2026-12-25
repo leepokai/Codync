@@ -101,18 +101,20 @@ fn give_way(hub: &Hub, tasks: &mut [Task], id: &str, gives_way: Option<&str>) ->
 
 /// The working task that gives way to one cutting in: `instead_of`, else the one that started last. Only the bot's
 /// own work in one of its seats gives way: it starts again later, which a routine run or a request never does, and a
-/// thread the user started frees no seat. Never `followed`, the work the task was to go on after: it cuts in to run
+/// thread the user started, or one that only waits for an answer, frees no seat. Never `followed`, the work the task was to go on after: it cuts in to run
 /// beside it.
-fn giver(tasks: &mut [Task], instead_of: Option<&str>, followed: Option<&str>) -> Result<Option<String>> {
+fn giver(hub: &Hub, tasks: &mut [Task], instead_of: Option<&str>, followed: Option<&str>) -> Result<Option<String>> {
     let Some(named) = instead_of else {
-        let working = tasks
-            .iter()
-            .filter(|i| i.status == Status::Working && i.source.is_bot() && Some(i.id.as_str()) != followed);
+        let working =
+            dispatch::at_work(hub, tasks, None).filter(|i| i.source.is_bot() && Some(i.id.as_str()) != followed);
         return Ok(working.max_by_key(|i| i.started_at).map(|i| i.id.clone()));
     };
     let task = find(tasks, named)?;
     if task.status != Status::Working {
         bail!("\"{}\" isn't working: nothing to give way", task.title);
+    }
+    if task.thread.as_deref().is_some_and(|thread| dispatch::only_waits(hub, thread, None)) {
+        bail!("\"{}\" only waits for an answer: it takes no seat meanwhile, so it can't give way", task.title);
     }
     if task.source.is_user() {
         bail!("\"{}\" is a thread the user started: it takes no seat, so it can't give way", task.title);
@@ -151,7 +153,7 @@ fn cut_in_box(
     let follows = before == Some(Standing::Wait(Wait::After));
     let followed = find(tasks, id)?.after.clone().filter(|_| follows);
     let full = dispatch::capacity(hub, cfg, tasks, None).free == 0;
-    let gives_way = giver(tasks, instead_of, followed.as_deref())?.filter(|_| full);
+    let gives_way = giver(hub, tasks, instead_of, followed.as_deref())?.filter(|_| full);
     // Tried on a copy first: a session is only closed, and what it follows let go, for a task that then starts.
     let mut freed = tasks.to_vec();
     if follows {
@@ -268,7 +270,7 @@ pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<String> {
             STOPPING
         }
         // Its own work could give way, yet one seat freed would leave none: more works than the ceiling.
-        Standing::Wait(Wait::Next | Wait::Behind { .. }) if giver(&mut tasks, None, None).ok()?.is_some() => OVER,
+        Standing::Wait(Wait::Next | Wait::Behind { .. }) if giver(hub, &mut tasks, None, None).ok()?.is_some() => OVER,
         Standing::Wait(Wait::Next | Wait::Behind { .. }) => NO_GIVER,
     };
     Some(note.into())
@@ -529,19 +531,46 @@ mod tests {
 
     #[test]
     fn the_users_thread_never_gives_way() {
+        let hub = crate::chat::calls::context::tests::hub();
         let mut tasks = [working("a", 1, "bot"), working("u", 2, "user")];
-        assert_eq!(giver(&mut tasks, None, None).expect("picked").as_deref(), Some("a"), "it holds no seat to free");
-        assert!(giver(&mut tasks, Some("u"), None).is_err(), "not when named either");
-        assert_eq!(giver(&mut tasks, Some("a"), None).expect("named").as_deref(), Some("a"));
+        assert_eq!(
+            giver(&hub, &mut tasks, None, None).expect("picked").as_deref(),
+            Some("a"),
+            "it holds no seat to free"
+        );
+        assert!(giver(&hub, &mut tasks, Some("u"), None).is_err(), "not when named either");
+        assert_eq!(giver(&hub, &mut tasks, Some("a"), None).expect("named").as_deref(), Some("a"));
     }
 
     #[test]
     fn the_work_a_task_follows_never_gives_way_to_it() {
+        let hub = crate::chat::calls::context::tests::hub();
         let mut tasks = [working("a", 1, "bot"), working("b", 2, "bot")];
-        assert_eq!(giver(&mut tasks, None, Some("b")).expect("picked").as_deref(), Some("a"), "not the last started");
-        let refused = giver(&mut tasks, Some("b"), Some("b")).expect_err("named");
+        assert_eq!(
+            giver(&hub, &mut tasks, None, Some("b")).expect("picked").as_deref(),
+            Some("a"),
+            "not the last started"
+        );
+        let refused = giver(&hub, &mut tasks, Some("b"), Some("b")).expect_err("named");
         assert!(refused.to_string().contains("the work it follows"), "{refused}");
-        assert_eq!(giver(&mut tasks[1..], None, Some("b")).expect("none").as_deref(), None);
+        assert_eq!(giver(&hub, &mut tasks[1..], None, Some("b")).expect("none").as_deref(), None);
+    }
+
+    /// A thread that only waits for an answer holds no seat, so another gives way, also where it is the one that began
+    /// last.
+    #[test]
+    fn work_that_only_waits_never_gives_way() {
+        let (hub, _) = near_the_limit(1, &[working("a", 1, "bot"), working("w", 2, "bot"), waits("q", "bot")]);
+        let asked = crate::store::rounds::Question {
+            waiter: Some("t-w".into()),
+            ..crate::store::rounds::Question::for_test("ask", "b1")
+        };
+        hub.change_rounds(|c| c.save(&asked)).expect("asked");
+        hub.set_runtime("t-a", |r| r.status = crate::hub::BotStatus::Working);
+        let mut box_ = tasks::load(&hub.store, "b1");
+        let refused = giver(&hub, &mut box_, Some("w"), None).expect_err("it has no seat to give");
+        assert!(refused.to_string().contains("only waits for an answer"), "{refused}");
+        assert_eq!(giver(&hub, &mut box_, None, None).expect("picked").as_deref(), Some("a"));
     }
 
     #[test]

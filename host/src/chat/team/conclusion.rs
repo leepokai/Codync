@@ -52,6 +52,8 @@ pub(in crate::chat) struct Of {
     pub round: i64,
     /// Where it is of another one: what the turn that brings it read ([`crate::store::rounds::Running::about`]).
     pub about: Option<String>,
+    /// It tells of an answer to something its home asked itself ([`crate::store::rounds::SideState::answers`]).
+    pub answers: bool,
 }
 
 /// Something on its way to a home.
@@ -92,26 +94,21 @@ pub(in crate::chat) fn coming(
             topic: said.topic.clone(),
             work,
             hops: said.hops,
-            answers: answers(hub, talk, &me, of.round, said),
+            answers: (of.answers && me.in_box()).then(|| holds_for(hub, talk, &me, said)),
             ..News::new(how, to["name"].as_str().unwrap_or(&talk.name), truncate(&said.text, MAX_BYTES), level)
         },
         to,
     })
 }
 
-/// What holds the turn of `me`, a thread, that reads `said` from round `round` of `talk`, where it answers something the
-/// thread asked there itself: what the rules let the other side do with it now, and what was said on the way. A bot's
-/// chat is never held by its forks' words.
-fn answers(hub: &Hub, talk: &BotConfig, me: &BotConfig, round: i64, said: &Said) -> Option<Holds> {
-    let asked = me.in_box()
-        && hub.store.answered_in(&talk.id, round, &me.id).unwrap_or_else(|error| {
-            tracing::warn!(page = %talk.id, error = format!("{error:#}"), "couldn't look at what a thread asked");
-            true
-        });
-    asked.then(|| Holds {
+/// What holds the turn of `me`, a thread, that reads `said` from `talk`, which answers something the thread asked itself:
+/// what the rules let the other side do with it now, and what was said on the way. A bot's chat is never held by its
+/// forks' words.
+fn holds_for(hub: &Hub, talk: &BotConfig, me: &BotConfig, said: &Said) -> Holds {
+    Holds {
         level: crate::access::stricter(conversation::rules(hub, talk, &me.id).without_row(), said.stamp),
         own_row: conversation::is_under_own_row(hub, talk),
-    })
+    }
 }
 
 impl Coming {
@@ -318,7 +315,7 @@ pub struct Taken {
 
 /// What `home` hasn't read, for its turn that starts now, which nothing else hands it until that turn has it
 /// ([`reading`]) or is over ([`read_over`]). None when it has read everything. An answer to what a thread
-/// asked holds the turn that reads it, so it goes to it as words of its own ([`to_thread`]).
+/// asked holds the turn that reads it, so it goes to it as words of its own ([`to_thread`]), also one that could wait.
 pub fn take(hub: &Hub, home: &str) -> Option<Taken> {
     let mut held = hub.taken_home.locked();
     held.remove(home);
@@ -329,7 +326,7 @@ pub fn take(hub: &Hub, home: &str) -> Option<Taken> {
         && let Some(hub) = hub.me()
     {
         let home = home.to_owned();
-        tokio::task::spawn_blocking(move || wake(&hub, &home));
+        tokio::task::spawn_blocking(move || before_words(&hub, &home));
     }
     let ids: Vec<String> = news.iter().map(|news| news.id.clone()).collect();
     if !ids.is_empty() {
@@ -574,6 +571,25 @@ mod tests {
         assert_eq!(taken.hops, 2, "its chain goes on in the chat's turn");
     }
 
+    /// An answer to what a thread asked that could wait still comes to it, as words that hold its turn, once it works.
+    #[tokio::test]
+    async fn an_answer_that_can_wait_comes_with_the_threads_next_turn() {
+        let hub = hub();
+        works(&hub);
+        let holds = Some(Holds { level: Access::Ask, own_row: false });
+        brought(&hub, "thread-1", 1, News { answers: holds, ..news("Bo", How::Quiet, "A dark one.", Access::Ask) });
+        wake(&hub, "thread-1");
+        assert!(told(&hub, "thread-1").is_empty(), "it can wait");
+        assert!(take(&hub, "thread-1").is_none(), "never in the prompt, which nothing would hold");
+        for _ in 0..100 {
+            if !told(&hub, "thread-1").is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(told(&hub, "thread-1").len(), 1);
+    }
+
     /// The transcript wouldn't save: what the thread couldn't be given stays for the next try.
     #[tokio::test]
     async fn what_a_thread_couldnt_be_given_waits_for_the_next_try() {
@@ -776,7 +792,7 @@ mod tests {
         for (text, level) in [("it builds", Access::Allow), ("ship it", Access::Auto)] {
             hub.add_entry(&Lane::main("a"), EntryKind::User, 1, &json!({"text": "hi"})).expect("said");
             let said = Said::of(text.into(), level, 2).expect("words");
-            let of = Of { round: round.n, about: None };
+            let of = Of { round: round.n, about: None, answers: false };
             let coming = coming(&hub, &talk, "a", of, How::Quiet, &said, None).expect("it goes home");
             assert_eq!((coming.news.from.as_str(), coming.news.level), ("Bo", level));
             hub.change_rounds(|c| coming.keep(c)).expect("kept");
@@ -808,8 +824,8 @@ mod tests {
         assert_ne!(asked_in.n, reads_it.n);
         let about = Some(of_round(&talk.id, asked_in.n));
         let said = Said { topic: Some("Lines".into()), ..Said::of("50".into(), Access::Allow, 2).expect("words") };
-        let coming =
-            coming(&hub, &talk, "a", Of { round: reads_it.n, about }, How::Quiet, &said, None).expect("it goes home");
+        let coming = coming(&hub, &talk, "a", Of { round: reads_it.n, about, answers: false }, How::Quiet, &said, None)
+            .expect("it goes home");
         hub.change_rounds(|c| coming.keep(c)).expect("kept");
         let shows = |hub: &Hub| {
             let capsule = capsules(hub, "a").remove(0)["conversation"]["topic"].clone();

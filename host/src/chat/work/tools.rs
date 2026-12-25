@@ -91,7 +91,7 @@ fn chat_only(name: &str) -> bool {
 }
 
 /// Whether `chat`'s `chat` server answers tool `name` (every chat but a plan thread lists them all, `mcp::chat_tools`):
-/// a bot's every tool , a thread's none of the [`chat_only`] ones.
+/// a bot's every tool, a thread's none of the [`chat_only`] ones.
 pub fn thread_may(chat: ChatOf, name: &str) -> bool {
     use super::plan::tools::{IN_PLAN, IN_PLAN_SIDE, OPEN, PLAN_ONLY};
     match chat {

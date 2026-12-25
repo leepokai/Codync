@@ -83,7 +83,6 @@ fn change(c: &mut Change<'_>, card: &Entry, edit: impl Fn(&mut Value)) -> Result
 /// The running turn of `chat`, a side's fork, puts the card `data` up on its page, with a copy in its bot's chat. One it
 /// set for the same thing before goes. Refused in a turn (it began at `started_at`) that has one up already. The card.
 pub fn put_up(hub: &Hub, chat: &str, mut data: Value, started_at: i64) -> Result<Entry> {
-    super::check_open(hub, chat)?;
     let (page, side) = chats::place(chat).ok_or_else(|| anyhow!("requires a conversation side"))?;
     let talk = conversation::get(&hub.store, page).ok_or_else(|| anyhow!("not a conversation"))?;
     let me = hub.store.bot(side)?.ok_or_else(|| anyhow!("unknown bot"))?.config;
@@ -109,9 +108,17 @@ pub fn put_up(hub: &Hub, chat: &str, mut data: Value, started_at: i64) -> Result
     copy["author"] = me.owner().into();
     // What the user types in that chat is for the bot there.
     copy["ownWords"] = false.into();
-    copy[PAGE]["name"] = conversation::other_side(hub, &talk, &me).unwrap_or_else(|| talk.name.clone()).into();
+    // Whom that chat's bot talks with there: of its thread's own card, the thread.
+    let own_thread = talk.members.iter().any(|member| member != side && member == me.owner());
+    let with = if own_thread {
+        conversation::named_side(&hub.store, page, side)
+    } else {
+        conversation::other_side(hub, &talk, &me)
+    };
+    copy[PAGE]["name"] = with.unwrap_or_else(|| talk.name.clone()).into();
     let id = {
-        let _pages = hub.rounds.locked();
+        let pages = hub.rounds.locked();
+        super::settle::still_open(hub, &pages, chat)?;
         hub.change_rounds(|c| {
             for card in &before {
                 change(c, card, |data| decision::mark_expired(data, Expiry::AskedAgain.text()))?;
@@ -241,7 +248,7 @@ fn answered(
     change(c, card, |data| {
         decision::mark_answered(data, choice);
         if waits {
-            data[ANSWER_WAITS] = json!(AnswerWait::OtherTurn);
+            decision::set_answer_waits(data, Some(AnswerWait::OtherTurn));
         }
     })?;
     c.side(page, round, side, |_, state| state.chosen.push(answer.to_owned()))
@@ -288,21 +295,36 @@ pub(super) fn told(hub: &Hub, me: &BotConfig, answer: &str) -> Option<(String, L
     Some((prompt, Levels::of_others(super::group::held_at(&card))))
 }
 
-/// The turn that reads `answer` began: its card says no longer that it waits.
-pub(super) fn read(hub: &Hub, side: &str, answer: &str) {
-    let Some(answer) = hub.store.entry(answer) else { return };
-    let Some(card) = decision::answered_card(&hub.store, &answer.data) else { return };
-    let Ok(why) = AnswerWait::deserialize(&card.data[ANSWER_WAITS]) else { return };
+/// The turn of `side` that was to read `answer` never began, as the page says: nothing waits for it any more. The side's
+/// next turn there has it among what was said.
+pub(super) fn unread(hub: &Hub, page: &str, side: &str, answer: &str) {
     let saved = hub.change_rounds(|c| {
-        change(c, &card, |data| {
-            if let Some(fields) = data.as_object_mut() {
-                fields.remove(ANSWER_WAITS);
-            }
-        })
+        let Some(round) = c.open_round(page)?.filter(|round| !round.side(side).chosen.is_empty()) else {
+            return Ok(());
+        };
+        c.side(page, round.n, side, |_, state| state.chosen.retain(|unread| unread != answer))
     });
     if let Err(error) = saved {
-        tracing::warn!(error = format!("{error:#}"), "couldn't note that a choice was read");
+        tracing::warn!(page, error = format!("{error:#}"), "couldn't let go of a choice nobody read");
     }
+    waits_no_more(hub, answer);
+}
+
+/// The turn that reads `answer` began: its card says no longer that it waits.
+pub(super) fn read(hub: &Hub, side: &str, answer: &str) {
+    let Some((why, since)) = waits_no_more(hub, answer) else { return };
     let agent = hub.store.bot(side).ok().flatten().map(|row| row.config.backend).unwrap_or_default();
-    analytics::decision_answer_waited(hub, &agent, "group", why, (now_ms() - answer.created_at) / 1000);
+    analytics::decision_answer_waited(hub, &agent, "group", why, (now_ms() - since) / 1000);
+}
+
+/// Takes off the card that `answer` answers, and off its copy, that the answer waits: why it did, and since when.
+fn waits_no_more(hub: &Hub, answer: &str) -> Option<(AnswerWait, i64)> {
+    let answer = hub.store.entry(answer)?;
+    let card = decision::answered_card(&hub.store, &answer.data)?;
+    let why = AnswerWait::deserialize(&card.data[ANSWER_WAITS]).ok()?;
+    let saved = hub.change_rounds(|c| change(c, &card, |data| decision::set_answer_waits(data, None)));
+    if let Err(error) = saved {
+        tracing::warn!(error = format!("{error:#}"), "couldn't note that a choice waits no more");
+    }
+    Some((why, answer.created_at))
 }

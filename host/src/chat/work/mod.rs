@@ -13,7 +13,7 @@
 //! transcript by id.
 //!
 //! Here: a thread's life from its turn's end to its report. [`steer`] has what the user and the bot do to a task,
-//! [`tools`] the bot's tools ([`update`] new words for a task, [`tell`] how they reach its session, [`recall`] looking back,
+//! [`tools`] the bot's tools ([`update`] new words for a task, [`tell`] what the host posts to its thread, [`recall`] looking back,
 //! [`asks`] whom a thread may ask), [`prompts`] the words, [`worktree`] the git worktree of a thread that
 //! works beside another in one repository ([`fill`] what a new one is given), [`plain`] threads without a bot,
 //! [`watch`] the watchdog that wakes the bot for a thread that looks stuck, [`archive`] the threads that ended over a
@@ -58,6 +58,7 @@ mod worktree;
 
 pub use details::words;
 pub use dispatch::{Wait, as_side, dispatch};
+pub use prompts::looked_words;
 pub use prompts::{BRIEF, EACH_TURN, in_thread, relayed, report_prompt, report_words};
 pub use prompts::{Writer, WrittenBy};
 pub use rename::{by_thread as rename_by_thread, checked as checked_title, rename, title_by_app};
@@ -82,7 +83,7 @@ pub use thread_options::{Options as ThreadOptions, set_options as set_thread_opt
 pub use tools::thread_may;
 pub use tools::{SEND, TOOLS, acting_as, call, chat_owner, own_thread, refuse_chat_only, tools};
 pub use update::by_app;
-pub use watch::{look_prompt, looked_words, tried};
+pub use watch::{look_prompt, tried};
 pub use worktree::{
     Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
 };

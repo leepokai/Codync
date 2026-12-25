@@ -140,7 +140,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "chatCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
-            // A thread's `work_status` is its own, of its siblings (`work::peer`).
+            // A thread's `work_status` is its own, of its siblings (`work::asks`).
             let peer = work::asks::takes(hub, bot, name)?;
             if !peer {
                 work::refuse_chat_only(hub, bot, name)?;

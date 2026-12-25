@@ -94,7 +94,8 @@ and the tasks behind it may start first.
 the user (`needsYou`: an approval, a choice, a sign-in) keeps its seat, so the user's answer never makes one more than
 the ceiling. A thread that only waits for an answer to what it asked gives its
 seat up (`dispatch::only_waits`, `seat: false` on the wire). When the answer comes with no seat free, its task is first
-in line (`back_in_line`, `work_waits_for_seat`). The count can still be over it two ways: a message the user writes
+in line (`back_in_line`, `work_waits_for_seat`) and goes on where it was (`paused`), a routine's run too, whose time
+limit counts on meanwhile. It never gives way to another either: it has no seat to give. The count can still be over it two ways: a message the user writes
 to a thread that had ended ([talking to a thread](#talking-to-a-thread)) works there again at once, and a lowered
 `maxThreads` stops nothing that works. Nothing new starts until fewer than `maxThreads` work, and `work::lines` says the
 count is over and names both. The host counts `work_over_ceiling` when a reopened thread takes a seat past it (`cause:
@@ -1602,7 +1603,8 @@ turn is looked at by the fork of whoever asked it, once; on a talk the user open
 that ended, moved on or left that thread before the look comes drops it.
 
 **What the chat hears** (`rounds/watch.rs`, `Outcome`): nothing after `(pass)`. What the fork hands on wakes the chat at
-once, always: it stopped the work, changed what it is, or needs the user. So does the round's end when the fork did
+once, always: it stopped the work, changed what it is, or needs the user. So does the look's end, while the stuck turn
+may keep the round open (`watch::over`; after the answers to what the look asked, if anything), when the fork did
 something or said more than `(pass)` without handing it on, when a turn it looked at before is stuck still, and when it
 couldn't look (its turn never ran, failed, or ended without a word). A talk the user stopped says nothing more: the
 next look finds what is still stuck. A look a host didn't get to is had by the next one.
@@ -1671,9 +1673,8 @@ report turn may hang.
 - A thread ends as soon as its task does when nothing waits to follow it, so `after` is for work that is still
   working or waiting.
 - The answer to a thread's `send_message` (to a bot or another thread) that comes while the thread's turn still runs
-  joins that turn only where the agent takes messages mid-turn (`_session/steering`). Elsewhere it stops the turn
-  (`Actor::steer`), and the task ends **Stopped** with no report: `Store::queued_messages`, which keeps a task open for
-  a message that waits, doesn't count an answer (`botReply`). Not in a routine's run, whose turn it never stops.
+  joins that turn only where the agent takes messages mid-turn (`_session/steering`). Elsewhere the thread reads it as
+  its next message once that turn ends (`concluded`, `never_interrupts`): no answer stops a turn.
 - A routine's run in a thread has its `send_message` to `user` refused as before, and what it wrote reaches the chat when it
   ends.
 - A thread on a routine's run or a request can't change the bot's profile or fallbacks, which that turn could in the chat.

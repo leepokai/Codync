@@ -86,13 +86,18 @@ fn close(
     let mut originals = Vec::new();
     for (side, state) in &mut round.sides {
         for owed in state.goes_home(open) {
-            let of = conclusion::Of { round: owed.round, about: Some(owed.about).filter(|about| !about.is_empty()) };
+            let about = Some(owed.about).filter(|about| !about.is_empty());
+            let of = conclusion::Of { round: owed.round, about, answers: owed.report.is_none() };
             let report = owed.report.as_ref();
             originals.extend(conclusion::coming(hub, &talk, side, of, How::Original, &owed.said, report));
         }
     }
     for (side, state) in &mut round.sides {
-        originals.extend(watch::unsaid(hub, &talk, side, (round.n, state), how));
+        let watches = std::mem::take(&mut state.watches);
+        // One the user stopped says nothing more: the next look finds what is still stuck.
+        if how != RoundState::Stopped {
+            originals.extend(watch::unsaid(hub, &talk, side, round.n, watches));
+        }
     }
     // All that a thread waited for here is on its way to it then, but what waits for what its fork asked on about it.
     let done: Vec<String> =
@@ -232,8 +237,13 @@ const STOPPED: &str = "the user stopped this conversation: nothing goes on from 
 /// Refuses what the running turn of `chat` sends to others once a Stop closed the round it is in, where `chat` is a
 /// side's for a page.
 pub(crate) fn check_open(hub: &Hub, chat: &str) -> Result<()> {
+    still_open(hub, &hub.rounds.locked(), chat)
+}
+
+/// [`check_open`], for what is written under the pages' lock too, so no Stop comes in between.
+pub(super) fn still_open(hub: &Hub, pages: &Pages, chat: &str) -> Result<()> {
     let Some((page, side)) = chats::place(chat) else { return Ok(()) };
-    let Some(of) = hub.rounds.locked().round_of(page, side) else { return Ok(()) };
+    let Some(of) = pages.round_of(page, side) else { return Ok(()) };
     ensure!(hub.store.open_round(page)?.is_some_and(|round| round.n == of), STOPPED);
     Ok(())
 }
@@ -268,7 +278,7 @@ pub fn submit(hub: &Hub, chat: &str, handing: Handing) -> Result<()> {
         let about = running.as_ref().and_then(|running| running.about.clone());
         let reads_report = running.is_some_and(|running| !running.why.reports().is_empty());
         let reported = round.side(side).reported.filter(|_| reads_report);
-        let place = conclusion::Of { round: of, about };
+        let place = conclusion::Of { round: of, about, answers: round.side(side).answers };
         let mut coming = conclusion::coming(hub, &talk, side, place, How::Quiet, &said, reported.as_ref());
         let again = round.conclusions.iter().any(|earlier| earlier.by == side && earlier.text == said.text);
         // The card names what its home is held to, as the capsule and the record do.

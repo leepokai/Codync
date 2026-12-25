@@ -3962,6 +3962,36 @@ async fn with_one_place_a_thread_and_the_work_its_answer_needs_both_finish() {
     }
 }
 
+/// A routine's run asks another bot and gives up its place meanwhile. The answer comes while other work has that: the run
+/// waits for it, goes on, and its result is its routine's, also when the host restarts while it waits.
+#[tokio::test]
+async fn a_routine_run_that_gave_up_its_place_goes_on_and_ends_as_its_routines() {
+    for restarts in [false, true] {
+        let mut host = Host::start().await;
+        let (bot, bo) = (bot_with(&host, 1).await, host.fixture_bot("Bo", "work_agent.py", "").await);
+        let digest = routine(&host, &bot, "Digest", &format!("BOTQ:{bo} HOLD:bo which cache?;")).await;
+        // Its instruction holds the run too, not only Bo.
+        release(&host, &bot, "bo");
+        host.call("runRoutine", json!({"botId": bot, "id": digest})).await;
+        wait_for_row(&host, &bot, "Digest", |row| row["seat"] == false).await;
+        host.reply(&bot, "ADD Other|HOLD:other").await;
+        task(&host, &bot, "Other", "working").await;
+        release(&host, &bo, "bo");
+        let waiting = task(&host, &bot, "Digest", "waiting").await;
+        assert_eq!(waiting["wait"], json!({"kind": "next"}), "{waiting}");
+        if restarts {
+            host.restart(|_| {}).await;
+        }
+        release(&host, &bot, "other");
+        run(&host, &bot, &digest, "succeeded").await;
+        let done = task(&host, &bot, "Digest", "done").await;
+        assert_eq!(done["thread"], waiting["thread"], "in the thread it had");
+        let result = done["result"].as_str().expect("what the answer made of it");
+        assert!(result.contains("which cache?"), "{done}");
+        assert_eq!(said(&host, &bot, "agent", result).await.len(), 1, "in the chat, once");
+    }
+}
+
 /// The answer to a thread's question is a change to that very task: the change is what the thread goes on with, nothing
 /// waits for the thread that waits, and it reports once.
 #[tokio::test]

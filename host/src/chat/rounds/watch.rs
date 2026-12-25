@@ -2,21 +2,27 @@
 //! it in its fork ([`watchdog`]), and what its home hears of that ([`unsaid`]): what the fork hands on, at once, else what
 //! the look came to, unless it found nothing wrong.
 
-use super::{Due, wake};
+use super::{Due, ask, wake};
 use crate::agent::bot::NoticeStyle;
+use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
 use crate::chat::group::chats;
 use crate::chat::team::conclusion::{self, Coming};
+use crate::chat::team::conversation;
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::store::rounds::records::{How, of_work};
-use crate::store::rounds::{Cause, Levels, Look, Looks, Round, RoundState, Said, SideState, Stuck, StuckTurn, Unsaid};
+use crate::store::rounds::{
+    Cause, Levels, Look, Looks, Round, RoundState, Said, SideState, Stuck, StuckTurn, Unsaid, Watch,
+};
 use crate::store::{BotConfig, EntryKind, Lane};
 use anyhow::Result;
+use serde::Serialize;
 use serde_json::json;
 
 /// What a look came to, for its home (`watchdog_looked`'s `outcome`).
-#[derive(Clone, Copy)]
+#[derive(Serialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
 pub(super) enum Outcome {
     /// Its fork handed its home something.
     Told,
@@ -26,18 +32,6 @@ pub(super) enum Outcome {
     Acted,
     /// Nobody looked.
     Failed,
-}
-
-impl Outcome {
-    const fn word(self) -> &'static str {
-        match self {
-            Self::Told => "told",
-            Self::Fine => "fine",
-            Self::Said => "said",
-            Self::Acted => "acted",
-            Self::Failed => "failed",
-        }
-    }
 }
 
 /// A fork's turn that runs now.
@@ -115,9 +109,7 @@ pub fn acted(hub: &Hub, chat: &str) {
             return Ok(());
         }
         c.side(page, n, side, |_, state| {
-            let running = state.turn.clone().filter(|running| running.question.is_none());
-            if let Some(which) = running.as_ref().and_then(|running| running.why.looks()) {
-                state.acted(which);
+            if state.on_looks(SideState::acted).is_some() {
                 threads = state.watches.iter().filter(|w| w.acted).filter_map(|w| thread_of(&w.stuck)).collect();
             }
         })
@@ -141,9 +133,7 @@ fn thread_of(stuck: &Stuck) -> Option<String> {
 /// The running turn of a side, which `state` is, hands its home something: that is what it hears of what the turn looks
 /// at. Whether that was anything.
 pub(super) fn told(state: &mut SideState) -> bool {
-    let running = state.turn.clone().filter(|running| running.question.is_none());
-    let looks = running.as_ref().and_then(|running| running.why.looks());
-    looks.is_some_and(|which| state.told_of_looks(which))
+    state.on_looks(SideState::told_of_looks).unwrap_or(false)
 }
 
 /// The home's record that `stuck` is of: that of the work, which the home of `side` handed out itself.
@@ -153,19 +143,40 @@ pub(super) fn about(hub: &Hub, side: &str, stuck: &Stuck) -> Option<String> {
     hub.store.record(side, &work).ok().flatten().map(|_| work)
 }
 
-/// What the home of `side` hears of the looks it had in `round`, which ends as `how` says, where its fork handed it
-/// nothing of them. A round the user stopped says nothing more: the next look finds what is still stuck.
-pub(super) fn unsaid(
-    hub: &Hub,
-    talk: &BotConfig,
-    side: &str,
-    (n, state): (i64, &mut SideState),
-    how: RoundState,
-) -> Vec<Coming> {
-    let watches = std::mem::take(&mut state.watches);
-    if how == RoundState::Stopped {
-        return Vec::new();
+/// The looks of `side` on `page` that nothing more comes of are over, though its round goes on: a turn that hangs keeps
+/// that open, and its home hears of it now.
+pub(super) fn over(hub: &Hub, page: &str, side: &str) {
+    let told = {
+        let _pages = hub.rounds.locked();
+        let Some(round) = hub.store.open_round(page).ok().flatten() else { return };
+        let mut state = round.side(side);
+        if state.watches.is_empty() {
+            return;
+        }
+        let open = ask::open_questions(hub);
+        let over = state.looks_over(|id| open.iter().any(|question| question.id == *id));
+        let Some(talk) = conversation::get(&hub.store, page).filter(|_| !over.is_empty()) else { return };
+        let homewards = unsaid(hub, &talk, side, round.n, over);
+        let saved = hub.change_rounds(|c| {
+            c.side(page, round.n, side, |_, kept| kept.watches = state.watches)?;
+            homewards.iter().try_for_each(|coming| coming.keep(c))
+        });
+        if let Err(error) = saved {
+            // Its round has them still, and says so as it ends.
+            host_error!(hub, "couldn't tell what a look came to", error: &error, page);
+            return;
+        }
+        homewards
+    };
+    // Without the pages' lock: a thread's home takes its box's.
+    for coming in told {
+        conclusion::wake(hub, &coming.home);
     }
+}
+
+/// What the home of `side` hears of `watches`, the looks it had in round `n` of `talk`, where its fork handed it nothing
+/// of them.
+pub(super) fn unsaid(hub: &Hub, talk: &BotConfig, side: &str, n: i64, watches: Vec<Watch>) -> Vec<Coming> {
     let mut homewards = Vec::new();
     for watch in watches {
         let stuck = watch.stuck.clone();
@@ -186,7 +197,7 @@ pub(super) fn unsaid(
             }
         };
         looked(hub, outcome);
-        let of = conclusion::Of { round: n, about: about(hub, side, &stuck) };
+        let of = conclusion::Of { round: n, about: about(hub, side, &stuck), answers: false };
         homewards.extend(said.and_then(|said| conclusion::coming(hub, talk, side, of, how, &said, None)));
     }
     homewards
@@ -203,6 +214,6 @@ pub(super) fn left(round: &Round, side: &SideState) -> Vec<Stuck> {
 
 /// `watchdog_looked`: what a look came to.
 pub(super) fn looked(hub: &Hub, outcome: Outcome) {
-    let properties = json!({"outcome": outcome.word()});
+    let properties = json!({"outcome": outcome});
     analytics::capture(hub, Event::WatchdogLooked, properties.as_object().cloned().unwrap_or_default());
 }

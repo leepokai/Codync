@@ -198,3 +198,38 @@ async fn a_card_says_that_its_answer_waits() {
     talk.begins(&talk.page);
     assert!(talk.entry(&card.id).data[ANSWER_WAITS].is_null() && talk.copy(&card).data[ANSWER_WAITS].is_null());
 }
+
+/// The turn that was to read a choice couldn't start, as the page says: the card doesn't go on saying that it waits, and
+/// no later host has that turn again.
+#[tokio::test]
+async fn a_choice_whose_turn_couldnt_start_waits_no_more() {
+    let talk = Talk::new();
+    talk.asks("q", "a", "b", &With::default());
+    let (side, turn) = talk.begins(&talk.page);
+    let card = talk.asks_the_user(&side, "Which colour?").unwrap();
+    talk.presses(&card, "Red").await.unwrap();
+    talk.ends(&side, &turn, Ok(Some("I asked the user.")), false);
+    let (token, due) = talk.hub.rounds.next(&talk.page).unwrap();
+    turn::over(&talk.hub, &talk.page, token, &due, false, Err(anyhow!("no fork")));
+    assert_eq!(talk.stands(&card), ANSWERED);
+    assert!(talk.entry(&card.id).data[ANSWER_WAITS].is_null() && talk.copy(&card).data[ANSWER_WAITS].is_null());
+    assert_eq!(talk.question("q").state, State::Failed);
+    talk.restarts();
+    assert!(!talk.due(&talk.page).iter().any(|due| due.contains("Choice")), "{:?}", talk.due(&talk.page));
+}
+
+/// A thread's own card on the page of the two names that thread in its bot's chat.
+#[tokio::test]
+async fn a_card_of_a_threads_fork_names_the_thread() {
+    let mut talk = Talk::new();
+    talk.has_thread("t");
+    let task = json!({"id": "task", "title": "Shop page", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+        "startedAt": 1, "thread": "t"});
+    talk.hub.store.kv_set_json("work.a", &json!([task])).unwrap();
+    talk.page = page_of(&talk.hub, "a", "t");
+    talk.asks("q", "a", "t", &With::default());
+    let (side, _) = talk.begins(&talk.page);
+    let card = talk.asks_the_user(&side, "Which colour?").unwrap();
+    let copy = talk.copy(&card);
+    assert_eq!((side.as_str(), copy.bot_id.as_str(), &copy.data["page"]["name"]), ("t", "a", &json!("Shop page")));
+}

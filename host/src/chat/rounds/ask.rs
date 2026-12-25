@@ -153,6 +153,12 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
         if let (Some(side), Some(from)) = (asks_on, &question.from) {
             c.side(&from.page, from.round, &side, |_, state| state.asks_on(from.round, ask.id))?;
         }
+        if let (Some(home), Some(from)) = (ask.back.home().filter(|_| ask.serves.is_none()), &question.from) {
+            let looks = c.round(&from.page, from.round)?.is_some_and(|round| !round.side(home).watches.is_empty());
+            if looks {
+                c.side(&from.page, from.round, home, |_, state| state.looks_ask(ask.id))?;
+            }
+        }
         Ok((question, opened.then_some(round)))
     })?;
     if question.letter.is_none() {
@@ -359,24 +365,20 @@ fn ended_as(hub: &Hub, ended: Option<Question>) -> bool {
 
 /// The letter that carries question `id` couldn't go, as the call that asked says: it ends, and nobody is told again.
 pub(crate) fn refused(hub: &Hub, id: &str, why: &anyhow::Error) {
-    let end = End::failed(Reason::Refused, format!("{why:#}"));
-    let ended = {
-        let _pages = hub.rounds.locked();
-        close(hub, id, &end, None, |question| question.heard = true)
-    };
-    let Some(question) = ended else { return };
-    count(hub, &question);
-    steps_aside(hub, &question);
-    settle::settle(hub, &question.page);
+    end_heard(hub, id, &End::failed(Reason::Refused, format!("{why:#}")));
 }
 
 /// The thread that asked question `id` has its answer as new words for its work (`work::update`): it ends, and nobody is
 /// told again.
 pub(crate) fn answered_in_words(hub: &Hub, id: &str) {
-    let end = End::Answered { text: String::new(), held: Levels::default(), shown: true };
+    end_heard(hub, id, &End::Answered { text: String::new(), held: Levels::default(), shown: true });
+}
+
+/// Ends question `id` as `end` says, which whoever asked knows already.
+fn end_heard(hub: &Hub, id: &str, end: &End) {
     let ended = {
         let _pages = hub.rounds.locked();
-        close(hub, id, &end, None, |question| (question.heard, question.waiter) = (true, None))
+        close(hub, id, end, None, |question| (question.heard, question.waiter) = (true, None))
     };
     let Some(question) = ended else { return };
     count(hub, &question);
@@ -812,7 +814,11 @@ pub fn waiting(hub: &Hub) -> HashMap<String, Vec<WaitsFor>> {
 /// Whether `thread`'s task waits for the answer to something it asked, or has it coming: one that is on its way to the
 /// thread, which it reads as its next message, isn't there yet.
 pub fn waits(hub: &Hub, thread: &str) -> bool {
-    waiting(hub).contains_key(thread) || team::conclusion::brings(hub, thread)
+    let waits = hub.store.has_waiter(thread).unwrap_or_else(|error| {
+        tracing::warn!(thread, error = format!("{error:#}"), "couldn't look at what a thread waits for");
+        false
+    });
+    waits || team::conclusion::brings(hub, thread)
 }
 
 /// `thread`'s task is over, so it waits for nothing: an answer still to come stays in its records. Called under the box's

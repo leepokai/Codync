@@ -3,7 +3,7 @@
 //! running turn, can be sent now or removed, and starts a turn when none runs. A task that ended is reopened by
 //! the first message and answers there. A routine's run takes words as any thread does: what the
 //! user wrote while it ran is noted in the run's result, and once that result is posted a reopened run answers in
-//! its thread alone (`sources::deliver`). The bot's chat talks to a thread in `tell`, with the pieces here.
+//! its thread alone (`sources::deliver`). The bot's chat changes its task in `update`, with the pieces here.
 
 use super::external::Asked;
 use super::later::{self, By, note};
@@ -61,7 +61,7 @@ pub(super) fn unheard(store: &Store, thread: &str) -> bool {
 /// `task`'s thread is closed for the task to start again (it gave way, or got a new brief): what the user wrote to
 /// its thread and no turn took yet goes with the task, as what they said since.
 pub(super) fn carry(store: &Store, task: &mut Task, thread: &str) {
-    // What the host wrote there isn't the user's: what its chat passed on is with the task already (`tell`), and a
+    // What the host wrote there isn't the user's: what its chat passed on is with the task already (`update`), and a
     // thread's new session isn't asked for the report the old one owed.
     // ponytail: a waiting message's files stay behind (only their names go); move them to the new thread if users
     // miss them.
@@ -144,9 +144,12 @@ pub(super) fn folder_again(hub: &Hub, owner: &BotConfig, task: &mut Task, thread
 }
 
 /// `task` works again in its thread, timed from now. A restart that cuts this turn off ends it: the work was done once,
-/// and isn't done again from its brief.
+/// and isn't done again from its brief. One that only waited for a place goes on as it was.
 pub(super) fn start_again(task: &mut Task) {
     task.status = Status::Working;
+    if std::mem::take(&mut task.paused) {
+        return;
+    }
     task.restarted = true;
     task.started_at = Some(now_ms());
 }

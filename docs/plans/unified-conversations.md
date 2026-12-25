@@ -41,6 +41,8 @@ A miss changes the prompt first. After two tries the numbers go to the maintaine
 
 ## What to watch once it is out
 
+PostHog's *Conversations* dashboard (id 2559781) shows these, and *Bug fixes* the two that must stay near zero.
+
 | Risk | Seen by | Answer |
 |---|---|---|
 | All work done and nobody tells the user | Share of `original`, wake rate | The capsule and its dot; then the prompt |

@@ -46,7 +46,7 @@ import { parseArgs } from 'node:util'
 import { sandboxName } from '../apps/desktop/src/shared/dev-sandbox.ts'
 import { flowsDir, flowsWith, narrow, planRuns, repeated } from './maestro-flows.mjs'
 import { maestroBin } from './maestro-install.mjs'
-import { answerLinks, bootAgain, mustStillRun, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
+import { answerSystem, bootAgain, mustStillRun, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
 import { endLeftover, GOODBYE, outputFolder, runMaestro } from './maestro-process.mjs'
 import { takeTurn } from './work-queue.mjs'
 import { coveredPhone } from './sandbox-phones.mjs'
@@ -115,7 +115,7 @@ async function maestroOn({ phone, lane, mark }, files, envArgs, { sandbox, bin, 
   mustStillRun(phone)
   const options = await reach(phone, lane, signal)
   await endLeftover(phone.id)
-  await answerLinks(phone)
+  await answerSystem(phone)
   const output = outputFolder(sandbox, phone)
   const report = join(output, 'report.xml')
   const args = ['--device', phone.id, ...options, 'test', '--debug-output', output, '--flatten-debug-output', '--format', 'junit', '--output', report, ...envArgs, ...files]

@@ -205,8 +205,12 @@ const failsWith = async (ended, why) => {
   assert.deepEqual([status, stderr.trim().split('\n').at(-1)], [1, why])
 }
 
-/** What the simulator's log says once iOS's "Open in “Codync Dev”?" is answered for the links the flows open. */
-const linksAnswered = (id) => `write com.apple.launchservices.schemeapproval com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev com.pokai.Codync.ios.dev on ${id}`
+/** What the simulator's log says once iOS has nothing left to ask or show over the flows: "Open in “Codync Dev”?" is
+ * answered for the links they open, and its typing tip, which takes the keyboard's place once, counts as shown. */
+const systemAnswered = (id) => [
+  `write com.apple.launchservices.schemeapproval com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev com.pokai.Codync.ios.dev on ${id}`,
+  `write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true on ${id}`,
+]
 
 // Each on a computer of its own, so a few at a time.
 describe('whole runs', { skip, concurrency: 4 }, () => {
@@ -301,10 +305,10 @@ else console.log('up')
     }
   })
 
-  test('iOS has its answer about opening links before the flows run', async () => {
+  test('iOS has its answer about opening links, and its typing tip shown, before the flows run', async () => {
     const mac = lab(['a'])
     await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios,android']))
-    assert.deepEqual(mac.log('ios'), [linksAnswered(mac.ios[0].serial)])
+    assert.deepEqual(mac.log('ios'), systemAnswered(mac.ios[0].serial))
   })
 
   test('a stopped run stops its Maestro, puts the simulator back and leaves the queue', async () => {
@@ -315,7 +319,7 @@ else console.log('up')
     await failsWith(ended, 'Stopped by SIGTERM.')
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'stopped'])
     const id = mac.ios[0].serial
-    assert.deepEqual(mac.log('ios'), [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`, linksAnswered(id), `delete com.apple.Accessibility ReduceMotionEnabled on ${id}`])
+    assert.deepEqual(mac.log('ios'), [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`, ...systemAnswered(id), `delete com.apple.Accessibility ReduceMotionEnabled on ${id}`])
     // Its time limit ends it the same way.
     await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--minutes', '0.01'], HELD).ended, 'Stopped: its 0.01 minutes are up.')
     assert.equal(mac.notes().at(-1).event, 'stopped')
@@ -343,7 +347,7 @@ else console.log('up')
     await passes(mac.run(['--flows', 'new-session.yaml,history.yaml', '--name', 'a', '--phones', 'ios', '--retries', '1', '--results', results]))
     assert.deepEqual(mac.runs().map((r) => r.flows), [['history', 'new-session'], ['history']])
     const id = mac.ios[0].serial
-    assert.deepEqual(mac.log('ios'), [linksAnswered(id), `stopped ${id}`, linksAnswered(id)])
+    assert.deepEqual(mac.log('ios'), [...systemAnswered(id), `stopped ${id}`, ...systemAnswered(id)])
     assert.deepEqual(jsonLines(results),
       [{ flow: 'history.yaml', ok: false, attempt: 1 }, { flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'history.yaml', ok: true, attempt: 2 }])
   })
@@ -395,7 +399,7 @@ else console.log('up')
     await failsWith(run().ended, '1 Maestro run(s) failed.')
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'end', ...Array(3).fill(['start', 'never up']).flat()])
     const id = mac.ios[0].serial
-    assert.deepEqual(mac.log('ios'), [...Array(5).fill(linksAnswered(id)), `stopped ${id}`])
+    assert.deepEqual(mac.log('ios'), [...Array(5).fill(systemAnswered(id)).flat(), `stopped ${id}`])
     assert.deepEqual(jsonLines(results), [{ flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'new-session.yaml', ok: false, unreported: true, attempt: 1 }])
   })
 

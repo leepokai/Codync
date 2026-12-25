@@ -74,7 +74,8 @@ The same on every page, a group's and one that bots share (`host/src/chat/rounds
   last one has spoken, and to ask whoever knows instead of guessing.
 - **Clients** show who is busy from the row's `answering` (`[{bot, working, sumsUp}]`), in the order they were asked.
 - **A group's Limits** (`limits.groupRounds`, `groupReplies`, off by default, 3 and 10 unless moved: [usage
-  brakes](usage-limits.md#usage-brakes)) count from the user's last message: how deep bots ask each other, and how many
+  brakes](usage-limits.md#usage-brakes)) count from the user's last message: how deep bots ask each other (the answer to the
+  user is the first round), and how many
   answers there are, running ones included. One place is kept for the one that goes last. What doesn't fit gets no turn,
   and the group shows one notice (`group_turn_limited`).
 - Typing `@` lists the members above the box, filtered by what follows it: each row shows the face, name and

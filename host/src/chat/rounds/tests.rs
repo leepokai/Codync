@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 mod asks_on;
 mod cards;
 mod follow_ups;
+mod several;
 mod stuck;
 mod whose_words;
 
@@ -425,7 +426,7 @@ async fn the_users_words_go_first_and_a_turn_that_waits_takes_in_what_it_covers(
 }
 
 #[tokio::test]
-async fn the_users_words_wake_whom_they_name_and_everyone_when_they_name_nobody() {
+async fn the_users_words_wake_whom_they_name_and_one_when_they_name_nobody() {
     let talk = Talk::new();
     let page = &talk.page;
     let row = conversation::get(&talk.hub.store, page).unwrap();

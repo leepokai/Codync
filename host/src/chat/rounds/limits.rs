@@ -4,7 +4,7 @@
 //! the member's own (a report, a follow-up, the user's choice on a card) is counted, never refused.
 
 use super::ask::{self, End};
-use super::{Due, turn};
+use super::{Due, turn, watch};
 use crate::agent::bot::NoticeStyle;
 use crate::analytics::{self, Event};
 use crate::chat::group::chats;
@@ -41,6 +41,10 @@ pub(super) fn left_out(hub: &Hub, page: &str, due: Vec<Due>, max: usize) {
         // interface-text-ok: the bot that asked reads it
         let end = End::failed(Reason::Limited, "The user's limit on replies in this group was reached first.");
         turn::comes_to_nothing(hub, page, &due.side, &due.why, due.question.as_deref(), true, &end);
+        if let Some(looks) = due.why.looks().filter(|_| due.question.is_none()) {
+            watch::went_nowhere(hub, page, &due.side, looks);
+            watch::over(hub, page, &due.side);
+        }
     }
 }
 

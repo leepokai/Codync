@@ -548,7 +548,7 @@ impl Page {
     }
 
     /// Leaves of `picked` what still has a place under the user's limit, with `left` replies to go before those that are
-    /// on their way. One is kept for whoever goes last. False when none has.
+    /// on their way. One is kept for whoever goes last. False when none has: all of them are left out.
     fn has_places(&self, picked: &mut Vec<usize>, left: usize) -> bool {
         let first = &self.due[picked[0]];
         if first.left.is_some() || !matches!(first.why, Cause::User | Cause::Question | Cause::Answers) {
@@ -557,8 +557,11 @@ impl Page {
         let reads_them =
             |due: &Due| due.apart.is_none() && due.words.iter().any(|words| Some(words) == first.apart.as_ref());
         let kept = usize::from(self.due.iter().any(reads_them));
-        picked.truncate(left.saturating_sub(self.speaking.len() + kept));
-        !picked.is_empty()
+        let places = left.saturating_sub(self.speaking.len() + kept);
+        if places > 0 {
+            picked.truncate(places);
+        }
+        places > 0
     }
 }
 

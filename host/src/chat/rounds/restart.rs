@@ -102,7 +102,9 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
         page.has_read(side, &running.why);
         if session && !running.cut {
             // What came in while it ran waits for it.
-            page.due.push_front(Due { left: Some(Left::CutOff), ..Due::again(side, running, round) });
+            let mut due = Due::again(side, running, round);
+            due.apart = due.apart.or_else(|| asked_beside(hub, round, running));
+            page.due.push_front(Due { left: Some(Left::CutOff), ..due });
             return;
         }
         let over = hub.change_rounds(|c| {
@@ -129,6 +131,14 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
     let end = End::failed(Reason::Restart, INTERRUPTED);
     turn::comes_to_nothing(hub, &round.page, side, &running.why, running.question.as_deref(), true, &end);
     panel::never_went(hub, &round.page, side, &running.words, Stands::Failed);
+}
+
+/// The message that asked others too what `running` answers, who answer at the same time.
+fn asked_beside(hub: &Hub, round: &Round, running: &Running) -> Option<String> {
+    let question = running.question.as_ref().filter(|_| running.why == Cause::Question)?;
+    let asked = hub.store.questions_of(&round.page, round.n).unwrap_or_default();
+    let entry = &asked.iter().find(|q| q.id == *question)?.entry;
+    asked.iter().any(|q| q.entry == *entry && q.id != *question).then(|| entry.clone())
 }
 
 /// Whoever has still to answer one of the user's messages on `page` gets its turn, but for the turns that begin anew by

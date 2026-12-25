@@ -127,7 +127,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case devServerAction(DevServerUse)
     /// A voice note started from its beginning, or which step broke (`nil`: it played); never which note.
     case voiceNotePlayed(VoiceNoteFailure?)
-    /// Dictation's microphone took this long (ms) to deliver its first sound while the pill already ran: what was said
+    /// A dictation the message box showed is over: how, in which phase, and which engine heard it.
+    case dictationEnded(DictationEnd)
+    /// Dictation's microphone took this long (ms) to deliver its first sound while the bar already ran: what was said
     /// meanwhile was lost.
     case dictationSoundLate(Int)
     /// On-device speech ended, or couldn't start: in what, which of Apple's recognizers heard it (nil: it didn't get that
@@ -327,6 +329,24 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
     public enum VoiceStuck: String, Sendable { case none, connecting, reconnecting, speaking }
     public enum VoiceFailure: String, Sendable { case none, microphone, connection, provider }
+    /// How a dictation into the message box ended (`dictation_ended`).
+    public struct DictationEnd: Equatable, Sendable {
+        /// `discarded`: its X. `interrupted`: another chat, a call, the camera or another app's audio.
+        public enum Outcome: String, Sendable { case stopped, sent, discarded, interrupted, failed }
+        public enum Phase: String, Sendable { case downloading, listening, transcribing }
+
+        let outcome: Outcome
+        let during: Phase
+        /// Who transcribed it; nil on device.
+        let provider: VoiceProvider?
+
+        public init(outcome: Outcome, during: Phase, provider: VoiceProvider?) {
+            self.outcome = outcome
+            self.during = during
+            self.provider = provider
+        }
+    }
+
     public enum SpeechUse: String, Sendable { case dictation, call }
     public enum SpeechDownload: Equatable, Sendable { case installed, cancelled, failed(String) }
     public enum Screen: String, Sendable {
@@ -552,6 +572,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .settingsUndoPreserved: "settings_undo_preserved"
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
+        case .dictationEnded: "dictation_ended"
         case .dictationSoundLate: "dictation_sound_late"
         case .onDeviceSpeech: "on_device_speech"
         case .speechModelDownload: "speech_model_download"
@@ -677,6 +698,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["prompts": .int(prompts), "policy": .string("v2")]
         case .reviewLinkOpened: return ["source": .string("settings")]
         case let .devServerAction(use): return ["action": .string(use.rawValue)]
+        case let .dictationEnded(end):
+            return ["outcome": .string(end.outcome.rawValue), "during": .string(end.during.rawValue),
+                    "engine": .string(end.provider?.rawValue ?? "on_device")]
         case let .dictationSoundLate(delay): return ["delay_ms": .int(delay), "pill_shown": .bool(true)]
         case let .onDeviceSpeech(use, engine, failure, lastWordsMissing):
             var p: [String: Analytics.Value] = ["use": .string(use.rawValue), "outcome": .string(failure == nil ? "done" : "failed")]

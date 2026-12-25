@@ -1,3 +1,4 @@
+import { appFormat } from '../../../shared/app-format.ts'
 import { isChat, type Entry } from '../../../shared/models.ts'
 import { foldsAway, linkOf } from './conversation-state.ts'
 import { settledAs } from './requests.ts'
@@ -92,10 +93,6 @@ export function buildChat(entries: Entry[]): ChatItem[] {
   return out
 }
 
-const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-const monthDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
-const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'long' })
-
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 
 /** A call's length after its title or time: " · 00:16"; empty while it has none. */
@@ -103,31 +100,22 @@ export const callLength = (seconds?: number) =>
   seconds === undefined ? '' : ` · ${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 
 export const relativeTime = {
-  time: (ms: number) => time.format(new Date(ms)),
+  time: (ms: number) => appFormat.time(ms),
   /** Chat separator: Today 3:27 AM · Yesterday 5:20 PM · Sep 16 9:02 AM */
   separator(ms: number, tr: (text: string) => string = (text) => text) {
     const date = new Date(ms)
     const now = new Date()
     const yesterday = new Date(now.getTime() - 86_400_000)
-    const day = sameDay(date, now) ? tr('Today') : sameDay(date, yesterday) ? tr('Yesterday') : monthDay.format(date)
-    return `${day} ${time.format(date)}`
+    const day = sameDay(date, now) ? tr('Today') : sameDay(date, yesterday) ? tr('Yesterday') : appFormat.monthDay(ms)
+    return `${day} ${appFormat.time(ms)}`
   },
   /** Roster stamp: 3:45 AM · Yesterday · Wednesday · Sep 16 */
   day(ms: number, tr: (text: string) => string = (text) => text) {
     const date = new Date(ms)
     const now = new Date()
-    if (sameDay(date, now)) return time.format(date)
+    if (sameDay(date, now)) return appFormat.time(ms)
     if (sameDay(date, new Date(now.getTime() - 86_400_000))) return tr('Yesterday')
-    if (now.getTime() - ms < 6 * 86_400_000) return weekday.format(date)
-    return monthDay.format(date)
-  },
-  /** Grok-style compact age: now · 5m · 3h · 2d · Sep 3 */
-  short(ms: number) {
-    const s = Math.max(0, (Date.now() - ms) / 1000)
-    if (s < 60) return 'now'
-    if (s < 3600) return `${Math.floor(s / 60)}m`
-    if (s < 86_400) return `${Math.floor(s / 3600)}h`
-    if (s < 86_400 * 7) return `${Math.floor(s / 86_400)}d`
-    return monthDay.format(new Date(ms))
+    if (now.getTime() - ms < 6 * 86_400_000) return appFormat.weekday(ms)
+    return appFormat.monthDay(ms)
   },
 }

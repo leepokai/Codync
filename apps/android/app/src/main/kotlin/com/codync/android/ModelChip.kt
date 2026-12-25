@@ -65,7 +65,7 @@ import java.io.IOException
         back = step?.headBack == true) { open = true }
     CodyncSheet(open, { open = false }) {
         val notes = buildList {
-            bot.restOf(if (state.picksChatModel) pick.login else draft.login)?.let { add(tr(it.line(RelativeTime.clock(it.until))) to Palette.secondary) }
+            bot.restOf(if (state.picksChatModel) pick.login else draft.login)?.let { add(tr(it.line(appFormat().clock(it.until))) to Palette.secondary) }
             add(tr("Changing the model starts a new agent session. Chat history is kept.") to Palette.secondary)
             saveError?.let { add(tr(it) to Palette.danger) }
         }

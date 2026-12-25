@@ -1,5 +1,6 @@
 package com.codync.android
 
+import android.icu.text.DisplayContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,7 +111,7 @@ private fun CardRows.footerRow(load: McpLoad.Loaded, refresh: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s6), itemVerticalAlignment = Alignment.CenterVertically) {
                 if (load.status.checkedAt > 0) {
-                    Text(tr("Checked {time}").replace("{time}", relativeDate(load.status.checkedAt)) + " ·", style = Type.caption, color = Palette.tertiary)
+                    Text(tr("Checked {time}").replace("{time}", appFormat().ago(load.status.checkedAt, DisplayContext.CAPITALIZATION_FOR_MIDDLE_OF_SENTENCE)) + " ·", style = Type.caption, color = Palette.tertiary)
                 }
                 if (load.refreshing) Spinner(12.dp) else LinkButton("Refresh", style = Type.caption, color = Palette.secondary, action = refresh)
             }

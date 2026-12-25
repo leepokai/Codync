@@ -142,7 +142,7 @@ extension AppLanguageTests {
         #expect(translated != "Settings")
         #expect(L10n.tr("Settings", preference: .system, systemIsChinese: false, systemLanguages: [language.rawValue]) == translated)
         #expect(L10n.tr("An unknown phrase", preference: language) == "An unknown phrase")
-        #expect(AppLanguage.locale(preference: language, systemIsChinese: true).language.languageCode?.identifier == language.rawValue)
+        #expect(AppLanguage.locale(preference: language).language.languageCode?.identifier == language.rawValue)
     }
     #expect(AppLanguage.resolved(preference: .system, languages: ["nl-NL"]) == .en)
     #expect(AppLanguage.resolved(preference: .system, languages: ["ru_RU.UTF-8"]) == .ru)
@@ -167,7 +167,7 @@ extension AppLanguageTests {
         #expect(Array(AppLanguage.allCases.suffix(4)) == [.es, .ptBR, .ru, .it])
         #expect(AppLanguage.menuTitle(.ptBR, preference: .en, systemIsChinese: true) == "Português (Brasil)")
         #expect(!AppLanguage.usesChinese(preference: .ptBR, systemIsChinese: true))
-        let locale = AppLanguage.locale(preference: .ptBR, systemIsChinese: true)
+        let locale = AppLanguage.locale(preference: .ptBR)
         #expect(locale.language.languageCode?.identifier == "pt")
         #expect(locale.region?.identifier == "BR")
         let translated = L10n.tr("Settings", preference: AppLanguage.preference(in: suite), systemIsChinese: false)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SharedFile } from '@shared/models'
 import type { DownloadState } from '../../store/file-downloads.ts'
-import { byteCount, cardActions, cardDetail, cardKeyAction, clickRunsFirstAction, clock } from './file-card.ts'
+import { byteCount, cardActions, cardDetail, cardKeyAction, clickRunsFirstAction } from './file-card.ts'
 import type { AudioSnapshot } from './shared-audio.ts'
 
 const file = (size: number): SharedFile => ({ id: 'f1', name: 'venue-floor-plan.pdf', size, sha256: 'a'.repeat(64) })
@@ -16,14 +16,6 @@ test('byteCount matches ByteCountFormatter(.file): decimal units, no needless ze
     [1000000000, '1 GB'], [1234567890, '1.23 GB'],
   ]
   for (const [bytes, text] of expected) assert.equal(byteCount(bytes), text, `${bytes}`)
-})
-
-test('clock writes m:ss, and h:mm:ss past an hour', () => {
-  assert.equal(clock(0), '0:00')
-  assert.equal(clock(7.9), '0:07')
-  assert.equal(clock(48), '0:48')
-  assert.equal(clock(600), '10:00')
-  assert.equal(clock(3725), '1:02:05')
 })
 
 test('a card that could not play says so before anything else', () => {

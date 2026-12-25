@@ -153,7 +153,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
 
 /** A chat's time separator: Today 3:27 AM. */
 @Composable internal fun TimeSeparator(at: Long) {
-    Text(RelativeTime.separator(at, tr("Today"), tr("Yesterday")), Modifier.fillMaxWidth().padding(top = Space.s16, bottom = Space.s6), style = Type.footnote,
+    Text(appFormat().separator(at), Modifier.fillMaxWidth().padding(top = Space.s16, bottom = Space.s6), style = Type.footnote,
         color = Palette.tertiary, textAlign = TextAlign.Center)
 }
 
@@ -167,7 +167,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
     when (entry.kind) {
         "user" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) Space.s12 else Space.s4).animateContentSize(Motion.layoutSize),
             horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-            if (chat?.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
+            if (chat?.conversation != null) Text(appFormat().clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
             UserBubble(entry, state, store, reply, selectText, openQuote, rewind)
             ReactionsRow(entry, state, store)
         }
@@ -179,7 +179,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                     Box(Modifier.weight(1f, fill = false)) {
                         AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, chat.hasTwoBots, openAsker)
                     }
-                    if (chat.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
+                    if (chat.conversation != null) Text(appFormat().clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
                 }
             }
             AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
@@ -203,7 +203,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             SessionDivider(entry.text)
         } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = Space.s10)) {
             val change = entry.data["agentSwitch"] as JsonObject
-            val note = change.switchNote(translator(), RelativeTime::clock)
+            val note = change.switchNote(translator(), appFormat()::clock)
             if (change["manual"]?.jsonPrimitive?.booleanOrNull == true || note != null) SwitchDivider(change, state, note)
             else AgentSwitchLine(tr(entry.text), change.text("carried"))
         } else if (entry.data["handoff"] is JsonObject) Box(Modifier.padding(top = Space.s10)) {
@@ -615,7 +615,7 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 /** When a turn waiting for a usage limit to reset goes out again ("Will resend at 3:00 PM") with Cancel, then "Resent at
  *  3:00 PM" or "Resend cancelled" (iOS `ResendRow`). */
 @Composable private fun ResendLine(resend: ResendNotice, cancel: ResendCancel) {
-    val time = RelativeTime.clock(resend.at)
+    val time = appFormat().clock(resend.at)
     val line = when (resend.state) {
         ResendState.Pending -> fill(tr("Will resend at {time}"), "time" to time)
         ResendState.Sent -> fill(tr("Resent at {time}"), "time" to time)

@@ -214,7 +214,7 @@ public struct WorkflowDetailView: View {
         var parts: [String] = []
         if let status = WorkflowCopy.status(run.status) { parts.append(L10n.tr(status)) }
         if run.startedAt > 0 {
-            parts.append(Date(milliseconds: run.startedAt).formatted(date: .abbreviated, time: .omitted))
+            parts.append(AppFormat.date(Date(milliseconds: run.startedAt)))
         }
         if let ended = run.endedAt {
             parts.append(WorkflowCopy.duration(from: run.startedAt, to: ended))
@@ -223,7 +223,7 @@ public struct WorkflowDetailView: View {
     }
 
     private func savedLine(_ detail: WorkflowDetail) -> String {
-        let time = Date(milliseconds: detail.updatedAt).formatted(date: .abbreviated, time: .shortened)
+        let time = AppFormat.dateTime(Date(milliseconds: detail.updatedAt))
         return L10n.tr("Version \(detail.revision) · Saved \(time)")
     }
 

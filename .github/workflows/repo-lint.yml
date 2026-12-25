@@ -54,3 +54,4 @@ jobs:
           node tools/prompt-caches-test.mjs
           python3 tools/security-scan-test.py
           python3 tools/run-long-test.py
+          python3 tools/step-clock-test.py

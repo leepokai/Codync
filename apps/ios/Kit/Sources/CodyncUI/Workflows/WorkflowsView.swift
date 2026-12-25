@@ -158,7 +158,7 @@ public struct WorkflowSummaryLine: View {
         }
         let label = L10n.tr(status)
         guard workflow.running == nil, let ended = workflow.lastRun?.endedAt else { return label }
-        let date = Date(milliseconds: ended).formatted(date: .abbreviated, time: .omitted)
+        let date = AppFormat.date(Date(milliseconds: ended))
         return "\(label) · \(date)"
     }
 

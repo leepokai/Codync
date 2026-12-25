@@ -228,7 +228,7 @@ export async function hostForgetAssistant(c: Ctx) {
 /** The account of the calling computer: assistants are the account's. */
 async function ownerOf(c: Ctx): Promise<string> {
   const comp = await host(c);
-  if (!comp.owner_user_id) throw new ApiError("forbidden", "This computer isn't in a Codync account.");
+  if (!comp.owner_user_id) throw new ApiError("forbidden", "This computer isn't in your Codync account.");
   return comp.owner_user_id;
 }
 

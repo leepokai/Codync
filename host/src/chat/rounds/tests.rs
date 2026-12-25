@@ -15,6 +15,7 @@ use crate::store::rounds::records::How;
 use crate::store::rounds::{Back, Concluded, Lead, Letter, Reason, RoundState, State, UnderWay, Via};
 use crate::store::{INTERRUPTED, PeerRule};
 use codync_network::Access;
+use futures::FutureExt;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 mod asks_on;
@@ -215,7 +216,7 @@ impl Talk {
         let (token, due) = self.hub.rounds.next(page).expect("a turn is due");
         let (mut turn, _) = Turn::new(due.why.clone(), due.question.clone(), token).on(page, due.hops);
         assert_eq!(ready(&self.hub, &mut turn, &due.side, true).unwrap(), Ready::Over);
-        turn::over(&self.hub, page, token, &due, Ok(()));
+        turn::over(&self.hub, page, token, &due, false, Ok(()));
     }
 
     /// The next turn due on `page` runs from start to end ([`Self::ends`]): whose it was, and its prompt.
@@ -250,6 +251,11 @@ impl Talk {
         let homes = self.hub.store.homes_with_news().expect("read");
         let records = homes.iter().flat_map(|home| self.hub.store.unread_records(home).expect("read"));
         records.flat_map(|r| r.news.into_iter().map(move |news| format!("{}: {}", r.home, news.text))).collect()
+    }
+
+    /// Those of [`Self::homes_hear`] that wait for Bo's chat.
+    fn bos_chat_hears(&self) -> Vec<String> {
+        self.homes_hear().into_iter().filter(|heard| heard.starts_with("b: ")).collect()
     }
 
     /// `bot`'s box has the task `id`, handed out for `question`: a thread is at it, or it came back with `came`, in a
@@ -685,7 +691,7 @@ async fn work_stopped_after_its_report_leaves_that_as_the_answer() {
             talk.ends(&side, &turn, says, false);
         } else {
             let (token, due) = talk.hub.rounds.next(page).expect("a turn is due");
-            turn::over(&talk.hub, page, token, &due, Err(anyhow!("no such agent")));
+            turn::over(&talk.hub, page, token, &due, false, Err(anyhow!("no such agent")));
         }
         let (question, said) = (talk.question("q"), talk.hub.store.messages_after(&Lane::main(page), 0, 50).unwrap());
         assert_eq!(question.state, State::Answered, "{reads:?}: {:?}", question.detail);
@@ -744,19 +750,24 @@ async fn a_message_to_whoever_asked_is_the_answer_unless_work_for_it_still_runs(
     talk.reads(page, "a");
 
     // The report its turn has in hand is no work that still runs.
-    talk.asks("q2", "a", "b", &With::default());
-    let (side, turn) = talk.begins(page);
-    talk.works("b", "task", Some("q2"), None);
-    talk.ends(&side, &turn, Ok(Some("It takes a build.")), false);
-    talk.works("b", "task", Some("q2"), Some(Ok("Built: 42.")));
-    talk.reports("b", page, "task");
-    let (side, turn) = talk.begins(page);
-    assert_eq!(says("Done: 42.", None), "answered");
-    talk.ends(&side, &turn, Ok(None), false);
-    talk.reads(page, "a");
-    assert!(talk.settles(page));
-    let bos = || talk.homes_hear().into_iter().filter(|heard| heard.starts_with("b: ")).collect::<Vec<_>>();
-    assert_eq!(bos(), Vec::<String>::new(), "Ada has it: Bo's chat hears no report of it beside that");
+    for (id, then) in [("q2", Ok(None)), ("q2, and its agent crashes", Err("the agent crashed"))] {
+        talk.asks(id, "a", "b", &With::default());
+        let (side, turn) = talk.begins(page);
+        talk.works("b", "task", Some(id), None);
+        talk.ends(&side, &turn, Ok(Some("It takes a build.")), false);
+        talk.works("b", "task", Some(id), Some(Ok("Built: 42.")));
+        talk.reports("b", page, "task");
+        let (side, turn) = talk.begins(page);
+        assert_eq!(says("Done: 42.", None), "answered");
+        talk.ends(&side, &turn, then, false);
+        talk.reads(page, "a");
+        assert!(talk.settles(page));
+        assert_eq!(
+            talk.bos_chat_hears(),
+            Vec::<String>::new(),
+            "{id}: Ada has it, so Bo's chat hears no report beside that"
+        );
+    }
 
     // One that came once its question was answered is no part of that answer.
     talk.asks("q3", "a", "b", &With::default());
@@ -767,9 +778,102 @@ async fn a_message_to_whoever_asked_is_the_answer_unless_work_for_it_still_runs(
     talk.reads(page, "a");
     talk.works("b", "task", Some("q3"), Some(Ok("Built: 44.")));
     talk.reports("b", page, "task");
-    talk.runs(page, Ok(None));
+    let (side, turn) = talk.begins(page);
+    let kept = talk.round(page).side("b").turn.expect("the next host goes on with it");
+    assert_eq!(kept.question, None, "nor does the next host have it answer that again");
+    talk.ends(&side, &turn, Ok(None), true);
+    let left = talk.hub.rounds.locked().all.get(page).and_then(|page| page.busy.get("b")?.question.clone());
+    assert_eq!(left.as_deref(), Some("q3"), "what that leaves running is no answer to the user");
+    rested(&talk.hub, page, "b");
+    talk.passes_over(page);
     assert!(talk.settles(page));
-    assert_eq!(bos(), ["b: Built: 44."]);
+    assert_eq!(talk.bos_chat_hears(), ["b: Built: 44."]);
+}
+
+/// Bo's work for "q" came back, and its report is due on the page. `answered`: a message of his had answered it already.
+fn work_came_back(answered: bool) -> Talk {
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.asks("q", "a", "b", &With::default());
+    let (side, turn) = talk.begins(page);
+    talk.works("b", "task", Some("q"), None);
+    if answered {
+        let answers = answering(&talk.hub, &chats::id(page, "b"), "a", Some("q")).unwrap().expect("Ada asked");
+        answer(&talk.hub, &answers, "It's 42.").unwrap();
+    }
+    talk.ends(&side, &turn, Ok(None), false);
+    talk.works("b", "task", Some("q"), Some(Ok("Built: 42.")));
+    talk.reports("b", page, "task");
+    talk
+}
+
+/// Bo's message gave Ada what his work came to, then the host went: his chat hears no report beside that, whatever
+/// becomes of the turn.
+#[tokio::test]
+async fn work_a_message_answered_with_is_told_once_also_over_a_restart() {
+    type Becomes = fn(&Talk);
+    let becomes: [(&str, bool, Becomes); 4] = [
+        ("its session is gone", false, |_| {}),
+        ("the user stops the page before it goes on", true, |talk| stop(&talk.hub, &talk.page)),
+        ("it can't go on", true, |talk| {
+            let (side, turn) = talk.hands_over(&talk.page);
+            assert!(turn.page.as_ref().unwrap().cut_off);
+            talk.ends(&side, &turn, Err("no such agent"), false);
+        }),
+        ("it is handed to nobody", true, |talk| {
+            let (token, due) = talk.hub.rounds.next(&talk.page).expect("a turn is due");
+            talk.hub.store.delete_bot("b").unwrap();
+            let took = turn::take(talk.hub.clone(), talk.page.clone(), token, due);
+            took.now_or_never().expect("Bo is no longer in the conversation");
+        }),
+    ];
+    for (case, session, then) in becomes {
+        let talk = work_came_back(false);
+        let page = &talk.page;
+        if session {
+            talk.has_session(page, "b");
+        }
+        talk.begins(page);
+        let answers = answering(&talk.hub, &chats::id(page, "b"), "a", None).unwrap().expect("Ada asked");
+        assert_eq!(answer(&talk.hub, &answers, "Done: 42.").unwrap()["state"], "answered");
+        talk.restarts();
+        then(&talk);
+        assert_eq!(talk.bos_chat_hears(), Vec::<String>::new(), "{case}");
+    }
+}
+
+/// The question was over before the report's turn, which a Stop then overtook: Bo's chat hears the report.
+#[tokio::test]
+async fn a_report_after_the_answer_is_told_also_when_a_stop_overtakes_its_turn() {
+    let talk = work_came_back(true);
+    talk.reads(&talk.page, "a");
+    let (side, mut turn) = talk.hands_over(&talk.page);
+    stop(&talk.hub, &talk.page);
+    let error = ready(&talk.hub, &mut turn, &side, true).unwrap_err();
+    ended(&talk.hub, &side, &turn, &Err(error), false);
+    let heard = talk.bos_chat_hears();
+    assert!(heard.len() == 1 && heard[0].contains("Built: 42."), "{heard:?}");
+}
+
+/// Ada's fork asked Cy in held words and he had nothing to add, but her fork can't start to read that: her chat hears it with
+/// those words, at their level.
+#[tokio::test]
+async fn a_chat_told_that_no_answer_came_hears_the_question_at_its_level() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    let row = conversation::get(&talk.hub.store, page).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Ada is it done?"})).unwrap();
+    let (side, turn) = talk.begins(page);
+    let asked = With { level: Some(Access::Ask), ..With::from(page, None) };
+    let ac = talk.asks("HELD WORDS", "a", "c", &asked).page;
+    talk.ends(&side, &turn, Ok(None), false);
+    talk.runs(&ac, Ok(None));
+    assert_eq!(talk.due(page), ["a Answers"]);
+    let (token, due) = talk.hub.rounds.next(page).expect("a turn is due");
+    turn::over(&talk.hub, page, token, &due, false, Err(anyhow!("no such agent")));
+    assert!(talk.homes_hear().iter().any(|heard| heard.contains("HELD WORDS")), "{:?}", talk.homes_hear());
+    let prompt = crate::chat::team::conclusion::take(&talk.hub, "a").expect("it waits for Ada's chat").prompt;
+    assert!(prompt.contains("level=\"ask\""), "{prompt}");
 }
 
 #[tokio::test]
@@ -1180,6 +1284,27 @@ async fn an_answer_kept_for_a_chat_is_held_by_the_rules_it_was_read_under() {
     assert_eq!(owed.iter().map(|owed| owed.said.level).collect::<Vec<_>>(), [Access::Ask]);
 }
 
+/// Ada's fork asked Cy on in held words, and he has nothing to add: what her chat is told quotes those words.
+#[tokio::test]
+async fn what_is_kept_for_a_chat_is_held_by_the_question_it_quotes_also_when_no_answer_came() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    let row = conversation::get(&talk.hub.store, page).unwrap();
+    user_says(&talk.hub, &row, &json!({"text": "@Ada is it done?"})).unwrap();
+    let (side, turn) = talk.begins(page);
+    let ac = talk.asks("done?", "a", "c", &With { via: Some(Via::Finished), ..With::from(page, None) }).page;
+    talk.ends(&side, &turn, Ok(None), false);
+    talk.runs(&ac, Ok(Some("Yes.")));
+    let (side, turn) = talk.begins(page);
+    let levels = || talk.round(page).side("a").owed.iter().map(|owed| owed.said.level).collect::<Vec<_>>();
+    assert_eq!(levels(), [Access::Allow]);
+    talk.asks("HELD WORDS", "a", "c", &With { level: Some(Access::Ask), ..With::from(page, None) });
+    talk.ends(&side, &turn, Ok(None), false);
+    talk.runs(&ac, Ok(None));
+    talk.begins(page);
+    assert_eq!(levels(), [Access::Ask]);
+}
+
 /// A bot's own chat asked, and the answer is held below Allow: its fork on the page reads it, and the chat hears it once,
 /// framed at its level, whatever becomes of that turn. Unless the fork hands on something of its own.
 #[tokio::test]
@@ -1373,6 +1498,20 @@ async fn a_held_answer_its_thread_cant_take_comes_home_to_its_bot() {
     assert!(heard.len() == 1 && heard[0].starts_with("a: ") && heard[0].contains("Blue."), "{heard:?}");
     let prompt = crate::chat::team::conclusion::take(&talk.hub, "a").expect("it waits for Ada's chat").prompt;
     assert!(prompt.contains("level=\"ask\""), "{prompt}");
+}
+
+/// It has nothing to add: what the chat hears quotes the held question all the same.
+#[tokio::test]
+async fn a_held_question_its_thread_cant_hear_the_end_of_comes_home_at_its_level() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    let page = page_of(&talk.hub, "t", "b");
+    let gone = Asker { task_id: "gone".into(), title: "Build".into(), bot_id: "a".into(), app: None, to_chat: true };
+    let with = With { level: Some(Access::Ask), back: Some(Back::Thread(gone)), ..With::default() };
+    talk.asks("HELD WORDS", "t", "b", &with);
+    talk.runs(&page, Ok(None));
+    let prompt = crate::chat::team::conclusion::take(&talk.hub, "a").expect("it waits for Ada's chat").prompt;
+    assert!(prompt.contains("HELD WORDS") && prompt.contains("level=\"ask\""), "{prompt}");
 }
 
 /// The same on a page the bot itself is a side of, where its thread asked in its name: its fork there reads the held

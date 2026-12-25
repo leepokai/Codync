@@ -182,6 +182,10 @@ pub async fn call(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Resul
 
 fn call_now(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Value> {
     let bot = &chat_owner(hub, chat);
+    // A turn that winds down after a Stop changes no work any more (`add` says so in its own count).
+    if matches!(name, "steer_task" | TELL) {
+        crate::chat::rounds::check_open(hub, chat)?;
+    }
     match name {
         ADD => add(hub, chat, args),
         "steer_task" => steer_task(hub, bot, users_words(hub, chat), args),

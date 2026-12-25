@@ -9,6 +9,9 @@ cloud="http://127.0.0.1:$((port + 20000))"
 # The workflow's host job has built it already (android-e2e.yml, ios-e2e.yml); else it is built here.
 [ -x "$root/host/target/debug/codync-host" ] || (cd "$root/host" && cargo build --locked)
 mkdir -p "$home"
+# tools/maestro-run.mjs runs flows only where the host refuses the agents installed on the computer, which this file
+# says. A runner has none to refuse, and CODYNC_REFUSE_REAL_AGENTS would also stop the install agent-install.yaml taps.
+: > "$home/refused-real-agents.log"
 # As `npm run dev -- --cdp` starts a sandbox's host (apps/desktop/tools/dev.mjs): the credential key in the data folder
 # (a Linux runner has no keyring), stand-in agent CLIs, always online, no usage read from real logins. And no cloud, so
 # a run never registers a computer there: its address is this machine's own, where nothing listens but the stand-in of

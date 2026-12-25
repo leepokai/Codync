@@ -50,8 +50,8 @@ too.
 ## What the letters say
 
 - **A question** goes at the level of the turn that asked (`Letter::level`). Where that holds anything, it names where it
-  was asked too (`meta.askedIn`: a page of the asking computer and the number of its round, a thread's task, or `here`
-  and the round for a question back on the two sides' own page). Each round is a place of its own, since a later one
+  was asked too (`meta.askedIn`: a page or thread's task of the asking computer, or `here` for a question back on the two
+  sides' own page; `meta.askedRound`: the page's round, which a 2.65.0 host doesn't read). Each round is a place of its own, since a later one
   doesn't have what an earlier one held. The name tells that computer's questions apart and decides nothing about where
   an answer goes. A
   2.65.0 host also says how others' words in it are held (`meta.others`), which joins its level.

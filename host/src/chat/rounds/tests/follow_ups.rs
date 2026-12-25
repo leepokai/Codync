@@ -124,7 +124,8 @@ async fn a_follow_up_whose_turn_couldnt_start_is_off_its_list_and_its_page_says_
     assert_eq!(cancelled, 1, "{:?}", said.iter().map(|e| &e.data).collect::<Vec<_>>());
 }
 
-/// The user stopped the page while a turn there still winds down: it starts nothing that would open it again.
+/// The user stopped the page while a turn there still winds down: it starts nothing that would open it again, and
+/// changes no work under way.
 #[tokio::test]
 async fn a_turn_whose_page_was_stopped_sets_nothing_going() {
     let talk = Talk::new();
@@ -132,11 +133,18 @@ async fn a_turn_whose_page_was_stopped_sets_nothing_going() {
     talk.asks("q", "b", "a", &With::default());
     let (side, turn) = talk.begins(page);
     talk.has_session(page, &side);
+    let fork = chats::id(page, &side);
     stop(&talk.hub, page);
     let task = json!({"title": "Build", "brief": "Build it."});
+    talk.works("a", "task", None, None);
+    let steers = json!({"task": "task", "how": "stop"});
+    let tells = json!({"task": "task", "text": "Go on."});
+    let calls = |name, args| work::call(&talk.hub, &fork, name, args);
     let refusals = [
         talk.sets_a_follow_up(page, &side).map(drop),
-        work::call(&talk.hub, &chats::id(page, &side), "add_task", &task).await.map(drop),
+        calls("add_task", &task).await.map(drop),
+        calls("steer_task", &steers).await.map(drop),
+        calls(work::TELL, &tells).await.map(drop),
     ];
     for refused in refusals {
         let why = refused.expect_err("the page is stopped").to_string();

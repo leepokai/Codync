@@ -1,5 +1,6 @@
 package com.codync.android
 
+import android.icu.text.DisplayContext
 import android.provider.Settings
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.design.AppFormat
@@ -35,6 +36,12 @@ class AppFormatTest {
         val written = { f: AppFormat -> listOf(f.date(at), f.time(at), f.dateTime(at), f.ago(now), f.ago(now - 5 * 60_000), f.ago(now - 26 * 3_600_000), f.length(45), f.length(185), f.length(7500)).map { it.bare() } }
         assertEquals(listOf("Oct20,2026", "12:45PM", "Oct20,202612:45PM", "Now", "5minutesago", "Yesterday", "45s", "3m5s", "2h5m"), written(format(AppLanguage.En)))
         assertEquals(listOf("2026年10月20日", "下午12:45", "2026年10月20日下午12:45", "現在", "5分鐘前", "昨天", "45秒", "3分鐘5秒", "2小時5分鐘"), written(format(AppLanguage.ZhHant)))
+    }
+
+    @Test fun aRelativeTimeInsideASentenceStartsInLowerCase() {
+        val now = System.currentTimeMillis()
+        val inside = { at: Long -> format(AppLanguage.En).ago(at, DisplayContext.CAPITALIZATION_FOR_MIDDLE_OF_SENTENCE) }
+        assertEquals(listOf("now", "yesterday"), listOf(inside(now), inside(now - 26 * 3_600_000)))
     }
 
     /** Android's own setting, whichever way the phone that runs this has it. */

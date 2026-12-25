@@ -69,10 +69,9 @@ class AppFormat(private val locale: Locale, private val tr: (String) -> String) 
         return name + " " + time(milliseconds)
     }
 
-    /** 5 minutes ago, Yesterday; after a week, the date. */
-    fun ago(milliseconds: Long): String {
-        val words = RelativeDateTimeFormatter.getInstance(ULocale.forLocale(locale), null, RelativeDateTimeFormatter.Style.LONG,
-            DisplayContext.CAPITALIZATION_FOR_BEGINNING_OF_SENTENCE)
+    /** 5 minutes ago, Yesterday; after a week, the date. [place]: where in its sentence it stands (English: "yesterday" inside one). */
+    fun ago(milliseconds: Long, place: DisplayContext = DisplayContext.CAPITALIZATION_FOR_BEGINNING_OF_SENTENCE): String {
+        val words = RelativeDateTimeFormatter.getInstance(ULocale.forLocale(locale), null, RelativeDateTimeFormatter.Style.LONG, place)
         val minutes = maxOf(0L, System.currentTimeMillis() - milliseconds) / 60_000
         val days = minutes / (24 * 60)
         fun past(amount: Long, unit: RelativeUnit) = words.format(amount.toDouble(), Direction.LAST, unit)

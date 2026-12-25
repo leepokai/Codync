@@ -29,6 +29,19 @@ test('a language chosen in Settings takes effect at once', () => {
   assert.equal(appFormat.shortWeekday(at), '화')
 })
 
+test('a computer that changes time zones writes the time of the place it is in', () => {
+  const zone = process.env.TZ
+  try {
+    process.env.TZ = 'America/New_York'
+    assert.equal(appFormat.time(Date.UTC(2026, 0, 20, 15), 'zh-Hant'), '上午10:00')
+    process.env.TZ = 'America/Bogota'
+    assert.equal(appFormat.time(Date.UTC(2026, 6, 20, 15), 'zh-Hant'), '上午10:00')
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
+})
+
 test('how long something took shows its two largest units', () => {
   const said = (language: string) => [0, 45.9, 180, 185, 7500, 7200].map((seconds) => appFormat.length(seconds, language))
   assert.deepEqual(said('en'), ['0s', '45s', '3m', '3m 5s', '2h 5m', '2h'])

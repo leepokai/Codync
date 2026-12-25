@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -348,9 +348,22 @@ else console.log('up')
       [{ flow: 'history.yaml', ok: false, attempt: 1 }, { flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'history.yaml', ok: true, attempt: 2 }])
   })
 
+  test('a stand-in reading the devices while a test changes them finds the whole list', () => {
+    const mac = lab(['a'])
+    const reading = openSync(join(mac.home, 'android.json'), 'r')
+    try {
+      mac.setDevices('android', [])
+      // What it opened is never emptied under it.
+      assert.deepEqual(JSON.parse(readFileSync(reading, 'utf8')), mac.android)
+    } finally {
+      closeSync(reading)
+    }
+    assert.deepEqual(mac.on('android'), [])
+  })
+
   test('Maestro starts on an Android once adb reaches every phone it lists', async () => {
     const mac = lab(['a', 'b'])
-    const state = (of) => writeFileSync(join(mac.home, 'android.json'), JSON.stringify(mac.android.map((phone, i) => (i ? { ...phone, state: of } : phone))))
+    const state = (of) => mac.setDevices('android', mac.android.map((phone, i) => (i ? { ...phone, state: of } : phone)))
     // The other emulator boots.
     state('offline')
     const run = mac.run([...FLOW, '--name', 'a', '--phones', 'android'])

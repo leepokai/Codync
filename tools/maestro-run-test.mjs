@@ -9,7 +9,7 @@ import { createServer } from 'node:net'
 import { basename, dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
 import { DRIVER_PORT, reach, reduceMotionBack } from './maestro-phones.mjs'
-import { driverLost, failedFlows, minuteLimit, needsReboot, outcomes, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
+import { driverLost, failedFlows, minuteLimit, needsReboot, outcomes, retryCount, setupEnv, setupNotHere, setupReady } from './maestro-run.mjs'
 import { computer, root, sandbox, skip } from './phone-stand-ins.mjs'
 import { until } from './until.mjs'
 
@@ -31,6 +31,12 @@ test("a setup script is ready on a whole line, which gives the run's variables",
   assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), true)
   assert.equal(setupReady('rea'), false)
   assert.equal(setupReady('ready\n'), true)
+})
+
+test("a setup script that can't set its flow up here says why, on a whole line", () => {
+  assert.equal(setupNotHere('not here: the cloud is off\n'), 'the cloud is off')
+  assert.equal(setupNotHere('not here: the clo'), null)
+  assert.equal(setupNotHere('ready\n'), null)
 })
 
 test('the report gives each flow its outcome; a failed attempt with none failed them all', () => {

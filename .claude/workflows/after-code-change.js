@@ -68,14 +68,20 @@ const LIMITS = { plan: 3, commit: 5, e2e: { light: 30, standard: 60, full: 120 }
 // Steps that passed their limit or returned nothing: the report lists them, and callers treat them as unfinished.
 const unfinished = []
 // How long a step was held up in this computer's queue, as its clock says (tools/step-clock.py): asked only of a step
-// that passed its limit, so it costs nothing otherwise.
+// that passed its limit, so it costs nothing otherwise. The asking has a limit of its own: an agent that never answers
+// would hold up the limit it is asked for.
+const CLOCK_MINUTES = 2
 const queuedMinutes = async (step) => {
+  let timer
+  const silent = new Promise((done) => { timer = setTimeout(done, CLOCK_MINUTES * 60_000) })
   try {
-    const asked = await agent(`Run \`${cd}python3 ${TOOLS}/step-clock.py queued ${step}\` ${where} and return the number it prints as minutes. Nothing else.`,
-      { label: `clock:${step}`, schema: { type: 'object', properties: { minutes: { type: 'integer' } }, required: ['minutes'] }, model: 'haiku', effort: 'low' })
+    const asked = await Promise.race([silent, agent(`Run \`${cd}python3 ${TOOLS}/step-clock.py queued ${step}\` ${where} and return the number it prints as minutes. Nothing else.`,
+      { label: `clock:${step}`, schema: { type: 'object', properties: { minutes: { type: 'integer' } }, required: ['minutes'] }, model: 'haiku', effort: 'low' })])
     return asked?.minutes ?? 0
   } catch {
     return 0 // no answer: the limit holds as it is
+  } finally {
+    clearTimeout(timer)
   }
 }
 // The script has no clock of its own when the runner gives it none; then the prompt's limit is the only one. A step

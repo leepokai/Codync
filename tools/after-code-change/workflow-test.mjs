@@ -125,8 +125,11 @@ const waited = []
 const quick = (done, ms) => { waited.push(ms / 60_000); return setTimeout(done, 0) }
 let asked = 0
 x = await run({ change: 'ours' }, { ...shipping, simplify: () => new Promise(() => {}), 'clock:simplify': () => ({ minutes: [30, 45, 45][asked++] }) }, quick)
-check(JSON.stringify(waited.filter((m) => m !== 8)) === '[25,30,15]', `a queued step gets its minutes back, a stuck one still ends: ${waited}`)
+check(JSON.stringify(waited.filter((m) => m !== 8 && m !== 2)) === '[25,30,15]', `a queued step gets its minutes back, a stuck one still ends: ${waited}`)
 check(x.result.unfinished?.includes('simplify') && !x.ran('e2e'), 'and is reported as unfinished')
+// A clock that never answers doesn't hold the step's limit up.
+x = await run({ change: 'ours' }, { ...shipping, simplify: () => new Promise(() => {}), 'clock:simplify': () => new Promise(() => {}) }, quick)
+check(x.result.unfinished?.includes('simplify'), 'a step whose clock never answers is still left behind')
 
 if (failures) process.exit(1)
 console.log('ok')

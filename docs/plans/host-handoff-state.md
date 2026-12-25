@@ -148,7 +148,7 @@ pub(crate) trait Durable: Serialize + DeserializeOwned {
 
 ### Restore order at host start
 
-1. Open the database and run migrations (`schema.rs`, as today).
+1. Open the database and, holding the host lock and port, run its migrations (`Store::take_over`).
 2. **Read every durable kind and upgrade it**, before any actor or service starts. A kind that fails is reported and
    treated as empty, and only for that key.
 3. **Shims.** `Adoptions::restore` reads each actor row's socket and stops every shim none names (as today, from the
@@ -258,7 +258,7 @@ record is read once through an upgrade arm, then deleted.
 
 | Today | Becomes |
 | --- | --- |
-| `Kept` written at shutdown into `kv agent.kept.<bot>` | The actor row (`Durable` kind `actor`), written as it changes; `socket` written as the agent starts and `ack` with each state write; the shutdown write adds only the final `ack` as the host detaches. An `agent.kept.*` kv row from an older host becomes a version 0 row at open (`store::durable::import_kv`), and the upgrade arm reads it unless it lacks the session's modes or cards, which the next host can't stand in for: then the agent is stopped and its turn resumed the old way |
+| `Kept` written at shutdown into `kv agent.kept.<bot>` | The actor row (`Durable` kind `actor`), written as it changes; `socket` written as the agent starts and `ack` with each state write; the shutdown write adds only the final `ack` as the host detaches. An `agent.kept.*` kv row from an older host becomes a version 0 row (`store::durable::import_kv`, once the serving host has taken over), and the upgrade arm reads it unless it lacks the session's modes or cards, which the next host can't stand in for: then the agent is stopped and its turn resumed the old way |
 | `turn.inflight.<bot>` string mark | Its own row (`Durable` kind `turn`, `{started, follow_up, hold, own_row}`), not a field of the actor row: entry writes save it in their own transaction (a relayed reply, a turn waiting to go out again), and an agent without a shim (Windows) has a turn but no actor row. `task_source` is read again from the thread's task as the turn is taken over; an older host's mark is version 0 |
 | `#[serde(default)]` on new `Kept` fields | `VERSION` + an `upgrade` arm per change |
 | `Conn::modes_unread` (a record from before #948) | Gone: the upgrade arm refuses such a record, so its agent is stopped and the turn resumed (`approvals_sync_failed` `unread` went with it) |
@@ -380,8 +380,8 @@ Each phase is its own PR into `dev`, through after-code-change.
    - The `durable` table and `Durable` trait; `Kept` is the `actor` kind and the turn mark the `turn` kind, each
      version with a stored sample (`host/tests/fixtures/durable/<kind>/v<N>.json`) read back whole by a test (`turn` is
      at version 2, without version 1's `hold.away`).
-   - Older hosts' kv rows become version 0 rows as the database opens (a range over the kv key, so it costs nothing
-     when there are none) and the kv rows go; the upgrade arms read them on the first start after the update.
+   - Older hosts' kv rows become version 0 rows as the serving host starts (a range over the kv key, so it costs
+     nothing when there are none) and the kv rows go; the upgrade arms read them on the first start after the update.
    - A row that doesn't read is reported (`handoff_restore_failed`) and let go, its agent stopped; a newer host's row
      stays.
    - Every field of `Actor` and `Conn` is classified. Classifying them found four the take-over dropped:

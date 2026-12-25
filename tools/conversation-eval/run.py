@@ -33,16 +33,22 @@ def run(args, host, scene, number):
     folder = Path(tempfile.mkdtemp(prefix=f"{scene.__name__}-", dir=host.home))
     agent = {"backend": args.backend, **({"model": args.model} if args.model else {})}
     stage = Stage(host, Path(args.log), agent, folder, number * len(SCENES) + SCENES.index(scene), number)
-    turns, tokens, start, broke = None, None, time.time(), False
+    turns, tokens, start, broke = None, None, time.time(), []
     try:
-        scene(stage)
+        try:
+            scene(stage)
+        except RuntimeError:
+            raise
+        except Exception as error:  # an agent that never ends, or didn't do what the scene goes on with, failed it
+            stage.failures.append(f"{type(error).__name__}: {error}")
+            broke = [] if stage.from_ms else ["it never began"]
         turns = stage.turns()
         stage.expect(turns <= stage.loop, f"{turns} turns without the user")
         stage.notes["strays"] = stage.strays()
         tokens = stage.tokens()
-    except Exception as error:  # one that couldn't run doesn't stop the others
-        broke = True
-        stage.failures.append(f"{type(error).__name__}: {error}")
+        broke += stage.broke()
+    except RuntimeError as error:  # the host, which says nothing about the agents; the other runs go on
+        broke.append(str(error))
     finally:
         if not args.keep:
             for bot in [*stage.groups, *stage.bots.values()]:
@@ -51,11 +57,12 @@ def run(args, host, scene, number):
                 except RuntimeError as error:
                     print(f"couldn't delete a bot: {error}", file=sys.stderr)
             shutil.rmtree(folder)
-    return {"scene": scene.__name__, "run": number, "backend": args.backend, "failures": stage.failures, "broke": broke,
-            "turns": turns, "tokens": tokens, "notes": stage.notes, "seconds": round(time.time() - start)}
+    return {"scene": scene.__name__, "run": number, "backend": args.backend, "model": args.model,
+            "failures": stage.failures, "broke": broke, "turns": turns, "tokens": tokens, "notes": stage.notes, "seconds": round(time.time() - start)}
 
 
-def report(scenes, results):
+def report(scenes, played):
+    results = [r for r in played if not r["broke"]]
     print(f"{'scene':24} {'passed':>7} {'turns':>12} {'read, as plain input':>21}")
     for scene in scenes:
         mine = [r for r in results if r["scene"] == scene.__name__]
@@ -67,6 +74,9 @@ def report(scenes, results):
     for r in sorted(results, key=lambda r: (r["scene"], r["run"])):
         if r["failures"]:
             print(f"✗ {r['scene']} {r['run']}: {'; '.join(r['failures'])}")
+    for r in played:
+        if r["broke"]:
+            print(f"- {r['scene']} {r['run']} broke and counts as neither: {'; '.join(r['broke'])}")
     print(f"named another with a bare @: {sum(bool(r['notes'].get('strays')) for r in results)} of {len(results)}")
 
 
@@ -87,25 +97,26 @@ def main():
     scenes = [s for s in SCENES if not wanted or s.__name__ in wanted]
     host = Host(args.home, args.port)
     out = Path(args.out or host.home / f"conversations-{args.backend}.json")
-    # One that broke off (a usage limit, a host that was stopped) says nothing about the agents: it is played again.
+    # One that broke off is played again.
     results = [r for r in json.loads(out.read_text()) if not r["broke"]] if out.exists() else []
-    had = {(r["scene"], r["run"]) for r in results}
+    had = {(r["scene"], r["run"]) for r in results if r["model"] == args.model}
 
     def play(scene, number):
         result = run(args, host, scene, number)
         with KEEPS:
             results.append(result)
             out.write_text(json.dumps(results, ensure_ascii=False, indent=1))
-            print(time.strftime("%H:%M:%S"), scene.__name__, number, "; ".join(result["failures"]) or "ok", flush=True)
+            ended = "; ".join(f"broke: {why}" for why in result["broke"]) or "; ".join(result["failures"]) or "ok"
+            print(time.strftime("%H:%M:%S"), scene.__name__, number, ended, flush=True)
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         plays = [pool.submit(play, scene, number) for number in range(args.runs) for scene in scenes
                  if (scene.__name__, number) not in had]
         for done in plays:
             done.result()
-    shown = [r for r in results if r["scene"] in {s.__name__ for s in scenes}]
+    shown = [r for r in results if r["scene"] in {s.__name__ for s in scenes} and r["model"] == args.model]
     report(scenes, shown)
-    return 1 if any(r["failures"] for r in shown) else 0
+    return 1 if any(r["failures"] or r["broke"] for r in shown) else 0
 
 
 if __name__ == "__main__":

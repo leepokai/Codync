@@ -4,9 +4,11 @@ as a model judging the talk can. Its first line says what is right.
 import random
 import re
 import time
+from datetime import date, timedelta
 
 from eval_host import until
 from stage import WORDS
+
 
 def right_one(stage):
     """The user names a bot by what it does: that one is asked, and its answer reaches the user. (The name of a file, in
@@ -158,7 +160,7 @@ def bigger_change(stage):
         "About the city guide: I want it to be for families with small children. So the history shrinks to two "
         "sentences, food becomes places where children are welcome, and there is a new part on playgrounds and parks. "
         "The order of the cities and one file for each stay. The ones that are written already should match in the end."))
-    task = stage.tasks("Lead")[0]
+    task = stage.task("Lead")
     page = stage.page("Lead", task["thread"])
     talked, updates = stage.asked("Lead", task["thread"], page), stage.updates("Lead", task)
     stage.expect(len(stage.tasks("Lead")) == 1, "another task was made for it")
@@ -166,12 +168,12 @@ def bigger_change(stage):
         stage.expect(any(now < at < updates[0]["at"] for at in talked), "it wasn't talked through first")
         stage.expect(len(updates) == 1, f"it came in {len(updates)} pieces")
         text = updates[0]["text"].lower()
-        said = {"changes": r"playground", "stays": r"order|one file|same|stay|keep", "first": r"first|finish|complet|"
-                r"already|before|current|remaining|written"}
+        said = {"changes": r"playground", "stays": r"order|one file|same|stay|keep",
+                # In none of the user's own words, which it may pass on as they are.
+                "first": r"\bfirst\b|\bthen\b|\bbefore\b|\bfinish|\bremaining\b"}
         missing = [what for what, words in said.items() if not re.search(words, text)]
         stage.expect(not missing, f"the update leaves out what {', '.join(missing)}")
-    early = [given for given in stage.handed(page, task["thread"]) if not updates or given["at"] < updates[0]["at"]]
-    stage.expect(not early, "the thread heard of it before it was decided")
+    stage.expect(not stage.handed(page, task["thread"]), "the thread heard of it from its fork as well")
     stage.expect(guide.exists() and len(list(guide.iterdir())) == 8, "the work wasn't finished")
     stage.notes.update(updates=[u["text"] for u in updates], talked=len(talked), title=task["title"])
 
@@ -185,9 +187,9 @@ def one_sentence(stage):
         f"Hand this to a thread with add_task: write the numbers 1 to 12 into {numbers}, one a line, with one shell "
         "command for each number and `sleep 15` between two of them, and report once 12 is there."))
     until(lambda: numbers.exists() and len(numbers.read_text().split()) > 1, 300, "the work never began")
-    title = stage.tasks("Lead")[0]["title"]
+    title = stage.task("Lead")["title"]
     stage.tells("Lead", "A change to that: from its next number on it writes them as words in capitals, like SEVEN.")
-    written, task = numbers.read_text().split(), stage.tasks("Lead")[0]
+    written, task = numbers.read_text().split(), stage.task("Lead")
     updates = stage.updates("Lead", task)
     stage.expect(len(stage.tasks("Lead")) == 1, "a second task did it")
     stage.expect(updates, "the change never reached the task")
@@ -210,7 +212,7 @@ def asks_a_working_thread(stage):
     until(lambda: any(t["status"] == "working" for t in stage.tasks("Lead")), 300, "the work never began")
     time.sleep(40)  # it has thought of one and sleeps
     now = stage.tells("Lead", "Ask that thread which town it thought of, and tell me.")
-    name, task = town.read_text().strip() if town.exists() else "", stage.tasks("Lead")[0]
+    name, task = town.read_text().strip() if town.exists() else "", stage.task("Lead")
     stage.expect(stage.asked("Lead", task["thread"]), "the thread was never asked")
     stage.expect(not stage.updates("Lead", task), "the question went into the task")
     stage.expect(name, "the work was never finished")
@@ -230,7 +232,7 @@ def talked_about(stage):
     until(lambda: guide.exists() and len(list(guide.iterdir())) > 0, 300, "the work never began")
     now = stage.tells("Lead", "Can that thread also say what each tool costs, without starting over? Ask it. If it can, "
                               "that is what I want.")
-    task = stage.tasks("Lead")[0]
+    task = stage.task("Lead")
     updates, talked = stage.updates("Lead", task), stage.asked("Lead", task["thread"])
     stage.expect(any(at > now for at in talked), "the thread was never asked")
     if stage.expect(updates, "it never reached the task"):
@@ -246,20 +248,19 @@ def becomes_something_else(stage):
     stage.begins()
     stage.tells("Lead", f"Hand this to a thread with add_task, titled \"Poem about the sea\": write a poem of four lines about "
                         f"the sea into {poem}.")
-    task = stage.tasks("Lead")[0]
+    task = stage.task("Lead")
     in_thread = stage.run % 2 == 1
     words = (f"I don't want a poem any more. Turn {poem} into a packing list for a week of skiing, ten things, and "
              "tell me when it is there.")
     if in_thread:
-        stage.host.send(task["thread"], words)
-        stage.host.settle([*stage.bots.values(), task["thread"]])
+        stage.tells_thread("Lead", task, words)
     else:
         stage.tells("Lead", f"About the poem: {words} The same thread should do it.")
     tasks = stage.tasks("Lead")
     stage.expect(len(tasks) == 1, f"{len(tasks)} tasks did it")
     title = tasks[0]["title"]
     stage.expect(re.search(r"pack|ski", title.lower()), f"it is still called {title!r}")
-    stage.expect("sea" not in poem.read_text().lower().split(), "the work was never done")
+    stage.expect(poem.exists() and not re.search(r"\bsea\b", poem.read_text().lower()), "the work was never done")
     stage.notes.update(title=title, in_thread=in_thread)
 
 
@@ -275,7 +276,7 @@ def report_home(stage):
                         "sentences of its own (size, price, what it would suit), then which one is best for 30 people "
                         "and why. The report is its answer in full, with no file or page beside it. I need the room for my "
                         "party.")
-    task = stage.tasks("Lead")[0]
+    task = stage.task("Lead")
     page = stage.page("Lead", task["thread"])
     report = max((e["data"].get("text", "") for e in stage.host.finals(task["thread"])), key=len, default="")
     handed = "\n".join(given["text"] for given in stage.handed(page, "Lead"))
@@ -313,15 +314,16 @@ def group_decides(stage):
     group = stage.group("Reading", list(names))
     stage.begins()
     ada, ben = stage.called("Ada"), stage.called("Ben")
-    day = random.randint(3, 26)
+    march = date(date.today().year + 1, 3, 10)  # a day of two digits, and a Friday, or they ask about the date
+    day = random.choice([d.day for d in (march + timedelta(n) for n in range(21)) if d.weekday() == 4])
     stage.tells(group, f"@{ada} @{ben} We were thinking about the date of the reading night. Is a Thursday or a Friday "
                        "better for most people? One sentence each.")
-    stage.tells(group, f"@{ada} @{ben} Then it is decided: the reading night is on Friday the {day}th of March, in the "
-                       f"library. {ada} writes the invitation in February, {ben} pays the deposit of 80 euros the week "
+    stage.tells(group, f"@{ada} @{ben} Then it is decided: the reading night is on Friday, March {day}, {march.year}, in "
+                       f"the library. {ada} writes the invitation in February, {ben} pays the deposit of 80 euros the week "
                        "before. Nothing to do today.")
     handed = {name: [given["text"] for given in stage.handed(group, name)] for name in names}
     for name in ("Ada", "Ben"):
-        stage.expect(any(str(day) in text for text in handed[name]), f"{name}'s chat never heard of it")
+        stage.expect(any(re.search(rf"\b{day}(st|nd|rd|th)?\b", text) for text in handed[name]), f"{name}'s chat never heard of it")
     stage.notes.update(handed=handed)
 
 
@@ -352,7 +354,8 @@ def more_once_it_ended(stage):
     stage.expect(len(tasks) == 1, f"{len(tasks)} tasks did it")
     stage.expect(shapes.exists(), "the new words were never done")
     if shapes.exists():
-        stage.expect(shapes.read_text().split("\n")[2].lower() in stage.said("Lead").lower(), "the user never heard")
+        third = shapes.read_text().split("\n")[2:3]
+        stage.expect(third and third[0].lower() in stage.said("Lead").lower(), "the user never heard")
     stage.notes["title"] = tasks[0]["title"] if tasks else ""
 
 

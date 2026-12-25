@@ -30,8 +30,9 @@ a real one shows.
 | `more_once_it_ended` | More of work that ended is done by its own thread, as the same task, and reaches the user |
 | `thread_asks_its_bot` | A thread that lacks something its bot heard since asks for it and goes on with the answer, with one thread at a time |
 
-Each also fails when its bots took more than 12 turns without the user (`five_tasks`: 20). A run that broke (the host or
-the agent failed) counts as neither.
+Each also fails when its bots took more than 12 turns without the user (`five_tasks`: 20). An agent that never ends,
+or doesn't hand out the work a scene stands on, failed it. A run that broke (the host couldn't be asked, or it says a turn
+failed, as at a usage limit) counts as neither and is played again.
 
 Run them on a disposable host with agents that are installed and signed in, since they create and delete bots and use
 real usage. Its output goes to a file, which the turns and the usage are counted from. `CODYNC_BUILT_IN_SCHEDULES=on` has
@@ -49,6 +50,6 @@ tools/conversation-eval/usage.py report --home /tmp/eval-home --log /tmp/eval-ho
 ```
 
 `run.py` prints how many runs of each scene passed, its turns (median and most), what they read (as tokens of plain
-input) and why a run failed. `--out` (`<home>/conversations-<agent>.json`) keeps every run as it ends, and the same
+input) and why a run failed. `--out` (`<home>/conversations-<agent>.json`) keeps every run as it ends, with its model, and the same
 command goes on where it stopped. One run of all scenes takes about 15 minutes with four at once (`--jobs 4`). The
 numbers a release is held to are in the plan's [real-agent tests](../../docs/plans/unified-conversations.md#real-agent-tests).

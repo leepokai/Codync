@@ -13,6 +13,10 @@ WORDS = "amber basin cedar delta fjord grove harbor inlet jetty kiln ledge meado
 LOOP = 12
 
 
+class Missed(Exception):
+    """The agents didn't do what the rest of the scene stands on."""
+
+
 class Stage:
     def __init__(self, host, log, agent, folder, number, run):
         # `number` is its own among those that run, `run` counts the runs of its scene.
@@ -51,10 +55,15 @@ class Stage:
         self.from_byte, self.from_ms = self.log.stat().st_size, time.time() * 1000
 
     def writes(self, chat, text):
-        """The user writes `text` in `chat` (a bot by name, or a page or a thread by id). Answers when (ms)."""
+        """The user writes `text` in `chat` (a bot by name, or a page by id). Answers when (ms)."""
         now = time.time() * 1000
         self.host.send(self.bots.get(chat, chat), text)
         return now
+
+    def tells_thread(self, name, task, text):
+        """The user writes `text` in the thread of `name`'s task, and all that comes of it ends."""
+        self.host.send(self.bots[name], {"text": text, "taskId": task["id"]})
+        self.host.settle([*self.bots.values(), task["thread"]])
 
     def tells(self, chat, text):
         """[`writes`], and all that comes of it ends."""
@@ -105,6 +114,13 @@ class Stage:
     def tasks(self, name):
         return self.host.snapshot()[self.bots[name]].get("work") or []
 
+    def task(self, name):
+        """The task `name` handed out."""
+        tasks = self.tasks(name)
+        if not tasks:
+            raise Missed(f"{name} handed out no task")
+        return tasks[0]
+
     def brief(self, name, task):
         """The brief `name` handed its task out with."""
         return self.host.call("taskWords", {"botId": self.bots[name], "taskId": task["id"], "opened": False})["brief"]
@@ -133,13 +149,24 @@ class Stage:
         """What all their turns read, what the scene told them beforehand too: from the cache, written to it, plain."""
         return read(self.log, self.made_byte, self.mine())
 
+    def pages(self):
+        """Its groups, and the conversations its bots are in."""
+        ids = set(self.bots.values())
+        return [r["id"] for r in self.host.snapshot().values()
+                if r["id"] in self.groups or r.get("conversation") and ids & set(r.get("members", []))]
+
+    def broke(self):
+        """What the host said of turns that failed (a usage limit, an agent that ended): such a run says nothing about
+        what the agent would have done."""
+        threads = [task["thread"] for name in self.bots for task in self.tasks(name) if task.get("thread")]
+        notices = [e["data"] for chat in [*self.bots.values(), *threads, *self.pages()] for e in self.host.history(chat)
+                   if e["kind"] == "notice"]
+        return [notice.get("text", "")[:200] for notice in notices if notice.get("style") == "error"]
+
     def strays(self):
         """The messages between its bots that name one with @ and ask nobody. A bare @ wakes nobody, so what it wanted
         never happens."""
-        ids = set(self.bots.values())
-        pages = [r["id"] for r in self.host.snapshot().values()
-                 if r["id"] in self.groups or r.get("conversation") and ids & set(r.get("members", []))]
-        said = [e["data"] for page in pages for e in self.finals(page) if not e["data"].get("request")]
+        said = [e["data"] for page in self.pages() for e in self.finals(page) if not e["data"].get("request")]
         return [d["text"][:200] for d in said if any(f"@{self.called(name)}" in d.get("text", "") for name in self.bots)]
 
     def expect(self, holds, otherwise):

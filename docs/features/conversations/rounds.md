@@ -77,8 +77,7 @@ Round 2      latest home -> Ada's fork       latest home -> Bo's fork
 ```
 
 The page stays, so the user can trace a decision back to the messages that led to it. The two sides may take different
-things away from a round. The home, the task itself and unrelated rooms go on independently. Only ordinary rooms use the
-60-turn rollover.
+things away from a round. The home, the task itself and unrelated pages go on independently.
 
 Side sessions take no thread seat and [stop when idle](../../plans/idle-and-prompt-cache.md). Keeping the exact home
 prefix can make reading it again cheaper. New messages still need processing, and a provider's cache can expire or miss:

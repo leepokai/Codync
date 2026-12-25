@@ -6,7 +6,7 @@ Create two or more bots normally, giving each a clear name, description, project
 
 Every bot receives the built-in `team` MCP server. `list_bots` returns the other visible bots' IDs, kinds, descriptions, agents, folders (`cwd`: the default project, else the bot's own folder; and `projects`) and status. `chat.send_message({to:"bot:<id>", text})` queues a self-contained request and returns at once, so the sender never waits: it ends its turn (or keeps working) and the answer comes back to it later as a new turn, where it answers you. The same tools work across ACP backends that support MCP servers.
 
-Two bots talk in **their conversation**: a [group](groups-and-replies.md#two-bots-conversations) whose members are exactly the two of them, made by the first request between them and kept for all that follow. You read it and write in it like any group. Each request and each reply is an ordinary message there, and each bot's own chat gets one row per request linking to it. There is no additional team setup screen; a lead bot can set up the team itself (see Team management).
+Two bots talk in **their conversation**: a [group](groups-and-replies.md#two-bots-conversations) whose members are exactly the two of them (several asked at once share one of all of them), made by the first request between them and kept for all that follow. You read it and write in it like any group. Each request and each reply is an ordinary message there, and each bot's own chat gets one row per request linking to it. There is no additional team setup screen; a lead bot can set up the team itself (see Team management).
 
 ## Bots on other computers
 
@@ -29,8 +29,8 @@ The conversation is a bot record with `kind: "group"` and `conversation: {peer?:
 bot): `members` holds both bots, or only this computer's one beside a `peer` (a bot or session on another computer, or
 a cloud assistant). Its `name` is "A ⇄ B", kept current by the host.
 
-- A request is an `agent` entry there, `data.author` the asker, with `data.request {id, from, to, status, detail?}`:
-  `status` is `queued`, `sent`, `completed`, `failed` or `cancelled`. That is a copy for the clients: what was asked,
+- A request is an `agent` entry there, `data.author` the asker, with `data.request {id, from, to}`, where `to` lists whom
+  it asks, each with a `state` (`waiting`, `answered`, `passed` or `failed`). That is a copy for the clients: what was asked,
   from where, and what became of it is a [question](conversations.md#data-model) of its own table.
 - The reply is an ordinary `agent` entry; a failure or cancellation is an error notice there.
 - Each of this computer's two bots gets a link row in its own chat: a `notice` with `data: {text, style: "info",

@@ -34,7 +34,7 @@ talk there. The first turn says what the conversation is, who takes part, how to
 each later turn brings what is new. Everyone there reads your final message, or what you send with send_message or \
 send_file when you send something; an @ in your words wakes nobody there. Your own chat hears only what you hand it with report_conclusion. Work you start \
 here with add_task reports back here, a follow_up you set here comes back here, and so does what the user picks on a \
-request_decision card, which your own chat shows too. Memory: when the talk settles \
+request_decision card. Memory: when the talk settles \
 something worth keeping (a decision, who does what, a preference), write it to your memory with edit_memory. Here \
 memory only grows. Don't save the conversation itself, only what is worth knowing later.";
 

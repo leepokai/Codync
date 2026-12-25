@@ -72,7 +72,9 @@ The same on every page, a group's and one that bots share (`host/src/chat/rounds
 - **What each is told** (`rounds/opening/asked.rs`) is [guidance](../design/agent-collaboration-research/our-own-test.md#the-guidance):
   who else answers, to start with what only it knows, to name one thing against its view, to change no files before the
   last one has spoken, and to ask whoever knows instead of guessing.
-- **Clients** show who is busy from the row's `answering` (`[{bot, working, sumsUp}]`), in the order they were asked.
+- **Clients** show who is busy from the row's `answering` (`[{id, name, bot?, working, sumsUp, activity,
+  startedAt, needsYou}]`), in the order they were asked: a line for each, with **Sums up at the end** on the one that goes
+  last. A message shows whom it asks beside its sender ([wire](conversations/records.md#wire)).
 - **A group's Limits** (`limits.groupRounds`, `groupReplies`, off by default, 3 and 10 unless moved: [usage
   brakes](usage-limits.md#usage-brakes)) count from the user's last message: how deep bots ask each other (the answer to the
   user is the first round), and how many
@@ -120,7 +122,7 @@ anew in every round, with that chat's tools, rules and instructions. It is a sid
 ## Two bots' conversations
 
 When one bot messages another ([bot collaboration](bot-collaboration.md)), the host opens a group of just the two: bot
-record `kind: "group"` with `conversation` (`peer`, `level`, `threads`: [the wire](conversations.md#capsule)), a field no
+record `kind: "group"` with `conversation` (`peer`, `level`, `threads`, `sides`: [the wire](conversations.md#capsule)), a field no
 other bot has. A bot and its thread, and two threads, have one the same way. `members` is both sides, or
 only this computer's one when the other side is elsewhere (then `peer`, which authors its entries with `peer.id`).
 `name` is "A ⇄ B" with their current names; clients show it as is, and the user can't rename it or change its members.

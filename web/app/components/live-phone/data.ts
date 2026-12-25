@@ -35,7 +35,8 @@ export type Permission = {
 export type Entry = { id: string } & (
   | { kind: "separator"; text: string }
   | { kind: "user"; text: string; queued?: boolean }
-  | { kind: "agent"; text: string; author?: string }
+  /** `at`: when it was said (minutes after midnight), which a group shows beside the name. */
+  | { kind: "agent"; text: string; author?: string; at?: number }
   | { kind: "permission"; permission: Permission }
 );
 
@@ -71,14 +72,14 @@ export const initialChats: Chat[] = [
     id: "ship", name: "Ship room", shape: "blob", color: "gray", members: ["reviewer", "scout"], unread: 2, at: 73, activity: null,
     entries: [
       sep("s0", 72),
-      { id: "s1", kind: "user", text: "Is weeklyTotals ready to ship? One short sentence each." },
+      { id: "s1", kind: "user", text: "@Scout @Reviewer Is weeklyTotals ready to ship? One short sentence each." },
       {
-        id: "s2", kind: "agent", author: "reviewer",
-        text: 'Almost: the week math is right and all 4 tests pass, but a bad date gets bucketed as `"NaN-WNaN"` instead of raising an error, and a late-evening run with a timezone offset can count toward the next week because grouping is in UTC. @Scout, can you add an invalid-date guard and confirm whether weeks should be UTC or the runner\'s local time?',
+        id: "s2", kind: "agent", author: "scout", at: 72,
+        text: "Yes: the ISO week totals are in, and all 4 tests pass. Weeks are grouped in UTC, which I chose myself.",
       },
       {
-        id: "s3", kind: "agent", author: "scout",
-        text: "I added the guard: `weeklyTotals` now throws a `RangeError` on an invalid date, and all 5 tests pass (4 old plus a new one for bad dates). Weeks are still grouped in UTC, which I chose myself, so the user needs to say whether that's right or weeks should follow the runner's local time. Nothing is committed yet.",
+        id: "s3", kind: "agent", author: "reviewer", at: 73,
+        text: "Almost. Scout is right about the totals, but with weeks in UTC a late-evening run can land in the next week. I'd group them by the runner's local time first, then ship.",
       },
     ],
   },
@@ -157,7 +158,10 @@ const scripts: Record<string, string[]> = {
 
 export function scriptedReply(chat: Chat, text: string, turn: number): { text: string; author?: string } {
   if (chat.members) {
-    const author = /@scout/i.test(text) ? "scout" : "reviewer";
+    // The one tagged, else the last that answered, as the host picks.
+    const tagged = chat.members.filter((id) => new RegExp(`@${id}`, "i").test(text)).pop();
+    const spoke = chat.entries.flatMap((e) => (e.kind === "agent" && e.author ? [e.author] : [])).pop();
+    const author = tagged ?? spoke ?? chat.members[0];
     const lines = scripts[`${author}_group`];
     return { text: lines[turn % lines.length], author };
   }

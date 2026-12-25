@@ -1,7 +1,7 @@
 # Unified conversations
 
-**Status: approved 2026-12-22, with the go-ahead to build all of it.** The first four of its six pull requests are
-built: [rounds](#1-rounds), [records](#2-records), [threads and their work](#3-threads-and-their-work), [what comes back](#4-what-comes-back). This page is the plan. The feature docs describe what runs
+**Status: approved 2026-12-22, with the go-ahead to build all of it.** The first five of its six pull requests are
+built: [rounds](#1-rounds), [records](#2-records), [threads and their work](#3-threads-and-their-work), [what comes back](#4-what-comes-back), [groups](#5-several-recipients-and-groups). This page is the plan. The feature docs describe what runs
 today, and each part moves there in the pull request that builds it. All six ship together or not at all.
 
 Every talk between agents becomes one kind of conversation: bot ⇄ bot, thread ⇄ thread, a bot ⇄ its thread, an outside
@@ -51,8 +51,7 @@ change is talked through with the thread's fork first, who may start stopped wor
 
 ## 2. Where
 
-Built for every page of two sides ([rounds](../features/conversations.md#rounds)). Groups follow in
-[5](#5-several-recipients-and-groups).
+**Built** for every page, a group's too ([rounds](../features/conversations.md#rounds)).
 
 - **One open round per page**, for two sides and for a group. New words, reports and late answers join it; on a closed
   page they open one. A fork is made when it first has a turn to take, afresh in each round.
@@ -60,8 +59,8 @@ Built for every page of two sides ([rounds](../features/conversations.md#rounds)
   Cy asks Ada, and Ada asks Bo again: that last question joins Ada and Bo's open round, Bo answers it, and the others
   resolve in turn. Before rounds they would all have waited: a turn's end answered every open question at once, and was
   held back while any was open.
-- **One speaker at a time on a page.** The user's newest message goes first, then the others in order, each reading what
-  is new. Other pages run at the same time.
+- **One speaker at a time on a page**, except those that answer the same words at once. The user's newest message goes
+  first, then the others in order, each reading what is new. Other pages run at the same time.
 - **A round settles when nobody has a turn left to take**, on this page or for a question asked from it. Work under way,
   a card for the user and a computer that is offline have no turn to take, so they hold no round.
 - **A stricter message makes the rest of its round stricter**, on two sides as in a group. That is a cost: before, a
@@ -71,22 +70,25 @@ Built for every page of two sides ([rounds](../features/conversations.md#rounds)
 
 ## 3. How others are reached
 
+**Built** ([who answers](../features/groups-and-replies.md#who-answers)).
+
 - **One address for each participant**, the same in every tool: `bot:<id>`, `thread:<id>`, `group:<id>`. `list_bots`,
   `work_status`, the opening of a round and every record give them. A thread reaches its bot as `bot:<id>`, like any
-  other (**built**).
+  other.
 - `to` takes one or several. Whoever is on the page is asked there; the others on the page they share with the sender,
   where they answer at once. The call returns each one's state.
 - **A group is a recipient** for its members: from their own chat, a thread or a routine's run. It is a place, so
   `group:<id>` alone puts the words there and wakes nobody. `bot:<id>` beside it asks that member there, and the answers
   come to the sender's fork in the group.
 - Whoever asked gets one turn, once there is nothing left to wait for in that round.
-- **What the user types on any page** wakes whom it names; `@all` wakes everyone. Naming nobody, it wakes one member:
-  the last that answered there, or the first in the list. When that one passes or fails, the next one takes it, and when
-  all passed the page says so in one quiet line. A reaction counts as an answer. Bots don't use @ any more.
+- **What the user types on any page** wakes whom it names; `@all` wakes everyone. Of several, the one named last waits:
+  the others answer at once without seeing each other, and it reads them all and sums up. Naming nobody, it wakes one
+  member: the last that answered there, or the first in the list. When that one passes or fails, the next one takes it,
+  and when all passed the page says so in one quiet line. A reaction counts as an answer. Bots don't use @ any more.
 
 ## 4. How results come back
 
-**Built** for every page of two sides, groups follow in [5](#5-several-recipients-and-groups).
+**Built.**
 
 | What comes back | Who reads it |
 |---|---|
@@ -174,7 +176,8 @@ Decided 2026-12-22, the same on every client:
   instead of adding one, and tapping it opens the page with the thread. A talk with the thread meanwhile has a capsule
   of its own.
 - **Rounds that brought neither a conclusion nor an outcome fold into one line.**
-- **The steps between two messages of a page or a group fold into one line** that opens in place.
+- **The steps between two messages of a page or a group fold into one line** that opens in place, where the user has
+  *Show thinking details* on.
 - **Recipients stand beside the sender's name** on a page and in a group, with the time after them.
 
 ## Stop, the watchdog and a restart
@@ -186,8 +189,7 @@ The same for a talk and for a task:
 - **The watchdog** looks at every running turn, a fork's too, for the same signs. What it sees is a line on the page,
   not a turn in the chat.
 - **After a restart** what hadn't started is sent again. A turn that was cut off goes on once, told of the restart, and
-  fails the second time. That holds for tasks and for every page of two sides now. A group's turns follow in
-  [5](#5-several-recipients-and-groups).
+  fails the second time. That holds for tasks and for every page, a group's too (**built**).
 
 ## What stays different
 
@@ -241,6 +243,7 @@ One text for every page (a draft, tuned with real agents). Until the tools it na
 You are a copy of your own chat (or thread), here to talk for it. Everyone in this conversation reads the same messages.
 To bring someone in, call send_message with their address, one or several; nothing else you write wakes anyone. When
 everyone you asked has answered or failed, you get one turn with all of it.
+What you don't know and another here should, ask that one for instead of guessing.
 Answer what you were asked. If that takes longer work, hand it out and say it is under way: what comes back reaches you
 here, and your answer then goes to whoever asked.
 Your own chat hears only what you hand it with report_conclusion: one call for each thing it should know, as soon as you
@@ -305,12 +308,9 @@ the question it was set for, and a thread's answers and questions are stored as 
 
 ## What goes
 
-- **Rooms' own path**: the 60-turn rollover (`chats::MAX_TURNS`), three late turns (`rooms::MAX_LATE_TURNS`), one answer
-  each after a member speaks up, dropping reports and follow-ups when the user writes, and refusing `send_message` to a
-  bot in a group (`work::tools::acting_as`)
-- **Refusing** cards in a group
-
-Gone with threads: words that go straight into a thread's session (`now` and `intent` on `send_message`, `replace` on
+Gone with groups: rooms' own path (the 60-turn rollover, three late turns, one answer each after a member speaks up,
+dropping reports and follow-ups when the user writes, refusing `send_message` to a bot there) and refusing cards in a
+group. Gone with threads: words that go straight into a thread's session (`now` and `intent` on `send_message`, `replace` on
 `steer_task`), and refusing new words while the user writes there. Gone with rounds: a question holding a round open until the work behind it is done, a page per floor, the drafts of a
 conclusion, and a restart that loses questions. Gone with records: conclusions that wait for the round to settle, joining
 a round's into one, waking a home for every one, and an answer that goes straight into a chat. Gone with what comes
@@ -343,7 +343,7 @@ replies](../features/groups-and-replies.md).
 | 2 | **Built.** [**Records**](#2-records): conclusions at once, the original words, the home's list, reading a page by its address. The capsule, the divider and the page's conclusion on every client | No bot's answer enters a chat directly, and no client draws a round twice |
 | 3 | **Built.** [**Threads and their work**](#3-threads-and-their-work): talk always with a thread's fork, `update_task`, `steer_task` without words; siblings, outside parties and the cloud connector. Titles that follow the work, and the brief with later words on every client | A thread's own session holds only what the user typed there, its work and what its forks brought home; no client shows an old title |
 | 4 | **Built.** [**What comes back**](#4-what-comes-back): reports, a thread's questions, late answers, follow-ups, cards and the watchdog on one way in | `ask_chat`, `thread_reply` and `peer` are gone, and a bot limited to one thread never waits for itself |
-| 5 | [**Several recipients and groups**](#5-several-recipients-and-groups): lists in `to`, `group:<id>`, who answers the user, no @ between bots. Every client | The code only rooms used is gone; the user's own limits still hold |
+| 5 | **Built.** [**Several recipients and groups**](#5-several-recipients-and-groups): lists in `to`, `group:<id>`, who answers the user, no @ between bots. Every client | The code only rooms used is gone; the user's own limits still hold |
 | 6 | [**Release**](#6-release): prompts tuned with real agents, the website and its demo, dashboards, the version and store notes | The real-agent criteria hold |
 
 They build on each other and merge in this order. Each carries its own tests, docs, manual pages and events, raises
@@ -354,14 +354,10 @@ they start with `agent/`, `routines/`, `store/` or `tui/`.
 
 **Built.** How it works is in [conversations](../features/conversations.md#rounds): `rounds/` opens, joins, settles,
 stops and restarts a round and says whose turn it is, and `store/rounds.rs` holds the two tables. The old boundary code
-is gone. Every page of two sides moved at once, a thread's, an outside party's and another computer's too. Groups keep
-`group/rooms.rs` and `group/speak.rs` until 5.
+is gone. Every page of two sides moved at once, a thread's, an outside party's and another computer's too.
 
 **Decided while building it**, by the five rules, with the simplest answer that is the same everywhere: [the list, each with
 its reason](unified-conversations/rounds.md).
-
-**Until 5 is built:** a changed name, description or About reaches a fork with its next round. The one added
-line comes there, where a page can change its members.
 
 **Tested** with stand-in agents: the circle of three, a question that joins an open round, a stricter message midway, an
 answer that comes after work, Stop, and a host killed at every step of a round (`rounds/tests.rs`,
@@ -410,16 +406,17 @@ once; a report, an answer, a card, a look and a follow-up each outlast the host 
 
 ### 5. Several recipients and groups
 
-- **New.** `to` takes a list and `group:<id>`. The first member answers the user, and the next one when it passes or
-  fails.
-- **Goes.** In `group.rs` `speakers`, `responders`, `cited`, `named_by` and the clip `LINE_CHARS`; `MAX_LATE_TURNS` and
-  the rest of `group/rooms.rs`; `MAX_TURNS` in `group/chats.rs`; `group/speak.rs`; the refusal in `acting_as`
-  (`work/tools.rs`). `HISTORY_LINES` and `MEMBER_TIMEOUT` stay, and so do the user's own limits on a group.
-- **Clients.** Recipients beside the sender's name, up to three names in one capsule, the steps in one line, and the
-  quiet line when nobody has anything to add. `@` stays for what the user types.
-- **Manual.** `web/content/docs/groups.mdx` (who answers) and `teamwork.mdx`.
-- **Proof.** A group and a page of three behave the same in one set of tests. Playwright and Maestro `group-task` and
-  `group-artifact`, and a new flow in which the user names nobody and the first member passes.
+**Built.** A group runs in rounds like every page: `rounds/panel.rs` says who answers the user, `rounds/opening/asked.rs`
+what each is told, `rounds/limits.rs` counts the user's limits on a group, and `chat/send.rs` takes several addresses.
+What only groups used is gone (`group/rooms.rs`, `group/speak.rs`). `HISTORY_LINES` and `MEMBER_TIMEOUT` stay, and so do
+the user's own limits.
+
+**Decided while building it**: [the list, each with its reason](unified-conversations/groups.md).
+
+**Tested** with stand-in agents: a group and a page of three in one set of tests, each way to tag, one that passes, fails
+or takes long, the one that sums up failing, Stop midway, a restart, and what comes back to one member
+(`rounds/tests/several.rs`, `in_a_group.rs`, `host/tests/rounds_e2e/groups.rs`), and the apps on a running host
+(Playwright, Maestro `group-first-passes`, `group-task`, `group-artifact`).
 
 ### 6. Release
 
@@ -436,12 +433,13 @@ once; a report, an answer, a card, a look and a follow-up each outlast the host 
 
 Built with rounds: `round_opened`, `round_settled` (in place of `conversation_settled`) and `question_ended` (its state
 and reason, whether it went through "under way"). Built with records: `record_delivered` (`quiet`, `now`, `original`,
-`failed`), `now` on `conclusion_submitted`, `conversation_unfolded`, and `conclusion_lost` for real losses alone. New:
-`stray_mention` (a bot wrote @member and didn't message it), `group_answered` (how the first member was picked, how many
-passed, how many answered).
+`failed`), `now` on `conclusion_submitted`, `conversation_unfolded`, and `conclusion_lost` for real losses alone.
+Built with groups: `stray_mention` (a bot wrote @member and didn't message it), `group_answered` (how the first member
+was picked, how many passed, how many answered) and the number of recipients on `message_routed`;
+`group_message_bot_refused` is gone.
 `work_updated` replaces `work_told`: the task's state, whether a title came along, called by a chat or a fork, whether
-it follows a talk with that thread, and whether that talk already gave the thread a conclusion. `message_routed` gains
-the number of recipients, `thread_renamed` gains who did it. `group_message_bot_refused` goes. Built with what comes back:
+it follows a talk with that thread, and whether that talk already gave the thread a conclusion.
+`thread_renamed` gains who did it. Built with what comes back:
 `watchdog_looked` and `work_waits_for_seat`; `chat_asked`, `chat_answered`, `run_replied` and `answer_unlinked` are gone. `main_chat_held` stays at
 zero.
 

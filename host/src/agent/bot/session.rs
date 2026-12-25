@@ -12,8 +12,8 @@ use crate::agent::{own_memory, own_servers, project_settings};
 use crate::analytics::{self, ProjectWithheld, Retired};
 use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
-use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
-use anyhow::Result;
+use crate::store::{BotConfig, EntryKind, Lane, Store, run_session_key};
+use anyhow::{Context, Result};
 use codync_agent::acp::{self, Capabilities, Incoming};
 use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
@@ -175,7 +175,7 @@ impl Actor {
 
     /// ACP connectors, team collaboration, and optional team management and computer control.
     /// A thread or group chat gets its home session's (`Actor::home`).
-    pub(super) fn mcp_servers(&self) -> Result<Value> {
+    pub(super) async fn mcp_servers(&self) -> Result<Value> {
         let (cfg, source) = self.home();
         let cfg = &cfg;
         // An agent on its own (`BotConfig::plain`) has its own tools only, and a thread building a workflow its tools.
@@ -187,6 +187,12 @@ impl Actor {
             return Ok(json!([]));
         };
         let port = self.hub.port;
+        // A plan thread and an outside app's thread held in the sandbox keep the grant they have: no bot token is written.
+        // Read off this chat's own setup: `home()` carries the parent bot's `plan` and `thread_of`, not the thread's.
+        let own_grant = keeps_own_grant(&self.hub.store, &self.cfg);
+        if !own_grant && crate::api::agent_scope::enabled(&self.hub.store)? {
+            return self.scoped_mcp_servers(cfg, &exe, port).await;
+        }
         if cfg.plain {
             return Ok(json!([crate::mcp::acp_server("workflows", &exe, &["workflows", "--bot", &cfg.id], port)]));
         }
@@ -281,7 +287,7 @@ impl Actor {
     /// server that waits for the rebase. A session with no record says nothing.
     pub(super) async fn servers_changed(&self, sid: &str) -> bool {
         let Some(opened) = opened_servers::load(&self.hub.store, &self.cfg.id, sid) else { return false };
-        let mut servers = match self.mcp_servers() {
+        let mut servers = match self.mcp_servers().await {
             Ok(servers) => servers,
             Err(error) => {
                 tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't list the bot's servers");
@@ -309,6 +315,9 @@ impl Actor {
         if !project_settings::applies(&cfg) {
             return;
         }
+        // Scoped mode keeps only the servers a bot token may use: the project's own are left out, as connectors are.
+        // An unreadable mode counts as on (`mcp_servers` already refused such a start).
+        let scoped = crate::api::agent_scope::enabled(&self.hub.store).unwrap_or(true);
         let (hub, sync) = (self.hub.clone(), sync && !self.cfg.is_thread());
         let codync = servers.as_array().cloned().unwrap_or_default();
         let Ok(exe) = std::env::current_exe() else { return };
@@ -317,7 +326,7 @@ impl Actor {
             if sync {
                 project_settings::sync(&hub, &cfg);
             }
-            project_settings::session_servers(&hub.store, &cfg, &codync, &exe, port)
+            if scoped { Vec::new() } else { project_settings::session_servers(&hub.store, &cfg, &codync, &exe, port) }
         })
         .await;
         match (project, servers.as_array_mut()) {
@@ -327,6 +336,34 @@ impl Actor {
             }
             _ => {}
         }
+    }
+
+    /// Scoped mode (`setScopedAgents`): only the servers whose methods a bot token may call, in a data folder that
+    /// holds the bot's token and never the operator's. A bot's connectors, routines, workflows, management and
+    /// computer control are left out, since the host would refuse them.
+    async fn scoped_mcp_servers(&self, cfg: &BotConfig, exe: &Path, port: u16) -> Result<Value> {
+        if cfg.plain {
+            return Ok(json!([]));
+        }
+        // Folder, token file and rename are blocking file work.
+        let (hub, id) = (self.hub.clone(), cfg.id.clone());
+        let home = tokio::task::spawn_blocking(move || crate::api::agent_scope::home_for(&hub, &id))
+            .await
+            .context("the token folder task failed")??;
+        // The same per-bot choices as outside the mode: a bot with Codync's memory off gets no `memory` server.
+        let memory = || memory::on(&self.base);
+        let servers: Vec<Value> = ["chat", "team", "memory"]
+            .into_iter()
+            .filter(|name| gets_server(name, cfg, true, false, memory))
+            .map(|name| {
+                let mut args = vec![name, "--bot", &cfg.id];
+                if name == "chat" && cfg.lead && !cfg.is_thread() {
+                    args.push("--lead");
+                }
+                crate::mcp::scoped_server(name, exe, &args, port, &home)
+            })
+            .collect();
+        Ok(json!(servers))
     }
 
     /// Starts the agent one way: resolved first (a registry build can download), with the harness's own memory set
@@ -432,7 +469,12 @@ impl Actor {
             let folder = Path::new(&self.cfg.cwd);
             crate::chat::work::plan::available(&self.hub, backend, self.cfg.login_profile.as_deref(), folder, at)?;
         }
-        let mut servers = self.mcp_servers()?;
+        // Read before the servers are made: a change in between only makes the record older than the servers, which
+        // the next host treats as a changed mode.
+        let scope = crate::api::agent_scope::scope_of(&self.hub.store)
+            .inspect_err(|e| tracing::warn!(error = format!("{e:#}"), "couldn't read the scoped mode"))
+            .unwrap_or_else(|_| crate::api::agent_scope::UNKNOWN.to_owned());
+        let mut servers = self.mcp_servers().await?;
         let opens = !self.session_for(slot).is_some_and(|sid| self.holds(&sid));
         self.add_project_servers(&mut servers, opens).await;
         // A reopen while the session's cache holds sends the servers it opened with; a restart it is due for (its
@@ -505,6 +547,7 @@ impl Actor {
             conn.under = under;
             grants.held_by(&conn.acp);
             conn.on_profile = on_profile;
+            conn.scope = Some(scope);
             conn.codex_home =
                 env.iter().find(|(key, home)| key == "CODEX_HOME" && !home.is_empty()).map(|(_, home)| home.clone());
             self.conn = Some(conn);
@@ -889,6 +932,15 @@ fn drop_replay(conn: &mut Conn) -> Vec<Update> {
     kept
 }
 
+/// Whether this chat keeps the grant it has outside scoped mode: a plan thread, or a thread an outside app started
+/// that runs with a token of its own in Codync's sandbox (`sandbox::app_thread`). An app's thread that gets no such
+/// token (started at Allow, or one nothing can hold) would call with the operator's token, so it gets a bot token
+/// like any other chat. Takes the chat's own setup (`Actor::cfg`), never the merged one `home()` returns, which carries its parent bot's
+/// `plan` and `thread_of`.
+fn keeps_own_grant(store: &Store, own: &BotConfig) -> bool {
+    own.plan || crate::sandbox::app_thread(store, own).is_some_and(|app| app.own_servers)
+}
+
 /// What an agent says during a reopen that is about now: its commands, and background work ending (the process the
 /// session ran in stops first). Never work starting or going on, which the history could bring back from the dead.
 fn not_history(event: &Event) -> bool {
@@ -930,6 +982,20 @@ mod tests {
         assert_eq!(withheld(&project, true, &taking), None);
         assert_eq!(withheld(&project, false, &claude), None);
         std::fs::remove_dir_all(project).expect("cleanup");
+    }
+
+    /// A bot's plan thread keeps its own grant in scoped mode; the bot's chat and its other threads don't.
+    #[test]
+    fn a_plan_thread_keeps_its_grant_in_scoped_mode() {
+        let store = Store::open(Path::new(":memory:")).expect("a store");
+        let cfg = |id: &str, thread_of: Option<&str>, plan: bool| -> BotConfig {
+            serde_json::from_value(json!({"id": id, "name": "B", "backend": "claude", "threadOf": thread_of,
+                "plan": plan}))
+            .expect("valid bot")
+        };
+        assert!(keeps_own_grant(&store, &cfg("thread-p1", Some("b1"), true)), "the bot's plan thread");
+        assert!(!keeps_own_grant(&store, &cfg("thread-t1", Some("b1"), false)), "a task's thread");
+        assert!(!keeps_own_grant(&store, &cfg("b1", None, false)), "the bot's chat");
     }
 
     #[test]

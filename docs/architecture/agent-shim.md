@@ -175,7 +175,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   folder, or a stale process that can't reopen its session), and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
   the first message still unread in its inbox) and saves a record (the actor row: `Durable` kind `actor` in the `durable` table, `store/durable.rs`) with the socket, the
   turn's `session/prompt` id and its number in the chat (messages queued meanwhile hold the ones after it), the
-  `initialize` answer, the login profile it runs on (held again by the next host, so it isn't removed under the
+  `initialize` answer, the scoped-mode state its servers were made under, the login profile it runs on (held again by the next host, so it isn't removed under the
   agent) and what the turn has shown so far (tool entries, plan, sent
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
@@ -217,7 +217,8 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
 - A taken-over agent's next turn starts a fresh process, set up and loaded by this host (`restart_when_free`), unless
   the agent still runs work in the background then, which a restart would end: that turn goes on in the same agent,
   and the one after checks again.
-- Anything that can't be taken over (another agent now, the shim gone, a record no actor claims within 2 minutes, a
+- Anything that can't be taken over (another agent now, scoped agent access turned on or off since the agent started
+  or unreadable (the record names the mode its servers were made under), the shim gone, a record no actor claims within 2 minutes, a
   row behind what the shim was told, a record whose agent is tied to the host that wrote it) stops the kept agent
   **before** the turn is resumed the old way (`resume_interrupted`), so no session ever has two agents. A crash takes
   the same path as a clean stop: the row the crashed host last wrote is the record. A row stays until the actor that

@@ -66,7 +66,7 @@ mod tests {
     /// `id`'s agent runs in a shim the next host takes over: its record is there.
     fn kept(hub: &Hub, id: &str) {
         let kept: shim::Kept =
-            serde_json::from_str(include_str!("../../tests/fixtures/durable/actor/v6.json")).expect("a record");
+            serde_json::from_str(include_str!("../../tests/fixtures/durable/actor/v7.json")).expect("a record");
         shim::save(&hub.store, id, &kept).expect("saved");
     }
 

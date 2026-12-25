@@ -78,6 +78,9 @@ pub(crate) struct Kept {
     pub renamed: Option<codync_agent::mcp_names::Renamed>,
     /// What the agent reported running in the background (a command, a monitor), which it still runs.
     pub background: Vec<crate::hub::BackgroundTask>,
+    /// The scoped-mode state its servers were made under (`api::agent_scope::scope_of`): the next host keeps the agent
+    /// only when that is still the mode. None in a record from before the field, which reads as the mode off.
+    pub scope: Option<String>,
     /// The session's modes as the agent listed them, whether the bot's mode was set on it, and its Fast mode option:
     /// the agent lists them only as a session opens, so the next host holds them as this one did.
     pub modes: Option<codync_agent::modes::Modes>,
@@ -95,7 +98,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 6;
+    const VERSION: u32 = 7;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match from {
@@ -133,6 +136,12 @@ impl Durable for Kept {
                 Ok(value)
             }
             5 => Ok(value), // No earlier actor could keep a conversation delivery.
+            // Version 6 didn't keep the scoped-mode state its servers were made under: read as none, the mode off.
+            6 => {
+                let mut value = value;
+                value["scope"] = Value::Null;
+                Ok(value)
+            }
             _ => crate::store::no_upgrade(Self::KIND, from),
         }
     }
@@ -188,6 +197,9 @@ pub(crate) enum Unkept {
     RowLowered,
     /// The host stopped while something tied the agent to it, so the agent stopped with it.
     Tied(Tie),
+    /// Scoped agent access was turned on or off (or the mode couldn't be read) since the agent started: its servers
+    /// and tokens are the other mode's.
+    ScopeChanged,
 }
 
 /// What tied an agent to the host that stopped, so it stopped with that host instead of staying in its shim.
@@ -307,6 +319,7 @@ impl Unkept {
             Self::PlanThread => "plan_thread",
             Self::RowLowered => "row_lowered",
             Self::Tied(tie) => tie.name(),
+            Self::ScopeChanged => "scope_changed",
         }
     }
 }
@@ -503,6 +516,7 @@ mod tests {
             fast_option: None,
             model: None,
             cards: vec!["card-1".into()],
+            scope: None,
         }
     }
 
@@ -558,7 +572,11 @@ mod tests {
         let upgraded = upgrade(5, v5);
         assert!(upgraded.under.is_some() && upgraded.side.is_none());
 
-        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v6.json"));
+        let v6 = stored(include_str!("../../../tests/fixtures/durable/actor/v6.json"));
+        let upgraded = upgrade(6, v6);
+        assert!(upgraded.scope.is_none() && upgraded.side.is_some());
+
+        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v7.json"));
         let read: Kept = serde_json::from_value(sample.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), sample);
         let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();
@@ -599,5 +617,22 @@ mod tests {
         let said: Vec<_> = orphans.map(|e| (&e["properties"]["count"], &e["properties"]["outcome"])).collect();
         assert_eq!(said, [(&json!(2), &json!("stopped")), (&json!(1), &json!("failed"))]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_record_from_before_the_mode_field_reads_as_the_mode_off() {
+        let mut saved = serde_json::to_value(kept(None)).unwrap();
+        saved.as_object_mut().unwrap().remove("scope");
+        let read: Kept = serde_json::from_value(saved).unwrap();
+        assert_eq!(read.scope, None);
+        assert!(crate::api::agent_scope::scope_unchanged(read.scope.as_deref(), Some("off")), "default operation");
+        assert!(!crate::api::agent_scope::scope_unchanged(read.scope.as_deref(), Some("on:synthetic-epoch")));
+    }
+
+    #[test]
+    fn the_mode_survives_the_record() {
+        let saved = serde_json::to_string(&Kept { scope: Some("on:synthetic-epoch".into()), ..kept(None) }).unwrap();
+        let read: Kept = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.scope.as_deref(), Some("on:synthetic-epoch"));
     }
 }

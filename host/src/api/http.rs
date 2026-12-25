@@ -68,7 +68,12 @@ fn authorized(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> bool {
     let local = is_loopback(peer.ip());
     let ok = local && crypto::ct_eq(given.as_bytes(), hub.token.as_bytes());
     // A sandboxed session's token is checked on its own (`sandbox_grant`).
-    if local && !ok && !given.is_empty() && crate::sandbox::check_token(&hub.token, given).is_none() {
+    if local
+        && !ok
+        && !given.is_empty()
+        && crate::sandbox::check_token(&hub.token, given).is_none()
+        && super::agent_scope::bot_of(hub, given).is_none()
+    {
         report_rejected_token(hub);
     }
     ok
@@ -88,6 +93,14 @@ fn scoped(hub: &Hub, grant: &crate::sandbox::Grant, method: &str, mut body: Valu
     }
     if body.is_null() {
         body = json!({});
+    }
+    // Scoped mode holds a bot's sandboxed session to the same allowlist as its unsandboxed servers. A mode that can't
+    // be read counts as on. Plan and app threads keep their own grants (documented).
+    if grant.kind == crate::sandbox::GrantKind::Bot
+        && crate::api::agent_scope::enabled(&hub.store).unwrap_or(true)
+        && !crate::api::agent_scope::allows_call(method, &body)
+    {
+        return Err(ApiError(StatusCode::FORBIDDEN, format!("scoped mode: a bot's session can't call {method}")));
     }
     let Some(fields) = body.as_object_mut() else {
         return Err(ApiError(StatusCode::BAD_REQUEST, "expected a JSON object".into()));
@@ -113,6 +126,19 @@ fn report_rejected_token(hub: &Hub) {
     if !REPORTED.swap(true, Ordering::Relaxed) {
         crate::analytics::capture(hub, crate::analytics::Event::LocalTokenRejected, serde_json::Map::new());
     }
+}
+
+/// Who a `POST /api/<method>` bearer is: the operator, or (scoped mode, loopback) one bot's token. The operator
+/// token is tried first, so nothing changes while scoped mode is off. Other routes accept the operator only.
+fn caller_of(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> Option<Caller> {
+    if authorized(hub, headers, peer) {
+        return Some(Caller::Local);
+    }
+    let given = headers.get("authorization")?.to_str().ok()?.strip_prefix("Bearer ")?;
+    if !is_loopback(peer.ip()) {
+        return None;
+    }
+    super::agent_scope::bot_of(hub, given).map(|bot| Caller::Agent { bot })
 }
 
 fn unauthorized() -> ApiError {
@@ -193,10 +219,9 @@ async fn command(
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     // The token is checked before the body is even looked at.
-    let sandboxed = if authorized(&hub, &headers, peer) {
-        None
-    } else {
-        Some(sandbox_grant(&hub, &headers, peer).ok_or_else(unauthorized)?)
+    let (caller, sandboxed) = match caller_of(&hub, &headers, peer) {
+        Some(caller) => (caller, None),
+        None => (Caller::Local, Some(sandbox_grant(&hub, &headers, peer).ok_or_else(unauthorized)?)),
     };
     let body = if body.is_empty() {
         Value::Null
@@ -207,7 +232,7 @@ async fn command(
         Some(grant) => scoped(&hub, &grant, &method, body)?,
         None => body,
     };
-    dispatch(&hub, &Caller::Local, &method, body).await.map(Json).map_err(|e| {
+    dispatch(&hub, &caller, &method, body).await.map(Json).map_err(|e| {
         let (status, message) = error_status(&e);
         ApiError(status, message)
     })
@@ -392,6 +417,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[test]
+    fn scoped_mode_holds_a_sandboxed_bots_token_to_the_allowlist() {
+        use crate::sandbox::{Grant, GrantKind};
+        let (hub, dir) = temp_hub();
+        let grant = Grant { bot: "b1".into(), kind: GrantKind::Bot };
+        let status = |method: &str, body| scoped(&hub, &grant, method, body).err().map(|e| e.0);
+        assert_eq!(status("chatCall", json!({"name": "add_task"})), None, "off: as on dev");
+        crate::api::agent_scope::set_enabled(&hub.store, true).expect("on");
+        assert_eq!(status("chatCall", json!({"name": "add_task"})), Some(StatusCode::FORBIDDEN));
+        assert_eq!(status("chatCall", json!({"name": "send_file"})), Some(StatusCode::FORBIDDEN));
+        assert_eq!(status("routineCall", json!({"name": "list_routines"})), Some(StatusCode::FORBIDDEN));
+        assert_eq!(status("manageCall", json!({"name": "list_team"})), Some(StatusCode::FORBIDDEN));
+        assert_eq!(status("chatCall", json!({"name": "send_message"})), None);
+        assert_eq!(status("awaitAction", json!({"callId": "c"})), None);
+        let app = Grant { bot: "t1".into(), kind: GrantKind::App };
+        assert!(scoped(&hub, &app, "teamCall", json!({"name": "list_bots"})).is_ok(), "app threads keep their grant");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// A hub on an in-memory store, with its identity in a temp folder the test removes.
     fn temp_hub() -> (Arc<Hub>, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("codync-http-{}", uuid::Uuid::new_v4()));
@@ -447,5 +491,37 @@ mod tests {
         assert!(!is_loopback(ip("192.168.1.20")));
         assert!(!is_loopback(ip("::ffff:192.168.1.20")));
         assert!(!is_loopback(ip("100.101.102.103")));
+    }
+
+    fn bearer(token: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", format!("Bearer {token}").parse().expect("header"));
+        headers
+    }
+
+    #[test]
+    fn the_api_tells_the_operator_from_a_scoped_bot() {
+        use crate::api::agent_scope::{set_enabled, token_for, token_of};
+        let (hub, dir) = super::super::agent_scope::tests::hub_with("synthetic-operator-token");
+        let peer = |addr: &str| addr.parse::<SocketAddr>().expect("address");
+        let local = peer("127.0.0.1:50000");
+        assert!(matches!(caller_of(&hub, &bearer(&hub.token), local), Some(Caller::Local)));
+        assert!(token_of(&hub, "a").is_err(), "no epoch while off");
+        assert!(
+            caller_of(&hub, &bearer(&token_for(&hub.token, "synthetic-epoch", "a", 0)), local).is_none(),
+            "off by default"
+        );
+        set_enabled(&hub.store, true).expect("on");
+        let agent = token_of(&hub, "a").expect("token");
+        assert!(matches!(caller_of(&hub, &bearer(&agent), local), Some(Caller::Agent { bot }) if bot == "a"));
+        assert!(
+            matches!(caller_of(&hub, &bearer(&hub.token), local), Some(Caller::Local)),
+            "the operator is unchanged"
+        );
+        assert!(caller_of(&hub, &bearer(&agent), peer("192.0.2.20:50000")).is_none(), "loopback only");
+        assert!(caller_of(&hub, &bearer("a.forged"), local).is_none());
+        assert!(caller_of(&hub, &HeaderMap::new(), local).is_none(), "missing credentials");
+        assert!(!authorized(&hub, &bearer(&agent), local), "streams, terminals and icons are the operator's alone");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -47,7 +47,7 @@ pub use lifecycle::{
     login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
-pub use observe::{answered, failed, observe_call};
+pub use observe::{agent_call_refused, answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use remote_work::{
     remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_path_mixed,
@@ -499,6 +499,17 @@ impl Analytics {
 
     pub fn state(&self) -> bool {
         *self.enabled.locked()
+    }
+
+    /// The events queued so far, for a hub that never started its analytics task.
+    #[cfg(test)]
+    pub(crate) fn queued_for_test(&self) -> Vec<Value> {
+        let mut rx = self.rx.locked();
+        let mut events = Vec::new();
+        while let Some(Ok(Msg::Event(event))) = rx.as_mut().map(mpsc::UnboundedReceiver::try_recv) {
+            events.push(event);
+        }
+        events
     }
 
     pub fn set_enabled(&self, store: &Store, on: bool) -> Result<()> {

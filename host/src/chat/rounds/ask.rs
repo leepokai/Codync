@@ -100,6 +100,8 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
     {
         return Err(team::Full(cap).into());
     }
+    let led = pages.page(ask.page).speaks(ask.from.id()).and_then(|s| s.handles.as_ref()).map_or(0, |h| h.depth);
+    let depth = 1 + if ask.place == Some(ask.page) { led } else { 0 };
     let (question, round) = hub.change_rounds(|c| {
         let (round, opened) = c.join(ask.page, ask.from.id(), &brings)?;
         let entry = c.add(&Lane::main(ask.page), EntryKind::Agent, c.max_turn(ask.page)? + 1, &data)?;
@@ -134,6 +136,7 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
             back: ask.back.clone(),
             asked,
             hops: ask.hops,
+            depth,
             waiter: ask.waiter.clone(),
             begun: false,
             // A session reads its mail by itself, and the call that asked says so.
@@ -162,8 +165,7 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
         Ok((question, opened.then_some(round)))
     })?;
     if question.letter.is_none() {
-        let due = Due::new(&question.recipient, Cause::Question, Some(question.id.clone()));
-        pages.page(ask.page).add(due);
+        pages.page(ask.page).add(Due::asked(&question, false));
         go(hub, &mut pages, ask.page);
     }
     drop(pages);
@@ -603,6 +605,13 @@ pub(super) fn to_read(
     }
     let news = |q: &&Question| !q.waits() || q.under_way.as_ref().is_some_and(|so_far| !so_far.told);
     asked_with(open, home, page, question).filter(news).cloned().collect()
+}
+
+/// What [`to_read`] says of `side`'s fork on `page`, by their ids: only what ended.
+pub(super) fn unread(hub: &Hub, page: &str, side: &str, question: Option<&str>) -> Vec<String> {
+    let open = open_questions(hub);
+    let unread = to_read(&hub.rounds.locked(), &open, side, page, question);
+    unread.into_iter().filter(|q| !q.waits()).map(|q| q.id).collect()
 }
 
 /// Whoever asked question `id` has its answer.

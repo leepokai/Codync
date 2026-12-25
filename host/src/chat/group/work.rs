@@ -1,11 +1,12 @@
 //! Work a member starts from a group chat: `add_task` in its chat there puts a task in the member's own box
 //! (`chat::work`), tagged with the group (`Task::chat`). The group gets a line from the member that it started; its
-//! report comes back to the member's chat there, where the member tells the room how it went (`chat::group::speak`).
+//! report comes back to the member's chat there, where the member tells the room how it went (`rounds::report`).
 //! Only when that turn says nothing does the group get a line with how it ended ([`ended`]). Neither line starts a
 //! room turn.
 
 use crate::analytics::errors::host_error;
-use crate::chat::work::{FromGroup, level};
+use crate::chat::team::{conclusion, conversation};
+use crate::chat::work::{FromGroup, Report, level};
 use crate::hub::Hub;
 use crate::store::{EntryKind, Lane};
 use codync_network::Access;
@@ -67,6 +68,35 @@ pub fn ended(
     }
     let came = came.and_then(|(words, level)| Some((summary(words)?, level)));
     post(hub, bot, group, task, title, line, came);
+}
+
+/// `reports` that no turn of `bot`'s on page `group` tells of go to its own chat, each as a conclusion of its own, and the
+/// page shows how each task ended.
+pub fn hand_home(hub: &Hub, bot: &str, group: &str, reports: &[Report]) {
+    for report in reports {
+        ended_line(hub, bot, group, report);
+        conclusion::report_home(hub, bot, Some(group), report);
+    }
+}
+
+/// `bot` said nothing in `group` of what `reports` tell: the group's line with how each task ended.
+pub fn passed(hub: &Hub, bot: &str, group: &str, reports: &[Report]) {
+    if conversation::get(&hub.store, group).is_none_or(|page| !conversation::is_group(&page)) {
+        return;
+    }
+    for report in reports {
+        ended_line(hub, bot, group, report);
+    }
+}
+
+/// The line on page `group` with how `report`'s task ended, from `bot`. One that stayed done has its line.
+fn ended_line(hub: &Hub, bot: &str, group: &str, report: &Report) {
+    let Some(from) = super::chats::live(hub, group, bot).filter(|_| !report.stayed_done) else { return };
+    let (line, words) = match &report.outcome {
+        Ok(text) => (Line::Done, text),
+        Err(why) => (Line::Failed, why),
+    };
+    ended(hub, bot, &from, &report.task, &report.title, line, Some((words, report.access())));
 }
 
 /// A line about a task, which goes by `title` now (`data`: its entry's). Whether that changed it.

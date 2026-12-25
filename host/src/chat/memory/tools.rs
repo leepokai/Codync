@@ -239,9 +239,7 @@ impl Place {
             (None, _) | (Some("here"), None) => Ok(Self::Own(own_chats(actor))),
             (Some("here"), Some((id, _))) => shared(page(id).into_iter().collect()),
             (Some(at), _) => {
-                let room = at.strip_prefix("group:").and_then(page);
-                let room = room.filter(|room| room.conversation.is_none() && room.members.contains(&me.id));
-                let pages = room.map_or_else(|| conversation::at_address(hub, &me, at), |room| vec![room]);
+                let pages = conversation::at_address(hub, &me, at);
                 if pages.is_empty() {
                     bail!("no conversation of yours goes by {at}: use the where of a record or of work_status");
                 }

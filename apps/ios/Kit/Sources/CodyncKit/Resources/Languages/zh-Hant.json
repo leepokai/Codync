@@ -578,6 +578,7 @@
   "Ask {name}": "問 {name}",
   "Queue a message for {name}": "給 {name} 排一條訊息",
   "Ask everyone · @ to ask one bot": "問所有人 · 用 @ 問其中一個 Bot",
+  "Nobody had anything to add.": "沒有人有要補充的。",
   "Reply…": "回覆…",
   "Connected through Cloudflare": "經 Cloudflare 連線",
   "Connected over Wi-Fi or Tailscale": "透過 Wi-Fi 或 Tailscale 連線",

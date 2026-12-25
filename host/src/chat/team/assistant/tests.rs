@@ -169,7 +169,7 @@ async fn read_replies_tells_a_failed_request_from_a_stopped_one() {
     let running = || hub.assistant.running_of(&cloud_id(GPT), Some(&stopped));
     f.until(|| running().first().is_some_and(|r| r["status"] == "sent")).await;
     for conversation in crate::chat::team::conversation::of(&hub.store, "b") {
-        crate::chat::group::stop(hub, &conversation);
+        rounds::stop(hub, &conversation);
     }
     f.until(|| status(&stopped) == Some(RequestStatus::Cancelled)).await;
     assert_eq!(reply(hub, &gpt_box(), &stopped).unwrap().body, STOPPED);

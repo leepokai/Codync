@@ -1,7 +1,7 @@
-//! A page of two sides: the one conversation of a set of participants (`BotConfig::conversation`), a group's row whose
-//! members are its sides here, two bots, a bot and its thread, two threads, or one of them and an outside party (an app,
-//! a session, an agent elsewhere). The user reads and writes it like any group; what is said there runs in rounds
-//! (`chat::rounds`). Each round leaves one capsule in the chat or thread of each side here ([`placed`]).
+//! A page: the one conversation of a set of participants. A group the user made is one ([`is_group`]). The others
+//! (`BotConfig::conversation`) have a group's row too, whose members are its sides here: two bots or several, a bot and
+//! its thread, two threads, or one of them and an outside party (an app, a session, an agent elsewhere). The user reads
+//! and writes each of them; what is said there runs in rounds (`chat::rounds`). Each round leaves one capsule in the chat or thread of each side here ([`placed`]).
 //!
 //! A thread an outside party started is itself its side of their conversation ([`with_app`]).
 
@@ -219,6 +219,8 @@ pub fn kind(hub: &Hub, conversation: &BotConfig) -> &'static str {
         .count();
     let outside = conversation.conversation.as_ref().is_some_and(|c| c.peer.is_some());
     match threads {
+        _ if is_group(conversation) => "group",
+        0 if conversation.members.len() > 2 => "several",
         0 => "bot_bot",
         1 if outside => "outside_thread",
         1 => "bot_thread",
@@ -342,11 +344,16 @@ pub fn seen(hub: &Hub, talk: &BotConfig, me: &BotConfig, id: &str) -> String {
     work::names::seen_title(&hub.store, me, &other).unwrap_or_else(|| work::side_name(&hub.store, &other))
 }
 
-/// Who `me` talks with in `talk`, as `me` reads of them ([`seen`]). None when they are gone.
+/// Whom `me` talks with in `talk`, as `me` reads of them ([`seen`]). None when they are gone.
 pub fn other_side(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> Option<String> {
     let peer = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()).map(|peer| &peer.id);
-    let other = peer.or_else(|| talk.members.iter().find(|m| **m != me.id))?;
-    Some(seen(hub, talk, me, other))
+    let others = peer.into_iter().chain(talk.members.iter().filter(|m| **m != me.id));
+    let mut names: Vec<String> = others.map(|other| seen(hub, talk, me, other)).collect();
+    if is_group(talk) {
+        names.push("the user".to_owned());
+    }
+    // interface-text-ok: the names of those who talk there
+    (!names.is_empty()).then(|| names.join(", "))
 }
 
 /// `side` of `conversation` as everything about that conversation names it: a thread as the other side may see it.
@@ -392,9 +399,14 @@ fn pair_title(hub: &Hub, bot: &BotConfig, other: Side<'_>) -> String {
     title(&work::side_name(&hub.store, bot), &other_name(hub, other))
 }
 
-/// The conversation `id`, when it is one that is still there.
+/// The page `id`, a group's too, when it is one that is still there.
 pub fn get(store: &Store, id: &str) -> Option<BotConfig> {
-    chats::group(store, id).filter(|group| group.conversation.is_some())
+    chats::group(store, id)
+}
+
+/// Whether `page` is a group the user made, which they take part in.
+pub const fn is_group(page: &BotConfig) -> bool {
+    page.conversation.is_none()
 }
 
 /// The conversation whose page `chat` is a side's fork on, and that side.
@@ -586,6 +598,9 @@ pub fn topic_key(page: &str) -> String {
 /// `me` may name it, and the outside app whose thread that is. Who and how it stands, never what is said there; how it
 /// stands is the record's (`store::rounds::records`).
 pub fn capsule(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> Value {
+    if is_group(talk) {
+        return json!({"id": talk.id, "name": talk.name, "group": true});
+    }
     let name = other_side(hub, talk, me).unwrap_or_else(|| talk.name.clone());
     let mut to = json!({"id": talk.id, "name": name});
     let peer = talk.conversation.as_ref().is_some_and(|c| c.peer.is_some());
@@ -632,6 +647,9 @@ pub fn placed(hub: &Hub, ask: &Ask<'_>) -> Vec<Placed> {
 
 /// What `me` reads the page of `talk` by (`search_history`'s `where`): the address of the other side.
 pub fn address(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> Option<String> {
+    if is_group(talk) {
+        return Some(format!("group:{}", talk.id));
+    }
     if let Some(peer) = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()) {
         return Some(format!("bot:{}", peer.id));
     }
@@ -680,6 +698,10 @@ pub fn talks(hub: &Hub, me: &BotConfig) -> Vec<Talk> {
 
 /// The conversations of `me` that `at` is the [`address`] of.
 pub fn at_address(hub: &Hub, me: &BotConfig, at: &str) -> Vec<BotConfig> {
+    if let Some(group) = at.strip_prefix("group:") {
+        let group = get(&hub.store, group).filter(|group| is_group(group) && group.members.contains(&me.id));
+        return group.into_iter().collect();
+    }
     let mut pages = all(&hub.store);
     pages.retain(|page| page.members.contains(&me.id) && address(hub, page, me).as_deref() == Some(at));
     pages

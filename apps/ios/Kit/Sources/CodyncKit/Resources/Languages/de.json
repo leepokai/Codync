@@ -578,6 +578,7 @@
   "Ask {name}": "{name} fragen",
   "Queue a message for {name}": "Nachricht für {name} einreihen",
   "Ask everyone · @ to ask one bot": "Alle fragen · @ für einen Bot",
+  "Nobody had anything to add.": "Niemand hatte etwas hinzuzufügen.",
   "Reply…": "Antworten…",
   "Connected through Cloudflare": "Über Cloudflare verbunden",
   "Connected over Wi-Fi or Tailscale": "Über WLAN oder Tailscale verbunden",

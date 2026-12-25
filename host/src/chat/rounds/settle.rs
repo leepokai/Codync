@@ -327,11 +327,26 @@ pub fn submit(hub: &Hub, chat: &str, handing: Handing) -> Result<()> {
     Ok(())
 }
 
-/// The push for `side`'s answer `text` to the user's words on `page`.
-pub(super) fn alert(hub: &Hub, page: &str, side: &str, text: &str) {
-    let Ok(Some(side)) = hub.store.bot(side) else { return };
+/// The last thing a side said on a page that the user hears of by a push.
+pub(super) struct Reply {
+    pub side: String,
+    pub text: String,
+    pub source: AlertSource,
+}
+
+/// Nobody has a turn left to take on `page` now: what was said last there is pushed.
+pub(super) fn said_last(hub: &Hub, page: &str) {
+    let reply = hub.rounds.locked().all.get_mut(page).and_then(|state| state.reply.take());
+    if let Some(reply) = reply {
+        alert(hub, page, &reply);
+    }
+}
+
+/// The push for `reply` on `page`.
+pub(super) fn alert(hub: &Hub, page: &str, reply: &Reply) {
+    let Ok(Some(side)) = hub.store.bot(&reply.side) else { return };
     let name = work::side_name(&hub.store, &side.config);
-    if let Err(error) = group::alert(hub, page, (&side.config.id, &name), text, AlertSource::Reply) {
+    if let Err(error) = group::alert(hub, page, (&side.config.id, &name), &reply.text, reply.source) {
         tracing::warn!(page, error = format!("{error:#}"), "couldn't alert an answer");
     }
 }

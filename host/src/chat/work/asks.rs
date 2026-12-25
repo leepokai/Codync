@@ -110,7 +110,8 @@ pub fn own_bot(hub: &Hub, owner: &BotConfig, me: &BotConfig, turn: &str, text: &
 /// Where `owner` handed `task` out, as it would look there (`search_history`): none for its own chat.
 fn handed_out_in(hub: &Hub, owner: &BotConfig, task: &Task) -> Option<String> {
     let place = task.chat.group()?;
-    let Some(page) = conversation::get(&hub.store, &place.id) else {
+    let page = conversation::get(&hub.store, &place.id);
+    let Some(page) = page.filter(|page| !conversation::is_group(page)) else {
         return Some(format!("the group \"{}\"", place.name));
     };
     let with = conversation::other_side(hub, &page, owner)?;

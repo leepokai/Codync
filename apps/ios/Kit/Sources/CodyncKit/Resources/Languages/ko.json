@@ -578,6 +578,7 @@
   "Ask {name}": "{name}에게 질문",
   "Queue a message for {name}": "{name}에게 보낼 메시지 대기열에 추가",
   "Ask everyone · @ to ask one bot": "모두에게 질문 · @로 특정 봇 지정",
+  "Nobody had anything to add.": "덧붙일 내용이 있는 봇이 없었습니다.",
   "Reply…": "답장…",
   "Connected through Cloudflare": "Cloudflare를 통해 연결됨",
   "Connected over Wi-Fi or Tailscale": "Wi-Fi 또는 Tailscale로 연결됨",

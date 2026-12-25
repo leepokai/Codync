@@ -68,7 +68,7 @@ mod updates;
 
 pub(crate) use approval_request::card as approval_card;
 pub(crate) use cache_ttl::{KnownCache, known_cache};
-pub use cmd::{Cmd, Refresh, StartedBy};
+pub use cmd::{Cmd, Refresh};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::{
@@ -1058,16 +1058,9 @@ impl Actor {
         if kind != EntryKind::Agent || !self.cfg.is_group_chat() {
             return;
         }
-        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. On a page of
-        // two sides the rules hold each turn by themselves, as they are then: it carries what was said there.
-        let page = self.two_bot_conversation();
-        if page.is_some() {
-            data["sideReply"] = true.into();
-        }
-        let held = match page {
-            Some(page) => crate::chat::rounds::Heard::on(&self.hub, &page.id, self.side()).level(),
-            None => self.hub.ceilings.access(&self.cfg.id),
-        };
+        // The rules hold each turn there by themselves, as they are then: it carries what was said there.
+        let Some(page) = self.shared_page() else { return };
+        let held = crate::chat::rounds::Heard::on(&self.hub, &page.id, self.side()).level();
         if held.is_ceiling() {
             crate::chat::work::level::stamp(data, held);
         }

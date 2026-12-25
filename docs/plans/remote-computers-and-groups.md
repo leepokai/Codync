@@ -461,7 +461,7 @@ computers in a shared network.
 - **Writing from a member computer** (**decided**), while the owner is online: (1) the user writes in the group from a
   member computer's client: its host forwards the message to the owner as a group letter, the owner stores it as the
   user's ("from desk") and runs the turn order as for a message written there; (2) a member bot posts on its own (a
-  report or follow-up coming due, [speaking up by itself](../features/groups-and-replies.md#speaking-up-by-itself), or
+  report or follow-up coming due, [what comes back](../features/groups-and-replies.md#what-comes-back-to-a-group), or
   after a routine run): its host forwards it the same way and the owner's room
   takes it as that bot's line. **Proposed** for the owner away: the member host keeps the message in a queue of its
   own (kept in its database, so a restart doesn't lose what the user typed) and delivers it when the owner is back;

@@ -614,6 +614,10 @@ fn record_waiting(c: &mut Change<'_>, tx: &Transaction<'_>, page: &Page, last: i
         work: None,
         divider: None,
         sides: BTreeMap::new(),
+        panels: Vec::new(),
+        spoke: None,
+        replies: 0,
+        limited: false,
     })
 }
 
@@ -715,6 +719,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         } else {
             Via::ToBot
         },
+        depth: 1,
         lead: (request.status == RequestStatus::Queued).then_some(lead),
         hops: request.hops,
         waiter: asker.as_ref().map(|asker| waiting_thread(c, asker)).transpose()?.flatten(),
@@ -1020,7 +1025,7 @@ mod tests {
         db.run("INSERT INTO questions SELECT 'odd', page, round, asked_at, open, '{}' FROM questions", [])
             .run("UPDATE kv SET v = '22' WHERE k = 'schema'", []);
         let store = db.stops();
-        assert_eq!(store.kv_get("schema").as_deref(), Some("25"));
+        assert_eq!(store.kv_get("schema"), Some(crate::store::SCHEMA.to_string()));
         assert!(store.question("fresh").expect("read").is_some());
     }
 
@@ -1509,7 +1514,7 @@ mod tests {
         assert_eq!(found(&store, "late").data[FIELD], "auto");
         assert_eq!(found(&store, "writing").data[FIELD], "auto", "its turn may run on and end with it");
         assert_eq!(kept(&store, "a"), [("Green.", Access::Allow)].map(own));
-        assert_eq!(store.kv_get("schema").as_deref(), Some("25"));
+        assert_eq!(store.kv_get("schema"), Some(crate::store::SCHEMA.to_string()));
     }
 
     /// A host from before pages had a floor keeps the levels of its words beside them, also of those it writes until it
@@ -1612,14 +1617,10 @@ mod tests {
         keys.extend(store.kv_prefix("group.chat."));
         keys.extend(store.kv_prefix("context."));
         keys.sort();
-        let kept = [
-            format!("conversation.fork.{runs}"),
-            format!("conversation.fork.{rooms}"),
-            format!("group.chat.turns.{rooms}"),
-        ];
+        let kept = [format!("conversation.fork.{runs}"), format!("conversation.fork.{rooms}")];
         assert_eq!(keys, kept);
         assert_eq!(found(&store, "ask").data["conversation"]["state"], "failed", "nobody holds that question any more");
-        assert_eq!(store.kv_get("schema").as_deref(), Some("25"));
+        assert_eq!(store.kv_get("schema"), Some(crate::store::SCHEMA.to_string()));
     }
 
     /// Every message on a page of `CODYNC_UPGRADE_DB`, a copy of a real database at an older schema, stays at least as

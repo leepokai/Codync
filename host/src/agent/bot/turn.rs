@@ -653,6 +653,11 @@ impl Actor {
         }
         // The bot talked through send_message, or a reaction (or one it held back) was its whole reply: what it wrote
         // stays in the trace. With a message that joined the turn, either may have answered only what came before it.
+        if matches!(reacted, Reacted::With(_))
+            && let Some(turn) = self.active_group.as_mut()
+        {
+            turn.page.reacts();
+        }
         if !self.joined && (!sent.is_empty() || !matches!(reacted, Reacted::No)) {
             self.last_text = None;
         }
@@ -665,9 +670,9 @@ impl Actor {
             let pass: fn(&str) -> bool =
                 if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::only_passes };
             if text.as_ref().is_some_and(|text| !text.trim().is_empty() && pass(text))
-                && let Some(page) = self.active_group.as_mut().and_then(|turn| turn.page.as_mut())
+                && let Some(turn) = self.active_group.as_mut()
             {
-                page.passes();
+                turn.page.passes();
             }
             if let Some(text) = text.filter(|text| !pass(text)) {
                 let said = crate::chat::group::without_parting_pass(&text);
@@ -1016,17 +1021,10 @@ impl Actor {
         }
         let side = self.side().to_owned();
         let turn = self.active_group.as_mut().filter(|g| !g.fresh)?;
-        let rebuilt = match &turn.page {
-            Some(page) if page.is_cut_off() => return None,
-            Some(_) => rounds::lost_session(&self.hub, turn, &side),
-            None => {
-                turn.fresh = true;
-                // The turn still answers the message it began on: its call and memory were taken from it.
-                let answers = turn.answers.clone();
-                crate::chat::group::refresh(&self.hub, turn, &side).map(|()| turn.answers = answers)
-            }
-        };
-        match rebuilt {
+        if turn.page.is_cut_off() {
+            return None;
+        }
+        match rounds::lost_session(&self.hub, turn, &side) {
             Ok(()) => Some(turn.prompt.clone()),
             Err(error) => {
                 tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "couldn't rebuild a group prompt");
@@ -1063,7 +1061,7 @@ impl Actor {
             TurnSource::Routine
         } else if let Some(group) = &self.active_group {
             match group.asked.kind {
-                crate::chat::group::TurnKind::Room | crate::chat::group::TurnKind::Mentioned => TurnSource::Group,
+                crate::chat::group::TurnKind::Room => TurnSource::Group,
                 // As the same turns in the bot's own chat.
                 crate::chat::group::TurnKind::Report => TurnSource::Host,
                 crate::chat::group::TurnKind::Exchange => TurnSource::Bot,

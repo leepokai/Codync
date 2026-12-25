@@ -173,7 +173,7 @@ impl Fixture {
 
     /// The user's Stop in the request's conversation.
     pub(super) fn stop(&self, receipt: &Value) {
-        crate::chat::group::stop(&self.hub, &self.conversation(receipt));
+        rounds::stop(&self.hub, &self.conversation(receipt));
     }
 
     /// The user answers the card waiting in the request's conversation.
@@ -1035,7 +1035,7 @@ async fn a_threads_question_outlasts_the_pages_patience() {
     asks_own_bot(&f, "and this?").unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(rounds::waits(&f.hub, "thread-u"));
-    crate::chat::group::stop(&f.hub, &talk.id);
+    rounds::stop(&f.hub, &talk.id);
     f.until(|| !rounds::waits(&f.hub, "thread-u") && f.settled(&talk.id)).await;
     assert!(!f.prompts_of("a").iter().any(|p| p.contains("and this?")), "it never began");
     let last = told(&f, "thread-u").last().unwrap()["text"].to_string();
@@ -1240,7 +1240,7 @@ async fn stopping_the_conversation_leaves_an_unread_answer_where_it_was_given() 
     f.until(|| f.prompts_of("a").len() == 1).await;
     let receipt = ask(&f.hub, "a", &chats::id(&page, "a"), "c", "ping").unwrap();
     f.until(|| f.ended(&receipt, "answered")).await;
-    crate::chat::group::stop(&f.hub, &page);
+    rounds::stop(&f.hub, &page);
     let stopped = || !f.hub.runtime(&chats::id(&page, "a")).turn_runs();
     f.until(|| f.settled(&page) && f.unheard().is_empty() && stopped()).await;
     tokio::time::sleep(Duration::from_millis(300)).await;

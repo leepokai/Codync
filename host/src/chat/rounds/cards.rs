@@ -10,7 +10,7 @@ use super::{Due, go, opened_by, watch};
 use crate::agent::bot::message_answer;
 use crate::analytics;
 use crate::chat::decision::{self, ANSWER_WAITS, AnswerWait, Asker, Expiry};
-use crate::chat::group::chats;
+use crate::chat::group::{self, chats};
 use crate::chat::team::conversation;
 use crate::chat::work::level;
 use crate::hub::Hub;
@@ -68,6 +68,12 @@ pub(super) fn waits_for(hub: &Hub, question: &Question) -> bool {
 /// Whether a card of `side`'s on `page` waits on the user, whose alert it had.
 pub(super) fn is_up(hub: &Hub, page: &str, side: &str) -> bool {
     !of_side(hub, page, side).is_empty()
+}
+
+/// The side whose card on `page` waits on the user, of several the newest one's.
+pub(super) fn newest(hub: &Hub, page: &str) -> Option<String> {
+    let card = waiting_on(hub, page).pop()?;
+    place(&card.data).map(|(_, side)| side.to_owned())
 }
 
 /// Changes a card, and its copy with it.
@@ -195,7 +201,7 @@ pub fn choose(hub: &Hub, card: Entry, option: &str) -> Result<Value> {
         "text": choice, "from": "decision", "decisionId": card.id, "decisionChoice": choice, "status": "sent",
         "replyTo": quote(&card),
     });
-    let level = super::group::held_at(&card);
+    let level = group::held_at(&card);
     if level.is_ceiling() {
         level::stamp(&mut data, level);
     }
@@ -292,7 +298,7 @@ pub(super) fn told(hub: &Hub, me: &BotConfig, answer: &str) -> Option<(String, L
     let answer = hub.store.entry(answer)?;
     let card = hub.store.entry(answer.data["decisionId"].as_str()?)?;
     let prompt = crate::agent::bot::answer_prompt(hub, me, &card, &answer);
-    Some((prompt, Levels::of_others(super::group::held_at(&card))))
+    Some((prompt, Levels::of_others(group::held_at(&card))))
 }
 
 /// The turn of `side` that was to read `answer` never began, as the page says: nothing waits for it any more. The side's

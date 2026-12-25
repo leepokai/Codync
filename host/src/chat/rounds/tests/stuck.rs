@@ -45,7 +45,7 @@ async fn a_look_that_finds_all_well_says_nothing_to_the_chat() {
     for said in ["Task \"Build\" (t) looks stuck: it has called", "steer_task", "report_conclusion", "(pass)"] {
         assert!(turn.prompt.contains(said), "{}", turn.prompt);
     }
-    turn.page.as_mut().unwrap().passes();
+    turn.page.passes();
     talk.ends("b", &turn, Ok(None), false);
     assert!(talk.settles(&talk.page));
     assert_eq!(talk.homes_hear(), Vec::<String>::new());
@@ -79,11 +79,11 @@ async fn no_look_goes_quiet_unless_it_said_all_is_well() {
         }),
         ("did something about it", false, |talk, side, mut turn| {
             acted(&talk.hub, &chats::id(&talk.page, side));
-            turn.page.as_mut().unwrap().passes();
+            turn.page.passes();
             talk.ends(side, &turn, Ok(None), false);
         }),
         ("did something about it", true, |talk, side, mut turn| {
-            turn.page.as_mut().unwrap().passes();
+            turn.page.passes();
             talk.ends(side, &turn, Ok(None), false);
         }),
     ];
@@ -102,7 +102,7 @@ async fn no_look_goes_quiet_unless_it_said_all_is_well() {
 async fn a_look_that_never_ran_is_told_and_one_with_nothing_left_to_look_at_isnt() {
     let talk = Talk::stuck();
     talk.flags(false);
-    let (token, due) = talk.hub.rounds.next(&talk.page).unwrap();
+    let (token, due) = talk.next(&talk.page).unwrap();
     turn::over(&talk.hub, &talk.page, token, &due, false, Err(anyhow!("no fork")));
     assert!(talk.settles(&talk.page));
     let heard = talk.wakes_bos_chat();
@@ -147,7 +147,7 @@ async fn a_look_that_asked_goes_on_with_the_answer() {
     assert!(!talk.settles(&talk.page), "its answer is still to come");
     talk.runs(&page, Ok(Some("A long test runs.")));
     let (side, mut turn) = talk.begins(&talk.page);
-    turn.page.as_mut().unwrap().passes();
+    turn.page.passes();
     talk.ends(&side, &turn, Ok(None), false);
     assert!(talk.settles(&talk.page));
     assert_eq!(talk.wakes_bos_chat(), Vec::<String>::new());
@@ -205,7 +205,7 @@ async fn an_answer_to_something_else_takes_nothing_of_what_a_look_found() {
     talk.runs(&talk.page, Ok(Some("Which branch?")));
     talk.runs(&page, Ok(Some("Blue.")));
     let (side, mut turn) = talk.begins(&talk.page);
-    turn.page.as_mut().unwrap().passes();
+    turn.page.passes();
     talk.ends(&side, &turn, Ok(None), false);
     assert!(talk.settles(&talk.page));
     assert_eq!(talk.wakes_bos_chat(), ["Which branch?"]);

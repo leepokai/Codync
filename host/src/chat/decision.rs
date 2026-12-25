@@ -389,7 +389,7 @@ pub async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let here = page.as_ref().map_or(cfg.id.as_str(), |page| page.id.as_str());
     ensure!(
         rt.lane.is_some_and(|lane| lane.chat == here),
-        "request_decision works only in your own chat, or in a conversation of two"
+        "request_decision works only in your own chat, or on a page you take part in"
     );
     let started_at = rt.started_at.ok_or_else(|| anyhow!("no running turn to ask from"))?;
     let data = card_data(args)?;

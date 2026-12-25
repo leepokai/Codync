@@ -36,7 +36,7 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
         && v["data"]["final"] == true
         && e.data["author"].is_string()
         && v["data"]["text"].as_str().is_some_and(long)
-        && conversation::get(store, &e.bot_id).is_some()
+        && conversation::get(store, &e.bot_id).is_some_and(|page| !conversation::is_group(&page))
     {
         v["data"]["foldable"] = true.into();
     }

@@ -21,10 +21,12 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 mod levels;
+mod panels;
 pub mod records;
 mod watches;
 
 pub use levels::Levels;
+pub use panels::{Panel, Picked, Seated, Stands};
 pub use watches::{GoesOn, Look, Looks, Stuck, StuckTurn, Unsaid, Watch};
 
 /// The tables, made with the others (`Store::open`). `rounds_open`: a page has one open round at most. A question is
@@ -71,6 +73,18 @@ pub struct Round {
     /// Where each side of this computer stands in it, by member.
     #[serde(default)]
     pub sides: BTreeMap<String, SideState>,
+    /// Who answers each message the user wrote in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<Panel>,
+    /// The side that last said something in it, or reacted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spoke: Option<String>,
+    /// How many times its sides said something since the user last wrote, which a group's own limit counts.
+    #[serde(default)]
+    pub replies: u32,
+    /// That limit, or the one on rounds, was reached since, as the page says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub limited: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,6 +155,9 @@ pub struct SideState {
     /// What the watchdog has it look at there, until its home heard of that or the round is over.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub watches: Vec<Watch>,
+    /// Who takes part, as its session was last told of each, by member: what changed since is said in its next turn.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub told: BTreeMap<String, String>,
     /// The turn it is in, or what its agent still runs in the background after one ([`Cause::Background`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<Running>,
@@ -292,11 +309,17 @@ pub struct Running {
     /// The home's record that what it reads is of, where that isn't the one of its round ([`records`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
+    /// The user's messages it answers ([`Panel::words`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<String>,
+    /// How many questions on this page led to it ([`Question::depth`]).
+    #[serde(default)]
+    pub depth: u32,
 }
 
 impl Running {
     pub fn of(why: Cause, question: Option<String>, hops: u8) -> Self {
-        Self { why, question, cut: false, follow_up: None, hops, about: None }
+        Self { why, question, cut: false, follow_up: None, hops, about: None, words: Vec::new(), depth: 0 }
     }
 }
 
@@ -391,6 +414,9 @@ pub struct Question {
     pub asked: Levels,
     /// The chain's handoffs so far.
     pub hops: u8,
+    /// How many questions asked on this page led to it, itself included: a group's own limit on rounds counts these.
+    #[serde(default)]
+    pub depth: u32,
     /// The thread whose task waits for its answer, until that is on its way home (`records::News`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiter: Option<String>,
@@ -471,6 +497,8 @@ pub enum Reason {
     Expired,
     /// The other computer, or its mailbox, refused it.
     Refused,
+    /// The user's own limit on the group left no turn for it.
+    Limited,
     /// Nothing ran for it any more, which no path should leave.
     Lost,
 }
@@ -478,7 +506,7 @@ pub enum Reason {
 impl Reason {
     /// Somebody ended it on purpose, rather than it going wrong.
     pub const fn cancels(self) -> bool {
-        matches!(self, Self::Stopped | Self::Over)
+        matches!(self, Self::Stopped | Self::Over | Self::Limited)
     }
 
     /// Whether the words kept with it (`Question::detail`) may be the recipient's agent's or another computer's. Any
@@ -677,14 +705,28 @@ impl Question {
         }
     }
 
-    /// Its message's `data.request`.
-    fn shown(&self) -> Value {
-        let mut request = json!({"id": self.id, "from": self.asker, "to": self.recipient, "state": self.word()});
+    /// How it stands for its recipient, in its message's `data.request.to`.
+    fn stands(&self) -> Value {
+        let mut to = json!({"id": self.recipient, "state": self.word()});
         if let Some(detail) = &self.detail {
-            request["detail"] = detail.as_str().into();
+            to["detail"] = detail.as_str().into();
         }
-        request
+        to
     }
+}
+
+/// The `data.request` of the message that asks `asked`: whom, each with how it stands, and how all of it does (one that
+/// waits comes first, then one that failed).
+fn request(asked: &[Question]) -> Value {
+    let to: Vec<Value> = asked.iter().map(Question::stands).collect();
+    let newest = |of: State| asked.iter().rfind(|q| q.state == of);
+    let all = [State::Waiting, State::Failed, State::Answered, State::Passed].into_iter().find_map(newest);
+    let (Some(first), Some(all)) = (asked.first(), all) else { return Value::Null };
+    let mut request = json!({"id": first.id, "from": first.asker, "to": to, "state": all.word()});
+    if let Some(detail) = &all.detail {
+        request["detail"] = detail.as_str().into();
+    }
+    request
 }
 
 /// Where `asker` asks something from: a `page` here, or, asked from no page, its own chat or thread, or what
@@ -836,7 +878,8 @@ impl Store {
 #[derive(Default)]
 pub struct News {
     pub shown: Vec<Shown>,
-    /// The pages that are held to another level than before, by the round that is open there.
+    /// The pages that are held to another level than before by the round that is open there, or where somebody else
+    /// answers now.
     pub releveled: Vec<String>,
 }
 
@@ -891,6 +934,10 @@ impl Change<'_> {
             work: None,
             divider: Some(self.divider(page, n)?),
             sides: self.newest_round(page)?.map(|last| last.owing()).unwrap_or_default(),
+            panels: Vec::new(),
+            spoke: None,
+            replies: 0,
+            limited: false,
         };
         self.save_round(&round)?;
         Ok((round, true))
@@ -918,7 +965,7 @@ impl Change<'_> {
     }
 
     pub fn save_round(&mut self, round: &Round) -> Result<()> {
-        let of = |open: &Round| (open.level(), open.sides.values().any(|side| side.own_row));
+        let of = |open: &Round| (open.level(), open.sides.values().any(|side| side.own_row), open.answering());
         let held = |c: &Self| anyhow::Ok(c.open_round(&round.page)?.as_ref().map(of).unwrap_or_default());
         let before = held(self)?;
         self.tx.execute(
@@ -994,13 +1041,20 @@ impl Change<'_> {
                 serde_json::to_string(question)?
             ],
         )?;
-        let request = question.shown();
+        let request = request(&self.asked_in_one(question)?);
         self.edit(&question.entry, |data| {
             let changed = data["request"] != request;
             data["request"] = request;
             changed
         })?;
         self.show(&question.page, question.round)
+    }
+
+    /// The questions that `question`'s message asks, itself included: one for each of its recipients.
+    pub fn asked_in_one(&self, question: &Question) -> Result<Vec<Question>> {
+        let mut asked = questions_of(self.tx, &question.page, question.round)?;
+        asked.retain(|q| q.entry == question.entry);
+        Ok(asked)
     }
 
     /// Changes entry `id` where `edit` says it did; one that is gone stays gone.
@@ -1092,6 +1146,7 @@ mod tests {
                 back: Back::Home { home: "asker".to_owned(), bot: "asker".to_owned() },
                 asked: Levels::default(),
                 hops: 1,
+                depth: 1,
                 waiter: None,
                 begun: false,
                 under_way: None,

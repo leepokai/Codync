@@ -778,7 +778,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     let hung = hub.work.hung.locked().remove(&cfg.id);
     // The host stopped it, not the user: its task owes a report and has none. One that came after all stands.
     let outcome = if hung && !matches!(outcome, Outcome::Done(Some(_))) { Outcome::Done(None) } else { outcome };
-    // A group chat has no task: its turn's end is the room's (`chat::group`), or its page's, which waits for what the
+    // A group chat has no task: its turn's end is its page's, which waits for what the
     // turn left running (`rounds::ended`).
     let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else {
         let Some((page, side)) = conversation::of_fork(&hub.store, &cfg.id) else { return false };
@@ -1320,8 +1320,7 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
 }
 
 /// Sends what `task` came to where its source reads it: the bot's own work, to its side of the conversation it was
-/// handed out in, else of the one with the thread (`chat::rounds`), or in the group it was started from
-/// (`chat::group::speak`); a routine run, as the routine's message there, and once that was posted, as the bot's own
+/// handed out in, a group too, else of the one with the thread (`chat::rounds`); a routine run, as the routine's message there, and once that was posted, as the bot's own
 /// work (a message reopened it, `sources::run_over`); a thread the user started, nowhere (they read it there). A
 /// report that can't be handed on stays on its task for the next host start.
 fn deliver(hub: &Hub, bot: &str, task: &Task) {
@@ -1342,9 +1341,6 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
 fn hand_on(hub: &Hub, bot: &str, task: &Task, report: Report) {
     let chat = report.from.chat.clone();
     let page = match chat.group() {
-        Some(room) if conversation::get(&hub.store, &room.id).is_none() => {
-            return group::speak::report(hub, bot, room, report);
-        }
         Some(page) => Some(page.id.clone()),
         None => with_thread(hub, bot, task),
     };
@@ -1362,8 +1358,7 @@ fn hand_on(hub: &Hub, bot: &str, task: &Task, report: Report) {
     conclusion::report_home(hub, bot, page.as_deref(), &report);
 }
 
-/// The page `bot`'s fork looks at `task` on while it works: the one it was handed out from, else that of the two. A
-/// group of several has no page of the bot's.
+/// The page `bot`'s fork looks at `task` on while it works: the one it was handed out from, else that of the two.
 fn page_of(hub: &Hub, bot: &str, task: &Task) -> Option<String> {
     let page = task.chat.group().filter(|room| conversation::get(&hub.store, &room.id).is_some());
     page.map_or_else(|| with_thread(hub, bot, task), |page| Some(page.id.clone()))

@@ -209,7 +209,7 @@ async fn a_choice_whose_turn_couldnt_start_waits_no_more() {
     let card = talk.asks_the_user(&side, "Which colour?").unwrap();
     talk.presses(&card, "Red").await.unwrap();
     talk.ends(&side, &turn, Ok(Some("I asked the user.")), false);
-    let (token, due) = talk.hub.rounds.next(&talk.page).unwrap();
+    let (token, due) = talk.next(&talk.page).unwrap();
     turn::over(&talk.hub, &talk.page, token, &due, false, Err(anyhow!("no fork")));
     assert_eq!(talk.stands(&card), ANSWERED);
     assert!(talk.entry(&card.id).data[ANSWER_WAITS].is_null() && talk.copy(&card).data[ANSWER_WAITS].is_null());

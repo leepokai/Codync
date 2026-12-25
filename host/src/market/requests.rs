@@ -344,7 +344,7 @@ fn resumed(hub: &Arc<Hub>, e: &Entry, bot: &str) -> Result<String> {
     if !group.iter().any(|m| m == bot) {
         bail!("The bot that asked left the group.");
     }
-    Ok(crate::chat::group::chats::sync(hub, &e.bot_id, &member)?.0)
+    crate::chat::group::chats::sync(hub, &e.bot_id, &member)
 }
 
 #[cfg(test)]
@@ -411,7 +411,7 @@ pub(super) mod tests {
             .unwrap();
         let group = group["id"].as_str().unwrap().to_owned();
         let member = hub.store.bot("bot").unwrap().unwrap().config;
-        let (thread, ..) = crate::chat::group::chats::sync(&hub, &group, &member).unwrap();
+        let thread = crate::chat::group::chats::sync(&hub, &group, &member).unwrap();
         hub.set_runtime(&thread, |r| r.lane = Some(Lane::main(&group)));
         let r = call(
             &hub,

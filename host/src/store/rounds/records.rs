@@ -299,6 +299,8 @@ impl Change<'_> {
     }
 
     fn add_capsule(&mut self, record: &Record, turn: i64, mut to: Value, brought: bool) -> Result<String> {
+        // The user reads a group themselves: what a home has of it is no news to them.
+        let brought = brought && to["group"] != true;
         if brought {
             to["brought"] = true.into();
         }
@@ -458,7 +460,12 @@ impl Change<'_> {
             carries.push(json!({"n": round.n, "topic": title(round), "state": state}));
         }
         let turn = self.max_turn(page)? + 1;
-        let data = json!({"text": "", "style": "round", "round": {"n": n, "carries": carries}});
+        let mut data = json!({"text": "", "style": "round", "round": {"n": n, "carries": carries}});
+        // In a group each message of the user's opens one: it shows once it has something to say.
+        let sql = "SELECT json_extract(config, '$.conversation') IS NULL FROM bots WHERE id = ?1";
+        if self.tx.query_row(sql, [page], |r| r.get(0)).optional()?.unwrap_or(false) {
+            (data["round"]["quiet"], data["removed"]) = (true.into(), true.into());
+        }
         self.add(&Lane::main(page), EntryKind::Notice, turn, &data)
     }
 
@@ -492,7 +499,14 @@ impl Change<'_> {
                 hold(&mut shows, held.access());
             }
         }
-        self.edit(divider, |data| put(&mut data["round"], &shows))
+        self.edit(divider, |data| {
+            let mut changed = put(&mut data["round"], &shows);
+            if data["round"]["quiet"] == true && data["removed"] == true && !data["round"]["topic"].is_null() {
+                data.as_object_mut().map(|data| data.remove("removed"));
+                changed = true;
+            }
+            changed
+        })
     }
 
     /// The round of record `id` had no topic, and what was handed on after it names one: its capsules and its divider

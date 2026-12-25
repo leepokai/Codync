@@ -578,6 +578,7 @@
   "Ask {name}": "Demander à {name}",
   "Queue a message for {name}": "Mettre un message en attente pour {name}",
   "Ask everyone · @ to ask one bot": "Demander à tous · @ pour un seul bot",
+  "Nobody had anything to add.": "Personne n’avait rien à ajouter.",
   "Reply…": "Répondre…",
   "Connected through Cloudflare": "Connecté via Cloudflare",
   "Connected over Wi-Fi or Tailscale": "Connecté via Wi-Fi ou Tailscale",

@@ -41,6 +41,11 @@ impl Hub {
         if cfg.conversation.is_some() {
             v["conversation"] = crate::chat::team::conversation::wire(self, cfg);
         }
+        if cfg.is_group() {
+            // Who has a turn there now or still to come, and which of them goes last and sums up.
+            let open = self.store.open_round(&cfg.id).ok().flatten();
+            v["answering"] = json!(open.map(|round| round.answering()).unwrap_or_default());
+        }
         if !cfg.is_group() {
             v["harnessMemoryShared"] = crate::agent::own_memory::shared(cfg).into();
             v["sharedMemory"] = crate::chat::memory::shared(cfg).into();

@@ -5,39 +5,52 @@
 //! earlier round, or a record, that is held further than the turn, or that would hold where the turn's own words go, is
 //! only said to be there ([`Past`]).
 
+mod asked;
+
 use crate::access::stricter;
-use crate::chat::group::{self, HISTORY_LINES, LINE_CHARS, MESSAGE_IDS, PASS, REACTIONS, WITHHELD, chats};
+use crate::chat::group::{self, HISTORY_LINES, MESSAGE_IDS, PASS, REACTIONS, WITHHELD, chats};
 use crate::chat::team::{self, BotReply, Hold, conversation};
 use crate::chat::{memory, work};
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag, note};
 use crate::store::rounds::records::{CARRIED, stands};
-use crate::store::rounds::{Cause, Concluded, Levels, Question, Reason, Round, SideState, State};
+use crate::store::rounds::{Cause, Concluded, Levels, Panel, Question, Reason, Round, SideState, State};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::Result;
 use codync_agent::acp::truncate;
 use codync_network::Access;
+use std::collections::BTreeMap;
+
+/// How much of an earlier round's message a turn reads.
+const LINE_CHARS: usize = 2000;
 
 /// How much of what was asked a record quotes.
 const QUOTE_BYTES: usize = 300;
 
 /// Where a side's chat for a page is, in its session's instructions (`chat::context`): what holds whatever the page is.
-pub const PAGE: &str = "This is your side of one conversation (with another bot, one of your threads, or someone \
-outside), beside your own chat with the user. It is a chat of yours with your tools, in a session of its own for each \
+pub const PAGE: &str = "This is your side of one conversation (with another bot, one of your threads, someone \
+outside, or a group the user made with several bots), beside your own chat with the user. It is a chat of yours with your tools, in a session of its own for each \
 talk there. The first turn says what the conversation is, who takes part, how to talk there and what was said before; \
 each later turn brings what is new. Everyone there reads your final message, or what you send with send_message or \
-send_file when you send something. Your own chat hears only what you hand it with report_conclusion. Work you start \
+send_file when you send something; an @ in your words wakes nobody there. Your own chat hears only what you hand it with report_conclusion. Work you start \
 here with add_task reports back here, a follow_up you set here comes back here, and so does what the user picks on a \
 request_decision card, which your own chat shows too. Memory: when the talk settles \
 something worth keeping (a decision, who does what, a preference), write it to your memory with edit_memory. Here \
 memory only grows. Don't save the conversation itself, only what is worth knowing later.";
 
 /// How a bot's fork talks on a page. Guidance, not a limit (docs/architecture/overview.md#guide-agents-dont-fence-them).
-const TALK: &str = "Each message to the other side starts a turn there: ask only what you can't go on without, answer \
+const TALK: &str = "Each message to someone here starts a turn of theirs: ask only what you can't go on without, answer \
 in one message, send no thanks, acknowledgements or progress notes, and stop once you have what you need. Answer what \
 you were asked: your final message is the answer. If it takes longer work, hand it out with add_task and say it is \
-under way: its report comes back to you here, and your answer then goes to whoever asked. To ask someone else, call \
-send_message with their address: once everyone you asked has answered or failed, you get one turn with all of it.";
+under way: its report comes back to you here, and your answer then goes to whoever asked. When a fact is missing that \
+someone else should know, ask them instead of guessing: call send_message with their address, or a list of addresses \
+when several should answer the same, at the same time. Once everyone you asked has answered or failed, you get one turn \
+with all of it. Naming someone with @ in your words asks them nothing.";
+
+/// What the fork of a group's member hands its home.
+const FROM_GROUP: &str = "The user takes part here and reads all of it. Your own chat hears only what you hand it with \
+report_conclusion: what it has to know or act on later (something decided, work you took on), one call each, with a \
+short topic, and nothing of small talk.";
 
 /// How a change to a task goes, from a bot's fork.
 const CHANGE: &str = "A change to a task is never a conclusion: it goes into the task with update_task, once it is \
@@ -88,8 +101,8 @@ pub(super) fn rested() -> String {
 
 /// What a turn is for, and what it says of it.
 pub(super) enum Lead<'a> {
-    /// The user wrote.
-    User,
+    /// The user wrote, for those who answer it.
+    User(Option<&'a Panel>),
     Asked(&'a Question),
     /// `question`: what it asked them for.
     Answers {
@@ -123,6 +136,8 @@ pub(super) struct Told<'a> {
     pub for_user: bool,
     /// Its session is new: it has read nothing of this.
     pub whole: bool,
+    /// Others answer the same at this time: what somebody else said after this (a `seq`) is for its next turn.
+    pub until: Option<i64>,
 }
 
 /// A turn's prompt.
@@ -141,6 +156,8 @@ pub(super) struct Words {
     pub whole: bool,
     /// The user's newest message, which a turn on their words answers.
     pub answers: Vec<String>,
+    /// Who takes part, as it says now ([`SideState::told`]).
+    pub told: BTreeMap<String, String>,
 }
 
 /// How much a turn reads of what was said in earlier rounds.
@@ -207,6 +224,10 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
     let lane = Lane::main(&talk.id);
     let after = if whole { 0 } else { state.read };
     let mut lines = hub.store.messages_after(&lane, after, HISTORY_LINES)?;
+    let by_others = |e: &Entry| e.data["author"].is_string() && e.data["author"] != me.id.as_str();
+    if let Some(first) = told.until.and_then(|until| lines.iter().position(|e| e.seq > until && by_others(e))) {
+        lines.truncate(first);
+    }
     let shown = lines.last().map_or(state.read, |e| e.seq.max(state.read));
     let before = match lines.first() {
         Some(first) if lines.len() >= usize::try_from(HISTORY_LINES).unwrap_or(usize::MAX) => {
@@ -252,12 +273,18 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
     // Only the user is left where the other side is gone.
     let with = conversation::other_side(hub, talk, me).unwrap_or_else(|| "the user".to_owned());
     let mut out = Vec::new();
+    let taking_part = taking_part(hub, talk, me);
     if whole {
-        out.push(opening(hub, talk, me, &name, &with));
+        out.push(opening(talk, me, (&name, &with), &taking_part));
         let last = rounds.len().saturating_sub(usize::try_from(CARRIED).unwrap_or(usize::MAX));
         out.extend(records(hub, talk, me, &rounds[last..], &mut past, closed)?);
     } else {
-        out.push(format!("This is your conversation with {with}, as before."));
+        out.push(if conversation::is_group(talk) {
+            format!("This is the group \"{}\", as before.", talk.name)
+        } else {
+            format!("This is your conversation with {with}, as before.")
+        });
+        out.extend(changed(&state.told, &taking_part));
     }
     out.extend(chats::work(hub, me, &talk.id));
     let room = Element::new(Tag::GroupChat).attr("name", &talk.name).attr("with", &with);
@@ -280,8 +307,11 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
     // What it read of earlier rounds goes with what it sends on, also where this computer's own row alone, which doesn't,
     // held it as strictly.
     let hold = hold.joined(Hold::message(past.read.strictest()));
+    // What the user wrote is read by who else answers it.
+    let (before, after) = if for_user { (Some(lead.clone()), None) } else { (None, Some(lead.clone())) };
+    out.extend(before);
     out.push(room.to_string());
-    out.push(lead.clone());
+    out.extend(after);
     out.push(format!("It's your turn, {name}."));
     let user = lines.iter().rev().find(|e| e.kind == EntryKind::User.as_str());
     Ok(Words {
@@ -293,53 +323,90 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
         left_out: past.left_out,
         whole,
         answers: user.map(|e| e.id.clone()).into_iter().collect(),
+        told: taking_part,
     })
 }
 
-/// What the page is, who takes part besides `me` (`name`), who talks there with `with`, and how to talk there.
-fn opening(hub: &Hub, talk: &BotConfig, me: &BotConfig, name: &str, with: &str) -> String {
-    let mut out = vec![
-        format!(
-            "You are {name}, here to talk for your own {}, in your conversation with {with}. Everyone here reads the \
-             same messages, the user too, who may write here.",
-            if me.is_thread() { "thread" } else { "chat" },
-        ),
-        "Taking part:".to_owned(),
-        format!("- {name} (you)"),
-    ];
-    let peer = talk.conversation.as_ref().and_then(|c| c.peer.as_ref());
-    if let Some(peer) = peer {
-        out.push(format!("- {}, not one of the bots here: bot:{}", peer.name, peer.id));
+/// Who takes part in `talk` besides `me` and the user, by id: a line on each, with the address it is reached at.
+fn taking_part(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> BTreeMap<String, String> {
+    let mut all = BTreeMap::new();
+    if let Some(peer) = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()) {
+        all.insert(peer.id.clone(), format!("{}, not one of the bots here: bot:{}", peer.name, peer.id));
     }
     for side in talk.members.iter().filter(|m| **m != me.id) {
         let Some(row) = hub.store.bot(side).ok().flatten() else { continue };
         let (other, called) = (&row.config, conversation::seen(hub, talk, me, side));
         let task = (other.owner() == me.id).then(|| work::conversation_task(&hub.store, other)).flatten();
-        out.push(match task {
-            Some((task, _)) => format!("- {called}, your thread: thread:{task}"),
-            None if me.owner() == other.id => format!("- {called}, your bot"),
+        let line = match task {
+            Some((task, _)) => format!("{called}, your thread: thread:{task}"),
+            None if me.owner() == other.id => format!("{called}, your bot"),
             None if other.is_thread() && other.owner() == me.owner() => {
-                format!("- {called}, another of your bot's threads")
+                format!("{called}, another of your bot's threads")
             }
             // It asks, and is answered, under its bot's address.
             None if other.is_thread() => {
-                format!("- {called}, a thread of {}'s: bot:{}", hub.bot_name(other.owner()), other.owner())
+                format!("{called}, a thread of {}'s: bot:{}", hub.bot_name(other.owner()), other.owner())
             }
             None => {
                 let about = other.description.trim();
                 let about = if about.is_empty() { String::new() } else { format!(" ({about})") };
-                format!("- {called}, another of the user's bots{about}: bot:{}", other.id)
+                format!("{called}, another of the user's bots{about}: bot:{}", other.id)
             }
-        });
+        };
+        all.insert(side.clone(), line);
     }
+    all
+}
+
+/// Who joined, left or goes by something else since a session was `told`.
+fn changed(told: &BTreeMap<String, String>, now: &BTreeMap<String, String>) -> Option<String> {
+    if told.is_empty() {
+        return None;
+    }
+    let new = now.iter().filter(|(id, line)| told.get(*id) != Some(line)).map(|(_, line)| format!("- {line}"));
+    let gone = told.iter().filter(|(id, _)| !now.contains_key(*id)).map(|(_, line)| format!("- no longer: {line}"));
+    let lines: Vec<String> = new.chain(gone).collect();
+    (!lines.is_empty()).then(|| format!("Who takes part here changed:\n{}", lines.join("\n")))
+}
+
+/// What the page is, who takes part (`others`) besides `me` (`name`), who talks there with `with`, and how to talk there.
+fn opening(talk: &BotConfig, me: &BotConfig, (name, with): (&str, &str), others: &BTreeMap<String, String>) -> String {
+    let in_group = conversation::is_group(talk);
+    let mut out = vec![
+        if in_group {
+            let about = talk.description.trim();
+            let about = if about.is_empty() { String::new() } else { format!(" ({about})") };
+            format!(
+                "You are {name}, here to talk for your own chat, in the group \"{}\"{about}, which the user made and \
+                 takes part in. Everyone here reads the same messages.",
+                talk.name
+            )
+        } else {
+            format!(
+                "You are {name}, here to talk for your own {}, in your conversation with {with}. Everyone here reads \
+                 the same messages, the user too, who may write here.",
+                if me.is_thread() { "thread" } else { "chat" },
+            )
+        },
+        "Taking part:".to_owned(),
+        format!("- {name} (you)"),
+    ];
+    // In the page's own order, which the user set.
+    let ids = talk.members.iter().filter(|id| others.contains_key(*id));
+    let outside = others.keys().filter(|id| !talk.members.contains(*id));
+    out.extend(outside.chain(ids).filter_map(|id| others.get(id)).map(|line| format!("- {line}")));
     out.push("- the user".to_owned());
     out.push(String::new());
     if me.is_thread() {
         out.push(ANSWER.to_owned());
     } else {
         out.push(TALK.to_owned());
-        out.push(CHANGE.to_owned());
-        out.push(hand_on(memory::on(me)));
+        if in_group {
+            out.push(FROM_GROUP.to_owned());
+        } else {
+            out.push(CHANGE.to_owned());
+            out.push(hand_on(memory::on(me)));
+        }
         out.push(format!(
             "You may answer from what you know of your own chat with the user: share what is needed here and no more. \
              {REACTIONS}"
@@ -419,7 +486,7 @@ impl Lead<'_> {
             Self::Asked(question) => question.entry == e.id,
             Self::Answers { replies, .. } => replies.iter().any(|reply| reply.brings(e)),
             Self::Choice { answer, .. } => *answer == e.id,
-            Self::User | Self::Work { .. } | Self::Made(_) => false,
+            Self::User(_) | Self::Work { .. } | Self::Made(_) => false,
         }
     }
 
@@ -435,10 +502,10 @@ impl Lead<'_> {
             None => String::new(),
         };
         match self {
-            Self::User => format!(
-                "The user wrote here. Answer if you have something worth adding, or reply exactly \"{PASS}\" if you \
-                 don't."
-            ),
+            Self::User(panel) => {
+                let others_here = talk.members.iter().any(|m| *m != me.id);
+                asked::lead(*panel, &me.id, others_here, |id| conversation::seen(hub, talk, me, id))
+            }
             Self::Asked(question) => team::question_prompt(hub, question, hold.access()),
             Self::Answers { replies, question } => {
                 let lines: Vec<String> = replies.iter().map(BotReply::line).collect();

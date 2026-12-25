@@ -184,7 +184,6 @@ pub struct Hub {
     /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
     pub control: crate::chat::team::control::Control,
     pub work: crate::chat::work::Work,
-    pub groups: crate::chat::group::Rooms,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
     /// Whose turn it is on every page of two sides (`chat::rounds`).
@@ -294,7 +293,6 @@ impl Hub {
             team_writes: crate::chat::manage::Writes::default(),
             control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
-            groups: crate::chat::group::Rooms::default(),
             conversations: Mutex::new(()),
             rounds: crate::chat::rounds::Rounds::default(),
             taken_home: Mutex::new(HashMap::new()),

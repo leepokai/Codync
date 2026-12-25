@@ -17,9 +17,9 @@ quotes itself.
 ## Data (all over the existing sync: `bot` and `entry` events)
 
 - Bot: `kind` (`agent` | `group`), `members` (group: one or more distinct agent bot IDs on the
-  same computer; no nested groups), `workingChat` (where the running turn talks; a member's room turns run in its chat in the group, so they
+  same computer; no nested groups), `workingChat` (where the running turn talks; a member's turns there run in its chat in the group, so they
   show on the group, not on the member). A group's
-  `status` / `activity` are its busy member's (`"Alice: Writing a reply…"`); its `lastMessage`
+  `status` / `activity` are its busy members' (`"Alice: Writing a reply…"`, or all their names); its `lastMessage`
   names who spoke (`"Alice: …"`).
 - Entry: `data.author` (the bot that wrote it; every agent-made entry has one); on a reply,
   `data.replyTo = {id, author, text}`: the answered message, who wrote it (`"user"` or a bot
@@ -43,92 +43,78 @@ quotes itself.
 | `deleteBot` | `botId` | A group's bots stay. A deleted bot leaves its groups. |
 | `reorderBots` | `ids` | The roster as the user dragged it, top first; groups count as rows. See [bot order](computer-order.md#bot-order). |
 | `renameSection` | `from, to` | Every row in section `from` moves to `to`, groups too; an existing name merges them, `null` removes the section. See [bot order](computer-order.md#bot-order). |
-| `stop` | `botId` | For a group: ends its room turn and stops members working in it. |
+| `stop` | `botId` | For a group: ends every turn there and what waits. |
 | `react` | `entryId, emoji` | Toggles the user's reaction on a chat message (`data.reactions`, oldest first, at most 8). A reacted-to message never turns unread again. The bot isn't told, except in a group, where members see reactions on the room lines they're shown. Bots react themselves with the `chat` server's `react` ([bot reactions](chat-messages.md#bot-reactions)). |
 | `respondPermission` | `entryId, optionId?` | Routed to `data.author`, so cards in a group reach the bot that asked. |
 | `markRead` | `botId` | A chat's bot id reads the chat; a thread bot's id marks that thread seen (`work::mark_seen`: its white or red dot goes, amber stays until answered; [read state](../design/notification-dots.md#read-state)). A no-op when nothing arrived since it was last read (a waiting permission card stays counted, `waiting` of `unread`), so clients call it whenever a chat or thread is on screen. `send` marks its chat read, but not a thread. |
 
-## How a group answers (`host/src/chat/group.rs`, `group/rooms.rs`, Grok Bot's design)
+## Who answers
 
-- The user's message starts a *room turn* in the group: rounds go on while members @-mention someone who hasn't
-  spoken since. The group's **Limits** card (its `limits.groupRounds`, `groupReplies`; off by default, 3 rounds and
-  10 replies unless moved: [usage brakes](usage-limits.md#usage-brakes)) stops it sooner, with an info notice in the
-  room ("The room stopped after {count} rounds, its limit in the group's settings.", or replies) and
-  `group_turn_limited`.
-- Who answers the first round: the members the user @-mentioned (full name, name without
-  spaces, or first word; `@all` / `@everyone`) or replied to, or everyone if none is. A reply to
-  a member's message counts like `@`-mentioning it.
-- Typing `@` lists the group's members above the box, filtered by what follows it: each row shows
-  the face, name and description, in the same list as the `/` commands
-  ([marketplace](marketplace.md#commands)). On the desktop, with the caret at the end of the
-  draft, ↑/↓ move the highlight and Tab or Return picks it, and Escape hides the list until the
-  draft changes; on the phones a tap picks. A member's full name and its space end the list, so
-  the next Return sends, and Return on a whole `@all` / `@everyone` sends, since the list doesn't
-  offer them. The terminal has no `@` list: you type the name.
-- Who answers a later round: only the members another member @-mentioned in this room turn
-  (a member's `@all` / `@everyone`: all the others) and who haven't spoken or been asked since
-  (one that passed after seeing the mention isn't asked again). Nobody named,
-  and the room turn ends after the round: a member brings a teammate in by naming it, and a
-  `(pass)` costs no extra rounds. Members speak one at a time; each round starts one member later.
-- A member's chat in the group lists every tool of its own chat. `send_message` to `bot:<id>` is refused there
-  (`work::acting_as`, `group_message_bot_refused`), with a message telling it to @-mention instead (a
-  [two-bot conversation](#two-bots-conversations) takes it). `send_file` and `publish_artifact` post in the room as the bot's messages, like `send_message` (the artifact is the bot's, in its Library; a file is saved with the bot's, `readFile` reads it from the room). Members @-mention each other ([bot collaboration](bot-collaboration.md)).
-  `follow_up` works and comes back to the group ([follow-ups](follow-ups.md)); `add_task` and the rest of the box's
-  tools work as in its own chat ([starting work from a group](#starting-work-from-a-group)).
-- A group's `description` ("About") tells its members what the room is for.
-- A member answers in its **chat in the group** (`host/src/chat/group/chats.rs`), never in its
-  own chat: another chat of the bot's, with the tools, rules and instructions of its own chat. It is a side row of the
-  bot's (`groupchat-<group>.<member>`, `BotConfig::is_group_chat`, `store::is_side_id`) with its own actor, agent
-  process and session, outside the bot's box (no task, no seat under `maxThreads`, never
-  ended by the dispatcher; while it works the member's Details list it under **Threads**, apart from the seated threads with an info button, `bot.groupChats`,
-  [work](work.md#in-the-apps)). So the room never waits for the member's own chat, and the member's own
-  chat (and its threads, routines and watchdog) never waits for the room. One per (member,
-  group); its session goes on across room turns so it remembers the room, and starts over after 60
-  room turns (`MAX_TURNS`), between them (never under an overdue reply still running). A turn whose session is
-  new (that one, or a reload that failed, or a new agent) reads the room's recent lines, not only those
-  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it. Every new session of it is [a fork of the member's own chat](bot-collaboration.md#how-a-conversations-session-begins), or is told that chat when it [can't be one](agent-fallback/session-that-cant-fork.md); in a two-bot conversation it starts over with every [round](conversations.md#rounds).
-  It carries the bot's own chat instructions (`context::render_bot`) with the `GROUP` paragraph in place of the
-  own chat's "Other conversations" one: it is the bot's chat in one group, beside its own chat; how turns read; who
-  sees what; `(pass)`; @-mention, not `send_message` to `bot:<id>`; work and follow-ups come back here; and what to keep in memory
-  ([context and memory](context-and-memory.md#memory-hostsrcchatmemory-crate-hostcratesmemory)). It runs on the bot's own agent and settings, copied from the bot
-  before each room turn and as soon as the bot's setup changes (an approval turned to Ask holds at once), with the
-  `team` and `routines` servers mounted as in the own chat; it gets computer use and Manage the team when the bot has
-  them, under the computer lock and the team lock ([work](work.md)). Each prompt opens with the work the bot has under
-  way (`chats::work`); what is said in the bot's own chat after the fork isn't told.
-  The prompt goes on with who's in the room and what was said since it last spoke there, framed as a
-  `<group_chat name="<name>" with="…">` tag holding a `<room_message>` per line. Each `send_message` posts in the room as the member; the room reads the
-  messages it sent, or its final reply when it sent none (`cited()` scans every agent message of the turn for
-  @-mentions). Replying `(pass)`, whatever closes it, says nothing (`group::only_passes`); a reply that says something and then passes too ("Done. (pass)") shows
-  without the token, here and in a bot's own chat (`group::without_parting_pass`, `parting_pass_cut`). A round where nobody speaks ends the room turn. A member can also
-  react to someone's message (`react(emoji, to?)`), so it can agree with a reaction and pass.
-  Each room line is a `<room_message id from>` with its message's id, which `quote` on a user message or `reply_to` on a file takes (`group::line`), and
-  carries its reactions (`<room_message id="…" from="Ann">` then `Shipped. (reactions: User 👍, Ben 🎉)`), and a
-  reply its quote (a `<replying_to>` inside the user's line).
-- A member that runs longer than 10 minutes counts as a pass and the room moves on; its answer
-  still lands in the room when it's done. Such a late answer that @-mentions teammates gets a
-  *late room turn*: it asks the members named from that answer on who haven't spoken or been asked
-  since, then goes on like any room turn. It starts right away when no room turn runs, or as the
-  running one ends (a newer message of the user's drops it). Up to 3 late room turns follow one
-  user message, and none after the group's Stop until the user writes again.
-- Stop in the member's own chat stops only that chat; the group's Stop ends the room turn and
-  whatever the members' chats there do (the work a card they raised goes on with too).
-- A new message in the group, or Stop, ends a running room turn before its next speaker.
-- Tool calls, thoughts and permission cards of a member's group turn are written to the
-  group (`author`: the member, never its chat there), not to the member's own chat. A card's answer
-  reaches the group chat that asked: `work::card_actor` maps a group card's author to its chat there.
-  A group's `status` / `activity` are its members' chats' there. One "done" push per room turn.
-- What the user says in a group reaches the member's dreaming as the user's words, with what the user says on its calls
-  and the member's own replies there (`Store::conversation_since` reads the groups it is in), add-only:
-  dreaming drops a removal that cites a group's message, so a room can add to memory but not
-  take a line out. The member's chat in the group writes what the room settles to memory itself
-  ([context and memory](context-and-memory.md)). The member's own chat doesn't hold what was said in the room: it
-  knows what memory holds by then, and the tasks started there through the shared event box
-  ([starting work from a group](#starting-work-from-a-group)).
-- Files sent to a group are kept in the group's data folder (`~/.codync/bots/<group>/uploads`);
-  each member's prompt lists their paths under the user's line.
-- Voice calls work in a group: each final reply is read with its speaker's name, a member's
-  pending permission card is announced (a group has no status of its own), and the realtime
-  operator is told the room's members.
+The same on every page, a group's and one that bots share (`host/src/chat/rounds/panel.rs`). The user picks by tagging:
+
+| The user's message | Who answers |
+|---|---|
+| Tags nobody | One: whoever's [card](conversations/cards.md) waits there, else the last that spoke there (a reaction counts), else the first in the list. When it passes or fails, the next in the list gets the message. When all passed, the page says so in one quiet line |
+| Tags one | That one alone |
+| Tags several | Those alone. The one tagged last waits for the others, who answer at the same time and don't see each other's answers; then it reads them all and gives its own view |
+| `@all`, `@everyone` | Everybody. A side tagged beside it goes last, else the one that would answer if nobody were tagged |
+
+- **What counts as a tag**: `@` and the member's full name, its name without spaces, or its first word. Answering a
+  message of a member's tags it too, before anything typed: replying to Ann and typing `@Ben` has Ben go last. One tagged
+  twice stands where it was tagged last.
+- **Bots don't tag.** What a bot writes wakes nobody; it asks with `send_message`. An `@` in its answer that asked
+  nobody counts as `stray_mention`.
+- **The one that goes last** starts once everybody before it answered, passed or failed, or after ten minutes without them
+  (`MEMBER_TIMEOUT`); a later answer still lands on the page. When it fails, nobody takes over: the answers are there,
+  and the user can tag somebody to sum them up.
+- **A new message** interrupts nobody. It goes before what hasn't started, and who it asks doesn't depend on who was
+  asked before.
+- **What each is told** (`rounds/opening/asked.rs`) is [guidance](../design/agent-collaboration-research/our-own-test.md#the-guidance):
+  who else answers, to start with what only it knows, to name one thing against its view, to change no files before the
+  last one has spoken, and to ask whoever knows instead of guessing.
+- **Clients** show who is busy from the row's `answering` (`[{bot, working, sumsUp}]`), in the order they were asked.
+- **A group's Limits** (`limits.groupRounds`, `groupReplies`, off by default, 3 and 10 unless moved: [usage
+  brakes](usage-limits.md#usage-brakes)) count from the user's last message: how deep bots ask each other, and how many
+  answers there are, running ones included. One place is kept for the one that goes last. What doesn't fit gets no turn,
+  and the group shows one notice (`group_turn_limited`).
+- Typing `@` lists the members above the box, filtered by what follows it: each row shows the face, name and
+  description, in the same list as the `/` commands ([marketplace](marketplace.md#commands)). On the desktop, with the
+  caret at the end of the draft, ↑/↓ move the highlight and Tab or Return picks it, and Escape hides the list until the
+  draft changes; on the phones a tap picks. A member's full name and its space end the list, so the next Return sends,
+  and Return on a whole `@all` / `@everyone` sends, since the list doesn't offer them. The terminal has no `@` list: you
+  type the name.
+
+## A member in a group
+
+A group runs in [rounds](conversations.md#rounds), like every page. A member answers in its **chat in the group**
+(`host/src/chat/group/chats.rs`): a [fork](bot-collaboration.md#how-a-conversations-session-begins) of its own chat, made
+anew in every round, with that chat's tools, rules and instructions. It is a side row of the bot's
+(`groupchat-<group>.<member>`, `store::is_side_id`) with its own actor, agent process and session, outside the bot's box
+(no task, no seat under `maxThreads`), so neither chat waits for the other.
+
+- It runs on the bot's own agent and settings, copied before each turn and as soon as the bot's setup changes (an
+  approval turned to Ask holds at once), with computer use and Manage the team when the bot has them.
+- A group's `description` ("About") tells its members what it is for.
+- **It asks others** with `send_message`: a member is asked in the group, with the answer there, and somebody outside on
+  the page they share ([bot collaboration](bot-collaboration.md)). `send_message`, `send_file` and `publish_artifact`
+  without a recipient post in the group as the member.
+- `(pass)` says nothing (`group::only_passes`); an answer that ends in it shows without it
+  (`group::without_parting_pass`, `parting_pass_cut`). It can react to a message and pass, to agree without words.
+- Each message it reads is a `<room_message id from>`, whose id `quote` and `reply_to` take, with its reactions and the
+  quote of a reply (`group::line`).
+- Tool calls, thoughts and cards are written to the group (`author`: the member). A card's answer reaches the chat that
+  asked (`work::card_actor`). A group pushes once a round, with the last answer.
+- What it is worth taking home it hands its own chat with `report_conclusion`, like any fork. A group's record lights no
+  dot there: the user reads the group.
+- What the user says in a group reaches the member's dreaming as the user's words, add-only: dreaming drops a removal
+  that cites a group's message, so a group can add to memory but not take a line out.
+- Files sent to a group are kept in its data folder (`~/.codync/bots/<group>/uploads`); each member's prompt lists their
+  paths under the user's line.
+- **Stop** in the group ends every turn there and what waits, the one that goes last included. Stop in a member's own
+  chat stops that chat alone. A host that restarts goes on with each turn that was cut off, once, and with what hadn't
+  started.
+- Voice calls work in a group: each answer is read with its speaker's name, a member's pending card is announced, and the
+  operator is told the members.
 
 ## Two bots' conversations
 
@@ -141,11 +127,10 @@ It isn't `hidden`; its unread doesn't count toward badge totals, its waiting car
 `createBot` with the same two members: the user's own group of them is another chat.
 
 Everything a group does works in it (composer, attachments, reply, reactions, `@`, cards), but it runs in
-[rounds](conversations.md#rounds), not in room turns:
+[rounds](conversations.md#rounds), as a group does:
 
-- A question wakes only whom it asks. @-mentions between the bots call no one.
-- Your message is answered once: by those you @-mention, otherwise by both in turn. With a `peer`, only this
-  computer's bot reads it.
+- A question wakes only whom it asks. What the user writes is answered as in a group ([who answers](#who-answers)). With a
+  `peer`, only this computer's bot reads it.
 - Nothing waiting is dropped when you write: whoever is speaking finishes, your turn is next, then the questions and
   reports that hadn't started.
 - **Stop** also ends its open questions, and whoever asked is told.
@@ -165,56 +150,45 @@ recall any task of the box.
   default project unless `folder` names another. It records the chat it came from (`Task::chat`: `Own`, or
   `Group({id, name})`, apart from `Source`, which decides steering); the wire's `work[].group` comes from it, and the
   apps show it after the thread's status ("From group Crew"; terminal: in the thread's heading). It
-  starts as soon as a seat is free: it doesn't wait for the room turn or for the member's own chat,
-  and the group's Stop doesn't drop it. Refused outside a room turn of the member's chat in that group
+  starts as soon as a seat is free: it doesn't wait for the turn or for the member's own chat,
+  and the group's Stop doesn't drop it. Refused outside a turn of the member's chat in that group
   (`add_task works only while you answer in this group chat`), and like any `add_task` past 20 waiting tasks, with a
   bad title, brief or folder, or under the usage brake.
 - **The brief** is the member's, written from the room's conclusion, standing alone.
 - **The group** gets a line from the member right away (`chat::group::work`): a final agent message, authored by
   the member, whose `data.groupTask` is `{bot, task, title, status: started}` and whose `text` is "Started: <title>"
   for an app that doesn't know the marker; Try again posts it again.
-- **The report** comes back to the member's chat in that group (`work::deliver`, `chat::group::speak::report`), where
-  the member [speaks up](#speaking-up-by-itself) and tells the room how it went. When the member left the group or
+- **The report** comes back to the member's chat in that group (`work::deliver`, `rounds::report`), where
+  the member [tells the group how it went](#what-comes-back-to-a-group). When the member left the group or
   the group was deleted, the report goes to its own chat instead.
 - **The host's end line** comes only when the room would otherwise not see the task end: the report turn said nothing (a
   pass, a failure), the report went to the member's own chat, or the task was stopped, or removed while it waited. It
   has `status` `done`, `failed` or `stopped`, the report's first line (at most 200 characters) as `summary`, and the
   `text` "Finished: <title>", "Couldn't finish: <title>" or "Stopped: <title>" plus that line (`group::work::Line`),
   held as the report is. Skipped once the group is gone or the member left it.
-- Task lines start no room turn, and their words never @-mention anyone into one (`group::work_line`), but members
-  read them as room lines; they move no member's read position in the room (`Store::last_spoke`). The apps word the
+- Task lines wake nobody, but members read them as lines of the group; they move no member's read position in the room (`Store::last_spoke`). The apps word the
   lines in the user's language from `status` and `title` and open the member's task thread on a click or tap, its
   chat once the task left the box (`groupTaskTarget` / `GroupTask.target`); the terminal words them the same way. The
   group's row in the bot list previews the host's English `text`.
 - **The member's own chat** sees the task in its work like any other, through the shared event box, and what the
   room settled through memory.
 - Analytics: `work_added` with `source: group` (its `outcome` the refusal's category), `work_finished` with
-  `fromGroup`, `group_spoke` for the report's turn, and `group_task_opened` (`found`) for the line's click or tap.
+  `fromGroup`, and `group_task_opened` (`found`) for the line's click or tap.
 
-## Speaking up by itself
+## What comes back to a group
 
-A member speaks up in a group without the user writing (`host/src/chat/group/speak.rs`, scheduled by `Rooms::speak`
-in `group/rooms.rs`) when a report of a task it started there, or a [follow-up](follow-ups.md) it set there, comes
-due.
+A report of a task a member started there, a [follow-up](follow-ups.md) it set there and the user's choice on its card
+join the group's open round, or open one, as on every page
+([what comes back](conversations.md#rounds)).
 
-- It is a room turn of its own: right away when no room turn runs, else once the running one ends (after any late
-  room turn waiting). Reports waiting for the same member join one turn; only reports from that group chat do.
-- The user's next message or the group's Stop drops one that hasn't started: a dropped report goes to the member's
-  own chat, and the group gets the host's end line; a dropped follow-up is cancelled ("Follow-up cancelled"). What
-  went wrong before a Try again, or what a dropped task came to, is told in neither.
-- The member speaks first. The members its words @-mention each answer once, and what they say pulls nobody else in.
-  The group's Limits (rounds, replies) apply.
-- A report the member passes on gets the host's end line in the group. One whose turn failed or never ran (its
-  group chat couldn't start, a usage limit, the user wrote or pressed Stop before it began there) goes to the
-  member's own chat, with the end line in the group. A turn the room stopped waiting for (overdue) still comes,
-  however long the member's chat there is busy, and its report counts the same once it is over. A task its
-  report's turn adds carries the report's chain on, so the bot's pause near the usage limit applies there too,
-  its Continue notice in the group.
-- A follow-up due after the member left the group, or the group was deleted, runs in the bot's own chat, its lines
-  there.
-- As in any room turn: the 10-minute member wait, the group's Stop, one "done" push. For analytics (`turn_finished`'s `source`) a
-  report's turn counts as `host` and a follow-up's as `follow_up`, as in the bot's own chat; `group_spoke` records each one (`why`,
-  `outcome`, `fellBack`, `asked`).
+- The member speaks without the user writing. It asks others with `send_message` if it needs them.
+- The user's next message goes first and drops none of it. The group's Stop does: a report goes to the member's own chat,
+  a follow-up is cancelled.
+- A report the member passes on gets the host's end line in the group; one whose turn failed or never ran goes to the
+  member's own chat, with the end line in the group. A task its turn adds carries the report's chain on, so the
+  bot's pause near the usage limit applies there too, its Continue notice in the group.
+- When the member left the group or the group is gone, a report goes to its own chat and a follow-up runs there.
+- For analytics (`turn_finished`'s `source`) a report's turn counts as `host` and a follow-up's as `follow_up`.
 
 ## How a reply reaches the agent (`host/src/chat/prompt.rs` `of_entry`)
 

@@ -578,6 +578,7 @@
   "Ask {name}": "Спросить {name}",
   "Queue a message for {name}": "Поставить сообщение для {name} в очередь",
   "Ask everyone · @ to ask one bot": "Спросить всех · @ — спросить одного бота",
+  "Nobody had anything to add.": "Никому нечего было добавить.",
   "Reply…": "Ответить…",
   "Connected through Cloudflare": "Подключено через Cloudflare",
   "Connected over Wi-Fi or Tailscale": "Подключено по Wi-Fi или Tailscale",

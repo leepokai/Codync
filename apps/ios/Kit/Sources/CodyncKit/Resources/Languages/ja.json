@@ -578,6 +578,7 @@
   "Ask {name}": "{name}に聞く",
   "Queue a message for {name}": "{name} のメッセージをキューに入れる",
   "Ask everyone · @ to ask one bot": "全員に質問する · @ 1 つのボットに質問する",
+  "Nobody had anything to add.": "補足のあるボットはいませんでした。",
   "Reply…": "返事…",
   "Connected through Cloudflare": "Cloudflare経由で接続",
   "Connected over Wi-Fi or Tailscale": "Wi-Fi または Tailscale 経由で接続",

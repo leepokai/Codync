@@ -294,7 +294,13 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<VoiceNoteFailure>,
     },
-    /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the recording pill already ran, so
+    /// A dictation a message box showed is over; `during` is the last phase it showed.
+    DictationEnded {
+        outcome: DictationOutcome,
+        during: DictationPhase,
+        engine: DictationEngine,
+    },
+    /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the dictation bar already ran, so
     /// what was said meanwhile was lost.
     DictationSoundLate {
         delay_ms: u64,
@@ -1154,6 +1160,40 @@ pub enum VoiceFailure {
     Other,
 }
 
+/// How a dictation into a message box ended. `Discarded`: its X. `Interrupted`: another chat, a call, the box went away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationOutcome {
+    Stopped,
+    Sent,
+    Discarded,
+    Interrupted,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationPhase {
+    Downloading,
+    Listening,
+    Transcribing,
+    #[serde(other)]
+    Other,
+}
+
+/// Who wrote a dictation down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationEngine {
+    OnDevice,
+    Openai,
+    Gemini,
+    #[serde(other)]
+    Other,
+}
+
 /// What on-device speech was for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1644,6 +1684,14 @@ mod tests {
             (
                 json!({"event": "voice_note_played", "app": "desktop", "outcome": "failed", "error": "load"}),
                 Event::VoiceNotePlayed,
+            ),
+            (
+                json!({"event": "dictation_ended", "app": "desktop", "outcome": "discarded", "during": "transcribing", "engine": "openai"}),
+                Event::DictationEnded,
+            ),
+            (
+                json!({"event": "dictation_ended", "app": "desktop", "outcome": "sent", "during": "listening", "engine": "on_device"}),
+                Event::DictationEnded,
             ),
             (
                 json!({"event": "dictation_sound_late", "app": "desktop", "delay_ms": 900, "pill_shown": false}),

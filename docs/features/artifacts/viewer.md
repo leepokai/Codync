@@ -39,6 +39,7 @@ the corner on the desktop.
   desktop's `Escape`. A tap on the page doesn't, since that tap is the page's own; one on the box, beside its buttons,
   [stays on the box](../../design/visual-language/glass-over-a-page.md#taps-on-what-floats). Folding waits for the last
   dictated words, and a message already sent with them goes first; when the words fail to come, the box stays open.
+  "Collapse" hides while the [dictation bar](../voice-call/dictation-bar.md) is all the box shows.
 - It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's, with its files and which of its text was
   pasted, also while it is folded: an artifact left with one opens with the box open, without the keyboard.
 - Both are the app's own glass in the app's theme, whatever the page's

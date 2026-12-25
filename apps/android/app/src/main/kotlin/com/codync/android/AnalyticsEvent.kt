@@ -10,6 +10,7 @@ import com.codync.android.core.PairingProblem
 import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.VersionMismatch
 import com.codync.android.core.VersionRefusal
+import com.codync.android.core.VoiceProvider
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
 import java.io.IOException
@@ -263,8 +264,12 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() =
             mapOf("outcome" to JsonPrimitive(if (failure == null) "played" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
     }
+    /** A dictation the message box showed is over: how, in which phase, and who transcribed it, null on device (iOS `dictationEnded`). */
+    data class DictationEnded(val outcome: DictationOutcome, val during: DictationPhase, val provider: VoiceProvider?) : AnalyticsEvent("dictation_ended") {
+        override val properties get() = mapOf("outcome" to outcome.json, "during" to during.json, "engine" to JsonPrimitive(provider?.id ?: "on_device"))
+    }
     /**
-     * Dictation's microphone took [delayMs] to deliver its first sound while the pill already ran: what was said meanwhile
+     * Dictation's microphone took [delayMs] to deliver its first sound while the bar already ran: what was said meanwhile
      * was lost (iOS `dictationSoundLate`).
      */
     data class DictationSoundLate(val delayMs: Long) : AnalyticsEvent("dictation_sound_late") {
@@ -671,6 +676,11 @@ internal enum class LayoutOption(override val wire: String) : CatalogValue {
 internal enum class PreviewError(override val wire: String) : CatalogValue { Load("load"), Content("content") }
 
 internal enum class DevServerUse(override val wire: String) : CatalogValue { Open("open"), Copy("copy") }
+/** [Discarded]: its X. [Paused]: Android's recognizer heard the end of a sentence. [Interrupted]: another chat, a call or the camera. */
+internal enum class DictationOutcome(override val wire: String) : CatalogValue {
+    Stopped("stopped"), Sent("sent"), Discarded("discarded"), Paused("paused"), Interrupted("interrupted"), Failed("failed"),
+}
+internal enum class DictationPhase(override val wire: String) : CatalogValue { Listening("listening"), Transcribing("transcribing") }
 internal enum class VoiceNoteFailure(override val wire: String) : CatalogValue { Load("load"), Playback("playback") }
 
 internal enum class PasteFrom(override val wire: String) : CatalogValue { Field("field"), Menu("menu") }

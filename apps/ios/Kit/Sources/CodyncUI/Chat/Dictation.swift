@@ -16,6 +16,8 @@ struct DictationService {
     var speech = OnDeviceSpeech.live
     /// The open microphone's first sound took this many ms, `Dictation.soundLateMs` or more.
     var soundLate: @MainActor (Int) -> Void = { Analytics.shared.capture(.dictationSoundLate($0)) }
+    /// A dictation the bar showed is over.
+    var ended: @MainActor (AnalyticsEvent.DictationEnd) -> Void = { Analytics.shared.capture(.dictationEnded($0)) }
     var now: @Sendable () -> Date = { .now }
 
     /// The user's setting, this phone's microphone, and their computer on their own key.
@@ -38,12 +40,13 @@ struct DictationService {
 }
 
 /// Dictation into the message box. With on-device speech the words appear as they're recognized, after what was already
-/// typed, until the recording pill's stop; it uses the call's language setting, whose speech model is downloaded the
-/// first time. With a provider picked beside the mic, it records, and the pill's stop has the computer transcribe all
-/// of it with the user's key; the transcript goes after what's in the box by then.
+/// typed, until the bar's stop; it uses the call's language setting, whose speech model is downloaded the
+/// first time. With a provider picked beside the mic, it records, and the bar's stop has the computer transcribe all
+/// of it with the user's key; the transcript goes after what's in the box by then. The bar's X drops the recording and
+/// what it wrote.
 @MainActor @Observable
 final class Dictation {
-    /// What the recording pill shows.
+    /// What the dictation bar shows.
     enum Phase: Equatable {
         case idle
         /// The language's speech model is on its way; nothing is heard yet.
@@ -56,7 +59,7 @@ final class Dictation {
     private(set) var phase = Phase.idle {
         didSet { if (phase == .listening) != (oldValue == .listening) { CallAudioSession.dictating = phase == .listening } }
     }
-    /// When it started listening, for the recording pill's time.
+    /// When it started listening, for the time the bar reads out.
     private(set) var startedAt = Date.now
     /// The microphone's level while listening, 0…1.
     private(set) var level: Float = 0
@@ -74,11 +77,14 @@ final class Dictation {
     @ObservationIgnored private var speech: (listener: SpeechListener, engine: SpeechEngine, lastWordsMissing: Bool)?
     /// Recording for a provider: what the microphone heard (16 kHz mono PCM16), and whose computer transcribes it.
     @ObservationIgnored private var recording: (provider: VoiceProvider, model: BotStore, pcm: Data)?
-    /// Changes the box's text: on-device words replace what follows `before`; a transcript goes after the box as it is then.
+    /// Changes the box's text: on-device words take the place of the earlier ones; a transcript goes after the box as it is then.
     @ObservationIgnored private var edit: (((String) -> String) -> Void)?
-    /// The box when dictation started.
-    @ObservationIgnored private var before = ""
-    /// After the pill's stop, brings the words still on their way: a recording's transcript, or on-device speech's last
+    /// The box's text as on-device words leave it, and what of it is the user's own.
+    @ObservationIgnored private var text = DictatedText(after: "")
+    /// Which engine hears it, a provider or nil for on-device speech, and what ends it: the bar's stop or a send, once asked.
+    @ObservationIgnored private var provider: VoiceProvider?
+    @ObservationIgnored private var asked = AnalyticsEvent.DictationEnd.Outcome.stopped
+    /// After the bar's stop, brings the words still on their way: a recording's transcript, or on-device speech's last
     /// ones. `stop()` cancels it, so no more pieces go out on the user's key.
     @ObservationIgnored private var lastWords: Task<Void, Never>?
     /// Runs once those are in the box (a send while dictating); dropped on a failure or a stop.
@@ -109,24 +115,35 @@ final class Dictation {
         failure = nil
         needsKey = false
         generation += 1
-        before = draft
-        if let provider = service.picked() {
+        text = DictatedText(after: draft)
+        provider = service.picked()
+        if let provider {
             await record(provider, model: model, generation: generation, edit: edit)
         } else {
             await recognize(generation: generation, edit: edit)
         }
     }
 
-    /// The pill shows: it's getting ready, listening, or waiting for a recording's transcript.
+    /// The bar shows: it's getting ready, listening, or waiting for a recording's transcript.
     var busy: Bool { phase != .idle }
 
-    /// The pill's stop, or a send while dictating: on-device speech gives its last words; a recording gets transcribed.
-    /// `done` runs once the words are in the box, not after a failure.
-    func finish(then done: (() -> Void)? = nil) {
+    /// The bar's stop.
+    func finish() { finish(.stopped) }
+
+    /// A send while dictating: `send` runs once the last words are in the box, not after a failure.
+    func finish(thenSend send: @escaping () -> Void) { finish(.sent, then: send) }
+
+    /// On-device speech gives its last words; a recording gets transcribed. `done` runs once they are in the box.
+    private func finish(_ outcome: AnalyticsEvent.DictationEnd.Outcome, then done: (() -> Void)? = nil) {
         // Already waiting for them: `done` waits too, so a second send doesn't go before the words.
         if lastWords != nil {
-            if let done { self.done = done }
-        } else if let speech {
+            guard let done else { return }
+            self.done = done
+            asked = outcome
+            return
+        }
+        asked = outcome
+        if let speech {
             engine.stopMicrophone()
             let generation = generation
             self.done = done
@@ -134,27 +151,26 @@ final class Dictation {
                 await speech.listener.finish()
                 guard generation == self.generation else { return }
                 let done = self.done
-                lastWords = nil
-                stop()
+                end(asked)
                 done?()
             }
         } else if let recording, recording.pcm.count >= Self.minBytes {
             transcribe(recording, then: done)
         } else {
-            stop()
+            end(outcome)
             done?()
         }
     }
 
-    /// `finish(then:)` for folding the box away. A send already waiting for the last words keeps its place: it would be
+    /// `finish()` for folding the box away. A send already waiting for the last words keeps its place: it would be
     /// lost with the box, and folds it itself.
     func finishToFold(_ fold: @escaping () -> Void) {
-        if done == nil { finish(then: fold) }
+        if done == nil { finish(.stopped, then: fold) }
     }
 
     private func transcribe(_ recording: (provider: VoiceProvider, model: BotStore, pcm: Data), then done: (() -> Void)?) {
         let edit = edit
-        stop()
+        close()
         let generation = generation
         phase = .transcribing
         self.done = done
@@ -163,29 +179,42 @@ final class Dictation {
                 let said = try await service.transcribe(recording.pcm, recording.provider, recording.model)
                 guard generation == self.generation else { return }
                 edit? { $0.joined(with: said) }
+                let done = self.done
+                end(asked)
+                done?()
             } catch {
                 guard generation == self.generation else { return }
                 failure = error.localizedDescription
-                self.done = nil
+                end(.failed)
             }
-            phase = .idle
-            lastWords = nil
-            let done = self.done
-            self.done = nil
-            done?()
         }
     }
 
-    /// The pill's X while the speech model downloads: the download stops too.
-    func cancelDownload() {
-        preparing?.cancel()
-        stop()
+    /// The bar's X: nothing dictated stays. The words already in the box leave it, those still on their way never come, a
+    /// send waiting for them is off, and a speech model still downloading stops too; what the user wrote stays.
+    func discard() {
+        if case .downloading = phase { preparing?.cancel() }
+        let edit = edit, text = text
+        end(.discarded)
+        edit? { text.discarded(from: $0) }
     }
 
-    /// Stops now and drops anything still on its way.
-    func stop() { stop(failed: nil) }
+    /// Something else ends it (another chat, a call, the camera): drops anything still on its way.
+    func stop() { end(.interrupted) }
 
-    private func stop(failed failure: SpeechFailure?) {
+    private func end(_ outcome: AnalyticsEvent.DictationEnd.Outcome, failure: SpeechFailure? = nil) {
+        let during: AnalyticsEvent.DictationEnd.Phase? = switch phase {
+        case .idle: nil
+        case .downloading: .downloading
+        case .listening: .listening
+        case .transcribing: .transcribing
+        }
+        if let during { service.ended(AnalyticsEvent.DictationEnd(outcome: outcome, during: during, provider: provider)) }
+        close(failure)
+    }
+
+    /// Lets go of the microphone, the recognizer and everything still on its way.
+    private func close(_ failure: SpeechFailure? = nil) {
         generation += 1
         lastWords?.cancel()
         lastWords = nil
@@ -211,7 +240,7 @@ final class Dictation {
     /// On-device speech couldn't start, or gave up: the words so far stay in the box.
     private func fail(_ failure: SpeechFailure) {
         if speech == nil { service.speech.ended(.dictation, by: nil, failure, lastWordsMissing: false) }
-        stop(failed: failure)
+        end(.failed, failure: failure)
         self.failure = failure.message(in: .dictation)
     }
 
@@ -242,7 +271,7 @@ final class Dictation {
         switch event {
         case .started: break
         case .level(let level): self.level = level
-        case .heard(let words), .said(let words): edit? { [before] _ in before.joined(with: words) }
+        case .heard(let words), .said(let words): edit? { self.text.heard(words, in: $0) }
         case .lastWordsMissing: speech?.lastWordsMissing = true
         case .failed(let failure): fail(failure)
         }
@@ -300,16 +329,16 @@ final class Dictation {
         return true
     }
 
-    /// Another app that takes the audio (a phone call, Siri) ends it as the pill's stop does.
+    /// Another app that takes the audio (a phone call, Siri) ends it as the bar's stop does.
     func interrupted(_ change: AudioInterruption) {
-        if case .began = change { finish() }
+        if case .began = change { finish(.interrupted) }
     }
 
     /// A route change (AirPods) stopped the microphone: it goes on with the new one, or ends with what was said so far.
     private func reopenMic() {
         guard let heard, lastWords == nil, !engine.isRunning, !service.openMic(engine, heard) else { return }
         failure = SpeechFailure.microphone.message(in: .dictation)
-        finish()
+        finish(.failed)
     }
 
     /// The call's audio session (a recording tap on a `.record` session fails on some routes) and `engine`'s microphone.

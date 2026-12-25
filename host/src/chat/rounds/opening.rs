@@ -43,8 +43,8 @@ const TALK: &str = "Each message to someone here starts a turn of theirs: ask on
 in one message, send no thanks, acknowledgements or progress notes, and stop once you have what you need. Answer what \
 you were asked: your final message is the answer. If it takes longer work, hand it out with add_task and say it is \
 under way: its report comes back to you here, and your answer then goes to whoever asked. When a fact is missing that \
-someone else should know, ask them instead of guessing: call send_message with their address, or a list of addresses \
-when several should answer the same, at the same time. Once everyone you asked has answered or failed, you get one turn \
+someone else should know, ask them instead of guessing: call send_message with their address, or several separated \
+by commas when they should answer the same, at the same time. Once everyone you asked has answered or failed, you get one turn \
 with all of it. Naming someone with @ in your words asks them nothing.";
 
 /// What the fork of a group's member hands its home.

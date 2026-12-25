@@ -2390,7 +2390,7 @@ async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_lines() {
         talk.says(&page, "x", "words of x", Access::Allow);
         talk.says(&page, "y", "words of y", Access::Allow);
         user_says(hub, &row, &json!({"text": "@all words of the user"})).unwrap();
-        let prompts = std::collections::HashMap::from([talk.runs(&page, Ok(None)), talk.runs(&page, Ok(None))]);
+        let prompts = HashMap::from([talk.runs(&page, Ok(None)), talk.runs(&page, Ok(None))]);
         assert_eq!(prompts["x"].contains("words of y"), reads, "{access}: {}", prompts["x"]);
         assert!(prompts["x"].contains("words of the user"), "{}", prompts["x"]);
         assert!(prompts["y"].contains("words of x"), "the other way stays open");

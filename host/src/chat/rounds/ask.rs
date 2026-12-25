@@ -16,13 +16,14 @@ use crate::store::rounds::records::of_round;
 use crate::store::rounds::{
     self, Back, Cause, Change, ForHome, Lead, Letter, Levels, Place, Question, Reason, Round, State, UnderWay, Via,
 };
-use crate::store::{EntryKind, Lane, now_ms};
+use crate::store::{BotConfig, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow, bail, ensure};
 use codync_network::Access;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// Something to ask on a page.
+#[derive(Clone)]
 pub struct Ask<'a> {
     pub id: &'a str,
     pub page: &'a str,
@@ -70,10 +71,20 @@ fn message(hub: &Hub, author: &str, text: &str, level: Access) -> Value {
     data
 }
 
-/// Asks `ask` on its page, in the round that is open there or a new one: its message, the round's capsule in each side's
-/// chat or thread, and the recipient's turn, unless a letter carries it.
+/// Asks `ask` on its page ([`ask_each`]).
 pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
-    let capsules = conversation::placed(hub, ask);
+    ask_each(hub, std::slice::from_ref(ask))?.pop().ok_or_else(|| anyhow!("nothing was asked"))
+}
+
+/// One message that asks each of `asks`, whose page, words and asker are the same, in the round that is open there or a
+/// new one: that message, the round's capsule in each side's chat or thread, and each recipient's turn, unless a letter
+/// carries it. Several answer at the same time.
+pub fn ask_each(hub: &Hub, asks: &[Ask<'_>]) -> Result<Vec<Question>> {
+    let ask = asks.first().ok_or_else(|| anyhow!("nobody to ask"))?;
+    let capsules = conversation::placed(hub, asks);
+    let led = if ask.place == Some(ask.page) { hub.rounds.depth(ask.page, ask.from.id()) } else { 0 };
+    let depth = led + 1;
+    super::limits::deep(hub, ask.page, depth)?;
     let mut pages = hub.rounds.locked();
     let carries = match ask.place {
         Some(_) => ask.levels.clone(),
@@ -93,16 +104,16 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
         data[names::FROM] = serde_json::to_value(thread)?;
     }
     // The id of a letter from another computer is that computer's choice.
-    ensure!(hub.store.question(ask.id)?.is_none(), "that request was already taken");
+    for ask in asks {
+        ensure!(hub.store.question(ask.id)?.is_none(), "that request was already taken");
+    }
     let open = hub.store.open_questions()?;
     if let (Some(cap), Some(bot)) = (ask.cap, ask.back.bot())
-        && waiting_of(&open, bot) >= cap
+        && waiting_of(&open, bot) + asks.len() > cap
     {
         return Err(team::Full(cap).into());
     }
-    let led = pages.page(ask.page).speaks(ask.from.id()).and_then(|s| s.handles.as_ref()).map_or(0, |h| h.depth);
-    let depth = 1 + if ask.place == Some(ask.page) { led } else { 0 };
-    let (question, round) = hub.change_rounds(|c| {
+    let (questions, round) = hub.change_rounds(|c| {
         let (round, opened) = c.join(ask.page, ask.from.id(), &brings)?;
         let entry = c.add(&Lane::main(ask.page), EntryKind::Agent, c.max_turn(ask.page)? + 1, &data)?;
         let record = of_round(ask.page, round.n);
@@ -117,13 +128,14 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
         };
         let owed = |from: &Round| ask.back.home().filter(|home| from.side(home).owes_answer(from.n)).map(str::to_owned);
         let asks_on = from.as_ref().filter(|_| ask.serves.is_none()).and_then(owed);
-        let question = Question {
+        let from = from.map(|from| Place { page: from.page, round: from.n });
+        let questions = asks.iter().map(|ask| Question {
             id: ask.id.to_owned(),
             page: ask.page.to_owned(),
             round: round.n,
-            entry,
+            entry: entry.clone(),
             asker: ask.from.id().to_owned(),
-            from: from.map(|from| Place { page: from.page, round: from.n }),
+            from: from.clone(),
             for_home: if asks_on.is_some() { ForHome::AskedOn } else { ForHome::No },
             recipient: ask.to.id().to_owned(),
             name: ask.name.to_owned(),
@@ -134,7 +146,7 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
             via: ask.via,
             lead: ask.lead.clone(),
             back: ask.back.clone(),
-            asked,
+            asked: asked.clone(),
             hops: ask.hops,
             depth,
             waiter: ask.waiter.clone(),
@@ -151,28 +163,69 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
             letter: ask.letter.clone(),
             asked_at: now_ms(),
             ended_at: None,
-        };
-        c.save(&question)?;
-        if let (Some(side), Some(from)) = (asks_on, &question.from) {
-            c.side(&from.page, from.round, &side, |_, state| state.asks_on(from.round, ask.id))?;
-        }
-        if let (Some(home), Some(from)) = (ask.back.home().filter(|_| ask.serves.is_none()), &question.from) {
-            let looks = c.round(&from.page, from.round)?.is_some_and(|round| !round.side(home).watches.is_empty());
-            if looks {
-                c.side(&from.page, from.round, home, |_, state| state.looks_ask(ask.id))?;
+        });
+        let questions: Vec<Question> = questions.collect();
+        for question in &questions {
+            c.save(question)?;
+            if let (Some(side), Some(from)) = (&asks_on, &question.from) {
+                c.side(&from.page, from.round, side, |_, state| state.asks_on(from.round, &question.id))?;
+            }
+            if let (Some(home), Some(from)) = (ask.back.home().filter(|_| ask.serves.is_none()), &question.from) {
+                let looks = c.round(&from.page, from.round)?.is_some_and(|round| !round.side(home).watches.is_empty());
+                if looks {
+                    c.side(&from.page, from.round, home, |_, state| state.looks_ask(&question.id))?;
+                }
             }
         }
-        Ok((question, opened.then_some(round)))
+        Ok((questions, opened.then_some(round)))
     })?;
-    if question.letter.is_none() {
-        pages.page(ask.page).add(Due::asked(&question, false));
+    let here: Vec<&Question> = questions.iter().filter(|question| question.letter.is_none()).collect();
+    if !here.is_empty() {
+        here.iter().for_each(|question| pages.page(ask.page).add(Due::asked(question, here.len() > 1)));
         go(hub, &mut pages, ask.page);
     }
     drop(pages);
     if let Some(round) = round {
         opened_by(hub, &round, Cause::Question.word());
     }
-    Ok(question)
+    Ok(questions)
+}
+
+/// Words a bot puts on a page, which ask nobody.
+pub struct Post<'a> {
+    pub page: &'a str,
+    pub from: &'a str,
+    pub text: &'a str,
+    pub signed: Option<&'a names::Signed>,
+    /// The home they come from.
+    pub home: &'a BotConfig,
+    pub levels: &'a Levels,
+}
+
+/// Puts `post` on its page, in the round that is open there or one of its own, which is over at once: everybody there
+/// reads it with their next turn.
+pub fn post(hub: &Hub, post: &Post<'_>) -> Result<()> {
+    let mut data = message(hub, post.from, post.text, post.levels.strictest());
+    if let Some(thread) = post.signed {
+        data[names::FROM] = serde_json::to_value(thread)?;
+    }
+    let to = conversation::get(&hub.store, post.page).map(|talk| conversation::capsule(hub, &talk, post.home));
+    let to = to.ok_or_else(|| anyhow!("that conversation is gone"))?;
+    let opened = {
+        let _pages = hub.rounds.locked();
+        hub.change_rounds(|c| {
+            let (round, opened) = c.join(post.page, post.from, post.levels)?;
+            c.add(&Lane::main(post.page), EntryKind::Agent, c.max_turn(post.page)? + 1, &data)?;
+            let turn = c.max_turn(&post.home.id)?;
+            c.capsule(&post.home.id, &of_round(post.page, round.n), post.page, turn, &to)?;
+            Ok(opened.then_some(round))
+        })?
+    };
+    if let Some(round) = opened {
+        opened_by(hub, &round, "post");
+        settle::settle(hub, post.page);
+    }
+    Ok(())
 }
 
 /// How many of `bot`'s questions wait for a bot here to take them up.
@@ -565,7 +618,10 @@ fn to_fork(hub: &Hub, home: &str, page: &str, question: &Question, reply: &BotRe
             return;
         }
     };
-    if !asked_with(&open, home, page, question.serves.as_deref()).any(|q| pages.live(&open, q)) {
+    // Those asked in the same message by a home, too: only what ended was put to its fork yet.
+    let with_it = open.iter().filter(|q| q.entry == question.entry && q.back.home() == Some(home));
+    let mut asked = asked_with(&open, home, page, question.serves.as_deref()).chain(with_it);
+    if !asked.any(|q| pages.live(&open, q)) {
         pages.page(page).add(Due::new(home, Cause::Answers, question.serves.clone()));
         go(hub, &mut pages, page);
     }
@@ -643,6 +699,15 @@ pub(crate) struct Answering {
     question: Question,
     /// The message names it: it is answered now, whatever still runs for it.
     named: bool,
+    /// The page has the words already: the same message asked others there.
+    said: bool,
+}
+
+impl Answering {
+    /// As a message answers it that its page has already.
+    pub fn said(self) -> Self {
+        Self { said: true, ..self }
+    }
 }
 
 /// What a message from the running turn of `chat` to `to` answers: the question `reply_to` names, else, when `to` asked
@@ -674,12 +739,12 @@ pub(crate) fn answering(hub: &Hub, chat: &str, to: &str, reply_to: Option<&str>)
     if let Some(id) = reply_to {
         let at = open.iter().position(|q| q.id == id);
         let at = at.ok_or_else(|| anyhow!("no open request {id} from that recipient in this conversation"))?;
-        return Ok(Some(Answering { question: open.swap_remove(at), named: true }));
+        return Ok(Some(Answering { question: open.swap_remove(at), named: true, said: false }));
     }
     let on = hub.rounds.question_of(chat);
     let at = open.iter().position(|q| Some(&q.id) == on.as_ref()).or((open.len() == 1).then_some(0));
     match at {
-        Some(at) => Ok(Some(Answering { question: open.swap_remove(at), named: false })),
+        Some(at) => Ok(Some(Answering { question: open.swap_remove(at), named: false, said: false })),
         None if open.is_empty() => Ok(None),
         None => bail!("several requests are open: specify replyTo"),
     }
@@ -688,7 +753,7 @@ pub(crate) fn answering(hub: &Hub, chat: &str, to: &str, reply_to: Option<&str>)
 /// `text`, from the running turn that has `answering`, answers it: now when it names the question or nothing started for
 /// it still runs, else as what it has to say so far.
 pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Value> {
-    let Answering { question, named } = answering;
+    let Answering { question, named, said } = answering;
     let id = &question.id;
     let gone = || anyhow!("request {id} already ended");
     // Its turn has the reports it reads in hand.
@@ -707,7 +772,9 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
         let _pages = hub.rounds.locked();
         hub.change_rounds(|c| {
             let mut kept = c.question(id)?.filter(Question::waits).ok_or_else(gone)?;
-            c.add(&Lane::main(&kept.page), line.0, c.max_turn(&kept.page)?, &line.1)?;
+            if !said {
+                c.add(&Lane::main(&kept.page), line.0, c.max_turn(&kept.page)?, &line.1)?;
+            }
             says(c, &kept, &held)?;
             kept.under_way.get_or_insert_default().say(text.to_owned(), held);
             c.save(&kept)
@@ -724,7 +791,7 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
     let answer = End::Answered { text, held, shown: true };
     let ended = {
         let _pages = hub.rounds.locked();
-        close(hub, id, &answer, Some(line), |_| {})
+        close(hub, id, &answer, (!said).then_some(line), |_| {})
     };
     ensure!(ended_as(hub, ended), gone());
     // interface-text-ok: the bot that answered reads it

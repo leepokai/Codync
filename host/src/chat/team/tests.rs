@@ -14,7 +14,22 @@ pub(super) struct Fixture {
 
 /// `from`'s running turn `turn` asks this computer's bot `to`.
 pub(super) fn ask(hub: &Arc<Hub>, from: &str, turn: &str, to: &str, text: &str) -> Result<Value> {
-    ask_bot(hub, &visible_bot(hub, from)?, turn, to, text)
+    check_message(text)?;
+    let source = visible_bot(hub, from)?;
+    if let (true, Some(thread)) = (from == to, asks::asking(hub, turn)) {
+        return ask_own_bot(hub, &source, &thread, turn, text);
+    }
+    let target = here(hub, from, turn, to)?.expect("a bot here");
+    ensure!(target.id != source.id, "a bot cannot message itself");
+    let page = conversation::at(hub, turn).filter(|page| page.members.contains(&target.id));
+    ask_on(hub, &source, turn, &[(to, target)], page.as_ref(), text)?.pop().expect("one recipient").1
+}
+
+/// [`send`] of `message`, which names one recipient: what came of it.
+pub(in crate::chat) async fn send_one(hub: &Arc<Hub>, from: &str, turn: &str, message: Message<'_>) -> Result<Value> {
+    let Message { to, text, reply_to } = message;
+    let to = [to];
+    send(hub, from, turn, ToBots { to: &to, group: None, text, reply_to }).await?.pop().expect("one recipient").1
 }
 
 impl Fixture {
@@ -371,11 +386,11 @@ async fn an_answer_sent_with_send_message_is_the_reply() {
     let turn = chats::id(&f.conversation(&receipt), "b");
     f.until(|| f.hub.runtime(&turn).lane.is_some()).await;
     let wrong = Message { to: "a", text: "x", reply_to: Some("nope") };
-    let wrong = send(&f.hub, "b", &turn, wrong).await.unwrap_err().to_string();
+    let wrong = send_one(&f.hub, "b", &turn, wrong).await.unwrap_err().to_string();
     assert!(wrong.contains("no open request nope"), "{wrong}");
     f.submit(&f.conversation(&receipt), "b").await;
     let answer = Message { to: "a", text: "two findings", reply_to: None };
-    assert_eq!(send(&f.hub, "b", &turn, answer).await.unwrap()["state"], "answered");
+    assert_eq!(send_one(&f.hub, "b", &turn, answer).await.unwrap()["state"], "answered");
     std::fs::write(f.dir.join("b/release"), "").unwrap();
     f.until(|| f.ended(&receipt, "answered") && f.heard("a", 1)).await;
     assert_eq!(f.finals("a"), ["Relayed: two findings"]);

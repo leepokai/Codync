@@ -9,42 +9,91 @@ use std::sync::Arc;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Message {
-    to: String,
+    to: Addresses,
     text: String,
     quote: Option<String>,
     reply_to: Option<String>,
 }
 
-enum Destination<'a> {
-    User,
-    Bot(&'a str),
-    Thread(&'a str),
+/// Whom a message is for: an address, or several separated by commas (or as a list).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Addresses {
+    Text(String),
+    List(Vec<String>),
+}
+
+impl Addresses {
+    /// Each address once, in order.
+    fn each(&self) -> Vec<&str> {
+        let all: Vec<&str> = match self {
+            Self::Text(text) => text.split(',').map(str::trim).collect(),
+            Self::List(list) => list.iter().map(|address| address.trim()).collect(),
+        };
+        let mut each = Vec::new();
+        for address in all {
+            if !each.contains(&address) {
+                each.push(address);
+            }
+        }
+        each
+    }
+}
+
+/// Whom a message is for, once its addresses are read.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Destination<'a> {
+    user: bool,
+    /// The group those bots are asked in, or that has the words.
+    group: Option<&'a str>,
+    bots: Vec<&'a str>,
+    threads: Vec<&'a str>,
+}
+
+impl Destination<'_> {
+    /// How many it names.
+    fn len(&self) -> usize {
+        usize::from(self.user) + usize::from(self.group.is_some()) + self.bots.len() + self.threads.len()
+    }
+
+    /// The kind of recipient, for analytics.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self { user: true, .. } => "user",
+            Self { group: Some(_), .. } => "group",
+            Self { bots, threads, .. } if threads.is_empty() && !bots.is_empty() => "bot",
+            Self { bots, .. } if bots.is_empty() => "thread",
+            _ => "mixed",
+        }
+    }
 }
 
 impl Message {
     fn destination(&self) -> Result<Destination<'_>> {
         ensure!(!self.text.trim().is_empty(), "text is required");
-        let destination = match self.to.as_str() {
-            "user" => Destination::User,
-            address => {
-                let (kind, id) = address.split_once(':').unwrap_or_default();
-                ensure!(!id.trim().is_empty() && id.trim() == id, "name a recipient from list_bots or work_status");
-                match kind {
-                    "bot" => Destination::Bot(id),
-                    "thread" => Destination::Thread(id),
-                    _ => anyhow::bail!("unknown recipient"),
-                }
+        let mut to = Destination::default();
+        for address in self.to.each() {
+            if address == "user" {
+                to.user = true;
+                continue;
             }
-        };
+            let (kind, id) = address.split_once(':').unwrap_or_default();
+            ensure!(!id.is_empty() && id.trim() == id, "name a recipient from list_bots or work_status");
+            match kind {
+                "bot" => to.bots.push(id),
+                "thread" => to.threads.push(id),
+                "group" => ensure!(to.group.replace(id).is_none(), "one group at a time"),
+                _ => anyhow::bail!("unknown recipient"),
+            }
+        }
+        ensure!(!to.user || to.len() == 1, "a message to the user goes to nobody else");
+        ensure!(to.group.is_none() || to.threads.is_empty(), "a group has no threads: name its members, bot:<id>");
+        ensure!(self.quote.is_none() || to.user, "only user messages quote a chat message");
         ensure!(
-            self.quote.is_none() || matches!(destination, Destination::User),
-            "only user messages quote a chat message"
+            self.reply_to.is_none() || to.len() == 1 && !to.user && to.group.is_none(),
+            "replyTo must answer a request, and goes to whoever asked it alone"
         );
-        ensure!(
-            self.reply_to.is_none() || matches!(destination, Destination::Bot(_) | Destination::Thread(_)),
-            "replyTo must answer a request"
-        );
-        Ok(destination)
+        Ok(to)
     }
 }
 
@@ -111,19 +160,22 @@ pub(super) fn thread_named(to: &str) -> Option<&str> {
 }
 
 pub async fn call(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
-    let result = route(hub, caller, args).await;
-    let destination = match args["to"].as_str() {
-        Some("user") => "user",
-        Some(to) if to.starts_with("thread:") => "thread",
-        Some(to) if to.starts_with("bot:") => "bot",
-        _ => "invalid",
+    let read = serde_json::from_value::<Message>(args.clone()).map_err(anyhow::Error::from);
+    let (kind, recipients) = match read.as_ref().map(Message::destination) {
+        Ok(Ok(to)) => (to.kind(), to.len()),
+        _ => ("invalid", 0),
+    };
+    let result = match &read {
+        Ok(message) => route(hub, caller, message).await,
+        Err(error) => Err(anyhow::anyhow!("{error:#}")),
     };
     let outcome = match &result {
-        Ok(v) if destination == "thread" && v["requestId"].is_string() => "fork",
+        Ok(v) if kind == "thread" && v["requestId"].is_string() => "fork",
         Ok(_) => "sent",
         Err(e) => e.downcast_ref::<work::ThreadRefused>().map_or("refused", |r| r.category),
     };
-    let properties = json!({"destination":destination,"outcome":outcome,"failed":result.is_err()});
+    let properties =
+        json!({"destination": kind, "recipients": recipients, "outcome": outcome, "failed": result.is_err()});
     crate::analytics::capture(
         hub,
         crate::analytics::Event::MessageRouted,
@@ -132,9 +184,8 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
     result
 }
 
-async fn route(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
-    let message: Message = serde_json::from_value(args.clone())?;
-    let destination = message.destination()?;
+async fn route(hub: &Arc<Hub>, caller: &str, message: &Message) -> Result<Value> {
+    let to = message.destination()?;
     let cfg = hub.store.bot(caller)?.filter(|r| !r.deleted).ok_or_else(|| anyhow::anyhow!("unknown session"))?.config;
     let source = ChatOf::of_config(&cfg);
     let runtime = hub.runtime(caller);
@@ -142,41 +193,84 @@ async fn route(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
     ensure!(!matches!(source, ChatOf::Plan | ChatOf::PlanSide), "a plan thread cannot send messages");
     rounds::check_open(hub, caller)?;
     let text = &message.text;
-    match destination {
-        Destination::User => {
-            ensure!(source != ChatOf::ThreadSide, "reply in this conversation");
-            if source == ChatOf::Thread {
-                ensure!(
-                    work::source_of(&hub.store, &cfg).own() && work::external::of_thread(&hub.store, &cfg).is_none(),
-                    "use the task's final answer"
-                );
-            }
-            outbox::call(hub, caller, "send_message", &json!({"text":text,"reply_to":message.quote})).await
-        }
-        Destination::Thread(id) if matches!(source, ChatOf::Thread | ChatOf::ThreadSide) => {
-            if source == ChatOf::ThreadSide
-                && let Some(answered) = answer_thread(hub, caller, id, &message)?
-            {
-                return Ok(answered);
-            }
-            ensure!(message.reply_to.is_none(), "answer in the request's conversation");
-            work::asks::tell(hub, caller, id, text).await
-        }
-        Destination::Thread(id) => {
-            ensure!(message.reply_to.is_none(), "answer in the request's conversation");
-            let (hub, caller, id, text) = (hub.clone(), caller.to_owned(), id.to_owned(), text.trim().to_owned());
-            tokio::task::spawn_blocking(move || team::ask_own_thread(&hub, &caller, &id, &text)).await?
-        }
-        Destination::Bot(target) => {
-            let bot = work::acting_as(hub, caller, work::SEND)?;
+    let to_user = json!({"text": text, "reply_to": message.quote});
+    if to.user {
+        ensure!(source != ChatOf::ThreadSide, "reply in this conversation");
+        if source == ChatOf::Thread {
             ensure!(
-                source != ChatOf::Thread || !cfg.plain && message.reply_to.is_none(),
-                "no request belongs to this thread"
+                work::source_of(&hub.store, &cfg).own() && work::external::of_thread(&hub.store, &cfg).is_none(),
+                "use the task's final answer"
             );
-            let to_bot = team::Message { to: target, text, reply_to: message.reply_to.as_deref() };
-            team::send(hub, &bot, caller, to_bot).await
         }
+        return outbox::call(hub, caller, "send_message", &to_user).await;
     }
+    // Said in the group it talks in, that is what its own words there are.
+    if to.bots.is_empty() && to.group.is_some() && super::group::chats::place(caller).map(|(page, _)| page) == to.group
+    {
+        return outbox::call(hub, caller, "send_message", &to_user).await;
+    }
+    let mut sent = Vec::new();
+    for task in &to.threads {
+        sent.push((format!("thread:{task}"), to_thread(hub, caller, source, task, message).await));
+    }
+    if !to.bots.is_empty() || to.group.is_some() {
+        let bot = work::acting_as(hub, caller, work::SEND)?;
+        ensure!(
+            source != ChatOf::Thread || !cfg.plain && message.reply_to.is_none(),
+            "no request belongs to this thread"
+        );
+        let to_bots = team::ToBots { to: &to.bots, group: to.group, text, reply_to: message.reply_to.as_deref() };
+        let asked = team::send(hub, &bot, caller, to_bots).await?;
+        let address = |to: String| if to.starts_with("group:") { to } else { format!("bot:{to}") };
+        sent.extend(asked.into_iter().map(|(to, asked)| (address(to), asked)));
+    }
+    of_each(sent)
+}
+
+/// What the call answers: what came of its one recipient, or the state of each of several. Refused only where nobody has
+/// the message.
+fn of_each(mut sent: Vec<team::Sent>) -> Result<Value> {
+    if sent.len() == 1
+        && let Some((_, only)) = sent.pop()
+    {
+        return only;
+    }
+    let mut notes = Vec::new();
+    let nobody = sent.iter().all(|(_, came)| came.is_err());
+    let each: Vec<Value> = sent
+        .into_iter()
+        .map(|(to, came)| match came {
+            Ok(mut state) => {
+                if let Some(note) = state.as_object_mut().and_then(|state| state.remove("note"))
+                    && !notes.contains(&note)
+                {
+                    notes.push(note);
+                }
+                state["to"] = to.into();
+                state
+            }
+            Err(error) => json!({"to": to, "state": "refused", "why": format!("{error:#}")}),
+        })
+        .collect();
+    ensure!(!nobody, "nobody has it: {}", Value::from(each));
+    let notes: Vec<&str> = notes.iter().filter_map(Value::as_str).collect();
+    // interface-text-ok: the agent reads it
+    Ok(json!({"to": each, "note": notes.join(" ")}))
+}
+
+/// `message` goes to the thread of task `id`.
+async fn to_thread(hub: &Arc<Hub>, caller: &str, source: ChatOf, id: &str, message: &Message) -> Result<Value> {
+    if source == ChatOf::ThreadSide
+        && let Some(answered) = answer_thread(hub, caller, id, message)?
+    {
+        return Ok(answered);
+    }
+    ensure!(message.reply_to.is_none(), "answer in the request's conversation");
+    if matches!(source, ChatOf::Thread | ChatOf::ThreadSide) {
+        return work::asks::tell(hub, caller, id, &message.text).await;
+    }
+    let (hub, caller, id, text) = (hub.clone(), caller.to_owned(), id.to_owned(), message.text.trim().to_owned());
+    tokio::task::spawn_blocking(move || team::ask_own_thread(&hub, &caller, &id, &text)).await?
 }
 
 /// What the thread of task `id` asked the running turn of `caller`, a thread's fork, and `message` answers. None when
@@ -214,10 +308,38 @@ mod tests {
             json!({"to":"user","replyTo":"x"}),
             json!({"to":"coordinator","replyTo":"x"}),
             json!({"to":"bot:x","quote":"x"}),
+            json!({"to":"user,bot:x"}),
+            json!({"to":"group:g,thread:x"}),
+            json!({"to":"group:g,group:h"}),
+            json!({"to":"bot:x,bot:y","replyTo":"x"}),
         ] {
             let mut args = bad;
             args["text"] = "x".into();
             assert!(serde_json::from_value::<Message>(args).map_or(true, |m| m.destination().is_err()));
         }
+    }
+
+    /// Several are named in one text, as the listing says, or as a list, each asked once.
+    #[test]
+    fn several_recipients_come_in_a_text_or_a_list() {
+        for to in [json!("bot:x, bot:y,group:g,bot:x"), json!(["bot:x", "bot:y", "group:g"])] {
+            let message: Message = serde_json::from_value(json!({"to": to, "text": "x"})).expect("read");
+            let named = message.destination().expect("named");
+            assert_eq!((named.bots, named.group), (vec!["x", "y"], Some("g")));
+        }
+    }
+
+    #[test]
+    fn a_message_to_several_says_how_each_stands_and_fails_when_nobody_has_it() {
+        let refused = || anyhow::anyhow!("unknown or hidden bot");
+        let sent = vec![
+            ("bot:x".to_owned(), Ok(json!({"state": "waiting", "note": "n"}))),
+            ("bot:y".to_owned(), Err(refused())),
+        ];
+        let answer = of_each(sent).expect("one has it");
+        assert_eq!(answer["to"][0], json!({"to": "bot:x", "state": "waiting"}));
+        assert_eq!(answer["to"][1]["state"], "refused");
+        assert_eq!(answer["note"], "n");
+        assert!(of_each(vec![("bot:x".to_owned(), Err(refused())), ("bot:y".to_owned(), Err(refused()))]).is_err());
     }
 }

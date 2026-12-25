@@ -295,7 +295,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
                 analytics::capture(hub, Event::BotRequestStoppedStarting, serde_json::Map::new());
                 return Ok(Ready::Over);
             };
-            of.own_row = work::asks::is_under_own_row(hub, &question.asker, side);
+            of.own_row = conversation::is_group(&talk) || work::asks::is_under_own_row(hub, &question.asker, side);
             of.depth = question.depth;
             (opening::Lead::Asked(question), question.hops, Hold::FREE)
         }

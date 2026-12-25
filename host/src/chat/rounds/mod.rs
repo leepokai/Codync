@@ -32,7 +32,8 @@ pub use ask::count_waiting;
 pub(in crate::chat) use ask::tell;
 pub(in crate::chat) use ask::told_at;
 pub use ask::{
-    Ask, End, Heard, WaitsFor, ask, asked_for_nothing, asked_of, end, gone, heard, task_over, waiting, waits, work_over,
+    Ask, End, Heard, Post, WaitsFor, ask, ask_each, asked_for_nothing, asked_of, end, gone, heard, post, task_over,
+    waiting, waits, work_over,
 };
 pub(crate) use ask::{answer, answered_in_words, answering, end_after, open_questions, refused, takes_long, took};
 pub use cards::{choose, place as card_place, put_up, take_down};
@@ -443,12 +444,18 @@ impl Rounds {
         page.is_some_and(|p| p.due.iter().any(|d| d.side == side) || p.speaking.iter().any(|s| s.side == side))
     }
 
-    /// How many questions on its page led to the running turn of `chat`, a side's chat for it, and whether others answer
-    /// the same at this time ([`Speaking::apart`]).
-    pub fn stage(&self, chat: &str) -> (u32, bool) {
+    /// Whether others answer the same as the running turn of `chat`, a side's chat for its page, at this time
+    /// ([`Speaking::apart`]).
+    pub fn answers_apart(&self, chat: &str) -> bool {
         let pages = self.locked();
-        let turn = chats::place(chat).and_then(|(page, side)| pages.all.get(page)?.speaks(side));
-        turn.map_or((0, false), |turn| (turn.handles.as_ref().map_or(0, |handled| handled.depth), turn.apart))
+        chats::place(chat).and_then(|(page, side)| pages.all.get(page)?.speaks(side)).is_some_and(|turn| turn.apart)
+    }
+
+    /// How many questions on `page` led to the running turn of `side` there.
+    fn depth(&self, page: &str, side: &str) -> u32 {
+        let pages = self.locked();
+        let turn = pages.all.get(page).and_then(|page| page.speaks(side)?.handles.as_ref());
+        turn.map_or(0, |handled| handled.depth)
     }
 
     /// The next turns on `page`, more than one where several answer at once; none ends the run.

@@ -22,7 +22,7 @@ async fn call(hub: &Arc<Hub>, user: &str, tool: &str, args: &Value) -> Value {
 
 /// `bot`'s running turn sends `text` to `bot:<to>`.
 async fn bot_sends(hub: &Arc<Hub>, bot: &str, to: &str, text: &str) -> Value {
-    crate::chat::team::send(hub, bot, bot, Message { to, text, reply_to: None }).await.unwrap()
+    crate::chat::team::tests::send_one(hub, bot, bot, Message { to, text, reply_to: None }).await.unwrap()
 }
 
 /// The reply letter to `request` waiting in the mailbox at `key`, without reading it.
@@ -1053,7 +1053,7 @@ async fn a_threads_end_answers_into_a_full_mailbox_and_leaves_the_box_free() {
     let _asks = hub.attach_bot_for_test("thread-asks");
     hub.team.start_turn("thread-asks", 0);
     let to = Message { to: me["address"].as_str().unwrap(), text: "is it done?", reply_to: None };
-    crate::chat::team::send(hub, "a", "thread-asks", to).await.unwrap();
+    crate::chat::team::tests::send_one(hub, "a", "thread-asks", to).await.unwrap();
     let key = claude.key();
     let session = hub.network.sessions.by_key(&hub.store, &key).unwrap();
     for _ in 0..99 {

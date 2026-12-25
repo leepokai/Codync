@@ -61,7 +61,7 @@ pub fn tools() -> Value {
                     "query": {"type": "string", "description": "Words that must all appear, separated by spaces."},
                     "from": {"type": "string", "description": "A message id (from a result, next, or a memory's source): start at that message and go back."},
                     "limit": {"type": "integer", "description": "Maximum results (default 10, at most 30)."},
-                    "where": {"type": "string", "description": "Another conversation of yours: here (the one this turn is in), or the address it goes by in a record, a list or list_bots: bot:<id>, thread:<taskId> or group:<id>."},
+                    "where": {"type": "string", "description": "Another conversation of yours: here (the one this turn is in), or the address it goes by in a record, a list or list_bots: bot:<id>, thread:<taskId> or group:<id>, or several separated by commas for a conversation with all of them."},
                 },
             },
             "annotations": {"readOnlyHint": true},

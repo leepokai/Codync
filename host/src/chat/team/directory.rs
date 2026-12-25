@@ -1,10 +1,10 @@
 //! `list_bots`: this computer's bots, then those the user's other computers offer, narrowed and
 //! paged so a computer with many bots doesn't flood the agent's context.
 
-use super::visible_bots;
+use super::{conversation, visible_bots};
 use crate::hub::Hub;
 use crate::network::sessions::Session;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, BotRow};
 use anyhow::Result;
 use codync_network::{AgentKind, Peer};
 use serde::Deserialize;
@@ -40,6 +40,22 @@ pub(super) fn list(
     let rows: Vec<Row> =
         rows(hub, from, remote, sessions, keep)?.into_iter().filter(|r| filter.keeps(r, here.as_deref())).collect();
     Ok(page(&rows, args, !filter.narrows()))
+}
+
+/// The groups bot `from` is a member of, as `args`' `query` narrows them: what `send_message` takes after `group:`.
+pub(super) fn groups(hub: &Hub, from: &str, args: &Value) -> Result<Vec<Value>> {
+    let filter = Filter::of(args);
+    let mine = |row: &BotRow| !row.deleted && row.config.is_group() && row.config.members.iter().any(|m| m == from);
+    let groups = hub.store.bots()?.into_iter().filter(mine).map(|row| row.config).filter(conversation::is_group);
+    let named = |group: &BotConfig| {
+        let words = format!("{} {}", group.name, group.description).to_lowercase();
+        filter.words.iter().all(|word| words.contains(word))
+    };
+    let listed = |group: BotConfig| {
+        let members: Vec<String> = group.members.iter().map(|member| hub.bot_name(member)).collect();
+        json!({"id": group.id, "name": group.name, "about": group.description, "members": members})
+    };
+    Ok(groups.filter(named).map(listed).collect())
 }
 
 /// Everyone `from` can message, nearest first: this computer's bots, then the ones on computers

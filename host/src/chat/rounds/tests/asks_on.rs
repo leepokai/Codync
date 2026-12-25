@@ -3,7 +3,7 @@
 //! and the chat that asked hears of the whole talk once.
 
 use super::*;
-use crate::chat::team::{self, Message};
+use crate::chat::team::{Message, tests::send_one};
 use crate::network::CLOUD;
 use crate::network::addresses::session_holder;
 use crate::network::sessions::{Caller, Session};
@@ -36,7 +36,7 @@ impl Talk {
     /// nothing was sent.
     async fn sends(&self, bot: &str, turn: &str, hops: u8, to: &str, text: &str) -> anyhow::Result<String> {
         self.hub.team.start_turn(turn, hops);
-        let sent = team::send(&self.hub, bot, turn, Message { to, text, reply_to: None }).await;
+        let sent = send_one(&self.hub, bot, turn, Message { to, text, reply_to: None }).await;
         self.hub.team.end_turn(turn);
         Ok(sent?["requestId"].as_str().expect("a request").to_owned())
     }

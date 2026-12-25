@@ -1,7 +1,7 @@
 # Opens `LINK` in the app and waits for `EXPECT` (text on the page it opens). Both tries are optional: on a busy
 # CI simulator `simctl openurl` itself can time out (exit 60), even while the app opens the page, so only the page
 # decides. iOS doesn't ask "Open in “Codync Dev”?" first: tools/maestro-run.mjs answers that before the flows
-# (`answerLinks`).
+# (`answerSystem`).
 appId: com.pokai.Codync.ios.dev
 ---
 - openLink:

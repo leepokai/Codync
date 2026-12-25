@@ -765,6 +765,18 @@ impl Task {
         self.progress = None;
     }
 
+    /// One that ended waits again at `order`, to be done from the start in a new thread.
+    pub(super) fn start_over(&mut self, order: i64) {
+        self.set_aside(order);
+        self.ended_at = None;
+        self.result = None;
+        self.came_to(None);
+        self.earlier.retain(|report| report.outcome.is_ok());
+        self.failure = None;
+        self.cut_in = false;
+        self.restarted = false;
+    }
+
     /// Back to waiting at the front of `tasks`, to start again in a new thread. That one works for its source, whoever
     /// the last round in the old one answered.
     pub(super) fn set_aside(&mut self, front: i64) {

@@ -24,7 +24,7 @@ use std::sync::Arc;
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum Updated {
-    /// It hadn't started: they are part of what its thread is told as it does.
+    /// It hadn't started, or was stopped before it did: they are part of what its thread is told as it does.
     Waiting,
     /// Its thread reads them at its next step, in the session it works in.
     Working,
@@ -52,12 +52,15 @@ pub(super) fn update(hub: &Arc<Hub>, owner: &BotConfig, id: &str, update: &Updat
     if let Some(thread) = tasks::thread_of_task(&hub.store, bot, id) {
         conclusion::before_words(hub, &thread);
     }
+    // Whether it had ended, and waits for a seat again.
+    let mut again = false;
     let (task, updated, steer) = tasks::change(hub, bot, |tasks| {
         let last = tasks::last(tasks);
         let named = tasks::find(tasks, id)?.clone();
         may_change(&named)?;
         let next = followed_by(tasks, &named);
         let task = tasks::find(tasks, next.as_deref().unwrap_or(id))?;
+        again = task.status.ended();
         let from = asked_from(hub, bot, task, &update.from);
         let (updated, steer) = match task.status {
             Status::Waiting => {
@@ -80,6 +83,14 @@ pub(super) fn update(hub: &Arc<Hub>, owner: &BotConfig, id: &str, update: &Updat
                 let (entry, queued) = post_to(hub, &thread, data)?;
                 note(task, By::Bot, update.text);
                 (Updated::Working, queued.then_some((thread.id, entry.id)))
+            }
+            // It ended before it had a thread (stopped while it waited): it waits again, as it did.
+            Status::Done | Status::Failed | Status::Stopped if task.thread.is_none() => {
+                task.hops = next_hop(hub, owner, update.chat)?;
+                task.start_over(last);
+                task.asked_from = vec![from];
+                note_waiting(task, By::Bot, update.text);
+                (Updated::Waiting, None)
             }
             Status::Done | Status::Failed | Status::Stopped => {
                 let mut thread = thread_of(&hub.store, task)?;
@@ -104,7 +115,7 @@ pub(super) fn update(hub: &Arc<Hub>, owner: &BotConfig, id: &str, update: &Updat
     if let Some((thread, entry_id)) = steer {
         hub.send_cmd(&thread, Cmd::Steer { entry_id })?;
     }
-    if updated == Updated::Ended {
+    if again {
         super::dispatch(hub, bot);
     }
     Ok((task, updated))
@@ -168,8 +179,8 @@ fn next_hop(hub: &Hub, owner: &BotConfig, chat: &str) -> Result<u8> {
     })
 }
 
-/// App `by` gives its thread, `bot`'s task `id`, the words `text`: with a task that hasn't started, else a message there
-/// ([`thread::send`]), read at its next step. `check` sees the task under the box's lock first.
+/// App `by` gives its thread, `bot`'s task `id`, the words `text`: with a task that has no thread yet, else a message
+/// there ([`thread::send`]), read at its next step. `check` sees the task under the box's lock first.
 pub fn by_app(
     hub: &Arc<Hub>,
     bot: &str,
@@ -180,17 +191,22 @@ pub fn by_app(
 ) -> Result<Value> {
     let looked = |task: &Task, _: &BotConfig| check(&super::external::target_of(hub, bot, task));
     let owner = super::steer::config(hub, bot)?;
+    super::archive::bring_back_if(hub, bot, id, |archived| looked(archived, &owner))?;
     let waits = tasks::change(hub, bot, |tasks| {
-        let Some(task) = tasks.iter_mut().find(|t| t.id == id && t.status == Status::Waiting && t.thread.is_none())
-        else {
-            return Ok(false);
-        };
+        let last = tasks::last(tasks);
+        let without =
+            |t: &&mut Task| t.id == id && t.thread.is_none() && (t.status == Status::Waiting || t.status.ended());
+        let Some(task) = tasks.iter_mut().find(without) else { return Ok(false) };
         looked(task, &owner)?;
+        if task.status.ended() {
+            task.start_over(last);
+        }
         note_waiting(task, By::App { label: by.label.clone() }, text);
         task.asked.extend(asked.cloned());
         Ok(true)
     })?;
     if waits {
+        super::dispatch(hub, bot);
         return Ok(done(hub, Updated::Waiting, None));
     }
     let mut sent = thread::send(hub, bot, id, text, nonce, Author::App { by, asked }, looked)?;
@@ -523,6 +539,33 @@ pub(super) mod tests {
         }
         assert_eq!(told(&hub, "bots", "go on after all").expect("its own"), Updated::Ended);
         assert_eq!((task(&hub, "bots").status, task(&hub, "bots").stopped_by), (Status::Working, None));
+    }
+
+    /// Stopped while it waited, a task has no thread to go on in: whoever stopped it has it wait again, with the words.
+    #[tokio::test]
+    async fn work_stopped_before_it_started_waits_again_with_its_new_words() {
+        let app = json!({"client": "a1", "label": "Linear", "level": "allow", "from": "app:a1"});
+        // Just now: what ended long ago leaves the box.
+        let now = crate::store::now_ms();
+        let hub = boxed(
+            Some(1),
+            &["thread-1"],
+            &json!([
+                row("busy", "working", Some("thread-1"), &json!({})),
+                row("bots", "stopped", None, &json!({"endedAt": now, "stoppedBy": "bot"})),
+                row("apps", "stopped", None, &json!({"endedAt": now, "stoppedBy": "app", "startedBy": app})),
+                row("users", "stopped", None, &json!({"endedAt": now, "stoppedBy": "user"})),
+            ]),
+        );
+        assert_eq!(told(&hub, "bots", "only the docs").expect("told"), Updated::Waiting);
+        let by = task(&hub, "apps").started_by.expect("an app's");
+        by_app(&hub, "b1", "apps", ("only the docs", "n1"), (&by, None), |_| Ok(())).expect("told");
+        for id in ["bots", "apps"] {
+            let task = task(&hub, id);
+            assert_eq!((task.status, task.stopped_by, task.ended_at), (Status::Waiting, None, None), "{id}");
+            assert_eq!(later::count(&task), 1, "{id}");
+        }
+        assert_eq!(category(&told(&hub, "users", "only the docs").expect_err("the user's stop")), Some("stopped"));
     }
 
     /// Ended work goes on in the chain of the chat that has it go on: a fork in a conversation goes no further for how

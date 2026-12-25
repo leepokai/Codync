@@ -415,14 +415,7 @@ pub fn retry(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
         if !matches!(task.status, Status::Stopped | Status::Failed) {
             bail!("only work that was stopped or failed can be tried again");
         }
-        task.set_aside(last);
-        task.ended_at = None;
-        task.result = None;
-        task.came_to(None);
-        task.earlier.retain(|report| report.outcome.is_ok());
-        task.failure = None;
-        task.cut_in = false;
-        task.restarted = false;
+        task.start_over(last);
         Ok(())
     })?;
     // The group it came from heard how it ended: now that it starts again.

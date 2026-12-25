@@ -25,6 +25,10 @@ const VIA: &str = "thread_send";
 /// The same for `thread_update`.
 const UPDATE: &str = "thread_update";
 
+/// What a call may have been kept as, its own name first: one that came as `thread_send` was, before this host took
+/// that as an update, kept as that.
+type Names = &'static [&'static str];
+
 /// Words the rules let in, on their way to the thread `task` of `bot`.
 struct Sending {
     bot: BotConfig,
@@ -42,7 +46,7 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
     let ToThread { task, text, client_request_id } = message;
     let (bot, target) = by_task(hub, me.principal, &task)?;
     let sending = checked(hub, me, (bot, task), &target, text)?;
-    once(hub, me, VIA, client_request_id, sending, move |hub, p, sending, _| ask(hub, p, sending, &target)).await
+    once(hub, me, &[VIA], client_request_id, sending, move |hub, p, sending, _| ask(hub, p, sending, &target)).await
 }
 
 /// `thread_update`: new words for the work of a thread the caller started, with a new title when it gives one.
@@ -66,7 +70,8 @@ pub async fn update(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
     let title = title.map_err(|e| invalid(format!("{e:#}")))?;
     let key = args["clientRequestId"].as_str().filter(|id| !id.is_empty()).map(str::to_owned);
     let sending = checked(hub, me, (bot, task), &target, words)?;
-    once(hub, me, UPDATE, key, sending, move |hub, p, sending, key| {
+    let names: Names = if args[assistant::OR_ASK] == true { &[UPDATE, VIA] } else { &[UPDATE] };
+    once(hub, me, names, key, sending, move |hub, p, sending, key| {
         let mut out = into_work(hub, p, sending, key)?;
         if let Some(title) = title {
             // The words went in by now: a title that can't be saved is no reason to have them sent again.
@@ -101,12 +106,12 @@ fn checked(
     Ok(Sending { bot, task, title: target.title.clone(), text, by, level })
 }
 
-/// Does `act` with `sending` unless the call `key` (`clientRequestId`) of tool `via` did: a retry with the same one is
+/// Does `act` with `sending` unless the call `key` (`clientRequestId`) of the tool `names` did: a retry with the same one is
 /// the same call.
 async fn once(
     hub: &Arc<Hub>,
     me: &Caller<'_>,
-    via: &'static str,
+    names: Names,
     key: Option<String>,
     sending: Sending,
     act: impl FnOnce(&Arc<Hub>, &Principal, &Sending, Option<&str>) -> Result<Value> + Send + 'static,
@@ -118,7 +123,9 @@ async fn once(
     tokio::task::spawn_blocking(move || {
         let _g = calls::gate();
         // Kept apart from the thread too, so a retry finds it after the task was tried again on a new thread.
-        if let Some(mut made) = key.as_deref().and_then(|k| calls::kept(&hub.store, &p, via, k)) {
+        if let Some(mut made) =
+            key.as_deref().and_then(|k| names.iter().find_map(|via| calls::kept(&hub.store, &p, via, k)))
+        {
             made["replayed"] = true.into();
             return Ok(made);
         }
@@ -126,7 +133,7 @@ async fn once(
         out["thread"] = json!({"botId": sending.bot.id, "taskId": sending.task});
         // Kept once, when made: a nonce's answer keeps the age of the message it found.
         if let Some(k) = key.as_deref().filter(|_| out["replayed"] == false) {
-            calls::keep(&hub.store, &p, via, k, &out)?;
+            calls::keep(&hub.store, &p, names[0], k, &out)?;
         }
         Ok(out)
     })

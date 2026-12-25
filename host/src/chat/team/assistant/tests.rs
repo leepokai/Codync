@@ -979,6 +979,22 @@ async fn to_work(hub: &Arc<Hub>, caller: &Caller, task: &str, text: &str, shape:
     local_call(hub, caller, None, "thread_update", &words, shape).await.unwrap()
 }
 
+/// A call kept as `thread_send` answers its retry under that name, though the name now stands for `thread_update`.
+#[tokio::test]
+async fn a_retry_under_the_old_name_is_the_call_kept_under_it() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+    let asks = json!({"to": "thread:mine", "text": "how far?", "clientRequestId": "r1"});
+    let kept = local_call(hub, &claude, None, SEND, &asks, Shape::Result).await.unwrap();
+    let old = |key: &str| json!({"botId": "a", "taskId": "mine", "message": "how far?", "clientRequestId": key});
+    let again = local_call(hub, &claude, None, "thread_send", &old("r1"), Shape::Result).await.unwrap();
+    assert_eq!((&again["replayed"], &again["requestId"]), (&json!(true), &kept["requestId"]), "{again}");
+    let other = local_call(hub, &claude, None, "thread_send", &old("r2"), Shape::Result).await.unwrap();
+    assert_eq!(other["replayed"], false, "{other}");
+    f.shutdown().await;
+}
+
 /// A thread this session started answers each of its messages when it ends; one another session started answers from
 /// its side session, as a task for a client that takes them.
 #[tokio::test]
@@ -1011,7 +1027,8 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
             break now;
         }
         assert!(std::time::Instant::now() < deadline, "{now}");
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // Seldom enough to stay under the calls a minute an outsider has.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     };
     let result = done["result"].to_string();
     assert!(result.contains("look") && result.contains(NOT_THE_USERS), "{done}");

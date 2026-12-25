@@ -124,7 +124,7 @@ async fn a_follow_up_whose_turn_couldnt_start_is_off_its_list_and_its_page_says_
 }
 
 /// The user stopped the page while a turn there still winds down: it starts nothing that would open it again, and
-/// changes no work under way.
+/// changes no work under way and no routine.
 #[tokio::test]
 async fn a_turn_whose_page_was_stopped_sets_nothing_going() {
     let talk = Talk::new();
@@ -139,16 +139,32 @@ async fn a_turn_whose_page_was_stopped_sets_nothing_going() {
     let steers = json!({"task": "task", "how": "stop"});
     let tells = json!({"task": "task", "text": "Go on."});
     let calls = |name, args| work::call(&talk.hub, &fork, name, args);
+    let every_day = json!({
+        "name": "Look", "instruction": "Look at the build.",
+        "triggers": [{"type": "cron", "expression": "0 9 * * *", "timeZone": "UTC"}],
+    });
+    let saved = crate::routines::call(&talk.hub, "a", "a", "save_routine", &every_day).unwrap();
+    let id = saved["routine"]["id"].as_str().expect("a saved routine has an id");
+    let routine = |name, args| crate::routines::call(&talk.hub, "a", &fork, name, &args).map(drop);
     let refusals = [
         talk.sets_a_follow_up(page, &side).map(drop),
         calls("add_task", &task).await.map(drop),
         calls("steer_task", &steers).await.map(drop),
         calls(work::TELL, &tells).await.map(drop),
+        routine("run_routine", json!({"id": id})),
+        routine("save_routine", every_day.clone()),
+        routine("set_routine_enabled", json!({"id": id, "enabled": false})),
+        routine("delete_routine", json!({"id": id})),
+        routine("routine_webhook", json!({"id": id, "rotate": true})),
+        routine("save_progress", json!({"id": id, "content": "Done."})),
+        routine("cancel_follow_up", json!({"id": "any"})),
     ];
     for refused in refusals {
         let why = refused.expect_err("the page is stopped").to_string();
         assert!(why.contains("the user stopped this conversation"), "{why}");
     }
+    routine("list_routines", json!({})).expect("it may still read");
+    routine("read_progress", json!({"id": id})).expect("it may still read");
     assert_eq!(talk.waiting("a"), 0);
     talk.ends(&side, &turn, Err("cancelled"), false);
 }

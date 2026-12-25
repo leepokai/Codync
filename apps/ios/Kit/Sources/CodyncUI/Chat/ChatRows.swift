@@ -232,7 +232,7 @@ struct AnsweringRows: View {
         VStack(alignment: .leading, spacing: Space.s8) {
             ForEach(chat.answering) { one in
                 // Beside its name, or under it where the text is large.
-                let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s4)) : AnyLayout(HStackLayout(alignment: .top, spacing: Space.s8))
+                let line = typeSize >= .xLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s4)) : AnyLayout(HStackLayout(alignment: .top, spacing: Space.s8))
                 line {
                     name(one)
                     if one.working {

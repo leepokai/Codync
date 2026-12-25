@@ -170,3 +170,23 @@ private func talk(waiting: Int = 0) throws -> Bot {
     #expect(work.map(\.state) == ["waiting", "done", "failed"] && !work.contains(where: \.foldsAway))
     #expect(try link(#","state":"waiting""#).work == nil, "one of today stays as it is")
 }
+
+/// Hosts before 2.66.0: goes when `VersionMismatch.minHost` reaches 2.66.0.
+@Test func whatAnExchangeCameToOnAHostOf2_65_0ShowsUnderTheMessageItEndedWithOnceAndToWhomItWent() throws {
+    let data = try JSONDecoder().decode(EntryData.self, from: Data(#"""
+    {"text":"Agreed.","reports":[
+        {"home":"a","to":"Mira","delivery":"home","level":"ask","text":"Keep four weeks.","foldable":true,"through":4},
+        {"home":"b","to":"Owen","delivery":"history","level":"allow","text":"Ask again in May.","through":4},
+        {"home":"a","to":null,"level":null,"text":"Nobody pays.","through":4},
+        {"home":"a","to":"Mira","text":" Agreed. ","through":4}]}
+    """#.utf8))
+    #expect(data.conclusionsOn.map(\.to) == ["Mira", nil, nil])
+    #expect(data.conclusionsOn.map(\.text) == ["Keep four weeks.", "Ask again in May.", "Nobody pays."])
+    #expect(data.conclusionsOn.map(\.level) == ["ask", "allow", "allow"] && data.conclusionsOn[0].foldable == true)
+}
+
+@Test func aConclusionThatNamesNobodyStillShows() throws {
+    let data = try JSONDecoder().decode(EntryData.self, from: Data(
+        #"{"text":"","conclusion":{"conversation":"c","from":"Owen","to":null,"text":"Done.","level":"allow"}}"#.utf8))
+    #expect(data.conclusion?.text == "Done." && data.conclusion?.to == nil)
+}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildChat } from '../renderer/views/chat/chat-items.ts'
 import type { ConversationLink, Entry, EntryData } from './models.ts'
+import { conclusionsOn } from './old-host.ts'
 
 const entry = (id: string, kind: Entry['kind'], data: unknown): Entry =>
   ({ id, seq: 1, botId: 'a', rev: 1, kind, turn: 1, data: data as EntryData, createdAt: 0, updatedAt: 0 })
@@ -28,6 +29,19 @@ test('a page of a 2.65.0 host, whose messages name whom they ask by id, still sh
   const says = entry('2', 'agent', { text: 'And this.', final: true, author: 'a' })
   const rows = buildChat([asks, says]).filter((item) => item.kind === 'entry')
   assert.deepEqual(rows.map((item) => item.kind === 'entry' && item.groupStart), [true, true])
+})
+
+test('what an exchange came to on a 2.65.0 host shows under the message it ended with, once and to whom it went', () => {
+  const report = { home: 'a', from: 'Owen', topic: 'Backups', level: 'ask', through: 4 }
+  const said = conclusionsOn({ text: 'Agreed.', reports: [
+    { ...report, to: 'Mira', delivery: 'home', text: 'Keep four weeks.', foldable: true },
+    { ...report, to: 'Owen', delivery: 'history', text: 'Ask again in May.' },
+    { ...report, to: null, level: null, text: 'Nobody pays.' },
+    { ...report, to: 'Mira', text: ' Agreed. ' },
+  ] } as unknown as EntryData)
+  assert.deepEqual(said.map(({ to, level, text, foldable }) => [to, level, text, foldable]),
+    [['Mira', 'ask', 'Keep four weeks.', true], [null, 'ask', 'Ask again in May.', undefined], [null, 'allow', 'Nobody pays.', undefined]])
+  assert.deepEqual(conclusionsOn({ text: 'Fine.' }), [])
 })
 
 test("a capsule of today is left as it is", () => {

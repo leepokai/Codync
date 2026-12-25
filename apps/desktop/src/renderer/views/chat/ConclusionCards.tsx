@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import type { Conclusion } from '@shared/models'
+import type { Conclusion, Entry } from '@shared/models'
+import { conclusionsOn } from '@shared/old-host'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
@@ -20,7 +21,7 @@ export function ConclusionCard({ conclusion: { to, level, text, foldable } }: { 
           <Text size="headline" weight="semibold">{tr('Conclusion')}</Text>
         </HStack>
         <HStack wrap className="conclusion-card-line">
-          <Text size="footnote" tone="secondary">→ {to}</Text>
+          {to ? <Text size="footnote" tone="secondary">→ {to}</Text> : null}
           <LevelMark level={level} />
         </HStack>
       </VStack>
@@ -28,6 +29,10 @@ export function ConclusionCard({ conclusion: { to, level, text, foldable } }: { 
     </VStack>
   )
 }
+
+/** The conclusions an older host keeps on the message its exchange ended with. */
+export const ConclusionsOn = ({ entry }: { entry: Entry }) =>
+  conclusionsOn(entry.data).map((conclusion, i) => <ConclusionCard key={i} conclusion={conclusion} />)
 
 /** Its words, as a message's; long ones fold. */
 function Words({ text, foldable }: Pick<Conclusion, 'text' | 'foldable'>) {

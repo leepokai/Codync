@@ -27,10 +27,10 @@ val Entry.round: RoundInfo? get() {
 }
 
 /** What a side of a page handed on to its own chat or thread, where it did (`data.conclusion` of a notice). [to]: that
- *  side by name; [foldable]: long enough to fold. */
-data class Conclusion(val to: String, val text: String, val level: HeldLevel?, val foldable: Boolean)
+ *  side by name, null when the host doesn't say; [foldable]: long enough to fold. */
+data class Conclusion(val to: String?, val text: String, val level: HeldLevel?, val foldable: Boolean)
 
 val Entry.conclusion: Conclusion? get() {
     val said = (data["conclusion"] as? JsonObject)?.takeIf { kind == "notice" } ?: return null
-    return Conclusion(said.word("to").orEmpty(), said.word("text").orEmpty(), HeldLevel.of(said.word("level")), said.word("foldable") == "true")
+    return Conclusion(said.word("to"), said.word("text").orEmpty(), HeldLevel.of(said.word("level")), said.word("foldable") == "true")
 }

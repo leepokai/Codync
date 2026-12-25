@@ -11,7 +11,7 @@ use super::super::md::{self, truncate, width as w};
 use super::avatar::{Mood, large};
 use super::buffer::u;
 use super::chat::with_bg;
-use super::conversation::{asks, capsule, led_to_it, more_talks};
+use super::conversation::{asks, capsule, conclusions_on, led_to_it, more_talks};
 use super::permission::{background_line, chosen_line, decided_line, decision_card, permission_card};
 use super::roster::plain;
 use super::style::{bot_color, spin, theme};
@@ -272,6 +272,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
             out.lines.extend(with_bg(body, width, t.band));
             out.texts.push((text_from, out.lines.len()));
             reactions(out, app, e);
+            conclusions_on(out, app, e, width);
             out.messages.push((e.id.clone(), from, out.lines.len()));
         }
         Kind::Agent if e.is_final() => {
@@ -337,6 +338,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
                 }
             }
             reactions(out, app, e);
+            conclusions_on(out, app, e, width);
             out.messages.push((e.id.clone(), from, out.lines.len()));
         }
         // Pickable waiting too: Work's `↵` on a task that needs you picks its card, which brings it on screen.

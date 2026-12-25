@@ -20,6 +20,24 @@ class OldHostWireTest {
     }
 
     @Test
+    fun `what an exchange came to on a host of 2_65_0 shows under the message it ended with, once and to whom it went`() {
+        val message = Entry(id = "m", seq = 1, botId = "c", rev = 1, kind = "agent", turn = 1, data = Json.parseToJsonElement("""{"text":"Agreed.","reports":[
+            {"home":"a","to":"Mira","delivery":"home","level":"ask","text":"Keep four weeks.","foldable":true},
+            {"home":"b","to":"Owen","delivery":"history","level":"allow","text":"Ask again in May."},
+            {"home":"a","to":null,"level":null,"text":"Nobody pays."},
+            {"home":"a","to":"Mira","text":" Agreed. "}]}""").jsonObject, createdAt = 0, updatedAt = 0)
+        assertEquals(listOf(Conclusion("Mira", "Keep four weeks.", HeldLevel.of("ask"), foldable = true), Conclusion(null, "Ask again in May.", null, foldable = false),
+            Conclusion(null, "Nobody pays.", null, foldable = false)), message.conclusionsOn)
+    }
+
+    @Test
+    fun `a conclusion that names nobody still shows`() {
+        val notice = Entry(id = "n", seq = 1, botId = "a", rev = 1, kind = "notice", turn = 1, createdAt = 0, updatedAt = 0,
+            data = Json.parseToJsonElement("""{"text":"","conclusion":{"conversation":"c","from":"Owen","to":null,"text":"Done.","level":"allow"}}""").jsonObject)
+        assertEquals(Conclusion(null, "Done.", null, foldable = false), notice.conclusion)
+    }
+
+    @Test
     fun `work it handed out stays in the chat as work`() {
         val work = listOf("sent", "completed", "failed").map { link(it, ""","lead":"handedOut"""") }
         assertEquals(listOf(RoundState.Waiting, RoundState.Done, RoundState.Failed), work.map { it.state })

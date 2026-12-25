@@ -10,7 +10,7 @@ what is still open.
 |---|---|
 | The [real-agent tests](#real-agent-tests) in full, and the prompts tuned until they hold | Before 2.66.0 is released |
 | [The test of who sums up](../design/agent-collaboration-research/our-own-test.md#playing-it-again), on the built version | With them |
-| Every client's `minHost` to 2.66.0, and the seam for hosts before it deleted with that: `old-host.ts`, `OldHostWire.kt`, `OldHostLink.swift`, `capsule` in `tui/net/old_host.rs` | In a release after 2.66.0: it raises `minApp`, and [the two never rise together](../reference/compatibility.md#changing-what-crosses-the-wire) |
+| Every client's `minHost` to 2.66.0, and the seam for hosts before it deleted with that: `old-host.ts`, `OldHostWire.kt`, `OldHostLink.swift`, `capsule` and `reports` in `tui/net/old_host.rs` | In a release after 2.66.0: it raises `minApp`, and [the two never rise together](../reference/compatibility.md#changing-what-crosses-the-wire) |
 | Whether every agent can fork a session in the middle of a turn. One that can't starts a new session with the newest messages and the opening words | Not known yet |
 
 ## Real-agent tests

@@ -669,8 +669,8 @@ export interface RoundInfo {
 /** notice: what a side of a page handed on to its own chat or thread, where it did. */
 export interface Conclusion {
   home: string
-  /** Its side, by name. */
-  to: string
+  /** Its side, by name; none when the host doesn't say. */
+  to?: string | null
   topic?: string | null
   text: string
   level: string

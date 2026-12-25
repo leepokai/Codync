@@ -31,7 +31,7 @@ import com.kyant.shapes.RoundedRectangle
                 Text(tr("Conclusion"), Modifier.semantics { heading() }, style = Type.headline, color = Palette.text)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s2), itemVerticalAlignment = Alignment.CenterVertically) {
-                Text("→ ${conclusion.to}", style = Type.footnote, color = Palette.secondary)
+                conclusion.to?.let { Text("→ $it", style = Type.footnote, color = Palette.secondary) }
                 conclusion.level?.let { HeldLevelMark(it) }
             }
         }

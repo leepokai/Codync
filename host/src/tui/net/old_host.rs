@@ -1,4 +1,5 @@
-// Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0 (`capsule`, for hosts before 2.66.0, when it reaches that).
+// Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0 (`capsule` and `reports`, for hosts before 2.66.0, when
+// it reaches that).
 //
 //! The terminal client also talks to a host that isn't its own build (`--url` through an SSH tunnel, a service
 //! still running the binary from before an update). Such a host calls a task an `item` and a thread a `task`.
@@ -80,6 +81,9 @@ fn entry(v: &mut Value) {
     if let Some(link) = v.pointer_mut("/data/conversation").and_then(Value::as_object_mut) {
         capsule(link);
     }
+    if let Some(data) = v.get_mut("data").and_then(Value::as_object_mut) {
+        reports(data);
+    }
     if let Some(Value::Object(data)) = v.get_mut("data")
         && data.get("task").is_some_and(Value::is_object)
     {
@@ -106,6 +110,17 @@ fn capsule(link: &mut Map<String, Value>) {
     link.insert("state".into(), state.into());
     if work {
         link.insert("work".into(), true.into());
+    }
+}
+
+/// Before 2.66.0 what an exchange came to was on the message it ended with (`reports`), not an entry of its own. One that
+/// was never handed on (`history`) goes to nobody, and words the message says itself aren't said again.
+fn reports(data: &mut Map<String, Value>) {
+    let text = data.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+    let Some(reports) = data.get_mut("reports").and_then(Value::as_array_mut) else { return };
+    reports.retain(|said| said["text"].as_str().is_some_and(|words| words.trim() != text));
+    for said in reports.iter_mut().filter(|said| said["delivery"] == "history").filter_map(Value::as_object_mut) {
+        said.remove("to");
     }
 }
 

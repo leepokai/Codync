@@ -135,7 +135,8 @@ pub fn tools() -> Value {
         tool(
             COPY,
             "Copy a file or folder between this computer (no `computer`) and another, or between two other \
-            computers: up to 2 GiB.",
+            computers: up to 2 GiB. A folder's git-ignored files, links and .git are left out, and the answer names \
+            them; copy one by its own path.",
             &json!({"from": place(), "to": place()}),
             &["from", "to"],
             false

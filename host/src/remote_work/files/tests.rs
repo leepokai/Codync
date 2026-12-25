@@ -176,6 +176,55 @@ fn files_alone_never_change_what_git_editors_and_agents_run_later() {
 }
 
 #[test]
+fn a_copy_names_what_it_leaves_out_of_a_folder() {
+    let f = Folder::new();
+    let grant = f.grant();
+    let fence = Fence::new(&grant);
+    f.put("web/.gitignore", "dist/\n*.log\n");
+    f.put("web/src/a.ts", "a");
+    f.put("web/src/run.log", "log");
+    f.put("web/dist/a.js", "built");
+    f.put("web/.git/HEAD", "ref");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(f.0.join("web/src/a.ts"), f.0.join("web/link.ts")).expect("linked");
+    let listed = list(&fence, &json!({"path": f.path("web")})).expect("list").result;
+    let names: Vec<&str> =
+        listed["files"].as_array().expect("files").iter().filter_map(|p| p["path"].as_str()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names.contains(&".gitignore") && names.contains(&"src/a.ts"), "{names:?}");
+    let left = if cfg!(unix) {
+        json!([".git", "dist", "link.ts", "src/run.log"])
+    } else {
+        json!([".git", "dist", "src/run.log"])
+    };
+    assert_eq!(listed["leftOut"]["first"], left);
+    let built = list(&fence, &json!({"path": f.path("web/dist")})).expect("an ignored folder by its own path").result;
+    assert_eq!(built["files"], json!([{"path": "a.js", "size": 5}]));
+    assert_eq!(built["leftOut"]["count"], 0);
+}
+
+#[test]
+fn a_copy_of_what_cant_be_read_whole_fails() {
+    let f = Folder::new();
+    let grant = f.grant();
+    let missing = list(&Fence::new(&grant), &json!({"path": f.path("missing")}));
+    assert!(matches!(missing, Err(OpError::Failed(_))), "{missing:?}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.put("web/shut/a.txt", "a");
+        let shut = f.0.join("web/shut");
+        let mode = |bits| std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(bits)).expect("set");
+        mode(0o000);
+        // Root reads any folder, so there is nothing to see there.
+        let readable = std::fs::read_dir(&shut).is_ok();
+        let listed = list(&Fence::new(&grant), &json!({"path": f.path("web")}));
+        mode(0o755);
+        assert!(readable || matches!(listed, Err(OpError::Failed(_))), "{listed:?}");
+    }
+}
+
+#[test]
 fn a_copy_lists_a_folder_and_puts_a_file_back_together_in_pieces() {
     let f = Folder::new();
     let grant = f.grant();

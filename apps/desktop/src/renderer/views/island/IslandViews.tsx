@@ -203,7 +203,6 @@ export function Message({ model }: { model: IslandModel }) {
   const hint = dictation.error ?? model.voiceTip
   const swap = useSwap(bot?.ref)
   const isDictating = dictation.phase !== 'idle'
-  const wordsToCome = dictation.phase === 'listening' || dictation.phase === 'transcribing'
   const composition = useCompositionReset(() => model.compositionReset())
   if (!bot) return null
   return (
@@ -254,7 +253,7 @@ export function Message({ model }: { model: IslandModel }) {
                 <Icon name="mic" size={12} weight="medium" scaled={false} />
               </Action>
             ) : null}
-            <Action type="submit" className="island-send" aria-label={tr('Send')} title={tr('Send')} disabled={!model.draft.trim() && !wordsToCome}>
+            <Action type="submit" className="island-send" aria-label={tr('Send')} title={tr('Send')} disabled={!model.draft.trim() && !dictation.hasWordsToCome}>
               <Icon name="arrow.up" size={12} weight="bold" scaled={false} />
             </Action>
           </EntryForm>

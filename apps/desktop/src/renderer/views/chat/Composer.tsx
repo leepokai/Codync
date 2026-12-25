@@ -126,9 +126,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   /** Its controls came back after a dictation: they fade in. */
   const hasDictated = useRef(false)
   if (isDictating) hasDictated.current = true
-  // The words still being said or transcribed go too, whatever the box holds already.
-  const wordsToCome = dictation.phase === 'listening' || dictation.phase === 'transcribing'
-  const canSend = (!empty || wordsToCome) && !starting && (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
+  const canSend = (!empty || dictation.hasWordsToCome) && !starting && (store.connection.kind === 'online' || (!thread && store.canQueue && !files.length))
 
   const members = bot && isGroup(bot) ? store.members(bot) : []
 

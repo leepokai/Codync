@@ -122,6 +122,11 @@ export class Dictation extends Observable {
     return this.off !== null || this.recording !== null || this.phase === 'transcribing'
   }
 
+  /** Words are still being said or transcribed: a send takes them along, whatever the box holds already. */
+  get hasWordsToCome() {
+    return this.phase === 'listening' || this.phase === 'transcribing'
+  }
+
   start(draft: string, byShortcut = false) {
     active?.cancel()
     active = this

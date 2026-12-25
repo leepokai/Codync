@@ -127,9 +127,7 @@ internal class Dictation(private val context: Context, private val scope: Corout
     private fun finish(outcome: DictationOutcome, then: (() -> Unit)?) {
         // Still transcribing: [then] waits for it too, so a second send doesn't go before the words.
         if (transcribing) { if (then != null) { done = then; ending = outcome }; return }
-        val recorded = recording
-        val pcm = recorded?.pcm?.toByteArray()
-        if (recorded == null || pcm == null || pcm.size < DictationText.MIN_BYTES) { end(outcome); then?.invoke(); return }
+        val recorded = recording?.takeIf { it.pcm.size() >= DictationText.MIN_BYTES } ?: run { end(outcome); then?.invoke(); return }
         val apply = edit
         close()
         ending = outcome
@@ -138,7 +136,7 @@ internal class Dictation(private val context: Context, private val scope: Corout
         done = then
         transcription = scope.launch {
             try {
-                val said = recorded.service.transcribe(pcm, recorded.provider)
+                val said = recorded.service.transcribe(recorded.pcm.toByteArray(), recorded.provider)
                 if (started != generation) return@launch
                 apply?.invoke { DictationText.join(it, said) }
                 val next = done

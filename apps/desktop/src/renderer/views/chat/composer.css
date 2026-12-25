@@ -267,7 +267,6 @@
 .composer-engine:hover {
   color: var(--text);
 }
-/* In the mic's place in the row. */
 .composer-send {
   width: var(--button);
   height: var(--button);

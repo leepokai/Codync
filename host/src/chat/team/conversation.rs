@@ -134,16 +134,12 @@ pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
         Some(json!({"id": cfg.id, "taskId": task, "title": title, "botId": cfg.owner()}))
     });
     v["threads"] = threads.collect();
-    let mut counterparts = serde_json::Map::new();
-    for viewer in &conversation.members {
-        let others = sides.iter().filter(|cfg| cfg.id != *viewer);
-        let others: Vec<String> = others.map(|other| side_title(&hub.store, conversation, other)).collect();
-        if !others.is_empty() {
-            // interface-text-ok: the names of those who talk there
-            counterparts.insert(viewer.clone(), others.join(", ").into());
-        }
-    }
-    v["counterparts"] = Value::Object(counterparts);
+    v["sides"] = conversation
+        .members
+        .iter()
+        .chain(kept.peer.as_ref().map(|peer| &peer.id))
+        .filter_map(|id| party(&hub.store, conversation, id))
+        .collect();
     v["topic"] = hub
         .store
         .kv_get(&topic_key(&conversation.id))
@@ -365,6 +361,16 @@ fn side_title(store: &Store, conversation: &BotConfig, side: &BotConfig) -> Stri
     let viewer = conversation.members.iter().find(|m| **m != side.id).and_then(|m| side_of(store, m));
     let seen = viewer.and_then(|viewer| work::names::seen_title(store, &viewer, side));
     seen.unwrap_or_else(|| work::side_name(store, side))
+}
+
+/// The side `id` of `page` as the clients draw it (`{id, name, bot?}`): what it goes by there, as the others may see it,
+/// and the bot on this computer whose mark it has.
+pub(crate) fn party(store: &Store, page: &BotConfig, id: &str) -> Option<Value> {
+    if let Some(peer) = page.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|peer| peer.id == id) {
+        return Some(json!({"id": id, "name": peer.name}));
+    }
+    let side = side_of(store, id)?;
+    Some(json!({"id": id, "name": side_title(store, page, &side), "bot": side.owner()}))
 }
 
 /// [`side_title`] of the side `id`, for a card or a capsule of a conversation that may be gone.

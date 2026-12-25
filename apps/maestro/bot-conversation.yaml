@@ -31,7 +31,7 @@ onFlowComplete:
     visible: ".*→ ${output.receiver}.*"
     timeout: 35000
 - takeScreenshot: conversation-report
-- tapOn: "Ask everyone.*"
+- tapOn: "Message · @ to pick.*"
 - inputText: "anything else?"
 # Maestro's typing hides the iPhone keyboard; the next touch brings it back and lifts the composer, so the field is
 # touched first and Send once the keyboard has settled.

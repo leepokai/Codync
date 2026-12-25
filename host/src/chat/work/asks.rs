@@ -1032,7 +1032,8 @@ mod tests {
         let talk = BotConfig { conversation: about, kind: crate::store::BotKind::Group, ..talk };
         hub.store.save_bot(&talk).expect("saved");
         let page = conversation::wire(&hub, &talk);
-        assert_eq!(page["counterparts"]["thread-e"], "Linear thread y", "{page}");
+        let sides: Vec<&str> = page["sides"].as_array().unwrap().iter().filter_map(|s| s["name"].as_str()).collect();
+        assert!(sides.contains(&"Linear thread y"), "{page}");
         assert!(!page.to_string().contains("Secret roadmap"), "{page}");
         assert_eq!(conversation::named_side(&hub.store, "talk", "thread-y").as_deref(), Some("Linear thread y"));
         let said = json!({"text": "look", "final": true, "author": "thread-y"});

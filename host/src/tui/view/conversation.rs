@@ -7,12 +7,13 @@ use serde_json::Value;
 
 use crate::analytics::reported::Unfolded;
 
-use super::super::app::{App, Bot, Click, Entry, Talks};
+use super::super::app::{App, Asked, Bot, Click, Entry, Party, Steps, Talks, nested};
 use super::super::l10n::{fill, tr};
 use super::super::md::{self, truncate, width as w};
 use super::avatar::person;
 use super::buffer::u;
 use super::chat::with_bg;
+use super::step::push_nested;
 use super::style::theme;
 use super::transcript::{Built, fold_key, gap, name_style, start_of};
 
@@ -26,16 +27,25 @@ pub(super) fn held_word(level: &str) -> Option<&'static str> {
     }
 }
 
-/// A chat's name in `room` columns; a conversation's two sides get as much each, and what a short one leaves goes to the
-/// other.
-pub(super) fn title(app: &App, chat: &Bot, room: usize) -> String {
-    let Some([left, right]) = chat.sides(|id| Some(app.bots.get(id)?.name.clone())) else {
+/// Between the sides in a conversation's name.
+const BETWEEN: &str = " ⇄ ";
+
+/// A chat's name in `room` columns; a conversation's sides get as much each, and what a short one leaves goes to the
+/// others.
+pub(super) fn title(chat: &Bot, room: usize) -> String {
+    if chat.sides.len() < 2 {
         return truncate(&chat.name, room);
-    };
-    let names = room.saturating_sub(3);
-    let left = truncate(&left, (names / 2).max(names.saturating_sub(w(&right))));
-    let right = truncate(&right, names.saturating_sub(w(&left)));
-    format!("{left} ⇄ {right}")
+    }
+    let mut left = room.saturating_sub(w(BETWEEN) * (chat.sides.len() - 1));
+    let mut names: Vec<(usize, &str)> = chat.sides.iter().map(|side| side.name.as_str()).enumerate().collect();
+    // The shortest first: what it leaves is shared by those after it.
+    names.sort_by_key(|(_, name)| w(name));
+    let mut shown = vec![String::new(); names.len()];
+    for (done, (at, name)) in names.iter().enumerate() {
+        shown[*at] = truncate(name, left / (names.len() - done));
+        left = left.saturating_sub(w(&shown[*at]));
+    }
+    shown.join(BETWEEN)
 }
 
 /// Where a round stands, in words.
@@ -49,6 +59,69 @@ fn state_word(link: &Value) -> Option<&'static str> {
         "stopped" => Some("Stopped"),
         _ => None,
     }
+}
+
+/// The most names a capsule shows; from one more on, how many have answered stands beside them.
+const NAMES: usize = 3;
+
+/// How the answer of one of several stands, beside its name: nothing for one that wasn't asked.
+fn stands(state: Option<&str>) -> Option<Span<'static>> {
+    let t = theme();
+    Some(match state? {
+        "waiting" => Span::styled(" …", t.secondary),
+        "answered" => Span::styled(" ✓", t.secondary),
+        "passed" => Span::styled(" –", t.secondary),
+        "failed" => Span::styled(" ×", t.red),
+        _ => return None,
+    })
+}
+
+/// `side` by its mark and its name in `room` columns: a thread's without a mark, which is its bot's.
+fn party(app: &App, side: &Party, room: usize) -> Vec<Span<'static>> {
+    let bot = side.bot.as_deref().and_then(|bot| app.bots.get(bot));
+    let own = bot.filter(|bot| bot.id == side.id);
+    let mut line: Vec<Span<'static>> =
+        own.map(|bot| [person(app, &bot.id), Span::raw(" ")]).into_iter().flatten().collect();
+    let name = truncate(&side.name, room.saturating_sub(line.iter().map(|s| w(&s.content)).sum()));
+    line.push(Span::styled(name, name_style(bot.map_or("gray", |bot| bot.color.as_str()))));
+    line
+}
+
+/// Whom a message asks, after its author's name in `room` columns: " → B Bo …  C Cy". An answer that came shows for
+/// itself; any other says how it stands. On a page of two it is the other one: nothing to say.
+pub(super) fn asks(app: &App, page: &Bot, e: &Entry, room: usize) -> Vec<Span<'static>> {
+    let asked = Asked::all(&e.data["request"]["to"]);
+    if asked.is_empty() || (page.conversation && page.sides.len() < 3) {
+        return vec![];
+    }
+    let each = (room.saturating_sub(1) / asked.len()).saturating_sub(4);
+    let mut line = vec![Span::styled(" →", theme().dim)];
+    for (at, one) in asked.iter().enumerate() {
+        line.push(Span::raw(if at == 0 { " " } else { "  " }));
+        line.extend(party(app, &one.party, each));
+        line.extend(stands(one.state.as_deref().filter(|state| *state != "answered")));
+    }
+    line
+}
+
+/// Those a capsule of several leads to, each with how it stands, in `room` columns.
+fn several(app: &App, with: &[Asked], room: usize) -> Vec<Span<'static>> {
+    let t = theme();
+    let shown = with.len().min(NAMES);
+    let more = with.len() - shown;
+    let answered = with.iter().filter(|one| one.state.as_deref().is_some_and(|state| state != "waiting")).count();
+    let rest = (more > 0).then(|| format!(" +{more} · {answered}/{}", with.len()));
+    let each = (room.saturating_sub(rest.as_deref().map_or(0, w)) / shown.max(1)).saturating_sub(4);
+    let mut line = vec![];
+    for (at, one) in with.iter().take(shown).enumerate() {
+        if at > 0 {
+            line.push(Span::raw("  "));
+        }
+        line.extend(party(app, &one.party, each));
+        line.extend(stands(one.state.as_deref()));
+    }
+    line.extend(rest.map(|rest| Span::styled(rest, t.secondary)));
+    line
 }
 
 /// The bot whose mark a capsule in a chat or thread of `owner` shows: none for handed out work and for a thread of that
@@ -76,7 +149,13 @@ pub(super) fn capsule(out: &mut Built, app: &App, owner: &str, e: &Entry, width:
         () if failed => (" × ", t.red),
         () => (" · ", t.secondary),
     };
-    let state = if waiting { Some("Waiting for you") } else { state_word(link) };
+    let with = Asked::all(&link["with"]);
+    // Each of several says how it stands; only what none of them says is said of all.
+    let state = match () {
+        () if waiting => Some("Waiting for you"),
+        () if with.is_empty() || link["state"] == "stopped" => state_word(link),
+        () => None,
+    };
     let state = state.map(|word| format!(" · {}", tr(word)));
     let application = link["app"]["label"].as_str().map(|app| format!(" · {app}"));
     let level = link["level"].as_str().and_then(held_word).map(|word| format!("  {}", tr(word)));
@@ -93,10 +172,16 @@ pub(super) fn capsule(out: &mut Built, app: &App, owner: &str, e: &Entry, width:
     let after = [&application, &state, &level].into_iter().flatten().map(|s| w(s)).sum::<usize>();
     let before = w(mark) + line.iter().map(|s| w(&s.content)).sum::<usize>();
     let room = width.saturating_sub(before + after + chevron.map_or(0, w));
-    let name = truncate(link["name"].as_str().unwrap_or_default(), room);
-    let topic = link["topic"].as_str().and_then(|topic| about(topic, room.saturating_sub(w(&name))));
-    let color = side.map_or("gray", |side| side.color.as_str());
-    line.push(Span::styled(name, if failed { t.red.add_modifier(Modifier::BOLD) } else { name_style(color) }));
+    let names = if with.is_empty() {
+        let name = truncate(link["name"].as_str().unwrap_or_default(), room);
+        let color = side.map_or("gray", |side| side.color.as_str());
+        vec![Span::styled(name, if failed { t.red.add_modifier(Modifier::BOLD) } else { name_style(color) })]
+    } else {
+        several(app, &with, room)
+    };
+    let named = names.iter().map(|s| w(&s.content)).sum();
+    let topic = link["topic"].as_str().and_then(|topic| about(topic, room.saturating_sub(named)));
+    line.extend(names);
     line.extend(application.map(|app| Span::styled(app, t.secondary)));
     line.extend(topic.map(|topic| Span::styled(topic, t.text)));
     line.extend(state.map(|state| Span::styled(state, tone)));
@@ -143,6 +228,24 @@ pub(super) fn more_talks(out: &mut Built, talks: Talks<'_>, width: usize) {
     let click = Click::Fold { id: talks.id(), what: Unfolded::Talks, count };
     fold_line(out, &label, open, click, width);
     out.messages.push((talks.id(), from, out.lines.len()));
+}
+
+/// What led to the answer above it: "3 steps ›". Open, the steps come under it.
+pub(super) fn led_to_it(out: &mut Built, app: &App, line: &Steps<'_>, width: usize) {
+    let from = out.lines.len();
+    let count = line.steps.len();
+    let label = match count {
+        1 => tr("1 step").into_owned(),
+        _ => fill(&tr("{count} steps"), &[("count", &count.to_string())]),
+    };
+    let click = Click::Fold { id: line.id(), what: Unfolded::Steps, count };
+    fold_line(out, &label, line.open, click, width);
+    if line.open {
+        for (e, depth) in nested(&line.steps, |e| e) {
+            push_nested(&mut out.lines, app, e, depth + 1, width, false);
+        }
+    }
+    out.messages.push((line.id(), from, out.lines.len()));
 }
 
 /// The divider a round of a page begins with ("── Friday's release · Answered  Ask ──"), and under it the line that
@@ -319,6 +422,48 @@ mod tests {
         assert_eq!(drawn(&app, &e, 80), [" × Export · Failed ▴", "", "   Out of disk."]);
         let gone = link_entry(&json!({"id": "gone", "state": "answered"}));
         assert_eq!(drawn(&app, &gone, 80), [" · O Owen · Answered"], "nothing to open, and it says so");
+    }
+
+    #[test]
+    fn a_capsule_of_several_names_three_each_with_how_it_stands() {
+        let mut app = app_with_bots();
+        with_conversation(&mut app, 0);
+        let one = |id: &str, name: &str, state: &str| json!({"id": id, "bot": id, "name": name, "state": state});
+        let with = |all: &[Value]| {
+            link_entry(&json!({"bot": null, "name": "x", "state": "waiting", "topic": "Friday", "with": all}))
+        };
+        let three = [one("b", "Owen", "answered"), one("x", "Fix login", "waiting"), one("y", "Docs", "failed")];
+        assert_eq!(drawn(&app, &with(&three), 80), [" · O Owen ✓  Fix login …  Docs × · Friday ›"]);
+        let five = [&three[..], &[one("z", "Export", "passed"), one("w", "Web", "waiting")]].concat();
+        assert_eq!(drawn(&app, &with(&five), 80), [" · O Owen ✓  Fix login …  Docs × +2 · 3/5 · Friday ›"]);
+    }
+
+    #[test]
+    fn a_message_says_whom_it_asks_where_more_than_two_talk() {
+        let mut app = app_with_bots();
+        let sides = |n: usize| {
+            let all = [("a", "Egan"), ("b", "Owen"), ("d", "Docs")];
+            all[..n].iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Value>()
+        };
+        for n in [2, 3] {
+            app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": format!("c{n}"), "name": "x", "kind": "group",
+                "members": ["a", "b"], "conversation": {"sides": sides(n)}}})));
+        }
+        app.on_msg(Msg::Event(
+            json!({"type": "bot", "bot": {"id": "g", "name": "Room", "kind": "group", "members": ["a", "b"]}}),
+        ));
+        let asked = json!({"text": "When?", "final": true, "author": "a", "fromChat": true, "request": {"to": [
+            {"id": "b", "name": "Owen", "bot": "b", "state": "waiting"},
+            {"id": "d", "name": "Docs", "state": "answered"}]}});
+        for page in ["c2", "c3", "g"] {
+            app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": page, "botId": page, "seq": 1,
+                "kind": "agent", "turn": 1, "data": asked}})));
+        }
+        let head = |page: &str| text(&build_chat(&app, &app.bots[page], 80).lines)[0].clone();
+        assert!(head("c2").starts_with(" Egan · From main chat"), "the other one, plainly: {}", head("c2"));
+        for page in ["c3", "g"] {
+            assert!(head(page).starts_with(" Egan → O Owen …  Docs · From main chat "), "{}", head(page));
+        }
     }
 
     /// Egan and Owen's page with the notice `data`.

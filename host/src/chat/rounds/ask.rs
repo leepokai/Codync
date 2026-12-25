@@ -103,6 +103,7 @@ pub fn ask_each(hub: &Hub, asks: &[Ask<'_>]) -> Result<Vec<Question>> {
     if let Some(thread) = &ask.signed {
         data[names::FROM] = serde_json::to_value(thread)?;
     }
+    from_chat(&mut data, hub, ask.page, ask.place, ask.signed.is_some());
     // The id of a letter from another computer is that computer's choice.
     for ask in asks {
         ensure!(hub.store.question(ask.id)?.is_none(), "that request was already taken");
@@ -191,6 +192,15 @@ pub fn ask_each(hub: &Hub, asks: &[Ask<'_>]) -> Result<Vec<Question>> {
     Ok(questions)
 }
 
+/// Notes in `data`, a message of a member's on `page`, a group's, that it wrote it in its own chat: not in its turn there,
+/// and not in a thread, which is named beside it (`signed`).
+fn from_chat(data: &mut Value, hub: &Hub, page: &str, place: Option<&str>, signed: bool) {
+    let in_group = || conversation::get(&hub.store, page).is_some_and(|page| conversation::is_group(&page));
+    if place != Some(page) && !signed && in_group() {
+        data["fromChat"] = true.into();
+    }
+}
+
 /// Words a bot puts on a page, which ask nobody.
 pub struct Post<'a> {
     pub page: &'a str,
@@ -209,6 +219,7 @@ pub fn post(hub: &Hub, post: &Post<'_>) -> Result<()> {
     if let Some(thread) = post.signed {
         data[names::FROM] = serde_json::to_value(thread)?;
     }
+    from_chat(&mut data, hub, post.page, None, post.signed.is_some());
     let to = conversation::get(&hub.store, post.page).map(|talk| conversation::capsule(hub, &talk, post.home));
     let to = to.ok_or_else(|| anyhow!("that conversation is gone"))?;
     let opened = {

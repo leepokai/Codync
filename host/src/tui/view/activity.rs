@@ -1,14 +1,16 @@
 //! The current activity and how many steps the turn has taken: with thinking details on, `>` (or a
 //! click) unfolds them under it.
 
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Bot, Click, Entry, nested, running_turn, working_steps};
+use super::super::app::{Answering, App, Bot, Click, Entry, nested, running_turn, working_steps};
 use super::super::l10n::{fill, tr};
-use super::super::md::truncate;
+use super::super::md::{truncate, width as w};
 use super::buffer::u;
 use super::step::push_nested;
 use super::style::{spin, theme};
+use super::time::elapsed;
 use super::transcript::{Built, gap, name_style};
 
 /// The most lines the unfolded steps take: the newest.
@@ -36,21 +38,86 @@ pub(super) fn activity(out: &mut Built, app: &App, bot: &Bot, entries: &[&Entry]
     out.lines.push(Line::from(row));
     out.lines.push(Line::from(Span::styled(hint, t.dim)));
     if open {
-        // Claude's thinking text arrives as its thinking ends, so a turn can have no steps yet.
-        if steps.is_empty() {
-            out.lines.push(Line::from(Span::styled(format!("   {}", tr("Nothing yet.")), t.dim)));
-        }
-        let mut lines = vec![];
-        for (e, depth) in nested(&steps, |e| e) {
-            push_nested(&mut lines, app, e, depth, width, false);
-        }
-        let earlier = lines.len().saturating_sub(STEP_LINES);
-        if earlier > 0 {
-            let earlier = fill(&tr("{count} more lines"), &[("count", &earlier.to_string())]);
-            out.lines.push(Line::from(Span::styled(format!("   … {earlier}"), t.dim)));
-        }
-        out.lines.extend(lines.into_iter().skip(earlier));
+        push_steps(out, app, &steps, width);
     }
+}
+
+/// The unfolded steps, the newest of them.
+fn push_steps(out: &mut Built, app: &App, steps: &[&Entry], width: usize) {
+    let t = theme();
+    // Claude's thinking text arrives as its thinking ends, so a turn can have no steps yet.
+    if steps.is_empty() {
+        out.lines.push(Line::from(Span::styled(format!("   {}", tr("Nothing yet.")), t.dim)));
+    }
+    let mut lines = vec![];
+    for (e, depth) in nested(steps, |e| e) {
+        push_nested(&mut lines, app, e, depth, width, false);
+    }
+    let earlier = lines.len().saturating_sub(STEP_LINES);
+    if earlier > 0 {
+        let earlier = fill(&tr("{count} more lines"), &[("count", &earlier.to_string())]);
+        out.lines.push(Line::from(Span::styled(format!("   … {earlier}"), t.dim)));
+    }
+    out.lines.extend(lines.into_iter().skip(earlier));
+}
+
+/// Who is answering in the group or on the page `b`, a line each, and whoever goes last and sums up, from the start.
+/// With `details`, `>` unfolds what each has done so far under its line.
+pub(super) fn answering(out: &mut Built, app: &App, b: &Bot, entries: &[&Entry], width: usize, details: bool) {
+    let t = theme();
+    gap(out);
+    let open = details
+        && app.steps_open.as_ref().is_some_and(|(id, turn)| id == &b.id && Some(*turn) == running_turn(entries));
+    for one in &b.answering {
+        let (mark, does, tone) = doing(app, one);
+        let since = Some(elapsed(one.started_at)).filter(|since| one.working && !since.is_empty());
+        let since = since.map(|since| format!("  {since}")).unwrap_or_default();
+        let chevron = if !details || !one.working {
+            ""
+        } else if open {
+            "  v"
+        } else {
+            "  >"
+        };
+        let color = one.party.bot.as_ref().and_then(|bot| app.bots.get(bot)).map_or("gray", |bot| bot.color.as_str());
+        // The name gives way to no more than half: what it does says why the group waits.
+        let room = width.saturating_sub(w(&mark) + w(&since) + w(chevron) + 2);
+        let name = truncate(&one.party.name, (room / 2).max(room.saturating_sub(w(&does))));
+        let does = truncate(&does, room.saturating_sub(w(&name)));
+        if !chevron.is_empty() {
+            out.buttons.push((out.lines.len(), 0, u(width), Click::Steps));
+        }
+        out.lines.push(Line::from(vec![
+            Span::styled(mark, tone),
+            Span::styled(name, name_style(color)),
+            Span::styled(format!("  {does}"), tone),
+            Span::styled(since, t.dim),
+            Span::styled(chevron, t.dim),
+        ]));
+        if open && one.working {
+            push_steps(out, app, &steps_of(one, entries), width);
+        }
+    }
+}
+
+/// The mark of `one`'s line, what it does and their style.
+fn doing(app: &App, one: &Answering) -> (String, String, Style) {
+    let t = theme();
+    let (mark, does) = match () {
+        () if one.needs_you => return (" ◆ ".into(), tr("Needs you").into_owned(), t.amber),
+        () if one.working && one.activity.is_empty() => (format!(" {} ", spin(app)), tr("Working…")),
+        () if one.working => (format!(" {} ", spin(app)), tr(&one.activity)),
+        () if one.sums_up => (" · ".into(), tr("Sums up at the end")),
+        () => (" · ".into(), tr("Waiting")),
+    };
+    (mark, does.into_owned(), t.secondary)
+}
+
+/// What `one` has done in the turn it is in.
+fn steps_of<'a>(one: &Answering, entries: &[&'a Entry]) -> Vec<&'a Entry> {
+    let since = one.started_at.unwrap_or(i64::MAX);
+    let its = |e: &&Entry| e.data["author"] == one.party.id.as_str() && e.created_at >= since && e.is_working_step();
+    entries.iter().copied().filter(its).collect()
 }
 
 #[cfg(test)]
@@ -236,5 +303,38 @@ mod tests {
         assert!(text.contains("title: Fix login · brief: Keep the return URL"), "{text}");
         assert!(text.contains("github   GitHub · Create pull request"), "{text}");
         assert!(!text.contains("mcp__"), "{text}");
+    }
+
+    #[test]
+    fn all_who_answer_at_once_have_a_line_and_the_one_that_sums_up_says_so() {
+        let (tx, _) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new("http://127.0.0.1:1", None), tx, String::new());
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "g", "name": "Ship room", "kind": "group", "answering": [
+            {"id": "a", "name": "Ada", "bot": "a", "working": true, "sumsUp": false, "activity": "Searching files…", "startedAt": 10},
+            {"id": "b", "name": "Bo", "bot": "b", "working": true, "sumsUp": false, "needsYou": true},
+            {"id": "c", "name": "Cy", "bot": "c", "working": false, "sumsUp": true}]}})));
+        let step = |id: &str, author: &str, at| Entry {
+            id: id.into(),
+            seq: at,
+            turn: 3,
+            kind: Kind::Tool,
+            data: json!({"title": id, "author": author, "bookkeeping": false}),
+            created_at: at,
+        };
+        let entries = [step("rg OLD", "a", 5), step("rg TODO", "a", 12), step("cargo test", "b", 13)];
+        let entries: Vec<&Entry> = entries.iter().collect();
+        let render = |app: &App, details| {
+            let mut out = Built::default();
+            answering(&mut out, app, &app.bots["g"], &entries, 80, details);
+            out.lines.iter().map(ToString::to_string).collect::<Vec<_>>()
+        };
+        let folded = render(&app, false);
+        assert_eq!(folded.len(), 3, "{folded:?}");
+        assert!(folded[0].contains("Ada  Searching files…  "), "{folded:?}");
+        assert_eq!(folded[1], " ◆ Bo  Needs you");
+        assert_eq!(folded[2], " · Cy  Sums up at the end");
+        app.steps_open = Some(("g".into(), 3));
+        let open = render(&app, true).join("\n");
+        assert!(open.contains("rg TODO") && !open.contains("rg OLD"), "only of the turn it is in: {open}");
     }
 }

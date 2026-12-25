@@ -166,8 +166,9 @@ mod tests {
         hub.store.kv_set_json("work.a",&json!([{"id":"task","title":"#1425 docs cleanup","brief":"docs","status":"done","order":1,"createdAt":0,"thread":"t"}])).unwrap();
         let talk = conversation::handed(&hub, "a", "t", "task").unwrap();
         let meta = conversation::wire(&hub, &talk);
-        assert_eq!(meta["counterparts"]["a"], "#1425 docs cleanup");
-        assert_eq!(meta["counterparts"]["t"], "Bot");
+        let sides =
+            json!([{"id": "a", "name": "Bot", "bot": "a"}, {"id": "t", "name": "#1425 docs cleanup", "bot": "a"}]);
+        assert_eq!(meta["sides"], sides);
         for _ in 0..2 {
             mirror(&hub, &talk.id, "t", "task:1", "done", Access::Ask).unwrap();
         }

@@ -29,7 +29,7 @@ final class Screenshots: XCTestCase {
         .page("welcome", .newPhone, shows: "Continue without an account*"),
         .page("welcome-pair", .then, "Continue without an account*", shows: "Step 1 of 2"),
 
-        .page("chat-group", "Ship room on *", shows: "Ask everyone *"),
+        .page("chat-group", "Ship room on *", shows: "Message · @ *"),
         .page("chat-group-details", .then, "Ship room, view details", shows: "Add Member"),
         .screen("chat-message-menu", "Ship room on *", .hold("Ship it once *"), shows: "Select Text"),
         .page("chat-select-text", .then, "Select Text", shows: "select-text"),

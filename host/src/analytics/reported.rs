@@ -1457,6 +1457,8 @@ pub enum Unfolded {
     Talks,
     /// The earlier rounds' records a round began with, on its page.
     Records,
+    /// What led to an answer, in a group or on a page.
+    Steps,
     #[serde(other)]
     Other,
 }

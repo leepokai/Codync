@@ -723,7 +723,7 @@ internal fun timerText(millis: Long): String {
             else fill(tr("{agent} in {path}"), "agent" to backendName(state, bot.backend), "path" to bot.cwd),
             bot.description.ifEmpty { null })
         for (line in lines) Text(line, style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
-        Text(tr(if (bot.kind == "group") "Everyone answers in turn. @mention a bot to ask just that one."
+        Text(tr(if (bot.kind == "group") "The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."
             else "Tell it what you need. You'll get a notification when it's done or needs you."),
             Modifier.padding(top = Space.s4), style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
     }

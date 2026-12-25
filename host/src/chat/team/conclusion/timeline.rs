@@ -40,6 +40,16 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
     {
         v["data"]["foldable"] = true.into();
     }
+    if let Some(asked) = v["data"]["request"]["to"].as_array_mut()
+        && let Some(page) = conversation::get(store, &e.bot_id)
+    {
+        for one in asked {
+            let party = one["id"].as_str().and_then(|id| conversation::party(store, &page, id));
+            if let (Some(one), Some(Value::Object(party))) = (one.as_object_mut(), party) {
+                one.extend(party);
+            }
+        }
+    }
     if let Some(text) = e.data["conclusion"]["text"].as_str() {
         v["data"]["conclusion"]["foldable"] = long(text).into();
         // Named as its conversation names it now, not as it was when the conclusion was handed on.

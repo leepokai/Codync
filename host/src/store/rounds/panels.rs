@@ -99,11 +99,10 @@ pub struct Seated {
     pub over: Vec<Panel>,
 }
 
-/// What a client shows of who answers on a page.
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+/// Who answers on a page, as its row says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Answering {
-    pub bot: String,
+    pub side: String,
     /// Its turn runs; else it is still to come.
     pub working: bool,
     /// It goes last and reads the others' answers.
@@ -121,15 +120,15 @@ impl Round {
         for panel in &self.panels {
             for seat in panel.seats.iter().filter(|seat| seat.stands == Stands::Waits) {
                 let sums_up = panel.last.as_ref() == Some(&seat.side);
-                match all.iter_mut().find(|one| one.bot == seat.side) {
+                match all.iter_mut().find(|one| one.side == seat.side) {
                     Some(one) => one.sums_up |= sums_up,
-                    None => all.push(Answering { bot: seat.side.clone(), working: works(&seat.side), sums_up }),
+                    None => all.push(Answering { side: seat.side.clone(), working: works(&seat.side), sums_up }),
                 }
             }
         }
         for side in self.sides.keys().filter(|side| works(side)) {
-            if !all.iter().any(|one| one.bot == *side) {
-                all.push(Answering { bot: side.clone(), working: true, sums_up: false });
+            if !all.iter().any(|one| one.side == *side) {
+                all.push(Answering { side: side.clone(), working: true, sums_up: false });
             }
         }
         all

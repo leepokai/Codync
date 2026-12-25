@@ -44,7 +44,20 @@ impl Hub {
         if cfg.is_group() {
             // Who has a turn there now or still to come, and which of them goes last and sums up.
             let open = self.store.open_round(&cfg.id).ok().flatten();
-            v["answering"] = json!(open.map(|round| round.answering()).unwrap_or_default());
+            let answering = open.map(|round| round.answering()).unwrap_or_default().into_iter();
+            v["answering"] = answering
+                .filter_map(|one| {
+                    let mut shown = crate::chat::team::conversation::party(&self.store, cfg, &one.side)?;
+                    (shown["working"], shown["sumsUp"]) = (one.working.into(), one.sums_up.into());
+                    if one.working {
+                        let now = self.runtime(&crate::chat::group::chats::id(&cfg.id, &one.side));
+                        shown["activity"] = now.activity.into();
+                        shown["startedAt"] = now.started_at.into();
+                        shown["needsYou"] = (now.status == super::BotStatus::NeedsYou).into();
+                    }
+                    Some(shown)
+                })
+                .collect();
         }
         if !cfg.is_group() {
             v["harnessMemoryShared"] = crate::agent::own_memory::shared(cfg).into();

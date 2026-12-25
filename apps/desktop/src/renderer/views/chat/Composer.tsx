@@ -138,7 +138,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
     : reply
     ? tr('Reply…')
     : bot && isGroup(bot)
-      ? tr('Ask everyone · @ to ask one bot')
+      ? tr('Message · @ to pick, @all to ask everyone')
       : working
         ? tr('Queue a message for {name}').replace('{name}', name)
         : tr('Ask {name}').replace('{name}', name)

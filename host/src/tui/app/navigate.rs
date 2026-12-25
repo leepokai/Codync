@@ -3,7 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
-use super::{After, App, Entry, Focus, Item, Lead, Msg, Width, copy, group};
+use super::{After, App, Entry, Focus, Item, Lead, Msg, Shows, Width, copy, group};
 use crate::analytics::reported::{ConversationFrom, Reported, Unfolded};
 
 impl App {
@@ -28,7 +28,12 @@ impl App {
 
     /// The rows of `bot`'s chat, as it is drawn.
     pub(in crate::tui) fn chat_items(&self, bot: &str) -> Vec<Item<'_>> {
-        group(&self.chat(bot), super::super::routine_runs::shown(), &self.opened)
+        let several = self.bots.get(bot).is_some_and(|b| b.group);
+        let shows = Shows {
+            routine_runs: super::super::routine_runs::shown(),
+            steps: several && super::super::details::enabled(),
+        };
+        group(&self.chat(bot), shows, &self.opened)
     }
 
     /// `↵` on a capsule of the chat on screen, or a click on it.
@@ -227,6 +232,7 @@ impl App {
                 }
                 Item::Conversation(e) => Some((e.id.clone(), false)),
                 Item::Talks(talks) => Some((talks.id(), false)),
+                Item::Steps(steps) => Some((steps.id(), false)),
                 Item::Entry(_) | Item::Runs { .. } => None,
             })
             .collect();
@@ -256,12 +262,13 @@ impl App {
         self.unfolded.insert(e.id);
     }
 
-    /// `↵` on the picked line of folded talks, or on the picked divider of a round that began with earlier ones'
+    /// `↵` on the picked line of folded talks or of an answer's steps, or on the picked divider of a round that began with earlier ones'
     /// records. Whether it is one.
     fn toggle_picked_fold(&mut self, bot: &str) -> bool {
         let Some(pick) = self.pick.clone() else { return false };
         let fold = self.chat_items(bot).into_iter().find_map(|item| match item {
             Item::Talks(talks) if talks.id() == pick => Some((Unfolded::Talks, talks.count)),
+            Item::Steps(line) if line.id() == pick => Some((Unfolded::Steps, line.steps.len())),
             Item::Entry(e) if e.id == pick && e.carries() > 0 => Some((Unfolded::Records, e.carries())),
             _ => None,
         });

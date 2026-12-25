@@ -531,3 +531,50 @@ async fn a_groups_limit_on_rounds_refuses_a_question_too_deep() {
     assert!(why.contains("2 rounds"), "{why}");
     assert_eq!(talk.lines("The room stopped after 2 rounds, its limit in the group's settings."), 1);
 }
+
+/// What a client draws of a message that asks several and of who is answering names each side by itself.
+#[tokio::test]
+async fn the_clients_get_who_is_asked_who_answers_and_who_sums_up_by_name() {
+    for kind in KINDS {
+        let talk = talk(kind);
+        let row = || talk.hub.bot_json(&talk.hub.store.bot(&talk.page).unwrap().unwrap());
+        assert_eq!(row()["answering"], json!([]), "{kind:?}");
+        talk.user("@Ada @Bo @Cy When do we ship?", None);
+        let turns = talk.at_once();
+        let answering = || -> Vec<(String, bool, bool)> {
+            let shown = row()["answering"].as_array().unwrap().clone();
+            let one = |v: &Value| (v["name"].as_str().unwrap().to_owned(), v["working"] == true, v["sumsUp"] == true);
+            shown.iter().map(one).collect()
+        };
+        let one = |name: &str, working, sums_up| (name.to_owned(), working, sums_up);
+        assert_eq!(answering(), [one("Ada", true, false), one("Bo", true, false), one("Cy", false, true)], "{kind:?}");
+        talk.ends("a", &turns[0].1, Ok(Some("Friday.")), false);
+        assert_eq!(answering(), [one("Bo", true, false), one("Cy", false, true)], "{kind:?}");
+
+        let talk = self::talk(kind);
+        talk.asks_all("a", &["b", "c"], false).unwrap();
+        let entries = talk.hub.store.entries_since(0, 500).unwrap();
+        let asks = entries.iter().find(|e| e.bot_id == talk.page && e.data["request"].is_object()).unwrap();
+        let shown = crate::chat::team::conclusion::timeline::wire(&talk.hub.store, asks);
+        let to: Vec<Value> = ["b", "c"].iter().map(|id| json!({"id": id, "bot": id, "state": "waiting"})).collect();
+        let named = |v: &Value, name: &str| {
+            let mut v = v.clone();
+            v["name"] = name.into();
+            v
+        };
+        assert_eq!(shown["data"]["request"]["to"], json!([named(&to[0], "Bo"), named(&to[1], "Cy")]), "{kind:?}");
+        // From its own chat: said in a group, whose members read it there; a page is between chats anyway.
+        assert_eq!(shown["data"]["fromChat"] == true, matches!(kind, Kind::Group), "{kind:?}");
+        let sides = row_sides(&talk);
+        match kind {
+            Kind::Shared => assert_eq!(sides, ["Ada", "Bo", "Cy"]),
+            Kind::Group => assert!(sides.is_empty(), "a group has its own name"),
+        }
+    }
+}
+
+fn row_sides(talk: &Talk) -> Vec<String> {
+    let row = talk.hub.bot_json(&talk.hub.store.bot(&talk.page).unwrap().unwrap());
+    let sides = row["conversation"]["sides"].as_array().cloned().unwrap_or_default();
+    sides.iter().filter_map(|side| Some(side["name"].as_str()?.to_owned())).collect()
+}

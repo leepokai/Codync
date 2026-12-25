@@ -115,7 +115,13 @@ fn version(c: &Connection) -> Result<i64> {
 /// are with another one now. 23: what a round leaves behind is its record (see [`into_records`]). 24: a task takes
 /// new words (see [`into_updates`]).
 pub(super) fn take_over(tx: &Transaction<'_>) -> Result<Vec<String>> {
-    let moved = if version(tx)? < 22 { into_rounds::migrate(tx)? } else { Vec::new() };
+    let moved = if version(tx)? < 22 {
+        // One from before step 19 went on writing after an installer had opened the database.
+        floor_conversations(tx)?;
+        into_rounds::migrate(tx)?
+    } else {
+        Vec::new()
+    };
     if version(tx)? < 24 {
         into_updates::questions(tx)?;
     }
@@ -319,11 +325,17 @@ fn floor_conversations(c: &Connection) -> Result<()> {
         "",
     )?;
     for (id, peer) in talks {
+        // It may have one: this runs again before step 22.
         let mut kept = rows(
+            "SELECT 'floor', json_extract(config, '$.conversation.floor') FROM bots
+               WHERE id = ?1 AND json_type(config, '$.conversation.floor') = 'text'",
+            &id,
+        )?;
+        kept.extend(rows(
             "SELECT 'request', json_extract(data, '$.request.level') FROM entries
                WHERE bot_id = ?1 AND json_valid(data) AND json_type(data, '$.request.level') = 'text'",
             &id,
-        )?;
+        )?);
         let prefix = format!("conversation.ceiling.{id}.");
         let brought = rows("SELECT k, v FROM kv WHERE substr(k, 1, length(?1)) = ?1", &prefix)?;
         kept.extend(brought.into_iter().filter(|(k, _)| k[prefix.len()..] != peer || peer.is_empty()));

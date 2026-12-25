@@ -197,7 +197,10 @@ fn call_now(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Valu
     let bot = &chat_owner(hub, chat);
     match name {
         ADD => add(hub, chat, args),
-        "steer_task" => steer_task(hub, bot, users_words(hub, chat), args),
+        "steer_task" => {
+            crate::chat::rounds::check_open(hub, chat)?;
+            steer_task(hub, bot, users_words(hub, chat), args)
+        }
         UPDATE => update_task(hub, chat, args),
         "work_status" => status(hub, bot),
         "recall_task" => recall::call(hub, bot, args),
@@ -356,6 +359,7 @@ fn target(hub: &Hub, chat: &str) -> Result<Target, Refusal> {
             let why = anyhow!("add_task works only while you answer in this group chat");
             return Err((Admission::Elsewhere, why));
         };
+        crate::chat::rounds::check_open(hub, chat).map_err(|stopped| (Admission::Elsewhere, stopped))?;
         // A pause near the usage limit tells the user in the group, where the chain runs.
         let hops = super::next_hop(hub, &owner, &group.id, chat).map_err(brake)?;
         let words = users_words(hub, chat);
@@ -530,6 +534,8 @@ struct Done {
 fn updated(hub: &Arc<Hub>, bot: &str, chat: &str, args: &Value) -> Result<Done> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let invalid = |why: String| thread::Refused::error("invalid", why);
+    crate::chat::rounds::check_open(hub, chat)
+        .map_err(|stopped| thread::Refused::error("stopped", stopped.to_string()))?;
     let id = text("task").ok_or_else(|| invalid("task is required: its id, from work_status".into()))?;
     let words = text("text").ok_or_else(|| invalid("text is required: what the task should know".into()))?;
     if words.len() > MAX_BRIEF {

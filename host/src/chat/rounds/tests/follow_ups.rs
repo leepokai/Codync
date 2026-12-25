@@ -123,3 +123,28 @@ async fn a_follow_up_whose_turn_couldnt_start_is_off_its_list_and_its_page_says_
     let cancelled = said.iter().filter(|e| e.data["text"] == "Follow-up cancelled: Check the build").count();
     assert_eq!(cancelled, 1, "{:?}", said.iter().map(|e| &e.data).collect::<Vec<_>>());
 }
+
+/// The user stopped the page while a turn there still winds down: it starts nothing that would open it again.
+#[tokio::test]
+async fn a_turn_whose_page_was_stopped_sets_nothing_going() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.asks("q", "b", "a", &With::default());
+    let (side, turn) = talk.begins(page);
+    talk.has_session(page, &side);
+    stop(&talk.hub, page);
+    let task = json!({"title": "Build", "brief": "Build it."});
+    let chat = chats::id(page, &side);
+    let refusals = [
+        talk.sets_a_follow_up(page, &side).map(drop),
+        work::call(&talk.hub, &chat, "add_task", &task).await.map(drop),
+        work::call(&talk.hub, &chat, "update_task", &json!({"task": "t", "text": "And the docs."})).await.map(drop),
+        work::call(&talk.hub, &chat, "steer_task", &json!({"task": "t", "how": "start"})).await.map(drop),
+    ];
+    for refused in refusals {
+        let why = refused.expect_err("the page is stopped").to_string();
+        assert!(why.contains("the user stopped this conversation"), "{why}");
+    }
+    assert_eq!(talk.waiting("a"), 0);
+    talk.ends(&side, &turn, Err("cancelled"), false);
+}

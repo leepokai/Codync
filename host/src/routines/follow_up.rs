@@ -401,6 +401,7 @@ fn due_in(hub: &Hub, group: &str, follow_up: &FollowUp) -> bool {
 fn chat_of(hub: &Hub, caller: &str) -> Result<Option<String>> {
     if crate::store::is_group_chat_id(caller) {
         let group = crate::chat::group::chats::answering(hub, caller);
+        rounds::check_open(hub, caller)?;
         return group.map(|group| Some(group.id)).ok_or_else(elsewhere);
     }
     if hub.runtime(caller).lane.is_some_and(|lane| lane.chat != caller) {

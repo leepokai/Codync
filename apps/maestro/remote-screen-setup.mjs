@@ -7,18 +7,9 @@ import { spawn } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { until } from '../../tools/until.mjs'
+import { api, home, leavingNothing } from './setup-host.mjs'
 
-const [port, token, home] = process.argv.slice(2)
 if (!home) throw new Error('usage: remote-screen-setup.mjs <sandbox port> <token> <sandbox data folder>')
-const api = async (method, body = {}) => {
-  const res = await fetch(`http://127.0.0.1:${port}/api/${method}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error(`${method}: ${res.status} ${await res.text()}`)
-  return res.json()
-}
 
 const { screen } = await api('hello')
 await api('setScreenEnabled', { enabled: true })
@@ -29,15 +20,11 @@ const ended = (code) => {
   process.exit(1)
 }
 // The stand-in ending on our own SIGTERM is no failure, and must not exit before Remote screen is put back.
-const stop = async (status = 0) => {
+leavingNothing(async () => {
   standIn.off('exit', ended)
   standIn.kill('SIGTERM')
   await api('setScreenEnabled', { enabled: screen.enabled }).catch(() => {})
-  process.exit(status)
-}
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => stop())
-// A setup that fails leaves nothing behind either.
-process.on('uncaughtException', (error) => { console.error(error); stop(1) })
+})
 standIn.once('exit', ended)
 // Ready once the host has the stand-in's display: the phone's viewer opens on it.
 for await (const line of createInterface({ input: standIn.stdout })) if (line === 'ready') break

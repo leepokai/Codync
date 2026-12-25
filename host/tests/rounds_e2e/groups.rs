@@ -251,12 +251,16 @@ async fn a_hidden_member_takes_part_in_its_group() {
     let (group, members) = crew(&host, &["Ada", "Bo", "Cy"], json!({})).await;
     let [a, b, c] = &members[..] else { unreachable!("three members") };
     host.call("updateBot", json!({"id": b, "hidden": true})).await;
+    let outside = bot(&host, "Di", "").await;
     let asked = json!({"when": "Which day?", "calls": [asks(b, "Is Friday free?")], "say": "I asked Bo."});
     script(&host, a, &json!([{"when": "Friday it is.", "say": "Friday."}, asked]));
-    let asked = json!({"when": "Is Friday free?", "calls": [asks(c, "Is it for you?")], "say": "I asked Cy."});
+    let asked = json!({"when": "Is Friday free?", "calls": [asks(&outside, "And for you?"), asks(c, "Is it for you?")],
+        "say": "I asked Cy."});
     script(&host, b, &json!([{"when": "For me it is.", "say": "Friday it is."}, asked]));
     script(&host, c, &json!([{"when": "Is it for you?", "say": "For me it is."}]));
     say(&host, &group, "@Ada Which day?").await;
     hears(&host, &group, "Friday.").await;
     all_settled(&host).await;
+    let history = host.call("history", json!({"botId": outside})).await;
+    assert_eq!(history["entries"], json!([]), "outside its group it reaches nobody");
 }

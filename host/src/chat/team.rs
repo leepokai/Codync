@@ -495,7 +495,8 @@ pub async fn send(hub: &Arc<Hub>, from: &str, turn: &str, message: ToBots<'_>) -
     if let Some(group) = group.filter(|_| here_in.is_none()) {
         return send_in_group(hub, from, turn, group, to, text);
     }
-    let source = visible_there(hub, from, page.as_ref())?;
+    let source =
+        hub.store.bot(from)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown or hidden bot"))?.config;
     let mut asked = Vec::new();
     let mut sent: Vec<Sent> = Vec::new();
     let mut answers = Vec::new();
@@ -506,7 +507,13 @@ pub async fn send(hub: &Arc<Hub>, from: &str, turn: &str, message: ToBots<'_>) -
                 Ok(target) if here_in.is_some_and(|group| !is_in(group, target.as_ref())) => {
                     sent.push((to.to_owned(), Err(not_in(here_in, to))));
                 }
-                Ok(Some(target)) => asked.push((to, target)),
+                // A hidden bot answers, and asks in a group it is in, but nobody outside.
+                Ok(Some(target)) => {
+                    match visible_there(hub, from, page.as_ref().filter(|page| is_in(*page, Some(&target)))) {
+                        Ok(_) => asked.push((to, target)),
+                        Err(error) => sent.push((to.to_owned(), Err(error))),
+                    }
+                }
                 Ok(None) => sent.push((to.to_owned(), send_away(hub, from, turn, to, text).await)),
                 Err(error) => sent.push((to.to_owned(), Err(error))),
             },

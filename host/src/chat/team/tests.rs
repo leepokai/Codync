@@ -390,6 +390,11 @@ async fn an_answer_sent_with_send_message_is_the_reply() {
     let wrong = send_one(&f.hub, "b", &turn, wrong).await.unwrap_err().to_string();
     assert!(wrong.contains("no open request nope"), "{wrong}");
     f.submit(&f.conversation(&receipt), "b").await;
+    // Hidden meanwhile, it asks nobody, and still answers.
+    let mut hidden = visible_bot(&f.hub, "b").unwrap();
+    hidden.hidden = true;
+    f.hub.store.save_bot(&hidden).unwrap();
+    assert!(send_one(&f.hub, "b", &turn, Message { to: "c", text: "x", reply_to: None }).await.is_err());
     let answer = Message { to: "a", text: "two findings", reply_to: None };
     assert_eq!(send_one(&f.hub, "b", &turn, answer).await.unwrap()["state"], "answered");
     std::fs::write(f.dir.join("b/release"), "").unwrap();

@@ -360,6 +360,11 @@ impl Cause {
         }
     }
 
+    /// Whether a turn for it needs a place under the user's limit on a group's replies: what is a side's own needs none.
+    pub const fn needs_place(&self) -> bool {
+        matches!(self, Self::User | Self::Question | Self::Answers)
+    }
+
     /// The looks a turn for it is about, as [`SideState`] picks them: none for any other turn.
     pub const fn looks(&self) -> Option<Looks<'_>> {
         match self {

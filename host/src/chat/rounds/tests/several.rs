@@ -32,7 +32,7 @@ pub(super) fn talk(kind: Kind) -> Talk {
 
 impl Talk {
     /// The user writes `text` on the page, as an answer to message `to`.
-    fn user(&self, text: &str, to: Option<&Entry>) -> Entry {
+    pub(super) fn user(&self, text: &str, to: Option<&Entry>) -> Entry {
         let mut data = json!({"text": text});
         if let Some(to) = to {
             data["replyTo"] = json!({"id": to.id, "author": to.data["author"], "text": to.data["text"]});

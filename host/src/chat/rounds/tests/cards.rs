@@ -269,3 +269,43 @@ async fn one_message_answers_a_card_of_each_side_it_tags() {
         assert_eq!(stands, [Stands::Answered; 2], "restarts: {restarts}");
     }
 }
+
+/// The user's limit on a group's replies ends what others were to say, never the turn that reads the user's choice.
+#[tokio::test]
+async fn an_answer_to_a_card_has_its_turn_past_the_limit_on_replies() {
+    let talk = several::talk(several::Kind::Group);
+    talk.user("@Bo which one?", None);
+    let (_, turn) = talk.begins(&talk.page);
+    let card = talk.asks_the_user("b", "Which colour?").unwrap();
+    talk.ends("b", &turn, Ok(None), false);
+    several::limited(&talk, crate::store::LimitKey::GroupReplies, 2);
+    talk.user("@Ada @Bo @Cy Red", None);
+    let mut spoke = Vec::new();
+    while !talk.due(&talk.page).is_empty() {
+        if talk.beside.locked().is_empty() {
+            let Some(next) = talk.next(&talk.page) else { continue };
+            talk.beside.locked().push_front(next);
+        }
+        spoke.push(talk.runs(&talk.page, Ok(Some("Noted."))).0);
+    }
+    assert_eq!(spoke, ["b", "c"], "Ada's reply is what the limit leaves out");
+    assert!(talk.entry(&card.id).data[ANSWER_WAITS].is_null());
+}
+
+/// Whoever reads the answer to its card beside others still answers apart from them once the host restarted.
+#[tokio::test]
+async fn an_answer_to_a_card_beside_others_stays_apart_over_a_restart() {
+    let talk = several::talk(several::Kind::Group);
+    talk.user("@Ada which one?", None);
+    let (_, turn) = talk.begins(&talk.page);
+    talk.asks_the_user("a", "Which colour?").unwrap();
+    talk.ends("a", &turn, Ok(None), false);
+    talk.user("@Ada @Bo Red", None);
+    let apart = || talk.hub.rounds.answers_apart(&chats::id(&talk.page, "a"));
+    talk.begins(&talk.page);
+    assert!(apart());
+    talk.has_session(&talk.page, "a");
+    talk.restarts();
+    assert_eq!(talk.begins(&talk.page).0, "a");
+    assert!(apart());
+}

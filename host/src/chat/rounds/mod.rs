@@ -179,7 +179,7 @@ impl Due {
         Self {
             words: running.words.clone(),
             seq: panels.iter().map(|panel| panel.seq).max().unwrap_or(0),
-            apart: apart.filter(|_| running.why == Cause::User),
+            apart: apart.filter(|_| matches!(running.why, Cause::User | Cause::Choice(_))),
             ..Self::new(side, running.why.clone(), running.question.clone())
         }
     }
@@ -553,20 +553,29 @@ impl Page {
     }
 
     /// Leaves of `picked` what still has a place under the user's limit, with `left` replies to go before those that are
-    /// on their way. One is kept for whoever goes last. False when none has: all of them are left out.
+    /// on their way, and what needs none. One is kept for whoever goes last. False when nothing is left: all of them are
+    /// left out.
     fn has_places(&self, picked: &mut Vec<usize>, left: usize) -> bool {
+        let needs_one = |due: &Due| due.left.is_none() && due.why.needs_place();
         let first = &self.due[picked[0]];
-        if first.left.is_some() || !matches!(first.why, Cause::User | Cause::Question | Cause::Answers) {
+        let reads_them = |due: &Due| {
+            needs_one(due) && due.apart.is_none() && due.words.iter().any(|words| Some(words) == first.apart.as_ref())
+        };
+        let kept = usize::from(self.due.iter().any(reads_them));
+        let free = picked.iter().filter(|at| !needs_one(&self.due[**at])).count();
+        let mut places = left.saturating_sub(self.speaking.len() + kept + free);
+        let stays = |at: &usize| {
+            let needs = needs_one(&self.due[*at]);
+            let stays = !needs || places > 0;
+            places = places.saturating_sub(usize::from(needs));
+            stays
+        };
+        let some: Vec<usize> = picked.iter().copied().filter(stays).collect();
+        if !some.is_empty() {
+            *picked = some;
             return true;
         }
-        let reads_them =
-            |due: &Due| due.apart.is_none() && due.words.iter().any(|words| Some(words) == first.apart.as_ref());
-        let kept = usize::from(self.due.iter().any(reads_them));
-        let places = left.saturating_sub(self.speaking.len() + kept);
-        if places > 0 {
-            picked.truncate(places);
-        }
-        places > 0
+        false
     }
 }
 

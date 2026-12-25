@@ -207,8 +207,8 @@ does, and the menu must open.
 
 The guard's own tests move its clock (`call-guard.test.ts`, `CallGuardTests.swift`, `CallGuardTest.kt`). On the real box,
 `StopBecomesCallTest.kt` (Android, instrumented) and the desktop's `e2e/stop-becomes-call.spec.ts` hold the button down
-while the reply ends and let go on Call. Nothing does that on the iPhone: a Maestro step can't end a reply while its
-finger is down.
+while the reply ends and let go on Call. On the iPhone the `stop-becomes-call` Maestro flow does, with a script on the
+computer that ends the reply while the finger is down.
 
 For a host-free visual check using the actual Electron renderer components:
 

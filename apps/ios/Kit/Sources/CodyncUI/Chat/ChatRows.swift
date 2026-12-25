@@ -50,12 +50,7 @@ struct ChatRow: View {
             .padding(.top, groupStart ? Space.s12 : Space.s4)
         case "agent":
             VStack(alignment: .leading, spacing: Space.s4) {
-                if chat?.isGroup == true, groupStart {
-                    HStack(spacing: Space.s8) {
-                        AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, owned: chat?.hasTwoBots ?? true, openAsker: openAsker)
-                        if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1).layoutPriority(1) }
-                    }
-                }
+                if let chat, chat.isGroup, groupStart { MessageHead(chat: chat, entry: entry, openAsker: openAsker) }
                 AgentBubble(entry: entry, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
                             openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
                 ReactionsRow(entry: entry)
@@ -151,6 +146,118 @@ struct TimeSeparator: View {
             .frame(maxWidth: .infinity)
             .padding(.top, Space.s16)
             .padding(.bottom, Space.s6)
+    }
+}
+
+/// Over a bot's message in a group and on a page: who wrote it, whom it asks, each with how its answer stands until it is
+/// there, and when.
+private struct MessageHead: View {
+    let chat: Bot
+    let entry: Entry
+    let openAsker: ((_ bot: String, _ task: String) -> Void)?
+
+    var body: some View {
+        let asked = chat.asked(by: entry.data)
+        if asked.isEmpty {
+            HStack(spacing: Space.s8) { author; when }
+        } else {
+            WrapLayout(spacing: Space.s8, lineSpacing: Space.s4, fill: .greedy) {
+                author
+                HStack(spacing: Space.s8) {
+                    Text(verbatim: "→").font(.subheadline).foregroundStyle(Palette.tertiary).accessibilityHidden(true)
+                    if let first = asked.first { AskedName(one: first) }
+                }
+                ForEach(asked.dropFirst()) { AskedName(one: $0) }
+                when
+            }
+        }
+    }
+
+    private var author: some View {
+        AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, owned: chat.hasTwoBots, openAsker: openAsker)
+    }
+
+    private var when: some View {
+        HStack(spacing: Space.s8) {
+            if entry.data.fromChat == true { Text(L10n.tr("From main chat")).foregroundStyle(Palette.tertiary) }
+            Text(entry.date, style: .time).foregroundStyle(Palette.secondary)
+        }
+        .font(.caption)
+        .lineLimit(1)
+        .layoutPriority(1)
+    }
+}
+
+/// One a message asks, by its mark and its name in its color.
+private struct AskedName: View {
+    let one: Asked
+    @Environment(BotStore.self) private var model
+
+    var body: some View {
+        let bot = one.bot.flatMap { model.bots[$0] }
+        HStack(spacing: Space.s4) {
+            if let bot { PartyMark(bot: bot.id) }
+            Text(one.name)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary)
+                .lineLimit(1)
+            if let state = one.stands, state != .answered { AnswerMark(state: state) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// What led to the answer above it, as one line that opens in place.
+struct StepsLine: View {
+    let steps: [Entry]
+
+    var body: some View {
+        FoldLine(label: steps.count == 1 ? L10n.tr("1 step") : L10n.fill(L10n.tr("{count} steps"), ["count": "\(steps.count)"]),
+                 opened: .conversationUnfolded(.steps, count: steps.count), leading: true) {
+            ForEach(Entry.nested(steps), id: \.entry.id) { StepRow(entry: $0.entry).nested($0.depth) }
+        }
+        .padding(.trailing, Space.s40)
+    }
+}
+
+/// Who is answering in the group or on the page `chat`, a row each, and whoever goes last and sums up, from the start.
+struct AnsweringRows: View {
+    let chat: Bot
+    let entries: [Entry]
+    @Environment(BotStore.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            ForEach(chat.answering) { one in
+                // Beside its name, or under it where the text is large.
+                let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s4)) : AnyLayout(HStackLayout(alignment: .top, spacing: Space.s8))
+                line {
+                    name(one)
+                    if one.working {
+                        WorkingIndicator(now: WorkingNow(one), steps: Entry.steps(of: one, in: entries)).id(one.startedAt)
+                    } else {
+                        Text(L10n.tr(one.sumsUp ? "Sums up at the end" : "Waiting"))
+                            .font(.footnote)
+                            .foregroundStyle(Palette.tertiary)
+                            .frame(minHeight: 44)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func name(_ one: Answering) -> some View {
+        let bot = one.bot.flatMap { model.bots[$0] }
+        return HStack(spacing: Space.s8) {
+            if let bot { CharacterAvatar(bot: bot, size: AuthorLabel.face, animated: false) }
+            Text(one.name)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary)
+                .lineLimit(1)
+        }
+        .frame(minHeight: 44)
     }
 }
 
@@ -463,9 +570,24 @@ struct ContinueChainRow: View {
     }
 }
 
-/// The bot's current activity and elapsed time; with thinking details on (Settings), a tap unfolds the turn's steps.
+/// What a turn does right now, since when, and whether it waits for the user.
+struct WorkingNow {
+    let activity: String
+    let startedAt: Int64?
+    let needsYou: Bool
+
+    init(_ bot: Bot) {
+        (activity, startedAt, needsYou) = (bot.activity, bot.startedAt, bot.needsYou)
+    }
+
+    init(_ one: Answering) {
+        (activity, startedAt, needsYou) = (one.activity ?? "", one.startedAt, one.needsYou == true)
+    }
+}
+
+/// A turn's current activity and elapsed time; with thinking details on (Settings), a tap unfolds its steps.
 struct WorkingIndicator: View {
-    let bot: Bot
+    let now: WorkingNow
     let steps: [Entry]
     @AppStorage(ThinkingDetails.storageKey) private var details = false
     @State private var expanded = false
@@ -506,13 +628,13 @@ struct WorkingIndicator: View {
 
     private var status: some View {
         HStack(spacing: Space.s8) {
-            ThinkingOrb(state: bot.needsYou ? .listening : .working, size: 16, color: bot.needsYou ? Palette.warning : Palette.secondary)
-            Text(L10n.tr(bot.activity.isEmpty ? "Working…" : bot.activity))
+            ThinkingOrb(state: now.needsYou ? .listening : .working, size: 16, color: now.needsYou ? Palette.warning : Palette.secondary)
+            Text(L10n.tr(now.activity.isEmpty ? "Working…" : now.activity))
                 .font(.subheadline)
-                .foregroundStyle(bot.needsYou ? Palette.warning : Palette.secondary)
+                .foregroundStyle(now.needsYou ? Palette.warning : Palette.secondary)
                 .lineLimit(1)
                 .frame(maxWidth: open ? .infinity : nil, alignment: .leading)
-            if let started = bot.startedAt {
+            if let started = now.startedAt {
                 Text(Date(milliseconds: started), style: .timer)
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(Palette.tertiary)
@@ -607,7 +729,7 @@ struct ReactionsRow: View {
 /// elsewhere in the chat skips it.
 extension ChatRow: @MainActor Equatable {
     static func == (a: Self, b: Self) -> Bool {
-        a.entry == b.entry && a.groupStart == b.groupStart && a.chat?.isGroup == b.chat?.isGroup
+        a.entry == b.entry && a.groupStart == b.groupStart && a.chat?.isGroup == b.chat?.isGroup && a.chat?.sides == b.chat?.sides
             && a.chat?.isWorking == b.chat?.isWorking && (a.reply == nil) == (b.reply == nil)
             && (a.rewind == nil) == (b.rewind == nil)
     }

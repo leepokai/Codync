@@ -99,6 +99,10 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var conversation: ConversationLink?
     /// The entry of its page a capsule opens at: its round's divider.
     public var conversationAnchor: String?
+    /// agent in a group or a conversation: whom it asks there, each with how it stands.
+    public var request: AskRequest?
+    /// agent in a group: written in the bot's own chat, not in a turn there.
+    public var fromChat: Bool?
     /// notice in a conversation: where a round of it begins.
     public var round: RoundInfo?
     /// notice in a conversation: what a side of it handed on.

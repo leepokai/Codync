@@ -21,6 +21,7 @@ public struct ChatView: View {
 
     @Environment(BotStore.self) var model
     @AppStorage(RoutineRuns.storageKey) var routineRuns = true
+    @AppStorage(ThinkingDetails.storageKey) var thinkingDetails = false
     /// What the composer's next send quotes: a message, or the part of it the user selected.
     @State var replyingTo: ReplyQuote?
     /// The message whose text is open for selecting a part to reply to.
@@ -296,6 +297,8 @@ public struct ChatView: View {
             .padding(.top, Space.s12)
         case .conversation(let e, let link):
             ConversationCapsuleRow(owner: botId, link: link, anchor: e.data.conversationAnchor) { pushedChat = $0 }
+        case .steps(let steps):
+            StepsLine(steps: steps)
         case .talks(let entries):
             MoreTalks(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns(let e, let routine, let count):
@@ -403,14 +406,11 @@ public struct ChatView: View {
         }
     }
 
-    /// Both sides of a conversation between bots.
-    private var sides: [ConversationSide]? { bot?.sides { model.bots[$0]?.name } }
-
     var title: some View {
         HStack(spacing: Space.s8) {
             Group {
-                if let sides {
-                    ConversationTitle(sides: sides)
+                if let bot, bot.sides.count > 1 {
+                    ConversationTitle(talk: bot)
                 } else {
                     if let bot {
                         let size: CGFloat = 22
@@ -426,10 +426,8 @@ public struct ChatView: View {
         .fixedTextSize()
     }
 
-    /// The title in one piece: a conversation's two sides, or the name.
-    private var fullName: String {
-        sides?.map(\.name).joined(separator: " ⇄ ") ?? bot?.name ?? ""
-    }
+    /// The title in one piece.
+    private var fullName: String { bot?.talkName ?? "" }
 
     /// From a conversation opened on its own (a notification) to the bot's own chat; nil when another page opened it.
     private var ownChat: (() -> Void)? {
@@ -473,6 +471,8 @@ struct ChatItem: Identifiable {
         case requests([Entry])
         /// One round of a conversation, or work handed out, as its capsule.
         case conversation(Entry, ConversationLink)
+        /// What led to the answer above it, as one line.
+        case steps([Entry])
         /// Talks in a row that are over and brought nothing here, as one line.
         case talks([Entry])
         /// One routine's runs in a row, as one counted line; `latest` has the routine's current name.
@@ -486,14 +486,18 @@ struct ChatItem: Identifiable {
     /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way isn't shown. Talks in a row
     /// that brought nothing here fold into one line, so do approvals in a row that ended alike, and one
     /// routine's runs in a row however far apart: the line stands where its latest run would, with that run's
-    /// separator before it.
-    static func build(_ entries: [Entry]) -> [ChatItem] {
+    /// separator before it. `steps`: what led to each answer is a line under it, where several bots answer.
+    static func build(_ entries: [Entry], steps: Bool = false) -> [ChatItem] {
         var out: [ChatItem] = []
+        // What each side did since its last answer: several work at once, so what lies between two may be anyone's.
+        var led: [String: [Entry]] = [:]
         var lastDate: Date?
         var lastAuthor: String?
         // What came before the routine line at the end of `out`, for its separator.
         var dateBeforeLine: Date?
-        for e in entries where e.isChat {
+        for e in entries {
+            if steps, let author = e.data.author, e.isWorkingStep { led[author, default: []].append(e) }
+            guard e.isChat else { continue }
             let date = e.date
             // Bot-originated messages carry an empty nonce. Their entry IDs
             // distinguish them; only real nonces identify optimistic echoes.
@@ -544,11 +548,21 @@ struct ChatItem: Identifiable {
                 }
             }
             // In a group each bot is its own author, and each thread of its that asks.
-            let author = e.kind == "user" ? "user" : e.kind == "agent" ? "agent:\(e.data.author ?? ""):\(e.data.fromThread?.taskId ?? "")" : e.kind
+            let author = e.kind == "user" ? "user" : e.kind == "agent" ? speaker(e) : e.kind
             out.append(ChatItem(id: id, kind: .entry(e, groupStart: author != lastAuthor)))
             lastAuthor = (author == "user" || e.kind == "agent") ? author : nil
+            // Those of a turn that ended without an answer are left out.
+            if e.kind == "agent", let its = e.data.author.flatMap({ led.removeValue(forKey: $0) })?.filter({ $0.turn == e.turn }), !its.isEmpty {
+                out.append(ChatItem(id: "steps-\(id)", kind: .steps(its)))
+            }
         }
         return out
+    }
+
+    /// Who says `e` and to whom, which the head of a run of messages says.
+    private static func speaker(_ e: Entry) -> String {
+        let to = e.data.request?.to?.map(\.id) ?? []
+        return (["agent", e.data.author ?? "", e.data.fromThread?.taskId ?? "", e.data.fromChat == true ? "chat" : ""] + to).joined(separator: ":")
     }
 
     var isUserMessage: Bool {
@@ -641,7 +655,8 @@ extension ChatView {
     /// Messages waiting behind the bot's work show above the composer instead. Routines' run lines show unless Show
     /// routine runs is off.
     var chatItems: [ChatItem] {
-        ChatItem.build(model.chat(botId).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns))
+        ChatItem.build(model.chat(botId).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns),
+                       steps: thinkingDetails && bot?.isGroup == true)
     }
 
     /// `shown`: the find's current match, whose message is highlighted and brought into view.
@@ -672,9 +687,14 @@ extension ChatView {
         if let bot, working {
             rows.append(ConversationRow("working", isStatus: true) {
                 // Each turn starts folded.
-                WorkingIndicator(bot: bot, steps: Entry.workingSteps(model.chat(botId)))
-                    .id(bot.startedAt)
-                    .padding(.top, Space.s6)
+                Group {
+                    if bot.answering.isEmpty {
+                        WorkingIndicator(now: WorkingNow(bot), steps: Entry.workingSteps(model.chat(botId))).id(bot.startedAt)
+                    } else {
+                        AnsweringRows(chat: bot, entries: model.chat(botId))
+                    }
+                }
+                .padding(.top, Space.s6)
             })
         }
         // Pull to refresh reconnects, like Reconnect in the computer menu, until the link is back.

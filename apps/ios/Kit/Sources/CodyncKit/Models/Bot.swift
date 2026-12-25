@@ -135,6 +135,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var status: String
     public var activity: String
     public var startedAt: Int64?
+    /// A group or a conversation: who is answering there now, or still to.
+    public var answering: [Answering] = []
     /// Where the running turn talks: the bot's own chat, or a group.
     public var workingChat: String?
     public var runningMode: String?
@@ -262,7 +264,8 @@ public extension Bot {
         public var level: String?
         /// The members that are threads, which no list shows.
         public var threads: [Side]?
-        public var counterparts: [String: String]?
+        /// Who talks there, in order.
+        public var sides: [Party]?
 
         public init(peer: Peer? = nil, level: String? = nil, threads: [Side]? = nil) {
             self.peer = peer
@@ -401,6 +404,7 @@ extension Bot {
         status = Bot.status(wire: try c.decodeIfPresent(String.self, forKey: .status) ?? "idle")
         activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt)
+        answering = (try? c.decodeIfPresent([Answering].self, forKey: .answering)) ?? []
         workingChat = try c.decodeIfPresent(String.self, forKey: .workingChat)
         runningMode = try c.decodeIfPresent(String.self, forKey: .runningMode)
         agentStep = try? c.decodeIfPresent(AgentStep.self, forKey: .agentStep)

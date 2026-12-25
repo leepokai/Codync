@@ -294,3 +294,35 @@ import Testing
     let named = ChatItem.build(entries).compactMap { if case .entry(_, let groupStart) = $0.kind { groupStart } else { nil } }
     #expect(named == [true, false, true, false, true, true])
 }
+
+@Test func whatLedToEachOfTwoAnswersAtOnceIsOneLineUnderItsOwn() throws {
+    func entry(_ id: String, _ turn: Int64, _ author: String, _ kind: String, _ more: String) throws -> Entry {
+        let data = try JSONDecoder().decode(EntryData.self, from: Data(#"{"author":"\#(author)",\#(more)}"#.utf8))
+        return Entry(id: id, seq: turn, botId: "g", rev: turn, kind: kind, turn: turn, data: data, createdAt: 0, updatedAt: 0)
+    }
+    func tool(_ id: String, _ turn: Int64, _ author: String) throws -> Entry { try entry(id, turn, author, "tool", #""bookkeeping":false"#) }
+    func says(_ id: String, _ turn: Int64, _ author: String) throws -> Entry { try entry(id, turn, author, "agent", #""text":"x","final":true"#) }
+    let entries = try [tool("passed", 1, "b"), tool("a1", 2, "a"), tool("b1", 3, "b"), tool("a2", 2, "a"),
+                       says("b says", 3, "b"), says("a says", 2, "a"), says("b again", 4, "b")]
+    func rows(_ steps: Bool) -> [String] {
+        ChatItem.build(entries, steps: steps).compactMap { item in
+            switch item.kind {
+            case .entry(let e, _): e.id
+            case .steps(let steps): steps.map(\.id).joined(separator: " ")
+            default: nil
+            }
+        }
+    }
+    #expect(rows(true) == ["b says", "b1", "a says", "a1 a2", "b again"])
+    #expect(rows(false) == ["b says", "a says", "b again"])
+}
+
+@Test func aMessageThatAsksOthersOrWasWrittenElsewhereSaysSoOverIt() throws {
+    let more = ["", #","request":{"to":[{"id":"b","name":"Bo"}]}"#, #","request":{"to":[{"id":"b","name":"Bo"}]}"#, #","fromChat":true"#]
+    let entries = try more.enumerated().map { at, more in
+        let data = try JSONDecoder().decode(EntryData.self, from: Data(#"{"author":"a","text":"x","final":true\#(more)}"#.utf8))
+        return Entry(id: "\(at)", seq: Int64(at), botId: "g", rev: 1, kind: "agent", turn: 1, data: data, createdAt: 0, updatedAt: 0)
+    }
+    let heads = ChatItem.build(entries).compactMap { if case let .entry(_, groupStart) = $0.kind { groupStart } else { nil } }
+    #expect(heads == [true, true, false, true])
+}

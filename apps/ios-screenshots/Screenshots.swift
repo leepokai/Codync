@@ -31,6 +31,8 @@ final class Screenshots: XCTestCase {
 
         .page("chat-group", "Ship room on *", shows: "Message · @ *"),
         .page("chat-group-details", .then, "Ship room, view details", shows: "Add Member"),
+        .page("chat-group-answering", "Release room*", shows: "Sums up at the end"),
+        .page("chat-asked-several", "Relay, *", .tap("Scout, Answered*", at: 0), shows: "Relay, Scout, Pacer*"),
         .screen("chat-message-menu", "Ship room on *", .hold("Ship it once *"), shows: "Select Text"),
         .page("chat-select-text", .then, "Select Text", shows: "select-text"),
         .page("chat-approval", "Pacer, *", shows: "Yes, allow all edits *"),

@@ -213,7 +213,11 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
     const command = files.length || thread ? null : builtInCommand(bot, draft, store.hasPlanThreads)
     if (!command && !canSend) return
     // Sent once the words still on their way are in the box, with what was typed.
-    if (dictation.busy) return dictation.finish(submitLater)
+    if (dictation.busy) {
+      dictation.finish(submitLater)
+      // Typing goes on in the box, which the bar may hide: no click reaches it there.
+      return field.current?.focus()
+    }
     if (command) return run(command)
     const sent = () => {
       cancelReply?.()

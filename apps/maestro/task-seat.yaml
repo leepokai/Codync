@@ -57,11 +57,11 @@ onFlowComplete:
 - tapOn: "Close"
 - waitForAnimationToEnd
 - tapOn: "Close details"
-# The bot passes words on to the task under way.
+# The bot passes words on to the task under way, which goes on working on them.
 - runScript:
     file: tasks.js
     env:
-      SAY: "UPDATE Audit the repo|and the tests"
+      SAY: "UPDATE Audit the repo|AWAIT:tell and the tests"
 - extendedWaitUntil:
     visible: "Updated:.*"
     timeout: 20000

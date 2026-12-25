@@ -42,6 +42,11 @@ class AnalyticsTest {
         assertEquals("""{"action":"copy"}""", json(AnalyticsEvent.DevServerAction(DevServerUse.Copy)))
         assertEquals("""{"outcome":"played"}""", json(AnalyticsEvent.VoiceNotePlayed(null)))
         assertEquals("""{"outcome":"failed","error":"load"}""", json(AnalyticsEvent.VoiceNotePlayed(VoiceNoteFailure.Load)))
+        assertEquals("dictation_ended", AnalyticsEvent.DictationEnded(DictationOutcome.Sent, DictationPhase.Listening, null).name)
+        assertEquals("""{"outcome":"sent","during":"listening","engine":"on_device"}""",
+            json(AnalyticsEvent.DictationEnded(DictationOutcome.Sent, DictationPhase.Listening, null)))
+        assertEquals("""{"outcome":"discarded","during":"transcribing","engine":"gemini"}""",
+            json(AnalyticsEvent.DictationEnded(DictationOutcome.Discarded, DictationPhase.Transcribing, com.codync.android.core.VoiceProvider.Gemini)))
         assertEquals("dictation_sound_late", AnalyticsEvent.DictationSoundLate(900).name)
         assertEquals("""{"delay_ms":900,"pill_shown":true}""", json(AnalyticsEvent.DictationSoundLate(900)))
         assertEquals("share_sent", AnalyticsEvent.ShareSent(ShareOutcome.Sent, 0, true, false).name)

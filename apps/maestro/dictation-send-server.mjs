@@ -3,16 +3,8 @@
 // is transcribed or billed. Ctrl-C clears the key and the server again.
 //   node apps/maestro/dictation-send-server.mjs <sandbox port> "$(cat ~/.codync-dev-<sandbox name>/token)"
 import { createServer } from 'node:http'
+import { api, leavingNothing } from './setup-host.mjs'
 
-const [port, token] = process.argv.slice(2)
-const api = async (method, body) => {
-  const res = await fetch(`http://127.0.0.1:${port}/api/${method}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error(`${method}: ${res.status} ${await res.text()}`)
-}
 const compatible = createServer((req, res) => {
   res.setHeader('Content-Type', 'application/json')
   req.resume()
@@ -23,10 +15,7 @@ compatible.listen(0, '127.0.0.1', async () => {
   await api('setVoiceKey', { provider: 'openai', key: 'sk-e2e-local' })
   console.log('ready')
 })
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, async () => {
-    await api('setVoiceKey', { provider: 'openai', key: '' }).catch(() => {})
-    await api('setVoiceServer', { provider: 'openai', url: '' }).catch(() => {})
-    process.exit(0)
-  })
-}
+leavingNothing(async () => {
+  await api('setVoiceKey', { provider: 'openai', key: '' }).catch(() => {})
+  await api('setVoiceServer', { provider: 'openai', url: '' }).catch(() => {})
+})

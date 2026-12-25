@@ -4,12 +4,14 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
 import { DRIVER_PORT, reach, reduceMotionBack } from './maestro-phones.mjs'
-import { driverLost, failedFlows, minuteLimit, needsReboot, outcomes, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
+import { driverLost, failedFlows, minuteLimit, needsReboot, outcomes, retryCount, setupEnv, setupNotHere, setupReady } from './maestro-run.mjs'
 import { computer, root, sandbox, skip } from './phone-stand-ins.mjs'
 import { until } from './until.mjs'
 
@@ -31,6 +33,39 @@ test("a setup script is ready on a whole line, which gives the run's variables",
   assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), true)
   assert.equal(setupReady('rea'), false)
   assert.equal(setupReady('ready\n'), true)
+})
+
+test("a setup script that can't set its flow up here says why, on a whole line", () => {
+  assert.equal(setupNotHere('not here: the cloud is off\n'), 'the cloud is off')
+  assert.equal(setupNotHere('not here: the clo'), null)
+  assert.equal(setupNotHere('ready\n'), null)
+})
+
+test("the cloud assistants' setup leaves a host whose cloud isn't its stand-in as it was", async (t) => {
+  let cloud
+  const called = []
+  const host = createHttpServer((req, res) => {
+    const method = basename(req.url)
+    called.push(method)
+    if (method === 'setCloud') cloud = { enabled: true, url: 'https://cloud.example' }
+    res.end(JSON.stringify(method === 'cloudStatus' || method === 'setCloud' ? cloud : { computerId: 'c' }))
+  })
+  // Below the ports a system gives out itself, so the stand-in's (+ 20000) is a real one.
+  const port = 21000 + Math.floor(Math.random() * 9000)
+  host.listen(port, '127.0.0.1')
+  await once(host, 'listening')
+  t.after(() => host.close())
+  const home = mkdtempSync(join(tmpdir(), 'cloud-assistants-setup-'))
+  t.after(() => rmSync(home, { recursive: true }))
+  writeFileSync(join(home, 'sandbox.json'), JSON.stringify({ port }))
+  // Off (its address unknown), then on another cloud.
+  for (cloud of [{ enabled: false, url: null }, { enabled: true, url: 'https://cloud.example' }]) {
+    const setup = spawn(process.execPath, [join(root, 'apps/maestro/cloud-assistants-setup.mjs'), String(port), 'token', home], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const [output, [code]] = await Promise.all([setup.stdout.toArray(), once(setup, 'exit')])
+    assert.equal(code, 0)
+    assert.match(setupNotHere(output.join('')), /cloud must be the stand-in/)
+  }
+  assert.ok(!called.includes('setCloud'), `the host was asked ${called.join(', ')}`)
 })
 
 test('the report gives each flow its outcome; a failed attempt with none failed them all', () => {
@@ -170,8 +205,12 @@ const failsWith = async (ended, why) => {
   assert.deepEqual([status, stderr.trim().split('\n').at(-1)], [1, why])
 }
 
-/** What the simulator's log says once iOS's "Open in “Codync Dev”?" is answered for the links the flows open. */
-const linksAnswered = (id) => `write com.apple.launchservices.schemeapproval com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev com.pokai.Codync.ios.dev on ${id}`
+/** What the simulator's log says once iOS has nothing left to ask or show over the flows: "Open in “Codync Dev”?" is
+ * answered for the links they open, and its typing tip, which takes the keyboard's place once, counts as shown. */
+const systemAnswered = (id) => [
+  `write com.apple.launchservices.schemeapproval com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev com.pokai.Codync.ios.dev on ${id}`,
+  `write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true on ${id}`,
+]
 
 // Each on a computer of its own, so a few at a time.
 describe('whole runs', { skip, concurrency: 4 }, () => {
@@ -266,10 +305,10 @@ else console.log('up')
     }
   })
 
-  test('iOS has its answer about opening links before the flows run', async () => {
+  test('iOS has its answer about opening links, and its typing tip shown, before the flows run', async () => {
     const mac = lab(['a'])
     await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios,android']))
-    assert.deepEqual(mac.log('ios'), [linksAnswered(mac.ios[0].serial)])
+    assert.deepEqual(mac.log('ios'), systemAnswered(mac.ios[0].serial))
   })
 
   test('a stopped run stops its Maestro, puts the simulator back and leaves the queue', async () => {
@@ -280,7 +319,7 @@ else console.log('up')
     await failsWith(ended, 'Stopped by SIGTERM.')
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'stopped'])
     const id = mac.ios[0].serial
-    assert.deepEqual(mac.log('ios'), [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`, linksAnswered(id), `delete com.apple.Accessibility ReduceMotionEnabled on ${id}`])
+    assert.deepEqual(mac.log('ios'), [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`, ...systemAnswered(id), `delete com.apple.Accessibility ReduceMotionEnabled on ${id}`])
     // Its time limit ends it the same way.
     await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--minutes', '0.01'], HELD).ended, 'Stopped: its 0.01 minutes are up.')
     assert.equal(mac.notes().at(-1).event, 'stopped')
@@ -308,14 +347,27 @@ else console.log('up')
     await passes(mac.run(['--flows', 'new-session.yaml,history.yaml', '--name', 'a', '--phones', 'ios', '--retries', '1', '--results', results]))
     assert.deepEqual(mac.runs().map((r) => r.flows), [['history', 'new-session'], ['history']])
     const id = mac.ios[0].serial
-    assert.deepEqual(mac.log('ios'), [linksAnswered(id), `stopped ${id}`, linksAnswered(id)])
+    assert.deepEqual(mac.log('ios'), [...systemAnswered(id), `stopped ${id}`, ...systemAnswered(id)])
     assert.deepEqual(jsonLines(results),
       [{ flow: 'history.yaml', ok: false, attempt: 1 }, { flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'history.yaml', ok: true, attempt: 2 }])
   })
 
+  test('a stand-in reading the devices while a test changes them finds the whole list', () => {
+    const mac = lab(['a'])
+    const reading = openSync(join(mac.home, 'android.json'), 'r')
+    try {
+      mac.setDevices('android', [])
+      // What it opened is never emptied under it.
+      assert.deepEqual(JSON.parse(readFileSync(reading, 'utf8')), mac.android)
+    } finally {
+      closeSync(reading)
+    }
+    assert.deepEqual(mac.on('android'), [])
+  })
+
   test('Maestro starts on an Android once adb reaches every phone it lists', async () => {
     const mac = lab(['a', 'b'])
-    const state = (of) => writeFileSync(join(mac.home, 'android.json'), JSON.stringify(mac.android.map((phone, i) => (i ? { ...phone, state: of } : phone))))
+    const state = (of) => mac.setDevices('android', mac.android.map((phone, i) => (i ? { ...phone, state: of } : phone)))
     // The other emulator boots.
     state('offline')
     const run = mac.run([...FLOW, '--name', 'a', '--phones', 'android'])
@@ -347,7 +399,7 @@ else console.log('up')
     await failsWith(run().ended, '1 Maestro run(s) failed.')
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'end', ...Array(3).fill(['start', 'never up']).flat()])
     const id = mac.ios[0].serial
-    assert.deepEqual(mac.log('ios'), [...Array(5).fill(linksAnswered(id)), `stopped ${id}`])
+    assert.deepEqual(mac.log('ios'), [...Array(5).fill(systemAnswered(id)).flat(), `stopped ${id}`])
     assert.deepEqual(jsonLines(results), [{ flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'new-session.yaml', ok: false, unreported: true, attempt: 1 }])
   })
 

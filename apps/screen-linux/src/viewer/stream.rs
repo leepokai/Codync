@@ -474,7 +474,7 @@ async fn set_clipboard(backend: &Backend, text: &str) -> Result<()> {
         }
     }
     Err(anyhow!(
-        "Install wl-clipboard (or xclip) on this computer to paste from your phone."
+        "Install wl-clipboard or xclip on that computer to paste into it."
     ))
 }
 

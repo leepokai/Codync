@@ -2,6 +2,7 @@ import type { SharedFile } from '@shared/models'
 import type { MenuItem } from '../../components/Menu'
 import type { DownloadState } from '../../store/file-downloads'
 import { fill } from '../../../shared/fill.ts'
+import { clock } from '../../lib/clock.ts'
 import { trNow } from '../../lib/tr-now.ts'
 import type { AudioSnapshot } from './shared-audio'
 
@@ -18,16 +19,6 @@ export function byteCount(bytes: number) {
     unit++
   }
   return `${parseFloat(value.toFixed(decimals[unit]))} ${units[unit]}`
-}
-
-/** Seconds as `m:ss` (hours as `h:mm:ss`), for a sound's caption. */
-export function clock(seconds: number) {
-  const total = Math.floor(seconds)
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  const ss = String(s).padStart(2, '0')
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
 /** What the download button does now (also the Library's file rows). */

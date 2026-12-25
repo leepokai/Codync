@@ -696,6 +696,8 @@ pub enum Event {
     FileShared,
     /// A voice note played from its start, or failed to (`outcome`).
     VoiceNotePlayed,
+    /// A dictation a message box showed is over (`outcome`, `during`, `engine`).
+    DictationEnded,
     /// Dictation's open microphone delivered its first sound late (`delay_ms`, `pill_shown`).
     DictationSoundLate,
     /// On-device speech ended, or couldn't start, in a dictation or a call (`use`, `engine`, `outcome`, `error`).
@@ -1187,6 +1189,7 @@ impl Event {
             Self::VoiceNoteSent => "voice_note_sent",
             Self::FileShared => "file_shared",
             Self::VoiceNotePlayed => "voice_note_played",
+            Self::DictationEnded => "dictation_ended",
             Self::DictationSoundLate => "dictation_sound_late",
             Self::OnDeviceSpeech => "on_device_speech",
             Self::SpeechModelDownload => "speech_model_download",

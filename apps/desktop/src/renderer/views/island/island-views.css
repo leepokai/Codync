@@ -386,6 +386,39 @@
   padding: 0 5px 0 var(--space-16);
   margin: 0;
 }
+/* Dictating, the bar's X, wave and stop stand in the field's own row: the X first, then the words once there are some, with a
+   short wave after them. */
+.island-field.dictating {
+  --button: 30px;
+  padding-left: 5px;
+}
+.island-field > .dictation-bar {
+  display: contents;
+}
+.island-field.dictating > .island-send,
+.island-field .dictation-bar > * {
+  order: 2;
+}
+.island-field .dictation-bar > .discard {
+  order: 0;
+}
+.island-field.dictating > input {
+  order: 1;
+}
+.island-field.dictating:not(.bar-alone) .dictation-middle {
+  flex: none;
+  max-width: 50%;
+}
+.island-field.dictating:not(.bar-alone) .dictation-wave {
+  width: 80px;
+}
+/* It keeps the focus: what is typed goes in, and shows. */
+.island-field.bar-alone > input {
+  flex: none;
+  width: 0;
+  margin-right: calc(-1 * var(--space-8));
+  opacity: 0;
+}
 .island-field input {
   flex: 1;
   min-width: 0;

@@ -95,9 +95,7 @@ struct BotComputerRow: View {
 
     /// A time today, else its day too.
     private static func time(_ date: Date) -> String {
-        Calendar.current.isDateInToday(date)
-            ? date.formatted(date: .omitted, time: .shortened)
-            : date.formatted(date: .abbreviated, time: .shortened)
+        Calendar.current.isDateInToday(date) ? AppFormat.time(date) : AppFormat.dateTime(date)
     }
 
     // MARK: grants

@@ -343,6 +343,7 @@ fn target(hub: &Hub, chat: &str) -> Result<Target, Refusal> {
             let why = anyhow!("add_task works only while you answer in this group chat");
             return Err((Admission::Elsewhere, why));
         };
+        crate::chat::rounds::check_open(hub, chat).map_err(|stopped| (Admission::Elsewhere, stopped))?;
         // A pause near the usage limit tells the user in the group, where the chain runs.
         let hops = super::next_hop(hub, &owner, &group.id, chat).map_err(brake)?;
         let words = users_words(hub, chat);

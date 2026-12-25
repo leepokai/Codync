@@ -16,6 +16,7 @@ import { Text } from '../../components/Text'
 import { messagePreview } from '../../lib/message-preview'
 import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
+import { appFormat } from '@shared/app-format'
 import { fill } from '@shared/fill'
 import { avatarColor } from '../../lib/theme'
 import { useStore as useLiveStore, useStoreRef as useStore } from '../../store/context'
@@ -226,8 +227,6 @@ function SessionDivider({ text }: { text: string }) {
   )
 }
 
-const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-
 export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () => void; rewind?: () => void }) {
   const store = useStore()
   const tr = useTr()
@@ -238,7 +237,7 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
   // A picture here has the same menu as the bubble: reactions and Reply, its own copy items in place of Copy.
   const menu: MessageMenu = { items: () => [...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []), ...deletes()], reactions: reactionPick(store, entry) }
   return (
-    <div className="message user" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
+    <div className="message user" title={appFormat.dateTime(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       <div className="message-body">
         {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} menu={menu} /> : null}
         {entry.data.text || entry.data.replyTo ? (
@@ -316,7 +315,7 @@ export function AgentBubble({ entry, reply, openArtifact, plain = false, fold }:
     <MarkdownText text={entry.data.text ?? ''} findable />
   )
   return (
-    <div className="message agent" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
+    <div className="message agent" title={appFormat.dateTime(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       {/* The message the bot answers (`reply_to`), above its bubble. */}
       {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} className="bubble-quote agent-quote" jumps /> : null}
       <div className="message-body">

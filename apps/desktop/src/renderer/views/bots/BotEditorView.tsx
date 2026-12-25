@@ -2,6 +2,7 @@ import { Action, TextInput } from '../../components/Primitives'
 import { useCallback, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
 import { BOT_LEVELS } from '@shared/alerts'
+import { appFormat } from '@shared/app-format'
 import { restLine, restOf, threadsOptions, withBackend, withThreadBackend, withThreadSettings } from '@shared/fallbacks'
 import { type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
 import { CharacterAvatar } from '../../components/Avatar'
@@ -85,9 +86,8 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
 function CreatedBy({ bot, creator }: { bot: Bot; creator: string }) {
   const tr = useTr()
   const store = useStore()
-  const date = new Date(bot.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   return (
-    <ValueRow label="Created by" value={`${store.bots.get(creator)?.name ?? tr(`A bot`)} · ${date}`} truncate />
+    <ValueRow label="Created by" value={`${store.bots.get(creator)?.name ?? tr(`A bot`)} · ${appFormat.date(bot.createdAt)}`} truncate />
   )
 }
 

@@ -224,3 +224,26 @@ async fn how_a_task_ended_is_held_on_its_page_as_its_report_is() {
         assert_eq!(shows(&talk.begins(page).1.prompt), (true, false), "the user asks {held:?}");
     }
 }
+
+/// Bo answers Ada's second question with a message. What Ada asked first came in held words, which Ada knows and hears
+/// nothing new of; but the page keeps the answer as held as the turn that gave it, for whoever reads it in a later round.
+#[tokio::test]
+async fn an_answer_sent_as_a_message_is_kept_on_the_page_as_held_as_its_turn_was() {
+    let talk = Talk::new();
+    let page = &talk.page;
+    talk.asks("first", "a", "b", &held(With::default()));
+    talk.asks("second", "a", "b", &With::default());
+    let (side, turn) = talk.begins(page);
+    let fork = chats::id(page, "b");
+    let says = |text: &str, reply_to: Option<&str>| {
+        let answers = answering(&talk.hub, &fork, "a", reply_to).unwrap().expect("Ada asked");
+        answer(&talk.hub, &answers, text).unwrap();
+        let said = talk.hub.store.messages_after(&Lane::main(page), 0, 50).unwrap().pop().expect("the answer");
+        assert_eq!((said.data["text"].as_str(), said.data["level"].as_str()), (Some(text), Some("ask")));
+    };
+    says("It's 42.", Some("second"));
+    assert_eq!(talk.question("second").held, Levels::default(), "Ada said that itself");
+    talk.works("b", "task", Some("first"), None);
+    says("I'm building it.", None);
+    talk.ends(&side, &turn, Ok(None), false);
+}

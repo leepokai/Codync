@@ -97,6 +97,7 @@
 		CF8160C37D98BD7C1472CF49 /* ReviewInvitationModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1B021A5F4CCAA3D180C2CB /* ReviewInvitationModifier.swift */; };
 		E0D116BF893B81AEC0D2135A /* BotShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300202AE0BDAB4961D1E4423 /* BotShortcuts.swift */; };
 		E1C181D77EA48DCDFEC2F15D /* CustomActivityIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 365F24B61AEDCFE6C389E904 /* CustomActivityIcon.swift */; };
+		E317FCE857E58FB4D714DCEE /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF2AEFAC71F91DA44C36839 /* L10n.swift */; };
 		E695251CFD06AC6F4E3396B7 /* OpenBotIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4EB0DBA2F08CD7C0E25E30 /* OpenBotIntent.swift */; };
 		E78E3B5FAFEB79F31AAC104D /* CodyncBot-teardrop-Tint.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C8F46BD8301E7E2C83C35111 /* CodyncBot-teardrop-Tint.ttf */; };
 		EBB0417A5FB2CE6D514D21BE /* ClerkKit in Frameworks */ = {isa = PBXBuildFile; productRef = D9AB2F442A5F243653EAE936 /* ClerkKit */; };
@@ -166,6 +167,7 @@
 		09B4BF594A570A303880D6E4 /* SectionNameDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionNameDialog.swift; sourceTree = "<group>"; };
 		0A87B0091DAF0E4807D62017 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		0C44BCF971511A5E94D073D5 /* CodyncOrb-Dot.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncOrb-Dot.ttf"; sourceTree = "<group>"; };
+		0FF2AEFAC71F91DA44C36839 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
 		120FD9DBA315A6DD543463D8 /* CodyncBot-tablet-Ink.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncBot-tablet-Ink.ttf"; sourceTree = "<group>"; };
 		1318104275E5BEC47B7088AD /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1BDF6A8F94A945065D4348F8 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
@@ -479,6 +481,7 @@
 				8CC3E47D480A5F15CA95C504 /* HostLink.swift */,
 				445DB0A03CFBB5CC7A830139 /* Info.plist */,
 				8BA06CEE98A7CDED62678522 /* Input.swift */,
+				0FF2AEFAC71F91DA44C36839 /* L10n.swift */,
 				C818606081C900E30A3814FE /* PeerIdentity.swift */,
 				4FA78A055791BBBA79DF8C8B /* Permissions.swift */,
 				28B2CB561A43ED9F2F1A4391 /* ScreenHelper.swift */,
@@ -567,6 +570,7 @@
 			buildPhases = (
 				2765DCDEA02F0E6C57DE82FE /* Sources */,
 				9BDB4171253A0E90CAB1486B /* Frameworks */,
+				0938286162AF1D41DD6893CE /* Texts the system reads itself */,
 			);
 			buildRules = (
 			);
@@ -606,6 +610,7 @@
 				C5E68F2A8282CE0CD8C8460E /* Resources */,
 				9BF4C7DD5C26BAD44BD453BF /* Frameworks */,
 				558AFCA61717F426992F99B8 /* Embed cua-driver */,
+				DBD41494796E00A8B1EEDBC2 /* Texts the system reads itself */,
 			);
 			buildRules = (
 			);
@@ -628,6 +633,7 @@
 				B2AF485DB7DA2A4791E60288 /* Frameworks */,
 				265004DE0479E150BA3E6AB7 /* Embed Foundation Extensions */,
 				9900BE8858E71975C4052787 /* Codync environment */,
+				FDE66DD0BF927E9DD21E03D9 /* Texts the system reads itself */,
 			);
 			buildRules = (
 			);
@@ -653,6 +659,7 @@
 				0F5715AD7C1E63AD16A8F0C3 /* Sources */,
 				E296E7C6EA511439ADB4F915 /* Resources */,
 				9C830BBB73D8BC95B4167B13 /* Frameworks */,
+				5F3732C30DD18EBDB02B0348 /* Texts the system reads itself */,
 			);
 			buildRules = (
 			);
@@ -797,6 +804,26 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		0938286162AF1D41DD6893CE /* Texts the system reads itself */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Texts the system reads itself";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../tools/apple-package-texts.py\"";
+			showEnvVarsInLog = 0;
+		};
 		558AFCA61717F426992F99B8 /* Embed cua-driver */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -816,6 +843,26 @@
 			shellPath = /bin/sh;
 			shellScript = "export PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"\nnode \"$SRCROOT/../packaging/cua-driver/fetch.mjs\" darwin \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
 		};
+		5F3732C30DD18EBDB02B0348 /* Texts the system reads itself */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Texts the system reads itself";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../tools/apple-package-texts.py\"";
+			showEnvVarsInLog = 0;
+		};
 		9900BE8858E71975C4052787 /* Codync environment */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -834,6 +881,46 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "# The scheme chooses an environment independently of Debug/Release optimization.\ncp \"$SRCROOT/shared/Config/$CODYNC_ENV.plist\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/AccountConfig.plist\"\n";
+			showEnvVarsInLog = 0;
+		};
+		DBD41494796E00A8B1EEDBC2 /* Texts the system reads itself */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Texts the system reads itself";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../tools/apple-package-texts.py\"";
+			showEnvVarsInLog = 0;
+		};
+		FDE66DD0BF927E9DD21E03D9 /* Texts the system reads itself */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Texts the system reads itself";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../tools/apple-package-texts.py\"";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
@@ -883,6 +970,7 @@
 				82FED28ACB16CB014F5AEB8B /* Encoding.swift in Sources */,
 				9638BAA981354C4CE72884A0 /* HostLink.swift in Sources */,
 				974A5D8D89758A61E7D8D1B6 /* Input.swift in Sources */,
+				E317FCE857E58FB4D714DCEE /* L10n.swift in Sources */,
 				57D4AD39151E18A9781131A6 /* PeerIdentity.swift in Sources */,
 				A1B7C7774E7FAF6D45D1BEF8 /* Permissions.swift in Sources */,
 				F97C489DDB806224CEFCEB57 /* ScreenHelper.swift in Sources */,

@@ -30,7 +30,7 @@ On Android, the call's notification shows the same: the call's state and what th
 
 ### From Shortcuts (iPhone)
 
-In the Shortcuts app, add Codync's **Open Live Mode** action and pick a **Bot**, or leave it empty to call your lead bot, whichever bot you made the lead; if you have none, it asks which bot. With a lead on more than one computer, it calls the first computer's, or the one you pick in **Settings → Shortcuts → Lead to call**. Running it opens that bot's chat and starts a call. Siri runs it too: say "Talk to Codync" or "Open Live Mode in Codync" to call your lead bot. The computer has to be online; otherwise the action stops with an error instead of starting a call.
+In the Shortcuts app, add Codync's **Open Live Mode** action and pick a **Bot**, or leave it empty to call your lead bot, whichever bot you made the lead; if you have none, it asks which bot. With a lead on more than one computer, it calls the first computer's, or the one you pick in **Settings → Shortcuts → Lead to call**. Running it opens that bot's chat and starts a call. Siri runs it too: say "Talk to Codync" or "Open Live Mode in Codync" to call your lead bot, or the same in your phone's language if it's one Codync has. The computer has to be online; otherwise the action stops with an error instead of starting a call.
 
 ### From the app icon (Android)
 
@@ -58,7 +58,7 @@ Under **Engine**, pick one. The choice is kept on this device. Changed during a 
 - Each reply is read aloud in the language it's written in, skipping code blocks and formatting. Set **Reading speed** to Slower, Normal or Faster. The microphone pauses while a reply is read.
 - When the bot asks for approval or asks you to choose, the call tells you what it asks; answer it in the chat. When the question comes from a [thread](/docs/conversations#work), the call names its task. If it runs into a problem, the call tells you that too.
 - A reply that arrives while the call briefly loses its connection is read once it's back.
-- On the iPhone, and on a Mac with Apple silicon and macOS 26 or later, the first call or dictation in a language downloads its speech model once, usually in under a minute. The call bar (or the recording pill) shows how much is here, and nothing is heard until it's done; hang up, or press the pill's X, to stop the download. It needs an internet connection that one time. After that, speech is recognized without one.
+- On the iPhone, and on a Mac with Apple silicon and macOS 26 or later, the first call or dictation in a language downloads its speech model once, usually in under a minute. The call bar (or the dictation bar) shows how much is here, and nothing is heard until it's done; hang up, or press the bar's X, to stop the download. It needs an internet connection that one time. After that, speech is recognized without one.
 - On a Mac with an older macOS or with Intel, macOS may also ask you to allow Speech Recognition for Codync. If the app says Siri and Dictation are off, turn on **Dictation** in **System Settings → Keyboard**. When the Mac can't recognize your language itself, Apple's servers do it, so you need an internet connection. If a call loses it for more than a few seconds, what you said so far is sent, and the call stops and says speech recognition isn't available.
 - If speech recognition keeps failing, the call stops and says so. Try again, or pick OpenAI or Gemini.
 
@@ -113,14 +113,18 @@ The relay only ever sees encrypted data. Whenever audio leaves your device, the 
 
 The microphone button (**Dictate**) sits beside the send button. Press it and speak: the words go into the message box, after anything you've already typed. Nothing is sent until you send it.
 
-While it listens, the microphone becomes a recording pill with a stop button, the time, and dots that follow your voice.
+While it listens, a bar takes the place of the buttons under the box, with your voice moving across it as a wave. With no text yet, the bar is the whole box; once there is some, it stands above the bar.
+
+- **X** discards the recording: nothing you said in it stays, and what you typed does. While it's transcribing, X cancels that too.
+- **Stop** ends it and leaves the words in the box for you to edit. Press it before you correct a dictated word: with On device, the words are rewritten as you speak, so a correction made meanwhile isn't kept in its place.
+- **Send** ends it, waits for the last words, and sends.
 
 ### Pick the dictation engine
 
 The small arrow beside the microphone (**Dictation engine**) chooses **On device**, **OpenAI** or **Gemini**. It's kept on this device, separate from the call engine.
 
 - **On device:** words appear as they're recognized, in the language set for calls. On the iPhone, and on a Mac with Apple silicon and macOS 26 or later, they come about once a second in most languages, the first ones 1 to 2 seconds after you start speaking. On the iPhone and in the desktop app, dictation keeps listening through pauses until you press stop, and the last words still come in after it. On Android, a pause ends it, and stop keeps what was recognized so far. If dictation can't start or stops on an error, it tells you why.
-- **OpenAI or Gemini:** Codync first checks that the computer has the provider's key (if not, voice settings open so you can configure it before anything is recorded). In the desktop app, the pill appears once the microphone is recording, so nothing you say while it shows is lost. On the iPhone and Android, it appears as soon as the microphone is open; if the microphone is slow to start, your first words can be missed. If the dots don't move as you start speaking, stop and say it again. Nothing is typed while you record. When you press stop, the pill shows "Transcribing…" and the text lands in the box when it arrives. It uses the **Speech to text** model from Voice chat settings, and the recording counts toward that provider's minutes this month. If the provider is busy, your computer asks it up to twice more before showing its error, so an error about a used-up quota can take a few seconds to appear.
+- **OpenAI or Gemini:** Codync first checks that the computer has the provider's key (if not, voice settings open so you can configure it before anything is recorded). In the desktop app, the bar appears once the microphone is recording, so nothing you say while it shows is lost. On the iPhone and Android, it appears as soon as the microphone is open; if the microphone is slow to start, your first words can be missed. If the wave stays flat as you start speaking, stop and say it again. Nothing is typed while you record. When you press stop, the bar shows "Transcribing…" and the text lands in the box when it arrives. It uses the **Speech to text** model from Voice chat settings, and the recording counts toward that provider's minutes this month. If the provider is busy, your computer asks it up to twice more before showing its error, so an error about a used-up quota can take a few seconds to appear.
 
 If dictation uses a provider that your calls don't, Voice chat settings show a separate section for it ("For dictation in the message box.") with its key status and speech-to-text model.
 
@@ -132,7 +136,7 @@ In the desktop app on Windows and Linux, the microphone works with OpenAI or Gem
 
 In the desktop app on macOS, **Settings → General → System → Voice input shortcut** lets you dictate from any app: **Right ⌘ twice**, **Left ⌘ twice**, or **Off** (the default).
 
-Double-tap the key and dictation starts in the chat window's message box (your lead bot's chat when none is open, or the top bot's if you have no lead). With an [artifact](/docs/artifacts#changing-an-artifact) open, it starts in the artifact's message box instead. Tap the key once more to stop and send what you said, once the last words are in. To check or edit the words before they go, set **Tap again to** (under the shortcut) to **Stop without sending**: the tap then stops and leaves the words in the box. The pill's stop always keeps the words without sending. If the notch island is on (**Settings → General → System → Show in Notch**), dictation goes into the island's message field instead. During a call the shortcut does nothing.
+Double-tap the key and dictation starts in the chat window's message box (your lead bot's chat when none is open, or the top bot's if you have no lead). With an [artifact](/docs/artifacts#changing-an-artifact) open, it starts in the artifact's message box instead. Tap the key once more to stop and send what you said, once the last words are in. To check or edit the words before they go, set **Tap again to** (under the shortcut) to **Stop without sending**: the tap then stops and leaves the words in the box. The bar's stop always keeps the words without sending. If the notch island is on (**Settings → General → System → Show in Notch**), dictation goes into the island's message field instead. During a call the shortcut does nothing.
 
 The shortcut needs no Accessibility or Input Monitoring permission, and the app never sees what you type.
 

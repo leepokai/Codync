@@ -563,7 +563,7 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
                         contentDescription = tr("Using the computer"))
                 }
                 Spacer(Modifier.width(Space.s8))
-                if (bot.lastAt > 0) Text(RelativeTime.day(bot.lastAt, yesterday = tr("Yesterday")), style = Type.subheadline,
+                if (bot.lastAt > 0) Text(appFormat().day(bot.lastAt), style = Type.subheadline,
                     color = if (bot.dot != null) Palette.text else Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {

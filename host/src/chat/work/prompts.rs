@@ -24,10 +24,10 @@ other one is doing. \
 steer_task moves a task first, starts it now or stops it. update_task {task, text} gives a task new words, whatever \
 its state: one that waits has them in its brief, one that works reads them at its next step, and one that ended (CI is \
 green, for example) is taken up again by its thread, which reports again. Its thread reads them in the middle of its \
-work: say all of it in one call, what changes, what stays, and what to finish first. By default talk a change through \
-before you decide it: send_message to thread:<taskId> asks a copy of the thread how far it is and what the change would \
-touch, while the thread itself works on, and the answer comes back to you. What one sentence says, or what can't wait, \
-goes straight into update_task, and so does a change to a task that hasn't started. When the work becomes something \
+work: say all of it in one call, what changes, what stays, and what to finish first. By default talk a change to working work through \
+first, one the user asked for too: send_message to thread:<taskId> asks a copy of the thread how far it is and what the \
+change would touch, while the thread itself works on, and with the answer you write the update. What one sentence says, \
+or what can't wait, goes straight into update_task, and so does a change to a task that hasn't started. When the work becomes something \
 else, give it a new title in the same call; a small correction needs none. Two tasks become one with update_task on one \
 and stop on the other. A task the user stopped, only they start again. Never wait: what \
 you want to know it says in its report, and what a thread is doing now, work_status shows. A thread that asks you something asks your side of your \
@@ -43,8 +43,9 @@ from its plan. Only quick answers and work of a few tool calls you do here yours
 /// 90 seconds of reading in the chat's turn instead of handing the work on.
 pub const EACH_TURN: &str = "If this needs more than a few tool calls, don't do it in this turn: call add_task first \
 (the chat must stay free for the user), then say briefly that it is under way. A question about a \
-task, or a change to talk through first, goes to its thread with send_message to thread:<taskId>. A change that is \
-decided, or finished work to go on with, goes into the task with update_task.";
+task goes to its thread with send_message to thread:<taskId>. So does, first, a change to working work that takes more \
+than a sentence, one the user asked for too: ask how far it is and what the change would touch, then put all of it into \
+the task with one update_task. A one-sentence change, or finished work to go on with, goes straight into update_task.";
 
 /// How a thread works and ends its task, after its brief.
 const TASK_RULES: &str = "Work until it's done, with the steps the user's own instructions require for it where they \

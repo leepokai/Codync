@@ -22,11 +22,13 @@ fn alone(next: bool, others_here: bool) -> String {
             "The user wrote here. Answer if you have something worth adding, or reply exactly \"{PASS}\" if you don't."
         );
     }
-    let pass = if next { ", and the next participant gets it" } else { "" };
+    // Thanks went from one to the next, since each passed them on: they woke the whole group.
+    let pass = if next { ", since the next participant is then woken for it" } else { "" };
     format!(
         "The user wrote here, and you alone are asked. Answer them. What you don't know and another participant should, \
          ask that one for with send_message instead of guessing: its answer shows here, and you then give the user your \
-         conclusion. Reply exactly \"{PASS}\" only when you can't help with it at all{pass}."
+         conclusion. Thanks or small talk ends with you: a reaction is enough, or a short word. Reply exactly \
+         \"{PASS}\" only when they need an answer you can't help with at all{pass}."
     )
 }
 
@@ -128,6 +130,7 @@ mod tests {
         ));
         assert!(said(&panel(&["a", "b", "c", "d"]), "a").contains("You, B and C answer at the same time"));
         assert!(said(&panel(&["ada"]), "ada").starts_with("The user wrote here, and you alone are asked."));
+        assert!(said(&panel(&["ada"]), "ada").contains("Thanks or small talk ends with you: a reaction is enough"));
     }
 
     #[test]

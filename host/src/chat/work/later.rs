@@ -2,6 +2,7 @@
 //! and when. A session that starts the task, or picks it up, is told all of it; every client shows it in the task's
 //! details ([`wire`]).
 
+use super::external::StartedBy;
 use super::tasks::Task;
 use crate::prompt::{Element, Tag, When};
 use crate::store::now_ms;
@@ -35,6 +36,10 @@ pub(super) struct Later {
     /// Its thread is still to be given it, as a message ([`waiting`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waits: bool,
+    /// The app that said it while no thread was there, at the level it said it at: its thread is given it at no more
+    /// ([`held_at`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<StartedBy>,
 }
 
 /// `by` said `words` about `task`. The user's last words said again (their turn was retried) are kept once; anyone
@@ -43,7 +48,7 @@ pub(super) fn note(task: &mut Task, by: By, words: &str) {
     let words = words.trim();
     let again = by == By::User && last_of_user(task).is_some_and(|last| last.text == words);
     if !words.is_empty() && !again {
-        task.later.push(Later { by, at: Some(now_ms()), text: words.to_owned(), waits: false });
+        task.later.push(Later { by, at: Some(now_ms()), text: words.to_owned(), waits: false, held: None });
     }
 }
 
@@ -54,6 +59,22 @@ pub(super) fn note_waiting(task: &mut Task, by: By, words: &str) {
     note(task, by, words);
     let waits = task.thread.is_some() || task.source.is_user();
     task.later[had..].iter_mut().for_each(|later| later.waits = waits);
+}
+
+/// [`note_waiting`] for the words of app `by`, which keep the level they came at.
+pub(super) fn note_waiting_of(task: &mut Task, by: &StartedBy, words: &str) {
+    let had = task.later.len();
+    note_waiting(task, By::App { label: by.label.clone() }, words);
+    task.later[had..].iter_mut().for_each(|later| later.held = Some(by.clone()));
+}
+
+/// The app whose `words` go to its thread as one message, at the strictest level any of them came at.
+pub(super) fn held_at(words: &[Later]) -> Option<StartedBy> {
+    words.iter().filter_map(|later| later.held.clone()).reduce(|held, next| StartedBy {
+        level: held.level.min(next.level),
+        limit: [held.limit, next.limit].into_iter().flatten().min(),
+        ..held
+    })
 }
 
 fn last_of_user(task: &Task) -> Option<&Later> {

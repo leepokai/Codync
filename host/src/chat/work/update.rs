@@ -4,7 +4,7 @@
 //! (`Task::asked_from`).
 
 use super::external::{Asked, StartedBy, Target};
-use super::later::{By, note, note_waiting};
+use super::later::{By, note, note_waiting, note_waiting_of};
 use super::tasks::{self, AskedFrom, Kind, Party, ReplyTo, Status, Task, TaskChat};
 use super::tell::{followed_by, passed_on};
 use super::thread::{self, Author, Refused, bots_own, post_to, take_up, thread_of};
@@ -243,7 +243,7 @@ pub fn by_app(
         if task.status.ended() {
             task.start_over(last);
         }
-        note_waiting(task, By::App { label: by.label.clone() }, text);
+        note_waiting_of(task, by, text);
         task.asked.extend(asked.cloned());
         Ok(true)
     })?;
@@ -344,6 +344,7 @@ pub(super) mod tests {
     use super::super::later;
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+    use crate::chat::team::control::Level;
     use crate::store::{Limit, LimitKey};
 
     fn category(error: &anyhow::Error) -> Option<&'static str> {
@@ -608,6 +609,36 @@ pub(super) mod tests {
             assert_eq!(later::count(&task), 1, "{id}");
         }
         assert_eq!(category(&told(&hub, "users", "only the docs").expect_err("the user's stop")), Some("stopped"));
+    }
+
+    /// What an app adds before its thread starts comes to that thread at the level the app said it at, as it would with
+    /// the thread there: words added at Ask never run at the Allow the work was started with.
+    #[tokio::test]
+    async fn an_apps_words_keep_their_level_while_the_work_waits() {
+        let app = json!({"client": "a1", "label": "Linear", "level": "allow", "from": "app:a1"});
+        let more = json!({"startedAt": null, "after": "busy", "source": {"kind": "user"}, "startedBy": app});
+        let busy = row("busy", "working", Some("thread-2"), &json!({}));
+        let hub = boxed(None, &["thread-2"], &json!([busy, row("apps", "waiting", None, &more)]));
+        let launched = task(&hub, "apps").started_by.expect("an app's");
+        let held = StartedBy { level: Level::Ask, limit: Some(Level::Ask), ..launched.clone() };
+        let given = |id: &str, words: &[(&str, &StartedBy)]| {
+            for (text, by) in words {
+                by_app(&hub, "b1", "apps", (text, text), (by, None), |_| Ok(())).expect("told");
+            }
+            let thread = BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/tmp") };
+            hub.store.save_bot(&thread).expect("its thread");
+            tasks::change(&hub, "b1", |tasks| thread::give(&hub, tasks::find(tasks, "apps")?, &thread)).expect("given");
+            let read = hub.store.history(id, i64::MAX, 1).expect("its transcript");
+            let data = read[0].data.clone();
+            (data["text"].clone(), data["level"].clone(), data["mcp"]["limit"].clone())
+        };
+        assert_eq!(
+            given("t1", &[("only read", &held), ("then the docs", &launched)]).1,
+            "ask",
+            "one message, the strictest"
+        );
+        assert_eq!(given("t2", &[("ship", &launched)]), (json!("ship"), json!("allow"), json!(null)));
+        assert_eq!(given("t3", &[("look", &held)]), (json!("look"), json!("ask"), json!("ask")));
     }
 
     /// Ended work goes on in the chain of the chat that has it go on: a fork in a conversation goes no further for how

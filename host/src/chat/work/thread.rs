@@ -176,7 +176,9 @@ pub(super) fn give(hub: &Arc<Hub>, task: &mut Task, thread: &BotConfig) -> Resul
     }
     let text = words.iter().map(|later| later.text.as_str()).collect::<Vec<_>>().join("\n\n");
     // A thread an app started is told by that app alone (`tasks::Task::seen_by_bot`).
-    let data = if let Some(by) = &task.started_by {
+    let data = if let Some(started_by) = &task.started_by {
+        let held = later::held_at(&words);
+        let by = held.as_ref().unwrap_or(started_by);
         let mut data = json!({"text": text});
         by.mark(&mut data, &text);
         data

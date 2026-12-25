@@ -162,6 +162,8 @@ fn side_of(hub: &Hub, talk: &BotConfig, side: &str) -> Result<BotConfig> {
 fn never_ran(hub: &Hub, page: &str, due: &Due, begun: bool, error: &anyhow::Error) {
     if let Cause::Watchdog(stuck) = &due.why {
         watch::not_looked(hub, page, &due.side, &stuck.turn, Some(error));
+    } else if let Some(looks) = due.why.looks().filter(|_| due.question.is_none()) {
+        watch::went_nowhere(hub, page, &due.side, looks);
     }
     let end = End::failed(Reason::NotStarted, team::no_reply::not_started(format!("{error:#}")));
     comes_to_nothing(hub, page, &due.side, &due.why, due.question.as_deref(), begun, &end);

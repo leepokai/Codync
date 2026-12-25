@@ -74,8 +74,8 @@ pub use tasks::{
 pub use tasks::{Party, rewrite_approvals, task_title, thread_ended_by, thread_of_task, thread_works, threads_working};
 pub use tell::{Concluded, NOT_WORKING, conclude, is_passed_on, kept, tell_choice};
 pub use thread::{
-    Refused as ThreadRefused, heard, message, picked_up, reopen_for_answer, rest, thread as thread_of, unhear,
-    users_words, wake, went_on, written,
+    Refused as ThreadRefused, heard, message, picked_up, read_apps_words, reopen_for_answer, rest, taken_out,
+    thread as thread_of, unhear, users_words, wake, went_on, written,
 };
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
@@ -1552,7 +1552,8 @@ fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
     let (resumed, idle, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
         let recheck = worktree::recheck(tasks);
         // The last process was to give a thread the words that take its work up again, and hadn't: it waits as before.
-        for task in tasks.iter_mut().filter(|i| i.status == Status::Working && i.later.iter().any(|l| l.waits)) {
+        let waits = |i: &&mut Task| i.status == Status::Working && (i.paused || i.later.iter().any(|l| l.waits));
+        for task in tasks.iter_mut().filter(waits) {
             task.status = Status::Waiting;
         }
         // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
@@ -1799,6 +1800,34 @@ mod tests {
         let mut reports: Vec<_> = reports.map(|e| (e.seq, e.data["text"].clone())).collect();
         reports.sort_by_key(|(seq, _)| *seq);
         assert_eq!(reports.into_iter().map(|(_, text)| text).collect::<Vec<_>>(), ["It builds.", "It passes."]);
+    }
+
+    /// A host that stops between giving a thread its place back and the words it goes on with: it goes on once
+    /// there is one, the same run, not one that was cut off.
+    #[tokio::test]
+    async fn at_host_start_work_that_was_to_go_on_goes_on_as_the_same_run() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let mut thread = BotConfig { id: "t1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        for words in [None, Some("skip staging")] {
+            let mut run = working("a", "t1");
+            run.source = Source::Routine { id: "r".into(), run: "run".into() };
+            (run.status, run.paused) = (Status::Waiting, true);
+            if let Some(words) = words {
+                later::note_waiting(&mut run, later::By::Bot, words);
+            }
+            thread::reopen(&hub, &cfg, &mut run, &mut thread).expect("it has its place");
+            assert_eq!(run.status, Status::Working);
+            hub.store.kv_set_json(&tasks::key("b1"), &[run]).expect("saved");
+            pick_up(&hub, "b1", &HashSet::new()).expect("picked up");
+            let run = tasks::load(&hub.store, "b1").remove(0);
+            // A place is free, so it has that already.
+            assert_eq!((run.status, run.thread.as_deref()), (Status::Working, Some("t1")), "{words:?}");
+            assert!(!run.restarted && !run.paused && run.later.iter().all(|later| !later.waits), "{words:?}: {run:?}");
+        }
     }
 
     #[test]

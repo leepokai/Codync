@@ -294,6 +294,8 @@ async fn a_message_an_app_holds_lower_in_its_own_thread_says_its_turn_was_lowere
         entries.iter().find(|e| e["data"]["text"] == words).expect("the app's message")["data"]["held"].clone()
     };
     assert_eq!((held("one"), held("two")), (json!("ask"), Value::Null));
+    let one = entries.iter().find(|e| e["data"]["text"] == "one").expect("the app's message");
+    assert_eq!(one["data"]["readByAgent"], true, "a session that starts anew may be told it: {one}");
 
     // The capsule names the app once, and in their conversation what the thread came to is the thread's.
     let link = entries.iter().find(|e| e["data"]["conversation"].is_object()).expect("a capsule");
@@ -441,6 +443,39 @@ async fn a_stricter_steer_waits_for_its_own_held_turn_whose_card_offers_no_alway
     let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread_id, "limit": 50})).await;
     let text = entries.to_string();
     assert!(!text.contains("joined PERMISSION"), "Ask message never joined the Bypass turn: {text}");
+}
+
+/// What the user took back of an app's words stays gone when the work is stopped and tried again in a new thread.
+#[tokio::test]
+async fn an_apps_message_the_user_removed_never_comes_back_with_the_work() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
+    let (token, _) = app(&host, "AppX", "allow").await;
+    let tool = async |name: &str, arguments: Value| host.call("agentCall", call(&token, name, arguments)).await;
+    let launch = json!({"botId": bot, "message": "HOLD:first", "approval": "allow", "mode": "bypassPermissions"});
+    let thread = tool("thread_launch", launch).await["thread"].clone();
+    let id = thread["taskId"].as_str().expect("a task id").to_owned();
+    let of_task = json!({"botId": bot, "taskId": id});
+    let old = task(&host, &bot, &id, |t| t["status"] == "working").await["thread"].clone();
+    let mut sent = Vec::new();
+    for words in ["wrong words", "right words"] {
+        let update = tool("thread_update", with(&thread, json!({"text": words, "accessLimit": "ask"}))).await;
+        sent.push(update["entryId"].clone());
+    }
+    let back = host.call("recallQueued", with(&of_task, json!({"entryId": sent[0]}))).await;
+    assert_eq!(back["text"], "wrong words", "{back}");
+    host.call("stopWork", of_task.clone()).await;
+    task(&host, &bot, &id, |t| t["status"] == "stopped").await;
+    std::fs::write(host.workspace(&bot).join("release-first"), "").expect("release");
+
+    host.call("retryWork", of_task).await;
+    let done = task(&host, &bot, &id, |t| {
+        t["status"] == "done" && t["result"].as_str().is_some_and(|result| result.contains("right words"))
+    })
+    .await;
+    assert_ne!(done["thread"], old, "it started over");
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": done["thread"], "limit": 50})).await;
+    assert!(!entries.to_string().contains("wrong words"), "{entries}");
 }
 
 #[tokio::test]

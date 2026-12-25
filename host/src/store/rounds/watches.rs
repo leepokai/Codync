@@ -188,10 +188,12 @@ impl SideState {
         }
     }
 
-    /// Takes the looks that nothing more comes of: they had their turns, and no question they asked is still open.
-    pub fn looks_over(&mut self, is_open: impl Fn(&String) -> bool) -> Vec<Watch> {
+    /// Takes the looks that nothing more comes of: they had their turns, and no question they asked is still
+    /// open, as `is_open` says of a look at that turn.
+    pub fn looks_over(&mut self, is_open: impl Fn(&Stuck, &String) -> bool) -> Vec<Watch> {
         let over = |watch: &mut Watch| {
-            watch.look != Look::ToCome && watch.goes_on.is_none() && !watch.asked.iter().any(&is_open)
+            let waits = watch.asked.iter().any(|asked| is_open(&watch.stuck, asked));
+            watch.look != Look::ToCome && watch.goes_on.is_none() && !waits
         };
         self.watches.extract_if(.., over).collect()
     }

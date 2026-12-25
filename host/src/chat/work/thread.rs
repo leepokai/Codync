@@ -147,7 +147,8 @@ pub(super) fn folder_again(hub: &Hub, owner: &BotConfig, task: &mut Task, thread
 /// and isn't done again from its brief. One that only waited for a place goes on as it was.
 pub(super) fn start_again(task: &mut Task) {
     task.status = Status::Working;
-    if std::mem::take(&mut task.paused) {
+    // Until it has the words it goes on with ([`give`]), a host that stops leaves it to wait for them as it did.
+    if task.paused {
         return;
     }
     task.restarted = true;
@@ -160,7 +161,7 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
     if task.status.ended() {
         take_up(hub, owner, task, thread)?;
         // What waited for it when it was stopped was stopped with it: the message is what it goes on with.
-        later::waiting(task);
+        later::drop_waiting(task);
     } else {
         folder_again(hub, owner, task, thread)?;
     }
@@ -170,6 +171,7 @@ pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut
 
 /// Gives `thread` what was said about `task` and waits for it, as one message however much that is.
 pub(super) fn give(hub: &Arc<Hub>, task: &mut Task, thread: &BotConfig) -> Result<()> {
+    task.paused = false;
     let words = later::waiting(task);
     if words.is_empty() {
         return Ok(());
@@ -190,6 +192,7 @@ pub(super) fn give(hub: &Arc<Hub>, task: &mut Task, thread: &BotConfig) -> Resul
         data
     };
     let (entry, _) = post_to(hub, thread, data)?;
+    later::given(task, &entry.id);
     for asked in task.asked.iter_mut().filter(|asked| asked.entry.is_empty()) {
         asked.entry.clone_from(&entry.id);
     }
@@ -293,7 +296,7 @@ pub(super) fn send(
         let (entry, queued) = post_to(hub, &thread, data)?;
         if let Author::App { by, asked } = author {
             let task = tasks::find(tasks, id)?;
-            note(task, By::App { label: by.label.clone() }, text);
+            later::note_sent(task, by, text, &entry.id);
             task.asked.extend(asked.map(|asked| Asked { entry: entry.id.clone(), ..asked.clone() }));
         }
         Ok((entry, Some(reopened), Some(queued)))
@@ -452,10 +455,41 @@ pub fn unhear(hub: &Hub, cfg: &BotConfig, words: &[String]) {
     });
 }
 
+/// The user took the messages `gone` out of thread `cfg`: whatever becomes of the work they were about, ended or not, it
+/// is told them no more.
+pub fn taken_out(hub: &Hub, cfg: &BotConfig, gone: impl Fn(&str) -> bool) {
+    let Some(bot) = cfg.thread_of.as_deref() else { return };
+    let taken = tasks::change(hub, bot, |tasks| {
+        for task in tasks.iter_mut() {
+            later::taken_out(task, &gone);
+        }
+        Ok(())
+    });
+    if let Err(error) = taken {
+        tracing::warn!(thread = %cfg.id, error = format!("{error:#}"), "couldn't let a task's words go");
+    }
+}
+
+/// The agent heard the turn that has `entries`, at the level that holds it: what an app wrote there is read
+/// ([`later::READ`]).
+pub fn read_apps_words(hub: &Hub, entries: &[String]) {
+    for id in entries {
+        if let Some(mut entry) = hub.store.entry(id).filter(|entry| entry.data["mcp"].is_object()) {
+            entry.data[later::READ] = true.into();
+            hub.set_entry(id, &entry.data);
+        }
+    }
+}
+
 /// What a new session of thread `cfg` is told before `writer`'s message, when the session that did its task can't
-/// be picked up: the task, what was said about it and what it reported.
-pub fn picked_up(store: &Store, cfg: &BotConfig, writer: prompts::Writer) -> Option<String> {
-    super::task_of(store, cfg).map(|task| prompts::picked_up(&task, writer))
+/// be picked up: the task, what was said about it and what it reported. `now`: the messages the turn takes, what was
+/// written there among them ([`later::heard_before`]).
+pub fn picked_up(store: &Store, cfg: &BotConfig, writer: prompts::Writer, now: &[String]) -> Option<String> {
+    let mut task = super::task_of(store, cfg)?;
+    if matches!(writer, prompts::Writer::Direct { .. }) {
+        task = later::heard_before(task, now, |id| store.entry(id).map(|e| e.data));
+    }
+    Some(prompts::picked_up(&task, writer))
 }
 
 /// What a new session of thread `cfg` is told before the task its bot handed on to it there ("in this same

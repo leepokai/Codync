@@ -384,13 +384,13 @@ impl Actor {
         } else {
             History::Untold
         };
-        let picked_up = self.hear_thread(&written, &users, history);
+        let picked_up = self.hear_thread(entry_ids, (&written, &users), history);
         let fresh_thread =
             written.is_empty() && self.session_fresh && self.cfg.is_thread() && history == History::Untold;
         // New words reopened its task (`update_task`), in a session that isn't the one that did it.
         let told = self.told_to_thread(entry_ids);
         let resumed = (fresh_thread && told > 0)
-            .then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::Chat { told }))
+            .then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::Chat { told }, entry_ids))
             .flatten();
         // A task that goes on from another in this thread, in a session that isn't the one that did that work.
         let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
@@ -482,17 +482,22 @@ impl Actor {
         work::kept(entries.iter().map(|e| &e.data))
     }
 
-    /// A thread's turn for what the user wrote to its thread (`written`) begins: its task keeps their words for its
-    /// report (once per turn, not again on a fallback retry). What goes before the message: the work itself, when the
+    /// A thread's turn for what the user wrote to its thread (`written`, in the messages `now`) begins: its task keeps
+    /// their words for its report (once per turn, not again on a fallback retry). What goes before the message: the work itself, when the
     /// session that did it couldn't be picked up and this one is new — unless `carry_in` already carried the thread's
     /// history (`history`) or a rewind recap is owed.
-    fn hear_thread(&mut self, written: &[String], users: &[String], history: History) -> Option<String> {
+    fn hear_thread(
+        &mut self,
+        now: &[String],
+        (written, users): (&[String], &[String]),
+        history: History,
+    ) -> Option<String> {
         if written.is_empty() {
             return None;
         }
         let fresh = self.session_fresh && !self.rewind_owed() && history == History::Untold;
         let writer = work::Writer::Direct { by: work::WrittenBy::of(!users.is_empty()), written };
-        let picked_up = fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, writer)).flatten();
+        let picked_up = fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, writer, now)).flatten();
         if !self.relay.retrying_turn() && !users.is_empty() {
             work::heard(&self.hub, &self.cfg, users);
         }

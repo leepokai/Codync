@@ -13,7 +13,7 @@ use crate::chat::work;
 use crate::hub::Hub;
 use crate::store::rounds::records::{How, of_work};
 use crate::store::rounds::{
-    Cause, Levels, Look, Looks, Round, RoundState, Said, SideState, Stuck, StuckTurn, Unsaid, Watch,
+    Cause, Levels, Look, Looks, Question, Round, RoundState, Said, SideState, Stuck, StuckTurn, Unsaid, Watch,
 };
 use crate::store::{BotConfig, EntryKind, Lane};
 use anyhow::Result;
@@ -81,6 +81,20 @@ pub(super) fn not_looked(hub: &Hub, page: &str, side: &str, turn: &StuckTurn, wh
     });
     if let Err(error) = noted {
         tracing::warn!(page, error = format!("{error:#}"), "couldn't note how a look at a stuck turn went");
+    }
+}
+
+/// A turn of `side` that some of its looks went on with is over without having run: they go on with it no more.
+pub(super) fn went_nowhere(hub: &Hub, page: &str, side: &str, looks: Looks) {
+    let _pages = hub.rounds.locked();
+    let noted = hub.change_rounds(|c| {
+        let Some(round) = c.open_round(page)?.filter(|round| !round.side(side).watches.is_empty()) else {
+            return Ok(());
+        };
+        c.side(page, round.n, side, |_, state| state.looks_rest(Some(looks), false, false))
+    });
+    if let Err(error) = noted {
+        tracing::warn!(page, error = format!("{error:#}"), "couldn't note that a look goes on no more");
     }
 }
 
@@ -154,9 +168,16 @@ pub(super) fn over(hub: &Hub, page: &str, side: &str) {
             return;
         }
         let open = ask::open_questions(hub);
-        let over = state.looks_over(|id| open.iter().any(|question| question.id == *id));
+        let find = |id: &String| open.iter().find(|question| question.id == *id);
+        // What it asked the side whose turn hangs is answered after that turn at the earliest: nothing to wait for.
+        let hangs = |stuck: &Stuck, asked: &Question| {
+            let StuckTurn::Answer { question } = &stuck.turn else { return false };
+            let of = find(question).filter(|of| of.waits());
+            asked.waits() && of.is_some_and(|of| (&of.page, &of.recipient) == (&asked.page, &asked.recipient))
+        };
+        let over = state.looks_over(|stuck, id| find(id).is_some_and(|asked| !hangs(stuck, asked)));
         let Some(talk) = conversation::get(&hub.store, page).filter(|_| !over.is_empty()) else { return };
-        let homewards = unsaid(hub, &talk, side, round.n, over);
+        let homewards = unsaid(hub, &talk, side, (round.n, state.answers), over);
         let saved = hub.change_rounds(|c| {
             c.side(page, round.n, side, |_, kept| kept.watches = state.watches)?;
             homewards.iter().try_for_each(|coming| coming.keep(c))
@@ -175,8 +196,15 @@ pub(super) fn over(hub: &Hub, page: &str, side: &str) {
 }
 
 /// What the home of `side` hears of `watches`, the looks it had in round `n` of `talk`, where its fork handed it nothing
-/// of them.
-pub(super) fn unsaid(hub: &Hub, talk: &BotConfig, side: &str, n: i64, watches: Vec<Watch>) -> Vec<Coming> {
+/// of them. `answers`: its fork read an answer there that the home asked for ([`SideState::answers`]), which its words may
+/// repeat.
+pub(super) fn unsaid(
+    hub: &Hub,
+    talk: &BotConfig,
+    side: &str,
+    (n, answers): (i64, bool),
+    watches: Vec<Watch>,
+) -> Vec<Coming> {
     let mut homewards = Vec::new();
     for watch in watches {
         let stuck = watch.stuck.clone();
@@ -197,7 +225,7 @@ pub(super) fn unsaid(hub: &Hub, talk: &BotConfig, side: &str, n: i64, watches: V
             }
         };
         looked(hub, outcome);
-        let of = conclusion::Of { round: n, about: about(hub, side, &stuck), answers: false };
+        let of = conclusion::Of { round: n, about: about(hub, side, &stuck), answers };
         homewards.extend(said.and_then(|said| conclusion::coming(hub, talk, side, of, how, &said, None)));
     }
     homewards

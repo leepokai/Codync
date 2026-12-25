@@ -96,7 +96,7 @@ fn close(
         let watches = std::mem::take(&mut state.watches);
         // One the user stopped says nothing more: the next look finds what is still stuck.
         if how != RoundState::Stopped {
-            originals.extend(watch::unsaid(hub, &talk, side, round.n, watches));
+            originals.extend(watch::unsaid(hub, &talk, side, (round.n, state.answers), watches));
         }
     }
     // All that a thread waited for here is on its way to it then, but what waits for what its fork asked on about it.

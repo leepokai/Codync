@@ -9,6 +9,9 @@ use crate::store::now_ms;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// On the message an app's words were given in: the agent spoke in the turn that has it.
+pub(super) const READ: &str = "readByAgent";
+
 /// Who said it. A bot's fork speaks for its bot.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -36,10 +39,13 @@ pub(super) struct Later {
     /// Its thread is still to be given it, as a message ([`waiting`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waits: bool,
-    /// The app that said it while no thread was there, at the level it said it at: its thread is given it at no more
-    /// ([`held_at`]).
+    /// The app that said it, at the level it said it at: a thread is given it at no more, however often its work starts
+    /// again ([`held_at`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<StartedBy>,
+    /// The message its thread was given it in, whose own turn reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
 }
 
 /// `by` said `words` about `task`. The user's last words said again (their turn was retried) are kept once; anyone
@@ -48,7 +54,14 @@ pub(super) fn note(task: &mut Task, by: By, words: &str) {
     let words = words.trim();
     let again = by == By::User && last_of_user(task).is_some_and(|last| last.text == words);
     if !words.is_empty() && !again {
-        task.later.push(Later { by, at: Some(now_ms()), text: words.to_owned(), waits: false, held: None });
+        task.later.push(Later {
+            by,
+            at: Some(now_ms()),
+            text: words.to_owned(),
+            waits: false,
+            held: None,
+            entry: None,
+        });
     }
 }
 
@@ -68,8 +81,17 @@ pub(super) fn note_waiting_of(task: &mut Task, by: &StartedBy, words: &str) {
     task.later[had..].iter_mut().for_each(|later| later.held = Some(by.clone()));
 }
 
+/// [`note`] for what app `by` said in the message `entry` of its thread, at the level it came at.
+pub(super) fn note_sent(task: &mut Task, by: &StartedBy, words: &str, entry: &str) {
+    let had = task.later.len();
+    note(task, By::App { label: by.label.clone() }, words);
+    for later in &mut task.later[had..] {
+        (later.held, later.entry) = (Some(by.clone()), Some(entry.to_owned()));
+    }
+}
+
 /// The app whose `words` go to its thread as one message, at the strictest level any of them came at.
-pub(super) fn held_at(words: &[Later]) -> Option<StartedBy> {
+pub(super) fn held_at(words: &[&Later]) -> Option<StartedBy> {
     words.iter().filter_map(|later| later.held.clone()).reduce(|held, next| StartedBy {
         level: held.level.min(next.level),
         limit: [held.limit, next.limit].into_iter().flatten().min(),
@@ -90,10 +112,52 @@ pub(super) fn take_back(task: &mut Task, words: &str) {
     }
 }
 
-/// What `task`'s thread is still to be given, which it has from here on.
-pub(super) fn waiting(task: &mut Task) -> Vec<Later> {
-    let waits = task.later.iter_mut().filter(|later| later.waits);
-    waits.map(|later| Later { waits: std::mem::take(&mut later.waits), ..later.clone() }).collect()
+/// What `task`'s thread is still to be given.
+pub(super) fn waiting(task: &Task) -> Vec<&Later> {
+    task.later.iter().filter(|later| later.waits).collect()
+}
+
+/// What was said in the messages `gone`, which the user took out of `task`'s thread, goes: no new session is told it, and
+/// no new thread is given it.
+pub(super) fn taken_out(task: &mut Task, gone: impl Fn(&str) -> bool) {
+    task.later.retain(|later| !later.entry.as_deref().is_some_and(&gone));
+}
+
+/// `task`'s thread has what waited for it, in the message `entry`.
+pub(super) fn given(task: &mut Task, entry: &str) {
+    for later in task.later.iter_mut().filter(|later| later.waits) {
+        (later.waits, later.entry) = (false, Some(entry.to_owned()));
+    }
+}
+
+/// What waited for `task`'s thread was stopped with it: nothing gives it any more.
+pub(super) fn drop_waiting(task: &mut Task) {
+    task.later.iter_mut().for_each(|later| later.waits = false);
+}
+
+/// `task` starts again in a new thread. Its first prompt has all that was said, but for a thread that opens with its
+/// first message alone: that one is given again what its app or its bot said, behind it.
+pub(super) fn start_again(task: &mut Task) {
+    let alone = task.source.is_user();
+    for later in &mut task.later {
+        later.waits = alone && matches!(later.by, By::App { .. } | By::Bot);
+        later.entry = None;
+    }
+}
+
+/// `task` with only what a new session may be told ahead of the messages `now`: what those say, or what comes in a
+/// message of its own, is left to that. An app's words are told only once a turn of their own, held at their level, read
+/// them ([`READ`]): a message is sent before its turn has an agent. `data`: that of a message.
+pub(super) fn heard_before(mut task: Task, now: &[String], data: impl Fn(&str) -> Option<Value>) -> Task {
+    task.later.retain(|later| {
+        let data = later.entry.as_deref().and_then(&data).unwrap_or_default();
+        let read = match later.by {
+            By::App { .. } => data["status"] == "sent" && data[READ] == true,
+            _ => !later.waits && data["status"] != "queued",
+        };
+        read && later.entry.as_ref().is_none_or(|entry| !now.contains(entry))
+    });
+    task
 }
 
 /// `later` as a new session of the thread hears it, a tag each: the user's own words, what its chat or a talk of its
@@ -179,11 +243,12 @@ mod tests {
     fn a_thread_is_given_what_waits_for_it_once() {
         let mut task = Task::waiting("Docs", "x", None, None, 0);
         note_waiting(&mut task, By::Bot, "before it starts");
-        assert!(waiting(&mut task).is_empty(), "its first prompt has all of it");
+        assert_eq!(waiting(&task), Vec::<&Later>::new(), "its first prompt has all of it");
         task.thread = Some("t".into());
         note_waiting(&mut task, By::Bot, "one");
         note_waiting(&mut task, By::Bot, "two");
-        assert_eq!(waiting(&mut task).iter().map(|later| later.text.as_str()).collect::<Vec<_>>(), ["one", "two"]);
-        assert_eq!(waiting(&mut task), Vec::new());
+        assert_eq!(waiting(&task).iter().map(|later| later.text.as_str()).collect::<Vec<_>>(), ["one", "two"]);
+        given(&mut task, "e1");
+        assert_eq!(waiting(&task), Vec::<&Later>::new());
     }
 }

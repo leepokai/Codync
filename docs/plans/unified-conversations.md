@@ -416,7 +416,7 @@ the user's own limits.
 **Tested** with stand-in agents: a group and a page of three in one set of tests, each way to tag, one that passes, fails
 or takes long, the one that sums up failing, Stop midway, a restart, and what comes back to one member
 (`rounds/tests/several.rs`, `in_a_group.rs`, `host/tests/rounds_e2e/groups.rs`), and the apps on a running host
-(Playwright, Maestro `group-first-passes`, `group-task`, `group-artifact`).
+(Playwright, Maestro `group-answers`, `group-task`, `group-artifact`).
 
 ### 6. Release
 

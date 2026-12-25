@@ -939,7 +939,7 @@
         "level": "allow",
         "brought": true
        },
-       "conversationAnchor": "q0"
+       "conversationAnchor": "rs0"
       },
       "id": "l6",
       "seq": 23,
@@ -966,7 +966,7 @@
         "level": "allow"
        }
       },
-      "id": "q0",
+      "id": "rs0",
       "seq": 24,
       "rev": 24,
       "turn": 1,
@@ -1001,7 +1001,7 @@
         ]
        }
       },
-      "id": "q1",
+      "id": "rs1",
       "seq": 25,
       "rev": 25,
       "turn": 1,
@@ -1020,7 +1020,7 @@
        "final": true,
        "author": "scout"
       },
-      "id": "q2",
+      "id": "rs2",
       "seq": 26,
       "rev": 26,
       "turn": 1,
@@ -1039,7 +1039,7 @@
        "final": true,
        "author": "pacer"
       },
-      "id": "q3",
+      "id": "rs3",
       "seq": 27,
       "rev": 27,
       "turn": 1,
@@ -1063,7 +1063,7 @@
         "text": "1.4 has **weekly totals** and the New Year week fix."
        }
       },
-      "id": "q4",
+      "id": "rs4",
       "seq": 28,
       "rev": 28,
       "turn": 1,

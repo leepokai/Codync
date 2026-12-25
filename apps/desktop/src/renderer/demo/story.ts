@@ -153,12 +153,12 @@ const entries: SeedEntry[] = [
 
   // Relay hands the release notes to a thread.
   user('l5', 'relay', 34, 'Draft the release notes for 1.4 too.'),
-  linked('l6', 'relay', 33, 'q0', { id: 'release-scope', name: 'Scout, Pacer', with: asked('answered', 'answered'), topic: 'What goes into 1.4', state: 'answered', level: 'allow', brought: true }),
-  divider('q0', 'release-scope', 33, { topic: 'What goes into 1.4', state: 'answered', level: 'allow' }),
-  reply('q1', 'release-scope', 'relay', 33, 'What goes into 1.4 from your side? One line each.', { request: { to: asked('answered', 'answered') } }),
-  reply('q2', 'release-scope', 'scout', 33, 'Weekly totals: distance and time per ISO week.'),
-  reply('q3', 'release-scope', 'pacer', 33, 'The New Year week fix. It waits for one approval.'),
-  concluded('q4', 'release-scope', 32, { home: 'relay', to: 'Relay', text: '1.4 has **weekly totals** and the New Year week fix.' }),
+  linked('l6', 'relay', 33, 'rs0', { id: 'release-scope', name: 'Scout, Pacer', with: asked('answered', 'answered'), topic: 'What goes into 1.4', state: 'answered', level: 'allow', brought: true }),
+  divider('rs0', 'release-scope', 33, { topic: 'What goes into 1.4', state: 'answered', level: 'allow' }),
+  reply('rs1', 'release-scope', 'relay', 33, 'What goes into 1.4 from your side? One line each.', { request: { to: asked('answered', 'answered') } }),
+  reply('rs2', 'release-scope', 'scout', 33, 'Weekly totals: distance and time per ISO week.'),
+  reply('rs3', 'release-scope', 'pacer', 33, 'The New Year week fix. It waits for one approval.'),
+  concluded('rs4', 'release-scope', 32, { home: 'relay', to: 'Relay', text: '1.4 has **weekly totals** and the New Year week fix.' }),
   linked('l7', 'relay', 31, 'n0', { id: 'relay-notes', name: 'Draft the 1.4 release notes', bot: 'relay', state: 'done', level: 'allow', work: true, brought: true }),
   divider('n0', 'relay-notes', 31, { topic: 'Draft the 1.4 release notes', state: 'done', level: 'allow', work: true }),
   reply('n2', 'relay-notes', 'thread-notes', 31, 'The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.'),

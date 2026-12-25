@@ -18,7 +18,7 @@ data class Bot(
     val name: String = "",
     val kind: String = "agent",
     val members: List<String> = emptyList(),
-    /** Set on a conversation between two bots, a `group` the lists don't show; null for any other chat. */
+    /** Set on a conversation between bots or threads, a `group` the lists don't show; null for any other chat. */
     val conversation: BotConversation? = null,
     val description: String = "",
     val avatarColor: String = "blue",
@@ -108,6 +108,8 @@ data class Bot(
     @Serializable(with = BotStatusSerializer::class)
     val status: String = "idle",
     val activity: String = "",
+    /** Who answers in the group or on the page now, and who comes after them; empty for a bot's own chat. */
+    val answering: List<Answering> = emptyList(),
     val backend: String = "",
     val pinned: Boolean = false,
     /** The computer's lead bot: the host makes the first, and the user may pick another (`setLead`) or delete it. Placed in the roster like any bot, never hidden. */

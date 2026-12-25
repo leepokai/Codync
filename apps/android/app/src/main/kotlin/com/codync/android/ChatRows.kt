@@ -80,6 +80,8 @@ internal sealed interface ChatItem {
     data class Conversation(override val id: String, val entry: Entry, val link: ConversationLink) : ChatItem
     /** Talks in a row that are over and brought nothing here, as one line. */
     data class Talks(override val id: String, val entries: List<Entry>) : ChatItem
+    /** What led to the answer above it, as one line. */
+    data class Steps(override val id: String, val entries: List<Entry>) : ChatItem
 }
 
 /** The row to bring into view for [target], a row's id or its message's entry id (a user row is keyed by its nonce); null for none. */
@@ -95,8 +97,10 @@ private const val HOUR_MS = 3_600_000L
  *  nothing here fold into one line, and so do one routine's runs in a row, however far apart: that line stands where its
  *  latest run would, with that run's separator before it. While the bot is [busy], queued
  *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. The
- *  entry [lastId] (the card a thread waits on) is the last of the entries, wherever it came. */
-internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false, lastId: String? = null): List<ChatItem> {
+ *  entry [lastId] (the card a thread waits on) is the last of the entries, wherever it came. [steps] ([stepsByAnswer]):
+ *  what led to an answer, as a line under it. */
+internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false, lastId: String? = null,
+    steps: Map<String, List<Entry>> = emptyMap()): List<ChatItem> {
     val out = mutableListOf<ChatItem>()
     var last: Long? = null
     var author: String? = null
@@ -137,15 +141,20 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
         }
         when (slot) {
             is Entry -> {
-                val who = when (slot.kind) { "user" -> "user"; "agent" -> "agent:" + slot.data.text("author").orEmpty() + ":" + slot.askingThread?.taskId.orEmpty(); else -> slot.kind }
+                val who = when (slot.kind) { "user" -> "user"; "agent" -> slot.speaker; else -> slot.kind }
                 out += ChatItem.Message(id, slot, who != author)
                 author = if (who == "user" || slot.kind == "agent") who else null
+                steps[slot.id]?.let { out += ChatItem.Steps("steps-$id", it) }
             }
             is PendingSend -> { out += ChatItem.Pending(id, slot, author != "user"); author = "user" }
         }
     }
     return out
 }
+
+/** Who says a bot's message and to whom, which the head of a run of messages says ([MessageHead]). */
+private val Entry.speaker: String get() =
+    (listOf("agent", data.text("author").orEmpty(), askingThread?.taskId.orEmpty(), fromChat) + asked.map { it.id }).joinToString(":")
 
 /** The text find searches (iOS `ChatView.findable`): each message's own words, not separators or notices. */
 internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
@@ -173,15 +182,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         }
         "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) Space.s12 else Space.s4).animateContentSize(Motion.layoutSize),
             verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-            if (group && groupStart) entry.data.text("author").let { author ->
-                // The other side of a conversation may not be a bot of this computer.
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-                    Box(Modifier.weight(1f, fill = false)) {
-                        AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, chat.hasTwoBots, openAsker)
-                    }
-                    if (chat.conversation != null) Text(appFormat().clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
-                }
-            }
+            if (group && groupStart) MessageHead(entry, chat, state, openAsker)
             AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) AUTHOR_FACE + Space.s8 else 0.dp)) { ReactionsRow(entry, state, store) }
         }
@@ -235,7 +236,7 @@ internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Un
 internal fun AppState.authorName(id: String?, fallback: String? = null): String? =
     bots.firstOrNull { it.id == id }?.name ?: fallback
 
-private val AUTHOR_FACE = 26.dp
+internal val AUTHOR_FACE = 26.dp
 
 /** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer. A thread ([from])
  *  is named by its title under its bot's avatar, with its bot's name after it where [owned]: a page with two bots'. */
@@ -244,13 +245,58 @@ private val AUTHOR_FACE = 26.dp
     val bot = state.bots.firstOrNull { it.id == botId } ?: state.bots.firstOrNull { it.id == from?.botId }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         if (bot != null) CharacterAvatar(bot.avatarShape, bot.avatarColor, AUTHOR_FACE, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
-        val color = bot?.let { AvatarPalette.tint(it.avatarColor) } ?: Palette.secondary
+        val color = bot.nameColor()
         val title = from?.title
         if (title != null) ThreadName(title, from, bot?.name.takeIf { owned }, color, state, openAsker)
         else {
             Text(state.authorName(bot?.id ?: botId, name) ?: tr("A deleted bot"), style = Type.subheadline.medium, color = color, maxLines = 1)
             // Its title is hidden: words that say nothing of it.
             if (from != null) Text(from.source(translator()), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** A name's ink: its bot's color, quiet for one that isn't on this computer. */
+@Composable internal fun Bot?.nameColor() = this?.let { AvatarPalette.tint(it.avatarColor) } ?: Palette.secondary
+
+/** Over a bot's message in a group and on a conversation's page (iOS `MessageHead`): who wrote it, whom it asks, each with how
+ *  its answer stands until it is there, and when. */
+@Composable private fun MessageHead(entry: Entry, chat: Bot, state: AppState, openAsker: ((String, String) -> Unit)?) {
+    val author = entry.data.text("author")
+    val asked = chat.askedBy(entry)
+    val who = @Composable {
+        // The other side of a conversation may not be a bot of this computer.
+        AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, chat.hasTwoBots, openAsker)
+    }
+    val rest = @Composable {
+        if (entry.fromChat) Text(tr("From main chat"), style = Type.caption, color = Palette.tertiary)
+        Text(appFormat().clock(entry.createdAt), style = Type.caption, color = Palette.secondary, maxLines = 1)
+    }
+    if (asked.isEmpty() && !entry.fromChat) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+        Box(Modifier.weight(1f, fill = false)) { who() }
+        rest()
+    } else FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s4), itemVerticalAlignment = Alignment.CenterVertically) {
+        who()
+        if (asked.isNotEmpty()) Text("\u2192", style = Type.subheadline, color = Palette.tertiary)
+        for (one in asked) key(one.id) {
+            val bot = state.bots.firstOrNull { it.id == one.bot }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+                if (bot != null) BotAvatar(bot, state.bots, 18.dp, animated = false)
+                Text(one.name, Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = bot.nameColor(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (one.state != RoundState.Answered) AnswerMark(one.state)
+            }
+        }
+        rest()
+    }
+}
+
+/** What led to the answer above it, as one line that opens in place (iOS `StepsLine`). */
+@Composable internal fun StepsLine(steps: List<Entry>) {
+    val count = steps.size
+    FoldLine(if (count == 1) tr("1 step") else fill(tr("{count} steps"), "count" to count.toString()), leading = true,
+        onOpen = { Analytics.capture(AnalyticsEvent.ConversationUnfolded(FoldedRows.Steps, count)) }) {
+        Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s40, bottom = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+            for ((entry, depth) in nestedSteps(steps)) key(entry.id) { Box(Modifier.nested(depth)) { StepRow(entry) } }
         }
     }
 }
@@ -652,29 +698,33 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 
 /** The bot's current activity and elapsed time; with thinking `details` on (Settings), a tap unfolds the turn's steps. */
 @Composable internal fun WorkingIndicator(bot: Bot, steps: List<Entry>, details: Boolean) {
-    val needs = bot.status == "needsYou"
+    Box(Modifier.fillMaxWidth().padding(top = Space.s6, end = Space.s40)) {
+        WorkingPill(bot.activity, bot.startedAt, needs = bot.status == "needsYou", steps, details)
+    }
+}
+
+/** What a bot does now, since when, and whether it [needs] the user; with thinking `details` on, a tap unfolds its [steps]. */
+@Composable internal fun WorkingPill(activity: String, startedAt: Long?, needs: Boolean, steps: List<Entry>, details: Boolean, modifier: Modifier = Modifier) {
     // Each turn starts folded.
-    var expanded by remember(bot.startedAt) { mutableStateOf(false) }
+    var expanded by remember(startedAt) { mutableStateOf(false) }
     val open = details && expanded
     val turn by animateFloatAsState(if (open) 90f else 0f, Motion.layout(), label = "Chevron")
     val action = tr(if (open) "Hide steps" else "Show steps")
     val state = tr(if (open) "Expanded" else "Collapsed")
     val toggle = if (!details) Modifier
         else Modifier.clickable(role = Role.Button, onClickLabel = action) { expanded = !expanded }.semantics { stateDescription = state }
-    Column(Modifier.fillMaxWidth().padding(top = Space.s6, end = Space.s40)) {
-        Column(Modifier.then(if (open) Modifier.fillMaxWidth() else Modifier).animateContentSize(Motion.layoutSize)
-            .clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleAgent).padding(horizontal = Space.s16, vertical = Space.s12)) {
-            Row(Modifier.then(if (open) Modifier.fillMaxWidth() else Modifier).then(toggle),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-                ThinkingOrb(if (needs) ThinkingOrbState.Listening else ThinkingOrbState.Working, 16.dp, if (needs) Palette.warning else Palette.secondary)
-                Text(tr(bot.activity.ifEmpty { "Working…" }), Modifier.weight(1f, fill = open), style = Type.subheadline,
-                    color = if (needs) Palette.warning else Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                bot.startedAt?.let { Elapsed(it) }
-                if (details) Symbol("chevron.right", Modifier.rotate(turn), size = 13.dp, tint = Palette.tertiary)
-            }
-            AnimatedVisibility(open, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
-                exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) { WorkingSteps(steps) }
+    Column(modifier.then(if (open) Modifier.fillMaxWidth() else Modifier).animateContentSize(Motion.layoutSize)
+        .clip(RoundedRectangle(Radius.bubble)).background(Palette.bubbleAgent).padding(horizontal = Space.s16, vertical = Space.s12)) {
+        Row(Modifier.then(if (open) Modifier.fillMaxWidth() else Modifier).then(toggle),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+            ThinkingOrb(if (needs) ThinkingOrbState.Listening else ThinkingOrbState.Working, 16.dp, if (needs) Palette.warning else Palette.secondary)
+            Text(tr(activity.ifEmpty { "Working…" }), Modifier.weight(1f, fill = open), style = Type.subheadline,
+                color = if (needs) Palette.warning else Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            startedAt?.let { Elapsed(it) }
+            if (details) Symbol("chevron.right", Modifier.rotate(turn), size = 13.dp, tint = Palette.tertiary)
         }
+        AnimatedVisibility(open, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
+            exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) { WorkingSteps(steps) }
     }
 }
 

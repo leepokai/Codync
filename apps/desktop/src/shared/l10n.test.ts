@@ -300,11 +300,11 @@ test('what fills a place of the app is translated too: a list item by item, and 
   )
 })
 
-test('dates keep the system region when the app shows the system language', () => {
+test('dates keep the region and the clock of the system in whatever language the app shows', () => {
   assert.equal(intlLocale('system', 'en-GB'), 'en-GB')
   assert.equal(intlLocale('en', 'en-GB'), 'en-GB')
-  assert.equal(intlLocale('it', 'en-GB'), 'it')
-  assert.equal(intlLocale('zh', 'en-US'), 'zh-Hans')
-  assert.equal(intlLocale('en', 'nl-NL'), 'en')
-  assert.equal(intlLocale('system', 'pl-PL'), 'en')
+  assert.equal(intlLocale('it', 'en-GB'), 'it-GB-u-hc-h23')
+  assert.equal(intlLocale('zh', 'en-US'), 'zh-Hans-US-u-hc-h12')
+  assert.equal(intlLocale('en', 'nl-NL'), 'en-NL-u-hc-h23')
+  assert.equal(intlLocale('system', 'pl-PL'), 'en-PL-u-hc-h23')
 })

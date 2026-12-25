@@ -62,7 +62,7 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
     val translate = translator()
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "Chevron")
     val link = state.connection
-    val status = if (stale) computerStatusText(state, true) else statusText(state)
+    val status = computerStatusText(state, stale, appFormat()::day)
     val offline = state.unreachable
     Column(modifier.fillMaxWidth().padding(top = Space.s24, bottom = Space.s2)) {
         Row(Modifier.fillMaxWidth().contextActions(onClick = toggle, reorder = drag) { emptyList() }

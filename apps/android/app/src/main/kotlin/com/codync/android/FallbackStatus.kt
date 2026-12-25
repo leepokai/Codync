@@ -119,8 +119,8 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
     val step = bot.agentStep ?: return
     val (to, own) = fallbackNames(step.login, step.model, bot.login, bot.model, tr("Default"), loginNamer(state))
     val rest = bot.headRest()
-    FallbackStatusRow(state, fallbackStatusPhrase(to, own, rest, step.headBack, RelativeTime::clock),
-        fallbackShort(step.login, bot.login, bot.model, rest, step.headBack, tr("Default"), RelativeTime::clock), statusHead(state, bot.login, step.headBack),
+    FallbackStatusRow(state, fallbackStatusPhrase(to, own, rest, step.headBack, appFormat()::clock),
+        fallbackShort(step.login, bot.login, bot.model, rest, step.headBack, tr("Default"), appFormat()::clock), statusHead(state, bot.login, step.headBack),
         listOf(StatusAction(tr("Switch back")) { close(); store.switchBack(bot.id) }), busy = switchBackKey(bot.id) in state.busy)
 }
 
@@ -156,17 +156,18 @@ internal fun statusHead(state: AppState, login: Login, back: Boolean): StatusHea
         return
     }
     val (to, own) = fallbackNames(fallback.login, fallback.model, fallback.head.login, fallback.head.model, tr("Default"), loginNamer(state))
-    FallbackStatusRow(state, fallbackStatusPhrase(to, own, fallback.rest, fallback.headBack, RelativeTime::clock),
-        fallbackShort(fallback.login, fallback.head.login, fallback.head.model, fallback.rest, fallback.headBack, tr("Default"), RelativeTime::clock),
+    FallbackStatusRow(state, fallbackStatusPhrase(to, own, fallback.rest, fallback.headBack, appFormat()::clock),
+        fallbackShort(fallback.login, fallback.head.login, fallback.head.model, fallback.rest, fallback.headBack, tr("Default"), appFormat()::clock),
         statusHead(state, fallback.head.login, fallback.headBack), actions, busy)
 }
 
 /** What the agent row of a model menu says beside a login of [bot]'s chain that rests: "Resets 3:00 PM", "Fable · Resets 3:00 PM". */
 @Composable internal fun seatNotes(bot: Bot?): (Login) -> String? {
     val translate = translator()
+    val format = appFormat()
     return { login ->
         bot?.seatRest(login)?.let { rest: Resting ->
-            val line = rest.seatLine(RelativeTime.clock(rest.until)).let { fill(translate(it.key), it.values) }
+            val line = rest.seatLine(format.clock(rest.until)).let { fill(translate(it.key), it.values) }
             rest.model?.let { modelFamilyName(it) + " · " + line } ?: line
         }
     }

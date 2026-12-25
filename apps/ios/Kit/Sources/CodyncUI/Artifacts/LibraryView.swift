@@ -98,7 +98,7 @@ struct LibraryView: View {
             .buttonStyle(.plain)
         case .attachment(let file, _):
             // Like its chat card, nothing to open on the phone: the agent reads it on the computer.
-            LibraryRow(title: file.name, detail: ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file)) {
+            LibraryRow(title: file.name, detail: AppFormat.size(file.size)) {
                 symbol(AttachmentIcon.symbol(file.name))
             }
         }

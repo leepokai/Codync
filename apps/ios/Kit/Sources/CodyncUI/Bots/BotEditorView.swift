@@ -235,7 +235,7 @@ struct BotSettingsForm: View {
                     TextField(L10n.tr("Name"), text: $draft.name).fieldBox()
                 }
                 if let bot, let creator = bot.createdBy {
-                    ValueRow("Created by", value: "\(model.bots[creator]?.name ?? L10n.tr("A bot")) · \(Date(milliseconds: bot.createdAt).formatted(date: .abbreviated, time: .omitted))")
+                    ValueRow("Created by", value: "\(model.bots[creator]?.name ?? L10n.tr("A bot")) · \(AppFormat.date(Date(milliseconds: bot.createdAt)))")
                 }
             }
 

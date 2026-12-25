@@ -189,6 +189,6 @@ private fun shown(row: OtherComputer): RemoteGrant = row.shown ?: RemoteGrant()
 /** Online, "Away since 09:12" (or Away when it never answered), or why it can't be used. */
 @Composable private fun statusLine(row: OtherComputer): String = when (val status = row.status) {
     RemoteStatus.Online -> tr("Online")
-    is RemoteStatus.Away -> status.since?.let { fill(tr("Away since {time}"), "time" to RelativeTime.clock(it)) } ?: tr("Away")
+    is RemoteStatus.Away -> status.since?.let { fill(tr("Away since {time}"), "time" to appFormat().clock(it)) } ?: tr("Away")
     RemoteStatus.TooOld -> tr(fill("Codync on {computer} is too old for this", "computer" to row.computer))
 }

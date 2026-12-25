@@ -40,9 +40,7 @@ import com.codync.android.core.folderName
 import com.codync.android.core.routineRepeats
 import com.codync.android.core.routineTimeoutChoices
 import com.codync.android.design.*
-import java.text.DateFormat
 import java.text.DateFormatSymbols
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
@@ -261,8 +259,7 @@ private fun weekdays(locale: Locale): List<Pair<Int, String>> {
             preview != null -> {
                 Text(tr(preview.summary), style = Type.subheadline.medium, color = Palette.text)
                 preview.nextRunAt?.let {
-                    val whenText = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, appLocale()).format(Date(it))
-                    Text(tr("Next {when}").replace("{when}", whenText), style = Type.caption, color = Palette.tertiary)
+                    Text(tr("Next {when}").replace("{when}", appFormat().dateTime(it)), style = Type.caption, color = Palette.tertiary)
                 }
                 preview.warning?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
             }

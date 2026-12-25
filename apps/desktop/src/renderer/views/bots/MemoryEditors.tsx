@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { appFormat } from '@shared/app-format'
 import { Button, CardForm, CardSection, IconButton, Spinner } from '../../components/Controls'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
 import { ModalHeader, SheetPage } from '../../components/Overlay'
@@ -77,7 +78,7 @@ export function NewNoteEditor({ memory, shared, onDone, onClose }: { memory: Mem
         <Field value={draft.description} onChange={(description) => set({ description })} label="Description" placeholder="When the bot should read it" />
       </CardSection>
       <CardSection footer={<Text size="caption" tone={tokens > NOTE_CAP ? 'attention' : 'secondary'} tabular>
-        {tr('{count} / 2,000 tokens').replaceAll('{count}', () => tokens.toLocaleString())}
+        {tr('{count} / 2,000 tokens').replaceAll('{count}', () => appFormat.number(tokens))}
       </Text>}>
         <Field value={draft.body} onChange={(body) => set({ body })} label="Body" lines={[10, 28]} mono />
       </CardSection>

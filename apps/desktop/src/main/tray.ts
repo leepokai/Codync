@@ -9,7 +9,8 @@ import { setShowInDock, showInDock } from './dock'
 import { identity } from './environment'
 import { islandSupported, type Island } from './island'
 import { islandLabel } from '../shared/island'
-import { resolvedLanguage, translate } from '../shared/l10n'
+import { appFormat } from '../shared/app-format'
+import { intlLocale, resolvedLanguage, translate } from '../shared/l10n'
 import { launchAtLogin, setLaunchAtLogin } from './login-item'
 
 interface Deps {
@@ -206,7 +207,10 @@ export class Tray {
     ]
     if (!u.supported) items.push({ label: this.tr('Updates are available in release builds.'), enabled: false })
     items.push({ label: this.tr('Version {version}').replaceAll('{version}', app.getVersion()), enabled: false })
-    if (u.lastCheck) items.push({ label: this.tr('Last checked {when}').replaceAll('{when}', new Date(u.lastCheck).toLocaleString()), enabled: false })
+    if (u.lastCheck) {
+      const when = appFormat.dateTime(u.lastCheck, intlLocale(this.summary?.language ?? 'system', app.getLocale()))
+      items.push({ label: this.tr('Last checked {when}').replaceAll('{when}', when), enabled: false })
+    }
     if (u.error) {
       items.push({ label: this.tr(u.error), enabled: false })
       items.push({ label: this.tr('Retry installing update'), click: () => updates.check() })

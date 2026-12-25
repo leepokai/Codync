@@ -142,10 +142,10 @@ struct FileDownloadCard: View {
     static func detail(_ download: FileDownloads.State?, play: SharedAudio.State = .idle,
                        elapsed: TimeInterval = 0, duration: TimeInterval? = nil, size bytes: Int64) -> String {
         if play == .failed { return L10n.tr("Couldn't play. Tap to retry.") }
-        let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        let size = AppFormat.size(bytes)
         switch download {
         case .downloading(let received):
-            let received = ByteCountFormatter.string(fromByteCount: received, countStyle: .file)
+            let received = AppFormat.size(received)
             return L10n.tr("{received} of {size}")
                 .replacingOccurrences(of: "{received}", with: received)
                 .replacingOccurrences(of: "{size}", with: size)

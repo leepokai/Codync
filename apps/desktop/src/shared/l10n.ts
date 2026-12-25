@@ -199,15 +199,26 @@ export function translate(text: string, preference: AppLanguage, system: string 
   return trimmed === text ? text : (phrase(trimmed, primary, fallback) ?? text)
 }
 
+/** The Settings choice without the window: the `appLanguage` pref is stored under this key. `system` outside a window. */
+export function savedLanguage(): AppLanguage {
+  try {
+    const raw = localStorage.getItem('appLanguage')
+    return raw === null ? 'system' : JSON.parse(raw) as AppLanguage
+  } catch {
+    return 'system'
+  }
+}
+
 /** The computer's language tag (`en-GB`); `en` outside a window. */
 export const systemLanguage = () => (typeof navigator === 'undefined' ? 'en' : navigator.language)
 
-/** The `Intl` locale for dates and units: the system's own (with its region) when the app shows that language, else the chosen one. */
+/** The `Intl` locale for dates and units: the system's own when the app shows that language, else the chosen one with the system's region and its 12- or 24-hour clock. */
 export function intlLocale(preference: AppLanguage, system: string): string {
   const language = resolvedLanguage(preference, system)
-  // Keep the system region only when the system really speaks the chosen language (a Dutch device that picked English gets 'en').
   if (language === resolvedLanguage('system', system) && system.toLowerCase().split(/[-_]/)[0] === language.split('-')[0]) return system
-  return language === 'zh' ? 'zh-Hans' : language
+  const chosen = new Intl.Locale(language === 'zh' ? 'zh-Hans' : language)
+  const { hourCycle } = new Intl.DateTimeFormat(system, { hour: 'numeric' }).resolvedOptions()
+  return new Intl.Locale(chosen, { region: chosen.region ?? new Intl.Locale(system).maximize().region, hourCycle }).toString()
 }
 
 /** "resets 3h 20m" / "resets in 2d 6h". Compact times become "3小时20分后重置". */

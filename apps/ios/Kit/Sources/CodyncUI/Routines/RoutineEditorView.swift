@@ -385,6 +385,6 @@ struct RoutineEditorView: View {
 }
 
 func scheduleNextLine(_ at: Int64) -> String {
-    let when = Date(milliseconds: at).formatted(date: .abbreviated, time: .shortened)
+    let when = AppFormat.dateTime(Date(milliseconds: at))
     return L10n.tr("Next {when}").replacingOccurrences(of: "{when}", with: when)
 }

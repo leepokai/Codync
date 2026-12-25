@@ -58,7 +58,7 @@ struct WorkflowRunView: View {
         guard let ended = run.endedAt, let status = WorkflowCopy.status(run.status) else {
             return L10n.tr(WorkflowCopy.status(run.status) ?? run.status)
         }
-        let time = Date(milliseconds: ended).formatted(date: .abbreviated, time: .shortened)
+        let time = AppFormat.dateTime(Date(milliseconds: ended))
         let duration = WorkflowCopy.duration(from: run.startedAt, to: ended)
         return L10n.tr("\(status) · \(time) · \(duration)")
     }
@@ -177,7 +177,7 @@ struct WorkflowRunView: View {
     private func outputLabel(_ step: WorkflowStep, open: Bool) -> String {
         let verb = L10n.tr(open ? "Hide output" : "Show output")
         guard !open, let started = step.startedAt, let ended = step.endedAt else { return verb }
-        let time = Date(milliseconds: ended).formatted(date: .abbreviated, time: .shortened)
+        let time = AppFormat.dateTime(Date(milliseconds: ended))
         return "\(verb) · \(time) · \(WorkflowCopy.duration(from: started, to: ended))"
     }
 
@@ -377,7 +377,7 @@ struct WorkflowRunsList: View {
                                 if let status = WorkflowCopy.status(run.status) {
                                     Text(L10n.tr(status))
                                 }
-                                Text(Date(milliseconds: run.startedAt).formatted(date: .abbreviated, time: .shortened))
+                                Text(AppFormat.dateTime(Date(milliseconds: run.startedAt)))
                                 if let ended = run.endedAt {
                                     Text(WorkflowCopy.duration(from: run.startedAt, to: ended))
                                 }

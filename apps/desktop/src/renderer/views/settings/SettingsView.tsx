@@ -1,6 +1,7 @@
 import { Action } from '../../components/Primitives'
 import { Fragment, useEffect, useState } from 'react'
 import type { Screen } from '@shared/analytics'
+import { appFormat } from '@shared/app-format'
 import { APPEARANCES, type Appearance } from '@shared/appearance'
 import { DEVICE_LEVELS, type DeviceLevel } from '@shared/alerts'
 import { islandLabel } from '@shared/island'
@@ -371,7 +372,7 @@ function UpdateSettings() {
   if (!updates) return null
   const footer = updates.supported ? null : 'Updates are available in release builds.'
   const lastChecked = updates.lastCheck
-    ? `Last checked ${new Date(updates.lastCheck).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+    ? `Last checked ${appFormat.dateTime(updates.lastCheck)}`
     : null
   return (
     <CardForm>

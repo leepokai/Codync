@@ -43,7 +43,8 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
     {
         v["data"]["foldable"] = true.into();
     }
-    if let Some(asked) = v["data"]["request"]["to"].as_array_mut()
+    // Only looked up: on an agent's own question card `request` is a word.
+    if let Some(asked) = v.pointer_mut("/data/request/to").and_then(Value::as_array_mut)
         && let Some(page) = page()
     {
         for one in asked {
@@ -85,6 +86,15 @@ mod tests {
             let entry = hub.add_entry(&Lane::main(&talk.id), EntryKind::Notice, 1, &data).unwrap();
             let shown = wire(&hub.store, &entry)["data"]["conclusion"].clone();
             assert_eq!((&shown["to"], &shown["foldable"]), (&json!(name), &json!(folds)), "{shown}");
+        }
+    }
+    /// The key of an agent's own question is under the same name as whom a message asks.
+    #[test]
+    fn an_entry_that_asks_nobody_goes_out_as_it_is() {
+        let hub = hub();
+        for data in [json!({"text": "Which?", "request": "q1"}), json!({"text": "Hello"})] {
+            let entry = hub.add_entry(&Lane::main("a"), EntryKind::Notice, 1, &data).unwrap();
+            assert_eq!(wire(&hub.store, &entry)["data"], data);
         }
     }
 }

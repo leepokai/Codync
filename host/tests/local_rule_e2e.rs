@@ -389,7 +389,11 @@ async fn a_freer_rule_never_adopts_the_held_request() {
     host.restart(|_| {}).await;
     wait("the request is answered", async || {
         let history = host.call("history", json!({"botId": side["page"]})).await;
-        history["entries"].as_array()?.iter().any(|e| e["data"]["request"]["state"] == "answered").then_some(())
+        history["entries"]
+            .as_array()?
+            .iter()
+            .any(|e| e["data"]["request"]["to"][0]["state"] == "answered")
+            .then_some(())
     })
     .await;
     let prompts = host.log(&b, "prompts.jsonl");
@@ -411,6 +415,6 @@ async fn stop_after_takeover_still_reaches_the_side_and_survives_another_crash()
     host.restart(|_| {}).await;
     release(&host, &b, "question");
     let history = host.call("history", json!({"botId": side["page"]})).await;
-    assert!(history["entries"].as_array().unwrap().iter().any(|e| e["data"]["request"]["state"] == "stopped"));
+    assert!(history["entries"].as_array().unwrap().iter().any(|e| e["data"]["request"]["to"][0]["state"] == "stopped"));
     assert_eq!(host.log(&b, "prompts.jsonl").len(), 1);
 }

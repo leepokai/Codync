@@ -81,6 +81,27 @@ class DictationBarTest {
         field().assertTextEquals("Check the parser and the tests")
     }
 
+    /** The box shrinks to the bar and grows back from its top: what a finger is on its way to never moves with it. */
+    @Test fun theRowStaysWhileTheBoxChangesHeight() {
+        open()
+        val row = middle("Call")
+        fun stays(change: String, button: String) = repeat(40) { frame ->
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithContentDescription(button).fetchSemanticsNodes().firstOrNull()?.let {
+                assertEquals("$change, frame $frame", row, it.positionInRoot.y + it.size.height / 2f, 1.5f)
+            }
+        }
+        compose.onNodeWithContentDescription("Dictate").performClick()
+        stays("the bar comes", "Send")
+        mic.heard?.invoke(ByteArray(32_000), 0.6f)
+        settle()
+        compose.onNodeWithContentDescription("Stop dictating").performClick()
+        settle()
+        transcript.complete("Check the parser")
+        stays("the words come", "Send")
+        field().assertTextEquals("Check the parser")
+    }
+
     @Test fun rightToLeftTheVoiceStillEndsBesideStop() {
         open(LayoutDirection.Rtl)
         record()
@@ -115,6 +136,8 @@ class DictationBarTest {
     private fun settle() { compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
 
     private fun field() = compose.onNode(hasSetTextAction())
+
+    private fun middle(label: String): Float = bounds(label).center.y
 
     private fun bounds(label: String): Rect = compose.onNodeWithContentDescription(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
 }

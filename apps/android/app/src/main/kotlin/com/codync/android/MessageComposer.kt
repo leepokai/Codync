@@ -234,8 +234,9 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         MentionList(mentions, state.bots, ::mention, Modifier.padding(horizontal = Space.s16))
     }
     BoxOrCamera(camera, store, draftKey, { camera = false }) {
+    // It grows and shrinks at its top: the row at its end stays under a finger.
     Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).boxGlass(about)
-        .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize)) {
+        .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize, Alignment.BottomStart)) {
         // Each quote keeps its own bar through the transition, so a cancelled one fades out with its text.
         AnimatedContent(replyTo?.text?.takeIf { about == null }, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
             label = "Reply") { quote ->
@@ -300,7 +301,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         val focusManager = LocalFocusManager.current
         BoxOrCamera(camera, store, draftKey, { camera = false }) {
         Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).glass(RoundedRectangle(Radius.xl))
-            .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize)) {
+            .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize, Alignment.BottomStart)) {
             DraftFiles(files, store, draftKey)
             val trailing = if (working && text.text.isEmpty() && files.isEmpty()) Trailing.Stop else Trailing.Send
             ComposerInput(text, placeholder, trailing, canSend, marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) },

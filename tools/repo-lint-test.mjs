@@ -57,6 +57,7 @@ try {
   }
   for (const [path, text] of Object.values(scale)) write(path, text)
   write('host/src/prompt/tag.rs', '    Handoff => "handoff",\n    CodyncNote => "codync_note",\n')
+  write('host/src/tui/a.rs', 'let day = at.format("%Y-%m-%d");\n')
   write('host/src/prompt/element.rs', 'format!("<{name}>[Codync: x]")\n')
   // Rust slices and paths, other markup and comments aren't prompt text.
   write('host/src/f.rs', 'fn f(t: &[Task], r: Option<handoff::Reason>) {}\nlet s = "<div><handoffs>";\n/// A `<handoff>` and a [Codync: note].\n')
@@ -284,6 +285,27 @@ try {
   write('tools/pr-gate.py', 'time.sleep(30)\n')
   check(!names().includes('fixed-sleep'), `lets a reasoned sleep and other code sleep: ${names()}`)
   for (const path of ['tools/ci-e2e-x.sh', 'apps/android/app/src/androidTest/T.kt', 'tools/pr-gate.py']) rmSync(join(repo, path))
+  // What the system writes names the app's locale on its line; a literal one is another language than the app's too.
+  const formats = {
+    'apps/ios/Kit/Sources/CodyncUI/D.swift': {
+      found: ['Text(date.formatted(date: .abbreviated, time: .shortened))', 'let f = DateFormatter()', 'let f = ByteCountFormatter()'],
+      passed: ['Text(date.formatted(Date.FormatStyle(date: .abbreviated, locale: locale)))', 'Text(taken.formatted(.time(pattern: .minuteSecond)))', 'let g = DateFormatter() // app-format-ok: reads English'] },
+    'apps/android/app/src/main/D.kt': {
+      found: ['val a = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)', 'DateUtils.getRelativeTimeSpanString(at)', 'val b = DateTimeFormatter.ofPattern("MMM d", Locale.US)',
+        'val e = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)'],
+      passed: ['val c = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)', 'import java.text.DateFormatSymbols', '// app-format-ok: reads English', 'val d = DateTimeFormatter.ofPattern("MMM d", Locale.US)'] },
+    'apps/desktop/src/d.ts': {
+      found: ['at.toLocaleTimeString()', "new Intl.NumberFormat(undefined, { style: 'unit' })", "at.toLocaleString('en-US')"],
+      passed: ["at.toLocaleTimeString(dateLocale, { timeStyle: 'short' })", 'Intl.DateTimeFormat().resolvedOptions().timeZone', 'const dates = new Map<string, Intl.DateTimeFormat>()'] },
+    'host/src/tui/d.rs': {
+      found: ['at.format("%b %-d")', 'at.format("%-I:%M %p")'],
+      passed: ['at.format("%Y-%m-%d %H:%M")', 'day.format_localized(format, language)'] },
+    'apps/desktop/src/d.test.ts': { found: [], passed: ['at.toLocaleTimeString()'] },
+  }
+  for (const [path, { found, passed }] of Object.entries(formats)) write(path, `${[...found, ...passed].join('\n')}\n`)
+  const flagged = lint(repo).find(([check]) => check.name === 'app-format')?.[1].map((line) => line.replace(/^.+?:\d+:/, '')).sort()
+  check(flagged?.join('\n') === Object.values(formats).flatMap(({ found }) => found).sort().join('\n'), `flags what the system writes in its own language, no more: ${flagged}`)
+  for (const path of Object.keys(formats)) rmSync(join(repo, path))
   // The agents' instructions wait for CI through pr-gate.py --watch; a line naming a polling command says why.
   for (const poll of ['gh pr checks 1 --watch', 'gh run watch <id> --exit-status', 'gh event listen --resource x',
     'sleep 60', 'python3 tools/pr-gate.py <n> --wait 540 --approve-ci <sha>', '${gate} 12 --wait 540']) {

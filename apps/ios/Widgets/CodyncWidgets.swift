@@ -21,9 +21,7 @@ struct CodyncWidgets: WidgetBundle {
 private extension View {
     /// Widgets read the language the app saved in the shared App Group.
     func deviceLanguage() -> some View {
-        environment(\.locale, AppLanguage.locale(
-            preference: AppLanguage.preference(),
-            systemIsChinese: AppLanguage.systemIsChinese()))
+        environment(\.locale, AppFormat.locale)
     }
 }
 

@@ -74,7 +74,7 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         AgentIcon(agentRegistry(state, step.agent), 22.dp)
         // The phrase is translated before its names go in: a login profile named "Work while traveling" stays whole.
-        val banner = bot.stepBannerPhrase(name, RelativeTime::clock, default = tr("Default"))
+        val banner = bot.stepBannerPhrase(name, appFormat()::clock, default = tr("Default"))
         WordsRow(Modifier.weight(1f), gap = Space.s10, words = { Text(banner?.let { fill(tr(it.key), it.values) }.orEmpty(), style = Type.subheadline, color = Palette.text) }) {
             if (switchBackKey(bot.id) in state.busy) Spinner() else SecondaryButton("Switch back") { store.switchBack(bot.id) }
         }
@@ -285,6 +285,6 @@ private fun Modifier.holdToDrag(enabled: Boolean, lift: () -> ContextDrag): Modi
             }
             IconButton("Remove", "trash", action = remove)
         }
-        if (rest != null) Text(tr(rest.line(RelativeTime.clock(rest.until))), style = Type.caption, color = Palette.secondary)
+        if (rest != null) Text(tr(rest.line(appFormat().clock(rest.until))), style = Type.caption, color = Palette.secondary)
     }
 }

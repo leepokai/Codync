@@ -117,7 +117,7 @@ internal fun groupTaskLines(link: GroupTask, tr: (String) -> String): Pair<Strin
         if (link.status == GroupTaskStatus.Done) link.summary else link.summary?.let(tr)
 
 /** Why a waiting task waits; [clock] writes when one waiting for a limit to reset goes on. */
-internal fun waitText(task: WorkTask, tr: (String) -> String, clock: (Long) -> String = RelativeTime::clock): String {
+internal fun waitText(task: WorkTask, tr: (String) -> String, clock: (Long) -> String): String {
     if (task.cutIn) return tr("Was cut in on; starts again")
     val wait = task.wait ?: return tr(WorkStatus.Waiting.title)
     return when (wait.kind) {
@@ -159,9 +159,9 @@ internal fun phaseWords(task: WorkTask): String? = when (task.phase) {
     ThreadPhase.Turn, null -> null
 }
 
-/** A task's second line: why it waits, what its thread does, or how it ended (a failed or stopped one says why). */
-internal fun taskLine(task: WorkTask, tr: (String) -> String): String = when (task.status) {
-    WorkStatus.Waiting -> waitText(task, tr)
+/** A task's second line: why it waits ([waitText]), what its thread does, or how it ended (a failed or stopped one says why). */
+internal fun taskLine(task: WorkTask, tr: (String) -> String, clock: (Long) -> String): String = when (task.status) {
+    WorkStatus.Waiting -> waitText(task, tr, clock)
     WorkStatus.Working -> tr(phaseWords(task) ?: task.activity.ifEmpty { task.status.title })
     WorkStatus.Failed, WorkStatus.Stopped -> tr(task.result.ifEmpty { task.status.title })
     WorkStatus.Done -> tr(if (task.planOpen) "Planning" else task.status.title)

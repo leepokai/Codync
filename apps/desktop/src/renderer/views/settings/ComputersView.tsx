@@ -30,7 +30,8 @@ import { CodyncCloudSection } from './CodyncCloudSection'
 import { CodyncVersionRow } from './CodyncVersionRow'
 import { NameDialog, type Naming } from '../NameDialog'
 import { useTr } from '../../lib/use-language'
-import { errorText, liveClient, relativeDay, SectionHeader, statusText, thisMac } from './parts'
+import { relativeTime } from '../chat/chat-items'
+import { errorText, liveClient, SectionHeader, statusText, thisMac } from './parts'
 import { RelayAddressRow, RelayTokenRow } from './RelayFields'
 import { useSSH } from './ssh-model'
 import { SSHConfigSuggestions } from './SSHConfigSuggestions'
@@ -396,7 +397,7 @@ function accountComputerStatus(computer: CloudComputer, olderCopy: boolean): Sta
   const line = (text: string) => ({ text, error: false })
   if (computer.online) return line('Online')
   if (!olderCopy) return offlineCloudStatus(computer.cloud) ?? line('Offline')
-  return line(computer.lastSeenAt ? `Older copy · last seen ${relativeDay(new Date(computer.lastSeenAt))}` : 'Older copy')
+  return line(computer.lastSeenAt ? `Older copy · last seen ${relativeTime.day(computer.lastSeenAt)}` : 'Older copy')
 }
 
 /** "Pair phone" for a computer this app manages, through its store. */

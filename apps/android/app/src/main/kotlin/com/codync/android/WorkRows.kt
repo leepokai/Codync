@@ -80,7 +80,7 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
                 else -> null
             }
             val counted = if (list == WorkRowList.Outside) open?.let { { Analytics.capture(AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Thread)); it() } } else open
-            WorkRow(task, ask ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, counted, state.home,
+            WorkRow(task, ask ?: taskLine(task, translator(), appFormat()::clock), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, counted, state.home,
                 number = (index + 1).takeIf { list == WorkRowList.Numbered }, outside = list == WorkRowList.Outside, source = { SourceMark(task, state.bots) }) {
                 store.runWork(it, task, bot, ask = { question = it }, settings = openSettings)
             }

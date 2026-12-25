@@ -3,7 +3,8 @@ LangString codyncAnalytics 1033 "Codync sends usage analytics to PostHog to find
 LangString codyncPrivacyPolicy 1033 "Privacy Policy"
 LangString codyncAnalyticsAsk 1033 "Share usage analytics from this computer? You can change this later in Settings > General."
 LangString codyncAnalyticsUnsaved 1033 "Codync couldn't save this choice. Turn off “Share usage analytics” in Settings > General."
-!include "${PROJECT_DIR}/build/installer-texts.nsh"
+; With backslashes: NSIS on Windows finds no file by a path with forward ones, on macOS and Linux it takes both.
+!include "${PROJECT_DIR}\build\installer-texts.nsh"
 
 ; A new install says what usage analytics Codync shares and lets the user turn them off before
 ; anything is sent (docs/features/analytics.md). Updates and silent installs keep the setting.

@@ -9,8 +9,9 @@
 use super::{Adapter, Agent, ReadResult, UsageEvent, count, iso_ms, label};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 const MAX_DECOMPRESSED: u64 = 8 * 1024 * 1024;
 
@@ -87,16 +88,29 @@ fn read_bounded(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// `Ok(text)` for plain JSON Lines or fully decompressed zstd; `Err(true)` when a size cap hit mid-stream,
-/// `Err(false)` for anything unrecognized or corrupt.
+/// `Ok(text)` for plain JSON Lines or zstd-compressed JSON Lines (via the local `zstd` CLI, if present).
+/// `Err(true)` when the decompressed size cap was hit; `Err(false)` for corrupt, unsupported or unreadable input.
 fn decode(bytes: &[u8]) -> Result<String, bool> {
     if bytes.starts_with(b"\x28\xb5\x2f\xfd") {
-        let mut decoder = zstd::stream::read::Decoder::new(bytes).map_err(|_| false)?;
+        let mut child = Command::new("zstd")
+            .args(["-dc", "--"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| false)?;
+        let mut stdin = child.stdin.take().ok_or(false)?;
+        stdin.write_all(bytes).map_err(|_| false)?;
+        drop(stdin);
         let mut out = String::new();
-        let mut capped = (&mut decoder).take(MAX_DECOMPRESSED + 1);
-        let taken = capped.read_to_string(&mut out).map_err(|_| false)?;
+        let taken =
+            child.stdout.take().ok_or(false)?.take(MAX_DECOMPRESSED + 1).read_to_string(&mut out).map_err(|_| false)?;
+        let status = child.wait().map_err(|_| false)?;
         if taken as u64 > MAX_DECOMPRESSED {
             return Err(true);
+        }
+        if !status.success() {
+            return Err(false);
         }
         return Ok(out);
     }

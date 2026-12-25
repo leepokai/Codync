@@ -22,7 +22,7 @@ never feeds the usage brakes, header rings, fallback rests or throttling.
 
 | Agent | Local metadata | Dedup / accounting |
 | --- | --- | --- |
-| Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl[.zst]` | `payload.usage` per response, keyed by `response_id`; `turn_token_usage` and `thread_token_usage` are cumulative and ignored. `cached_input_tokens` and `reasoning_output_tokens` are subsets of `input_tokens`/`output_tokens`. Model comes from `turn_context.model`. |
+| Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl[.zst]` | `payload.usage` per response, keyed by `response_id`; `turn_token_usage` and `thread_token_usage` are cumulative and ignored. `cached_input_tokens` and `reasoning_output_tokens` are subsets of `input_tokens`/`output_tokens`. Model comes from `turn_context.model`. Compressed `.zst` files are decoded through the local `zstd` CLI when installed and skipped otherwise. |
 | Pi | `~/.pi/agent/sessions/**/*.jsonl` | `usage` rows keyed by `id`; `cached_input` = `cacheRead + cacheWrite`; `cost.total` is Pi's own reported cost, never a price estimate. `model_change` tracks a model switch mid-session. |
 | Claude Code | `~/.claude/projects/**/*.jsonl` | `assistant` rows with `message.usage`, keyed by `uuid`; `cached_input` = `cache_read_input_tokens + cache_creation_input_tokens`, both already counted within `input_tokens`. `message.model` / `requestedModel` name the actual model. |
 

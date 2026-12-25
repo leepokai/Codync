@@ -9,6 +9,9 @@ use crate::store::now_ms;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// On the message an app's words were given in: the agent spoke in the turn that has it.
+pub(super) const READ: &str = "readByAgent";
+
 /// Who said it. A bot's fork speaks for its bot.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -114,6 +117,12 @@ pub(super) fn waiting(task: &Task) -> Vec<&Later> {
     task.later.iter().filter(|later| later.waits).collect()
 }
 
+/// What was said in the messages `gone`, which the user took out of `task`'s thread, goes: no new session is told it, and
+/// no new thread is given it.
+pub(super) fn taken_out(task: &mut Task, gone: impl Fn(&str) -> bool) {
+    task.later.retain(|later| !later.entry.as_deref().is_some_and(&gone));
+}
+
 /// `task`'s thread has what waited for it, in the message `entry`.
 pub(super) fn given(task: &mut Task, entry: &str) {
     for later in task.later.iter_mut().filter(|later| later.waits) {
@@ -138,13 +147,13 @@ pub(super) fn start_again(task: &mut Task) {
 
 /// `task` with only what a new session may be told ahead of the messages `now`: what those say, or what comes in a
 /// message of its own, is left to that. An app's words are told only once a turn of their own, held at their level, read
-/// them. `status`: that of a message.
-pub(super) fn heard_before(mut task: Task, now: &[String], status: impl Fn(&str) -> Option<String>) -> Task {
+/// them ([`READ`]): a message is sent before its turn has an agent. `data`: that of a message.
+pub(super) fn heard_before(mut task: Task, now: &[String], data: impl Fn(&str) -> Option<Value>) -> Task {
     task.later.retain(|later| {
-        let status = later.entry.as_deref().and_then(&status);
+        let data = later.entry.as_deref().and_then(&data).unwrap_or_default();
         let read = match later.by {
-            By::App { .. } => status.as_deref() == Some("sent"),
-            _ => !later.waits && status.as_deref() != Some("queued"),
+            By::App { .. } => data["status"] == "sent" && data[READ] == true,
+            _ => !later.waits && data["status"] != "queued",
         };
         read && later.entry.as_ref().is_none_or(|entry| !now.contains(entry))
     });

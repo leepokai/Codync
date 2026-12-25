@@ -455,14 +455,39 @@ pub fn unhear(hub: &Hub, cfg: &BotConfig, words: &[String]) {
     });
 }
 
+/// The user took the messages `gone` out of thread `cfg`: whatever becomes of the work they were about, ended or not, it
+/// is told them no more.
+pub fn taken_out(hub: &Hub, cfg: &BotConfig, gone: impl Fn(&str) -> bool) {
+    let Some(bot) = cfg.thread_of.as_deref() else { return };
+    let taken = tasks::change(hub, bot, |tasks| {
+        for task in tasks.iter_mut() {
+            later::taken_out(task, &gone);
+        }
+        Ok(())
+    });
+    if let Err(error) = taken {
+        tracing::warn!(thread = %cfg.id, error = format!("{error:#}"), "couldn't let a task's words go");
+    }
+}
+
+/// The agent heard the turn that has `entries`, at the level that holds it: what an app wrote there is read
+/// ([`later::READ`]).
+pub fn read_apps_words(hub: &Hub, entries: &[String]) {
+    for id in entries {
+        if let Some(mut entry) = hub.store.entry(id).filter(|entry| entry.data["mcp"].is_object()) {
+            entry.data[later::READ] = true.into();
+            hub.set_entry(id, &entry.data);
+        }
+    }
+}
+
 /// What a new session of thread `cfg` is told before `writer`'s message, when the session that did its task can't
 /// be picked up: the task, what was said about it and what it reported. `now`: the messages the turn takes, what was
 /// written there among them ([`later::heard_before`]).
 pub fn picked_up(store: &Store, cfg: &BotConfig, writer: prompts::Writer, now: &[String]) -> Option<String> {
     let mut task = super::task_of(store, cfg)?;
     if matches!(writer, prompts::Writer::Direct { .. }) {
-        let status = |id: &str| store.entry(id).and_then(|e| e.data["status"].as_str().map(str::to_owned));
-        task = later::heard_before(task, now, status);
+        task = later::heard_before(task, now, |id| store.entry(id).map(|e| e.data));
     }
     Some(prompts::picked_up(&task, writer))
 }

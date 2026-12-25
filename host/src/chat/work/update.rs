@@ -662,6 +662,8 @@ pub(super) mod tests {
         let mut entry = hub.store.queued_messages("t1").expect("read").remove(0);
         entry.data["status"] = "sent".into();
         hub.set_entry(&entry.id, &entry.data);
+        assert!(!ahead("t1", &[]).contains("only read"), "its turn couldn't start");
+        thread::read_apps_words(&hub, std::slice::from_ref(&entry.id));
         assert!(!ahead("t1", std::slice::from_ref(&entry.id)).contains("only read"), "it is the message itself");
         assert!(ahead("t1", &[]).contains("only read"), "a turn at its level read it");
 
@@ -678,6 +680,41 @@ pub(super) mod tests {
         let given = hub.store.queued_messages("t2").expect("read").remove(0).data;
         assert_eq!(given["text"], "only read");
         assert_eq!((&given["level"], &given["mcp"]["limit"]), (&json!("ask"), &json!("ask")));
+    }
+
+    /// What an app wrote and the user took out of the thread is over, also once the work, ended by then, starts over.
+    #[tokio::test]
+    async fn an_apps_words_the_user_took_out_come_no_more() {
+        for ended in [false, true] {
+            let app = json!({"client": "a1", "label": "Linear", "level": "allow", "from": "app:a1"});
+            let more = json!({"source": {"kind": "user"}, "startedBy": app});
+            let hub = boxed(None, &["t1", "t2"], &json!([row("apps", "working", Some("t1"), &more)]));
+            let by = task(&hub, "apps").started_by.expect("an app's");
+            for (words, nonce) in [("wrong", "n1"), ("right", "n2")] {
+                by_app(&hub, "b1", "apps", (words, nonce), (&by, None), |_| Ok(())).expect("told");
+            }
+            let cfg = |id: &str| hub.store.bot(id).expect("read").expect("saved").config;
+            let wrong = hub.store.queued_messages("t1").expect("read").remove(0);
+            let change = |edit: &dyn Fn(&mut Task)| {
+                tasks::change(&hub, "b1", |tasks| {
+                    edit(tasks::find(tasks, "apps")?);
+                    Ok(())
+                })
+                .expect("changed");
+            };
+            if ended {
+                change(&|task| task.status = Status::Stopped);
+            }
+            thread::taken_out(&hub, &cfg("t1"), |id| id == wrong.id);
+            change(&|task| {
+                task.set_aside(0);
+                (task.status, task.thread) = (Status::Working, Some("t2".to_owned()));
+            });
+            tasks::change(&hub, "b1", |tasks| thread::give(&hub, tasks::find(tasks, "apps")?, &cfg("t2")))
+                .expect("given");
+            let given = hub.store.queued_messages("t2").expect("read");
+            assert_eq!(given.iter().map(|e| e.data["text"].clone()).collect::<Vec<_>>(), ["right"]);
+        }
     }
 
     /// Ended work goes on in the chain of the chat that has it go on: a fork in a conversation goes no further for how

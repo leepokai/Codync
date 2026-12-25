@@ -180,7 +180,7 @@ impl Actor {
                 let call = *call;
                 self.flush_pending_limit_notice();
                 self.last_chunk_unrecognized_limit = false;
-                self.unheard.clear();
+                self.agent_spoke();
                 self.close_seg();
                 let tool_id = call.id;
                 let mut data = json!({
@@ -690,7 +690,7 @@ impl Actor {
 
     /// Appends ordinary reply text to the turn's buffer and visible segment.
     pub(super) fn record_text(&mut self, text: &str) {
-        self.unheard.clear();
+        self.agent_spoke();
         if self.agent_text.len() < AGENT_TEXT_KEPT {
             self.agent_text.push_str(text);
         }

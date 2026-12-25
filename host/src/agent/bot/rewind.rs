@@ -210,6 +210,7 @@ impl Actor {
             // The task's next report and a session that picks it up again no longer quote what was taken back.
             let user = removed.iter().filter(|e| e.kind == EntryKind::User.as_str() && work::users_words(&e.data));
             work::unhear(&self.hub, &self.cfg, &user.map(|e| work::written(&e.data)).collect::<Vec<_>>());
+            work::taken_out(&self.hub, &self.cfg, |id| gone.contains(id));
         }
         self.drop_open_card_if(|card| gone.contains(&card));
         for waited in removed.iter().filter(|e| e.data["status"] == "queued") {

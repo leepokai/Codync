@@ -179,6 +179,27 @@ mod tests {
         assert_eq!(data_of(actor, &held)[ANSWER_WAITS], "held");
     }
 
+    /// Stop comes before the agent said whether it takes a message the user took back: its words leave the task too.
+    #[tokio::test]
+    async fn words_taken_back_as_the_agent_decides_leave_the_task_at_a_stop() {
+        let mut fixture = working("taken-back").await;
+        let actor = &mut fixture.actor;
+        let asked = card(actor, |data| decision::mark_answered(data, "A"));
+        let press = waits(actor, json!({"text": "A", "from": "decision", "decisionId": asked.id}));
+        actor.hand_answer_over(press.id.clone()).await;
+        assert!(actor.steers_in_flight.contains_key(&press.id), "the agent has it");
+        actor.cfg.thread_of = Some("b1".into());
+        let said = json!({"by": {"kind": "app", "label": "Linear"}, "text": "A", "entry": press.id});
+        let task = json!({"id": "t", "title": "t", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+            "thread": actor.cfg.id, "later": [said]});
+        actor.hub.store.kv_set("work.b1", &json!([task]).to_string()).expect("saved");
+        let words = |actor: &Actor| actor.hub.store.kv_get("work.b1").expect("its box").contains("Linear");
+        actor.unqueue(&press.id);
+        assert!(words(actor), "the agent may have taken it");
+        actor.cancel_waiting(actor.hub.store.entry(&press.id).expect("still there"));
+        assert!(!words(actor));
+    }
+
     /// One card waits at a time: an answer taken back once the bot asked something else leaves its card expired.
     #[tokio::test]
     async fn an_answer_taken_back_after_another_question_expires_its_card() {

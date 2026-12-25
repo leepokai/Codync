@@ -265,7 +265,7 @@ struct Composer: View {
                 .background(fill, in: Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(GuardedPress(calls: calls))
+        .guarded(by: calls)
         .onChange(of: state, initial: true) { calls.shows(state) }
         .disabled(!enabled)
         .keyboardShortcut(state == .send ? KeyboardShortcut(.return, modifiers: .command) : nil)

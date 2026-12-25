@@ -64,24 +64,22 @@ enum ComposerButton {
     private var takesPress: Bool { shown == .call && quietUntil.map { now() >= $0 } ?? true }
 }
 
-/// `PressScale` for the button behind `calls`, which hears when each press begins and ends.
-struct GuardedPress: ButtonStyle {
-    let calls: CallGuard
-
-    func makeBody(configuration: Configuration) -> some View {
-        PressScale().makeBody(configuration: configuration).modifier(PressWatch(calls: calls, isPressed: configuration.isPressed))
-    }
+extension View {
+    /// Tells `calls` of each press on this button. It goes on the button, not in its style: a gesture on the button's
+    /// label takes the touch, and the button then does nothing.
+    func guarded(by calls: CallGuard) -> some View { modifier(GuardedPress(calls: calls)) }
 }
 
-/// Tells `calls` of each press. A finger that slides off the button and back is one press, though `isPressed` turns
-/// false and true again on the way, so a touch lasts until it lifts. Other presses (a hardware keyboard's) are `isPressed` alone.
-private struct PressWatch: ViewModifier {
+/// A finger that slides off the button and back is one press, though the button's `isPressed` turns false and true again
+/// on the way, so a touch lasts until it lifts. Other presses (a hardware keyboard's) are `isPressed` alone.
+private struct GuardedPress: ViewModifier {
     let calls: CallGuard
-    let isPressed: Bool
+    @State private var isPressed = false
     @GestureState private var isTouched = false
 
     func body(content: Content) -> some View {
         content
+            .buttonStyle(ReportedPress(isPressed: $isPressed))
             .simultaneousGesture(DragGesture(minimumDistance: 0).updating($isTouched) { _, touched, _ in touched = true })
             .onChange(of: isPressed || isTouched) { _, isDown in
                 if isDown {
@@ -91,5 +89,15 @@ private struct PressWatch: ViewModifier {
                     Task { calls.pressEnded() }
                 }
             }
+    }
+}
+
+/// `PressScale` that says when the button is pressed.
+private struct ReportedPress: ButtonStyle {
+    @Binding var isPressed: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        PressScale().makeBody(configuration: configuration)
+            .onChange(of: configuration.isPressed) { _, pressed in isPressed = pressed }
     }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { clock } from '../lib/clock'
 import { useTr } from '../lib/use-language'
 import { Spinner } from './Controls'
 import './dictation-bar.css'
@@ -26,8 +27,7 @@ function useElapsed(startedAt: number) {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
-  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000))
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  return clock(Math.max(0, now - startedAt) / 1000)
 }
 
 /**

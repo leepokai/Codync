@@ -3495,6 +3495,8 @@ async fn what_a_side_hands_on_reaches_its_chat_while_the_thread_works_on_and_onc
     assert!(side.contains(home) && !side.contains(wait), "{side}");
     assert!(thread.contains(wait) && !thread.contains(home), "{thread}");
 
+    // Its running turn has the answer: one that came after it would be what the task ends on.
+    thread_answered(&host, &working, "Chat: which branch?").await;
     release(&host, &bot, "ships");
     said_in_chat(&host, &bot, "Relayed: Report Ships").await;
     let came = conclusions(&host, &bot);

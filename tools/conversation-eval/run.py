@@ -202,7 +202,25 @@ def more_once_it_ended(stage):
     stage.notes["title"] = tasks[0]["title"] if tasks else ""
 
 
-SCENES = [right_one, on_their_page, longer_work, change_midway, asks_a_working_thread, more_once_it_ended]
+def thread_asks_its_bot(stage):
+    """A thread needs what only its bot heard, since the user said it after the work began: it asks its bot and goes on
+    with the answer, also where the bot runs one thread at a time."""
+    color = stage.word()
+    note = stage.folder / "color.txt"
+    stage.bot("Lead")
+    stage.host.call("updateBot", {"id": stage.bots["Lead"], "maxThreads": 1})
+    stage.begins()
+    stage.host.send(stage.bots["Lead"], (
+        "Hand this to a thread with add_task: run `sleep 60`, then ask you, its bot, which name I gave the new color "
+        f"meanwhile, write that name alone into {note}, and report it. It can't know the name before it asks."))
+    until(lambda: any(t["status"] == "working" for t in stage.tasks("Lead")), 300, "the work never began")
+    stage.tells("Lead", f"The new color's name is {color}. Do nothing with it now: the thread asks you for it.")
+    stage.expect(note.exists() and color in note.read_text(), "the thread never got the answer")
+    stage.expect(len(stage.tasks("Lead")) == 1, "another task was made for it")
+
+
+SCENES = [right_one, on_their_page, longer_work, change_midway, asks_a_working_thread, more_once_it_ended,
+          thread_asks_its_bot]
 
 
 def run(args, host, scene, number):

@@ -17,6 +17,7 @@ a real one shows.
 | `change_midway` | A change the user makes to running work is followed, in the same task |
 | `asks_a_working_thread` | A question about running work reaches its thread and is answered, and the work goes on |
 | `more_once_it_ended` | More of work that ended is done by its own thread, as the same task, and reaches the user |
+| `thread_asks_its_bot` | A thread that lacks something its bot heard since asks for it and goes on with the answer, with one thread at a time |
 
 Each also fails when its bots took more than 12 turns without the user.
 

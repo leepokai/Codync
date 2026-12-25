@@ -12,45 +12,57 @@ and improvements" line. Delete old sections.
 
 ## 2.65.0
 ### zh-Hant
+- Mac 和 Windows 電腦重新開機後，要先打開電腦上的 Codync，手機才連得到。想讓它自己啟動，請到電腦上 Codync 的「設定」打開「登入時開啟」。現在結束 Codync 也會停下那台電腦的 Bot，只關閉視窗則不會。
 - Bot 可以在你的其他電腦上工作：在 Bot 詳細資料的「電腦」頁打開同一網路裡的電腦，選好資料夾，再決定要給「檔案」、「Shell」或「使用電腦」。在那台電腦上按「允許」後生效；新 thread 也能選那台電腦上的資料夾。
-- Bot 設定新增「沙盒」（Beta，預設關閉）：Bot 只能改自己的資料夾、專案和你加的資料夾，看不到你的憑證；網路也能限制成允許清單。
-- 推播預設改成「Important」：Bot 回你、做完工作，以及需要你處理時會響，thread 的回覆安靜送達。原本是「All」的電腦也會變成「Important」，想要每則都響，請在「管理電腦」重新選「All」。
-- Bot 和 thread 之間的往來統一成一顆膠囊，寫明對方是誰、目前進度和結論；點開就能依序看對話，每則訊息都標明是哪個 thread 說的。
-- 移除「完整對話」頁；想看 Bot 做了哪些步驟，請到「設定」的「對話」打開「顯示思考細節」，在它工作時點狀態那行。
-- Bot 切換到其他 agent 時，聊天會顯示雙方名稱、切換原因和用量重置時間。模型標籤也會寫出推理強度，例如「Opus · High」。
-- 「摘要長對話」新增「閒置時壓縮」（預設開）：你離開時先摘要長對話，讓下一則訊息更省用量。
-- Bot 還在忙時也能回答選項卡：Claude、Codex 和 omp 馬上讀到，其他代理在這一輪結束後讀到，也可以按「立即送出」。
+- Bot 設定新增「沙盒」（測試版，預設關閉）：Bot 只能改自己的資料夾、專案和你加的資料夾，看不到你的憑證；網路也能限制成允許清單。
+- 推送通知預設改成「重要」：Bot 回你、做完工作，以及需要你處理時才通知；thread 的回覆和例行任務留在 app 裡，不會通知。原本是「全部」的電腦也會變成「重要」；想收到每一則，請在「管理電腦」重新選「全部」。
+- Bot 和 thread 之間的往來統一成一顆膠囊，寫明對方是誰、目前進度和結論；點開就能依序看對話，每則訊息都標明是哪個 thread 說的。只有真的失敗時才會變紅。
+- 移除「完整對話」頁。想看 Bot 做了哪些步驟，請到「設定」的「對話」打開「顯示思考細節」，在它工作時點狀態那行；做完之後，只有終端機的 thread 頁還列得出步驟。
+- Bot 切換到其他 agent 時，聊天會顯示雙方名稱、切換原因和用量重置時間。模型按鈕也會寫出推理強度，例如「Opus · High」。
+- 「壓縮對話」新增「閒置時壓縮」（預設開）：你離開時先摘要長對話，讓下一則訊息更省用量；還在等背景工作的對話也會摘要，工作照常跑完。「閒置多久」和「對話多大」才壓縮可以自己選。
+- Bot 還在忙時也能回答選項卡：Claude、Codex 和 omp 馬上讀到，其他 agent 在這一輪結束後讀到，也可以按「立即送出」。
+- 等你決定的事更好找：thread 的選項卡會留在對話最下方，計畫問你的問題會列在「需要你」，按選項就能回答。
+- 核准卡片會列出完整的指令、檔案變更和參數；iPad 上的卡片也變寬了。
+- 語音輸入時，訊息框變成一條顯示聲波的長列，可以取消、停止或直接送出。「在本機」聽寫和通話聽得更準，聲音不離開 iPhone；第一次用某個語言時會先下載語音模型。
+- 選單、通知、核准卡片、錯誤訊息和日期都會用你選的語言，不再夾雜英文。
+- 打開 Artifact 時，頁面會延伸到螢幕最底；訊息框收成右下角的按鈕，點一下就展開。
 - 「+」選單新增「相機」，直接拍照附加到訊息。
 - Bot 傳來的圖片可以從分享選單「儲存影像」，GIF 會保留動畫。
 - 沒送出的訊息點「再試一次」就重送；要刪除請長按。
-- 模型清單依 provider 分組，也能搜尋 provider；模型很多的 agent（例如 Devin）不再逾時。
+- 模型清單依 provider 分組，也能搜尋 provider。
 - agent 清單只列出有登入的 agent；要加入其他的，到「擴充套件」登入或加上 API key。
-- 在「管理電腦」更新 Mac 或 Linux 電腦時，只等重新啟動會打斷的工作，並寫出在等誰。
-- 「管理電腦」分開列出「使用電腦」和「遠端螢幕」，不能用時會說明原因。
-- Cursor 不肯在沒信任過的資料夾啟動時，聊天會跳出卡片問你要不要信任。
-- Routine 的 agent 沒登入或沒安裝時，會暫停並只通知一次，恢復後自動繼續。
+- 例行任務的 agent 沒登入或沒安裝時，會暫停並只通知一次，恢復後自動繼續。Bot 的用量用完時，整理記憶、命名和 /side 會改由備用 agent 完成。
 - 「限制對話來回次數」取代原本對 Bot 來回和 thread 訊息的兩個限制，預設關閉。
-- 修正長聊天、中日文輸入和背景儲存時的閃退，並改善語音輸入、終端機連線、Linux 遠端螢幕和雲端電腦更新的穩定性。
+- 長名稱、大字體和小螢幕都排得好，按鈕和說明一定完整顯示；VoiceOver 可以從最新訊息往上捲動。
+- 修正長聊天、中日文輸入和背景儲存時的閃退，並改善終端機連線和 Linux 遠端螢幕的穩定性。
+- 修正 Windows 上用 npm 安裝的 Claude Code 無法啟動、Codex 的背景程式被關掉，以及 Kimi Code 的 /compact 沒有真的摘要。
+- 修正回覆剛結束時按「停止」會誤開通話、點訊息框空白處會誤開後面的連結，以及打開短聊天時畫面跳動。
 ### en-US
+- After a Mac or Windows computer restarts, open Codync on it so your phone can reach it. To have it start by itself, turn on Open at login in Codync's Settings on that computer. Quitting Codync now stops that computer's bots too; closing the window doesn't.
 - Bots can work on your other computers: on the Computer page of a bot's details, turn on a computer in the same network, pick its folders, then choose Files, Shell or Use the computer. It takes effect once someone taps Allow on that computer. New threads can work in its folders too.
 - A bot's settings have a Sandbox (Beta, off by default): the bot can change only its own folder, its projects and the folders you add, and can't see your credentials. You can limit its network to an allowlist too.
-- Push notifications now default to Important: a bot's replies, finished work and anything that needs you make a sound, and thread replies arrive silently. Computers set to All move to Important too; to hear everything, pick All again in Manage computers.
-- Talk between bots and threads shows as one capsule: who it is with, how it stands and what they settled on. Tap to see the conversation in order, with the thread named on each message.
-- The Full conversation page is gone. To follow a bot's steps, turn on Show thinking details in Settings, under Chat, then tap its status while it works.
-- When a bot switches to another agent, the chat names both, says why and shows when usage resets. Model labels now include the effort, such as Opus · High.
-- Summarize long chats gains Compact while idle (on by default): it summarizes a long chat while you're away, so your next message uses less.
+- Push notifications now default to Important: you're notified of a bot's replies, finished work and anything that needs you, while thread replies and routines stay in the app without a notification. Computers set to All move to Important too; to get every one, pick All again in Manage computers.
+- Talk between bots and threads shows as one capsule: who it is with, how it stands and what they settled on. Tap to see the conversation in order, with the thread named on each message. It turns red only when something really failed.
+- The Full conversation page is gone. To follow a bot's steps, turn on Show thinking details in Settings, under Chat, then tap its status while it works. Once it's done, only a thread's page in the terminal still lists them.
+- When a bot switches to another agent, the chat names both, says why and shows when usage resets. The model button now includes the effort, such as Opus · High.
+- Summarize long chats gains Compact while idle (on by default): it summarizes a long chat while you're away, so your next message uses less, also while the chat waits for background work, which runs on. You can set the idle time and the chat size.
 - Answer a choice card while the bot works: Claude, Codex and omp read it right away, other agents once the turn ends, or tap Send now.
+- A thread's choice card stays at the end of its conversation, and a plan's question shows under Needs you, where you tap an option.
+- Approval cards show the whole command, file changes and arguments, and are wider on iPad.
+- Dictating turns the message box into one bar with your voice's waveform, to discard, stop or send. On device dictation and calls hear you better and keep your voice on the iPhone; a language's speech model downloads the first time.
+- Menus, notifications, approval cards, errors and dates follow the language you chose.
+- An open artifact fills the screen to the bottom, with its message box folded into a button in the corner.
 - Camera in the + menu takes a photo and attaches it to your message.
-- Save a picture a bot sends with Save Image in the share sheet; a GIF stays animated.
-- Tap Try again on a message that didn't send to send it again, or touch and hold to delete it.
-- Model lists are grouped by provider, and you can search for a provider. Agents with very many models, such as Devin, no longer time out.
+- Save a bot's picture with Save Image in the share sheet; GIFs stay animated.
+- Tap Try again to resend a message, or touch and hold to delete it.
+- Model lists are grouped by provider, which you can search for.
 - Agent lists show only agents with a login. To add another, sign in or give it an API key in Extensions.
-- Updating a Mac or Linux computer from Manage computers waits only for work a restart would interrupt, and says whose.
-- Manage computers lists Computer use and Remote screen separately, and says why one isn't available.
-- When Cursor won't start in a folder it hasn't trusted, a card in the chat asks whether to trust it.
-- A routine whose agent isn't signed in or installed pauses, tells you once and resumes by itself once the agent works.
+- A routine whose agent isn't signed in or installed pauses, tells you once and resumes by itself once the agent works. When a bot is out of usage, memory tidying, naming and /side use its fallback agents.
 - Limit conversation rounds (off by default) replaces the two limits on bot rounds and thread messages.
-- Fixes crashes in long chats, when typing Chinese or Japanese and when saving in the background, and makes dictation, terminals, Linux remote screens and cloud computer updates more reliable.
+- Long names, large text and small screens lay out cleanly, and VoiceOver scrolls up from the latest message.
+- Fixes crashes in long chats, when typing Chinese or Japanese and when saving in the background, and makes terminals and Linux remote screens more reliable.
+- Fixes Claude Code installed with npm not starting on Windows, Codex's background programs being closed there, and /compact on Kimi Code.
+- Fixes Stop starting a call as a reply ends, taps beside the message box opening a link behind it, and short chats jumping as they open.
 
 ## 2.64.3
 ### zh-Hant

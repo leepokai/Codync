@@ -11,23 +11,30 @@ as they are, else a generic "Bug fixes and improvements" line. Delete old sectio
 
 ## 2.65.0
 ### zh-Hant
+- Mac 和 Windows 電腦重新開機後，要先打開電腦上的 Codync，手機才連得到；也可以在它的「設定」打開「登入時開啟」。
 - Bot 可以在你的其他電腦上工作，資料夾由你選。
-- 新增「沙盒」（Beta）：限制 Bot 能改的檔案和能連的網路。
-- 推播預設改成「Important」；原本選「All」的請重新選。
-- Bot 和 thread 的往來統一成一顆膠囊，點一下看完整段對話。
+- 新增「沙盒」（測試版）：限制 Bot 能改的檔案和能連的網路。
+- 推送通知預設改成「重要」，thread 的回覆不再通知；原本選「全部」的請重新選。
+- Bot 和 thread 的往來統一成一顆膠囊，點一下看完整段對話，真的失敗才會變紅。
+- 選項卡留在對話最下方，計畫的問題會列在「需要你」；Bot 還在忙時也能回答。
+- 核准卡片會列出完整的指令和檔案變更。
+- 語音輸入改成一條顯示聲波的長列。
+- 所有文字、通知和日期都用你選的語言；長名稱和大字體也排得好。
 - 「+」選單新增「相機」。
-- 「閒置時壓縮」會在你離開時摘要長對話，節省用量。
-- 更新 Mac 或 Linux 電腦時，不用再等每個工作中的 Bot。
-- 修正多個閃退，減少記憶體用量，改善網路較慢時的載入和語音輸入。
+- 「閒置時壓縮」會在你離開時摘要長對話、節省用量。
+- 修正多個閃退，減少記憶體用量，改善網路較慢時的載入。
 ### en-US
-- Bots can work on your other computers, in folders you pick.
-- Sandbox (Beta) limits the files a bot can change and its network.
+- After a Mac or PC restarts, open Codync on it so your phone can connect, or turn on Open at login there.
+- Bots can work on your other computers.
+- Sandbox (Beta) limits a bot's files and network.
 - Notifications default to Important. If you used All, pick it again.
-- Bot and thread conversations show as one capsule. Tap to read.
+- Bot and thread talks show as one capsule.
+- Approval cards show the whole command.
+- New dictation bar with a waveform.
+- Texts follow the app's language.
 - Camera in the + menu.
-- Compact while idle sums up long chats to save usage.
-- Updating a Mac or Linux computer no longer waits for every bot.
-- Fewer crashes, less memory, better slow networks and voice.
+- Compact while idle saves usage.
+- Fewer crashes.
 
 ## 2.64.3
 ### zh-Hant

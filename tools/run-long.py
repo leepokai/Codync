@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a command that may take longer than 4 minutes, without holding the agent that waits for it any longer than that.
 
-python3 tools/run-long.py [--limit SECONDS] [--alone] -- <command>
+python3 tools/run-long.py [--limit SECONDS] [--queue-limit SECONDS] [--alone] -- <command>
 python3 tools/run-long.py --wait <folder>
 python3 tools/run-long.py --stop <folder>
 
@@ -12,19 +12,23 @@ background, its output going to a log file, and waits at most WAIT seconds for i
 RUN passed took=6m12s log=…              and the log's last lines. Exit 0.
 RUN failed exit=101 took=…  log=…        and more of them. Exit 1, whatever the command's own exit code.
 RUN timed_out limit=1800s …              --limit (default an hour) ran out and the command was stopped. Exit 1.
+RUN no_turn waited=2h0m0s …               its turn on this computer didn't come within --queue-limit (2 hours by default): it was
+                                         stopped where it waited, and the log's last line names who runs. Exit 1.
 RUN lost …                               the command's supervisor is gone (killed, or the computer restarted). Exit 1.
 RUN running for=4m0s log=… rerun="…"     Exit 2: run the `rerun=` command again, at once and as it is.
 
 Heavy work (HEAVY: a cargo, Xcode or Gradle build, the host's tests) first waits for its turn on this computer
-(tools/work-queue.mjs), and --limit counts from then on; meanwhile the `running` line says what it waits for. --alone is
-for a measurement: nothing else heavy runs beside it.
+(tools/work-queue.mjs), as does what takes a turn itself (a flow run); --limit doesn't count that wait, and meanwhile the
+`running` line says what it waits for. --alone is for a measurement: nothing else heavy runs beside it. Inside a step
+with a clock (tools/step-clock.py) every line also ends in `step="…"`: what it worked, and what waiting it isn't charged.
 
-Only --limit, --stop or the end of the agent that started it stops the command: a wait that ends never does. One
+Only --limit, --queue-limit, --stop or the end of the agent that started it stops the command: a wait that ends never does. One
 argument after `--` is shell text for bash (pipefail on); several are a program and its arguments. To wait for something
 this didn't start (a lock, a server, another log): -- 'until <check>; do sleep 5; done'. macOS and Linux only.
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import pathlib
@@ -40,6 +44,7 @@ import time
 # The longest one call waits: under the 5 minutes a prompt cache lives, with room for the turn around it.
 WAIT = 240
 LIMIT = 3600
+QUEUE_LIMIT = 7200
 POLL = 0.5
 # Between asking a command to stop and killing it.
 GRACE = 10
@@ -67,6 +72,27 @@ def alive(pid):
     except PermissionError:
         pass
     return True
+
+
+def load_clock():
+    """tools/step-clock.py, whose name has a dash."""
+    spec = importlib.util.spec_from_file_location("step_clock", pathlib.Path(__file__).resolve().with_name("step-clock.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def waits_for(folder, job):
+    """What the run waits for in the computer's queue, in words; None while it works. tools/work-queue.mjs leaves a file
+    `queued-<pid>` here for as long as one of the run's processes waits."""
+    for file in folder.glob("queued-*"):
+        try:
+            text = file.read_text().strip()
+        except FileNotFoundError:
+            continue  # its turn came just now
+        if alive(int(file.name.removeprefix("queued-"))):
+            return text or "Waiting for its turn."
+    return "Waiting for its turn." if job["heavy"] else None
 
 
 def owner():
@@ -134,17 +160,26 @@ def supervise(folder):
 
     def run(argv, log, limit=None):
         """Runs argv to its end or until there is a reason to stop it: that reason, if any, and its exit code."""
-        started = time.time()
+        worked, queued, last = 0, 0, time.time()
         try:
-            process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+            process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                                       env={**os.environ, "CODYNC_RUN": str(folder)})
         except OSError as e:
             log.write(f"{e}\n".encode())
             return None, 127
         while process.poll() is None:
             if asked:
                 return "stopped", stop(process)
-            if limit is not None and time.time() - started > limit:
+            now = time.time()
+            if waits_for(folder, job):
+                queued += now - last
+            else:
+                worked, queued = worked + now - last, 0
+            last = now
+            if limit is not None and worked > limit:
                 return "timed_out", stop(process)
+            if queued > job["queue_limit"]:
+                return "no_turn", stop(process)
             if job["owner"] and not alive(job["owner"]):
                 return "orphaned", stop(process)
             time.sleep(POLL)
@@ -173,11 +208,11 @@ def clean():
             continue  # someone else's, or deleted meanwhile: not needed for this run
 
 
-def start(command, limit, alone):
+def start(command, limit, queue_limit, alone):
     clean()
     folder = pathlib.Path(tempfile.mkdtemp(prefix=PREFIX))
-    write(folder / "job.json", {"command": command, "limit": limit, "started": time.time(), "owner": owner(),
-                                 "heavy": heavy(command, alone), "alone": alone})
+    write(folder / "job.json", {"command": command, "limit": limit, "queue_limit": queue_limit, "started": time.time(), "owner": owner(),
+                                 "heavy": heavy(command, alone), "alone": alone, "cwd": os.getcwd()})
     (folder / "log").touch()
     # A --stop that comes before the supervisor can note it waits until it can, instead of killing it.
     before = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
@@ -203,29 +238,50 @@ def tail(path, lines, limit):
 
 def wait(folder, budget, process=None):
     """Waits until the command ended or `budget` seconds passed, prints the verdict and returns the exit code."""
+    clock, cwd = load_clock(), pathlib.Path(json.loads((folder / "job.json").read_text())["cwd"])
+    held = []
+    try:
+        line, text, code = watch(folder, budget, process, held)
+    finally:
+        for span_of_wait in held:
+            clock.held_up(cwd, *span_of_wait)
+    now = clock.read(cwd)
+    print(line + (f' step="{clock.words(*now)}"' if now else ""))
+    if text:
+        print(text)
+    return code
+
+
+def watch(folder, budget, process, held):
+    """The verdict's line, the log lines that go with it and the exit code. The spans the command waited for its turn go
+    to `held`."""
     supervisor = int((folder / "supervisor").read_text())
     end, log = folder / "end.json", folder / "log"
     deadline = time.monotonic() + budget
+    last, waited = time.time(), False
     while not end.exists():
         # Our own child stays a zombie, which counts as alive, until it is asked about.
         gone = process.poll() is not None if process else not alive(supervisor)
         if gone and not end.exists():
-            print(f"RUN lost log={log}\n{tail(log, *TAIL['failed'])}")
-            return 1
+            return f"RUN lost log={log}", tail(log, *TAIL["failed"]), 1
+        job, now = json.loads((folder / "job.json").read_text()), time.time()
+        queued = waits_for(folder, job)
+        if queued and waited:
+            held[-1][1] = now
+        elif queued:
+            held.append([last, now])
+        waited, last = bool(queued), now
         if time.monotonic() >= deadline:
             again = shlex.join(["python3", str(pathlib.Path(__file__).resolve()), "--wait", str(folder)])
-            job = json.loads((folder / "job.json").read_text())
-            queued = f' queued="{tail(log, 1, 1024) or "Waiting for its turn."}"' if job["heavy"] else ""
-            print(f'RUN running for={span(time.time() - job["started"])}{queued} log={log} rerun="{again}"')
-            return 2
+            what = f' queued="{queued}"' if queued else ""
+            return f'RUN running for={span(now - job["started"])}{what} log={log} rerun="{again}"', "", 2
         time.sleep(min(POLL, max(0.0, deadline - time.monotonic())))
     result, job = json.loads(end.read_text()), json.loads((folder / "job.json").read_text())
-    detail = {"failed": f" exit={result['exit']}", "timed_out": f" limit={job['limit']}s"}.get(result["state"], "")
+    detail = {"failed": f" exit={result['exit']}", "timed_out": f" limit={job['limit']}s",
+              "no_turn": f" waited={span(job['queue_limit'])}"}.get(result["state"], "")
     passed = result["state"] == "passed"
-    print(f"RUN {result['state']}{detail} took={span(result['at'] - job['started'])} log={log}")
-    if text := tail(log, *TAIL["passed" if passed else "failed"]):
-        print(text)
-    return 0 if passed else 1
+    return (f"RUN {result['state']}{detail} took={span(result['at'] - job['started'])} log={log}",
+            tail(log, *TAIL["passed" if passed else "failed"]), 0 if passed else 1)
 
 
 class Parser(argparse.ArgumentParser):
@@ -247,8 +303,9 @@ def main():
     if "--" in own:
         at = own.index("--")
         own, command = own[:at], own[at + 1:]
-    p = Parser(description=__doc__.splitlines()[0], usage="run-long.py [--limit SECONDS] [--alone] -- <command> | --wait <folder> | --stop <folder>")
+    p = Parser(description=__doc__.splitlines()[0], usage="run-long.py [--limit SECONDS] [--queue-limit SECONDS] [--alone] -- <command> | --wait <folder> | --stop <folder>")
     p.add_argument("--limit", type=int, default=LIMIT)
+    p.add_argument("--queue-limit", type=int, default=QUEUE_LIMIT)
     p.add_argument("--alone", action="store_true")
     p.add_argument("--budget", type=int, default=WAIT, help=argparse.SUPPRESS)
     p.add_argument("--wait", type=run_folder)
@@ -263,7 +320,7 @@ def main():
         p.error("give a command after `--`, or --wait or --stop with a run's folder")
     if a.stop and alive(pid := int((a.stop / "supervisor").read_text())) and not (a.stop / "end.json").exists():
         os.kill(pid, signal.SIGTERM)
-    folder, process = start(command, a.limit, a.alone) if command else (a.wait or a.stop, None)
+    folder, process = start(command, a.limit, a.queue_limit, a.alone) if command else (a.wait or a.stop, None)
     sys.exit(wait(folder, a.budget, process))
 
 

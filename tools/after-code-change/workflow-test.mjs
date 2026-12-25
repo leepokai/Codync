@@ -4,17 +4,17 @@ import { readFileSync } from 'node:fs'
 const src = readFileSync(new URL('../../.claude/workflows/after-code-change.js', import.meta.url), 'utf8')
   .replace('export const meta', 'const meta')
 const AsyncFunction = (async () => {}).constructor
-const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', src)
+const body = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', 'workflow', 'setTimeout', src)
 
 // Each agent label gets the answer of the longest key it starts with.
-const run = async (args, answers) => {
+const run = async (args, answers, timer = setTimeout) => {
   const prompts = {}
   const agent = async (prompt, opts) => {
     prompts[opts.label] = prompt
     const key = Object.keys(answers).filter((k) => opts.label.startsWith(k)).sort((a, b) => b.length - a.length)[0]
-    return key ? answers[key] : null
+    return key ? (typeof answers[key] === 'function' ? answers[key]() : answers[key]) : null
   }
-  const result = await body(args, agent, (t) => Promise.all(t.map((f) => f())), () => {}, () => {}, async () => null)
+  const result = await body(args, agent, (t) => Promise.all(t.map((f) => f())), () => {}, () => {}, async () => null, timer)
   return { result, prompts, ran: (p) => Object.keys(prompts).some((l) => l.startsWith(p)) }
 }
 
@@ -115,6 +115,18 @@ x = await run({ change: 'ours', ship: false }, answers({ phone: 'android' }))
 check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on another computer draws no iPhone screen')
 x = await run(outside, answers({ phone: 'ios' }))
 check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'outside code is never built for the iPhone here')
+
+// Every step that works starts its clock, and a wait for a turn isn't charged to it (tools/step-clock.py).
+x = await run({ change: 'ours' }, shipping)
+for (const label of ['simplify', 'e2e:1', 'gate:1', 'gate-fix:1', 'merge']) check(x.prompts[label]?.includes(`step-clock.py start ${label} `), `${label} starts its own clock`)
+check(x.prompts['gate-fix:1'].includes("--queue-limit 1800 -- 'python3 tools/host-tests.py'") && x.prompts['gate-fix:1'].includes('CODYNC_PUSH_UNTESTED'), 'host tests queued for 30 minutes let the push go')
+// The script's own timer gives a step the minutes its clock says it was queued, and then leaves it behind.
+const waited = []
+const quick = (done, ms) => { waited.push(ms / 60_000); return setTimeout(done, 0) }
+let asked = 0
+x = await run({ change: 'ours' }, { ...shipping, simplify: () => new Promise(() => {}), 'clock:simplify': () => ({ minutes: [30, 45, 45][asked++] }) }, quick)
+check(JSON.stringify(waited.filter((m) => m !== 8)) === '[25,30,15]', `a queued step gets its minutes back, a stuck one still ends: ${waited}`)
+check(x.result.unfinished?.includes('simplify') && !x.ran('e2e'), 'and is reported as unfinished')
 
 if (failures) process.exit(1)
 console.log('ok')

@@ -3,6 +3,7 @@
 
 import { runDurableObjectAlarm } from "cloudflare:test";
 import { expect, vi } from "vitest";
+import { answerBody, grpcWebAnswer, message, readMessage, text } from "../machines/src";
 import { saveCredential } from "../src/cloud-credentials";
 import worker, { type Env } from "../src/index";
 import { AUTHORITY, ORIGIN, call, clerkToken, env, hostSocket, newHost, type Json, type TestHost } from "./helpers";
@@ -145,8 +146,12 @@ export function instaboxApi(state = "running", answers: Record<string, Answer> =
 /** The claim ticket an InstaBox setup exec writes to `.codync/managed.json`. */
 export function instaboxTicket(spy: ReturnType<typeof instaboxApi>) {
   const [, init] = spy.mock.calls.find(([url]) => String(url).endsWith("/exec"))!;
-  const stdin: string = JSON.parse(init!.body as string).stdin;
-  const b64 = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d > '\.codync\/managed\.json'/.exec(stdin)![1]!;
+  return ticketIn(JSON.parse(init!.body as string).stdin);
+}
+
+/** The claim ticket in a machine's setup command (`setupCommand`). */
+function ticketIn(command: string) {
+  const b64 = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d > '\.codync\/managed\.json'/.exec(command)![1]!;
   return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
 }
 
@@ -167,4 +172,44 @@ export async function onBothProviders() {
   instaboxApi();
   await cc("POST", userId, "/v1/cloud-computers", { provider: "instabox", name: "Build box" });
   return userId;
+}
+
+/** The boxd key test users bring (`bxd_` and 43 letters and digits). */
+export const BOXD_KEY = `bxd_${"a1".repeat(21)}Z`;
+
+/** Gives `userId` a boxd key, as saving one does once boxd took it. */
+export async function withBoxdKey(userId: string) {
+  await cc("GET", userId);
+  await saveCredential(env, userId, "boxd", BOXD_KEY, Date.now());
+}
+
+/** boxd answering a call: always HTTP 200, its gRPC status after its messages. */
+export const boxdAnswer = (status: number, note = "", ...messages: Uint8Array[]) =>
+  new Response(answerBody(status, note, ...messages), { headers: { "content-type": "application/grpc-web+proto" } });
+
+/** Stubs boxd: `answers` by call name first (an answer for the key sent, `undefined` for the usual); then a machine in
+ * `state` for reads and creates, a command that exits 0, and an empty answer for every change. */
+export function boxdApi(state = "running", answers: Record<string, (key: string) => Response | undefined> = {}) {
+  const machine = message([1, "vm-test"], [2, "codync-test"], [5, state]);
+  return spyFetch().mockImplementation(async (url, init) => {
+    const rpc = String(url).split("/").pop()!;
+    const key = (init?.headers as Record<string, string>).authorization!.replace("Bearer ", "");
+    const given = answers[rpc]?.(key);
+    if (given) return given;
+    if (rpc === "GetVm") return boxdAnswer(0, "", machine);
+    if (rpc === "CreateVm") return boxdAnswer(0, "", message([1, "vm-test"], [6, state]));
+    if (rpc === "ListVms") return boxdAnswer(0, "", message([1, machine]));
+    if (rpc === "Exec") return boxdAnswer(0, "", message([6, 0]));
+    return boxdAnswer(0, "", new Uint8Array());
+  });
+}
+
+/** The calls boxd got, by name. */
+export const rpcs = (spy: ReturnType<typeof boxdApi>) => spy.mock.calls.map(([url]) => String(url).replace("https://boxd.sh:9443/boxd.api.v1.BoxdApi/", ""));
+
+/** The claim ticket a boxd setup writes to `.codync/managed.json`. */
+export function boxdTicket(spy: ReturnType<typeof boxdApi>) {
+  const [, init] = spy.mock.calls.find(([url]) => String(url).endsWith("/Exec"))!;
+  const input = grpcWebAnswer(init!.body as Uint8Array, new Headers()).messages[1]!;
+  return ticketIn(text(readMessage(input)!, 1));
 }

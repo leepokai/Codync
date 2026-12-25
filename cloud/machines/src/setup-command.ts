@@ -1,4 +1,4 @@
-// The one shell script a provider that takes nothing at create (InstaBox, E2B) runs on a new machine once it runs.
+// The one shell script a provider that takes nothing at create (InstaBox, E2B, boxd) runs on a new machine once it runs.
 
 import type { Setup } from "./types";
 

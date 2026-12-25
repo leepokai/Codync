@@ -4372,5 +4372,8 @@
   "From this size on, a summary costs less than reading the chat again.": "從這個大小開始，壓縮比重讀整個對話便宜。",
   "The cache is gone by then, so the summary costs more.": "那時快取已經過期，壓縮會比較貴。",
   "The cache may be gone, so the summary may cost more.": "那時快取可能已經過期，壓縮可能會比較貴。",
-  "Below {size}, a summary costs more than it saves.": "低於 {size} 時，壓縮花的比省下的多。"
+  "Below {size}, a summary costs more than it saves.": "低於 {size} 時，壓縮花的比省下的多。",
+  "$5 free to start": "起步送 $5 額度",
+  "Sign in, or sign up and finish the setup boxd shows.": "登入，或註冊並完成 boxd 顯示的設定。",
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd 一開始送你 $5 的用量，加入付款方式後再送 $25。bot 閒著時機器會進入睡眠，傳訊息時會再喚醒。"
 }

@@ -148,7 +148,7 @@ pub(crate) trait Durable: Serialize + DeserializeOwned {
 
 ### Restore order at host start
 
-1. Open the database and run migrations (`schema.rs`, as today).
+1. Open the database and, holding the host lock and port, run its migrations (`Store::take_over`).
 2. **Read every durable kind and upgrade it**, before any actor or service starts. A kind that fails is reported and
    treated as empty, and only for that key.
 3. **Shims.** `Adoptions::restore` reads each actor row's socket and stops every shim none names (as today, from the
@@ -380,8 +380,8 @@ Each phase is its own PR into `dev`, through after-code-change.
    - The `durable` table and `Durable` trait; `Kept` is the `actor` kind and the turn mark the `turn` kind, each
      version with a stored sample (`host/tests/fixtures/durable/<kind>/v<N>.json`) read back whole by a test (`turn` is
      at version 2, without version 1's `hold.away`).
-   - Older hosts' kv rows become version 0 rows as the database opens (a range over the kv key, so it costs nothing
-     when there are none) and the kv rows go; the upgrade arms read them on the first start after the update.
+   - Older hosts' kv rows become version 0 rows as the serving host starts (a range over the kv key, so it costs
+     nothing when there are none) and the kv rows go; the upgrade arms read them on the first start after the update.
    - A row that doesn't read is reported (`handoff_restore_failed`) and let go, its agent stopped; a newer host's row
      stays.
    - Every field of `Actor` and `Conn` is classified. Classifying them found four the take-over dropped:

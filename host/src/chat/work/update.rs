@@ -546,7 +546,7 @@ pub(super) mod tests {
     async fn work_stopped_before_it_started_waits_again_with_its_new_words() {
         let app = json!({"client": "a1", "label": "Linear", "level": "allow", "from": "app:a1"});
         // Just now: what ended long ago leaves the box.
-        let now = crate::store::now_ms();
+        let now = now_ms();
         let hub = boxed(
             Some(1),
             &["thread-1"],

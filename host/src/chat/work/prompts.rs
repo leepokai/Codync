@@ -349,9 +349,7 @@ pub(super) fn picked_up(task: &Task, writer: Writer) -> String {
     // The words being passed on follow as the message itself, not as what was said before.
     let (now, told) = match writer {
         Writer::Direct { by: WrittenBy::User, .. } => ("The user now writes to you about it", 0),
-        Writer::Direct { by: WrittenBy::App, written } => {
-            ("The outside app that started it now writes to you about it", written.len())
-        }
+        Writer::Direct { by: WrittenBy::App, .. } => ("The outside app that started it now writes to you about it", 0),
         Writer::Chat { told } => ("Your chat now passes this on to you about it", told),
     };
     let brief = Element::new(Tag::TaskBrief).attr("title", &task.title).attr("turn", Turn::Resumed).data(&format!(

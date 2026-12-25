@@ -577,6 +577,31 @@ async fn a_held_answer_holds_its_thread_also_from_a_later_round() {
     }
 }
 
+/// The held answer waits for what the thread's fork asked on about it, and the next round has that fork say something of
+/// it first: that holds the thread too.
+#[tokio::test]
+async fn what_a_fork_says_of_a_held_answer_in_the_next_round_holds_its_thread() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    let page = page_of(&talk.hub, "t", "b");
+    talk.asks("which colour?", "t", "b", &With { level: Some(Access::Ask), ..With::default() });
+    talk.runs(&page, Ok(Some("Blue.")));
+    let (side, turn) = talk.begins(&page);
+    talk.writes("which blue?", "t", &With::from(&page, None));
+    talk.ends(&side, &turn, Ok(None), false);
+    assert!(took(&talk.hub, "which blue?", true));
+    while !talk.due(&page).is_empty() {
+        talk.runs(&page, Ok(None));
+    }
+    assert!(talk.settles(&page));
+    // A round as strict as that answer, whose fork may read it.
+    talk.asks("how is it?", "b", "t", &With { level: Some(Access::Ask), ..With::default() });
+    assert_eq!(talk.begins(&page).0, "t");
+    talk.hands_on(&page, "t", "It is some blue.").unwrap();
+    let news = talk.hub.store.unread_records("t").unwrap().remove(0).news.remove(0);
+    assert_eq!(news.answers.map(|holds| holds.level), Some(Access::Ask), "{}", news.text);
+}
+
 /// A letter a thread sent that couldn't go: the call that asked said so, so its task waits for nothing.
 #[tokio::test]
 async fn a_thread_waits_for_no_answer_to_a_letter_that_couldnt_go() {

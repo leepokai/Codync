@@ -454,8 +454,8 @@ pub(super) struct Task {
     /// The next restart fails it.
     #[serde(default)]
     pub restarted: bool,
-    /// While it waits in its thread: it only waits for a place, which it gave up as it waited for an answer. It goes on
-    /// where it was: nothing of it ended, so it isn't `restarted` ([`super::dispatch::back_in_line`]).
+    /// While it waits in its thread, and until that is given what it goes on with: it only waits for a place, which it
+    /// gave up as it waited for an answer. It goes on where it was: nothing of it ended, so it isn't `restarted` ([`super::dispatch::back_in_line`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
     /// The host asked its thread for its report and waits for it ([`phase::Phase::Settling`]).
@@ -796,8 +796,7 @@ impl Task {
         self.thread = None;
         self.reply_to = ReplyTo::Source;
         self.stopped_by = None;
-        // Its new thread's first prompt has all that was said.
-        super::later::waiting(self);
+        super::later::start_again(self);
         self.started_at = None;
         self.began = false;
         self.new_round();

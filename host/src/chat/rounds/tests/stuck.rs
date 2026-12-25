@@ -4,6 +4,18 @@
 use super::*;
 use crate::store::rounds::{Stuck, StuckTurn};
 
+/// Bo's turn on `question` hangs.
+fn hung(question: &str) -> Stuck {
+    Stuck {
+        turn: StuckTurn::Answer { question: question.into() },
+        name: "Bo".into(),
+        evidence: "its turn has shown no new step for 60 minutes".into(),
+        level: Access::Allow,
+        hops: 1,
+        tried: false,
+    }
+}
+
 impl Talk {
     /// Bo handed task `t` to a thread of his on this page, whose turn looks stuck.
     fn stuck() -> Self {
@@ -171,15 +183,7 @@ async fn what_a_look_came_to_is_told_while_the_stuck_turn_runs_on() {
         let talk = Talk::new();
         talk.asks("q", "a", "b", &With::default());
         let (_, hangs) = talk.begins(&talk.page);
-        let stuck = Stuck {
-            turn: StuckTurn::Answer { question: "q".into() },
-            name: "Bo".into(),
-            evidence: "its turn has shown no new step for 60 minutes".into(),
-            level: Access::Allow,
-            hops: 1,
-            tried: false,
-        };
-        assert!(watchdog(&talk.hub, "a", &talk.page, stuck));
+        assert!(watchdog(&talk.hub, "a", &talk.page, hung("q")));
         talk.runs(&talk.page, says);
         assert!(!talk.settles(&talk.page), "Bo's turn runs");
         let heard = talk.homes_hear();
@@ -209,4 +213,89 @@ async fn an_answer_to_something_else_takes_nothing_of_what_a_look_found() {
     talk.ends(&side, &turn, Ok(None), false);
     assert!(talk.settles(&talk.page));
     assert_eq!(talk.wakes_bos_chat(), ["Which branch?"]);
+}
+
+/// A look that asked the very side that hangs is told meanwhile: that answer comes after the turn that hangs, if ever.
+#[tokio::test]
+async fn a_look_that_asked_the_side_that_hangs_is_told_all_the_same() {
+    let talk = Talk::new();
+    talk.asks("q", "a", "b", &With::default());
+    talk.begins(&talk.page);
+    assert!(watchdog(&talk.hub, "a", &talk.page, hung("q")));
+    let (side, turn) = talk.begins(&talk.page);
+    talk.asks("still there?", "a", "b", &With::from(&talk.page, None));
+    talk.ends(&side, &turn, Ok(Some("Bo is stuck, I asked it.")), false);
+    assert_eq!(talk.homes_hear(), ["a: Bo is stuck, I asked it."]);
+}
+
+/// What a thread's look says may repeat the held answer its fork read there: it holds the thread's turn as that did.
+#[tokio::test]
+async fn what_a_look_says_beside_a_held_answer_holds_its_thread_too() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    let page = page_of(&talk.hub, "t", "b");
+    talk.asks("which colour?", "t", "b", &With { level: Some(Access::Ask), ..With::default() });
+    talk.runs(&page, Ok(Some("Blue.")));
+    talk.asks("which size?", "t", "b", &With::default());
+    talk.runs(&page, Ok(None));
+    talk.begins(&page);
+    assert!(watchdog(&talk.hub, "t", &page, hung("which size?")));
+    talk.runs(&page, Ok(Some("Bo is stuck. The colour is blue.")));
+    let records = talk.hub.store.unread_records("t").unwrap();
+    let news: Vec<_> = records.into_iter().flat_map(|record| record.news).collect();
+    let said = news.iter().find(|news| news.text.contains("Bo is stuck")).expect("told while Bo's turn runs");
+    assert_eq!(said.answers.map(|holds| holds.level), Some(Access::Ask));
+}
+
+/// A look that a restart ended for good is told though Bo's turn, which the next host took over, keeps the round open.
+#[tokio::test]
+async fn a_look_the_last_host_left_is_told_while_the_stuck_turn_runs_on() {
+    for (goes_on, hears) in [(false, "nobody"), (true, "Asked Cy.")] {
+        let talk = Talk::new();
+        talk.asks("q", "a", "b", &With::default());
+        talk.begins(&talk.page);
+        assert!(watchdog(&talk.hub, "a", &talk.page, hung("q")));
+        let (side, turn) = talk.begins(&talk.page);
+        if goes_on {
+            // It went on with an answer, and that turn is the one cut off for good.
+            let page = talk.asks("cy", "a", "c", &With::from(&talk.page, None)).page;
+            talk.ends(&side, &turn, Ok(Some("Asked Cy.")), false);
+            talk.runs(&page, Ok(Some("No idea.")));
+            talk.begins(&talk.page);
+        }
+        *talk.hub.rounds.locked() = Pages { held: true, ..Pages::default() };
+        assert!(taken_over(&talk.hub, &talk.page, "b").is_some(), "its agent runs on");
+        take_up(&talk.hub).unwrap();
+        talk.hub.rounds.locked().held = false;
+        sweep(&talk.hub);
+        assert!(talk.hub.store.open_round(&talk.page).unwrap().is_some(), "Bo's turn runs");
+        let heard = talk.homes_hear();
+        assert!(heard.iter().any(|heard| heard.starts_with("a: ") && heard.contains(hears)), "{goes_on}: {heard:?}");
+    }
+}
+
+/// A look went on with what it asked, a restart cut that turn off and it couldn't start again: what the look said is
+/// told, though the stuck turn, which the next host took over, runs on.
+#[tokio::test]
+async fn a_look_whose_next_turn_couldnt_go_on_is_told_while_the_stuck_turn_runs_on() {
+    let talk = Talk::new();
+    talk.asks("q", "a", "b", &With::default());
+    talk.begins(&talk.page);
+    assert!(watchdog(&talk.hub, "a", &talk.page, hung("q")));
+    let (side, turn) = talk.begins(&talk.page);
+    let page = talk.asks("cy", "a", "c", &With::from(&talk.page, None)).page;
+    talk.ends(&side, &turn, Ok(Some("Asked Cy.")), false);
+    talk.runs(&page, Ok(Some("No idea.")));
+    talk.begins(&talk.page);
+    talk.has_session(&talk.page, "a");
+    *talk.hub.rounds.locked() = Pages { held: true, ..Pages::default() };
+    assert!(taken_over(&talk.hub, &talk.page, "b").is_some(), "its agent runs on");
+    take_up(&talk.hub).unwrap();
+    talk.hub.rounds.locked().held = false;
+    let (token, due) = talk.hub.rounds.next(&talk.page).unwrap();
+    assert!(!talk.homes_hear().iter().any(|heard| heard.contains("Asked Cy.")), "it goes on");
+    turn::over(&talk.hub, &talk.page, token, &due, true, Err(anyhow!("no fork")));
+    assert!(talk.hub.store.open_round(&talk.page).unwrap().is_some(), "Bo's turn runs");
+    let heard = talk.homes_hear();
+    assert!(heard.iter().any(|heard| heard.starts_with("a: ") && heard.contains("Asked Cy.")), "{heard:?}");
 }

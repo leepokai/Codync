@@ -114,6 +114,7 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
                 state.turn = None;
                 if let Some(which) = running.why.looks() {
                     state.looked(which, &Look::Failed(Some(INTERRUPTED.to_owned())));
+                    state.looks_rest(Some(which), false, false);
                 }
             })
         });
@@ -212,6 +213,10 @@ pub fn sweep(hub: &Hub) {
         ask::end(hub, &id, &End::failed(Reason::Lost, LOST));
     }
     for round in hub.store.open_rounds().unwrap_or_default() {
+        // A look the last host left at its end, or that was cut off for good, while another turn keeps the round open.
+        for side in round.sides.keys() {
+            watch::over(hub, &round.page, side);
+        }
         settle::settle(hub, &round.page);
     }
 }

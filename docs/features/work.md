@@ -1604,10 +1604,11 @@ that ended, moved on or left that thread before the look comes drops it.
 
 **What the chat hears** (`rounds/watch.rs`, `Outcome`): nothing after `(pass)`. What the fork hands on wakes the chat at
 once, always: it stopped the work, changed what it is, or needs the user. So does the look's end, while the stuck turn
-may keep the round open (`watch::over`; after the answers to what the look asked, if anything), when the fork did
+may keep the round open (`watch::over`; after the answers to what the look asked, if anything, but for what it asked the very side that hangs), when the fork did
 something or said more than `(pass)` without handing it on, when a turn it looked at before is stuck still, and when it
 couldn't look (its turn never ran, failed, or ended without a word). A talk the user stopped says nothing more: the
-next look finds what is still stuck. A look a host didn't get to is had by the next one.
+next look finds what is still stuck. A look a host didn't get to is had by the next one,
+and one it had but never told is told as the next one starts.
 
 **Limits.** A turn is looked at at most once a look, every 5 minutes; with the bot's **Space out watchdog
 wake-ups** on (`limits.watchdogWakes`, off by default, 60 minutes unless moved, 15 to 240:

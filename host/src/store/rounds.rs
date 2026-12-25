@@ -713,7 +713,12 @@ impl Round {
     /// Its sides whose homes are owed something still, with just that.
     fn owing(&self) -> BTreeMap<String, SideState> {
         let owing = self.sides.iter().filter(|(_, state)| !state.owed.is_empty());
-        let just = |state: &SideState| SideState { owed: state.owed.clone(), ..SideState::default() };
+        let just = |state: &SideState| SideState {
+            owed: state.owed.clone(),
+            // What its next fork hands on tells of that too.
+            answers: state.answers,
+            ..SideState::default()
+        };
         owing.map(|(side, state)| (side.clone(), just(state))).collect()
     }
 

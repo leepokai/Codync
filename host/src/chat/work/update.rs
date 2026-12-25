@@ -345,6 +345,7 @@ pub(super) mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::team::control::Level;
+    use crate::chat::work::prompts::{Writer, WrittenBy};
     use crate::store::{Limit, LimitKey};
 
     fn category(error: &anyhow::Error) -> Option<&'static str> {
@@ -639,6 +640,44 @@ pub(super) mod tests {
         );
         assert_eq!(given("t2", &[("ship", &launched)]), (json!("ship"), json!("allow"), json!(null)));
         assert_eq!(given("t3", &[("look", &held)]), (json!("look"), json!("ask"), json!("ask")));
+    }
+
+    /// Work an app started that starts over in a new thread is told the app's words again, whether one read them or not,
+    /// in a message of their own at the level they came at: never in the first one's turn, which the launch's level holds.
+    #[tokio::test]
+    async fn an_apps_words_come_again_at_their_level_when_the_work_starts_over() {
+        let app = json!({"client": "a1", "label": "Linear", "level": "allow", "from": "app:a1"});
+        let more = json!({"source": {"kind": "user"}, "startedBy": app});
+        let hub = boxed(None, &["t1", "t2"], &json!([row("apps", "working", Some("t1"), &more)]));
+        let launched = task(&hub, "apps").started_by.expect("an app's");
+        let held = StartedBy { level: Level::Ask, limit: Some(Level::Ask), ..launched };
+        let cfg = |id: &str| hub.store.bot(id).expect("read").expect("saved").config;
+        // A new session of `thread` hears so much of the work ahead of the messages `now`.
+        let ahead = |thread: &str, now: &[String]| {
+            let writer = Writer::Direct { by: WrittenBy::User, written: &["go on".to_owned()] };
+            thread::picked_up(&hub.store, &cfg(thread), writer, now).expect("its work")
+        };
+        by_app(&hub, "b1", "apps", ("only read", "n1"), (&held, None), |_| Ok(())).expect("told");
+        assert!(!ahead("t1", &[]).contains("only read"), "it waits for a turn of its own");
+        let mut entry = hub.store.queued_messages("t1").expect("read").remove(0);
+        entry.data["status"] = "sent".into();
+        hub.set_entry(&entry.id, &entry.data);
+        assert!(!ahead("t1", std::slice::from_ref(&entry.id)).contains("only read"), "it is the message itself");
+        assert!(ahead("t1", &[]).contains("only read"), "a turn at its level read it");
+
+        tasks::change(&hub, "b1", |tasks| {
+            let task = tasks::find(tasks, "apps")?;
+            task.set_aside(0);
+            (task.status, task.thread) = (Status::Working, Some("t2".to_owned()));
+            Ok(())
+        })
+        .expect("set aside");
+        assert!(!ahead("t2", &[]).contains("only read"), "not with its first message");
+        tasks::change(&hub, "b1", |tasks| thread::give(&hub, tasks::find(tasks, "apps")?, &cfg("t2"))).expect("given");
+        assert!(!ahead("t2", &[]).contains("only read"), "nor while it is still to be read");
+        let given = hub.store.queued_messages("t2").expect("read").remove(0).data;
+        assert_eq!(given["text"], "only read");
+        assert_eq!((&given["level"], &given["mcp"]["limit"]), (&json!("ask"), &json!("ask")));
     }
 
     /// Ended work goes on in the chain of the chat that has it go on: a fork in a conversation goes no further for how

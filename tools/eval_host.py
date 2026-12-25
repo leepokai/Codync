@@ -16,6 +16,7 @@ BARE = {"connectors": [], "skills": [], "notify": False, "mode": "auto", "shared
         "rememberPerson": False}
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 TURN = re.compile(r"(\S+Z).*turn usage bot=(\S+) session=\"?([^\"\s]+)")
+READ = re.compile(r"cached_read=(\d+) cached_write=(\d+) input=(\d+)")
 
 
 class Host:
@@ -85,6 +86,18 @@ def turns(log, start=0):
         for line in lines:
             if found := TURN.match(COLOUR.sub("", line)):
                 yield found.groups()
+
+
+def read(log, start, whose):
+    """What the turns after byte `start` read, of the bots `whose` accepts: tokens from the cache, written to it, plain."""
+    total = [0, 0, 0]
+    with open(log, errors="replace") as lines:
+        lines.seek(start)
+        for line in lines:
+            line = COLOUR.sub("", line)
+            if (turn := TURN.match(line)) and whose(turn.group(2)) and (found := READ.search(line)):
+                total = [a + int(b) for a, b in zip(total, found.groups())]
+    return total
 
 
 def until(done, wait, what, every=1):

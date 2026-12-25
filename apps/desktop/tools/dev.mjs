@@ -189,11 +189,14 @@ async function sandbox() {
   if (flags.cdp) hostEnv.CODYNC_DEFAULT_LOGIN_USAGE = 'off'
   // --cdp: the host downloads, installs and starts no real agent's registry build or install script, gives no message
   // to an agent CLI installed on this computer (the stand-ins and a bot's own command only), and notes each refusal in
-  // this file, so the spec that tried fails, named by the e2e reporter (e2e/real-agent-guard.ts,
-  // host/crates/agent/src/real_agents.rs). A new refusal starts with the sandbox's own file.
+  // this file, so the spec or phone flow that tried fails, named by the e2e reporter (e2e/real-agent-guard.ts) or the
+  // flows' runner (tools/maestro-real-agents.mjs; host/crates/agent/src/real_agents.rs). It starts empty, and only a
+  // --cdp sandbox has it: the runner starts no flow on another.
+  const refusedFile = join(home, 'refused-real-agents.log')
+  rmSync(refusedFile, { force: true })
   if (flags.cdp) {
-    hostEnv.CODYNC_REFUSE_REAL_AGENTS = join(home, 'refused-real-agents.log')
-    rmSync(hostEnv.CODYNC_REFUSE_REAL_AGENTS, { force: true })
+    hostEnv.CODYNC_REFUSE_REAL_AGENTS = refusedFile
+    writeFileSync(refusedFile, '')
   }
   // --cdp: the spelling dictionary Electron downloads on Linux is there already, so the specs that need its marks don't
   // wait for this machine's network (e2e/spelling/README.md).

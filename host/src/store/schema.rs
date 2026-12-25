@@ -12,8 +12,9 @@ use std::sync::Mutex;
 /// a client whose copy was synced under another schema fetches the conversation again.
 pub const SCHEMA: i64 = 22;
 
-/// How far [`Store::open`] brings an older database.
-const OPENED: i64 = 21;
+/// The last step [`migrate`] takes an older database to. [`rounds`] comes after it, in the write that takes over the
+/// older host's records.
+const IN_PLACE: i64 = 21;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -38,10 +39,10 @@ const OPENED: i64 = 21;
 /// 20: a bot's guessed cache lifetime (`cache.life.<bot>`) goes; each session keeps its own TTL (`cache.<bot>.<session>`).
 /// 21: a mode that is one of pi's thinking levels goes, and so do pi's kept model lists (see [`thinking_levels_out`]).
 ///
-/// 22 is the serving host's step ([`take_over`]).
+/// 22: see [`rounds`].
 fn migrate(c: &Connection) -> Result<()> {
     let version = version(c)?;
-    if version >= OPENED {
+    if version >= IN_PLACE {
         return Ok(());
     }
     if version < 3 {
@@ -97,27 +98,31 @@ fn migrate(c: &Connection) -> Result<()> {
         thinking_levels_out(c)?;
     }
     // A new database has nothing the later steps would move.
-    let reached = if version == 0 { SCHEMA } else { OPENED };
+    let reached = if version == 0 { SCHEMA } else { IN_PLACE };
     c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [reached.to_string()])?;
     Ok(())
 }
 
+/// 0 in a new database.
 fn version(c: &Connection) -> Result<i64> {
     let row = "SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'";
     Ok(c.query_row(row, [], |r| r.get(0)).optional()?.unwrap_or_default())
 }
 
-/// The steps that move what an older host uses while it serves, so this host takes them once it alone does
+/// Brings the database to this version's shape, but for [`rounds`]. An older one only by the host that serves it
 /// ([`Store::take_over`]).
+pub(super) fn bring_up(c: &Connection) -> Result<()> {
+    migrate(c)?;
+    drop_room_threads(c)?;
+    ensure_ticket_level(c)?;
+    codync_mem::schema::migrate(c)?;
+    Ok(())
+}
+
 /// 22: the pages of two sides run in rounds, one page for each pair (see [`into_rounds`]). Answers the pages whose files
 /// are with another one now.
-pub(super) fn take_over(tx: &Transaction<'_>) -> Result<Vec<String>> {
-    if version(tx)? >= 22 {
-        return Ok(Vec::new());
-    }
-    // One from before step 19 went on writing after an installer had opened the database.
-    floor_conversations(tx)?;
-    into_rounds::migrate(tx)
+pub(super) fn rounds(tx: &Transaction<'_>) -> Result<Vec<String>> {
+    if version(tx)? >= 22 { Ok(Vec::new()) } else { into_rounds::migrate(tx) }
 }
 
 fn migrate_3(c: &Connection) -> Result<()> {
@@ -311,17 +316,15 @@ fn floor_conversations(c: &Connection) -> Result<()> {
         "",
     )?;
     for (id, peer) in talks {
-        // It may have one: this runs again before step 22.
+        // One it has already stays: this only makes it stricter.
         let mut kept = rows(
             "SELECT 'floor', json_extract(config, '$.conversation.floor') FROM bots
-               WHERE id = ?1 AND json_type(config, '$.conversation.floor') = 'text'",
-            &id,
-        )?;
-        kept.extend(rows(
-            "SELECT 'request', json_extract(data, '$.request.level') FROM entries
+               WHERE id = ?1 AND json_type(config, '$.conversation.floor') = 'text'
+             UNION ALL
+             SELECT 'request', json_extract(data, '$.request.level') FROM entries
                WHERE bot_id = ?1 AND json_valid(data) AND json_type(data, '$.request.level') = 'text'",
             &id,
-        )?);
+        )?;
         let prefix = format!("conversation.ceiling.{id}.");
         let brought = rows("SELECT k, v FROM kv WHERE substr(k, 1, length(?1)) = ?1", &prefix)?;
         kept.extend(brought.into_iter().filter(|(k, _)| k[prefix.len()..] != peer || peer.is_empty()));
@@ -549,10 +552,11 @@ impl Store {
         c.execute_batch(super::actions::TABLES)?;
         c.execute_batch(super::durable::TABLES)?;
         c.execute_batch(super::rounds::TABLES)?;
-        migrate(&c)?;
-        drop_room_threads(&c)?;
-        ensure_ticket_level(&c)?;
-        codync_mem::schema::migrate(&c)?;
+        // An older one waits for the host that will serve it: `codync-host install` or `reset-token` may open it here
+        // while the host before goes on writing it.
+        if version(&c)? == 0 {
+            bring_up(&c)?;
+        }
         let secret_key = if path == Path::new(":memory:") {
             let mut key = vec![0; 32];
             getrandom::fill(&mut key).map_err(|_| anyhow::anyhow!("random key unavailable"))?;
@@ -582,12 +586,19 @@ mod tests {
         dir.join("t.db")
     }
 
+    /// The host that serves it starts.
+    fn started(path: &Path) -> Store {
+        let s = Store::open(path).unwrap();
+        s.take_over().unwrap();
+        s
+    }
+
     /// Words a host before 2.65.0 kept a level for hold every message of their conversation; the peer's own rule, read
     /// live now, and a conversation that has none leave it free.
     #[test]
     fn a_conversations_kept_levels_hold_what_was_said_there() {
         let path = temp_db();
-        let s = Store::open(&path).unwrap();
+        let s = started(&path);
         {
             let c = s.db.locked();
             let say = |id: &str, bot: &str, data: &str| {
@@ -624,8 +635,7 @@ mod tests {
             .unwrap();
         }
         drop(s);
-        let s = Store::open(&path).unwrap();
-        s.take_over().unwrap();
+        let s = started(&path);
         let held = |id: &str| s.entry(&format!("said-{id}")).unwrap().data["level"].as_str().map(str::to_owned);
         let levels = ["free", "asked", "mixed", "brought", "odd", "ruled"].map(held);
         let words = [None, Some("auto"), Some("ask"), Some("ask"), Some("ask"), None];
@@ -633,6 +643,23 @@ mod tests {
         // Windows deletes no file that is still open.
         drop(s);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// A step that runs again leaves a floor as strict as it was.
+    #[test]
+    fn a_conversations_floor_only_gets_stricter() {
+        let s = Store::open(Path::new(":memory:")).unwrap();
+        for (floor, kept, then) in [("ask", "auto", "ask"), ("auto", "ask", "ask"), ("auto", "allow", "auto")] {
+            let config = format!(r#"{{"id":"t","name":"t","conversation":{{"floor":"{floor}"}}}}"#);
+            let c = s.db.locked();
+            c.execute("INSERT OR REPLACE INTO bots(id, rev, config) VALUES ('t', 1, ?1)", [&config]).unwrap();
+            c.execute("INSERT OR REPLACE INTO kv(k, v) VALUES ('conversation.ceiling.t.x', ?1)", [kept]).unwrap();
+            for _ in 0..2 {
+                floor_conversations(&c).unwrap();
+                let sql = "SELECT json_extract(config, '$.conversation.floor') FROM bots WHERE id = 't'";
+                assert_eq!(c.query_row(sql, [], |row| row.get::<_, String>(0)).unwrap(), then, "{floor}, {kept}");
+            }
+        }
     }
 
     #[test]
@@ -647,11 +674,11 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         assert!(s.devices().unwrap().is_empty());
         assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
         drop(s);
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         assert!(s.devices().unwrap().is_empty(), "reopening keeps the new table");
     }
 
@@ -664,7 +691,7 @@ mod tests {
             s.kv_set("cache.b.s1", "{}").unwrap();
             s.kv_set("schema", "18").unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         assert_eq!(s.kv_get("cache.life.b"), None);
         assert_eq!(s.kv_get("cache.b.s1").as_deref(), Some("{}"));
     }
@@ -690,7 +717,7 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let c = s.db.locked();
         let ids = |sql: &str| -> Vec<String> {
             let mut q = c.prepare(sql).unwrap();
@@ -716,10 +743,10 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let chat: Vec<String> = s.history("b", i64::MAX, 10).unwrap().into_iter().map(|e| e.id).collect();
         assert_eq!(chat, ["info"]);
-        assert_eq!(s.kv_get("schema"), Some(OPENED.to_string()));
+        assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
     }
 
     #[test]
@@ -742,7 +769,7 @@ mod tests {
             .unwrap();
         }
         // `cut` isn't JSON: the store still opens, and the row stays as it was.
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let cut: String =
             s.db.locked().query_row("SELECT data FROM entries WHERE id = 'cut'", [], |r| r.get(0)).unwrap();
         assert_eq!(cut, "{\"task\":{\"id\":");
@@ -756,7 +783,7 @@ mod tests {
             .execute_batch("INSERT INTO bots(id, rev, config) VALUES ('bare', 3, '{\"id\":\"bare\",\"name\":\"B\",\"backend\":\"claude\"}'), ('free', 4, '{\"id\":\"free\",\"name\":\"F\",\"backend\":\"claude\",\"maxThreads\":null}'); UPDATE kv SET v = '16' WHERE k = 'schema';")
             .unwrap();
         drop(s);
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         assert_eq!(s.bot("bare").unwrap().expect("bot").config.max_threads, Some(3), "pinned");
         assert_eq!(s.bot("free").unwrap().expect("bot").config.max_threads, None, "unlimited stays");
         let own = s.bot("b").unwrap().expect("the bot").config;
@@ -777,7 +804,7 @@ mod tests {
         let file = s.entry("file").unwrap().data;
         assert!(file["thread"]["id"] == "task-1" && file["task"].is_null() && file.get("item").is_none(), "{file}");
         assert_eq!(s.entry("own").unwrap().data, serde_json::json!({"text": "hi", "final": true}));
-        assert_eq!(s.kv_get("schema"), Some(OPENED.to_string()));
+        assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
     }
 
     #[test]
@@ -795,7 +822,7 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         for id in ["on", "off", "old"] {
             assert!(!s.bot(id).unwrap().expect("the bot").config.slow_near_limit, "{id}");
         }
@@ -804,9 +831,9 @@ mod tests {
         on.slow_near_limit = true;
         s.save_bot(&on).unwrap();
         drop(s);
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         assert!(s.bot("on").unwrap().expect("the bot").config.slow_near_limit);
-        assert_eq!(s.kv_get("schema"), Some(OPENED.to_string()));
+        assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
     }
 
     #[test]
@@ -831,7 +858,7 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let mode = |id: &str| s.bot(id).unwrap().expect("the bot").config.mode;
         assert_eq!(mode("high"), None, "another agent runs it in its default, not \"doesn't have high\"");
         assert_eq!(mode("bypass").as_deref(), Some("bypassPermissions"));
@@ -871,7 +898,7 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let mode = |id: &str| s.bot(id).unwrap().expect("the bot").config.mode;
         assert_eq!(mode("auto").as_deref(), Some(codync_agent::modes::APPROVE), "approved everything: still does");
         assert_eq!(mode("autoPlan").as_deref(), Some("plan"), "a mode it picked decides");
@@ -895,7 +922,7 @@ mod tests {
         assert_eq!((parked["mode"].as_str(), parked.get("permission")), (Some(codync_agent::modes::APPROVE), None));
         let archived: serde_json::Value = serde_json::from_str(&archived).unwrap();
         assert_eq!(archived["setup"]["approval"], serde_json::json!({"mode": codync_agent::modes::APPROVE}));
-        assert_eq!(s.kv_get("schema"), Some(OPENED.to_string()));
+        assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
     }
 
     #[test]
@@ -922,7 +949,7 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let chat: Vec<String> = s.history("b", i64::MAX, 10).unwrap().into_iter().map(|e| e.id).collect();
         assert_eq!(
             chat,

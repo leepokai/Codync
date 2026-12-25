@@ -688,7 +688,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
         tracing::warn!(error = format!("{e:#}"), "couldn't refresh Claude Code's status line");
     }
     let (store, host_id, token) = open_store()?;
-    // The port is this host's now, so no older host still uses the records this takes over.
+    // The port is this host's now, so no older host still reads or writes what this takes over.
     store.take_over()?;
     write_token_file(&token)?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;

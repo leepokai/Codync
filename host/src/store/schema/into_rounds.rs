@@ -892,7 +892,12 @@ mod tests {
 
         /// The next host starts on it.
         fn opened(self) -> Store {
-            self.run("UPDATE kv SET v = '21' WHERE k = 'schema'", []).stops()
+            self.opened_from("21")
+        }
+
+        /// [`Self::opened`], from the step that host knew.
+        fn opened_from(self, step: &str) -> Store {
+            self.run("UPDATE kv SET v = ?1 WHERE k = 'schema'", [step]).stops()
         }
 
         /// The host before stops, and the next one starts.
@@ -1419,11 +1424,11 @@ mod tests {
                 ("agent", 1),
                 &said("hi"),
             );
-            assert_eq!(found(&db.opened(), "answer").data[FIELD], held, "{floor:?}, {late}");
+            assert_eq!(found(&db.opened_from("18"), "answer").data[FIELD], held, "{floor:?}, {late}");
             let brought = Before::new().page(PAGE, 1, &["a", "b"], &talk);
             brought.say("m", PAGE, ("agent", 1), &said("hi"));
             brought.keep(&format!("conversation.ceiling.{PAGE}.elsewhere"), &json!(late));
-            assert_eq!(found(&brought.opened(), "m").data[FIELD], held, "{floor:?}, {late}");
+            assert_eq!(found(&brought.opened_from("18"), "m").data[FIELD], held, "{floor:?}, {late}");
         }
     }
 

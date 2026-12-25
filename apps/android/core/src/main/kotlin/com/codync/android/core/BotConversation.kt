@@ -51,8 +51,9 @@ data class ConversationLink(val id: String?, val name: String, val bot: String? 
 /** The round this entry is the capsule of; null for one that isn't a notice or words the host put in a thread. */
 val Entry.conversationLink: ConversationLink? get() {
     val link = (data["conversation"] as? JsonObject)?.takeIf { kind == "notice" || (kind == "user" && data.word("from") == "host") } ?: return null
+    val old = link.oldHostLink()
     return ConversationLink(link.word("id"), link.word("name").orEmpty(), link.word("bot"), (link["app"] as? JsonObject)?.word("label"),
-        link.word("topic"), RoundState.of(link.word("state")), HeldLevel.of(link.word("level")), work = link.word("work") == "true",
+        link.word("topic"), RoundState.of(link.word("state")) ?: old?.state, HeldLevel.of(link.word("level")), work = link.word("work") == "true" || old?.work == true,
         brought = link.word("brought") == "true", words = link.word("words"), with = link.asked("with"), group = link.word("group") == "true")
 }
 

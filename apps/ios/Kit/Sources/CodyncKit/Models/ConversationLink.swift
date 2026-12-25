@@ -39,6 +39,23 @@ public struct ConversationLink: Codable, Hashable, Sendable {
         self.brought = brought
     }
 
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let old = OldHostLink(from: decoder)
+        id = try c.decodeIfPresent(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        bot = try c.decodeIfPresent(String.self, forKey: .bot)
+        with = try c.decodeIfPresent([Asked].self, forKey: .with)
+        group = try c.decodeIfPresent(Bool.self, forKey: .group)
+        app = try c.decodeIfPresent(MCPSender.self, forKey: .app)
+        topic = try c.decodeIfPresent(String.self, forKey: .topic)
+        state = try c.decodeIfPresent(String.self, forKey: .state) ?? old.state?.rawValue
+        level = try c.decodeIfPresent(String.self, forKey: .level)
+        work = try c.decodeIfPresent(Bool.self, forKey: .work) ?? old.work
+        brought = try c.decodeIfPresent(Bool.self, forKey: .brought)
+        words = try c.decodeIfPresent(String.self, forKey: .words)
+    }
+
     /// A talk that is over and brought nothing here goes into the one line such talks in a row fold into.
     public var foldsAway: Bool { work != true && brought != true && state != RoundState.waiting.rawValue }
 

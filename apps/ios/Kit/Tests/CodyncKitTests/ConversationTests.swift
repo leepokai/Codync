@@ -160,3 +160,13 @@ private func talk(waiting: Int = 0) throws -> Bot {
     // Its bot is gone.
     #expect(try to(#"{"to":[{"id":"b"}]}"#)?.map(\.name) == [L10n.tr("A deleted bot")])
 }
+
+/// Hosts before 2.66.0: goes when `VersionMismatch.minHost` reaches 2.66.0.
+@Test func onAHostOf2_65_0ATalkThatStillWaitsStaysInTheChatAndOnlyThoseThatAreOverFold() throws {
+    let talks = try ["queued", "sent", "completed", "failed", "cancelled"].map { try link(#","status":"\#($0)","incoming":false"#) }
+    #expect(talks.map(\.foldsAway) == [false, false, true, true, true])
+    #expect(talks.map(\.state) == ["waiting", "waiting", "answered", "failed", "stopped"])
+    let work = try ["sent", "completed", "failed"].map { try link(#","status":"\#($0)","lead":"handedOut""#) }
+    #expect(work.map(\.state) == ["waiting", "done", "failed"] && !work.contains(where: \.foldsAway))
+    #expect(try link(#","state":"waiting""#).work == nil, "one of today stays as it is")
+}

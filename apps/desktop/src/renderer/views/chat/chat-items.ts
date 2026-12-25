@@ -1,5 +1,6 @@
 import { appFormat } from '../../../shared/app-format.ts'
 import { isChat, type Entry } from '../../../shared/models.ts'
+import { askedFrom } from '../../../shared/old-host.ts'
 import { foldsAway, linkOf } from './conversation-state.ts'
 import { settledAs } from './requests.ts'
 import { isWorkingStep } from './steps.ts'
@@ -114,7 +115,7 @@ export function buildChat(entries: Entry[], { steps = false } = {}): ChatItem[] 
 
 /** Who says `e` and to whom, which the head of a run of messages says. */
 const speaker = ({ data }: Entry) =>
-  ['agent', data.author, data.fromThread?.taskId, data.fromChat, ...(data.request?.to ?? []).map(({ id }) => id)].join(':')
+  ['agent', data.author, data.fromThread?.taskId, data.fromChat, ...askedFrom(data.request).map(({ id }) => id)].join(':')
 
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 

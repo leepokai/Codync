@@ -1,4 +1,4 @@
-// Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0.
+// Hosts before 2.51.0: goes when MIN_HOST reaches 2.51.0 (`capsule`, for hosts before 2.66.0, when it reaches that).
 //
 //! The terminal client also talks to a host that isn't its own build (`--url` through an SSH tunnel, a service
 //! still running the binary from before an update). Such a host calls a task an `item` and a thread a `task`.
@@ -77,12 +77,35 @@ fn bot(v: &mut Value) {
 
 /// An entry a thread put in its bot's chat: `data.task {id, title}` was the thread, `data.item` the task.
 fn entry(v: &mut Value) {
+    if let Some(link) = v.pointer_mut("/data/conversation").and_then(Value::as_object_mut) {
+        capsule(link);
+    }
     if let Some(Value::Object(data)) = v.get_mut("data")
         && data.get("task").is_some_and(Value::is_object)
     {
         rename(data, "task", "thread");
         let task = data.remove("item").unwrap_or(Value::Null);
         data.insert("task".into(), task);
+    }
+}
+
+/// Before 2.66.0 a capsule said how its message stood as `status`, and that it was work as its `lead`.
+fn capsule(link: &mut Map<String, Value>) {
+    if link.contains_key("state") {
+        return;
+    }
+    let work = link.get("lead").is_some_and(|lead| lead == "handedOut");
+    let state = match link.get("status").and_then(Value::as_str) {
+        Some("queued" | "sent") => "waiting",
+        Some("completed") if work => "done",
+        Some("completed") => "answered",
+        Some("failed") => "failed",
+        Some("cancelled") => "stopped",
+        _ => return,
+    };
+    link.insert("state".into(), state.into());
+    if work {
+        link.insert("work".into(), true.into());
     }
 }
 
@@ -126,6 +149,28 @@ mod tests {
             let body = json!({"botId": "b", "threadId": "thread-1"});
             assert_eq!(outgoing(version, "threadEntries", body.clone()), ("threadEntries", body), "{version}");
         }
+    }
+
+    #[test]
+    fn a_talk_that_waits_on_a_host_before_2_66_reads_as_waiting() {
+        let read = |link: Value| {
+            let mut v = json!({"type": "entry", "entry": {"kind": "notice", "data": {"conversation": link}}});
+            incoming(&mut v);
+            v["entry"]["data"]["conversation"].take()
+        };
+        for (status, state) in [
+            ("queued", "waiting"),
+            ("sent", "waiting"),
+            ("completed", "answered"),
+            ("failed", "failed"),
+            ("cancelled", "stopped"),
+        ] {
+            assert_eq!(read(json!({"id": "c", "name": "Owen", "status": status}))["state"], state);
+        }
+        let work = read(json!({"id": "c", "name": "Ship", "status": "completed", "lead": "handedOut"}));
+        assert_eq!((&work["state"], &work["work"]), (&json!("done"), &json!(true)));
+        let now = json!({"id": "c", "name": "Owen", "state": "waiting"});
+        assert_eq!(read(now.clone()), now, "one of today stays as it is");
     }
 
     #[test]

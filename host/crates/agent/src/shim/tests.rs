@@ -17,10 +17,8 @@ for line in sys.stdin:
     print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"done": msg["id"]}}), flush=True)
 "#;
 
-fn shim_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("shim-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    dir
+fn shim_dir() -> crate::TempDir {
+    crate::TempDir::new("shim")
 }
 
 /// A shim run in this process, with [`AGENT`].

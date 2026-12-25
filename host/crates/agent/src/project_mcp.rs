@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn reads_the_servers_turned_off_in_each_settings_file() {
-        let dir = std::env::temp_dir().join(format!("codync-agent-mcp-off-{}", uuid::Uuid::new_v4()));
+        let dir = crate::TempDir::new("codync-agent-mcp-off");
         let (project, home) = (dir.join("project"), dir.join("home"));
         std::fs::create_dir_all(project.join(".claude")).expect("project");
         std::fs::create_dir_all(home.join(".claude")).expect("home");
@@ -224,7 +224,6 @@ mod tests {
         let projects = json!({"projects": {project.to_string_lossy(): {"disabledMcpjsonServers": ["jira"]}}});
         std::fs::write(profile.join(".claude.json"), projects.to_string()).expect("profile claude.json");
         assert_eq!(names(disabled(&project, Some(&ClaudeHome::ConfigDir(profile)))), ["deploy", "docs", "jira"]);
-        std::fs::remove_dir_all(dir).expect("cleanup");
     }
 
     #[test]

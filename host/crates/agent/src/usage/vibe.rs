@@ -262,8 +262,7 @@ mod tests {
         let start = local_midnight(now).unwrap();
         let today = chrono::DateTime::from_timestamp_millis(start + 3_600_000).unwrap().to_rfc3339();
         let yesterday = chrono::DateTime::from_timestamp_millis(start - 3_600_000).unwrap().to_rfc3339();
-        let root = std::env::temp_dir().join(format!("codync-vibe-dated-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::TempDir::new("codync-vibe-dated");
         let dir = root.join("session_20200101_000000");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("meta.json"), r#"{"stats":{"session_total_llm_tokens":9999,"session_cost":99}}"#)
@@ -276,7 +275,6 @@ mod tests {
         )
         .unwrap();
         let windows = windows_in(&root, start, now);
-        let _ = std::fs::remove_dir_all(&root);
         assert_eq!(windows[0].label, "Tokens today");
         assert_eq!(windows[0].text.as_deref(), Some("15 tokens"));
         assert_eq!(windows[1].text.as_deref(), Some("$0.25"));
@@ -286,8 +284,7 @@ mod tests {
     fn undated_usage_lines_leave_the_session_total() {
         let now = chrono::Utc::now().timestamp_millis();
         let start = local_midnight(now).unwrap();
-        let root = std::env::temp_dir().join(format!("codync-vibe-undated-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::TempDir::new("codync-vibe-undated");
         let dir = root
             .join(chrono::DateTime::from_timestamp_millis(now).unwrap().format("session_%Y%m%d_%H%M%S").to_string());
         std::fs::create_dir_all(&dir).unwrap();
@@ -295,7 +292,6 @@ mod tests {
         std::fs::write(dir.join("messages.jsonl"), "{\"prompt_tokens\":10,\"completion_tokens\":5,\"cost\":0.25}\n")
             .unwrap();
         let windows = windows_in(&root, start, now);
-        let _ = std::fs::remove_dir_all(&root);
         assert_eq!(windows[0].label, "Tokens (started today)");
         assert_eq!(windows[0].text.as_deref(), Some("40 tokens"));
         assert_eq!(windows[1].text.as_deref(), Some("$2.00"));
@@ -310,13 +306,11 @@ mod tests {
             .and_utc()
             .timestamp_millis();
         let start = local_midnight(now).unwrap();
-        let root = std::env::temp_dir().join(format!("codync-vibe-stamp-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::TempDir::new("codync-vibe-stamp");
         let dir = root.join("session_20200101_000000");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("meta.json"), r#"{"stats":{"session_total_llm_tokens":50,"session_cost":1}}"#).unwrap();
         let windows = windows_in(&root, start, now);
-        let _ = std::fs::remove_dir_all(&root);
         assert_eq!(windows, []);
     }
 
@@ -372,8 +366,7 @@ mod tests {
             .and_utc()
             .timestamp_millis();
         let start = local_midnight(now).unwrap();
-        let root = std::env::temp_dir().join(format!("codync-vibe-unified-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::TempDir::new("codync-vibe-unified");
         for name in ["active", "continue-pointers", "plugins"] {
             std::fs::create_dir_all(root.join(name)).unwrap();
         }
@@ -386,7 +379,6 @@ mod tests {
         );
         unified_session(&root, "yesterday", start - 3_600_000, &[("0000000000000001", 50_000)]);
         let windows = windows_in(&root, start, now);
-        let _ = std::fs::remove_dir_all(&root);
         assert_eq!(windows, [Window::note("tokens", "Tokens (started today)", "40.0k tokens")]);
     }
 
@@ -400,8 +392,7 @@ mod tests {
             .timestamp_millis();
         let start = local_midnight(now).unwrap();
         let today = chrono::DateTime::from_timestamp_millis(start + 3_600_000).unwrap().to_rfc3339();
-        let root = std::env::temp_dir().join(format!("codync-vibe-stale-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::TempDir::new("codync-vibe-stale");
         let stale = root.join("session_20200101_000000");
         let fresh = root.join("session_20200102_000000");
         let line = format!("{{\"created_at\":{today:?},\"prompt_tokens\":100,\"completion_tokens\":0,\"cost\":1}}\n");
@@ -415,7 +406,6 @@ mod tests {
         std::fs::File::options().write(true).open(stale.join("messages.jsonl")).unwrap().set_modified(earlier).unwrap();
         std::fs::File::options().write(true).open(fresh.join("messages.jsonl")).unwrap().set_modified(later).unwrap();
         let windows = windows_in(&root, start, now);
-        let _ = std::fs::remove_dir_all(&root);
         assert_eq!(windows[0].text.as_deref(), Some("100 tokens"));
         assert_eq!(windows[1].text.as_deref(), Some("$1.00"));
     }

@@ -1,24 +1,7 @@
 use super::search_path::TestSearchPath;
 use super::*;
+use crate::TempDir;
 use std::collections::HashSet;
-use std::path::PathBuf;
-
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("codync-bin-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&path).expect("create the fixture directory");
-        Self(path)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        // Cleanup must not hide the test result when the directory is already gone.
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// An executable `name` the lookup can find. Windows only tries `.exe`, `.cmd`, and `.bat`.
 fn write_cli(dir: &Path, name: &str) {
@@ -33,11 +16,11 @@ fn write_cli(dir: &Path, name: &str) {
 
 #[test]
 fn an_installed_cli_comes_before_the_registry_build() {
-    let dir = TempDir::new();
+    let dir = TempDir::new("codync-bin");
     for name in ["codebuddy", "mcode", "cursor-agent"] {
-        write_cli(&dir.0, name);
+        write_cli(&dir, name);
     }
-    let _path = TestSearchPath::set(dir.0.clone());
+    let _path = TestSearchPath::set(dir.to_path_buf());
     let builds = ["codebuddy-code", "minimax-code", "cursor"].map(|id| json!({"id": id}));
     registry::set_cache(Some(json!({"agents": builds})));
     let found = [("codebuddy", "codebuddy"), ("minimax", "mcode"), ("cursor", "cursor-agent")]
@@ -54,8 +37,8 @@ fn an_installed_cli_comes_before_the_registry_build() {
 
 #[test]
 fn a_harness_the_registry_also_lists_shows_once() {
-    let dir = TempDir::new();
-    let _path = TestSearchPath::set(dir.0.clone());
+    let dir = TempDir::new("codync-bin");
+    let _path = TestSearchPath::set(dir.to_path_buf());
     let agents: Vec<_> =
         HARNESSES.iter().map(|h| h.id).chain(["unknown-agent"]).map(|id| json!({"id": id, "name": id})).collect();
     registry::set_cache(Some(json!({"agents": agents})));
@@ -105,10 +88,10 @@ fn workbuddy_cli_is_not_codebuddy_code() {
 
 #[test]
 fn a_codebuddy_on_path_is_not_workbuddy() {
-    let dir = TempDir::new();
-    write_cli(&dir.0, "codebuddy");
-    let _path = TestSearchPath::set(dir.0.clone());
-    let on_path = dir.0.to_string_lossy().into_owned();
+    let dir = TempDir::new("codync-bin");
+    write_cli(&dir, "codebuddy");
+    let _path = TestSearchPath::set(dir.to_path_buf());
+    let on_path = dir.to_string_lossy().into_owned();
     let from_path =
         |c: &registry::Candidate| matches!(c, registry::Candidate::Ready(cmd) if cmd.program.contains(&on_path));
     assert!(launch_candidates("codebuddy").unwrap().iter().any(from_path), "CodeBuddy Code's own CLI");
@@ -136,11 +119,11 @@ fn an_outdated_cli_is_told_to_update() {
 
 #[test]
 fn claude_code_and_codex_start_only_through_codyncs_own_adapter() {
-    let dir = TempDir::new();
+    let dir = TempDir::new("codync-native");
     for name in ["claude", "codex"] {
-        write_cli(&dir.0, name);
+        write_cli(&dir, name);
     }
-    let _path = TestSearchPath::set(dir.0.clone());
+    let _path = TestSearchPath::set(dir.to_path_buf());
     registry::set_cache(Some(json!({"agents": [{"id": "claude-acp"}, {"id": "codex-acp"}]})));
     let found = ["claude", "codex"].map(|id| (id, launch_candidates(id)));
     registry::set_cache(None);

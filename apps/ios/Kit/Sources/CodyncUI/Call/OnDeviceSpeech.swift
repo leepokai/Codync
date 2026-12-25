@@ -67,8 +67,7 @@ struct OnDeviceSpeech {
 
     /// A language's name, in the app's.
     private static func name(of id: String) -> String {
-        AppLanguage.locale(preference: AppLanguage.preference(), systemIsChinese: AppLanguage.systemIsChinese())
-            .localizedString(forIdentifier: id) ?? id
+        AppFormat.locale.localizedString(forIdentifier: id) ?? id
     }
 }
 

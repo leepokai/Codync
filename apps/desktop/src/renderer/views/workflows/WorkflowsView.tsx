@@ -2,6 +2,7 @@ import { TextArea, TextInput } from '../../components/Primitives'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Screen } from '@shared/analytics'
+import { appFormat } from '@shared/app-format'
 import { Button, IconButton } from '../../components/Controls'
 import { Dialog } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
@@ -578,7 +579,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     setPreviewId(version.id)
     setViewed(null)
     setVersionGraph(snapshot)
-    setVersionLabelText(tr('Version {revision} · Saved {time}').replaceAll('{revision}', String(version.revision)).replaceAll('{time}', new Date(version.createdAt).toLocaleString()))
+    setVersionLabelText(tr('Version {revision} · Saved {time}').replaceAll('{revision}', String(version.revision)).replaceAll('{time}', appFormat.dateTime(version.createdAt)))
   }
 
   function showCurrent() {

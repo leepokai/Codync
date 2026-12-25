@@ -50,6 +50,7 @@ public enum SpeechCheck {
     }
 
     private static func report(_ line: String) {
+        // app-format-ok: a check's own printout
         let time = (ContinuousClock.now - start).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 2)))
         let isBehind = UIApplication.shared.applicationState == .background
         FileHandle.standardOutput.write(Data("SPEECH_CHECK \(time)\(isBehind ? " in background" : "") \(line)\n".utf8))

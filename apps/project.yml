@@ -147,6 +147,11 @@ targets:
         script: |
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
           node "$SRCROOT/../packaging/cua-driver/fetch.mjs" darwin "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+      - &packageTexts
+        name: Texts the system reads itself
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+        script: python3 "$SRCROOT/../tools/apple-package-texts.py"
   iOS:
     type: application
     platform: iOS
@@ -183,6 +188,7 @@ targets:
         script: |
           # The scheme chooses an environment independently of Debug/Release optimization.
           cp "$SRCROOT/shared/Config/$CODYNC_ENV.plist" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/AccountConfig.plist"
+      - *packageTexts
     settings:
       base:
         PRODUCT_NAME: $(CODYNC_APP_NAME)
@@ -217,6 +223,7 @@ targets:
         product: CodyncKit
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
+    postBuildScripts: [*packageTexts]
     settings:
       base:
         PRODUCT_NAME: CodyncWidgets
@@ -237,6 +244,7 @@ targets:
     dependencies:
       - package: CodyncKit
         product: CodyncKit
+    postBuildScripts: [*packageTexts]
     settings:
       base:
         PRODUCT_NAME: CodyncShare

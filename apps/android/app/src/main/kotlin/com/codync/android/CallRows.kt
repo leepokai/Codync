@@ -106,7 +106,7 @@ import kotlinx.serialization.json.longOrNull
             Box(Modifier.padding(bottom = Space.s8)) { BotAvatar(bot, state.bots, 52.dp, animated = false) }
             Text(bot.name, style = Type.headline, color = Palette.text)
         }
-        Text(RelativeTime.separator(line.createdAt, tr("Today"), tr("Yesterday")) + callLength(line),
+        Text(appFormat().separator(line.createdAt) + callLength(line),
             style = Type.footnote.monospacedDigit, color = Palette.tertiary)
     }
 }

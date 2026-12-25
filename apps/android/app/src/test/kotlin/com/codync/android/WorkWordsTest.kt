@@ -45,6 +45,7 @@ class WorkWordsTest {
         "Waiting: {agent} usage near limit" to "等待中：{agent} 用量接近上限", "Waiting: usage near limit" to "等待中：用量接近上限",
         "Was cut in on; starts again" to "被插隊，會重新開始", "Waiting" to "等待中", "Stopped" to "已停止")
     private val traditional = { text: String -> chinese[text] ?: text }
+    private fun taskLine(task: WorkTask, tr: (String) -> String) = taskLine(task, tr) { "3:00 PM" }
     private fun bot(status: String = "idle", activity: String = "", work: List<WorkTask> = emptyList()) =
         Bot(id = "b", name = "Bot", status = status, activity = activity, work = work, lastMessage = "Hello")
 
@@ -132,7 +133,7 @@ class WorkWordsTest {
     }
 
     @Test fun `a waiting task says why it waits`() {
-        fun text(wait: WorkWait?, cutIn: Boolean = false, tr: (String) -> String = english) = waitText(task(WorkStatus.Waiting, wait = wait, cutIn = cutIn), tr)
+        fun text(wait: WorkWait?, cutIn: Boolean = false, tr: (String) -> String = english) = waitText(task(WorkStatus.Waiting, wait = wait, cutIn = cutIn), tr) { "3:00 PM" }
         assertEquals("Next up", text(WorkWait(WaitKind.Next)))
         assertEquals("2 ahead", text(WorkWait(WaitKind.Behind, 2)))
         assertEquals("Follows what it works on", text(WorkWait(WaitKind.After)))

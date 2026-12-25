@@ -199,6 +199,16 @@ export function translate(text: string, preference: AppLanguage, system: string 
   return trimmed === text ? text : (phrase(trimmed, primary, fallback) ?? text)
 }
 
+/** The Settings choice without the window: the `appLanguage` pref is stored under this key. `system` outside a window. */
+export function savedLanguage(): AppLanguage {
+  try {
+    const raw = localStorage.getItem('appLanguage')
+    return raw === null ? 'system' : JSON.parse(raw) as AppLanguage
+  } catch {
+    return 'system'
+  }
+}
+
 /** The computer's language tag (`en-GB`); `en` outside a window. */
 export const systemLanguage = () => (typeof navigator === 'undefined' ? 'en' : navigator.language)
 

@@ -198,10 +198,12 @@ val LocalSetAppLanguage = staticCompositionLocalOf<(AppLanguage) -> Unit> { {} }
 
 @Composable fun tr(text: String): String = translator()(text)
 
-/** The app language as a [java.util.Locale], for dates and units: the system's own (with its region) when the app shows that language. */
-@Composable fun appLocale(): java.util.Locale {
-    val system = LocalSystemTag.current
-    val language = LocalAppLanguage.current.resolved(system)
+/** The app language as a [java.util.Locale], for dates and units ([AppFormat]): the system's own (with its region) when the app shows that language. */
+@Composable fun appLocale(): java.util.Locale = LocalAppLanguage.current.locale(LocalSystemTag.current)
+
+/** [appLocale] where nothing is composed, on a phone whose language is [system]. */
+fun AppLanguage.locale(system: String): java.util.Locale {
+    val language = resolved(system)
     val systemLocale = java.util.Locale.forLanguageTag(system)
     // Keep the system region only when the system really speaks the chosen language (a Dutch device that picked English gets "en").
     val speaksIt = language == AppLanguage.System.resolved(system) && systemLocale.language == language.tag.substringBefore('-')

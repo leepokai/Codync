@@ -1,7 +1,6 @@
 package com.codync.android
 
 import android.content.Context
-import java.text.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +40,6 @@ import com.codync.android.core.statusLabel
 import com.codync.android.core.workflowMatches
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
-import java.util.Date
 import kotlinx.coroutines.CancellationException
 
 /** The Workflows tab, view only: list, one workflow, its runs, or one run, where an approval step is answered. */
@@ -162,7 +160,7 @@ private sealed class WorkflowPage {
     val line = when {
         status == null -> tr("Never run")
         workflow.running != null || ended == null -> tr(status)
-        else -> "${tr(status)} · ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ended))}"
+        else -> "${tr(status)} · ${appFormat().date(ended)}"
     }
     val tint = when (status) {
         "Failed" -> Palette.danger
@@ -216,20 +214,13 @@ private sealed class WorkflowPage {
 internal fun AppState.workflowBotName(id: String?): String? =
     id?.let { wanted -> bots.firstOrNull { it.id == wanted && !it.deleted }?.name }
 
-internal fun workflowStamp(milliseconds: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(milliseconds))
-
-internal fun workflowDuration(startedAt: Long, endedAt: Long): String {
-    val seconds = maxOf(0L, (endedAt - startedAt) / 1000)
-    val minutes = seconds / 60
-    return if (minutes > 0) "${minutes}m ${seconds % 60}s" else "${seconds}s"
-}
+@Composable internal fun workflowDuration(startedAt: Long, endedAt: Long): String = appFormat().length(maxOf(0L, (endedAt - startedAt) / 1000))
 
 @Composable internal fun workflowRunLine(status: String, startedAt: Long, endedAt: Long?): String {
     val label = com.codync.android.core.runStatusLabel(status)
     val ended = endedAt ?: return tr(label)
     return tr("{status} · {time} · {duration}")
         .replace("{status}", tr(label))
-        .replace("{time}", workflowStamp(ended))
+        .replace("{time}", appFormat().dateTime(ended))
         .replace("{duration}", workflowDuration(startedAt, ended))
 }

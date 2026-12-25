@@ -56,7 +56,7 @@ impl Turn {
     /// The turn `token` that `due` stood for. `cut_off`: a restart cut it off.
     pub(super) fn of(due: &Due, token: u64, cut_off: bool) -> Self {
         let (words, apart) = (due.words.clone(), due.apart.clone());
-        Self { cut_off, words, apart, ..Self::new(due.why.clone(), due.question.clone(), token) }
+        Self { words, apart, cut_off, ..Self::new(due.why.clone(), due.question.clone(), token) }
     }
 
     /// Its prompt, made for `told`, brings `brings` beside what its round has: it handles all of that. `left_out`: some
@@ -606,7 +606,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         }
         Ok(Some(question))
     });
-    panel::goes_on(hub, &mut pages, page, seated);
+    panel::goes_on(hub, &mut pages, page, &seated);
     // A card it put up had its alert.
     if (in_group || matches!(of.why, Cause::User | Cause::Choice(_) | Cause::Background) && question.is_none())
         && !cards::is_up(hub, page, side)

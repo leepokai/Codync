@@ -79,7 +79,7 @@ fn last(panel: &Panel, me: &str, name: &impl Fn(&str) -> String) -> String {
         (Stands::Waits, "is still at work and answers later"),
     ] {
         for one in who(&[of]) {
-            how.push_str(&format!(" {one} {what}."));
+            how.extend([" ", &one, " ", what, "."]);
         }
     }
     format!(
@@ -112,7 +112,7 @@ mod tests {
     }
 
     fn said(panel: &Panel, me: &str) -> String {
-        lead(Some(panel), me, true, |id| id.to_uppercase())
+        lead(Some(panel), me, true, str::to_uppercase)
     }
 
     #[test]

@@ -160,7 +160,7 @@ pub(super) fn went(
 const NOBODY: &str = "Nobody had anything to add.";
 
 /// What follows once that is written: whoever takes a message now has a turn coming, and what is over counts.
-pub(super) fn goes_on(hub: &Hub, pages: &mut Pages, page: &str, seated: Seated) {
+pub(super) fn goes_on(hub: &Hub, pages: &mut Pages, page: &str, seated: &Seated) {
     let round = hub.store.open_round(page).ok().flatten();
     for (words, next) in &seated.next {
         if let Some(panel) = round.as_ref().and_then(|round| round.panel(words)) {
@@ -187,7 +187,7 @@ pub(super) fn never_went(hub: &Hub, page: &str, side: &str, words: &[String], st
     let there = members(hub, page);
     match hub.change_rounds(|c| went(c, &there, (page, round.n), side, words, stands)) {
         Ok(seated) => {
-            goes_on(hub, &mut pages, page, seated);
+            goes_on(hub, &mut pages, page, &seated);
             super::go(hub, &mut pages, page);
         }
         Err(error) => {

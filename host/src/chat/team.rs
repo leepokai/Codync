@@ -552,7 +552,7 @@ fn app_of(hub: &Hub, turn: &str) -> Option<StartedBy> {
 fn send_in_group(hub: &Arc<Hub>, from: &str, turn: &str, id: &str, to: &[&str], text: &str) -> Result<Vec<Sent>> {
     let source = visible_bot(hub, from)?;
     ensure!(app_of(hub, turn).is_none(), "a thread an outside app started reaches no groups");
-    let group = conversation::get(&hub.store, id).filter(|group| conversation::is_group(group));
+    let group = conversation::get(&hub.store, id).filter(conversation::is_group);
     let group = group.filter(|group| group.members.contains(&source.id));
     let group = group.ok_or_else(|| anyhow!("no group of yours goes by {id}: list_bots lists the ones you are in"))?;
     if to.is_empty() {

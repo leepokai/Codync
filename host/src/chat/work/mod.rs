@@ -1333,12 +1333,12 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
         return;
     }
     for report in &reports {
-        hand_on(hub, bot, task, as_now(task, report));
+        hand_on(hub, bot, task, &as_now(task, report));
     }
 }
 
 /// `report` of `task` goes to the one place it is for ([`deliver`]).
-fn hand_on(hub: &Hub, bot: &str, task: &Task, report: Report) {
+fn hand_on(hub: &Hub, bot: &str, task: &Task, report: &Report) {
     let chat = report.from.chat.clone();
     let page = match chat.group() {
         Some(page) => Some(page.id.clone()),
@@ -1346,16 +1346,16 @@ fn hand_on(hub: &Hub, bot: &str, task: &Task, report: Report) {
     };
     if let Some(page) = &page {
         if chat.is_own()
-            && let Err(error) = outcome::reported(hub, page, task, &report)
+            && let Err(error) = outcome::reported(hub, page, task, report)
         {
             tracing::warn!(error = format!("{error:#}"), "couldn't record the thread report");
             return;
         }
-        if rounds::report(hub, bot, page, &report) {
+        if rounds::report(hub, bot, page, report) {
             return;
         }
     }
-    conclusion::report_home(hub, bot, page.as_deref(), &report);
+    conclusion::report_home(hub, bot, page.as_deref(), report);
 }
 
 /// The page `bot`'s fork looks at `task` on while it works: the one it was handed out from, else that of the two.

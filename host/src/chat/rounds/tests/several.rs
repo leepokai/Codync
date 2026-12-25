@@ -461,8 +461,10 @@ async fn a_page_of_several_goes_by_all_their_addresses() {
     let at = conversation::address(&talk.hub, &page, &a).unwrap();
     assert_eq!(at, "bot:b,bot:c");
     let found = |at: &str| conversation::at_address(&talk.hub, &a, at).into_iter().map(|p| p.id).collect::<Vec<_>>();
-    assert_eq!((found(&at), found("bot:c, bot:b")), (vec![talk.page.clone()], vec![talk.page.clone()]));
-    assert_ne!(found("bot:b"), [talk.page.clone()], "the page of two is another");
+    for at in [at.as_str(), "bot:c, bot:b"] {
+        assert_eq!(found(at), [talk.page.as_str()]);
+    }
+    assert_ne!(found("bot:b"), [talk.page.as_str()], "the page of two is another");
     let [b, c] = ["b", "c"].map(|id| setup(&talk.hub, id));
     assert_eq!(conversation::among(&talk.hub, &c, &[&a, &b]).unwrap().id, talk.page, "one page, whoever asks first");
 }

@@ -233,7 +233,7 @@ pub(super) fn more_talks(out: &mut Built, talks: Talks<'_>, width: usize) {
 /// What led to the answer above it: "3 steps ›". Open, the steps come under it.
 pub(super) fn led_to_it(out: &mut Built, app: &App, line: &Steps<'_>, width: usize) {
     let from = out.lines.len();
-    let count = line.steps.len();
+    let count = line.rows.len();
     let label = match count {
         1 => tr("1 step").into_owned(),
         _ => fill(&tr("{count} steps"), &[("count", &count.to_string())]),
@@ -241,7 +241,7 @@ pub(super) fn led_to_it(out: &mut Built, app: &App, line: &Steps<'_>, width: usi
     let click = Click::Fold { id: line.id(), what: Unfolded::Steps, count };
     fold_line(out, &label, line.open, click, width);
     if line.open {
-        for (e, depth) in nested(&line.steps, |e| e) {
+        for (e, depth) in nested(&line.rows, |e| e) {
             push_nested(&mut out.lines, app, e, depth + 1, width, false);
         }
     }

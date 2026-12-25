@@ -72,7 +72,7 @@ pub(super) fn fold_talks<'a, T>(
 #[derive(Debug)]
 pub struct Steps<'a> {
     answer: &'a Entry,
-    pub steps: Vec<&'a Entry>,
+    pub rows: Vec<&'a Entry>,
     pub open: bool,
 }
 
@@ -106,7 +106,7 @@ impl<'a> Led<'a> {
         let mut steps = self.0.remove(author)?;
         steps.retain(|step| step.turn == answer.turn);
         let open = opened.contains(&steps_id(answer));
-        (!steps.is_empty()).then_some(Steps { answer, steps, open })
+        (!steps.is_empty()).then_some(Steps { answer, rows: steps, open })
     }
 }
 
@@ -291,7 +291,7 @@ mod tests {
                 Item::Entry(_) | Item::Runs { .. } => "said".to_owned(),
                 Item::Conversation(e) => e.id.clone(),
                 Item::Talks(talks) => format!("{} more", talks.count),
-                Item::Steps(steps) => format!("{} steps", steps.steps.len()),
+                Item::Steps(steps) => format!("{} steps", steps.rows.len()),
             };
             group(&refs, RUNS, opened).iter().map(name).collect()
         };
@@ -323,7 +323,7 @@ mod tests {
             let name = |item: &Item<'_>| match item {
                 Item::Entry(e) => e.id.clone(),
                 Item::Steps(line) => {
-                    let steps: Vec<&str> = line.steps.iter().map(|e| e.id.as_str()).collect();
+                    let steps: Vec<&str> = line.rows.iter().map(|e| e.id.as_str()).collect();
                     format!("{}{}", if line.open { "open: " } else { "" }, steps.join(" "))
                 }
                 other => format!("{other:?}"),

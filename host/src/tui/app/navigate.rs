@@ -268,7 +268,7 @@ impl App {
         let Some(pick) = self.pick.clone() else { return false };
         let fold = self.chat_items(bot).into_iter().find_map(|item| match item {
             Item::Talks(talks) if talks.id() == pick => Some((Unfolded::Talks, talks.count)),
-            Item::Steps(line) if line.id() == pick => Some((Unfolded::Steps, line.steps.len())),
+            Item::Steps(line) if line.id() == pick => Some((Unfolded::Steps, line.rows.len())),
             Item::Entry(e) if e.id == pick && e.carries() > 0 => Some((Unfolded::Records, e.carries())),
             _ => None,
         });

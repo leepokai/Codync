@@ -98,7 +98,7 @@ async fn a_bot_posts_in_its_group_from_its_own_chat() {
     hears(&host, &members[0], "Told them.").await;
     all_settled(&host).await;
     assert_eq!(finals(&host, &group).await, ["The release is out."]);
-    assert!(prompts(&host, &members[1]).is_empty());
+    assert_eq!(prompts(&host, &members[1]).len(), 0);
 }
 
 /// Members ask each other on and on until the user's limit; the answer to the user is the first round.

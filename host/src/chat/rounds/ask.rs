@@ -182,7 +182,9 @@ pub fn ask_each(hub: &Hub, asks: &[Ask<'_>]) -> Result<Vec<Question>> {
     })?;
     let here: Vec<&Question> = questions.iter().filter(|question| question.letter.is_none()).collect();
     if !here.is_empty() {
-        here.iter().for_each(|question| pages.page(ask.page).add(Due::asked(question, here.len() > 1)));
+        for question in &here {
+            pages.page(ask.page).add(Due::asked(question, here.len() > 1));
+        }
         go(hub, &mut pages, ask.page);
     }
     drop(pages);

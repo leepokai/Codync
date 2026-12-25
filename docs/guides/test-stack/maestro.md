@@ -51,7 +51,7 @@ Start `tools/maestro-run.mjs` when you need it, from any worktree and on either 
 
 The iPhone's [pictures](../ui-screenshots.md) take their place in the same queue while their simulator runs, as one phone.
 
-`--minutes <n>` ends a run that long after its turn came. Give that rather than a `timeout` around the command, which would count the wait. An agent starts it [through `run-long.py`](../clean-code/waiting.md#waiting-for-anything-else), whose `--limit` counts the wait too: leave room for both.
+`--minutes <n>` ends a run that long after its turn came. Give that rather than a `timeout` around the command, which would count the wait. An agent starts it [through `run-long.py`](../clean-code/waiting.md#waiting-for-anything-else), whose `--limit` doesn't count the wait either.
 
 A run that is stopped takes Maestro's driver off the phone, puts the simulator's settings back and leaves the queue. One that was killed outright can't: its place is free as soon as another run looks, and the next run on its phone first ends what it left there: its Maestro, or, when that was killed too, the `xcodebuild` that would start the old iPhone driver again in the middle of the new one's start.
 

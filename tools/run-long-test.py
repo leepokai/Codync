@@ -1,5 +1,6 @@
 """Self-check for run-long.py: python3 tools/run-long-test.py"""
 
+import json
 import os
 import pathlib
 import re
@@ -125,8 +126,23 @@ pid_in(first)
 code, out, _ = call("--budget", "4", "--limit", "3", "--", f"cargo test {second}")
 assert code == 2 and 'queued="Waiting for its turn, 0 ahead of it: cargo build' in out and not second.exists(), out
 waits = folder(out)
+# A turn that doesn't come within --queue-limit ends the run where it waits, and the log names who runs.
+code, out, _ = call("--queue-limit", "2", "--", f"cargo test {third}")
+assert code == 1 and out.startswith("RUN no_turn waited=2s ") and ": cargo build" in out and not third.exists(), out
+# What takes its turn itself, as a flow run does, isn't charged for the wait either, and a step's clock leaves it out.
+tree = pathlib.Path(TMP.name, "tree")
+(tree / ".git").mkdir(parents=True)
+CLOCK, QUEUE = (shlex.quote(str(pathlib.Path(SCRIPT).with_name(name))) for name in ("step-clock.py", "work-queue.mjs"))
+subprocess.run(f"{sys.executable} {CLOCK} start e2e:1 1", shell=True, cwd=tree, check=True, capture_output=True)
+own = pathlib.Path(TMP.name, "own.sh")
+own.write_text(f"node {QUEUE} take --for $$ --label flows; echo in turn; until [ -e {TMP.name}/own.go ]; do sleep 0.1; done")
+code, out, _ = call("--budget", "6", "--limit", "3", "--", f"bash {own}", cwd=tree)
+assert code == 2 and 'queued="Waiting for its turn, ' in out and 'step="e2e:1 worked=0m left=' in out, out
+flows = folder(out)
+spans = [json.loads(line) for line in (tree / ".git" / "step-clock.jsonl").read_text().splitlines()[1:]]
+assert 3 < sum(until - since for since, until in spans) < 8, spans
 code, out, _ = call("--budget", "0", "--", f"cargo clippy {third}")
-until(lambda: "1 ahead of it (cargo test" in pathlib.Path(folder(out), "log").read_text(), "the third says who is ahead")
+until(lambda: "2 ahead of it (cargo test" in pathlib.Path(folder(out), "log").read_text(), "the third says who is ahead")
 assert call("--stop", folder(out))[1].startswith("RUN stopped ") and not third.exists()
 assert call("--", "echo cargo")[0] == 0 and call("--", "while [ -z 'cargo build' ]; do :; done")[0] == 0
 first.with_suffix(".go").touch()
@@ -134,6 +150,9 @@ assert call("--wait", folder(holder))[0] == 0
 pid_in(second)
 code, out, _ = call("--wait", waits)
 assert code == 1 and out.startswith("RUN timed_out limit=3s "), out
+# Once its turn has come, its limit counts.
+code, out, _ = call("--wait", flows)
+assert code == 1 and out.startswith("RUN timed_out limit=3s ") and "in turn" in out, out
 # A run that needs the computer to itself, and what it starts itself.
 assert call("--alone", "--", f"touch {third}.go; cargo build {third}")[0] == 0 and third.exists()
 

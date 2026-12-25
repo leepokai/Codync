@@ -9,12 +9,14 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.TaskWords
@@ -29,8 +31,9 @@ import kotlinx.coroutines.CancellationException
 @Composable internal fun TaskWordsSheet(bot: Bot, task: WorkTask, store: AppStore) {
     var words by remember(task.id) { mutableStateOf<TaskWords?>(null) }
     var error by remember(task.id) { mutableStateOf<String?>(null) }
+    var attempt by remember(task.id) { mutableIntStateOf(0) }
     // Read again as more is said meanwhile; counted once, as it opens.
-    LaunchedEffect(task.id, task.later) {
+    LaunchedEffect(task.id, task.later, attempt) {
         try {
             words = store.taskWords(bot.id, task.id, opened = words == null)
         } catch (cancelled: CancellationException) { throw cancelled }
@@ -48,7 +51,10 @@ import kotlinx.coroutines.CancellationException
                         for (said in read.later) row { SaidWords(said, bot.name) }
                     }
                 }
-                failure != null -> Text(tr(failure), style = Type.footnote, color = Palette.danger)
+                failure != null -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+                    SelectionContainer { Text(tr(failure), style = Type.footnote, color = Palette.danger, textAlign = TextAlign.Center) }
+                    SecondaryButton("Try again") { error = null; attempt++ }
+                }
                 else -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner(14.dp) }
             }
         }

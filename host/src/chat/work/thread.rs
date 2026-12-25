@@ -156,6 +156,8 @@ pub(super) fn start_again(task: &mut Task) {
 pub(super) fn reopen(hub: &Hub, owner: &BotConfig, task: &mut Task, thread: &mut BotConfig) -> Result<()> {
     if task.status.ended() {
         take_up(hub, owner, task, thread)?;
+        // What waited for it when it was stopped was stopped with it: the message is what it goes on with.
+        later::waiting(task);
     } else {
         folder_again(hub, owner, task, thread)?;
     }
@@ -177,7 +179,8 @@ pub(super) fn give(hub: &Arc<Hub>, task: &mut Task, thread: &BotConfig) -> Resul
         data
     } else {
         let mut data = Passed::Told.data(&text);
-        data[KEPT] = words.len().into();
+        // The user's own a new session is told apart (`later::before`), so they don't count.
+        data[KEPT] = words.iter().filter(|later| later.by != By::User).count().into();
         super::exchange::from_bot(hub, thread, task, &mut data)?;
         data
     };

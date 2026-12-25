@@ -146,7 +146,7 @@ mod tests {
         let told = told(before(&task, 1)).join("\n");
         assert!(!told.contains("the desk says yes") && told.contains("ship it"), "{told}");
         take_back(&mut task, "skip the API");
-        assert!(by(&task, &By::User).is_empty());
+        assert_eq!(by(&task, &By::User), Vec::<String>::new());
     }
 
     #[test]
@@ -158,6 +158,6 @@ mod tests {
         note_waiting(&mut task, By::Bot, "one");
         note_waiting(&mut task, By::Bot, "two");
         assert_eq!(waiting(&mut task).iter().map(|later| later.text.as_str()).collect::<Vec<_>>(), ["one", "two"]);
-        assert!(waiting(&mut task).is_empty());
+        assert_eq!(waiting(&mut task), Vec::new());
     }
 }

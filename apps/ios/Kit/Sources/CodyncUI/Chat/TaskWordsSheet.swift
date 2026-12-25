@@ -10,6 +10,8 @@ struct TaskWordsSheet: View {
     @Environment(BotStore.self) private var model
     @State private var words: TaskWords?
     @State private var error: String?
+    /// Bumped by Try again, to read them once more.
+    @State private var attempt = 0
     /// Counted once, as it opens; read again as more is said meanwhile.
     @State private var counted = false
 
@@ -29,7 +31,19 @@ struct TaskWordsSheet: View {
                         .accessibilityIdentifier("task-later")
                     }
                 } else if let error {
-                    Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger).textSelection(.enabled)
+                    VStack(spacing: Space.s8) {
+                        Text(L10n.tr(error))
+                            .font(.footnote)
+                            .foregroundStyle(Palette.danger)
+                            .multilineTextAlignment(.center)
+                            .textSelection(.enabled)
+                        Button(L10n.tr("Try again")) {
+                            self.error = nil
+                            attempt += 1
+                        }
+                        .buttonStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
                 } else {
                     Spinner(size: 14).accessibilityLabel(L10n.tr("Loading")).frame(maxWidth: .infinity)
                 }
@@ -37,7 +51,7 @@ struct TaskWordsSheet: View {
         }
         .background(Palette.background)
         .presentationDetents([.medium, .large])
-        .task(id: task.later) { await load() }
+        .task(id: [task.later, attempt]) { await load() }
     }
 
     private func load() async {

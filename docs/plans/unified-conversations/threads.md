@@ -11,11 +11,12 @@ everywhere. How it works: [new words for work](../../features/work/updates.md).
 | What does a task keep of what is said about it? | One list: who, when, the words. A fork's words count as its bot's. Words that were held to a level aren't kept, and what a talk handed on is in its record | One place to read, and a later session never reads held words as free ones |
 | Ended work with new words: when does it start? | It waits, last in line, with its thread and its earlier result, and gets all its new words as one message. A host that dies between start and message puts it back | A full bot isn't a reason to refuse, and the words arrive once |
 | The user writes in its thread meanwhile? | Takes it up at once | Their words never wait for a seat |
-| Stop on it? | Stopped, with its earlier result. Drop does the same | The result was already there, and the thread still is |
+| Stop on it? | Stopped, with its earlier result, and the words that waited stay out of what the user then writes there. Drop does the same | The result was already there, and the thread still is |
 | Which brakes hold it? | Usage and rounds, as for new work. A full bot no longer does, except for another bot's late answer, until part 4 | It is one more step of a chain without the user |
 | Words while the user talks in that thread? | Go into the running turn, and the task owes a report again | The user's talk there doesn't take the task from whoever handed it out |
 | Words that the user had their bot say? | Count the rounds from one again | The user is in the chain |
-| Several places gave a task words: who hears the report? | Each once | Everyone who asked gets the outcome |
+| Several places gave a task words: who hears the report? | Each once. The bot's fork on its page with that thread counts as the bot's chat, whose report goes to that page | Everyone who asked gets the outcome, and nobody twice |
+| A bot changes the work of the thread whose question it answers? | The answer doesn't wait for that work | The thread would wait for itself |
 | `send_message` to a bot's own thread in which states? | Every one with a thread. A task without one has nobody to ask, and the refusal names `update_task` | A question must never change the work |
 | And for an outside party? | The same for the threads it started; others answer only while they work | It has no right to old work of others |
 | `update_task` and unread records? | The records go first | The words may rest on them |

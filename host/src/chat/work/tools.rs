@@ -152,7 +152,7 @@ pub fn tools() -> Vec<Value> {
             "description": "Give a task in your event box new words: what changes, or what it should also know. One that waits has them as part of its brief. One that is working reads them at its next step and goes on in the same session. One that ended, or that you stopped, is taken up again by its thread once there is room, and reports to you again; one the user stopped, only they start again. The thread reads this in the middle of its work, so say all of it in one call, once it is decided: what changes, what stays as it was, and what to finish first. To ask a thread something, or to talk a change through before you decide it, use send_message to thread:<taskId> instead: its copy answers while it works on.",
             "inputSchema": {"type": "object", "properties": {
                 "task": {"type": "string", "description": "The task's id."},
-                "text": {"type": "string", "description": "The new words, standing alone: the thread sees nothing of this chat."},
+                "text": {"type": "string", "description": "The new words, standing alone: the thread sees nothing said in this chat since it began."},
                 "title": {"type": "string", "description": "A new title, only when the old one no longer fits the work. A name the user gave stays."},
             }, "required": ["task", "text"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": false},

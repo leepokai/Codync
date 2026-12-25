@@ -17,7 +17,9 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<()> {
     let mut chats = HashMap::new();
     for (key, data) in texts(tx, "SELECT k, v FROM kv WHERE k GLOB 'work.*'")? {
         let Ok(mut tasks) = serde_json::from_str::<Vec<Value>>(&data) else { continue };
-        tasks.iter_mut().for_each(|task| task_moves(task, &mut chats));
+        for task in &mut tasks {
+            task_moves(task, &mut chats);
+        }
         tx.execute("UPDATE kv SET v = ?2 WHERE k = ?1", params![key, Value::from(tasks).to_string()])?;
     }
     for (row, data) in texts(tx, "SELECT CAST(rowid AS TEXT), data FROM thread_archive")? {

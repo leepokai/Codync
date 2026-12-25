@@ -317,7 +317,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let own_approval = tasks::keeps_own(&task, &own);
             let runs_on = on.as_ref().map(|on| on.agent.clone());
             let plan = super::plan::row_fields(&hub.store, &task, status);
-            let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
+            let mut row = tasks::row(&task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
             if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
             }

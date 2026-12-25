@@ -190,6 +190,18 @@ async fn route(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// An agent that calls it as its listing says is never refused for a field.
+    #[test]
+    fn it_takes_every_field_it_is_listed_with() {
+        let tools = outbox::tools();
+        let listed = tools[0]["inputSchema"]["properties"].as_object().expect("its fields");
+        for field in listed.keys() {
+            let mut args = json!({"to": "bot:x", "text": "x"});
+            args[field] = "x".into();
+            assert!(serde_json::from_value::<Message>(args).is_ok(), "{field}");
+        }
+    }
+
     #[test]
     fn recipients_and_actions_are_explicit() {
         for bad in [

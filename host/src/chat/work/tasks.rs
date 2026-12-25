@@ -707,11 +707,17 @@ impl Task {
         self.asked_from.clone()
     }
 
-    /// It is asked for from `place` too, in the round that goes on.
+    /// It is asked for from `place` too, in the round that goes on. A chat is one place whatever it is called now, and is
+    /// brought its report once for each question it is for, or once when it is for none.
     pub(super) fn asked_too(&mut self, place: AskedFrom) {
         let mut places = self.places();
-        if !places.contains(&place) {
-            places.push(place);
+        let there = |p: &AskedFrom| p.chat.group().map(|g| &g.id) == place.chat.group().map(|g| &g.id);
+        let covered = places.iter().any(|p| there(p) && (place.question.is_none() || p.question == place.question));
+        if !covered {
+            match places.iter_mut().find(|p| there(p) && p.question.is_none()) {
+                Some(open) => open.question = place.question,
+                None => places.push(place),
+            }
         }
         self.asked_from = places;
     }
@@ -763,7 +769,7 @@ impl Task {
         self.reply_to = ReplyTo::Source;
         self.stopped_by = None;
         // Its new thread's first prompt has all that was said.
-        self.later.iter_mut().for_each(|later| later.waits = false);
+        super::later::waiting(self);
         self.started_at = None;
         self.began = false;
         self.new_round();
@@ -1130,7 +1136,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             let card = (status == Status::NeedsYou)
                 .then(|| super::task_card::of(&waiting, &task_id, task.thread.as_deref()))
                 .flatten();
-            let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
+            let mut row = row(&task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
             if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
             }
@@ -1235,7 +1241,7 @@ fn on_fallback(store: &Store, thread: &BotConfig, on: &BotConfig, step: usize) -
 /// One of a bot's `work` rows: `task` as it reads now, `cwd` the folder of its thread bot and `runs_on` the agent
 /// its thread runs on (or will), when known.
 pub(super) fn row(
-    task: Task,
+    task: &Task,
     status: Status,
     activity: &str,
     wait: Option<Wait>,
@@ -1243,7 +1249,7 @@ pub(super) fn row(
     cwd: Option<&String>,
     runs_on: Option<String>,
 ) -> Value {
-    let folder = folder_of(&task, cwd);
+    let folder = folder_of(task, cwd);
     let writable = cwd.is_some();
     let mut row = json!({
         "id": task.id, "title": task.title, "status": status, "activity": activity, "thread": task.thread,
@@ -1291,7 +1297,7 @@ pub(super) fn row(
         row["stoppedBy"] = json!(task.stopped_by.unwrap_or(Party::User));
     }
     // How often something was said about it since: its details (`taskWords`) are read again when that changes.
-    let later = super::later::wire(&task).len();
+    let later = super::later::wire(task).len();
     if later > 0 {
         row["later"] = later.into();
     }
@@ -1590,7 +1596,7 @@ mod tests {
         let task = || Task::waiting("t", "b", None, None, 0);
         let own = super::super::plain::own_folder(&uuid::Uuid::new_v4().to_string()).expect("an own folder");
         let own = own.to_string_lossy().into_owned();
-        let row = |cwd: &String| row(task(), Status::Done, "", None, false, Some(cwd), None);
+        let row = |cwd: &String| row(&task(), Status::Done, "", None, false, Some(cwd), None);
         assert_eq!((row(&own)["folder"].as_str(), row(&own)["ownFolder"].as_bool()), (Some(own.as_str()), Some(true)));
         assert!(row(&"/p/app".to_owned()).get("ownFolder").is_none(), "a folder the user picked is named as it is");
     }
@@ -1723,7 +1729,7 @@ mod tests {
         .expect("a task");
         let saved = serde_json::to_value(&task).expect("saved");
         assert_eq!(saved["pull"]["state"], "merged", "it outlives the host");
-        let shown = row(task, Status::Done, "", None, false, None, None);
+        let shown = row(&task, Status::Done, "", None, false, None, None);
         assert_eq!(
             shown["pr"],
             json!({"number": 7, "url": "https://github.com/o/r/pull/7", "state": "merged", "checks": "failing"})
@@ -1732,7 +1738,7 @@ mod tests {
             "id": "j", "title": "t", "brief": "b", "status": "done", "order": 1, "createdAt": 0,
         }))
         .expect("a task from before pull requests");
-        assert!(row(none, Status::Done, "", None, false, None, None).get("pr").is_none());
+        assert!(row(&none, Status::Done, "", None, false, None, None).get("pr").is_none());
     }
 
     #[test]

@@ -25,6 +25,10 @@ It depends on the task alone (`work/update.rs`):
   what comes.
 - **Taking up ended work** counts as one more [hop](../bot-collaboration.md#limits) and stops at the same brakes as
   `add_task` (`usage`, `rounds`). A bot with no thread free isn't a reason to refuse: the task waits.
+- **Whoever asked for the change** is brought the report too, once a chat, whatever that chat is called by then
+  (`Task::asked_from`). A fork on the bot's page with that thread counts as the bot's chat.
+- **Words that waited for a place** when the user stopped the task are stopped with it: what the user then writes in the
+  thread is what it goes on with.
 - **What was talked about before** comes first: the records the thread hasn't read are read with the words.
 - **Who may.** The bot, for its own tasks and its plans, never for a thread the user started. The bot's forks may too,
   unless their turn is [held to a level](../../architecture/permissions.md): such a turn adds, updates and steers

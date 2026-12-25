@@ -43,7 +43,7 @@ pub fn tools() -> [Value; 2] {
 }
 
 pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result<Value> {
-    if let Some(thread) = hub.store.bot(bot)?.map(|row| row.config).filter(|cfg| cfg.in_box()) {
+    if let Some(thread) = hub.store.bot(bot)?.map(|row| row.config).filter(BotConfig::in_box) {
         return name_thread(hub, thread, name, args["name"].as_str().unwrap_or_default()).await;
     }
     let (field, value, notice) = match name {

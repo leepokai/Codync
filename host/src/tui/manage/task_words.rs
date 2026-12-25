@@ -113,6 +113,8 @@ impl App {
         for o in &mut self.overlays {
             if let Overlay::TaskWords(p) = o
                 && p.task == task
+                // A read that fails takes nothing away that is there.
+                && !(answer.is_err() && matches!(p.fetched, WordsFetched::Loaded { .. }))
             {
                 p.fetched = fetched.clone();
             }
@@ -191,6 +193,11 @@ mod tests {
         assert_eq!((page(&app).task.as_str(), &page(&app).fetched), ("q", &WordsFetched::Loading));
         let first = next_request(&mut host).await;
         assert!(first.starts_with("POST /api/taskWords") && first.contains(r#""opened":true"#), "{first}");
+        app.task_words_read("q", Err("offline"));
+        assert_eq!(page(&app).fetched, WordsFetched::Failed("offline".into()));
+        key(&mut app, 'r');
+        assert_eq!(page(&app).fetched, WordsFetched::Loading);
+        next_request(&mut host).await;
         let words = json!({"by": "routine", "at": 5, "brief": "Write them.",
             "later": [{"by": "app", "name": "Linear", "at": 7, "text": "the API too"}, {"by": "user", "text": "short"}]});
         app.task_words_read("q", Ok(&words));
@@ -203,9 +210,7 @@ mod tests {
         let again = next_request(&mut host).await;
         assert!(again.starts_with("POST /api/taskWords") && again.contains(r#""opened":false"#), "new words: {again}");
         app.task_words_read("q", Err("offline"));
-        assert_eq!(page(&app).fetched, WordsFetched::Failed("offline".into()));
-        key(&mut app, 'r');
-        assert_eq!(page(&app).fetched, WordsFetched::Loading);
+        assert!(matches!(page(&app).fetched, WordsFetched::Loaded { .. }), "what is there stays");
         app.on_key(KeyEvent::from(KeyCode::Esc));
         assert!(matches!(app.overlays.last(), Some(Overlay::Help(_))), "esc: back to where it opened");
 

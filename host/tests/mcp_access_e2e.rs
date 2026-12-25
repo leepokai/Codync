@@ -354,6 +354,16 @@ async fn the_side_session_of_a_thread_an_app_didnt_start_answers_it() {
     assert!(answer["reply"].as_str().is_some_and(|b| b.contains("what will you change?")), "{answer}");
     let side = session_modes(&host, &bot, "<outside_app");
     assert_eq!(side.last().map(String::as_str), Some("default"), "its side session was held to Ask: {side:?}");
+    // The name this tool had asks a thread another app started too: only its own takes words for its work.
+    let (other, _) = app_all_threads(&host, "AppY", "allow").await;
+    let launch = json!({"botId": bot, "message": "Theirs"});
+    let theirs = host.call("agentCall", call(&other, "thread_launch", launch)).await["thread"].clone();
+    task(&host, &bot, theirs["taskId"].as_str().expect("a task id"), |t| t["status"] == "done").await;
+    let old = call(&token, "thread_send", with(&theirs, json!({"message": "which branch?"})));
+    assert!(
+        host.refused("agentCall", old).await.contains("has ended"),
+        "it is asked, as any thread that isn't its own"
+    );
     let working = task(&host, &bot, &id, |t| t["status"] == "working").await;
 
     // The thread shows a capsule that leads to their conversation, and none of its words as a message of its own.

@@ -186,7 +186,7 @@ pub fn answer(hub: &Arc<Hub>, asker: &Asker, answer: &Answer<'_>) -> bool {
             if let Some(thread) = &thread {
                 hub.work.carry(thread, hops);
             }
-            if matches!(told, tell::Told::Reopened { .. }) { Went::Reopened } else { Went::Thread }
+            if matches!(told, tell::Told::Reopened) { Went::Reopened } else { Went::Thread }
         }
         Err(error) => {
             tracing::info!(task = id, error = format!("{error:#}"), "a thread couldn't take a bot's answer");

@@ -5,7 +5,7 @@
 
 use super::external::{Asked, StartedBy, Target};
 use super::later::{By, note, note_waiting};
-use super::tasks::{self, AskedFrom, Kind, Party, ReplyTo, Status, Task};
+use super::tasks::{self, AskedFrom, Kind, Party, ReplyTo, Status, Task, TaskChat};
 use super::tell::{Passed, followed_by};
 use super::thread::{self, Author, Refused, bots_own, post_to, take_up, thread_of};
 use crate::agent::bot::Cmd;
@@ -58,10 +58,11 @@ pub(super) fn update(hub: &Arc<Hub>, owner: &BotConfig, id: &str, update: &Updat
         may_change(&named)?;
         let next = followed_by(tasks, &named);
         let task = tasks::find(tasks, next.as_deref().unwrap_or(id))?;
+        let from = asked_from(hub, bot, task, &update.from);
         let (updated, steer) = match task.status {
             Status::Waiting => {
                 note_waiting(task, By::Bot, update.text);
-                task.asked_too(update.from.clone());
+                task.asked_too(from);
                 (Updated::Waiting, None)
             }
             // One that waits on the user (never saved so) works all the same.
@@ -70,10 +71,9 @@ pub(super) fn update(hub: &Arc<Hub>, owner: &BotConfig, id: &str, update: &Updat
                 // The user talked to it there since its last report: from here on it owes one again.
                 if task.reply_to == ReplyTo::Thread {
                     task.reply_to = ReplyTo::Source;
-                    task.asked_from.clear();
-                    task.asked_from.push(update.from.clone());
+                    task.asked_from = vec![from];
                 } else {
-                    task.asked_too(update.from.clone());
+                    task.asked_too(from);
                 }
                 let mut data = Passed::Told.data(update.text);
                 super::exchange::from_bot(hub, &thread, task, &mut data)?;
@@ -88,7 +88,7 @@ pub(super) fn update(hub: &Arc<Hub>, owner: &BotConfig, id: &str, update: &Updat
                 task.order = last;
                 task.hops = hops;
                 task.reply_to = ReplyTo::Source;
-                task.asked_from = vec![update.from.clone()];
+                task.asked_from = vec![from];
                 note_waiting(task, By::Bot, update.text);
                 (Updated::Ended, None)
             }
@@ -108,6 +108,22 @@ pub(super) fn update(hub: &Arc<Hub>, owner: &BotConfig, id: &str, update: &Updat
         super::dispatch(hub, bot);
     }
     Ok((task, updated))
+}
+
+/// `from` as `task` of `bot` keeps it. The bot's fork on its page with the task's own thread stands where the bot's chat
+/// does, whose report that page is brought too; and what that thread itself asked there can't wait for its work.
+fn asked_from(hub: &Hub, bot: &str, task: &Task, from: &AskedFrom) -> AskedFrom {
+    let mut place = from.clone();
+    let Some(thread) = task.thread.as_deref() else { return place };
+    let page = place.chat.group().and_then(|page| conversation::get(&hub.store, &page.id));
+    if page.is_some_and(|page| [bot, thread].iter().all(|side| page.members.iter().any(|member| member == side))) {
+        place.chat = TaskChat::Own;
+    }
+    let asker = |id: &str| hub.store.question(id).ok().flatten().map(|question| question.asker);
+    if place.question.as_deref().and_then(asker).as_deref() == Some(thread) {
+        place.question = None;
+    }
+    place
 }
 
 /// Whether the bot may give `task` new words: not the user's own thread, nor work the user stopped, nor a routine's run
@@ -343,7 +359,7 @@ pub(super) mod tests {
         assert_eq!(told(&hub, "i2", "without the cache").expect("told"), Updated::Waiting);
         let docs = task(&hub, "i2");
         assert_eq!((docs.status, docs.thread.as_deref()), (Status::Waiting, Some("thread-2")), "it keeps its thread");
-        assert!(posted(&hub, "thread-2").is_empty());
+        assert_eq!(posted(&hub, "thread-2"), Vec::<String>::new());
 
         let owner = hub.store.bot("b1").expect("read").expect("saved").config;
         hub.store.save_bot(&BotConfig { max_threads: Some(2), ..owner }).expect("saved");
@@ -371,7 +387,120 @@ pub(super) mod tests {
         let update = Update { chat: "b1", text: "for the desk", from: elsewhere, by_user: false };
         super::update(&hub, &owner, "i1", &update).expect("told");
         assert!(task(&hub, "i1").is_for("q"), "that question waits for its report too");
-        assert_eq!(task(&hub, "i1").places().len(), 2);
+        assert_eq!(task(&hub, "i1").places().len(), 1, "the chat is brought it once");
+    }
+
+    /// The chat hands work out and its fork on the page with that thread changes it, by which time the page goes by the
+    /// task's new title: one place, brought one report. A question of another page's is a report of its own.
+    #[tokio::test]
+    async fn a_page_that_asks_twice_is_brought_the_report_once() {
+        let hub = boxed(None, &["thread-1"], &json!([row("i1", "working", Some("thread-1"), &json!({}))]));
+        let page = conversation::handed(&hub, "b1", "thread-1", "i1").expect("their page");
+        let at = |id: &str, name: &str| TaskChat::Group(tasks::FromGroup { id: id.into(), name: name.into() });
+        let owner = hub.store.bot("b1").expect("read").expect("saved").config;
+        let tell = |chat: TaskChat| {
+            let from = AskedFrom { chat, question: None };
+            update(&hub, &owner, "i1", &Update { chat: "b1", text: "go", from, by_user: false }).expect("told");
+            task(&hub, "i1").places().len()
+        };
+        assert_eq!(tell(at(&page.id, "Docs")), 1, "the page its chat's report goes to");
+        assert_eq!(tell(at("other", "Docs")), 2);
+        assert_eq!(tell(at("other", "Docs and tests")), 2, "the same one by its new name");
+    }
+
+    /// A thread asks its bot, whose fork answers and changes that thread's work on the way: the answer doesn't wait for
+    /// the work, which waits for it.
+    #[tokio::test]
+    async fn an_answer_to_a_thread_never_waits_for_that_threads_own_work() {
+        let hub = boxed(None, &["thread-1"], &json!([row("i1", "working", Some("thread-1"), &json!({}))]));
+        let page = conversation::handed(&hub, "b1", "thread-1", "i1").expect("their page");
+        for (id, asker) in [("theirs", "thread-1"), ("another", "b2")] {
+            let question = json!({"id": id, "page": page.id, "round": 1, "entry": "e", "asker": asker, "name": "Mika",
+                "recipient": "b1", "state": "waiting", "via": "ownThread", "back": {"to": "bot", "bot": "b1"}, "hops": 1, "askedAt": 1});
+            let question = serde_json::from_value(question).expect("a question");
+            hub.store.change_rounds(|c| c.save(&question)).expect("saved");
+        }
+        let owner = hub.store.bot("b1").expect("read").expect("saved").config;
+        for (id, waits) in [("theirs", false), ("another", true)] {
+            let from = AskedFrom { question: Some(id.into()), ..AskedFrom::default() };
+            update(&hub, &owner, "i1", &Update { chat: "b1", text: "go", from, by_user: false }).expect("told");
+            assert_eq!(task(&hub, "i1").is_for(id), waits, "{id}");
+        }
+    }
+
+    /// Words that waited for a place are stopped with their task: what the user writes in its thread is what it goes on
+    /// with, and a restart then doesn't put it back in line for them.
+    #[tokio::test]
+    async fn words_the_user_stopped_dont_come_back_once_they_write_there() {
+        let hub = boxed(
+            Some(1),
+            &["thread-1", "thread-2"],
+            &json!([
+                row("i1", "working", Some("thread-1"), &json!({})),
+                row("i2", "done", Some("thread-2"), &json!({"result": "Done."})),
+            ]),
+        );
+        assert_eq!(told(&hub, "i2", "without the cache").expect("told"), Updated::Ended);
+        super::super::steer::stop_by(&hub, "b1", Some("i2"), Party::User).expect("stopped");
+        assert_eq!((task(&hub, "i2").status, task(&hub, "i2").result.as_deref()), (Status::Stopped, Some("Done.")));
+        thread::message(&hub, "b1", "i2", "just the docs", &[], "n1").expect("sent");
+        assert_eq!(task(&hub, "i2").status, Status::Working);
+        assert!(!task(&hub, "i2").later.iter().any(|later| later.waits), "nothing waits to be given");
+        let read = hub.store.history("thread-2", i64::MAX, 20).expect("its transcript");
+        assert!(!read.iter().any(|entry| entry.data.to_string().contains("without the cache")));
+    }
+
+    /// A message made of what the bot and the user said counts the bot's alone, as the session that is told the rest
+    /// ahead of it does: nothing is lost.
+    #[tokio::test]
+    async fn a_new_session_misses_no_words_when_the_users_wait_beside_the_bots() {
+        let said = json!([{"by": {"kind": "bot"}, "text": "earlier"}]);
+        let hub = boxed(
+            Some(1),
+            &["thread-1", "thread-2"],
+            &json!([
+                row("i1", "working", Some("thread-1"), &json!({})),
+                row("i2", "done", Some("thread-2"), &json!({"later": said})),
+            ]),
+        );
+        told(&hub, "i2", "again").expect("told");
+        tasks::change(&hub, "b1", |tasks| {
+            note_waiting(tasks::find(tasks, "i2")?, By::User, "that one first");
+            Ok(())
+        })
+        .expect("saved");
+        super::super::steer::stop_by(&hub, "b1", Some("i1"), Party::User).expect("a place is free");
+        super::super::dispatch(&hub, "b1");
+        let read = hub.store.history("thread-2", i64::MAX, 20).expect("its transcript");
+        let given = read.iter().find(|entry| entry.data["relay"] == true).expect("given");
+        assert_eq!(given.data["text"], "again\n\nthat one first");
+        let now = task(&hub, "i2");
+        let ahead = later::before(&now, Passed::kept([&given.data].into_iter())).into_iter();
+        assert_eq!(ahead.map(|later| later.text.as_str()).collect::<Vec<_>>(), ["earlier", "that one first"]);
+    }
+
+    /// An app that interrupts a turn while the user's Stop has ended the task, or whose thread goes on after it, can't
+    /// start again what the user stopped.
+    #[tokio::test]
+    async fn an_apps_interrupt_never_makes_the_users_stop_its_own() {
+        use super::super::{Outcome, stopped_by_app, thread_turn_starts};
+        let hub = boxed(
+            None,
+            &["thread-1", "thread-2"],
+            &json!([
+                row("i1", "stopped", Some("thread-1"), &json!({"stoppedBy": "user"})),
+                row("i2", "working", Some("thread-2"), &json!({})),
+            ]),
+        );
+        stopped_by_app(&hub, "b1", "i1").expect("nothing to stop");
+        assert_eq!(task(&hub, "i1").stopped_by, Some(Party::User));
+        stopped_by_app(&hub, "b1", "i2").expect("stopping");
+        assert_eq!(task(&hub, "i2").stopped_by, Some(Party::App));
+        let thread = hub.store.bot("thread-2").expect("read").expect("saved").config;
+        thread_turn_starts(&hub, &thread, &[]);
+        assert_eq!(task(&hub, "i2").stopped_by, None, "it went on");
+        super::super::finished(&hub, &thread, Outcome::Stopped);
+        assert_eq!(task(&hub, "i2").stopped_by, Some(Party::User));
     }
 
     /// What the user stopped only they start again; its bot takes up what it stopped itself.

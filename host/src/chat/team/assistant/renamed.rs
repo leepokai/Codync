@@ -12,6 +12,9 @@ use std::borrow::Cow;
 const MESSAGE_BOT: &str = "message_bot";
 const THREAD_SEND: &str = "thread_send";
 
+/// On a `thread_update` that came as `thread_send`: a thread the caller didn't start is asked instead of refused.
+pub(crate) const OR_ASK: &str = "orAsk";
+
 /// Whether `tool` is one of the old names.
 pub(crate) fn is_old_name(tool: &str) -> bool {
     [MESSAGE_BOT, THREAD_SEND].contains(&tool)
@@ -25,13 +28,14 @@ pub(super) fn current<'a>(hub: &Hub, tool: &'a str, args: &'a Value) -> (&'a str
         MESSAGE_BOT => {
             json!({"to": format!("bot:{}", named("botId")), "text": text, "replyTo": args["replyTo"].as_str()})
         }
-        // Into the work of a thread an app started, which this host still checks is the caller's.
+        // Into the work of a thread an app started, if the caller did; else it is asked as any other (`OR_ASK`).
         THREAD_SEND
             if external::target(hub, named("botId"), named("taskId")).is_some_and(|t| t.started_by.is_some()) =>
         {
             let call = json!({
                 "botId": named("botId"), "taskId": named("taskId"), "text": text,
                 "clientRequestId": args["clientRequestId"].as_str(), "accessLimit": args["accessLimit"].as_str(),
+                OR_ASK: true,
             });
             return ("thread_update", Cow::Owned(call));
         }

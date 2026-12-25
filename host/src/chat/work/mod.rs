@@ -713,6 +713,10 @@ pub fn thread_turn_starts(hub: &Hub, cfg: &BotConfig, messages: &[String]) {
     if !cfg.is_thread() || cfg.is_group_chat() {
         return;
     }
+    // It goes on after all, so a Stop of its turn before is over: who stops this one says so again.
+    if task_of(&hub.store, cfg).is_some_and(|task| !task.status.ended() && task.stopped_by.is_some()) {
+        update(hub, cfg, "its turn", |task| task.stopped_by = None);
+    }
     if messages.iter().filter_map(|id| hub.store.entry(id)).any(|e| e.data["from"] != "host") {
         return hub.work.answering(&cfg.id, 0);
     }
@@ -1057,7 +1061,11 @@ fn before_direct(hub: &Hub, tasks: &mut [Task], thread: &str, outcome: Outcome) 
 /// The outside app that started `bot`'s task `id` is about to stop its thread's turn.
 pub fn stopped_by_app(hub: &Hub, bot: &str, id: &str) -> Result<()> {
     tasks::change(hub, bot, |tasks| {
-        tasks::find(tasks, id)?.stopped_by = Some(Party::App);
+        // One that ended meanwhile was stopped by someone else, which stands.
+        let task = tasks::find(tasks, id)?;
+        if !task.status.ended() {
+            task.stopped_by = Some(Party::App);
+        }
         Ok(())
     })
 }

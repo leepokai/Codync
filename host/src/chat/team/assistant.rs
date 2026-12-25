@@ -29,7 +29,7 @@ use crate::store::BotConfig;
 use crate::store::rounds::{Back, Lead, Levels, Via};
 use anyhow::{Result, anyhow, bail};
 use codync_network::{Access, AgentKind};
-pub(crate) use renamed::is_old_name;
+pub(crate) use renamed::{OR_ASK, is_old_name};
 pub use replies::Replies;
 use replies::read_replies;
 pub(super) use replies::{Reply, answered, cancelled};

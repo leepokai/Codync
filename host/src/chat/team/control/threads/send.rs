@@ -50,6 +50,13 @@ pub async fn update(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
     let (bot, task, target) = resolve(hub, me.principal, args)?;
     let words = text(args, "text")?.to_owned();
     if !work::level::same_domain(&hub.store, Some(&by(me, Some(&bot), Level::Allow)), target.started_by.as_ref()) {
+        if args[assistant::OR_ASK] == true {
+            let asked = json!({
+                "to": format!("thread:{task}"), "text": words,
+                "clientRequestId": args["clientRequestId"], "accessLimit": args["accessLimit"],
+            });
+            return send(hub, me, &asked).await;
+        }
         return Err(denied(
             "you may only change the work of a thread you started: send_message to thread:<taskId> asks this one \
              something, or tells it what it should know",

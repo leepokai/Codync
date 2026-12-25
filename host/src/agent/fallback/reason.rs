@@ -326,6 +326,20 @@ mod tests {
     }
 
     #[test]
+    fn antigravitys_third_party_quota_moves_on_and_rests_until_it_resets() {
+        let chunk = "\n⚠ Third-party quota reached. Resets in 83h12m5s.\n";
+        assert!(is_limit_notice(chunk));
+        let notice =
+            codync_agent::acp::refusal::antigravity_limit_chunk("antigravity", None, chunk).expect("limit notice");
+        let error =
+            codync_agent::acp::refusal::end_turn_limit_result(serde_json::json!({"stopReason": "end_turn"}), notice)
+                .expect_err("an RpcError");
+        assert_eq!(of(&error), Some(Reason::UsageLimit));
+        let now = 1_700_000_000_000_i64;
+        assert_eq!(resets_at(&error, now), Some(now + (83 * 3600 + 12 * 60 + 5) * 1000));
+    }
+
+    #[test]
     fn antigravity_individual_quota_and_resets_in_are_recognized() {
         let chunk = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n";
         assert!(is_limit_notice(chunk));

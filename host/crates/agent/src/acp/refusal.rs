@@ -35,8 +35,9 @@ impl LimitKind {
 
 /// The words an adapter opens its streamed text (or `agy acp` error chunk) with when it stops on a limit, and the
 /// error kind each one is: an exhausted quota rests the agent until it resets, a rate limit only briefly.
-const LIMIT_TEXT: [(&str, LimitKind); 11] = [
+const LIMIT_TEXT: [(&str, LimitKind); 12] = [
     ("individual quota reached", LimitKind::UsageLimitExceeded),
+    ("third-party quota reached", LimitKind::UsageLimitExceeded),
     ("5-hour usage limit reached", LimitKind::UsageLimitExceeded),
     ("5-hour third-party usage limit reached", LimitKind::UsageLimitExceeded),
     ("usage limit reached", LimitKind::UsageLimitExceeded),
@@ -328,6 +329,26 @@ mod tests {
         ));
         assert!(!antigravity_unrecognized_limit_chunk("antigravity", None, real));
         assert!(!antigravity_unrecognized_limit_chunk("antigravity", None, "\n⚠ File not found.\n"));
+    }
+
+    #[test]
+    fn antigravitys_third_party_quota_warning_is_a_usage_limit_error() {
+        let chunk = "\n⚠ Third-party quota reached. Resets in 83h12m5s.\n";
+        let notice = antigravity_limit_chunk("antigravity", None, chunk).expect("recognized");
+        assert_eq!(notice.kind, LimitKind::UsageLimitExceeded);
+        assert_eq!(resets_in_ms(&notice.message), Some((83 * 3600 + 12 * 60 + 5) * 1000));
+        assert!(!antigravity_unrecognized_limit_chunk("antigravity", None, chunk));
+        let error = end_turn_limit_result(end_turn(), notice).expect_err("end_turn becomes error");
+        let rpc = error.downcast_ref::<RpcError>().expect("an RpcError");
+        assert_eq!((rpc.code, rpc.kind.as_deref()), (INTERNAL_ERROR, Some("usage_limit_exceeded")));
+
+        // A reply that only talks about that quota stays a reply.
+        for prose in [
+            "⚠ Third-party quota reached. Resets in 83h12m5s.",
+            "\n⚠ Your note says the third-party quota reached its limit.\n",
+        ] {
+            assert!(antigravity_limit_chunk("antigravity", None, prose).is_none(), "must not match prose: {prose:?}");
+        }
     }
 
     #[test]

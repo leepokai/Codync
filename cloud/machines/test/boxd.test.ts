@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { answerBody, boxd, grpcWebAnswer, type HttpRequest, message, readMessage, text } from "../src";
-import { frames, inner } from "../src/grpc-web";
+import { boxd, type HttpRequest } from "../src";
+import { answerBody, frames, grpcWebAnswer, inner, message, readMessage, text } from "../src/grpc-web";
 
 const ID = "55bf0c40-07b6-4511-84b1-50d56572b483";
 const none = new Headers();

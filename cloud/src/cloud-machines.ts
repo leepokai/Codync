@@ -249,7 +249,8 @@ export async function dropBackup(env: Env, m: CloudMachineRow): Promise<Outcome<
 
 /**
  * Gives a machine whose provider takes nothing at create (its driver has `setup`) a claim ticket and its setup script,
- * once it runs (`live`), closed to the public first where it needs to be (`protect`): on the apps' reads while it prepares (every few seconds), or the cron's. The ticket is a new
+ * once it runs (`live`), closed to the public first where it needs to be (`protect`): on the apps' reads while it
+ * prepares (every few seconds), or the cron's. The ticket is a new
  * one, so the host has its whole life to install and claim however long the machine took. One read takes it at a time
  * (`setup_at` is set first, and cleared again if the setup didn't go out), so two apps reading at once never install
  * the host twice. One its provider paused before it got them is started again, and set up on a later read. Says what

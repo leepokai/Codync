@@ -147,7 +147,8 @@ export const boxd: Driver = {
       if (!ok(res)) return failure(res);
       const answer = only(res);
       if (!answer) return badResponse();
-      return { ok: true, value: inner(answer, 1).map(described).filter((m) => m !== null && m.state !== "deleted") as ListedMachine[] };
+      const machines = inner(answer, 1).map(described).filter((m) => m !== null);
+      return { ok: true, value: machines.filter((m) => m.state !== "deleted") };
     },
   },
   checkKey: () => read("Whoami"),

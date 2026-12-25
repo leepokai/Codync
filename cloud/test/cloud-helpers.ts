@@ -3,7 +3,7 @@
 
 import { runDurableObjectAlarm } from "cloudflare:test";
 import { expect, vi } from "vitest";
-import { answerBody, grpcWebAnswer, message, readMessage, text } from "../machines/src";
+import { answerBody, grpcWebAnswer, message, readMessage, text } from "../machines/src/grpc-web";
 import { saveCredential } from "../src/cloud-credentials";
 import worker, { type Env } from "../src/index";
 import { AUTHORITY, ORIGIN, call, clerkToken, env, hostSocket, newHost, type Json, type TestHost } from "./helpers";

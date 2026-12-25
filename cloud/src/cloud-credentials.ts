@@ -197,6 +197,14 @@ export const providersView = (keys: CredentialRow[]) =>
 /** `boat_…9abc`: its kind and last four, as the providers list keys. */
 export const hint = (key: string) => `${key.slice(0, key.indexOf("_") + 1)}…${key.slice(-4)}`;
 
+/** What reads a body that isn't plain JSON but framed messages (Connect, gRPC-Web); null for any other. */
+function framedReader(headers: Headers): ((body: Uint8Array) => unknown) | null {
+  const type = headers.get("content-type") ?? "";
+  if (type.startsWith("application/connect+json")) return connectMessages;
+  if (type.startsWith("application/grpc")) return (body) => grpcWebAnswer(body, headers);
+  return null;
+}
+
 /** Sends `req` to `provider` with `key` (a request to a machine's own `url` goes without it). */
 export async function sendWith(env: Env, provider: Provider, key: string, req: HttpRequest): Promise<HttpResponse> {
   const d = drivers[provider];
@@ -207,8 +215,7 @@ export async function sendWith(env: Env, provider: Provider, key: string, req: H
     headers: { "content-type": "application/json", ...(req.url ? {} : auth), ...req.headers },
     body: req.raw ?? (req.body === undefined ? undefined : JSON.stringify(req.body)),
   });
-  const type = res.headers.get("content-type") ?? "";
-  const read = type.startsWith("application/connect+json") ? connectMessages : type.startsWith("application/grpc") ? (b: Uint8Array) => grpcWebAnswer(b, res.headers) : null;
+  const read = framedReader(res.headers);
   if (read) {
     // A stream that can't be read says nothing about how its command went.
     const answer = await res.arrayBuffer().then((b) => read(new Uint8Array(b))).catch(() => null);

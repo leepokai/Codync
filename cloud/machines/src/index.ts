@@ -8,7 +8,7 @@ import { instabox } from "./instabox";
 import type { Driver, ProviderId } from "./types";
 
 export { connectMessages } from "./connect";
-export { answerBody, grpcWebAnswer, message, readMessage, text } from "./grpc-web";
+export { grpcWebAnswer } from "./grpc-web";
 export * from "./types";
 export { boat, boxd, e2b, instabox };
 

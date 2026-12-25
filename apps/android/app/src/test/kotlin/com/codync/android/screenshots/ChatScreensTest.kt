@@ -59,9 +59,10 @@ class ChatScreensTest : Screens() {
         tell("l2", """{"data": {"text": "$LONG", "final": true, "author": "relay", "foldable": true}}""")
         tell("l4", """{"data": {"text": "The summary, read out.", "author": "relay", "final": true, "voiceNote": true,
             "files": [{"id": "00000000-0000-4000-8000-000000000005", "name": "summary.mp3", "size": 912384, "sha256": "${"b".repeat(64)}", "playsInChat": true}]}}""")
-        tell("l6", """{"data": {"text": "Relay moved to Codex.", "agentSwitch": {"carried": "The chat, its memory and its folder."}}}""")
-        tell("l7", """{"data": {"text": "Codex reached its usage limit.", "style": "error", "author": "relay", "addFallback": true,
-            "resend": {"at": 1781697900000, "state": "pending"}}}""")
+        tell("l7", """{"data": {"text": "Relay moved to Codex.", "agentSwitch": {"carried": "The chat, its memory and its folder."}}}""")
+        send("""{"type": "entry", "entry": {"id": "limit", "botId": "relay", "kind": "notice", "seq": 26, "rev": 26, "turn": 1,
+            "createdAt": 1781687400000, "updatedAt": 1781687400000, "data": {"text": "Codex reached its usage limit.", "style": "error",
+            "author": "relay", "addFallback": true, "resend": {"at": 1781697900000, "state": "pending"}}}}""")
     }) { chat("relay") }
     @Test fun `chat-voice-note`() = screen(twist = { tell("l2", talk(voiceNote = false)); tell("l4", talk(voiceNote = true)) }) {
         ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(95_000, 0) }

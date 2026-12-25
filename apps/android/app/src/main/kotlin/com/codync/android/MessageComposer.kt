@@ -3,6 +3,7 @@ package com.codync.android
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -87,22 +88,19 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
 
-/** What the composer's one trailing button does now; it morphs between them. */
-private enum class Trailing { Interrupt, Stop, Call, Send }
-
 /**
  * The message box under a chat, as iOS `Composer`: a glass + for files, a glass field whose
  * trailing button morphs between call, send, stop and interrupt. `onInterrupt` cuts the bot off
  * while it speaks in a voice call. `replyTo` is the message the next send quotes, shown on top. `about`: the box over an
  * artifact's page, which `replyTo` is then the card of; `draftKey` is then the artifact's draft, apart from the chat's.
  * `queued`: the user's messages waiting behind the bot's work, shown on top ([QueuedMessages]). `dictationService`: what
- * dictation asks of the computer and the phone, a test's own in a test.
+ * dictation asks of the computer and the phone, and `calls` what keeps a press meant for Stop from calling, a test's own in a test.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun MessageComposer(bot: Bot, state: AppState, store: AppStore, onCall: (() -> Unit)?,
     onInterrupt: (() -> Unit)? = null, replyTo: ReplyQuote? = null, cancelReply: () -> Unit = {}, about: ArtifactBox? = null,
     draftKey: String = bot.id, queued: List<Entry> = emptyList(), restoreReply: (ReplyQuote) -> Unit = {},
-    dictationService: (Context) -> DictationService = store::dictationService) {
+    dictationService: (Context) -> DictationService = store::dictationService, calls: CallGuard = remember { CallGuard(SystemClock::uptimeMillis) }) {
     val draft = state.drafts[draftKey]
     val text = rememberTextFieldState(initialText = draft?.text.orEmpty())
     // The commands a `/<name>` word in the box stands for, drawn as capsules in the text, which stays the draft as typed.
@@ -149,11 +147,11 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     val bare = current().isEmpty() && files.isEmpty()
     val trailing = when {
         // Beside the dictation bar it sends, and never stops the bot.
-        dictation.busy -> Trailing.Send
-        onInterrupt != null && bare -> Trailing.Interrupt
-        working && bare -> Trailing.Stop
-        onCall != null && bare -> Trailing.Call
-        else -> Trailing.Send
+        dictation.busy -> ComposerButton.Send
+        onInterrupt != null && bare -> ComposerButton.Interrupt
+        working && bare -> ComposerButton.Stop
+        onCall != null && bare -> ComposerButton.Call
+        else -> ComposerButton.Send
     }
     val placeholder = when {
         about != null -> messageAbout(about.title)
@@ -246,7 +244,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             }
         }
         DraftFiles(files, store, draftKey)
-        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, calls = about == null,
+        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, calls = calls.takeIf { about == null },
             marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
             fold = about?.let { { fold(ArtifactBoxToggle.Button) } },
             dictating = dictation.busy, bar = { DictationBar(dictation, 34.dp) },
@@ -257,11 +255,11 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
             DictationButton(dictation, store, dictationService, 34.dp, { current() }) { change -> show(change(current())) }
         }) {
             when (trailing) {
-                Trailing.Interrupt -> onInterrupt?.invoke()
-                Trailing.Stop -> store.command("stop", body("botId" to bot.id))
+                ComposerButton.Interrupt -> onInterrupt?.invoke()
+                ComposerButton.Stop -> store.command("stop", body("botId" to bot.id))
                 // The call takes the microphone.
-                Trailing.Call -> { dictation.stop(); onCall?.invoke() }
-                Trailing.Send -> send()
+                ComposerButton.Call -> if (calls.startsCall()) { dictation.stop(); onCall?.invoke() }
+                ComposerButton.Send -> send()
             }
         }
     }
@@ -303,12 +301,12 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).glass(RoundedRectangle(Radius.xl))
             .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize, Alignment.BottomStart)) {
             DraftFiles(files, store, draftKey)
-            val trailing = if (working && text.text.isEmpty() && files.isEmpty()) Trailing.Stop else Trailing.Send
+            val trailing = if (working && text.text.isEmpty() && files.isEmpty()) ComposerButton.Stop else ComposerButton.Send
             ComposerInput(text, placeholder, trailing, canSend, marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) },
                 field = Modifier.semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
                 leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true, camera = { focusManager.clearFocus(); camera = true }) },
                 accessory = accessory) {
-                if (trailing == Trailing.Stop) stop()
+                if (trailing == ComposerButton.Stop) stop()
                 else send(text.text.toString()) { text.clearText() }
             }
         }
@@ -438,9 +436,9 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
  * runs on, the microphone) and the one [trailing] button, which runs [act]. [field]: what the text takes besides typing
  * (focus, pasted files). [marks]: the command words of a text to draw as capsules ([CommandCapsules]), their logos by [agentRegistry].
  * [fold]: over an artifact's page, folds the box away, by a button beside the text. [calls]: a chat's box, whose button is
- * the call button at times.
+ * the call button at times, behind this guard.
  */
-@Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: Trailing, canSend: Boolean, enabled: Boolean = true, calls: Boolean = false,
+@Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: ComposerButton, canSend: Boolean, enabled: Boolean = true, calls: CallGuard? = null,
     marks: (String) -> List<CommandMark> = { emptyList() }, agentRegistry: (String) -> String = { it }, field: Modifier = Modifier, fold: (() -> Unit)? = null,
     dictating: Boolean = false, bar: @Composable () -> Unit = {},
     leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
@@ -451,7 +449,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
         // A hardware keyboard's Enter is a new line; Ctrl/Meta+Enter (⌘↩ on iOS) sends, and never stops or calls.
         val sendKey = Modifier.onPreviewKeyEvent { e ->
             val ctrlEnter = e.type == KeyEventType.KeyDown && e.key == Key.Enter && (e.isCtrlPressed || e.isMetaPressed)
-            if (ctrlEnter && trailing == Trailing.Send && canSend) act()
+            if (ctrlEnter && trailing == ComposerButton.Send && canSend) act()
             ctrlEnter
         }
         val capsuleLayer = remember(text) { CommandCapsules(text) }
@@ -479,7 +477,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
                 }
             }
             // Whichever shows, the call button's room is kept, so what lies beside it never moves under a finger.
-            TrailingButton(trailing, canSend, if (calls && !dictating) Modifier.width(CALL_WIDTH).wrapContentWidth(Alignment.End) else Modifier, act)
+            TrailingButton(trailing, canSend, calls, if (calls != null && !dictating) Modifier.width(CALL_WIDTH).wrapContentWidth(Alignment.End) else Modifier, act)
         }
     }
 }
@@ -488,21 +486,22 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
 private val CALL_WIDTH = 46.dp
 
 /** One button that morphs between call, send, stop and interrupt: its symbol swaps, its fill crossfades and the capsule narrows. */
-@Composable private fun TrailingButton(state: Trailing, canSend: Boolean, modifier: Modifier, action: () -> Unit) {
-    val enabled = state != Trailing.Send || canSend
+@Composable private fun TrailingButton(state: ComposerButton, canSend: Boolean, calls: CallGuard?, modifier: Modifier, action: () -> Unit) {
+    val enabled = state != ComposerButton.Send || canSend
     val fill by animateColorAsState(when {
-        state == Trailing.Interrupt -> Palette.dangerFill
-        state == Trailing.Send && !canSend -> Palette.accentDim
+        state == ComposerButton.Interrupt -> Palette.dangerFill
+        state == ComposerButton.Send && !canSend -> Palette.accentDim
         else -> Palette.accentFill
     }, Motion.morph(), label = "Fill")
     val ink by animateColorAsState(when {
-        state == Trailing.Interrupt -> Palette.onDanger
-        state == Trailing.Send && !canSend -> Palette.tertiary
+        state == ComposerButton.Interrupt -> Palette.onDanger
+        state == ComposerButton.Send && !canSend -> Palette.tertiary
         else -> Palette.onAccent
     }, Motion.morph(), label = "Ink")
-    val width by animateDpAsState(if (state == Trailing.Call) CALL_WIDTH else 34.dp, Motion.morph(), label = "Width")
+    val width by animateDpAsState(if (state == ComposerButton.Call) CALL_WIDTH else 34.dp, Motion.morph(), label = "Width")
     val (source, pressed) = rememberPress()
-    val label = tr(when (state) { Trailing.Interrupt -> "Interrupt"; Trailing.Stop -> "Stop"; Trailing.Call -> "Call"; Trailing.Send -> "Send" })
+    calls?.Watch(state, source)
+    val label = tr(when (state) { ComposerButton.Interrupt -> "Interrupt"; ComposerButton.Stop -> "Stop"; ComposerButton.Call -> "Call"; ComposerButton.Send -> "Send" })
     Box(modifier.pressScale(pressed).size(width, 34.dp).clip(Capsule()).background(fill)
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action)
         .semantics { contentDescription = label },
@@ -510,9 +509,9 @@ private val CALL_WIDTH = 46.dp
         AnimatedContent(state, transitionSpec = { (fadeIn(Motion.morph()) + scaleIn(Motion.morph(), 0.6f)) togetherWith
             (fadeOut(Motion.morph()) + scaleOut(Motion.morph(), 0.6f)) }, label = "Symbol") { shown ->
             when (shown) {
-                Trailing.Interrupt, Trailing.Stop -> Symbol("stop.fill", size = 16.dp, tint = ink)
-                Trailing.Call -> Symbol("waveform", size = 20.dp, tint = ink)
-                Trailing.Send -> Symbol("arrow.up", size = 19.dp, tint = ink)
+                ComposerButton.Interrupt, ComposerButton.Stop -> Symbol("stop.fill", size = 16.dp, tint = ink)
+                ComposerButton.Call -> Symbol("waveform", size = 20.dp, tint = ink)
+                ComposerButton.Send -> Symbol("arrow.up", size = 19.dp, tint = ink)
             }
         }
     }

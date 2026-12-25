@@ -46,6 +46,7 @@ struct Composer: View {
     @State private var camera = false
     @FocusState private var focused: Bool
     @State private var dictation = Dictation()
+    @State private var calls = CallGuard()
     /// A new thread's send while it is on its way, cancelled when the box goes.
     @State private var starting: Task<Void, Never>?
     /// Why a Plan item just chosen opens no plan thread here (the bot's `planUnavailable`), shown as a notice.
@@ -214,11 +215,7 @@ struct Composer: View {
         .padding(.bottom, Space.s16)
     }
 
-    private enum Trailing: Equatable {
-        case interrupt, stop, call, send
-    }
-
-    private var trailing: Trailing {
+    private var trailing: ComposerButton {
         // Beside the dictation bar it sends, and never stops the bot.
         if dictation.busy { return .send }
         if onInterrupt != nil, draft.isEmpty, files.isEmpty { return .interrupt }
@@ -253,6 +250,7 @@ struct Composer: View {
             case .interrupt: onInterrupt?()
             case .stop: if thread == nil { model.stop(botId) } else { stopThread?() }
             case .call:
+                guard calls.startsCall() else { return }
                 // The call takes the microphone.
                 dictation.stop()
                 onCall?()
@@ -267,7 +265,8 @@ struct Composer: View {
                 .background(fill, in: Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(PressScale())
+        .buttonStyle(GuardedPress(calls: calls))
+        .onChange(of: state, initial: true) { calls.shows(state) }
         .disabled(!enabled)
         .keyboardShortcut(state == .send ? KeyboardShortcut(.return, modifiers: .command) : nil)
         .accessibilityLabel(L10n.tr(label))

@@ -39,6 +39,19 @@ the client.
   up to the end of the capsule it shares with the microphone. The boxes that never call
   (a thread's, a new thread's, an artifact's) keep no such room, and the desktop's four
   are one size.
+- **A press meant for Stop never starts a call.** The button turns into Call under the finger when a reply ends, so
+  Call takes a press only once it has been there for 500 ms, and only one that began on it: a press that began on Stop
+  does nothing when it is let go, however long it was held. The same after Send and Interrupt, so the second tap of a
+  double tap on Send doesn't call either. An ignored press starts the 500 ms again, for taps in a row. A box that opens
+  with Call calls at once, and Send, Stop and Interrupt never wait. One guard per client: `call-guard.ts` on the
+  desktop, `CallGuard.swift`, `CallGuard.kt`. 500 ms is about what it takes to see the change (some 250 ms) and to hold
+  back a finger already moving (some 200 ms), longer than the gap in a double tap (Android's limit is 300 ms), and what
+  [Chromium](https://chromium.googlesource.com/chromium/src/+/main/ui/views/input_event_activation_protector.cc) (the
+  double-click time, 500 ms) and Firefox (`security.notification_enable_delay`) give a prompt that opens under the
+  pointer. The button is not greyed out or disabled meanwhile: a keyboard keeps its focus there and
+  VoiceOver or TalkBack reads "Call", not "dimmed". Their activation has no press to look at, so it counts from when it
+  acts. On the desktop a held Enter acts once. `call_press_ignored` counts what was held back
+  ([events](../reference/analytics-events.md)). The terminal UI has no calls.
 - Over an open artifact it is the same composer with a draft of its own, and it folds
   into a button: Collapse, a sent message, Escape on the desktop and Back on Android fold it
   ([the artifact viewer](../features/artifacts/viewer.md#message-button-and-box)).
@@ -191,6 +204,11 @@ the first takes the space, the second the whole command, out of the box and its 
 its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must
 keep no room for Call. Android's also taps the capsule's end, over a layer that takes taps as the chat behind the box
 does, and the menu must open.
+
+The guard's own tests move its clock (`call-guard.test.ts`, `CallGuardTests.swift`, `CallGuardTest.kt`). On the real box,
+`StopBecomesCallTest.kt` (Android, instrumented) and the desktop's `e2e/stop-becomes-call.spec.ts` hold the button down
+while the reply ends and let go on Call. Nothing does that on the iPhone: a Maestro step can't end a reply while its
+finger is down.
 
 For a host-free visual check using the actual Electron renderer components:
 

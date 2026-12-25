@@ -129,6 +129,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case voiceNotePlayed(VoiceNoteFailure?)
     /// A dictation the message box showed is over: how, in which phase, and which engine heard it.
     case dictationEnded(DictationEnd)
+    /// A press on the message box's Call button that began before Call was there, or just after it took another's place:
+    /// it started no call.
+    case callPressIgnored(after: CallReplaced)
     /// Dictation's microphone took this long (ms) to deliver its first sound while the bar already ran: what was said
     /// meanwhile was lost.
     case dictationSoundLate(Int)
@@ -326,6 +329,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
     public enum VoiceStuck: String, Sendable { case none, connecting, reconnecting, speaking }
     public enum VoiceFailure: String, Sendable { case none, microphone, connection, provider }
+    /// The button Call took the place of, in the message box.
+    public enum CallReplaced: String, Sendable { case interrupt, stop, send }
     /// How a dictation into the message box ended (`dictation_ended`).
     public struct DictationEnd: Equatable, Sendable {
         /// `discarded`: its X. `interrupted`: another chat, a call, the camera or another app's audio.
@@ -570,6 +575,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
         case .dictationEnded: "dictation_ended"
+        case .callPressIgnored: "call_press_ignored"
         case .dictationSoundLate: "dictation_sound_late"
         case .onDeviceSpeech: "on_device_speech"
         case .speechModelDownload: "speech_model_download"
@@ -696,6 +702,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .dictationEnded(end):
             return ["outcome": .string(end.outcome.rawValue), "during": .string(end.during.rawValue),
                     "engine": .string(end.provider?.rawValue ?? "on_device")]
+        case let .callPressIgnored(after): return ["after": .string(after.rawValue)]
         case let .dictationSoundLate(delay): return ["delay_ms": .int(delay), "pill_shown": .bool(true)]
         case let .onDeviceSpeech(use, engine, failure, lastWordsMissing):
             var p: [String: Analytics.Value] = ["use": .string(use.rawValue), "outcome": .string(failure == nil ? "done" : "failed")]

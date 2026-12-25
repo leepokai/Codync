@@ -1,5 +1,6 @@
 package com.codync.android
 
+import android.os.SystemClock
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.Composable
@@ -16,7 +17,7 @@ internal enum class ComposerButton(val replaced: CallReplaced?) {
  * Call in turn, so a press lands on Call when a reply ends just before it. A call starts only from a press that began on
  * Call, once Call has been there for [QUIET_MS]. A press without a beginning, as TalkBack's, counts from when it acts.
  */
-internal class CallGuard(private val clock: () -> Long, private val capture: (AnalyticsEvent) -> Unit = Analytics::capture) {
+internal class CallGuard(private val clock: () -> Long = SystemClock::uptimeMillis, private val capture: (AnalyticsEvent) -> Unit = Analytics::capture) {
     private var shown: ComposerButton? = null
     /** What Call took the place of, and until when it takes no press; null when the box opened with it. */
     private var replaced: CallReplaced? = null

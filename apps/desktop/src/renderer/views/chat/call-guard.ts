@@ -1,7 +1,7 @@
+import type { CallReplaced } from '../../../shared/analytics.ts'
+
 /** What the one button at the end of a message box's row does. */
 export type ComposerButton = 'call' | CallReplaced
-/** The buttons Call can take the place of. */
-type CallReplaced = 'interrupt' | 'stop' | 'send'
 
 /**
  * How long Call takes no press after it took another button's place: about what a person needs to see that the button

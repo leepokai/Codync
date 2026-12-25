@@ -3,7 +3,6 @@ package com.codync.android
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -100,7 +99,7 @@ import kotlinx.coroutines.launch
 @Composable internal fun MessageComposer(bot: Bot, state: AppState, store: AppStore, onCall: (() -> Unit)?,
     onInterrupt: (() -> Unit)? = null, replyTo: ReplyQuote? = null, cancelReply: () -> Unit = {}, about: ArtifactBox? = null,
     draftKey: String = bot.id, queued: List<Entry> = emptyList(), restoreReply: (ReplyQuote) -> Unit = {},
-    dictationService: (Context) -> DictationService = store::dictationService, calls: CallGuard = remember { CallGuard(SystemClock::uptimeMillis) }) {
+    dictationService: (Context) -> DictationService = store::dictationService, calls: CallGuard = remember { CallGuard() }) {
     val draft = state.drafts[draftKey]
     val text = rememberTextFieldState(initialText = draft?.text.orEmpty())
     // The commands a `/<name>` word in the box stands for, drawn as capsules in the text, which stays the draft as typed.

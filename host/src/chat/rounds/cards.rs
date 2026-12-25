@@ -2,7 +2,7 @@
 //! question it was set for, which waits along, but it holds no round: nobody has a turn left to take until the user
 //! chooses. Their choice joins the open round or opens one ([`choose`]), and so do the words they write there instead
 //! ([`typed`]): a turn of that side reads it. The bot's chat has a copy, which takes a press alone and stands as the card
-//! does. A card has no time limit; a Stop there ends it ([`stopped`]), and so does the same side's next card for the same
+//! does; a group's card has none, as the user reads the group. A card has no time limit; a Stop there ends it ([`stopped`]), and so does the same side's next card for the same
 //! thing.
 
 use super::ask::Heard;
@@ -122,6 +122,7 @@ pub fn put_up(hub: &Hub, chat: &str, mut data: Value, started_at: i64) -> Result
         conversation::other_side(hub, &talk, &me)
     };
     copy[PAGE]["name"] = with.unwrap_or_else(|| talk.name.clone()).into();
+    let copied = !conversation::is_group(&talk);
     let id = {
         let pages = hub.rounds.locked();
         super::settle::still_open(hub, &pages, chat)?;
@@ -130,6 +131,9 @@ pub fn put_up(hub: &Hub, chat: &str, mut data: Value, started_at: i64) -> Result
                 change(c, card, |data| decision::mark_expired(data, Expiry::AskedAgain.text()))?;
             }
             let id = c.add(&Lane::main(page), EntryKind::Notice, c.max_turn(page)?, &data)?;
+            if !copied {
+                return Ok(id);
+            }
             copy[PAGE]["card"] = id.as_str().into();
             let shown = c.add(&Lane::main(me.owner()), EntryKind::Notice, c.max_turn(me.owner())?, &copy)?;
             c.edit(&id, |data| {

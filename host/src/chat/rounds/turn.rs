@@ -126,14 +126,16 @@ pub(super) fn over(hub: &Hub, page: &str, token: u64, due: &Due, begun: bool, ra
     let unsaid = hub.rounds.done(page, token);
     // One that ran says so as it ends ([`ended`]).
     let looks = unsaid || ran.is_err();
+    // The next host takes up what this one cuts off as it goes down.
+    let left = ran.is_err() && hub.routines.stopping();
     match (ran, &due.question) {
-        (Err(_), _) if hub.routines.stopping() => {}
+        (Err(_), _) if left => {}
         (Err(error), _) => never_ran(hub, page, due, begun, &error),
         // Nothing was left of what it was for ([`Ready::Over`]): its question doesn't wait for it.
         (Ok(()), Some(question)) if unsaid => ask::work_over(hub, question, None),
         (Ok(()), _) => {}
     }
-    if unsaid {
+    if unsaid && !left {
         panel::never_went(hub, page, &due.side, &due.words, Stands::Passed);
     }
     if looks {

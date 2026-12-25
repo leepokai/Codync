@@ -228,11 +228,6 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
-    if "ROOM_DECISION" in text and has(text, "group_chat"):
-        response = mcp_call("chat", "request_decision", {"question": "Which way?", "options": ["Left", "Right"]})
-        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Refused: " + response["content"][0]["text"]}})
-        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
-        return
     # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn. Its fork reads the answer and hands
     # nothing on, so it comes to the run's thread as it came, and the run's result uses it.
     if "What your thread asked for comes back here" in text:
@@ -424,17 +419,6 @@ def prompt(request):
         # A thread's question is answered, whoever spoke last.
         if has(text, "thread_question"):
             reply = "reply: group"
-        if by_user and "PING" in last:
-            reply = "@b over to you"
-        # Speaking up by itself (a report, a follow-up): what it says comes from what it speaks up about.
-        if "nobody asked, you speak up" in text:
-            reply = "(pass)" if "SPEAK_SILENT" in text else "@b take a look" if "SPEAK_NAME_B" in text else "Told the room"
-        # Asked once by who spoke up: naming another pulls nobody in.
-        if "@b take a look" in last:
-            reply = "@c your turn"
-        # Members that keep asking each other: only the room's limit ends it.
-        if "BOUNCE" in last:
-            reply = "@Alpha @Beta BOUNCE"
         if "REACT" in last:
             response = mcp_call("chat", "react", {"emoji": "👍", "to": "user"})
             assert not response.get("isError"), response

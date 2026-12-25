@@ -129,10 +129,11 @@ impl Room {
     }
 
     async fn settle(&self) {
+        let members = chats::group(&self.hub.store, &self.group).unwrap().members;
+        let ids: Vec<_> = members.iter().map(|b| [b.clone(), self.thread(b)]).collect();
         tokio::time::timeout(WAIT, async {
             loop {
                 tokio::time::sleep(Duration::from_millis(300)).await;
-                let ids = ["a", "b"].map(|b| [b.to_owned(), self.thread(b)]);
                 let idle = ids.iter().flatten().all(|b| self.hub.runtime(b).status == BotStatus::Idle);
                 if idle && self.hub.store.open_round(&self.group).unwrap().is_none() {
                     break;
@@ -141,12 +142,29 @@ impl Room {
         })
         .await
         .unwrap_or_else(|_| {
-            let ids = ["a", "b"].map(|b| [b.to_owned(), self.thread(b)]);
             let rts: Vec<_> = ids.iter().flatten().map(|b| (b.clone(), self.hub.runtime(b).status)).collect();
             let bots: Vec<_> =
                 self.hub.bots_json(0).unwrap().iter().map(|b| (b["id"].clone(), b["status"].clone())).collect();
             panic!("room settles: {rts:?} {bots:?}")
         });
+    }
+
+    /// What `member` says on the prompts that have these words.
+    fn script(&self, member: &str, rules: &[(&str, &str)]) {
+        let rules: Vec<_> = rules.iter().map(|(when, say)| json!({"when": when, "say": say})).collect();
+        std::fs::write(self.dir.join(member).join("script.json"), json!(rules).to_string()).unwrap();
+    }
+
+    /// The prompts `member` got, oldest first.
+    fn prompts(&self, member: &str) -> Vec<String> {
+        let log = std::fs::read_to_string(self.dir.join(member).join("prompts.jsonl")).unwrap_or_default();
+        log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+    }
+
+    /// Who said what in the group, once everybody is done.
+    async fn said(&self) -> Vec<(String, String)> {
+        self.settle().await;
+        self.replies(&Lane::main(&self.group))
     }
 
     /// `member`'s group chat in the group.
@@ -531,4 +549,21 @@ async fn a_member_starts_its_own_task_from_its_group_chat_and_the_room_hears_it_
     work::ended(&hub, "a", &crew, &task, "Ship the fix", work::Line::Failed, None);
     assert_eq!(last_line().0, before + 1);
     std::fs::remove_dir_all(dir).ok();
+}
+
+fn lines(said: &[(&str, &str)]) -> Vec<(String, String)> {
+    said.iter().map(|(who, text)| ((*who).to_owned(), (*text).to_owned())).collect()
+}
+
+/// What an answer asks of the one that goes last, or tags, is read by that one in its turn: it starts none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_in_an_answer_wakes_nobody() {
+    let room = Room::with(&["a", "b", "c"]);
+    room.script("a", &[("Friday?", "Monday. @b, is that fine? @c too?")]);
+    room.script("b", &[("Friday?", "@a said Monday, and so do I. @all")]);
+    room.send("@a @b Friday?", None).await;
+    let said = lines(&[("a", "Monday. @b, is that fine? @c too?"), ("b", "@a said Monday, and so do I. @all")]);
+    assert_eq!(room.said().await, said);
+    assert_eq!(["a", "b", "c"].map(|member| room.prompts(member).len()), [1, 1, 0]);
+    room.shutdown().await;
 }

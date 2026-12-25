@@ -72,6 +72,8 @@ pub(super) fn usage_guard_note(cfg: &BotConfig) -> String {
 pub(super) enum Standing {
     /// The thread of the task it follows takes it, in the same session.
     Join(String),
+    /// The thread it has takes it up again.
+    Again,
     /// A new thread starts for it.
     Start,
     Wait(Wait),
@@ -169,7 +171,7 @@ pub(super) fn standings(
             }
             running += 1;
             taken.extend(own);
-            own.map_or(Standing::Start, |own| Standing::Join(own.to_owned()))
+            if own.is_some() { Standing::Again } else { Standing::Start }
         });
     }
     waiting.iter().zip(found).filter_map(|(task, standing)| Some((task.id.clone(), standing?))).collect()
@@ -426,7 +428,7 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
         if matches!(standing, Standing::Wait(_)) {
             continue;
         }
-        if matches!(&standing, Standing::Join(own) if again(tasks, &id, own)) {
+        if standing == Standing::Again {
             let on = take_up_again(hub, cfg, tasks, &id)?;
             plan.again |= on.is_none();
             plan.again_in.extend(on);
@@ -523,11 +525,6 @@ fn plan(hub: &Hub, cfg: &BotConfig, tasks: &mut Vec<Task>, over: Option<&str>) -
         }
     }
     Ok(plan)
-}
-
-/// Whether `thread` is the one waiting task `id` of `tasks` has already.
-fn again(tasks: &[Task], id: &str, thread: &str) -> bool {
-    tasks.iter().any(|task| task.id == id && task.thread.as_deref() == Some(thread))
 }
 
 /// Task `id` of `tasks` works again in the thread it has. One whose thread went meanwhile starts over in another.
@@ -644,7 +641,10 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
                 super::exchange::opened_by_app(hub, thread, by, task);
             }
             // What was said before a thread of the user's own began follows its first message.
-            tasks::change_held(hub, bot, |tasks| super::thread::give(hub, tasks::find(tasks, &task.id)?, thread))
+            if task.later.iter().any(|later| later.waits) {
+                tasks::change_held(hub, bot, |tasks| super::thread::give(hub, tasks::find(tasks, &task.id)?, thread))?;
+            }
+            Ok(())
         })
     };
     if let Err(error) = posted {

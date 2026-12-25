@@ -44,7 +44,7 @@ fn fork_of(page: &str, member: &str) -> String {
 }
 
 /// The two columns of each row `sql` picks.
-fn pairs(c: &Connection, sql: &str, with: impl Params) -> Result<Vec<(String, String)>> {
+pub(super) fn pairs(c: &Connection, sql: &str, with: impl Params) -> Result<Vec<(String, String)>> {
     let mut st = c.prepare(sql)?;
     Ok(st.query_map(with, |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
 }

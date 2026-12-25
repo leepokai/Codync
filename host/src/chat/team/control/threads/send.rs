@@ -69,7 +69,11 @@ pub async fn update(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
     once(hub, me, UPDATE, key, sending, move |hub, p, sending, key| {
         let mut out = into_work(hub, p, sending, key)?;
         if let Some(title) = title {
-            out["titled"] = work::title_by_app(hub, &sending.bot.id, &sending.task, &title)?.into();
+            // The words went in by now: a title that can't be saved is no reason to have them sent again.
+            match work::title_by_app(hub, &sending.bot.id, &sending.task, &title) {
+                Ok(named) => out["titled"] = named.into(),
+                Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't retitle an app's thread"),
+            }
         }
         Ok(out)
     })

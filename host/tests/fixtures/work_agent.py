@@ -698,6 +698,8 @@ def answer(text, session):
         return "Heard bot: " + " ".join(first(text, "bot_reply").lines())
     # A waiting task's first turn carries what was passed on to it after its brief: that turn is the task's.
     if has(text, "passed_on") and not (has(text, "task_brief", turn="first") or has(text, "task_brief", turn="next")):
+        # `AWAIT:<name>` in the words: the turn on them works until released.
+        hold(text, "AWAIT")
         return "Heard " + words_of(text)[-1]
     if note(text, "in_thread") is not None:
         return thread(text, session)

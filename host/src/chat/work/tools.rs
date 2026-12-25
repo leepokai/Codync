@@ -499,10 +499,7 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, words: Option<String>, args: &Value) ->
 fn update_task(hub: &Arc<Hub>, chat: &str, args: &Value) -> Result<Value> {
     let bot = &chat_owner(hub, chat);
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
-    let known = text("task").and_then(|id| {
-        let boxed = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
-        boxed.or_else(|| super::archive::task(&hub.store, bot, id))
-    });
+    let known = text("task").and_then(|id| super::archive::find(&hub.store, bot, id));
     let before = text("task").map(|id| update::before(hub, bot, id)).unwrap_or_default();
     let updated = updated(hub, bot, chat, args);
     let mut properties = match &updated {
@@ -539,7 +536,7 @@ fn updated(hub: &Arc<Hub>, bot: &str, chat: &str, args: &Value) -> Result<Done> 
         return Err(invalid(format!("text is at most {MAX_BRIEF} bytes")));
     }
     let title = text("title").map(rename::checked).transpose()?;
-    let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
+    let owner = steer::config(hub, bot)?;
     let from = if crate::store::is_group_chat_id(chat) {
         let group = chats::answering(hub, chat);
         TaskChat::Group(group.ok_or_else(|| invalid("update_task works only while you answer here".into()))?)
@@ -578,8 +575,7 @@ fn updated(hub: &Arc<Hub>, bot: &str, chat: &str, args: &Value) -> Result<Done> 
 
 /// The thread of `bot`'s own task `id`, for its fork to be asked something: that of the task whether it works or ended.
 pub fn own_thread(hub: &Hub, bot: &str, id: &str) -> Result<BotConfig> {
-    let boxed = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
-    let task = boxed.or_else(|| super::archive::task(&hub.store, bot, id));
+    let task = super::archive::find(&hub.store, bot, id);
     let task = task.ok_or_else(|| thread::Refused::error("unknown", "no such task: see work_status".to_owned()))?;
     thread::bots_own(&task)?;
     if task.thread.is_none() {

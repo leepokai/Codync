@@ -3,7 +3,7 @@
 //! archive.
 
 use super::tasks::{Source, Task};
-use super::{archive, later, tasks};
+use super::{archive, later};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use anyhow::{Result, anyhow};
@@ -11,8 +11,7 @@ use serde_json::{Value, json};
 
 /// The words of `bot`'s task `id`. `opened`: its details have just been opened, not read again for something new.
 pub fn words(hub: &Hub, bot: &str, id: &str, opened: bool) -> Result<Value> {
-    let boxed = tasks::load(&hub.store, bot).into_iter().find(|task| task.id == id);
-    let task = boxed.or_else(|| archive::task(&hub.store, bot, id)).ok_or_else(|| anyhow!("no such task"))?;
+    let task = archive::find(&hub.store, bot, id).ok_or_else(|| anyhow!("no such task"))?;
     let said = later::wire(&task);
     if opened {
         let properties = json!({"kind": task.kind.as_str(), "status": task.status, "later": said.len()});

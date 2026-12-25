@@ -15,7 +15,7 @@ use crate::chat::team::{conclusion, conversation};
 use crate::hub::Hub;
 use crate::store::rounds::Via;
 use crate::store::{BotConfig, now_ms};
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -131,7 +131,7 @@ fn asked_from(hub: &Hub, bot: &str, task: &Task, from: &AskedFrom) -> AskedFrom 
 fn may_change(task: &Task) -> Result<()> {
     bots_own(task)?;
     let title = &task.title;
-    if task.status == Status::Stopped && task.stopped_by != Some(Party::Bot) {
+    if task.status == Status::Stopped && task.stopper() != Party::Bot {
         let why = format!(
             "the user stopped \"{title}\", so only they start it again: tell them what you would change, or add new \
              work if that is something else"
@@ -179,7 +179,7 @@ pub fn by_app(
     check: impl Fn(&Target) -> Result<()>,
 ) -> Result<Value> {
     let looked = |task: &Task, _: &BotConfig| check(&super::external::target_of(hub, bot, task));
-    let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
+    let owner = super::steer::config(hub, bot)?;
     let waits = tasks::change(hub, bot, |tasks| {
         let Some(task) = tasks.iter_mut().find(|t| t.id == id && t.status == Status::Waiting && t.thread.is_none())
         else {

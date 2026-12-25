@@ -961,7 +961,7 @@ impl Change<'_> {
 
     /// Lets `edit` change each entry of `chat` whose data has `id` at `path`.
     pub fn edit_where(&mut self, chat: &str, path: &str, id: &str, edit: impl Fn(&mut Value) -> bool) -> Result<()> {
-        let sql = "SELECT id FROM entries WHERE bot_id = ?1 AND json_extract(data, ?2) = ?3";
+        let sql = "SELECT id FROM entries WHERE bot_id = ?1 AND instr(data, ?3) > 0 AND json_extract(data, ?2) = ?3";
         let ids: Vec<String> = {
             let mut st = self.tx.prepare_cached(sql)?;
             st.query_map(params![chat, path, id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?

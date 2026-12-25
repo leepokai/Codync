@@ -40,7 +40,7 @@ impl Steer {
 }
 
 /// The settings of live bot `bot`.
-fn config(hub: &Hub, bot: &str) -> Result<BotConfig> {
+pub(super) fn config(hub: &Hub, bot: &str) -> Result<BotConfig> {
     Ok(hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config)
 }
 
@@ -161,7 +161,10 @@ fn cut_in_box(
     // The bot's own turn (it may be the one steering) only delays the start, and so does the closed thread's
     // while it stops.
     // A follow-up whose thread is idle goes on there once a seat is free.
-    let starts = matches!(standing(hub, cfg, &freed, id, closed.as_deref()), Some(Standing::Start | Standing::Join(_)));
+    let starts = matches!(
+        standing(hub, cfg, &freed, id, closed.as_deref()),
+        Some(Standing::Start | Standing::Join(_) | Standing::Again)
+    );
     if starts && follows {
         stop_following(tasks, id)?;
     }
@@ -248,7 +251,7 @@ pub(super) fn still_waits(hub: &Hub, bot: &str, id: &str) -> Option<String> {
         return Some(HELD.into());
     }
     let note = match standing(hub, &cfg, &tasks, id, None)? {
-        Standing::Start | Standing::Join(_) => AFTER_TURN,
+        Standing::Start | Standing::Join(_) | Standing::Again => AFTER_TURN,
         Standing::Wait(Wait::Usage) => {
             return Some(format!(
                 "It would start now, but the agent is near its usage limit: {}",

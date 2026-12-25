@@ -12,8 +12,6 @@ struct TaskWordsSheet: View {
     @State private var error: String?
     /// Bumped by Try again, to read them once more.
     @State private var attempt = 0
-    /// Counted once, as it opens; read again as more is said meanwhile.
-    @State private var counted = false
 
     var body: some View {
         let bot = model.bots[botId]
@@ -56,8 +54,8 @@ struct TaskWordsSheet: View {
 
     private func load() async {
         do {
-            words = try await model.taskWords(botId, taskId: task.id, opened: !counted)
-            counted = true
+            // Counted once, as it opens; read again as more is said meanwhile.
+            words = try await model.taskWords(botId, taskId: task.id, opened: words == nil)
         } catch is CancellationError {
         } catch {
             self.error = error.localizedDescription
@@ -82,10 +80,4 @@ private struct SaidWords: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-}
-
-/// The task whose details show.
-struct TaskWordsTarget: Identifiable {
-    let task: WorkTask
-    var id: String { task.id }
 }

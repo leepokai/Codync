@@ -72,16 +72,18 @@ fn retitle(hub: &Hub, bot: &str, id: &str, title: &str, by: Party) -> Result<boo
         }
         task.title_by = by;
         let new = task.title != title;
-        title.clone_into(&mut task.title);
-        // Before the box is let go, so the last of two renames stands everywhere.
-        everywhere(hub, bot, task)?;
-        Ok(Some((task.thread.clone(), new)))
+        if new {
+            title.clone_into(&mut task.title);
+            // Before the box is let go, so the last of two renames stands everywhere.
+            everywhere(hub, bot, task)?;
+        }
+        Ok(Some(task.thread.clone().filter(|_| new)))
     })?;
-    let Some((thread, new)) = thread else { return Ok(false) };
-    if let Some(thread) = thread {
+    let Some(renamed_in) = thread else { return Ok(false) };
+    if let Some(thread) = renamed_in {
         conversation::renamed(hub, &thread);
         // The user knows what they named it themselves.
-        if new && by != Party::User {
+        if by != Party::User {
             let renamed = json!({"text": format!("Renamed to {title}")});
             hub.add_entry(&Lane::main(&thread), EntryKind::Notice, hub.store.max_turn(&thread), &renamed);
         }

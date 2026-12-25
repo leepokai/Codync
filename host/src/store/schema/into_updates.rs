@@ -8,6 +8,7 @@
 //! - a title from before may be the user's own, which nothing kept: it stays theirs (`titleBy`);
 //! - a bot's question to its own thread is no longer about finished work alone ([`questions`]).
 
+use super::into_rounds::pairs;
 use anyhow::Result;
 use rusqlite::{Connection, Transaction, params};
 use serde_json::{Map, Value, json};
@@ -15,22 +16,26 @@ use std::collections::HashMap;
 
 pub(super) fn migrate(tx: &Transaction<'_>) -> Result<()> {
     let mut chats = HashMap::new();
-    for (key, data) in texts(tx, "SELECT k, v FROM kv WHERE k GLOB 'work.*'")? {
+    for (key, data) in pairs(tx, "SELECT k, v FROM kv WHERE k GLOB 'work.*'", [])? {
         let Ok(mut tasks) = serde_json::from_str::<Vec<Value>>(&data) else { continue };
         for task in &mut tasks {
             task_moves(task, &mut chats);
         }
         tx.execute("UPDATE kv SET v = ?2 WHERE k = ?1", params![key, Value::from(tasks).to_string()])?;
     }
-    for (row, data) in texts(tx, "SELECT CAST(rowid AS TEXT), data FROM thread_archive")? {
+    for (row, data) in pairs(tx, "SELECT CAST(rowid AS TEXT), data FROM thread_archive", [])? {
         let Ok(mut task) = serde_json::from_str::<Value>(&data) else { continue };
         task_moves(&mut task, &mut chats);
         tx.execute("UPDATE thread_archive SET data = ?2 WHERE rowid = ?1", params![row, task.to_string()])?;
     }
-    for (row, data) in texts(tx, "SELECT page || '#' || n, data FROM rounds WHERE instr(data, '\"outcome\"') > 0")? {
+    let rounds: Vec<(String, i64, String)> = {
+        let mut st = tx.prepare("SELECT page, n, data FROM rounds WHERE instr(data, '\"outcome\"') > 0")?;
+        st.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<rusqlite::Result<_>>()?
+    };
+    for (page, n, data) in rounds {
         let Ok(mut round) = serde_json::from_str::<Value>(&data) else { continue };
         reports(&mut round, &chats);
-        tx.execute("UPDATE rounds SET data = ?2 WHERE page || '#' || n = ?1", params![row, round.to_string()])?;
+        tx.execute("UPDATE rounds SET data = ?3 WHERE page = ?1 AND n = ?2", params![page, n, round.to_string()])?;
     }
     tx.execute("INSERT INTO kv(k, v) VALUES('schema', '24') ON CONFLICT(k) DO UPDATE SET v = '24'", [])?;
     Ok(())
@@ -43,11 +48,6 @@ pub(super) fn questions(c: &Connection) -> Result<()> {
         [],
     )?;
     Ok(())
-}
-
-fn texts(c: &Connection, sql: &str) -> Result<Vec<(String, String)>> {
-    let mut st = c.prepare(sql)?;
-    Ok(st.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// `task` as this host keeps it. `chats`: the chat each task was handed out in, by its id.

@@ -753,6 +753,11 @@ impl Task {
         self.earlier.iter().chain(&self.report)
     }
 
+    /// Who stopped it, while it is stopped: the user, too, of one stopped before that was kept.
+    pub(super) fn stopper(&self) -> Party {
+        self.stopped_by.unwrap_or(Party::User)
+    }
+
     /// A new round of its work begins (it waits again, or reopens): what the host asked of the last one and what that
     /// one said along the way are over.
     pub(super) fn new_round(&mut self) {
@@ -1018,12 +1023,11 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
     let mut waits: HashMap<String, Wait> = HashMap::new();
     if tasks.iter().any(|i| i.status == Status::Waiting) {
         waits.extend(dispatch::standings_now(hub, cfg, &tasks).into_iter().map(|(id, standing)| {
-            let again = |id: &str| tasks.iter().any(|task| task.id == id && task.waits_in_thread());
             let wait = match standing {
                 Standing::Wait(wait) => wait,
                 // About to start, or to be taken.
-                Standing::Join(_) if !again(&id) => Wait::After,
-                Standing::Start | Standing::Join(_) => Wait::Next,
+                Standing::Join(_) => Wait::After,
+                Standing::Start | Standing::Again => Wait::Next,
             };
             (id, wait)
         }));
@@ -1291,13 +1295,12 @@ pub(super) fn row(
     if let Some(by) = &task.started_by {
         row["startedBy"] = json!(by);
     }
-    // Who stopped it, which says who may start it again: the user (also of one stopped before this was kept) or its
-    // bot or app.
+    // Who stopped it, which says who may start it again.
     if task.status == Status::Stopped {
-        row["stoppedBy"] = json!(task.stopped_by.unwrap_or(Party::User));
+        row["stoppedBy"] = json!(task.stopper());
     }
     // How often something was said about it since: its details (`taskWords`) are read again when that changes.
-    let later = super::later::wire(task).len();
+    let later = super::later::count(task);
     if later > 0 {
         row["later"] = later.into();
     }

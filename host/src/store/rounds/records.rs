@@ -515,7 +515,6 @@ impl Change<'_> {
             let named = round.work.iter_mut().chain(sides).filter(|report| report.task == task);
             named.for_each(|report| title.clone_into(&mut report.title));
             self.save_round(&round)?;
-            self.show(&round.page, round.n)?;
         }
         Ok(())
     }

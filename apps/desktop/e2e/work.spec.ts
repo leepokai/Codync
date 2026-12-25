@@ -1386,8 +1386,9 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     botId = await openBot(page, name)
     await addWork(page, botId, 'Audit the repo', 'HOLD:tell')
 
-    // The chat's update_task: the thread takes the words in the work it is in, before it reports.
-    await api(page, 'send', { botId, text: 'UPDATE Audit the repo|and the tests' })
+    // The chat's update_task: the thread takes the words in the work it is in, before it reports. Its agent takes
+    // nothing into a running turn, so that turn gives way to one on the words, which works until released.
+    await api(page, 'send', { botId, text: 'UPDATE Audit the repo|AWAIT:tell and the tests' })
     await expect(page.locator('.transcript')).toContainText('Updated:')
     await expect(page.locator('.transcript')).toContainText('reads this at its next step')
 
@@ -1399,10 +1400,10 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     await expect(thread.locator('.work-thread-mine', { hasText: 'and the tests' })).toHaveCount(0)
     await closeThread(details)
 
-    // Its turn over, the thread takes them, and the task reports once: after them.
+    // The task reports once: after them.
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-tell'), '')
     await expect(row(details, 'Recent', 'Audit the repo')).toHaveAttribute('data-work-status', 'done')
-    await expect(page.locator('.transcript')).toContainText('Relayed: Heard and the tests')
+    await expect(page.locator('.transcript')).toContainText('Relayed: Heard AWAIT:tell and the tests')
     await expect(page.locator('.transcript .message.agent', { hasText: 'Relayed:' })).toHaveCount(1)
 
     // A question uses the fork. Only new words for the work have the thread itself go on.

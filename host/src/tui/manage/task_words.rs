@@ -1,14 +1,13 @@
 //! A task's details (`taskWords`): what it was handed out with and what was said about it since, over its thread (`w`)
 //! or over the Details page from a task that waits (`↵`).
 
-use std::cell::Cell;
-
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::super::app::{App, Overlay, WorkTask};
 use super::super::l10n::tr;
-use super::{Reply, ctrl};
+use super::Reply;
+use super::scroll::Scroll;
 
 /// Something said about a task: who, when, and the words.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,11 +69,7 @@ pub struct TaskWordsSheet {
     pub fetched: WordsFetched,
     /// How often something had been said about it when its words were asked for.
     later: usize,
-    /// Lines down from the top.
-    pub scroll: usize,
-    /// Set by the last draw, for clamping the scroll and paging.
-    pub max_scroll: Cell<usize>,
-    pub page: Cell<usize>,
+    pub scroll: Scroll,
 }
 
 impl App {
@@ -86,9 +81,7 @@ impl App {
             title: task.title.clone(),
             fetched: WordsFetched::Loading,
             later: task.later,
-            scroll: 0,
-            max_scroll: Cell::default(),
-            page: Cell::default(),
+            scroll: Scroll::default(),
         }));
     }
 
@@ -143,21 +136,14 @@ impl App {
     }
 
     pub(in crate::tui) fn task_words_key(&mut self, mut p: TaskWordsSheet, k: KeyEvent) -> Option<Overlay> {
-        let max = p.max_scroll.get();
-        let half = (p.page.get() / 2).max(1);
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') => return None,
             KeyCode::Char('r') if matches!(p.fetched, WordsFetched::Failed(_)) => {
                 self.read_task_words(&p.bot, &p.task, false);
                 p.fetched = WordsFetched::Loading;
             }
-            KeyCode::Down | KeyCode::Char('j') => p.scroll = (p.scroll + 1).min(max),
-            KeyCode::Up | KeyCode::Char('k') => p.scroll = p.scroll.saturating_sub(1),
-            KeyCode::PageDown | KeyCode::Char(' ') => p.scroll = (p.scroll + half).min(max),
-            KeyCode::PageUp => p.scroll = p.scroll.saturating_sub(half),
-            KeyCode::Char('d') if ctrl(k) => p.scroll = (p.scroll + half).min(max),
-            KeyCode::Char('u') if ctrl(k) => p.scroll = p.scroll.saturating_sub(half),
-            _ => {}
+            KeyCode::Char(' ') => drop(p.scroll.key(KeyCode::PageDown.into())),
+            _ => drop(p.scroll.key(k)),
         }
         Some(Overlay::TaskWords(p))
     }

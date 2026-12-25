@@ -152,6 +152,11 @@ pub(super) fn task(store: &Store, bot: &str, id: &str) -> Option<Task> {
     read(&store.archived_task(bot, id).ok().flatten()?)
 }
 
+/// `bot`'s task `id`, in its box or the archive.
+pub(super) fn find(store: &Store, bot: &str, id: &str) -> Option<Task> {
+    tasks::load(store, bot).into_iter().find(|t| t.id == id).or_else(|| task(store, bot, id))
+}
+
 /// The archived task `thread` worked last, of `bot`'s.
 pub(super) fn last_of(store: &Store, bot: &str, thread: &str) -> Option<Task> {
     let all = store.archived_by_thread(bot, thread).ok()?;

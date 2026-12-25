@@ -714,13 +714,14 @@ pub fn thread_turn_starts(hub: &Hub, cfg: &BotConfig, messages: &[String]) {
         return;
     }
     // It goes on after all, so a Stop of its turn before is over: who stops this one says so again.
-    if task_of(&hub.store, cfg).is_some_and(|task| !task.status.ended() && task.stopped_by.is_some()) {
+    let task = task_of(&hub.store, cfg);
+    if task.as_ref().is_some_and(|task| !task.status.ended() && task.stopped_by.is_some()) {
         update(hub, cfg, "its turn", |task| task.stopped_by = None);
     }
     if messages.iter().filter_map(|id| hub.store.entry(id)).any(|e| e.data["from"] != "host") {
         return hub.work.answering(&cfg.id, 0);
     }
-    if let Some(task) = task_of(&hub.store, cfg) {
+    if let Some(task) = task {
         hub.work.chain.locked().entry(cfg.id.clone()).or_insert(task.hops);
     }
     if let Some(hops) = hub.team.chain_hops(&cfg.id).filter(|hops| *hops > 0) {
@@ -1206,7 +1207,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
     };
     task.status = status;
     // The app that started the thread said so before it stopped the turn (`stopped_by_app`); anyone else is the user.
-    task.stopped_by = (status == Status::Stopped).then(|| task.stopped_by.unwrap_or(Party::User));
+    task.stopped_by = (status == Status::Stopped).then(|| task.stopper());
     task.ended_at = Some(now_ms());
     task.result = result.as_ref().map(|r| r.clone().unwrap_or_else(|why| why)).filter(|r| !r.is_empty());
     task.failure = failure;

@@ -30,9 +30,9 @@ pub(super) fn task_words(buf: &mut Buffer, area: Rect, app: &App, p: &TaskWordsS
     };
     let h = usize::from(body.height);
     let max = lines.len().saturating_sub(h);
-    p.max_scroll.set(max);
-    p.page.set(h);
-    for (i, l) in lines.iter().skip(p.scroll.min(max)).take(h).enumerate() {
+    p.scroll.max.set(max);
+    p.scroll.page.set(h);
+    for (i, l) in lines.iter().skip(p.scroll.at()).take(h).enumerate() {
         put_line(buf, body.x, body.y + u(i), body.width, l);
     }
 }

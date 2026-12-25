@@ -21,7 +21,7 @@ struct WorkTimeline<Between: View>: View {
     /// What Stop or Cut in asks about.
     @State private var question: WorkQuestion?
     /// The waiting task whose brief and later words show.
-    @State private var reading: TaskWordsTarget?
+    @State private var reading: WorkTask?
 
     var body: some View {
         let work = WorkSections(bot.work)
@@ -61,7 +61,7 @@ struct WorkTimeline<Between: View>: View {
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.work.map(\.status))
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.groupChats.map(\.group))
         .workQuestion($question)
-        .codyncSheet(item: $reading) { TaskWordsSheet(botId: bot.id, task: $0.task) }
+        .codyncSheet(item: $reading) { TaskWordsSheet(botId: bot.id, task: $0) }
     }
 
     /// The rows outside the limit: the threads that take no seat, then the group chats.
@@ -100,7 +100,7 @@ struct WorkTimeline<Between: View>: View {
         }
         if task.status == .needsYou, let openCard { return { openCard(task) } }
         // Nothing worked on it yet: what it was given.
-        if task.status == .waiting { return { reading = TaskWordsTarget(task: task) } }
+        if task.status == .waiting { return { reading = task } }
         return nil
     }
 

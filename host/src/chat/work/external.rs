@@ -109,8 +109,7 @@ pub struct Target {
 /// `bot`'s task `id`, in its box or the archive.
 pub fn target(hub: &Hub, bot: &str, id: &str) -> Option<Target> {
     hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted)?;
-    let task = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
-    let task = task.or_else(|| super::archive::task(&hub.store, bot, id))?;
+    let task = super::archive::find(&hub.store, bot, id)?;
     Some(target_of(hub, bot, &task))
 }
 
@@ -128,8 +127,7 @@ pub(super) fn target_of(hub: &Hub, bot: &str, task: &Task) -> Target {
         started_at: task.started_at,
         ended_at: task.ended_at,
         followed: task.status.ended() && task.thread.as_deref().is_some_and(works),
-        users_stop: task.status == Status::Stopped
-            && task.stopped_by.unwrap_or(tasks::Party::User) == tasks::Party::User,
+        users_stop: task.status == Status::Stopped && task.stopper() == tasks::Party::User,
         own: task.source.own(),
     }
 }

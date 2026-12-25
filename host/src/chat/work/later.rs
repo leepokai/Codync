@@ -100,6 +100,11 @@ pub(super) fn before(task: &Task, with_it: usize) -> Vec<&Later> {
     said
 }
 
+/// How many things [`wire`] shows.
+pub(super) fn count(task: &Task) -> usize {
+    task.later.iter().filter(|later| later.by != By::Talk).count()
+}
+
 /// What was said about `task` since, as its details show it: who (`by`, an app's `name`), when and the words.
 pub(super) fn wire(task: &Task) -> Vec<Value> {
     let row = |later: &Later| {

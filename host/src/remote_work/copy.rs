@@ -112,7 +112,7 @@ fn left_out(listed: &Value) -> String {
     }
     let more = if count > first.len() as u64 { ", …" } else { "" };
     format!(
-        ". Left out {count} git-ignored entries, links or .git: {}{more}. Copy one you need by its own path",
+        ". Left out {count} git-ignored entries, links or .git: {}{more}. Copy any you need but .git by its own path",
         first.join(", ")
     )
 }

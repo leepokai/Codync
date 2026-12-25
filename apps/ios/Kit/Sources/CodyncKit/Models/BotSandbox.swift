@@ -140,7 +140,8 @@ public extension BotSandbox {
             self.values = values
         }
 
-        public var shown: String { values.isEmpty ? L10n.tr(text) : L10n.fill(L10n.tr(text), values) }
+        /// In the app's language. Filled in first: the computer's reason in it is looked up with its sentence.
+        public var shown: String { L10n.tr(values.isEmpty ? text : L10n.fill(text, values)) }
     }
 
     struct Choice: Hashable, Sendable, Identifiable {

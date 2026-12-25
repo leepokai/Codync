@@ -13,7 +13,7 @@ use super::buffer::{paged, side_by_side, text_lines};
 use super::foot::key_lines;
 use super::overlay::input_line;
 use super::{centered, frame_box, keys_foot, put, put_text, restyle, rput, theme, u, when, when_future, window};
-use crate::workflows::{EditMode, Graph, Node, NodeKind, edit_mode, field_str, reading_order, step_ranks};
+use crate::workflows::{EditMode, Graph, Node, NodeKind, STEP_NAMES, edit_mode, field_str, reading_order, step_ranks};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
@@ -309,6 +309,11 @@ fn status_face(status: &str) -> ratatui::style::Style {
     }
 }
 
+/// A run step's title: the computer's own name for it in the terminal's language, someone's own words as they are.
+fn run_step_name(title: &str) -> Cow<'_, str> {
+    if STEP_NAMES.contains(&title) { tr(title) } else { title.into() }
+}
+
 fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::super::manage::WorkflowRun) {
     let t = theme();
     let number = page.run.as_ref().and_then(|r| r["number"].as_i64()).unwrap_or(0);
@@ -319,7 +324,7 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
         return;
     };
     let steps = run["steps"].as_array().map_or(&[][..], Vec::as_slice);
-    let title = |step: &serde_json::Value| tr(step["title"].as_str().unwrap_or("")).into_owned();
+    let title = |step: &serde_json::Value| run_step_name(step["title"].as_str().unwrap_or("")).into_owned();
     let state = |step: &serde_json::Value| tr(status_word(step["status"].as_str().unwrap_or("")));
     let cut = steps.get(page.cursor).filter(|step| w(&title(step)) + 2 + w(&state(step)) > usize::from(inner.width));
     let keys = "j/k step · ↵ output · y approve · u reject · s stop · r try again · esc back";
@@ -352,8 +357,8 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
             y += 1;
             let output = step["output"].as_str();
             if chosen && page.output {
-                let whole = output.or(step["error"].as_str()).unwrap_or("").trim();
-                y = put_under(buf, r, y, whole);
+                let whole = output.map(Cow::Borrowed).or_else(|| step["error"].as_str().map(tr)).unwrap_or_default();
+                y = put_under(buf, r, y, whole.trim());
             } else if let Some(first) =
                 output.and_then(|text| text.lines().next()).map(str::trim).filter(|l| !l.is_empty())
             {
@@ -545,6 +550,7 @@ mod tests {
     use crate::tui::app::{Overlay, screen, test_app};
     use crate::tui::l10n::set_language;
     use crate::tui::manage::{WorkflowDetail, WorkflowRun};
+    use crate::workflows::default_graph;
 
     /// What the smallest window shows of `app`'s workflows.
     fn shown(app: &App) -> String {
@@ -636,10 +642,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_step_that_starts_on_a_schedule_is_not_called_manual() {
+        let mut graph = default_graph();
+        graph.nodes[0].fields.insert("trigger".into(), "schedule".into());
+        let pending = WorkflowDetail::pending("w".into());
+        let shown = shown(&on(WorkflowPage::Detail(Box::new(WorkflowDetail { graph: Some(graph), ..pending }))));
+        assert!(shown.contains("Trigger") && shown.contains("Schedule"), "{shown}");
+        assert!(!shown.contains("Manual"), "{shown}");
+    }
+
+    #[tokio::test]
     async fn a_run_names_its_steps_in_the_terminals_language() {
         set_language("zh-Hant");
         let steps = json!([
             {"title": "Schedule", "status": "done"},
+            {"title": "Settings", "status": "done"},
             {"title": "Send the report?", "status": "approval"},
         ]);
         let run = json!({"number": 1, "status": "approval", "steps": steps});
@@ -647,6 +664,7 @@ mod tests {
         // A wide letter takes two cells, the second a space.
         let text = shown(&app).replace(' ', "");
         assert!(text.contains("日程"), "{text}");
-        assert!(text.contains("Sendthereport?"), "the user's own words stay as written: {text}");
+        let own = text.contains("Settings") && text.contains("Sendthereport?");
+        assert!(own, "someone's own words stay as written, also where a phrase says the same: {text}");
     }
 }

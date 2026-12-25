@@ -25,7 +25,7 @@ use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, BotKind, Entry, EntryKind, Lane, LimitKey, Store};
 use anyhow::{Result, anyhow, bail};
 pub use rooms::Rooms;
@@ -409,8 +409,9 @@ impl Reply {
     /// The "done" push for the reply in the group.
     fn alert(&self, hub: &Hub, group_id: &str, source: AlertSource) -> Result<()> {
         if let Some(group) = hub.store.bot(group_id)?.map(|r| r.config) {
-            let title = format!("{} in {}", self.name, group.name);
-            push::notify(hub, &group, Some(&self.from), &title, &self.text, AlertKind::Done, source, None);
+            let title = format!("{} · {}", self.name, group.name);
+            let (title, reply) = (Words::Theirs(&title), Words::Theirs(&self.text));
+            push::notify(hub, &group, Some(&self.from), title, reply, AlertKind::Done, source, None);
         }
         Ok(())
     }
@@ -599,9 +600,11 @@ fn mentions(text: &str, handle: &str) -> bool {
 }
 
 /// How a side session talks in its conversation: guidance, not a limit (docs/features/conversations.md#round-limits).
+// interface-text-ok: the agent reads it
 const GUIDANCE: &str = "Each message here starts a turn on the other side: ask only what you can't go on without, \
 answer in one message, send no thanks, acknowledgements or progress notes, and stop once you have what you need.";
 
+// interface-text-ok: what the agent's turn begins with
 fn member_prompt(
     hub: &Hub,
     group: &BotConfig,
@@ -705,6 +708,7 @@ fn member_prompt(
 
 /// What a turn reads of a room message held further than it: that it is there, never its words, which wait for a turn
 /// held as strictly.
+// interface-text-ok: the agent reads it
 const WITHHELD: &str = "(A message held to a lower level by the user's access rules: it gets a turn of its own.)";
 
 /// Whether a room turn held by `reading` (none: a side session, which reads all of its conversation) may read the

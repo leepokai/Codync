@@ -374,8 +374,7 @@ async fn a_side_question_out_of_usage_moves_on_and_says_who_answered() {
     .await
     .expect("the line and the answer land in the chat");
     let text = |n: usize| notices[n].data["text"].as_str().unwrap();
-    assert!(text(0).contains("reached its usage limit"), "{}", text(0));
-    assert!(text(0).ends_with("answered this side question."), "{}", text(0));
+    assert!(text(0).starts_with("Answered by ") && text(0).contains(": Usage limit"), "{}", text(0));
     assert!(text(1).contains("reply:"), "{}", text(1));
     hub.shutdown().await;
     std::fs::remove_dir_all(&dir).ok();
@@ -413,8 +412,7 @@ fn the_line_above_an_answer_tells_two_models_of_one_agent_apart() {
         &left,
         &fallback::effective(&cfg, 1),
     );
-    let said = "OpenCode · a/one was refused by its model's provider. OpenCode · b/two answered this side question.";
-    assert_eq!(line, said);
+    assert_eq!(line, "Answered by OpenCode · b/two instead of OpenCode · a/one: Provider refused");
 }
 
 /// Where the OS sandbox can't hold the bot's agent, side questions don't run: the notice and `sideUnavailable` say

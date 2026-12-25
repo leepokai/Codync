@@ -247,7 +247,7 @@ struct AgentSheet: View {
     /// What the agent says about its sign-in, and the ways to sign the computer's own login in.
     @ViewBuilder private var signInOptions: some View {
         if signedIn != true, let detail = auth?.detail, !detail.isEmpty {
-            Text(detail).font(.footnote).foregroundStyle(Palette.secondary).textSelection(.enabled)
+            Text(L10n.tr(detail)).font(.footnote).foregroundStyle(Palette.secondary).textSelection(.enabled)
         }
         // A registry agent downloads on its first start; an app's own CLI comes from Install above.
         if !setUp, !curated, !checking, !backend.needsNode {

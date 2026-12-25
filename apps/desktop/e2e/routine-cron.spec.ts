@@ -38,7 +38,7 @@ test('a custom cron saved under the old parser keeps its next run, is edited in 
 
     // A cron croner 5 rejects in every form (a month name in the weekday field) is refused before saving.
     await cron.fill('0 9 * * jan')
-    await expect(preview).toContainText('invalid cron expression')
+    await expect(preview).toContainText("This isn't a valid cron expression")
 
     // An empty list entry, which croner 3 skipped, still reads and saves.
     await cron.fill('0 9 1,,15 * *')

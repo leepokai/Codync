@@ -239,6 +239,7 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
             val onComputer = tr("On {name} ({kind})")
             val needs = tr("Needs {runtime}")
             ChoiceList(selection, item.options.map {
+                // interface-text-ok: a package registry's name (npm)
                 Triple(it.id, if (it.kind == "remote") fill(hosted, "name" to item.title) else fill(onComputer, "name" to host, "kind" to it.kind),
                     it.missing?.let { r -> fill(needs, "runtime" to r) })
             }, select)

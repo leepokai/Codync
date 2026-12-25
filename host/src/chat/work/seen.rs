@@ -110,9 +110,15 @@ mod tests {
     use crate::chat::work::tasks::{self, Status};
     use crate::hub::{Dot, Hub};
     use crate::remote::identity::Identity;
-    use crate::remote::push::{self, AlertKind, AlertSource};
+    use crate::remote::push::{self, AlertKind, AlertSource, Words};
     use crate::store::{BotConfig, EntryKind, Lane, Store};
     use serde_json::{Value, json};
+
+    /// Alerts the user of `chat`'s news.
+    fn tell(hub: &Hub, chat: &BotConfig, kind: AlertKind) {
+        let (title, body) = (Words::Theirs("Builder"), Words::Ours("Finished."));
+        push::notify(hub, chat, None, title, body, kind, AlertSource::Reply, None);
+    }
 
     fn hub() -> (std::sync::Arc<Hub>, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("codync-seen-{}", uuid::Uuid::new_v4()));
@@ -180,8 +186,8 @@ mod tests {
             let wire = tasks::wire(&hub, &hub.store.bot("b").unwrap().unwrap().config);
             assert!(wire[0].get("dot").is_none() && wire[0]["origin"] == "bot", "{wire}");
             let mut rx = hub.events.subscribe();
-            push::notify(&hub, &thread, None, "Builder", "Finished.", AlertKind::Done, AlertSource::Reply, None);
-            push::notify(&hub, &thread, None, "Builder", "It failed.", AlertKind::Failed, AlertSource::Reply, None);
+            tell(&hub, &thread, AlertKind::Done);
+            tell(&hub, &thread, AlertKind::Failed);
             assert!(alerts(&mut rx).is_empty(), "{source:?}: no alert");
             std::fs::remove_dir_all(&dir).ok();
         }
@@ -196,7 +202,7 @@ mod tests {
         assert_eq!((&wire[0]["dot"], &wire[0]["origin"]), (&json!("unread"), &json!("user")));
         let mut rx = hub.events.subscribe();
         for kind in [AlertKind::Done, AlertKind::Failed, AlertKind::NeedsInput] {
-            push::notify(&hub, &thread, None, "Builder", "Finished.", kind, AlertSource::Reply, None);
+            tell(&hub, &thread, kind);
         }
         let sent = alerts(&mut rx);
         assert_eq!(sent.len(), 3, "{sent:?}");
@@ -208,7 +214,7 @@ mod tests {
         assert_eq!(sent[1]["alert"]["rings"], json!(["all", "important", "needed"]), "{sent:?}");
         // The bot's answer in its own chat still sounds at Important.
         let chat = config(&json!({"id": "b-chat-reply", "name": "Builder", "backend": "fixture", "cwd": "/tmp"}));
-        push::notify(&hub, &chat, None, "Builder", "Done.", AlertKind::Done, AlertSource::Reply, None);
+        tell(&hub, &chat, AlertKind::Done);
         assert_eq!(alerts(&mut rx)[0]["alert"]["rings"], json!(["all", "important"]));
         // Seen on any device: the host clears it for all. Seen again changes nothing.
         let mut rx = hub.events.subscribe();
@@ -262,7 +268,7 @@ mod tests {
             let to_thread = source.is_some();
             assert_eq!(target.id, if to_thread { thread_id } else { chat.id.as_str() }, "{source:?}");
             let mut rx = hub.events.subscribe();
-            push::notify(&hub, &target, None, "Builder", "Approve?", AlertKind::NeedsInput, AlertSource::Reply, None);
+            tell(&hub, &target, AlertKind::NeedsInput);
             let sent = alerts(&mut rx);
             assert_eq!(sent.len(), 1, "{source:?}: a card always alerts: {sent:?}");
             let thread_of = if to_thread { json!(thread_id) } else { Value::Null };
@@ -338,7 +344,7 @@ mod tests {
             let (hub, dir) = hub();
             let thread = on_thread(&hub, &bot, id, "failed", user.clone());
             let mut rx = hub.events.subscribe();
-            push::notify(&hub, &thread, None, "No bot", "It failed.", AlertKind::Failed, AlertSource::Reply, None);
+            tell(&hub, &thread, AlertKind::Failed);
             let sent = alerts(&mut rx);
             assert_eq!(sent.len(), expected, "{id}: {sent:?}");
             if let Some(alert) = sent.first() {

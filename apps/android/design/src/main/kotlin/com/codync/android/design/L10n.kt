@@ -50,24 +50,29 @@ enum class AppLanguage(val stored: String, val title: String) {
 /** One piece of a phrase key such as "Runs the official installer on {name}." */
 private data class Piece(val literal: String?, val token: String?)
 
+/** A phrase with places; [literal] is how much text it has of its own, [several] whether that has several lines. */
+private data class Template(val key: String, val pieces: List<Piece>, val literal: Int) {
+    val several = '\n' in key
+}
+
 /**
  * A sentence the host or a view already filled in, matched back to its `{token}` phrase.
  * Only app-owned hints recurse; names and free text stay as written.
  */
 private val templateLock = Any()
 private var cachedKey: Map<String, String>? = null
-private var cachedTemplates: List<Triple<Int, String, List<Piece>>> = emptyList()
+private var cachedTemplates: List<Template> = emptyList()
 
 /** Parsed once per phrase-table instance. Callers keep one map for the process. */
-private fun templates(phrases: Map<String, String>): List<Triple<Int, String, List<Piece>>> {
+private fun templates(phrases: Map<String, String>): List<Template> {
     synchronized(templateLock) {
         if (cachedKey === phrases) return cachedTemplates
     }
     val built = phrases.keys.mapNotNull { key ->
         val pieces = parseTemplate(key) ?: return@mapNotNull null
         val literal = pieces.sumOf { it.literal?.length ?: 0 }
-        if (literal < 6) null else Triple(literal, key, pieces)
-    }.sortedWith(compareByDescending<Triple<Int, String, List<Piece>>> { it.first }.thenByDescending { it.second.length })
+        if (literal < 6) null else Template(key, pieces, literal)
+    }.sortedWith(compareByDescending<Template> { it.literal }.thenByDescending { it.key.length })
     synchronized(templateLock) {
         cachedKey = phrases
         cachedTemplates = built
@@ -75,12 +80,51 @@ private fun templates(phrases: Map<String, String>): List<Triple<Int, String, Li
     return built
 }
 
-private fun templated(text: String, phrases: Map<String, String>, depth: Int = 0): String? {
-    for ((_, key, pieces) in templates(phrases)) {
-        val phrase = phrases[key] ?: continue
-        fill(text, pieces, phrase, phrases, depth)?.let { return it }
+/**
+ * A text's own phrase, or the `{token}` phrase the host or a view filled in to make it. Only a phrase of several lines
+ * makes a text of several: what follows any other on the next line is another sentence.
+ */
+private fun whole(text: String, phrases: Map<String, String>, depth: Int): String? {
+    phrases[text]?.let { return it }
+    if (depth == 3) return null
+    val several = '\n' in text
+    return templates(phrases).firstNotNullOfOrNull { template ->
+        phrases[template.key].takeIf { template.several == several }?.let { fill(text, template.pieces, it, phrases, depth) }
     }
-    return null
+}
+
+/** How many lines of a text are looked up one by one: what has more is an agent's words or a program's output. */
+private const val LINES = 40
+
+/**
+ * The phrase of a text: its own, or its lines' one by one, until a phrase of several lines has all that is left
+ * (`Instructions:\n{text}`). What fills an app-owned slot is looked up the same way, two slots deep ([depth]).
+ */
+private fun phrase(text: String, phrases: Map<String, String>, depth: Int = 0): String? {
+    val shown = mutableListOf<String>()
+    var known = false
+    var rest = text
+    while (true) {
+        val left = whole(rest, phrases, depth)
+        val end = if (left == null && shown.size < LINES) rest.indexOf('\n') else -1
+        if (end < 0) return if (known || left != null) (shown + (left ?: rest)).joinToString("\n") else null
+        val line = rest.substring(0, end)
+        val said = whole(line, phrases, depth)
+        known = known || said != null
+        shown.add(said ?: line)
+        rest = rest.substring(end + 1)
+    }
+}
+
+/** What fills an app-owned slot: a list of phrases is translated item by item ("Name, Model"), anything else as a text. */
+private fun slot(value: String, phrases: Map<String, String>, depth: Int): String? {
+    for (separator in listOf("; ", ", ").filter { it in value }) {
+        val items = value.split(separator)
+        val said = mutableListOf<String>()
+        // The first that is no phrase ends it: a long text of someone's is no list.
+        if (items.all { item -> whole(item, phrases, depth)?.let(said::add) == true }) return said.joinToString(separator)
+    }
+    return phrase(value, phrases, depth)
 }
 
 /** `{name}` and the same shape. A `{` that is not a slot makes the key unusable as a template. */
@@ -110,7 +154,7 @@ private val number = Regex("[\\d,.]+")
 private val versionShape = Regex("\\d+(\\.\\d+)*(-[\\w.]+)?")
 private val placeholder = Regex("\\{[A-Za-z0-9]+\\}")
 
-private fun fill(text: String, pieces: List<Piece>, phrase: String, phrases: Map<String, String>, depth: Int): String? {
+private fun fill(text: String, pieces: List<Piece>, translation: String, phrases: Map<String, String>, depth: Int): String? {
     var pos = 0
     val caps = linkedMapOf<String, String>()
     for ((index, piece) in pieces.withIndex()) {
@@ -133,22 +177,16 @@ private fun fill(text: String, pieces: List<Piece>, phrase: String, phrases: Map
     if (pos != text.length) return null
     val values = caps.mapValues { (token, value) ->
         // Only app-owned UI slots translate recursively; names and free text stay verbatim.
-        val localizable = token in localizableSlots
-        val inner = if (localizable) {
-            phrases[value] ?: if (depth == 0) templated(value, phrases, 1) else null
-        } else null
-        inner ?: value
+        if (token in localizableSlots) slot(value, phrases, depth + 1) ?: value else value
     }
-    return placeholder.replace(phrase) { match -> values[match.value] ?: match.value }
+    return placeholder.replace(translation) { match -> values[match.value] ?: match.value }
 }
 
 fun translate(text: String, preference: AppLanguage, systemIsChinese: Boolean, phrases: Map<String, String>): String {
     if (preference == AppLanguage.En || (preference == AppLanguage.System && !systemIsChinese)) return text
-    phrases[text]?.let { return it }
-    templated(text, phrases)?.let { return it }
+    phrase(text, phrases)?.let { return it }
     val trimmed = text.trim()
-    if (trimmed == text) return text
-    return phrases[trimmed] ?: templated(trimmed, phrases) ?: text
+    return if (trimmed == text) text else phrase(trimmed, phrases) ?: text
 }
 
 /** Defaults keep source strings, so a test that doesn't provide a language stays in English. */

@@ -208,7 +208,7 @@ internal fun agentRegistry(state: AppState, agent: String) = agentBackends(state
         // The computer's own login: what the agent said of it, then the ways to sign it in.
         val signInRows: CardRows.() -> Unit = {
             val detail = auth?.detail
-            if (signedIn != true && !detail.isNullOrEmpty()) row { SelectionContainer { Text(detail, style = Type.footnote, color = Palette.secondary) } }
+            if (signedIn != true && !detail.isNullOrEmpty()) row { SelectionContainer { Text(tr(detail), style = Type.footnote, color = Palette.secondary) } }
             // A registry agent downloads on its first start; an app's own CLI comes from Install above.
             if (!setUp && !curated && !checking && !backend.needsNode) row {
                 OptionRow("Set up", "Downloads ${backend.name} on $host if it needs to, then checks its sign-in.", "arrow.down.circle",

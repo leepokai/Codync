@@ -21,7 +21,7 @@ pub fn prompt_error(error: anyhow::Error, backend: &str, model: Option<&str>) ->
         return error;
     }
     let message = format!(
-        "the provider {provider} refused the request. Its key in OpenCode is missing or wrong, or doesn't allow the \
+        "The provider {provider} refused the request. Its key in OpenCode is missing or wrong, or doesn't allow the \
          model {model}."
     );
     RpcError { code: INTERNAL_ERROR, message, kind: Some(KIND.to_owned()) }.into()

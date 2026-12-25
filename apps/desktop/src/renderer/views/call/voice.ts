@@ -167,7 +167,7 @@ export abstract class VoiceEngine extends Observable {
   abstract interrupt(): void
   /** A new final reply from the bot to say. */
   abstract speak(reply: string): void
-  /** A notice from the computer (an approval is waiting) to say. */
+  /** A notice from the computer (an approval is waiting) to say, in the app's language. */
   abstract announce(notice: string): void
   /** What the bot is doing while it works, from the computer: for a realtime voice to mention (engines that read
    * replies aloud have nothing to say about it). */
@@ -176,7 +176,7 @@ export abstract class VoiceEngine extends Observable {
   /** What the computer tells the call's voice, handed to the method that says it. */
   hear(cue: CallCue) {
     if (cue.kind === 'reply') this.speak(cue.text)
-    else if (cue.kind === 'notice') this.announce(cue.text)
+    else if (cue.kind === 'notice') this.announce(trNow(cue.text))
     else this.progress(cue.text)
   }
 }

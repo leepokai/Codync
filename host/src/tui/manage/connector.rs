@@ -69,8 +69,8 @@ impl Connection {
     pub fn lines(&self) -> (Cow<'static, str>, String) {
         match self {
             Self::Checking => (tr("Checking…"), String::new()),
-            Self::NeedsReconnect(why) => (tr("Needs reconnecting"), why.clone()),
-            Self::Problem(error) => (tr("Connection problem"), error.clone()),
+            Self::NeedsReconnect(why) => (tr("Needs reconnecting"), tr(why).into_owned()),
+            Self::Problem(error) => (tr("Connection problem"), tr(error).into_owned()),
             Self::Connected => {
                 (tr("Connected"), tr("A bot can use it once you turn it on in the bot's settings.").into_owned())
             }

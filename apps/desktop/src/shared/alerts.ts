@@ -31,6 +31,8 @@ export interface HostAlert {
   kind: AlertKind
   title: string
   body: string
+  /** Which of `title` and `body` are Codync's own words: a bot's or a person's stay as written. None from an older host. */
+  ours?: string[]
   /** A workflow step's alert: clicking it opens this workflow instead of the bot's chat. */
   workflowId?: string
   /** A thread's alert (`botId` is the bot whose thread it is, or the hidden box of threads without a bot): clicking it
@@ -61,7 +63,14 @@ export function parseAlert(raw: unknown): HostAlert | null {
   if (typeof a.workflowId === 'string') alert.workflowId = a.workflowId
   if (typeof a.threadId === 'string') alert.threadId = a.threadId
   if (Array.isArray(a.rings)) alert.rings = a.rings
+  if (Array.isArray(a.ours)) alert.ours = a.ours
   return alert
+}
+
+/** An alert as shown: Codync's own words in the app's language. */
+export function shownAlert({ ours = [], ...alert }: HostAlert, tr: (text: string) => string): Omit<HostAlert, 'ours'> {
+  const shown = (field: 'title' | 'body') => (ours.includes(field) ? tr(alert[field]) : alert[field])
+  return { ...alert, title: shown('title'), body: shown('body') }
 }
 
 /** An alert kind as analytics names it (`desktop_notification_opened`). */

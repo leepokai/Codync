@@ -63,12 +63,13 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
             .init(id: "b1", name: "npm test", startedAt: 9),
         ], "one without an id is left out")
         #expect(work[1].background.isEmpty, "an older host says nothing")
-        #expect(work[1].backgroundLabel == nil)
+        #expect(work[1].backgroundLabel() == nil)
         var one = work[0]
         one.background.removeLast()
-        #expect(one.backgroundLabel?.text == "code-change · Review: diff")
-        #expect(one.backgroundLabel?.since == 7)
-        #expect(work[0].backgroundLabel?.text == "code-change, npm test")
+        #expect(one.backgroundLabel()?.text == "code-change · Review: diff")
+        #expect(one.backgroundLabel()?.since == 7)
+        #expect(work[0].backgroundLabel()?.text == "code-change, npm test")
+        #expect(one.backgroundLabel { "<\($0)>" }?.text == "<code-change> · Review: diff", "work without a name has the computer's words for one")
     }
 
     @Test func aWorkingThreadSaysWhatItDoesBetweenTurnsAsItsHostDecides() throws {
@@ -136,6 +137,9 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"stopped"}"#)?.lines(english)?.head == "Stopped: Fix login")
         #expect(done?.lines(traditional)?.head.hasSuffix("Fix login") == true)
         #expect(done?.lines(traditional)?.head != "Finished: Fix login", "the template is translated")
+        let late = try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"failed","summary":"This step took too long"}"#)
+        #expect(late?.lines { "<\($0)>" }?.summary == "<This step took too long>", "why it didn't finish is the computer's")
+        #expect(done?.lines { "<\($0)>" }?.summary == "Patched auth.rs", "what it reported is the bot's")
         // What doesn't read leaves the message as its text, never fails it.
         #expect(try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"paused"}"#)?.lines(english) == nil)
         #expect(try line(#"{"task":"t1","status":"done"}"#)?.lines(english) == nil)

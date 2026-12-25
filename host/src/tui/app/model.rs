@@ -3,8 +3,10 @@
 
 use serde_json::Value;
 
+use crate::chat::calls::UNTITLED;
 use crate::chat::decision;
 
+use super::super::l10n::tr;
 use super::super::manage::Reply;
 
 pub enum Msg {
@@ -186,12 +188,15 @@ impl Entry {
             .collect()
     }
 
-    /// A notice's line; a voice call gets its length ("Voice chat · 00:16").
+    /// A notice's line; a voice call gets its length ("Voice chat · 00:16"), and its title stays as its bot wrote it.
     pub fn notice_text(&self) -> String {
-        let text = super::super::l10n::tr(self.text());
+        let text = self.text();
         match self.data["callSeconds"].as_u64() {
-            Some(s) => format!("{text} · {:02}:{:02}", s / 60, s % 60),
-            None => text.into_owned(),
+            Some(s) => {
+                let title = if text == UNTITLED { tr(UNTITLED) } else { text.into() };
+                format!("{title} · {:02}:{:02}", s / 60, s % 60)
+            }
+            None => tr(text).into_owned(),
         }
     }
 
@@ -334,6 +339,28 @@ impl Entry {
         self.data["choices"].as_array().into_iter().flatten().filter_map(|o| o.as_str().map(str::to_owned)).collect()
     }
 
+    /// A choice card's question: the computer's own part (`ours`, a plan's card), up to the first blank line, in the
+    /// terminal's language, a bot's words as it wrote them.
+    pub fn question(&self) -> String {
+        let question = self.data["question"].as_str().unwrap_or_default();
+        if self.data["ours"] != true {
+            return question.to_owned();
+        }
+        let (asks, rest) = question.split_at(question.find("\n\n").unwrap_or(question.len()));
+        format!("{}{rest}", tr(asks))
+    }
+
+    /// A message in the user's place as its bubble shows it: the computer's own sentence (`ours`, a connection's setup is
+    /// done) in the terminal's language, what someone wrote as it is.
+    pub fn sent_text(&self) -> std::borrow::Cow<'_, str> {
+        if self.data["ours"] == true { tr(self.text()) } else { self.text().into() }
+    }
+
+    /// A choice as its card shows it.
+    pub fn choice_label(&self, choice: &str) -> String {
+        if self.data["ours"] == true { tr(choice).into_owned() } else { choice.to_owned() }
+    }
+
     /// Labels sent by numbered/function keys: decisions use their text; permissions keep their option ids.
     pub fn answer_options(&self) -> Vec<String> {
         if self.kind == Kind::Decision { self.choices() } else { self.options().into_iter().map(|o| o.0).collect() }
@@ -434,5 +461,26 @@ mod tests {
         assert!(entry.pending());
         assert_eq!(entry.answer_options(), choices);
         assert!(entry.options().is_empty(), "choice labels never become permission option ids");
+    }
+
+    #[test]
+    fn what_the_computer_writes_in_a_chat_is_translated_and_what_a_bot_or_a_person_writes_stays() {
+        crate::tui::l10n::set_language("zh-Hant");
+        let read = |kind: &str, data: Value| {
+            Entry::parse(&json!({"id": "e", "botId": "b", "seq": 1, "kind": kind, "data": data})).unwrap().1
+        };
+        let asks = "Open a plan thread for “Login”?\n\nOpen plan thread";
+        let plan =
+            read("notice", json!({"decision": true, "question": asks, "choices": ["Open plan thread"], "ours": true}));
+        assert_eq!(plan.question(), "要為「Login」開啟計劃 thread 嗎？\n\nOpen plan thread", "the bot's words follow");
+        assert_eq!(plan.choice_label("Open plan thread"), "開啟計劃 thread");
+        let bots = read("notice", json!({"decision": true, "question": asks, "choices": ["Open plan thread"]}));
+        assert_eq!(bots.question(), asks);
+        assert_eq!(bots.choice_label("Open plan thread"), "Open plan thread");
+        assert_eq!(read("user", json!({"text": "Settings", "ours": true})).sent_text(), "設定");
+        assert_eq!(read("user", json!({"text": "Settings"})).sent_text(), "Settings", "what someone wrote stays");
+        let call = |title: &str| read("notice", json!({"text": title, "callSeconds": 16, "call": "c"})).notice_text();
+        assert_eq!(call("Voice chat"), "語音 · 00:16", "until its bot gives it a title");
+        assert_eq!(call("Settings"), "Settings · 00:16");
     }
 }

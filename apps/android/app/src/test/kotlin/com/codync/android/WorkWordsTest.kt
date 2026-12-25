@@ -176,8 +176,12 @@ class WorkWordsTest {
         assertEquals("Couldn't finish: Fix login", lines(GroupTaskStatus.Failed).first)
         assertEquals("Stopped: Fix login", lines(GroupTaskStatus.Stopped).first)
         assertEquals("the title is content, filled in once", "Started: Fix {title}", lines(GroupTaskStatus.Started, title = "Fix {title}").first)
-        val zh = mapOf("Finished: {title}" to "已完成：{title}")
+        val zh = mapOf("Finished: {title}" to "已完成：{title}", "This step took too long" to "這個步驟花了太久")
         assertEquals("已完成：Fix login", lines(GroupTaskStatus.Done, tr = { zh[it] ?: it }).first)
+        assertEquals("why it failed is the computer's", "這個步驟花了太久",
+            lines(GroupTaskStatus.Failed, "This step took too long", tr = { zh[it] ?: it }).second)
+        assertEquals("what it reported is the bot's", "This step took too long",
+            lines(GroupTaskStatus.Done, "This step took too long", tr = { zh[it] ?: it }).second)
     }
 
     @Test fun `a message to a thread shows until its transcript has it, and a refused one keeps its place and why`() {
@@ -304,9 +308,11 @@ class WorkWordsTest {
 
     @Test fun `the background capsule says what one piece does, or names several, and hides with none`() {
         val one = BackgroundTask("a", "probe", "Count: two", 7)
-        assertNull(backgroundLabel(WorkTask("w", status = WorkStatus.Working)))
-        assertEquals(BackgroundLabel("probe · Count: two", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = listOf(one))))
+        assertNull(backgroundLabel(WorkTask("w", status = WorkStatus.Working)) { it })
+        assertEquals(BackgroundLabel("probe · Count: two", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = listOf(one))) { it })
+        assertEquals("work without a name has the computer's words for one", "<probe> · Count: two",
+            backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = listOf(one))) { "<$it>" }?.text)
         val two = listOf(one, BackgroundTask("b", "Sleep", startedAt = 9))
-        assertEquals(BackgroundLabel("probe, Sleep", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = two)))
+        assertEquals(BackgroundLabel("probe, Sleep", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = two)) { it })
     }
 }

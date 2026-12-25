@@ -105,13 +105,15 @@ enum Request {
         }
     }
 
-    /// A request's detail as worth showing: without the Markdown fence agents wrap it in, nil when it is empty.
-    static func detail(_ text: String?) -> String? {
-        var bare = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    /// A request's detail as worth showing: without the Markdown fence agents wrap it in, nil when it is empty. One of
+    /// Codync's own cards (`actionKind`) says it in the app's language.
+    static func detail(_ d: EntryData) -> String? {
+        var bare = (d.detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if bare.hasPrefix("```"), bare.hasSuffix("```"), let open = bare.firstIndex(of: "\n") {
             bare = String(bare[bare.index(after: open)...].dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return ["", "{}", "[]"].contains(bare) ? nil : bare
+        guard !["", "{}", "[]"].contains(bare) else { return nil }
+        return d.actionKind == nil ? bare : L10n.tr(bare)
     }
 
     /// "<server>-<tool>: <tool>"

@@ -67,11 +67,11 @@ pub(super) async fn start(
         text(&meta["device_authorization_endpoint"]).ok_or_else(|| anyhow!("{} has no sign-in with a code", c.name))?;
     let (status, v) = post_form(&endpoint, &[("client_id", app.client_id), ("scope", &app.scopes.join(" "))])
         .await
-        .with_context(|| format!("can't reach {}", c.name))?;
+        .with_context(|| super::couldnt(c))?;
     let (Some(device_code), Some(code), Some(page)) =
         (text(&v["device_code"]), text(&v["user_code"]), text(&v["verification_uri"]))
     else {
-        bail!("{} refused the sign-in ({status})", c.name);
+        bail!("{} refused the sign-in ({status}).", c.name);
     };
     // Nothing changes on the connector until the token arrives: one that works with a token keeps working.
     let oauth = OAuth { client_id: app.client_id.to_owned(), token_endpoint, ..OAuth::default() };

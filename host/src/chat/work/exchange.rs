@@ -105,6 +105,7 @@ pub(super) fn app_wrote(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mu
 }
 
 /// How `task`, a thread an app started, ended, as the app hears it.
+// interface-text-ok: the app that started the thread reads it
 fn app_outcome(task: &Task) -> (RequestStatus, std::borrow::Cow<'_, str>) {
     if let Some(failed) = &task.resume_failed {
         let words = super::prompts::resume_failed_words(&task.title, &failed.detail);
@@ -149,6 +150,7 @@ pub(super) fn app_answered(hub: &Hub, task: &Task, asked: &[Asked]) {
 /// No turn of `thread` could be held to its messages `entries`, so its agent never had them: the app that sent one into
 /// the thread it started (`asked`) hears that now, not what the thread comes to without it.
 pub(super) fn not_held(hub: &Hub, thread: &BotConfig, entries: &[String]) {
+    // interface-text-ok: the agent reads it
     let words = "That thread's agent has no mode careful enough to handle this message (cant_hold): nothing was done \
                  with it.";
     let failed = tasks::change(hub, thread.owner(), |tasks| {
@@ -170,6 +172,7 @@ pub(super) fn not_held(hub: &Hub, thread: &BotConfig, entries: &[String]) {
 /// `tasks` went with their deleted bot: whatever the apps that wrote into their threads still waited for (`asked`) ends
 /// here.
 pub(super) fn deleted(hub: &Hub, tasks: &[Task]) {
+    // interface-text-ok: the agent reads it
     let words = "The thread was deleted with its bot before it answered. Partial work may have happened.";
     for task in tasks {
         crate::chat::team::assistant::thread_answered(hub, &task.asked, &task.id, RequestStatus::Cancelled, words);

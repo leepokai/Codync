@@ -164,7 +164,7 @@ export function RecoverSheet({ store, net }: { store: BotStore; net: Network }) 
       await network.recover(store, net.id, code)
       setResult({ ok: true, text: tr('{name} is the owner now. Remove the lost computer from the list; if it was stolen, also remove the computers it invited.').replaceAll('{name}', net.computer) })
     } catch (e) {
-      setResult({ ok: false, text: errorText(e) })
+      setResult({ ok: false, text: tr(errorText(e)) })
     } finally {
       setBusy(false)
     }

@@ -507,6 +507,7 @@ fn title(name: &str, input: &Value) -> Option<String> {
         "WebFetch" => field("url"),
         "WebSearch" => field("query"),
         "Task" | "Agent" => field("description"),
+        // interface-text-ok: the agent's own title for the call, as its ACP adapter words it
         "ExitPlanMode" => Some("Approve Plan".to_owned()),
         _ => None,
     }

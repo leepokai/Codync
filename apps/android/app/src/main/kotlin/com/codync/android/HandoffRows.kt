@@ -41,7 +41,7 @@ import kotlinx.serialization.json.JsonObject
     val label: @Composable RowScope.() -> Unit = {
         Symbol("arrow.triangle.branch", size = 13.dp, tint = Palette.secondary)
         Spacer(Modifier.width(Space.s6))
-        Text(entry.text, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
+        Text(tr(entry.text), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary)
     }
     val what: @Composable () -> Unit = {
         SelectionContainer {

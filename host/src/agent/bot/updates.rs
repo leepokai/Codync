@@ -5,13 +5,14 @@ use super::own_tool::Spelling;
 use super::tool_entry::{
     HubNames, STEP_TEXT, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
 };
+use super::tool_label::ToolLabel;
 use super::turn::tool_open;
-use super::{Actor, Adapter, Reacted, Seg, SegKind, approval_request};
+use super::{Actor, Adapter, NETWORK, Reacted, Seg, SegKind, approval_request};
 use crate::agent::elicitation::Declined;
 use crate::agent::project_settings;
 use crate::analytics::{Citations, CitedVia};
 use crate::hub::BotStatus;
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
 use codync_agent::events::{CompactionState, Event, ToolCall, Update};
@@ -117,20 +118,17 @@ impl Actor {
             return;
         }
         crate::analytics::agent_tools_missing(&self.hub, &self.cfg.backend, why);
-        let (cause, fix) = match why {
-            ToolsMissing::Off => (
-                "its built-in MCP support is turned off, or another Pi extension replaced it",
-                "turn on mcp under Built-in in pi config, or remove the extension that adds its own /mcp, \
-                 then start a new session",
-            ),
-            ToolsMissing::Unsupported => {
-                ("this version of Pi can't be given MCP servers", "update Pi, then start a new session")
+        let fix = match why {
+            ToolsMissing::Off => {
+                "Its built-in MCP support is turned off, or another Pi extension replaced it. Turn on mcp under Built-in \
+                 in pi config, or remove the extension that adds its own /mcp, then start a new session."
             }
-            ToolsMissing::Unconnected => ("it couldn't connect to Codync's MCP servers", "start a new session"),
+            ToolsMissing::Unsupported => {
+                "This version of Pi can't be given MCP servers. Update Pi, then start a new session."
+            }
+            ToolsMissing::Unconnected => "It couldn't connect to Codync's MCP servers. Start a new session.",
         };
-        let text = format!(
-            "Pi is running without Codync's tools (memory, routines, files, connectors): {cause}. To fix it, {fix}."
-        );
+        let text = format!("Pi is running without Codync's tools (memory, routines, files, connectors).\n{fix}");
         self.notice(&text, super::NoticeStyle::Info);
     }
 
@@ -326,15 +324,12 @@ impl Actor {
             return;
         }
         let tool = &permission.tool;
-        let title = tool
-            .title
-            .clone()
-            .filter(|t| !t.is_empty())
-            .or_else(|| {
-                let eid = self.tools.get(&tool.id)?;
-                self.hub.store.entry(eid)?.data["title"].as_str().map(str::to_owned)
-            })
-            .unwrap_or_else(|| "Use a tool".into());
+        let title = tool.title.clone().filter(|t| !t.is_empty()).or_else(|| {
+            let eid = self.tools.get(&tool.id)?;
+            self.hub.store.entry(eid)?.data["title"].as_str().map(str::to_owned)
+        });
+        let unnamed = title.is_none();
+        let title = title.unwrap_or_else(|| ToolLabel::UNNAMED.into());
         let held = self.hub.ceilings.access(&self.cfg.id);
         let mut data = permission_card(&permission, &title, &self.cfg.cwd, held);
         // A call already on screen reported its label when it started.
@@ -343,6 +338,9 @@ impl Actor {
         let running = self.tools.get(&tool.id).and_then(|id| self.hub.store.entry(id)).map(|e| e.data);
         if approval_request::complete(&mut data, tool, running.as_ref()) {
             crate::analytics::approval_cut(&self.hub, &self.cfg.backend);
+        }
+        if unnamed && data["tool"].is_null() {
+            data["tool"] = json!(ToolLabel::unnamed());
         }
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
         if let Some(card) = self.show_card(&shown, data) {
@@ -386,6 +384,16 @@ impl Actor {
         let loose = crate::remote_work::requests::is_request(kind);
         anyhow::ensure!(loose || self.turn.is_some(), "no turn is running, so nobody would wait on its approval card");
         let mut data = approval_card(title, detail);
+        if let Some((server, name, icon)) = crate::actions::Kind::parse(kind).map(crate::actions::Kind::tool) {
+            // Labeled as the agent's own call is: every app reads the title in its language, with the feature's symbol.
+            data["tool"] = json!(ToolLabel {
+                server: server.to_owned(),
+                name: name.to_owned(),
+                title: title.to_owned(),
+                icon,
+                site: None,
+            });
+        }
         data["action"] = action.into();
         data["actionKind"] = kind.into();
         if loose {
@@ -490,6 +498,9 @@ impl Actor {
     /// Posts an approval card where the user is and tells them it needs them. Its id.
     pub(super) fn show_card(&mut self, title: &str, data: Value) -> Option<String> {
         self.close_seg();
+        // A call Codync has a sentence for, or its sandbox's own question, reads in the app's language, the agent's own
+        // title as it wrote it.
+        let labeled = data["tool"].is_object() || data[NETWORK].is_object();
         let card = self.add_for_user(EntryKind::Permission, data);
         let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
         let target = self.alert_target(chat);
@@ -503,8 +514,8 @@ impl Actor {
             &target,
             // A group chat's card is its bot's, who asks in the room.
             (!self.cfg.in_box()).then_some(self.author()),
-            &format!("{} needs you", self.cfg.name),
-            title,
+            Words::Ours(&format!("{} needs you", self.cfg.name)),
+            Words::of(title, labeled),
             AlertKind::NeedsInput,
             AlertSource::Card,
             None,
@@ -597,7 +608,8 @@ impl Actor {
         anyhow::ensure!(!self.stop_requested, "the user stopped you: send nothing until they write again");
         data["author"] = self.cfg.id.as_str().into();
         self.add_between_turns(EntryKind::Agent, &data).ok_or_else(|| anyhow::anyhow!("couldn't save the message"))?;
-        push::notify(&self.hub, &self.cfg, None, &self.cfg.name, text, AlertKind::Done, AlertSource::Reply, None);
+        let (name, text) = (Words::Theirs(&self.cfg.name), Words::Theirs(text));
+        push::notify(&self.hub, &self.cfg, None, name, text, AlertKind::Done, AlertSource::Reply, None);
         Ok(())
     }
 
@@ -763,7 +775,7 @@ mod tests {
 
     #[test]
     fn codyncs_own_approval_options_have_no_names_so_clients_label_them_in_their_language() {
-        let card = approval_card("Start a dev server", "npm run dev");
+        let card = approval_card("Start dev server: site", "npm run dev");
         let options: Vec<_> =
             card["options"].as_array().expect("two options").iter().map(|o| (&o["name"], &o["kind"])).collect();
         assert_eq!(options, [(&"".into(), &"allow_once".into()), (&"".into(), &"reject_once".into())]);

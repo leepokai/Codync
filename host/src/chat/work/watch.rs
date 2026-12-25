@@ -9,15 +9,16 @@
 //! beat, apart from the look, `overlap` finds threads whose changes would conflict.
 
 use super::phase::{self, Phase};
+use super::plan::start::is_plan_card;
 use super::tasks::{self, Task};
 use super::{Status, overlap, prompts};
 use crate::LockExt;
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, NETWORK};
 use crate::agent::fallback;
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
 use crate::hub::{BotStatus, Hub};
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Store, now_ms};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -221,8 +222,8 @@ fn look(hub: &Arc<Hub>, awake: i64) {
                 let memory = hub.work.watch.locked();
                 open.into_iter().filter(|card| !memory.reminded.contains(&card.id)).collect()
             };
-            if let Some((card, asks)) = overdue_card(&open, now) {
-                remind(hub, &cfg, card, &asks);
+            if let Some(card) = overdue_card(&open, now) {
+                remind(hub, &cfg, card);
             } else {
                 act(hub, &cfg, &task, &thread, see(hub, &thread, phase, awake, now), now);
             }
@@ -354,23 +355,37 @@ fn signal(entries: &[Entry], turn: Option<i64>, awake: i64, now: i64) -> Option<
 }
 
 /// The first of a thread's `cards` (in its bot's chat, waiting on the user, not reminded of yet, oldest first) that
-/// has waited for [`CARD`] at `now`: its id, and what it asks.
-fn overdue_card(cards: &[Entry], now: i64) -> Option<(&str, String)> {
-    let card = cards.iter().find(|card| now - card.created_at >= CARD)?;
-    let asks = card.data["title"].as_str().or_else(|| card.data["question"].as_str()).unwrap_or_default();
-    Some((&card.id, codync_agent::acp::truncate(asks, TITLE)))
+/// has waited for [`CARD`] at `now`.
+fn overdue_card(cards: &[Entry], now: i64) -> Option<&Entry> {
+    cards.iter().find(|card| now - card.created_at >= CARD)
 }
 
-/// Reminds the user, once, of card `id` (asking `asks`), from the bot's chat, where the card is: a thread alerts no
-/// one itself.
-fn remind(hub: &Hub, cfg: &BotConfig, id: &str, asks: &str) {
-    hub.work.watch.locked().reminded.insert(id.to_owned());
+/// What `card` asks, and whether that is Codync's own sentence: a call it has one for, its sandbox's question, a plan
+/// card of its own.
+fn asks(card: &Entry) -> (String, bool) {
+    let data = &card.data;
+    let question = data["question"].as_str().unwrap_or_default();
+    let (text, ours) = if let Some(label) = data["tool"]["title"].as_str() {
+        (label, true)
+    } else if is_plan_card(card) {
+        // What follows its first line are the plan's and the bot's own words.
+        (question.lines().next().unwrap_or_default(), true)
+    } else {
+        (data["title"].as_str().unwrap_or(question), data[NETWORK].is_object())
+    };
+    (codync_agent::acp::truncate(text, TITLE), ours)
+}
+
+/// Reminds the user, once, of `card`, from the bot's chat, where it is: a thread alerts no one itself.
+fn remind(hub: &Hub, cfg: &BotConfig, card: &Entry) {
+    hub.work.watch.locked().reminded.insert(card.id.clone());
+    let (asks, ours) = asks(card);
     push::notify(
         hub,
         cfg,
         None,
-        &format!("{} needs you", cfg.name),
-        asks,
+        Words::Ours(&format!("{} needs you", cfg.name)),
+        Words::of(&asks, ours),
         AlertKind::NeedsInput,
         AlertSource::Card,
         None,
@@ -541,10 +556,17 @@ mod tests {
     fn a_card_left_two_hours_is_overdue() {
         let card = |at: i64| entry(EntryKind::Permission, at, json!({"title": "Run the tests", "status": "pending"}));
         let waited = [card(NOW - 2 * HOUR)];
-        assert_eq!(overdue_card(&waited, NOW), Some((waited[0].id.as_str(), "Run the tests".into())));
-        assert_eq!(overdue_card(&[card(NOW - HOUR)], NOW), None, "an hour is not yet");
-        let question = [entry(EntryKind::Notice, NOW - 3 * HOUR, json!({"decision": true, "question": "Which?"}))];
-        assert_eq!(overdue_card(&question, NOW).map(|(_, asks)| asks), Some("Which?".into()), "a choice card");
+        assert_eq!(overdue_card(&waited, NOW).map(|card| &card.id), Some(&waited[0].id));
+        assert!(overdue_card(&[card(NOW - HOUR)], NOW).is_none(), "an hour is not yet");
+        assert_eq!(asks(&waited[0]), ("Run the tests".into(), false), "the agent's own title");
+        let notice = |data| entry(EntryKind::Notice, NOW, data);
+        assert_eq!(asks(&notice(json!({"decision": true, "question": "Which?"}))), ("Which?".into(), false));
+        let label = json!({"title": "mcp__x__create", "tool": {"title": "Create"}});
+        assert_eq!(asks(&notice(label)), ("Create".into(), true), "a call Codync has a sentence for");
+        let network = json!({"title": "Connect to npmjs.org", "network": {"host": "npmjs.org"}});
+        assert_eq!(asks(&notice(network)), ("Connect to npmjs.org".into(), true), "the sandbox's own question");
+        let plan = json!({"decision": true, "question": "Open a plan thread for “A”?\n\nWhy", "planOpen": {}});
+        assert_eq!(asks(&notice(plan)), ("Open a plan thread for “A”?".into(), true));
     }
 
     #[test]

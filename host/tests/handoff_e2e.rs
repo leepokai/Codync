@@ -224,7 +224,7 @@ fn serves(port: u16) -> bool {
 fn dev_server_cards(history: &[Value]) -> Vec<Value> {
     history
         .iter()
-        .filter(|e| e["kind"] == "permission" && e["data"]["title"] == "Start a dev server")
+        .filter(|e| e["kind"] == "permission" && e["data"]["title"] == "Start dev server: web")
         .cloned()
         .collect()
 }

@@ -89,7 +89,7 @@ import kotlinx.coroutines.CancellationException
                 plan?.status == "needsFields" -> CardSection(footer = "Sent to Composio, which keeps it for ${app.name}.") {
                     for (field in plan.fields.orEmpty()) row {
                         NotedInput(values[field.name].orEmpty(), { values = values + (field.name to it) }, field.label,
-                            field.description?.let { it + if (field.required) "" else " (optional)" }, secret = field.secret)
+                            field.description?.let { it + if (field.required) "" else tr(" (optional)") }, secret = field.secret)
                     }
                 }
                 plan?.status == "redirect" || status.connectionId != null -> CardSection(footer = "Sign in on the page that opened. This updates by itself when you're done.") {

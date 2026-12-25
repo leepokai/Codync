@@ -43,6 +43,7 @@ impl Allowed {
     }
 
     /// The grants on, as the prompt and `remote_computers` name them.
+    // interface-text-ok: the words agents know the grants by
     pub fn named(&self) -> Vec<&'static str> {
         [(self.files, "files"), (self.shell, "shell"), (self.screen, "screen")]
             .into_iter()
@@ -120,6 +121,7 @@ pub struct Row {
 
 impl Row {
     /// What the bot may do there, as the agent reads it: the same text the prompt and `remote_computers` give.
+    // interface-text-ok: the agent reads it
     pub fn told(&self) -> Value {
         let mut row = json!({
             "computer": self.computer,

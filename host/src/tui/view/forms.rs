@@ -739,7 +739,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
     let help = field_help(app, f, &agent_name);
     let save = if f.saving { "Saving…" } else { "↵ Save" };
     let hint = form_keys(f);
-    let hint = match hint.rsplit_once(" · ").filter(|_| app.custom_icons) {
+    let hint = match hint.rsplit_once(" · ").filter(|(_, last)| app.custom_icons && !last.starts_with("or ")) {
         // Just before the last key: the first to go where they don't all fit.
         Some((keys, last)) => format!("{keys} · ^o custom icon · {last}"),
         None if app.custom_icons => format!("^o custom icon · {hint}"),
@@ -1199,5 +1199,12 @@ mod tests {
         assert!(compaction_label(Threshold::Off, Some(400_000)).ends_with(" · 400K"));
         assert!(!compaction_label(Threshold::Off, None).contains('·'));
         assert_eq!(compaction_label(Threshold::Tokens(300_000), Some(400_000)), "300K");
+    }
+
+    #[tokio::test]
+    async fn the_icon_key_doesnt_part_what_the_model_field_takes() {
+        set_language("en");
+        let shown = settings(Field::Model, &json!({}), 100).concat();
+        assert!(shown.contains("←→ select · or type its id") && shown.contains("^o custom icon"), "{shown}");
     }
 }

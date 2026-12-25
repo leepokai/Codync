@@ -17,6 +17,10 @@ const staticStyleRule = {
   selector: `JSXAttribute[name.name='style'] > JSXExpressionContainer > ObjectExpression:has(Property):not(:has(SpreadElement)):not(:has(Property${fixedValue}))`,
   message: 'A style with only fixed values belongs in a CSS class with theme tokens (docs/guides/desktop-styles.md); style={{}} is for values computed at runtime.',
 }
+const staleLanguage = {
+  selector: "JSXExpressionContainer Identifier[name='trNow']",
+  message: "trNow keeps the language it ran in, and choosing another in Settings doesn't draw this again: use `const tr = useTr()` (src/renderer/lib/use-language.ts).",
+}
 // Loading and working marks are the app's own (docs/design/visual-language.md): never a system, CSS-animated or hand-made
 // spinner, a <progress> or a pulsing dot. Controls.tsx owns Spinner and the determinate bars, disabling these on those lines.
 const loading = "Loading draws Spinner (components/Controls.tsx), the app's thinking orb; a working or needs-you mark is WorkDot (views/chat/WorkMark.tsx) or ThinkingOrb; determinate progress is ProgressRing or ProgressBar. Never a system, CSS-animated or hand-made spinner or a pulsing dot."
@@ -192,7 +196,7 @@ export default defineConfig([
   {
     files: ['src/renderer/**/*.tsx'],
     rules: {
-      'no-restricted-syntax': ['error', ...rendererSyntax, staticStyleRule, ...loadingRules, ...nativeControlRules],
+      'no-restricted-syntax': ['error', ...rendererSyntax, staticStyleRule, staleLanguage, ...loadingRules, ...nativeControlRules],
     },
   },
   {

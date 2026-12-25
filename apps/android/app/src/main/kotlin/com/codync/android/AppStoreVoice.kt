@@ -184,16 +184,17 @@ private fun AppStore.sendFromCall(call: VoiceBinding, text: String) {
     sendText(call.botId, text, call.id)
 }
 
-/** What the computer tells the call's voice (host chat/calls/announce), each cue once: the engine only says it. */
+/** What the computer tells the call's voice (host chat/calls/announce), each cue once: the engine only says it, a notice
+ *  in the app's language. */
 internal fun AppStore.hearCalls(events: List<MirrorEvent>) {
     val call = voiceBinding ?: return
     for (cue in events.filterIsInstance<MirrorEvent.Call>().map { it.cue }) {
         val engine = call.engine
         if (cue.call != call.id || cue.seq <= call.heard || engine == null) continue
         call.heard = cue.seq
-        engine.hear(cue)
+        engine.hear(if (cue.kind == CallCue.Kind.Notice) cue.copy(text = application.translated(cue.text)) else cue)
         when (cue.kind) {
-            CallCue.Kind.Progress -> call.progress.value = cue.text
+            CallCue.Kind.Progress -> call.progress.value = cue.activity ?: cue.text
             CallCue.Kind.Reply -> call.progress.value = null
             CallCue.Kind.Notice -> {}
         }

@@ -82,7 +82,7 @@ pub async fn run(url: Option<String>, port: u16, token: Option<String>) -> Resul
             Some(saved)
         }
         Err(error) => {
-            app.flash(&l10n::fill(&l10n::tr("Couldn't restore drafts: {error}"), &[("error", &error.to_string())]));
+            app.flash(&l10n::tr(&l10n::fill("Couldn't restore drafts: {error}", &[("error", &error.to_string())])));
             None
         }
     };

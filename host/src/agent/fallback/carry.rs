@@ -284,14 +284,15 @@ pub fn excerpt(text: &str, most: usize) -> String {
     format!("{}\n…\n{}", &text[..head], &text[tail..])
 }
 
-/// "in 2 h 5 min", "in 12 min", "in under a minute".
+/// "in 2 h 5 min", "in 2 hours", "in 12 min", "in under a minute".
 pub fn in_words(ms: i64) -> String {
     let minutes = (ms + 59_999) / 60_000;
     match (minutes / 60, minutes % 60) {
         (0, 0 | 1) if ms < 60_000 => "in under a minute".into(),
-        (0, m) => format!("in {m} min"),
-        (h, 0) => format!("in {h} h"),
-        (h, m) => format!("in {h} h {m} min"),
+        (0, minutes) => format!("in {minutes} min"),
+        (1, 0) => "in 1 hour".into(),
+        (hours, 0) => format!("in {hours} hours"),
+        (hours, minutes) => format!("in {hours} h {minutes} min"),
     }
 }
 
@@ -545,7 +546,8 @@ mod tests {
     fn reset_times_read_as_words() {
         assert_eq!(in_words(20_000), "in under a minute");
         assert_eq!(in_words(12 * 60_000), "in 12 min");
-        assert_eq!(in_words(2 * 3_600_000), "in 2 h");
+        assert_eq!(in_words(3_600_000), "in 1 hour");
+        assert_eq!(in_words(2 * 3_600_000), "in 2 hours");
         assert_eq!(in_words(2 * 3_600_000 + 5 * 60_000), "in 2 h 5 min");
     }
 }

@@ -140,16 +140,30 @@ export function requestParams(detail: string | null): [string, string][] | null 
 
 /**
  * What a request says beside its command and changes: its arguments as rows, then those its own text adds (each once),
- * and that text as it is when it is no JSON object.
+ * and that text as it is when it is no JSON object, on one of Codync's own cards (`actionKind`) in the app's language.
  */
-export function requestSays(d: EntryData): { params: [string, string][] | null; text: string | null } {
+export function requestSays(d: EntryData, tr: (s: string) => string): { params: [string, string][] | null; text: string | null } {
   const detail = requestDetail(d.detail)
   const own = requestParams(detail)
   const rows = paramRows(d.arguments ?? d.input) ?? []
   const added = (own ?? []).filter(([name, value]) => !rows.some(([n, v]) => n === name && v === value))
   const params = [...rows, ...added]
-  return { params: params.length ? params : null, text: own ? null : detail }
+  return { params: params.length ? params : null, text: own ? null : detail && d.actionKind ? tr(detail) : detail }
 }
+
+/** A choice card's question: the computer's own part (`ours`) in the app's language, a bot's words as it wrote them. */
+export function decisionQuestion(d: EntryData, tr: (s: string) => string): string {
+  const question = d.question ?? ''
+  if (!d.ours) return question
+  const [asks] = question.split('\n\n', 1)
+  return tr(asks) + question.slice(asks.length)
+}
+
+/** A message in the user's place as its bubble shows it: the computer's own sentence (`ours`) in the app's language, what someone wrote as it is. */
+export const sentText = (d: EntryData, tr: (s: string) => string) => (d.ours ? tr(d.text ?? '') : d.text ?? '')
+
+/** A choice as its card shows it. */
+export const decisionChoice = (d: EntryData, choice: string, tr: (s: string) => string) => (d.ours ? tr(choice) : choice)
 
 /** An object's fields as name and value rows, or `null` for anything else or an empty one. */
 export function paramRows(value: unknown): [string, string][] | null {

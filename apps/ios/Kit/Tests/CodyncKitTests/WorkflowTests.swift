@@ -128,6 +128,18 @@ private func trigger(_ id: String) -> WorkflowNode {
     #expect(WorkflowCopy.summary(output, botName: { _ in nil }, schedule: nil) == "Notification")
 }
 
+@Test func aStepsOwnWordsAndABotsNameAreNeverTranslated() {
+    func said(_ node: WorkflowNode, schedule: String? = nil) -> String {
+        WorkflowCopy.summary(node, botName: { _ in "Notification" }, schedule: schedule, tr: { "tr(\($0))" })
+    }
+    #expect(said(node("p", .prompt, fields: ["text": .string("Output")])) == "Output")
+    #expect(said(node("a", .agent, fields: ["botId": .string("b"), "task": .string("Prompt")])) == "Prompt")
+    #expect(said(node("q", .approval, fields: ["question": .string("Manual")])) == "Manual")
+    #expect(said(node("c", .output, fields: ["target": .string("chat"), "botId": .string("b")])) == "Notification")
+    #expect(said(node("o", .output, fields: ["target": .string("notify")])) == "tr(Notification)")
+    #expect(said(node("i", .condition, fields: ["op": .string("equals"), "value": .string("yes")])) == "tr(Equals yes)")
+}
+
 @Test func parentsFollowIncomingEdgesOnce() {
     let graph = WorkflowGraph(
         nodes: [node("p", .prompt), node("a", .agent), node("b", .agent), node("o", .output)],

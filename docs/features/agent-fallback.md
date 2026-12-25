@@ -278,8 +278,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   and the line ends `switched` with `resumed: true` ("Same session"). The handoff is still owed (`Owed.resume`) for
   when the session doesn't open there: the new session hears the recap and the line says "Context handed off". A
   bot's chat and a thread alike.
-- **Every agent failed** (the turn ran out of agents): the failure notice as before, saying how each agent is ("No agent in this bot's list could
-  answer: Claude Code reached its usage limit (resets in 2 h); Codex …"). When every agent that rests, but for a
+- **Every agent failed** (the turn ran out of agents): the failure notice as before, saying how each agent is on a line each ("No agent in this bot's list could
+  answer:", "Claude Code: Usage limit (resets in 2 hours)", …). When every agent that rests, but for a
   sign-in, does so for a limit (usage, rate, overload) and **Resend when the limit resets** is on (the computer's setting,
   `setAutoResend`, on by default), they wait for the earliest of those rests to end and go out again by themselves
   (`fallback::resend`, `kv` `fallback.resend.<bot>`, armed again after a host restart): the notice carries `resend:

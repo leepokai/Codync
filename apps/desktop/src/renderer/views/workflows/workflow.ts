@@ -239,10 +239,18 @@ export function runStatusLabel(status: string | null | undefined) {
       return 'Failed'
     case 'stopped':
       return 'Stopped'
+    case 'skipped':
+      return 'Skipped'
     default:
       return ''
   }
 }
+
+/** What the computer calls a step that has no words of its own (`step_title` in `host/src/workflows/run.rs`). */
+const STEP_TITLES = new Set(['Agent', 'Approval', 'Chat', 'Condition', 'Manual', 'Note', 'Notification', 'Prompt', 'Schedule', 'Webhook'])
+
+/** A step's title: a prompt's first line or an approval's question stays as written. */
+export const stepTitle = (step: WorkflowStep, tr: (text: string) => string) => (STEP_TITLES.has(step.title) ? tr(step.title) : step.title)
 
 export function summaryLine(summary: WorkflowSummary | undefined) {
   if (!summary) return ''

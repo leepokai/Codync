@@ -353,6 +353,7 @@ pub(super) fn session_answer(
 }
 
 /// How a bot on another computer is shown: its name and computer, from that network's directory.
+// interface-text-ok: a name; a conversation shows its two parts (`peer`) in the app's words
 fn peer_name(hub: &Hub, network: &str, address: &Address) -> String {
     if address.agent == super::assistant::HANDLE {
         return format!("{} on {}", super::assistant::NAME, address.computer);
@@ -421,6 +422,7 @@ async fn send(
     let said = match node.send(letter).await {
         Ok(Sent::Delivered) => {
             super::conversation::started(hub, &entry);
+            // interface-text-ok: the bot that asked reads it
             format!("Queued on {computer}.")
         }
         Ok(Sent::Queued) => {
@@ -428,6 +430,7 @@ async fn send(
             if !hub.waiting.waits(&id) {
                 take_back(hub, &id);
             }
+            // interface-text-ok: the bot that asked reads it
             format!("{computer} is away; it gets this when it's back (within a day).")
         }
         Err(error) => {
@@ -438,6 +441,7 @@ async fn send(
     };
     Ok(json!({
         "requestId": id, "botId": address, "name": peer, "status": RequestStatus::Queued,
+        // interface-text-ok: the bot that asked reads it
         "note": format!("{said} The reply comes back to you as a new turn where you asked: don't wait or poll for it."),
     }))
 }
@@ -608,6 +612,7 @@ pub(super) fn to_local_session(
     super::conversation::started(hub, &entry);
     Ok(json!({
         "requestId": id, "botId": to.address, "status": RequestStatus::Queued,
+        // interface-text-ok: the bot that asked reads it
         "note": "Left in that coding agent's inbox: it reads its mail itself, so an answer may take a while or not come. If it answers, the reply comes back to you as a new turn where you asked: don't wait or poll for it.",
     }))
 }

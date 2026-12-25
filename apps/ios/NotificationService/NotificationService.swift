@@ -17,20 +17,27 @@ final class NotificationService: UNNotificationServiceExtension {
               let alert = DeviceIdentity.openPush(sealed: sealed, computerId: computerId, contextID: store.id) else {
             Logger(subsystem: "com.pokai.Codync.ios", category: "NotificationService")
                 .error("Showing notification fallback: sealed content, shared key or selected account unavailable")
-            contentHandler(request.content)
+            contentHandler(Self.generic(request.content))
             return
         }
         guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
             contentHandler(request.content)
             return
         }
-        content.title = alert.title
-        content.subtitle = alert.subtitle ?? ""
-        content.body = alert.body
+        content.title = alert.shownTitle
+        content.subtitle = alert.subtitle.map { L10n.tr($0) } ?? ""
+        content.body = alert.shownBody
         if let count = alert.waiting, let badge = IconBadge.alerted(count, from: computerId, in: store) {
             content.badge = IconBadge.shown(badge) as NSNumber
         }
         contentHandler(Self.fromBot(content, alert: alert, botId: info["botId"] as? String, computerId: computerId, store: store))
+    }
+
+    /// The host's generic line in the app's language, for an alert that doesn't open.
+    private static func generic(_ content: UNNotificationContent) -> UNNotificationContent {
+        guard let shown = content.mutableCopy() as? UNMutableNotificationContent else { return content }
+        shown.body = L10n.tr(content.body)
+        return shown
     }
 
     /// A communication notification shows the bot's face in place of the app icon; a group

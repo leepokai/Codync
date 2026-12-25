@@ -42,6 +42,7 @@ use std::sync::atomic::Ordering;
 pub(super) const NAME: &str = "Cloud assistant";
 /// What it signs letters to the user's other computers with (`cloud-assistant@desk` there). No
 /// bot ever gets this address name.
+// interface-text-ok: an address
 pub(crate) const HANDLE: &str = "cloud-assistant";
 
 /// An assistant app's id in a bot's chat (`sourceBotId`) and whose replies are whose: short, and without the URL its
@@ -62,7 +63,7 @@ pub(super) fn party(hub: &Hub, by: &StartedBy) -> Result<(String, String, crate:
         Sender::Cloud(client) => (cloud_id(client), by.label.clone()),
         Sender::Session(address) => {
             let holder = Addresses::read(&hub.store)?.holder(address).map(str::to_owned);
-            (holder.unwrap_or_else(|| sender.word()), format!("{address} (this computer)"))
+            (holder.unwrap_or_else(|| sender.word()), address.clone())
         }
         Sender::App(_) => (sender.word(), by.label.clone()),
     };
@@ -73,6 +74,7 @@ pub(super) fn party(hub: &Hub, by: &StartedBy) -> Result<(String, String, crate:
 const MAX_RUNNING: usize = 16;
 pub(super) const FULL: &str =
     "too many of your requests are still running: wait for their replies (check_inbox), then try again";
+// interface-text-ok: the assistant or agent session that called reads it
 const OFF: &str = "Cloud assistants are off on this computer. To let ChatGPT or Claude message its bots, \
 turn on Cloud assistants in Codync's settings on it (or run `codync-host cloud --assistants on`); \
 it has to be in your Codync account.";
@@ -182,10 +184,12 @@ const LABEL_BYTES: usize = 60;
 
 /// The refusal of a cloud call that names no assistant app: the cloud runs older code than this host.
 #[derive(Debug)]
+// interface-text-ok: the assistant or agent session that called reads it
 struct OldCloud;
 
 impl std::fmt::Display for OldCloud {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // interface-text-ok: the assistant or agent session that called reads it
         f.write_str("Codync's cloud didn't say which assistant app this is: it is older than this computer's Codync.")
     }
 }
@@ -254,6 +258,7 @@ fn letter_task(hub: &Arc<Hub>, p: &Principal, asker: &Asker, tool: &str, shape: 
     };
     let work =
         Work::Letter { request: request.to_owned(), asker: asker.id.clone(), mailbox: asker.mailbox.key.clone() };
+    // interface-text-ok: the assistant or agent session that called reads it
     let note = format!("Sent to {}: the task ends with its reply.", done["name"].as_str().unwrap_or("the bot"));
     super::control::tasks::create(hub, p, tool, &work, "", &note)
 }
@@ -311,9 +316,11 @@ async fn session_call(
     if app {
         // Its worker calls are refused (and kept) by `control::call`; its messages here, before any of their paths.
         if !worker && principal.approved == Level::Deny {
+            // interface-text-ok: the assistant or agent session that called reads it
             bail!("This app may not use Codync's tools here: the user can change its access in Codync.");
         }
         if tool == SEND && !worker && !principal.approved.sends() {
+            // interface-text-ok: the assistant or agent session that called reads it
             bail!("This app may only read here: messages need Ask or more.");
         }
         asker.sender = principal.sender.clone();
@@ -321,6 +328,7 @@ async fn session_call(
         asker.bots.clone_from(&principal.bots);
     } else if rules::widest(&asker.rows, &asker.sender) == Level::Deny {
         bail!(
+            // interface-text-ok: the assistant or agent session that called reads it
             "This computer's access rules don't let its sessions use Codync's tools: the user can change them in Codync."
         );
     }
@@ -413,7 +421,7 @@ impl Asker {
             rows: rules::rows_for(hub, &sender),
             sender,
             id: session_holder(&key),
-            name: format!("{} (this computer)", s.address),
+            name: s.address.clone(),
             who: format!("{}, a {} session on this computer that isn't a Codync bot,", s.address, s.kind.as_str()),
             handle: s.address.clone(),
             mailbox: s.clone(),
@@ -601,6 +609,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, message: Message<'_>) -> Result<
     })?;
     Ok(json!({
         "requestId": request, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
+        // interface-text-ok: the assistant or agent session that called reads it
         "note": "Queued. Bots can take minutes: the reply comes to your inbox (check_inbox), with replyTo = this requestId.",
     }))
 }
@@ -689,6 +698,7 @@ pub(super) fn thread_asked(hub: &Hub, inbox: &Inbox, request: &str, title: &str,
 pub fn thread_answered(hub: &Hub, asked: &[Asked], task: &str, status: RequestStatus, words: &str) {
     let Some((newest, earlier)) = asked.split_last() else { return };
     let from = thread_address(task);
+    // interface-text-ok: the assistant or agent session that called reads it
     let same =
         format!("The thread answered this together with your later message: see the reply to {}.", newest.request);
     for (asked, words) in earlier.iter().map(|a| (a, same.as_str())).chain([(newest, words)]) {
@@ -706,6 +716,7 @@ fn mail_here(hub: &Hub, me: &Session, to: &Session, message: &str, reply_to: Opt
     let id = super::mailbox::post(hub, to, Mail::new(None, &from, message, reply_to))?;
     Ok(json!({
         "letterId": id, "to": to.address, "status": "delivered", "tier": to.tier,
+        // interface-text-ok: the assistant or agent session that called reads it
         "note": "In its inbox: it reads it with check_inbox (its tier says how soon it hears of it), and answers, if it does, come to yours.",
     }))
 }
@@ -729,6 +740,7 @@ fn message_elsewhere(hub: &Arc<Hub>, asker: &Asker, to: &crate::network::Target,
         remote::ask_for_replies(hub, &asker.id, &asker.mailbox.key, &asker.handle, to, message, meta)?;
     Ok(json!({
         "requestId": request, "botId": hub.network.address_text(to), "name": peer, "status": RequestStatus::Queued,
+        // interface-text-ok: the assistant or agent session that called reads it
         "note": "Queued on that computer. Bots can take minutes: the reply comes to your inbox (check_inbox), with replyTo = this requestId.",
     }))
 }
@@ -736,6 +748,7 @@ fn message_elsewhere(hub: &Arc<Hub>, asker: &Asker, to: &crate::network::Target,
 /// The tools a coding agent's session on this computer gets from `codync-host mcp network`: the
 /// cloud assistant's (which the Worker describes for hosted assistants, `cloud/src/routes/assistant.ts`)
 /// and its mailbox's.
+// interface-text-ok: what the assistant's tools say of themselves
 pub fn tools() -> Value {
     let mut tools = json!([
         {
@@ -779,6 +792,7 @@ pub fn tools() -> Value {
     tools
 }
 
+// interface-text-ok: the agent reads it
 pub const INSTRUCTIONS: &str = "Codync connects you to the user's Codync bots and the other coding agents on this computer \
 and the user's other computers. Call whoami to learn your Network address: others message you there, and every tool \
 result repeats it with how many letters wait for you (check_inbox reads them, bots' replies to your requests \

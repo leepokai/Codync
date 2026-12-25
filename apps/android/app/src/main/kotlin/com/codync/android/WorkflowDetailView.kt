@@ -137,7 +137,7 @@ private fun stepCount(graph: Graph): Int = readingOrder(graph).count { id ->
 @Composable internal fun StepLine(node: WorkflowNode, names: (String) -> String?, number: Int? = null, parents: List<Int> = emptyList()) {
     val schedule = node.schedule?.field("expression")
     val heading = stepHeading(node, names)
-    val summary = tr(node.stepSummary(names, schedule))
+    val summary = node.stepSummary(names, schedule, translator())
     val showsDetail = summary.isNotBlank() && summary != heading
     // Steps that run side by side have half the page each: the words go under the symbol where that is too little for them.
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s10), verticalArrangement = Arrangement.spacedBy(Space.s6),

@@ -56,7 +56,7 @@ pub fn validate(graph: &Graph, bots: &impl Fn(&str) -> BotState) -> Result<()> {
     let mut ids = HashSet::new();
     for node in &graph.nodes {
         if !ids.insert(node.id.clone()) {
-            bail!(problem("duplicate", "Two steps share an id"));
+            bail!(problem("duplicate", "two steps share an id"));
         }
         check_point(node.at.x, node.at.y)?;
         if let Some(size) = node.size {
@@ -70,7 +70,7 @@ pub fn validate(graph: &Graph, bots: &impl Fn(&str) -> BotState) -> Result<()> {
     let mut condition_branch: HashMap<(&str, Branch), usize> = HashMap::new();
     for edge in &graph.edges {
         if !seen.insert(edge.id.clone()) {
-            bail!(problem("duplicate", "Two lines share an id"));
+            bail!(problem("duplicate", "two lines share an id"));
         }
         if edge.from == edge.to {
             bail!(problem("port", "A step can't connect to itself"));
@@ -114,7 +114,7 @@ pub fn validate(graph: &Graph, bots: &impl Fn(&str) -> BotState) -> Result<()> {
             bail!(problem("limit", "A drawing has too many points"));
         }
         if stroke.brush != "pen" && stroke.brush != "marker" {
-            bail!(problem("field", "A drawing's brush is pen or marker"));
+            bail!(problem("field", "a drawing's brush is pen or marker"));
         }
         check_size(stroke.width)?;
         for point in &stroke.points {
@@ -149,7 +149,7 @@ fn check_size(value: f64) -> Result<()> {
 
 fn check_fields(node: &Node, bots: &impl Fn(&str) -> BotState) -> Result<()> {
     if node.fields.len() > MAX_FIELD_KEYS {
-        bail!(problem("limit", "A step has too many settings"));
+        bail!(problem("limit", "a step has too many settings"));
     }
     for (key, value) in &node.fields {
         if key.len() > MAX_KEY_LEN {
@@ -185,7 +185,7 @@ fn check_fields(node: &Node, bots: &impl Fn(&str) -> BotState) -> Result<()> {
         NodeKind::Shape => {
             let shape = field_str(&node.fields, "shape").unwrap_or("");
             if !SHAPES.contains(&shape) {
-                bail!(problem("field", "Pick a shape"));
+                bail!(problem("field", "pick a shape"));
             }
             check_tone(field_str(&node.fields, "fill"))?;
         }
@@ -196,11 +196,11 @@ fn check_fields(node: &Node, bots: &impl Fn(&str) -> BotState) -> Result<()> {
 
 fn check_trigger(node: &Node) -> Result<()> {
     let kind = field_str(&node.fields, "trigger").and_then(TriggerKind::parse);
-    let Some(kind) = kind else { bail!(problem("field", "Pick how this workflow starts")) };
+    let Some(kind) = kind else { bail!(problem("field", "pick how this workflow starts")) };
     match kind {
         TriggerKind::Manual | TriggerKind::Webhook => {
             if node.schedule.is_some() {
-                bail!(problem("schedule", "Only a schedule trigger has a time"));
+                bail!(problem("schedule", "only a schedule trigger has a time"));
             }
         }
         TriggerKind::Schedule => {
@@ -209,7 +209,7 @@ fn check_trigger(node: &Node) -> Result<()> {
             };
             let zone = field_str(&node.fields, "timezone").unwrap_or("");
             if zone != time_zone {
-                bail!(problem("schedule", "The time zone doesn't match the schedule"));
+                bail!(problem("schedule", "the time zone doesn't match the schedule"));
             }
             let cron = Trigger::Cron { expression: expression.clone(), time_zone: time_zone.clone() };
             cron.validate(crate::store::now_ms()).map_err(|_| problem("schedule", "That schedule isn't valid"))?;
@@ -239,7 +239,7 @@ fn check_condition(node: &Node) -> Result<()> {
             regex::Regex::new(pattern).map_err(|_| problem("field", "That pattern isn't valid"))?;
             Ok(())
         }
-        _ => bail!(problem("field", "Pick how this condition matches")),
+        _ => bail!(problem("field", "pick how this condition matches")),
     }
 }
 
@@ -247,28 +247,28 @@ fn check_output(node: &Node, bots: &impl Fn(&str) -> BotState) -> Result<()> {
     match field_str(&node.fields, "target") {
         Some("notify") => Ok(()),
         Some("chat") => check_bot(field_str(&node.fields, "botId"), bots, true),
-        _ => bail!(problem("field", "Pick where this step sends its result")),
+        _ => bail!(problem("field", "pick where this step sends its result")),
     }
 }
 
 fn check_text(node: &Node) -> Result<()> {
     let font = node.fields.get("font").and_then(Value::as_f64).unwrap_or(16.0);
     if !(8.0..=96.0).contains(&font) {
-        bail!(problem("field", "Text size is between 8 and 96"));
+        bail!(problem("field", "text size is between 8 and 96"));
     }
     let align = field_str(&node.fields, "align").unwrap_or("leading");
     if !ALIGNS.contains(&align) {
-        bail!(problem("field", "Pick how the text lines up"));
+        bail!(problem("field", "pick how the text lines up"));
     }
     if node.fields.get("bold").is_some_and(|v| !v.is_boolean()) {
-        bail!(problem("field", "Bold is on or off"));
+        bail!(problem("field", "bold is on or off"));
     }
     Ok(())
 }
 
 fn check_tone(tone: Option<&str>) -> Result<()> {
     if tone.is_some_and(|tone| !NOTE_TONES.contains(&tone)) {
-        bail!(problem("field", "Pick a color"));
+        bail!(problem("field", "pick a color"));
     }
     Ok(())
 }

@@ -102,6 +102,8 @@ data class Bot(
     val startedAt: Long? = null,
     val workingChat: String? = null,
     val lastMessage: String? = null,
+    /** The user wrote [lastMessage]: it begins with "You: ". False from an older host. */
+    val lastMine: Boolean = false,
     val lastAt: Long = 0,
     @Serializable(with = BotStatusSerializer::class)
     val status: String = "idle",
@@ -225,7 +227,7 @@ data class Bot(
 
     /** Why Fast mode isn't in effect, when the agent turned it off itself, looked up with [tr]. */
     fun fastModeRefusal(tr: (String) -> String): String? = if (fastMode && fastModeSupport == "refused")
-        fill(tr("The agent turned it off: {reason}. Switch it off and on to try again."), "reason" to (fastModeIssue ?: tr("not available"))) else null
+        tr(fill("The agent turned it off: {reason}. Switch it off and on to try again.", "reason" to (fastModeIssue ?: "not available"))) else null
 
     /** A group's bots, in member order, from [bots]. */
     fun memberBots(bots: List<Bot>): List<Bot> = members.mapNotNull { id -> bots.firstOrNull { it.id == id } }

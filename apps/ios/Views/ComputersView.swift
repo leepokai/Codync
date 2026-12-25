@@ -64,7 +64,7 @@ struct ComputersView: View {
         .codyncSheet(item: $access) { target in
             AccessRequestView(computer: target.computer, pending: accounts.pendingAccess[target.id])
         }
-        .confirmation(L10n.tr("Remove {name}?").replacingOccurrences(of: "{name}", with: confirmForget?.name ?? ""),
+        .confirmation(L10n.fill(L10n.tr("Remove {name}?"), ["name": confirmForget?.name ?? ""]),
                       isPresented: Binding(get: { confirmForget != nil }, set: { if !$0 { confirmForget = nil } }),
                       message: "Its bots and conversations stay on that computer. You can pair again any time.") {
             // Taken now: the system dialog clears `confirmForget` before it runs the action.
@@ -270,7 +270,7 @@ private struct ComputerRows: View {
     private var detail: String {
         guard store.connection == .online else { return L10n.tr(accounts.statusText(store)) }
         let count = store.roster.count
-        let bots = L10n.fill(L10n.tr(count == 1 ? "{count} bot" : "{count} bots"), ["count": "\(count)"])
+        let bots = L10n.fill(L10n.tr(count == 1 ? "1 bot" : "{count} bots"), ["count": "\(count)"])
         let route = store.hostRoute.map { L10n.tr(RelayCopy.routeLabel($0, cloud: store.computer.cloud)) }
         return [bots, route].compactMap(\.self).joined(separator: " · ")
     }
@@ -334,7 +334,7 @@ private struct SwatchPanel: View {
                         }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(swatch.label)
+                .accessibilityLabel(L10n.tr(swatch.label))
                 .accessibilityAddTraits(selected == swatch.id ? .isSelected : [])
             }
         }

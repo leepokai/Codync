@@ -46,7 +46,7 @@ pub struct TimedOut;
 
 impl std::fmt::Display for TimedOut {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the agent's model list timed out")
+        f.write_str("The agent took too long to list its models.")
     }
 }
 
@@ -205,7 +205,7 @@ mod tests {
         for (id, answer, installed) in answers {
             assert_eq!(
                 answer.unwrap_err(),
-                format!("{id} isn't installed yet: Codync downloads it the first time a bot starts on it")
+                format!("{id} isn't installed yet. Codync downloads it the first time a bot starts on it.")
             );
             assert!(!installed, "{id}: nothing was installed");
         }

@@ -74,6 +74,8 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
   }
 
   const pending = request.status === 'pending'
+  // An agent's sign-in card is the computer's own; on another the bot says why it asks.
+  const why = isAgent ? tr(entry.data.text ?? '') : entry.data.text
   return (
     // A thread's sign-in card: the task's row on the bot's Details finds it by this.
     <VStack gap={12} className="request-card">
@@ -81,7 +83,7 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
         <RequestLogo request={request} />
         <VStack gap={2} grow>
           <Text size="body" weight="semibold" tone="text" truncate>{request.title}</Text>
-          {entry.data.text ? <Text size="subheadline" tone="secondary" lines={2}>{entry.data.text}</Text> : null}
+          {why ? <Text size="subheadline" tone="secondary" lines={2}>{why}</Text> : null}
         </VStack>
         {pending ? (
           <HStack gap={6} className="request-card-trailing">

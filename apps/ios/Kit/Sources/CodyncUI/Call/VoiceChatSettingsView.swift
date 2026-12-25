@@ -156,7 +156,7 @@ private struct ProviderVoiceSettings: View {
                     missingKeyRow
                 }
                 if let result {
-                    Label(result.text, systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    Label(L10n.tr(result.text), systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                         .font(.footnote)
                         .foregroundStyle(result.ok ? Palette.secondary : Palette.danger)
                         .transition(.opacity)

@@ -56,36 +56,37 @@ public enum WorkflowCopy {
         return "\(label) · \(name)"
     }
 
-    public static func summary(_ node: WorkflowNode, botName: (String) -> String?, schedule: String?) -> String {
+    /// The line under the heading, already translated: the step's own task, prompt or question stays as written.
+    public static func summary(_ node: WorkflowNode, botName: (String) -> String?, schedule: String?, tr: (String) -> String = { L10n.tr($0) }) -> String {
         return switch node.kind {
         case .trigger:
             switch node.string("trigger") {
-            case "schedule": schedule ?? "Schedule"
-            case "webhook": "Webhook"
-            default: "Manual"
+            case "schedule": tr(schedule ?? "Schedule")
+            case "webhook": tr("Webhook")
+            default: tr("Manual")
             }
         case .agent:
             if let task = firstLine(node.string("task")) {
                 task
             } else if who(node, botName: botName) == nil {
-                "Choose a bot"
+                tr("Choose a bot")
             } else {
-                "Do this step with the input."
+                tr("Do this step with the input.")
             }
         case .output:
             if node.string("target") == "chat" {
-                who(node, botName: botName) ?? "Choose a bot"
+                who(node, botName: botName) ?? tr("Choose a bot")
             } else {
-                "Notification"
+                tr("Notification")
             }
         case .prompt:
-            firstLine(node.string("text")) ?? "Prompt"
+            firstLine(node.string("text")) ?? tr("Prompt")
         case .condition:
-            condition(node)
+            tr(condition(node))
         case .approval:
-            firstLine(node.string("question")) ?? "Approve this step?"
+            firstLine(node.string("question")) ?? tr("Approve this step?")
         default:
-            kind(node)
+            tr(kind(node))
         }
     }
 

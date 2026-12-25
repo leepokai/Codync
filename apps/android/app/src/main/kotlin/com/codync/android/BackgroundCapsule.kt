@@ -14,7 +14,7 @@ import com.codync.android.design.*
  * several, and for how long. Its task waits on that work, so the thread stays working between turns.
  */
 @Composable internal fun BackgroundCapsule(task: WorkTask, modifier: Modifier = Modifier) {
-    ComposerCapsule(backgroundLabel(task), modifier, row = Modifier.semantics(mergeDescendants = true) {}.testTag("background-capsule")) { words ->
+    ComposerCapsule(backgroundLabel(task, translator()), modifier, row = Modifier.semantics(mergeDescendants = true) {}.testTag("background-capsule")) { words ->
         Spinner(12.dp)
         CapsuleLine(tr("Background"), words.text, Modifier.weight(1f))
         Elapsed(words.since)

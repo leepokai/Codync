@@ -254,6 +254,7 @@ impl App {
                         let label = if o["kind"] == "remote" {
                             tr("Hosted by {name}").replace("{name}", &title)
                         } else {
+                            // interface-text-ok: a package registry's name (npm)
                             fill(&tr("On {name} ({kind})"), &[("name", &host), ("kind", &s(o, "kind"))])
                         };
                         choice_label(label, o)

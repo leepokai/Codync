@@ -341,7 +341,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
       <Sheet open={voiceSettings} onClose={() => setVoiceSettings(false)}>
         <VoiceChatSettingsView />
       </Sheet>
-      <Dialog open={planWhy !== null} title={tr('Plan')} message={planWhy} actions={[]} cancel="OK" onClose={() => {
+      <Dialog open={planWhy !== null} title={tr('Plan')} message={planWhy && tr(planWhy)} actions={[]} cancel="OK" onClose={() => {
         setPlanWhy(null)
         field.current?.focus()
       }} />

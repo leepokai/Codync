@@ -11,7 +11,7 @@ use crate::chat::replies;
 use crate::chat::work::external::StartedBy;
 use crate::chat::work::{self, SettleWhy};
 use crate::hub::BotStatus;
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow, ensure};
 use codync_agent::acp;
@@ -85,8 +85,8 @@ impl Actor {
             &self.hub,
             &chat,
             None,
-            &chat.name,
-            &acp::truncate(question, 120),
+            Words::Theirs(&chat.name),
+            Words::Theirs(&acp::truncate(question, 120)),
             AlertKind::NeedsInput,
             AlertSource::Card,
             None,

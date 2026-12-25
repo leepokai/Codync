@@ -163,6 +163,7 @@ pub fn expand_command<'t>(
     let notes = picked
         .iter()
         .map(|(name, file)| {
+            // interface-text-ok: the agent reads it
             NoteKind::Skill.element().data(&format!(
                 "The user picked the \"{name}\" skill for this message. Read {} first and follow it.",
                 file.display()

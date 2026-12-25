@@ -207,6 +207,7 @@ function RunsSection({ item, selection, host, onChange }: { item: MarketConnecto
         onChange={onChange}
         options={item.options.map((o) => ({
           id: o.id,
+          // eslint-disable-next-line interface/text -- a package registry's name (npm)
           label: o.kind === 'remote' ? fill(tr('Hosted by {name}'), { name: item.title }) : fill(tr('On {name} ({kind})'), { name: host, kind: o.kind }),
           detail: o.missing ? fill(tr('Needs {runtime}'), { runtime: o.missing }) : null,
         }))}

@@ -42,7 +42,7 @@ struct PermissionCard: View {
                         Text(whereText).font(.caption).foregroundStyle(Palette.tertiary)
                         if let command = d.command, !command.isEmpty { CodeBox(text: command) }
                         if let params = d.toolParams { ToolParams(params: params) }
-                        if let detail = Request.detail(d.detail) { CodeBox(text: detail) }
+                        if let detail = Request.detail(d) { CodeBox(text: detail) }
                         ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
                     }
                     .padding(.leading, Space.s24)
@@ -100,7 +100,7 @@ struct PermissionCard: View {
             if let command = d.command, !command.isEmpty { CodeBox(text: command) }
             ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
             if let params = d.toolParams { ToolParams(params: params) }
-            if let detail = Request.detail(d.detail) { CodeBox(text: detail) }
+            if let detail = Request.detail(d) { CodeBox(text: detail) }
         }
     }
 

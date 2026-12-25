@@ -64,11 +64,11 @@ protocol VoiceEngine: AnyObject, Observable {
 extension VoiceEngine {
     var searchResult: CallSearchResult? { nil }
     var download: SpeechDownload? { nil }
-    /// What the computer tells the call's voice, handed to the method that says it.
+    /// What the computer tells the call's voice, handed to the method that says it, a notice in the app's language.
     func hear(_ cue: CallCue) {
         switch cue.kind {
         case .reply: speak(reply: cue.text)
-        case .notice: announce(cue.text)
+        case .notice: announce(L10n.tr(cue.text))
         case .progress: progress(cue.text)
         }
     }

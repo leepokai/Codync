@@ -184,9 +184,39 @@ fn faces(hub: &Hub, bot: &BotConfig, from: Option<&str>) -> Vec<Value> {
         .collect()
 }
 
-/// An alert's title and body as a phone's push and a desktop notification show them: cut to fit.
-fn alert_text(title: &str, body: &str) -> (String, String) {
-    (codync_agent::acp::truncate(title, 80), codync_agent::acp::truncate(body, 400))
+/// A text of an alert, by whose words it is: a device shows Codync's own in its app's language, and a bot's or a
+/// person's as they wrote it.
+#[derive(Clone, Copy, Debug)]
+pub enum Words<'a> {
+    Ours(&'a str),
+    Theirs(&'a str),
+}
+
+impl<'a> Words<'a> {
+    /// `text`, which is Codync's own when `ours`.
+    pub const fn of(text: &'a str, ours: bool) -> Self {
+        if ours { Self::Ours(text) } else { Self::Theirs(text) }
+    }
+
+    const fn text(self) -> &'a str {
+        match self {
+            Self::Ours(text) | Self::Theirs(text) => text,
+        }
+    }
+}
+
+/// An alert's title and body as a phone's push and a desktop notification show them, cut to fit, and in `ours` which of
+/// them are Codync's own words.
+fn alert_text(title: Words, body: Words) -> Value {
+    let ours: Vec<_> = [("title", title), ("body", body)]
+        .into_iter()
+        .filter_map(|(field, words)| matches!(words, Words::Ours(_)).then_some(field))
+        .collect();
+    json!({
+        "title": codync_agent::acp::truncate(title.text(), 80),
+        "body": codync_agent::acp::truncate(body.text(), 400),
+        "ours": ours,
+    })
 }
 
 /// The most a sealed alert's JSON may take. Sealing adds the X-Wing ciphertext and a tag
@@ -258,10 +288,9 @@ fn trim_body(secret: &mut Value) {
 }
 
 /// What an alert seals for the phone: its text, the faces to draw and the unread total for the app icon.
-fn sealed_alert(hub: &Hub, bot: &BotConfig, from: Option<&str>, title: &str, subtitle: &str, body: &str) -> Value {
-    let (title, body) = alert_text(title, body);
-    let subtitle = codync_agent::acp::truncate(subtitle, 80);
-    let mut secret = json!({"title": title, "subtitle": subtitle, "body": body});
+fn sealed_alert(hub: &Hub, bot: &BotConfig, from: Option<&str>, title: Words, subtitle: &str, body: Words) -> Value {
+    let mut secret = alert_text(title, body);
+    secret["subtitle"] = codync_agent::acp::truncate(subtitle, 80).into();
     if let Some(from) = from.filter(|f| *f != bot.id) {
         secret["from"] = from.into();
     }
@@ -279,21 +308,23 @@ fn sealed_alert(hub: &Hub, bot: &BotConfig, from: Option<&str>, title: &str, sub
 /// A thread's alert names its bot and the thread (`threadId`), so clicking it opens the thread.
 fn alert_event(
     bot: &BotConfig,
-    title: &str,
-    body: &str,
+    title: Words,
+    body: Words,
     kind: AlertKind,
     source: AlertSource,
     level: Option<NotificationLevel>,
     link: Option<&WorkflowLink>,
 ) -> Value {
-    let (title, body) = alert_text(title, body);
     // The device levels that sound for this one, the bot's own level already applied: a desktop app or terminal UI
     // only looks its setting up.
     let rings: Vec<_> = [NotificationLevel::All, NotificationLevel::Important, NotificationLevel::Needed]
         .into_iter()
         .filter(|device| allows_alert(level.unwrap_or(*device), kind, source))
         .collect();
-    let mut alert = json!({"botId": bot.owner(), "kind": kind, "title": title, "body": body, "rings": rings});
+    let mut alert = alert_text(title, body);
+    alert["botId"] = bot.owner().into();
+    alert["kind"] = json!(kind);
+    alert["rings"] = json!(rings);
     if bot.is_thread() {
         alert["threadId"] = bot.id.clone().into();
     }
@@ -336,8 +367,8 @@ pub fn notify(
     hub: &Hub,
     bot: &BotConfig,
     from: Option<&str>,
-    title: &str,
-    body: &str,
+    title: Words,
+    body: Words,
     kind: AlertKind,
     source: AlertSource,
     link: Option<&WorkflowLink>,
@@ -554,10 +585,12 @@ mod tests {
         for id in ["b2", "b3", "b4"] {
             hub.store.insert_entry(&Lane::main(id), EntryKind::Permission, 1, &card).unwrap();
         }
-        let secret = sealed_alert(&hub, &replied, None, "Bot", "Task complete", "done");
+        let secret =
+            sealed_alert(&hub, &replied, None, Words::Theirs("Bot"), "Task complete", Words::Ours("Finished."));
         assert_eq!(secret["waiting"], 2, "the shown bot's card and the one without a bot");
         assert_eq!(secret["unread"], 2, "the reply and the shown bot's card, for older apps");
         assert_eq!(secret["title"], "Bot");
+        assert_eq!(secret["ours"], json!(["body"]), "a phone translates what Codync says, never a name");
         assert_eq!(secret["faces"][0]["id"], "b1");
     }
 
@@ -581,16 +614,11 @@ mod tests {
     fn a_workflow_alert_names_its_workflow() {
         let bot = bot("b1", "Bot", "/tmp");
         let link = WorkflowLink { workflow: "w1".into(), run: None, step: "s1".into(), node: String::new() };
-        assert_eq!(
-            alert_event(&bot, "Flow", "Ship it?", AlertKind::NeedsInput, AlertSource::Card, None, Some(&link))["alert"]
-                ["workflowId"],
-            "w1"
-        );
-        assert!(
-            alert_event(&bot, "Bot", "done", AlertKind::Done, AlertSource::Reply, None, None)["alert"]
-                .get("workflowId")
-                .is_none()
-        );
+        let alert = |body, kind, link| {
+            alert_event(&bot, Words::Theirs("Flow"), Words::Theirs(body), kind, AlertSource::Card, None, link)
+        };
+        assert_eq!(alert("Ship it?", AlertKind::NeedsInput, Some(&link))["alert"]["workflowId"], "w1");
+        assert!(alert("done", AlertKind::Done, None)["alert"].get("workflowId").is_none());
     }
 
     #[test]
@@ -641,6 +669,9 @@ mod tests {
             assert!(!allows_alert(Needed, AlertKind::Done, source), "{source:?}");
         }
     }
+
+    const NAME: Words = Words::Theirs("Bot");
+    const DONE: Words = Words::Theirs("Done.");
 
     /// The relay's requests, answered one at a time.
     async fn relay(hub: &Hub) -> tokio::sync::mpsc::UnboundedReceiver<Value> {
@@ -696,24 +727,24 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let mut b = bot("level-1", "Bot", "/tmp");
-        notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
+        notify(&hub, &b, None, NAME, DONE, AlertKind::Done, AlertSource::Routine, None);
         let batch = next(&mut pushes).await;
         assert_eq!(batch["notifications"][0], json!({"ticket": "important", "deduplicateOnly": true}));
         assert_eq!(batch["notifications"][2], json!({"ticket": "needed", "deduplicateOnly": true}));
         assert_eq!(tickets(batch), ["old-app"]);
 
         b.id = "level-2".into();
-        notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Reply, None);
+        notify(&hub, &b, None, NAME, DONE, AlertKind::Done, AlertSource::Reply, None);
         assert_eq!(tickets(next(&mut pushes).await), ["important", "old-app"]);
 
         b.id = "level-3".into();
         b.notification_level = Some(All);
-        notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
+        notify(&hub, &b, None, NAME, DONE, AlertKind::Done, AlertSource::Routine, None);
         assert_eq!(tickets(next(&mut pushes).await), ["important", "old-app", "needed"]);
 
         b.id = "level-4".into();
         b.notification_level = Some(Needed);
-        notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Reply, None);
+        notify(&hub, &b, None, NAME, DONE, AlertKind::Done, AlertSource::Reply, None);
         assert!(tokio::time::timeout(Duration::from_millis(500), pushes.recv()).await.is_err());
     }
 }

@@ -72,7 +72,7 @@ fn trim(value: &Value, depth: usize, limits: &Limits) -> Value {
         Value::Array(items) => {
             let mut out: Vec<Value> = items.iter().take(limits.items).map(|v| trim(v, depth + 1, limits)).collect();
             if items.len() > limits.items {
-                out.push(Value::from(format!("… {} more", items.len() - limits.items)));
+                out.push(Value::from(format!("… +{}", items.len() - limits.items)));
             }
             Value::Array(out)
         }
@@ -83,7 +83,7 @@ fn trim(value: &Value, depth: usize, limits: &Limits) -> Value {
                 out.insert(k.clone(), if hide { Value::from(HIDDEN) } else { trim(v, depth + 1, limits) });
             }
             if map.len() > limits.items {
-                out.insert("…".into(), Value::from(format!("{} more", map.len() - limits.items)));
+                out.insert("…".into(), Value::from(format!("+{}", map.len() - limits.items)));
             }
             Value::Object(out)
         }
@@ -106,7 +106,7 @@ fn brief(kept: &Value, limits: &Limits) -> Value {
 
 fn cut(s: &str, max: usize, limits: &Limits) -> String {
     match s.char_indices().nth(max) {
-        Some((at, _)) if limits.says_cut => format!("{}… {} more characters", &s[..at], s[at..].chars().count()),
+        Some((at, _)) if limits.says_cut => format!("{}… +{}", &s[..at], s[at..].chars().count()),
         Some((at, _)) => format!("{}…", &s[..at]),
         None => s.to_owned(),
     }
@@ -168,8 +168,8 @@ mod tests {
         let whole = whole.expect("kept");
         assert!(cut);
         let said = |key: &str| whole[key].as_str().expect("text").to_owned();
-        assert!(said("body").ends_with(&format!("… {} more characters", MAX_CARD - CARD.brief)));
-        assert!(said("list").contains("more characters"), "a nested value is the start of its JSON");
+        assert!(said("body").ends_with(&format!("… +{}", MAX_CARD - CARD.brief)));
+        assert!(said("list").contains("… +"), "a nested value is the start of its JSON");
         assert!(whole.to_string().len() < MAX_CARD);
     }
 

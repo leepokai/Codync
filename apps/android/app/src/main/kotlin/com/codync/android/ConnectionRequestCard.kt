@@ -96,8 +96,9 @@ import kotlinx.serialization.json.decodeFromJsonElement
             RequestLogo(request, state)
             WordsRow(Modifier.weight(1f), gap = Space.s14, words = {
                 Text(request.title, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // A folder trust card's text names the folder and what trusting it loads: never cut.
-                if (entry.text.isNotBlank()) Text(entry.text, style = Type.subheadline, color = Palette.secondary,
+                // An agent's sign-in and a folder's trust are the computer's own cards; on another the bot says why it
+                // asks. A folder trust card's text names the folder and what trusting it loads: never cut.
+                if (entry.text.isNotBlank()) Text(if (folderTrust || request.kind == "agent") tr(entry.text) else entry.text, style = Type.subheadline, color = Palette.secondary,
                     maxLines = if (folderTrust) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
             }) {
                 // A pending folder trust card answers in its own row below.

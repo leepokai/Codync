@@ -11,7 +11,7 @@ use crate::chat::team::{Hold, conversation};
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
 use crate::prompt::{Element, NoteKind, PatchKind, Tag, note};
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Incoming, StopReason};
@@ -20,6 +20,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 
 /// Leads a `<bot_profile>` sent again after a compaction, so the agent drops an older copy it may still hold.
+// interface-text-ok: the agent reads it
 const PROFILE_AGAIN: &str = "Your context was summarized. This is your profile and memory again; it replaces any earlier bot profile in this conversation.";
 
 impl Actor {
@@ -675,7 +676,7 @@ impl Actor {
                 let tail = self.exit_tail.take().filter(|t| !t.is_empty());
                 if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
                     let detail = tail.map(|t| format!("\n\n{}", acp::truncate(&t, 1200))).unwrap_or_default();
-                    self.failure_notice(e, &format!("The agent failed: {e}{detail}"), "error");
+                    self.failure_notice(e, &(format!("The agent failed: {e}") + &detail), "error");
                 }
             }
             // Stopped by Send now: the message going out next is what the user sees, not a line drawn under it (a
@@ -686,11 +687,9 @@ impl Actor {
             // A stopped turn says so even when its agent still ended it normally: its reply is withheld above.
             (_, "cancelled") | (Err(_), _) => self.stop_notice("Stopped.", "cancelled"),
             (Ok(_), _) if self.stop_requested => self.stop_notice("Stopped.", "cancelled"),
-            (_, "max_tokens") => self.stop_notice("The agent hit its output limit.", "max_tokens"),
-            (_, "max_turn_requests") => {
-                self.stop_notice("The agent hit its step limit for this turn.", "max_turn_requests");
+            (_, reason) if cut_short(reason).is_some() => {
+                self.stop_notice(cut_short(reason).unwrap_or_default(), reason);
             }
-            (_, "refusal") => self.stop_notice("The agent declined to continue.", "refusal"),
             (Ok(_), "end_turn") if !stopped => {
                 crate::market::agent_sign_in::answered(&self.hub, &self.cfg);
                 if final_text.is_none() {
@@ -713,7 +712,10 @@ impl Actor {
             let error = if timed_out {
                 Some("This step took too long".into())
             } else {
-                failed_step.then(|| format!("The agent didn't finish ({stop_reason})"))
+                failed_step.then(|| match &done {
+                    Err(e) => format!("The agent failed: {e}"),
+                    Ok(_) => cut_short(&stop_reason).unwrap_or("The agent didn't finish.").into(),
+                })
             };
             self.settle_step(output.as_deref(), error.as_deref(), stopped_step);
         }
@@ -814,6 +816,7 @@ impl Actor {
                 analytics::alert_skipped(&self.hub, kind, AlertSkip::Compaction);
                 return waits;
             }
+            let ours = final_text.is_none();
             let body = final_text.unwrap_or_else(|| match (kind, reacted) {
                 (AlertKind::Done, Reacted::With(emoji)) => format!("Reacted {emoji} to your message"),
                 (AlertKind::Done, _) => "Finished.".into(),
@@ -825,16 +828,17 @@ impl Actor {
                     _ => self.card_waits(started_at),
                 })
                 .flatten();
-            let (kind, source, body) = match waiting {
+            let (kind, source, body, ours) = match waiting {
                 Some(WaitingCard::Alerted) => {
                     analytics::alert_skipped(&self.hub, kind, AlertSkip::CardWaits);
                     return waits;
                 }
                 // A login, app or key request sends no alert of its own: this one says the user is needed.
-                Some(WaitingCard::Silent(asks)) => (AlertKind::NeedsInput, AlertSource::Card, asks),
-                None => (kind, alert_source(host_turn), body),
+                Some(WaitingCard::Silent { asks, ours }) => (AlertKind::NeedsInput, AlertSource::Card, asks, ours),
+                None => (kind, alert_source(host_turn), body, ours),
             };
-            push::notify(&self.hub, &self.cfg, None, &self.cfg.name, &body, kind, source, None);
+            let (name, body) = (Words::Theirs(&self.cfg.name), Words::of(&body, ours));
+            push::notify(&self.hub, &self.cfg, None, name, body, kind, source, None);
         }
         waits
     }
@@ -860,12 +864,12 @@ impl Actor {
                 if card.data["decision"] == true {
                     return Some(WaitingCard::Alerted);
                 }
-                if !card.data["connectionRequest"].is_null() {
-                    silent = Some(card.data["text"].as_str().unwrap_or_default().to_owned());
+                if let Some((asks, ours)) = crate::market::requests::asks(&card) {
+                    silent = Some(WaitingCard::Silent { asks, ours });
                 }
             }
         }
-        silent.map(WaitingCard::Silent)
+        silent
     }
 
     /// Says why the running turn ended early; `stopReason` tells scripts (`codync-host send`) without the words.
@@ -1066,8 +1070,18 @@ pub(super) fn reminders(system: &str, told: &[Missing], own_chat: bool, known: b
 enum WaitingCard {
     /// A choice card: its own alert already went out.
     Alerted,
-    /// A request card, which sends none: what it asks.
-    Silent(String),
+    /// A request card, which sends none: what it asks, in Codync's `ours` words or its bot's.
+    Silent { asks: String, ours: bool },
+}
+
+/// What Codync says of a turn its agent ended before it was done.
+fn cut_short(stop_reason: &str) -> Option<&'static str> {
+    match stop_reason {
+        "max_tokens" => Some("The agent hit its output limit."),
+        "max_turn_requests" => Some("The agent hit its step limit for this turn."),
+        "refusal" => Some("The agent declined to continue."),
+        _ => None,
+    }
 }
 
 /// What a turn's end is news of, by who started it: a message of the user's (or work it led to), else the host.

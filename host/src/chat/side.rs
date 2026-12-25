@@ -119,6 +119,7 @@ fn snapshot_of(store: &Store, bot_id: &str, limit: i64) -> Result<String> {
 }
 
 /// What the side agent is told it is doing, as its system prompt.
+// interface-text-ok: the agent reads it
 const SYSTEM: &str = "\
 Answer from the conversation so far, based on progress up to this snapshot. You may read files in the working \
 folder to answer, but you run read only: you can't change anything, so don't try. If the answer needs information \
@@ -152,17 +153,21 @@ async fn ask(
     crate::chat::oneshot::side(hub, jobs, SYSTEM, &prompt(&snapshot, question, quote), held).await
 }
 
-/// The line above an answer that `on`, another agent of `chain` than its first, gave: "Claude Code reached its usage
-/// limit (resets in 2 h). Codex answered this side question."
+/// The line above an answer that `on`, another agent of `chain` than its first, gave, for the apps translate it:
+/// "Answered by Codex instead of Claude Code: Usage limit (resets in 2 hours)".
 fn moved_line(store: &Store, chain: &BotConfig, left: &Left, on: &BotConfig) -> String {
-    let name = |cfg: &BotConfig| fallback::called(store, chain, cfg);
-    let why = left.stopped.map_or("can't answer it here", |(reason, _)| reason.phrase());
-    let when = left
-        .stopped
-        .and_then(|(reason, until)| until.filter(|_| reason == Reason::UsageLimit))
-        .map(|t| format!(" (resets {})", fallback::carry::in_words(t - crate::store::now_ms())))
-        .unwrap_or_default();
-    format!("{} {why}{when}. {} answered this side question.", name(&left.from), name(on))
+    let [to, own] = [on, &left.from].map(|cfg| fallback::called(store, chain, cfg));
+    let Some((reason, until)) = left.stopped else {
+        return format!("Answered by {to} instead of {own}: Not available here");
+    };
+    let why = reason.switch_label();
+    match until.filter(|_| reason == Reason::UsageLimit) {
+        Some(until) => {
+            let when = fallback::carry::in_words(until - crate::store::now_ms());
+            format!("Answered by {to} instead of {own}: {why} (resets {when})")
+        }
+        None => format!("Answered by {to} instead of {own}: {why}"),
+    }
 }
 
 /// Answers `question` (a reply to `quote`) in the background as a notice in `cfg`'s chat: the bot's own turn never sees

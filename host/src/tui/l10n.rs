@@ -409,7 +409,10 @@ struct Piece {
 struct Template {
     key: String,
     pieces: Vec<Piece>,
+    /// How much text it has of its own.
     literal: usize,
+    /// Whether that text has several lines.
+    several: bool,
 }
 
 /// Phrase keys that already contain `{token}` slots, longest fixed text first.
@@ -421,7 +424,7 @@ static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
         if literal < 6 {
             continue;
         }
-        out.push(Template { key: key.clone(), pieces, literal });
+        out.push(Template { key: key.clone(), pieces, literal, several: key.contains('\n') });
     }
     out.sort_by(|a, b| b.literal.cmp(&a.literal).then(b.key.len().cmp(&a.key.len())));
     out
@@ -458,13 +461,50 @@ fn phrase_of<'a>(table: &'a HashMap<String, String>, key: &str) -> Option<&'a St
     table.get(key).or_else(|| if std::ptr::eq(table, &raw const *HANT) { HANS.get(key) } else { None })
 }
 
-/// A sentence the host or a view already filled in, matched back to its `{token}` phrase.
-fn templated(text: &str, table: &HashMap<String, String>) -> Option<String> {
-    templated_at(text, table, 0)
+/// How many lines of a text are looked up one by one: what has more is an agent's words or a program's output.
+const MAX_LINES: usize = 40;
+
+/// The phrase of a text: its own, or its lines' one by one, until a phrase of several lines has all that is left
+/// (`Instructions:\n{text}`). What fills an app-owned slot is looked up the same way, two slots deep (`depth`).
+fn phrase_at(text: &str, table: &HashMap<String, String>, depth: u8) -> Option<String> {
+    let mut shown = Vec::new();
+    let mut known = false;
+    let mut rest = text;
+    loop {
+        let left = whole(rest, table, depth);
+        let next = if left.is_none() && shown.len() < MAX_LINES { rest.split_once('\n') } else { None };
+        let Some((line, others)) = next else {
+            known |= left.is_some();
+            shown.push(left.unwrap_or_else(|| rest.to_owned()));
+            return known.then(|| shown.join("\n"));
+        };
+        let said = whole(line, table, depth);
+        known |= said.is_some();
+        shown.push(said.unwrap_or_else(|| line.to_owned()));
+        rest = others;
+    }
 }
 
-fn templated_at(text: &str, table: &HashMap<String, String>, depth: u8) -> Option<String> {
-    for template in TEMPLATES.iter() {
+/// What fills an app-owned slot: a list of phrases is translated item by item ("Name, Model"), anything else as a text.
+fn slot(value: &str, table: &HashMap<String, String>, depth: u8) -> Option<String> {
+    let list = ["; ", ", "].into_iter().filter(|separator| value.contains(separator)).find_map(|separator| {
+        let said: Option<Vec<_>> = value.split(separator).map(|item| whole(item, table, depth)).collect();
+        said.map(|items| items.join(separator))
+    });
+    list.or_else(|| phrase_at(value, table, depth))
+}
+
+/// A text's own phrase, or the `{token}` phrase the host or a view filled in to make it. Only a phrase of several lines
+/// makes a text of several: what follows any other on the next line is another sentence.
+fn whole(text: &str, table: &HashMap<String, String>, depth: u8) -> Option<String> {
+    if let Some(own) = phrase_of(table, text) {
+        return Some(own.clone());
+    }
+    if depth == 3 {
+        return None;
+    }
+    let several = text.contains('\n');
+    for template in TEMPLATES.iter().filter(|template| template.several == several) {
         let Some(caps) = captures(text, &template.pieces) else { continue };
         let Some(phrase) = phrase_of(table, &template.key) else { continue };
         let mut values = HashMap::new();
@@ -483,16 +523,8 @@ fn templated_at(text: &str, table: &HashMap<String, String>, depth: u8) -> Optio
                     | "{changes}"
                     | "{tool}"
             );
-            let shown = if !localizable {
-                value
-            } else if let Some(hit) = phrase_of(table, &value) {
-                hit.clone()
-            } else if depth == 0 {
-                templated_at(&value, table, 1).unwrap_or(value)
-            } else {
-                value
-            };
-            values.insert(token, shown);
+            let shown = if localizable { slot(&value, table, depth + 1) } else { None };
+            values.insert(token, shown.unwrap_or(value));
         }
         return Some(substitute(phrase, &values));
     }
@@ -569,14 +601,14 @@ fn translate(text: &str, chinese: bool) -> Cow<'_, str> {
 }
 
 fn translate_with<'a>(text: &'a str, table: &HashMap<String, String>) -> Cow<'a, str> {
-    if let Some(hit) = phrase_of(table, text).cloned().or_else(|| templated(text, table)) {
-        return Cow::Owned(hit);
+    if let Some(phrase) = phrase_at(text, table, 0) {
+        return Cow::Owned(phrase);
     }
     let trimmed = text.trim();
     if trimmed == text {
         return Cow::Borrowed(text);
     }
-    phrase_of(table, trimmed).cloned().or_else(|| templated(trimmed, table)).map_or(Cow::Borrowed(text), Cow::Owned)
+    phrase_at(trimmed, table, 0).map_or(Cow::Borrowed(text), Cow::Owned)
 }
 
 /// The choice shown beside the palette row.

@@ -144,7 +144,8 @@ behaves as a system one all the same:
   floating panel: what catches it covers the whole window, and no layer under the menu hears its click (`closeMenuOnly`).
 - That Escape is let go in the field, which has the focus back by then, so a view around a field acts on Escape only as the
   key goes down, as the workflow canvas does to close its search.
-- Over a terminal it has only Copy and Paste; `lib/terminal-paste.ts` says which keys paste there.
+- Over a terminal: only Copy and Paste. Ctrl+V pastes there on Windows; a Linux shell keeps it and pastes with
+  Ctrl+Shift+V (`lib/terminal-paste.ts`).
 - A suggestion replaces the word as if typed, so one Undo takes it back. On macOS and Windows an added word also goes into
   the system's own dictionary, as Electron documents it, so `e2e/text-menu.spec.ts` adds one only on Linux and in CI: don't
   run it with `CI` set on a Mac or PC that someone uses.

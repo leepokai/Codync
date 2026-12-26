@@ -4380,5 +4380,8 @@
   "Carries the last round's record": "前回のやり取りの記録を引き継ぎ",
   "Carries the last {count} rounds' records": "前回までの {count} 件の記録を引き継ぎ",
   "Brief": "指示",
-  "Added later": "あとから追加"
+  "Added later": "あとから追加",
+  "$5 free to start": "$5 分無料で開始",
+  "Sign in, or sign up and finish the setup boxd shows.": "サインインするか、新規登録して boxd に表示される設定を完了します。",
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd では最初に $5 分を利用でき、支払い方法を追加するとさらに $25 分もらえます。マシンは bot が何もしていない間スリープし、メッセージを送ると復帰します。"
 }

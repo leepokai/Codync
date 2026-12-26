@@ -1390,6 +1390,7 @@ pub enum CloudProvider {
     Boat,
     Instabox,
     E2b,
+    Boxd,
     #[default]
     #[serde(other)]
     Other,
@@ -1976,6 +1977,10 @@ mod tests {
             (
                 json!({"event": "cloud_computer_imported", "app": "desktop", "outcome": "imported", "provider": "e2b"}),
                 Event::CloudComputerImported,
+            ),
+            (
+                json!({"event": "cloud_computer_created", "app": "desktop", "outcome": "created", "provider": "boxd"}),
+                Event::CloudComputerCreated,
             ),
             (json!({"event": "cloud_bots_moved", "app": "cli", "outcome": "export_failed"}), Event::CloudBotsMoved),
             (

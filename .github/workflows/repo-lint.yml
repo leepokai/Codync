@@ -4,7 +4,8 @@ name: Repository lint
 # (tools/check-pins.py), and the self-checks of the lint, the commit message check, the Claude Code guard hooks
 # and issue-triage's text cleaning. Plain Node and Python, no install: a few seconds on every pull request, and on every
 # push to dev (the release merged back reaches it without a pull request). `edited`: a line in the description answers the
-# lint's `manual-behind`. The whole job runs again then, and the newest run counts at the gate (READS_TEXT in tools/pr-gate.py).
+# lint's `manual-behind` and `pr-size`, and a new base changes what they compare with. The whole job runs again then, and
+# the newest run counts at the gate (READS_TEXT in tools/pr-gate.py).
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
@@ -25,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The merge commit and the base it was made on: `docs-pages` and `manual-behind` compare with it.
+          # The merge commit and the base it was made on: `docs-pages`, `manual-behind` and `pr-size` compare with it.
           fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -45,6 +46,7 @@ jobs:
           node tools/interface-text-test.mjs
           node tools/docs-pages-test.mjs
           node tools/user-docs-test.mjs
+          node tools/pr-size-test.mjs
           node tools/commit-msg-test.mjs
           node tools/install-sh-test.mjs
           node tools/phone-palette-test.mjs

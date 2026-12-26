@@ -16,6 +16,9 @@ type Bridge = { codync: { cloud: { request(m: string, p: string, b: unknown, s: 
 const cloud = (page: Page, method: string, path: string, body?: unknown) =>
   page.evaluate(([method, path, body]) => (window as unknown as Bridge).codync.cloud.request(method, path, body, false), [method, path, body] as const)
 
+/** A key boxd's pattern takes; no account has it. */
+const REFUSED_BOXD_KEY = `bxd_${'e'.repeat(43)}`
+
 const REFUSED = /^(This key wasn't accepted|The provider refused this key)/
 
 /** Starts with no provider in New cloud computer having a key. */
@@ -68,9 +71,9 @@ test('Codync Cloud keeps a Boat key only once Boat takes it, from Boat in New cl
     const { newSheet, heading, providerRow, providerMenu, keySheet, back, create } = await openNewComputer(page)
     const boatRow = providerRow('Boat')
 
-    // No key: every provider on its logo tile with what it costs, and without a ⋯ (Boat, InstaBox and E2B).
+    // No key: every provider on its logo tile with what it costs, and without a ⋯ (Boat, InstaBox, E2B and boxd).
     await expect(heading('New cloud computer')).toBeVisible()
-    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(3)
+    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(4)
     await expect(boatRow).toContainText('EU · From $20 a month')
     await expect(providerRow('InstaBox')).toContainText('US · Free plan available')
     await expect(newSheet.getByRole('button', { name: 'More' })).toHaveCount(0)
@@ -174,6 +177,36 @@ test('Codync Cloud offers InstaBox beside Boat, with its own key, steps and free
     await providerMenu('InstaBox', 'Remove key')
     await expect(row).toContainText('US · Free plan available')
     await expect(rowMenu('InstaBox')).toHaveCount(0)
+  } finally {
+    await page.reload()
+    await browser.close()
+  }
+})
+
+test('Codync Cloud offers boxd with its own steps, and shows why boxd refuses a key', async () => {
+  const { browser, page } = await attach()
+  try {
+    await noComputers(page, 'boxd')
+    const { newSheet, heading, providerRow, rowMenu, back } = await openNewComputer(page)
+    const row = providerRow('boxd')
+    await expect(row).toContainText('EU · $5 free to start')
+    await expect(row.locator('.cloud-provider-tile .agent-icon')).toBeVisible()
+    await row.click()
+    await expect(heading('Connect boxd')).toBeVisible()
+    await expect(newSheet.getByText('Sign in, or sign up and finish the setup boxd shows.', { exact: true })).toBeVisible()
+    await expect(newSheet.getByRole('button', { name: 'Open boxd' })).toBeVisible()
+    await expect(newSheet.getByRole('button', { name: 'Get a free sandbox' })).toBeVisible()
+    await newSheet.getByRole('button', { name: 'Use the command line instead' }).click()
+    await expect(newSheet.getByText(/boxd auth keys create codync/)).toBeVisible()
+
+    // boxd says no inside an HTTP 200: still a refusal, and no key is kept. One try: an account may save 5 keys a minute.
+    await newSheet.getByLabel('boxd API key').fill(REFUSED_BOXD_KEY)
+    await newSheet.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(newSheet.getByText(REFUSED)).toBeInViewport({ timeout: 20_000 })
+    await expect(heading('Connect boxd')).toBeVisible()
+    await back.click()
+    await expect(row).toContainText('EU · $5 free to start')
+    await expect(rowMenu('boxd')).toHaveCount(0)
   } finally {
     await page.reload()
     await browser.close()

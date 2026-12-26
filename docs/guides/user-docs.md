@@ -63,7 +63,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
 | `other-computers` | A bot working on the user's other computers: grants, the Allow card, threads and the screen there | [remote computers](../features/remote-computers.md) | [plan](../plans/remote-computers-and-groups.md) A.3–A.9 |
 | `voice` | Calls, dictation, engines and keys | [voice calls](../features/voice-call.md), [on-device speech](../features/on-device-speech.md), [Shortcuts](../features/ios-shortcuts.md) | — |
 | `remote-access` | Relay, direct routes, pairing, accounts, reverse proxy, SSH computers | [accounts and SSH](accounts-and-ssh.md) | [remote protocol](../reference/remote-relay.md) |
-| `codync-cloud` | Cloud computers on the user's own Boat, InstaBox or E2B account: keys and what Codync does with them, create, add a machine already there, sleep and wake, rename, snapshots, delete, add to the network | — | [Codync Cloud](../plans/codync-cloud.md), [cloud computer testing](cloud-computer-testing.md), `cloud/src/cloud-credentials.ts` |
+| `codync-cloud` | Cloud computers on the user's own Boat, InstaBox, E2B or boxd account: keys and what Codync does with them, create, add a machine already there, sleep and wake, rename, snapshots, delete, add to the network | — | [Codync Cloud](../plans/codync-cloud.md), [cloud computer testing](cloud-computer-testing.md), `cloud/src/cloud-credentials.ts` |
 | `linux-servers` | Headless install, reaching it, firewall, approvals | [Linux servers](linux-servers.md) | — |
 | `windows-antivirus` | Security software stopping the Windows host or removing its startup entry: signs, what Codync installs and where, what to allow, the firewall prompt | — | `host/src/service/windows.rs`, `apps/desktop/electron-builder.yml`, [Windows testing](windows-testing.md) |
 | `updates` | App and host updates, version mismatch, What's new, uninstall | [updates](updates.md), [What's new](../features/whats-new.md) | [compatibility](../reference/compatibility.md) |
@@ -83,7 +83,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
 
 - **`manual-map`**, on every run: each manual page has a row, each page of `docs/features/` is followed or left out with a
   reason, and nothing the tables name is gone.
-- **`manual-behind`**, on a pull request into `dev`: it changes what a followed page says, and none of the manual pages that
+- **`manual-behind`**, on a pull request into `dev` (or into [the part before it](after-code-change/splitting.md#a-chain-of-pull-requests)): it changes what a followed page says, and none of the manual pages that
   follow it. Each docs page is asked about by itself. The finding names it, the sections and the manual pages to read: the
   whole page, against everything the pull request changes. The sentence that differs only says where to look (#1535, as
   first opened, changed one label the manual had right already, and left the same manual page describing a row it had

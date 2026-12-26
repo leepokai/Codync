@@ -31,10 +31,10 @@ pub fn is_address_name(bot: &str) -> bool {
     !bot.is_empty() && bot.len() <= 128 && bot.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
 }
 
-/// `folder` as the card shows it: where it really is, so a link in a folder the bot can write to never shows one place
-/// and gives another.
-fn shown(folder: &str) -> String {
-    visible(&super::paths::real(Path::new(folder)).to_string_lossy())
+/// `folders` as the card shows them: where each really is, so a link in a folder the bot can write to never shows one
+/// place and gives another.
+fn shown(folders: &[String]) -> Vec<String> {
+    folders.iter().map(|f| visible(&super::paths::real(Path::new(f)).to_string_lossy())).collect()
 }
 
 /// `text` with a mark for every character that wouldn't show.
@@ -76,7 +76,7 @@ pub fn request(
         }
         let payload = json!({"network": network, "computerId": computer_id, "computer": computer, "bot": bot,
             "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen, "sandbox": wanted.sandbox,
-            "folders": wanted.folders, "shown": wanted.folders.iter().map(|f| shown(f)).collect::<Vec<_>>()});
+            "folders": wanted.folders, "shown": shown(&wanted.folders)});
         sandbox_back_on(hub, computer_id, bot, &wanted)?;
         // Asking for no more than it has (a toggle lowered, a folder dropped) needs nobody's Allow: it only takes away.
         if grants::of(hub, computer_id, bot).is_some_and(|g| within(&wanted, &g)) {
@@ -151,8 +151,7 @@ fn within(wanted: &Allowed, grant: &Grant) -> bool {
 fn detail(wanted: &Allowed, computer: &str) -> String {
     let mut lines = Vec::new();
     if wanted.files {
-        let folders: Vec<String> = wanted.folders.iter().map(|f| shown(f)).collect();
-        lines.push(format!("Files: reads and changes files in {}.", folders.join(", ")));
+        lines.push(format!("Files: reads and changes files in {}.", shown(&wanted.folders).join(", ")));
     }
     if wanted.shell {
         lines.push(format!("Shell: runs commands on this computer as you, from {computer}, in those folders."));
@@ -189,7 +188,7 @@ pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
     let text = |k: &str| payload[k].as_str().map(str::to_owned).with_context(|| format!("a request without `{k}`"));
     let wanted: Allowed = serde_json::from_value(payload.clone())?;
     let on_card: Vec<String> = serde_json::from_value(payload["shown"].clone()).context("a request without `shown`")?;
-    if wanted.folders.iter().map(|f| shown(f)).ne(on_card) {
+    if shown(&wanted.folders) != on_card {
         crate::analytics::remote_grant_moved(hub);
         bail!(
             "A folder in this request leads somewhere else now than the card said, so nothing was given. The bot has to ask again."

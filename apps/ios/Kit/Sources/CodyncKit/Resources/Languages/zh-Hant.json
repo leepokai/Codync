@@ -4376,5 +4376,8 @@
   "Carries the last round's record": "帶著前 1 輪的紀錄",
   "Carries the last {count} rounds' records": "帶著前 {count} 輪的紀錄",
   "Brief": "交代",
-  "Added later": "後來加的"
+  "Added later": "後來加的",
+  "$5 free to start": "起步送 $5 額度",
+  "Sign in, or sign up and finish the setup boxd shows.": "登入，或註冊並完成 boxd 顯示的設定。",
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd 一開始送你 $5 的用量，加入付款方式後再送 $25。bot 閒著時機器會進入睡眠，傳訊息時會再喚醒。"
 }

@@ -7,9 +7,10 @@ python3 tools/pr-gate.py --run <run id> --watch [--budget SECONDS]
 
 Prints one JSON object (with --watch, one GATE line: watch() below). Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
 nothing `unhandled`, no `title_problems`). Exit 1: settled but not ready (a check failed, a conflict with the
-base, a title into dev that isn't a Conventional Commit subject (tools/commit-msg.mjs), the score is lower, or a finding
-is unhandled). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting approval or just approved,
-or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
+base, a title into dev that isn't a Conventional Commit subject (tools/commit-msg.mjs), the score is lower, a finding
+is unhandled, or `base_problem`: the pull request is a part of a chain that still opens into the part before it, or its
+checks started before its base changed). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting
+approval or just approved, or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
 Exit 5: fork runs await an approval this call can't give: security-check the head, then rerun with --approve-ci SHA.
 Exit 6 (final_due): the inner loop is done (docs/guides/pr-loops.md): everything else passes, but the head's slow jobs
 (Desktop e2e, Android e2e, agent-upstream, the host's test suite) only deferred themselves to the final gate. Each such
@@ -27,7 +28,7 @@ without Greptile's score, unless Greptile is out of credits (out_of_credits(); t
 docs/guides/clean-code.md#when-greptile-is-out-of-credits): then no pull request needs it, `greptile.out_of_credits` says
 why it counts as that and links the evidence, and `greptile.note` is the comment to post before merging;
 --require-score isn't ready without the score even then (a merge no reviewer of ours reads first). A conflict,
-a moved head or a bad title settles at once. `unhandled` is listed while it waits: findings can be checked, read only,
+a moved head, a bad title or a `base_problem` settles at once. `unhandled` is listed while it waits: findings can be checked, read only,
 before then.
 `min_score` is 4/5, and 5/5 for a pull request into dev that touches a SENSITIVE path (`sensitive` lists them).
 Every finding of Greptile, Codex and the Claude review workflow needs a reply from someone else (REVIEWERS), also one
@@ -170,6 +171,8 @@ THREADS = """query($owner: String!, $name: String!, $number: Int!, $endCursor: S
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], last: 1) {
       nodes { ... on HeadRefForcePushedEvent { createdAt } } }
+    rebased: timelineItems(itemTypes: [BASE_REF_CHANGED_EVENT], last: 1) {
+      nodes { ... on BaseRefChangedEvent { createdAt } } }
     reviewThreads(first: 100, after: $endCursor) {
       pageInfo { hasNextPage endCursor }
       nodes { isResolved path line comments(first: 100) { nodes { author { login } body url createdAt } } }
@@ -273,6 +276,19 @@ def head_since(runs, branch, force_pushes):
     author sets it. None when no run says."""
     started = [r["created_at"] for r in runs if r["event"] == "pull_request" and r["head_branch"] == branch]
     return max([min(started), *force_pushes]) if started else None
+
+
+def base_problem(base, since, changes):
+    """Why nothing may merge from what ran on this head, or None. A part of a chain (docs/guides/after-code-change/splitting.md)
+    opens into the branch of the part before it, where Claude, Greptile and Prove don't run and a merge wouldn't reach
+    dev. Once it points at dev, what ran before that (`changes`: when the base last changed, `since`: head_since()) saw
+    another base: only a push runs everything again."""
+    if base not in ("dev", "main"):
+        return (f"opens into {base}, not dev: once that branch's pull request is merged, `gh pr edit <n> --base dev`, "
+                "merge origin/dev in and push")
+    if since and any(at > since for at in changes):
+        return f"its base became {base} after its checks started: merge origin/{base} in and push, so they run against it"
+    return None
 
 
 def writer(login):
@@ -563,7 +579,9 @@ def proven(rollup, paths):
 def busy(s):
     """Whether a check or reviewer is still at work on the head: what a push would cut short (tools/push-guard.py).
     Greptile out of credits (state()'s out_of_credits) is waited for no longer, nor is one silent past REVIEW_WAIT on a
-    head whose checks failed: decide() settles that head as not ready, and its fix is a push."""
+    head whose checks failed: decide() settles that head as not ready, and its fix is a push. So is a `base_problem`'s."""
+    if s["base_problem"]:
+        return False
     g = s["greptile"]
     silent = not (g["current"] or g.get("out_of_credits")) and not (s["waited_out"] and s["ci"] == "fail")
     return bool(s["ci"] == "pending" or s["running"] or s["approved"] or s.get("reran") or (s["deferred"] and s["labeled"])
@@ -579,7 +597,7 @@ def finished(s):
 def decide(s):
     """(ready, settled, final_due) from a gathered state. final_due: everything passes but the slow jobs the head
     deferred to its final run, not yet started (no FINAL_LABEL): the inner loop is done."""
-    if s["head_moved"] or s["mergeable"] == "CONFLICTING" or s["title_problems"]:
+    if s["head_moved"] or s["mergeable"] == "CONFLICTING" or s["title_problems"] or s["base_problem"]:
         return False, True, False
     # Runs approved or rerun by this call haven't started yet, whatever the rollup says.
     if s["approved"] or s.get("reran"):
@@ -651,11 +669,14 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
     # head's. A release only gathers changes whose own pull requests said why.
     pictured = view["baseRefName"] != "main" and any(r["name"] == "UI screenshots" for r in runs)
     now = datetime.datetime.now(datetime.timezone.utc)
+    pushes, rebased = ([e["createdAt"] for p in pulls for e in p[field]["nodes"]] for field in ("timelineItems", "rebased"))
+    since = head_since(runs, view["headRefName"], pushes)
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
          "ci": checks, "failing": failing, "failing_jobs": failing_jobs(view["statusCheckRollup"], failing), "infra_failing": infra_failing(view["statusCheckRollup"], failing),
          "earlier_failures": earlier_failures(runs, final_runs), "flaky": earlier_failures(runs, final_runs, flaky=True),
          "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
          "title_problems": title_problems(view["title"], view["baseRefName"]),
+         "base_problem": base_problem(view["baseRefName"], since, rebased),
          "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven, "require_score": require_score,
          "running": running, "awaiting_approval": waiting, "approved": approved,
          "deferred": deferred(view["statusCheckRollup"]),
@@ -666,9 +687,7 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
          "unhandled": unhandled(threads, comments), "pictures": unexplained(comments) if pictured else []}
     # Only when it can decide something: the notice may lie pages back in the repository's comments.
     if finished(s) and not approved and not s["greptile"]["current"]:
-        pushes = [e["createdAt"] for p in pulls for e in p["timelineItems"]["nodes"]]
-        out = out_of_credits(comments, threads, head_since(runs, view["headRefName"], pushes), now,
-                             greptile_checks(view["statusCheckRollup"]))
+        out = out_of_credits(comments, threads, since, now, greptile_checks(view["statusCheckRollup"]))
         s["greptile"].update(out_of_credits=out, note=skip_note(out, head) if out else None)
     judge(s)
     if final and s["final_due"]:
@@ -800,6 +819,7 @@ def holding(s):
     g = s["greptile"]
     out = ["conflict"] if s["mergeable"] == "CONFLICTING" else []
     out += ["title"] if s["title_problems"] else []
+    out += ["base"] if s["base_problem"] else []
     out += ["ci"] if s["ci"] == "fail" else []
     needed = s["require_score"] or not g["out_of_credits"]
     out += ["score"] if (g["score"] < s["min_score"] if g["current"] else needed) else []

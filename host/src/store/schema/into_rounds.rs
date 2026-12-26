@@ -1226,16 +1226,41 @@ mod tests {
     #[test]
     fn what_a_thread_was_told_brought_it_something() {
         let db = Before::new().page(PAGE, 1, &["a", "b"], &json!({}));
-        let told = |incoming: bool| {
-            json!({"text": "x", "from": "host",
-                "conversation": {"id": PAGE, "name": "Ada", "status": "completed", "incoming": incoming}})
+        // As that host wrote them: `incoming` on each, and only an answer opens at a message.
+        let told = |status: &str, anchor: Option<&str>| {
+            let to = json!({"id": PAGE, "name": "Ada", "status": status, "incoming": true});
+            json!({"text": "x", "from": "host", "conversation": to, "conversationAnchor": anchor})
         };
-        db.say("brief", "b", ("user", 1), &told(true)).say("answer", "b", ("user", 2), &told(false));
+        let brief = format!("exchange:{PAGE}:assignment:t");
+        db.say("brief", "b", ("user", 1), &told("completed", Some(&brief)))
+            .say("later", "b", ("user", 2), &told("completed", None))
+            .say("answered", "b", ("user", 3), &told("completed", Some("m1")))
+            .say("failed", "b", ("user", 4), &told("failed", Some("m2")))
+            .say("stopped", "b", ("user", 5), &told("cancelled", Some("m3")));
+        // What it asked and still waits for.
+        let asks =
+            json!({"text": "x", "conversation": {"id": PAGE, "name": "Ada", "status": "sent", "incoming": false}});
+        db.say("asks", "b", ("notice", 6), &asks).say(
+            "q",
+            PAGE,
+            ("agent", 1),
+            &json!({"text": "Which one?", "author": "b", "request": {
+                "id": "q", "from": "b", "to": "a", "status": "queued", "hops": 1, "links": ["asks"]}}),
+        );
+        db.say("m3", PAGE, ("agent", 2), &asked("m3", "cancelled", &json!({})));
         let store = db.opened();
+        assert_eq!(store.entry("m3").expect("there").data["request"]["state"], "stopped", "as the message itself says");
         let to = |id: &str| store.entry(id).expect("there").data["conversation"].clone();
-        let (brief, answer) = (to("brief"), to("answer"));
-        assert_eq!((&brief["brought"], &brief["state"]), (&json!(true), &Value::Null), "nobody answers its brief");
-        assert_eq!((&answer["brought"], &answer["state"]), (&json!(true), &json!("answered")));
+        for (id, state) in [
+            ("brief", Value::Null),
+            ("later", Value::Null),
+            ("answered", json!("answered")),
+            ("failed", json!("failed")),
+            ("stopped", json!("stopped")),
+        ] {
+            assert_eq!((&to(id)["brought"], &to(id)["state"]), (&json!(true), &state), "{id}");
+        }
+        assert_eq!((&to("asks")["brought"], &to("asks")["state"]), (&Value::Null, &json!("waiting")));
     }
 
     /// What a side's turn ended with, ready for its home once its page was quiet. `more`: what else that says of it.

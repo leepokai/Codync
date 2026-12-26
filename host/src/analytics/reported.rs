@@ -305,6 +305,11 @@ pub enum Reported {
         during: DictationPhase,
         engine: DictationEngine,
     },
+    /// A press on the composer's Call button that began before Call was there, or just after it took `replaced`'s place, so
+    /// it started no call.
+    CallPressIgnored {
+        replaced: CallReplaced,
+    },
     /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the dictation bar already ran, so
     /// what was said meanwhile was lost.
     DictationSoundLate {
@@ -1165,6 +1170,17 @@ pub enum VoiceFailure {
     Other,
 }
 
+/// The button Call took the place of, in a message box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallReplaced {
+    Interrupt,
+    Stop,
+    Send,
+    #[serde(other)]
+    Other,
+}
+
 /// How a dictation into a message box ended. `Discarded`: its X. `Interrupted`: another chat, a call, the box went away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1374,6 +1390,7 @@ pub enum CloudProvider {
     Boat,
     Instabox,
     E2b,
+    Boxd,
     #[default]
     #[serde(other)]
     Other,
@@ -1710,6 +1727,7 @@ mod tests {
                 json!({"event": "dictation_ended", "app": "desktop", "outcome": "sent", "during": "listening", "engine": "on_device"}),
                 Event::DictationEnded,
             ),
+            (json!({"event": "call_press_ignored", "app": "desktop", "replaced": "stop"}), Event::CallPressIgnored),
             (
                 json!({"event": "dictation_sound_late", "app": "desktop", "delay_ms": 900, "pill_shown": false}),
                 Event::DictationSoundLate,
@@ -1957,6 +1975,10 @@ mod tests {
             (
                 json!({"event": "cloud_computer_imported", "app": "desktop", "outcome": "imported", "provider": "e2b"}),
                 Event::CloudComputerImported,
+            ),
+            (
+                json!({"event": "cloud_computer_created", "app": "desktop", "outcome": "created", "provider": "boxd"}),
+                Event::CloudComputerCreated,
             ),
             (json!({"event": "cloud_bots_moved", "app": "cli", "outcome": "export_failed"}), Event::CloudBotsMoved),
             (

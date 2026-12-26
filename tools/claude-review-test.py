@@ -157,6 +157,9 @@ for at, ((id, model), step) in enumerate(zip(accounts, find)):
     if at:
         assert json.loads(re.search(r"fromJSON\('(.+?)'\)", condition).group(1)) == [i for i, _ in accounts[: at + 1]], id
         assert f"env.HAS_{id.upper()} == 'true'" in condition, id
+# A review of the largest changes took 68 turns, and the action throws away one that took more than the limit.
+assert all("--max-turns ${{ env.MAX_TURNS }}\n" in step for step in find)
+assert int(re.search(r"\n      MAX_TURNS: (\d+)\n", workflow).group(1)) >= 2 * 68
 assert "secrets.CLAUDE_CODE_OAUTH_TOKEN }}" not in workflow and "opus" not in workflow.lower()
 # Red when none reviewed; the answer posted and the name on it are those of the account that succeeded.
 fail = workflow.split("name: Fail when no account reviewed", 1)[1].split("      # ", 1)[0]
@@ -168,10 +171,23 @@ for output, value in (("result", "steps.find_{0}.outputs.structured_output"), ("
 
 
 def step(name):
-    """The script of one of the workflow's steps, as bash runs it: up to the next step or its comment."""
-    script = re.split(r"\n      [-#] ", workflow.split(f"      - name: {name}\n", 1)[1].split("        run: |\n", 1)[1])[0]
+    """The script of one of the workflow's steps, as bash runs it: up to the next step, job or comment."""
+    script = re.split(r"\n      [-#] |\n\n  \S", workflow.split(f"      - name: {name}\n", 1)[1].split("        run: |\n", 1)[1])[0]
     return "\n".join(line[10:] for line in script.splitlines())
 
+
+# The summary has the numbers of a run that reviewed, never its text, and why one was refused before any model answered.
+with tempfile.TemporaryDirectory() as tmp:
+    runs = {"find_ffa": {"is_error": False, "num_turns": 65, "duration_ms": 184661, "total_cost_usd": 4.17, "result": "model text"},
+            "find_personal": {"is_error": True, "num_turns": 1, "duration_ms": 539, "total_cost_usd": 0,
+                              "api_error_status": 429, "result": "You've hit\nyour limit"}}
+    for name, result in runs.items():
+        pathlib.Path(tmp, name).write_text(json.dumps([{"type": "system"}, {"type": "result", **result}]))
+    said = pathlib.Path(tmp, "summary")
+    subprocess.run(["bash", "-c", step("Turns and time")], check=True, env={
+        **os.environ, "GITHUB_STEP_SUMMARY": str(said), "RUNS": " ".join(f"{name}={tmp}/{name}" for name in runs) + " find_personal_school="})
+    assert said.read_text().splitlines() == ["find_ffa: 65 turns, 184 s, $4.17 at API prices",
+                                             "find_personal: refused, 429 You've hit your limit"], said.read_text()
 
 # Whether a pull request still gets its review, by what this workflow said on it before (a stand-in `gh` that runs the
 # step's own jq filter), and then what of it is reviewed, on a real git history with a stand-in `plan.mjs` (the tier).

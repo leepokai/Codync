@@ -4376,5 +4376,8 @@
   "Carries the last round's record": "Traz o registro da rodada anterior",
   "Carries the last {count} rounds' records": "Traz os registros das últimas {count} rodadas",
   "Brief": "Instruções",
-  "Added later": "Adicionado depois"
+  "Added later": "Adicionado depois",
+  "$5 free to start": "US$ 5 grátis para começar",
+  "Sign in, or sign up and finish the setup boxd shows.": "Entre, ou cadastre-se e conclua a configuração que o boxd mostra.",
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "O boxd oferece US$ 5 de uso para começar e mais US$ 25 quando você adiciona uma forma de pagamento. A máquina dorme enquanto seus bots estão ociosos e acorda quando você envia uma mensagem."
 }

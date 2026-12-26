@@ -4376,5 +4376,8 @@
   "Carries the last round's record": "지난 차례의 기록을 이어받음",
   "Carries the last {count} rounds' records": "지난 {count}차례의 기록을 이어받음",
   "Brief": "지시 내용",
-  "Added later": "나중에 추가됨"
+  "Added later": "나중에 추가됨",
+  "$5 free to start": "$5 무료로 시작",
+  "Sign in, or sign up and finish the setup boxd shows.": "로그인하거나, 가입한 뒤 boxd에 표시되는 설정을 완료하세요.",
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd는 처음에 $5 사용량을 제공하고, 결제 수단을 추가하면 $25를 더 줍니다. 봇이 쉬는 동안 머신은 잠자고, 메시지를 보내면 깨어납니다."
 }

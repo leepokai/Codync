@@ -9,7 +9,7 @@ import { textProblems } from './screenshots/text-fit.ts'
 // A scripted agent that, for `MESSAGE <bot id>|<request>`, asks that bot with send_message.
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/work_agent.py')
 
-type Entry = { kind: string; data: { text?: string; conversation?: { id: string; state: string } } }
+type Entry = { kind: string; data: { text?: string; conversation?: { id: string; name: string; state: string }; round?: { open: boolean } } }
 
 test("a request between bots is a row in the sender's chat that opens their conversation beside it, where the user can write; the list has no row for it", async () => {
   const { browser, page } = await attach()
@@ -244,11 +244,14 @@ test("handed-out work is one line by its task alone, Done or a red Failed, howev
 
     await api(page, 'send', { botId, text: 'ADD Ship it|wait for CI' })
     await expect(capsule('Ship it')).toHaveText('Ship it· Done', { timeout: 30_000 })
-    // Asked again once it is done, it reports again: a capsule for that round, and the work's stays as it was.
+    // Once the round that brought its report is over, what it is asked is a talk: a capsule of its own, and the work's
+    // stays as it was.
+    const talk = (await api<{ entries: Entry[] }>(page, 'history', { botId, limit: 50 })).entries.find((e) => e.data.conversation?.name === 'Ship it')?.data.conversation?.id
+    await expect.poll(async () => (await api<{ entries: Entry[] }>(page, 'history', { botId: talk, limit: 50 })).entries.findLast((e) => e.data.round)?.data.round?.open).toBe(false)
     await api(page, 'send', { botId, text: 'TELL Ship it|status please' })
-    await expect(capsule('Ship it')).toHaveText(['Ship it· Done', 'Ship it· Review· Done'], { timeout: 30_000 })
+    await expect(capsule('Ship it')).toHaveText(['Ship it· Done', 'Ship it· Review· Answered'], { timeout: 30_000 })
     await capsule('Ship it').last().click()
-    await expect(divider.last()).toHaveText('Ship itDone')
+    await expect(divider.last()).toContainText('ReviewAnswered')
     await expect(page.locator('.details-panel .side-chat .conclusion-card').last()).toContainText('Fork answered once')
     await page.screenshot({ path: test.info().outputPath('asked-again.png'), animations: 'disabled' })
   } finally {

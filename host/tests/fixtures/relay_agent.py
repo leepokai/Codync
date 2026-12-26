@@ -7,7 +7,8 @@ replaced). While `<name>.refusal` exists, every prompt answers `refusal` with th
 `_meta["codebuddy.ai/errorMessage"]`, the way CodeBuddy's CLI reports an error (an empty file: a plain refusal).
 While `<name>.quota` exists, every prompt streams Antigravity's quota notice as text and answers `refusal`.
 While `<name>.agy_quota` exists, every prompt streams `agy acp`'s `\n⚠ Individual quota reached... Resets in 3h50m12s.\n`
-chunk (the file's text in place of its first sentences, when it has any) and answers `end_turn`; while `<name>.agy_quota_mid` exists, it edits `a.txt` and streams a progress note first,
+chunk (the file's text in place of its first sentences, when it has any) and answers `end_turn`; while
+`<name>.agy_quota_mid` exists, it edits `a.txt` and streams a progress note first,
 then streams `\n⚠ Individual quota reached... Resets in 3h35m26s.\n` and answers `end_turn`; while `<name>.agy_quota_prose`
 exists, it streams the same chunk in the middle of a reply discussing the bug and answers `end_turn`.
 While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.

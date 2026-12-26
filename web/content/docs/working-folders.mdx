@@ -56,7 +56,7 @@ A thread can also work in a folder on [another of your computers](/docs/other-co
 
 A new copy starts clean: none of the files Git ignores in your folder, none of your uncommitted changes. Two lists bring in what a thread needs before its agent starts, so its first step finds them.
 
-- **`.worktreeinclude`** is a file you keep at the top of your repository. It lists files Git ignores to **copy** into each new copy, such as `.env` or `.env.local`: one path a line, written out in full from the top of the repository (no patterns such as `*.env`), and a line starting with `#` is a comment. A path that is missing, that Git tracks or doesn't ignore, or that is absolute or leads outside the repository, is skipped. A symlink is copied as a link to the same place, so a change made through it changes the original.
+- **`.worktreeinclude`** is a file you keep at the top of your repository. It lists files Git ignores to **copy** into each new copy, such as `.env` or `.env.local`: one path a line, written out in full from the top of the repository (no patterns such as `*.env`), and a line starting with `#` is a comment. A path that is missing, that Git tracks or doesn't ignore, or that is absolute or leads outside the repository, is skipped. A symlink is copied as a link to the original file or folder, so a change made through it changes the original; only a relative link inside a listed folder, to something else in that folder, leads to the copy's own. A path that goes through a symlinked folder isn't copied.
 
 ```text
 # .worktreeinclude
@@ -67,9 +67,9 @@ apps/web/.env.development
 
 - **Shared folders** are folders Git ignores to **link** into each new copy, such as `node_modules` or `.cache`, so a thread doesn't install them again. You set them per project in the bot's **Settings**, under **Workspace** > **Projects**: **Shared folders** on the row of a project in a Git repository lists them; type a folder's name, as a path inside the project, and add it, or remove one. Terminal UI: the **Shared folders** field edits the project picked on **Projects**: type a name and press Enter to add it, ←/→ picks one, Backspace on an empty field removes it. Nothing has to be committed to the project for them.
 
-A linked folder is the same folder as in your project, not a copy: what a thread installs or deletes there changes it for your project too. On Windows, links need Developer Mode turned on.
+A linked folder is the same folder as in your project, not a copy: what a thread installs or deletes there changes it for your project too. On Windows, links, copied symlinks included, need Developer Mode turned on.
 
-Nothing already in the copy is replaced: a folder Git tracks under the same name stays as the commit has it. A file or folder that can't be copied or linked is skipped, and the thread starts anyway. The copied files and the links don't count as changes, so a copy the thread didn't touch is still removed when it ends. Your uncommitted changes are never carried over: the thread is told it started from the project's last commit.
+Nothing already in the copy is replaced: a folder Git tracks under the same name stays as the commit has it. A file or folder that can't be copied or linked is skipped, and the thread starts anyway; when something inside a listed folder can't be copied, the rest of that folder can be missing too. If your repository is your home folder, your sign-in files (such as `.ssh`) and shell startup files are never copied. The copied files and the links don't count as changes, so a copy the thread didn't touch is still removed when it ends. Your uncommitted changes are never carried over: the thread is told it started from the project's last commit.
 
 ## A thread without a bot
 

@@ -39,19 +39,20 @@ impl Told {
 
 /// `permission` with the call it is about in the place of the script, where the agent says which.
 pub(super) fn asked(mut permission: Permission, renamed: &Renamed) -> Permission {
-    let Some(call) = permission.script.clone() else { return permission };
-    let Some(action) = call.action.clone() else { return permission };
+    let Some(call) = &permission.script else { return permission };
+    let Some(action) = call.action.as_deref() else { return permission };
     let tool = &mut permission.tool;
-    tool.title = Some(title(&call, &action, renamed));
-    tool.kind = Some(kind(&action).to_owned());
-    let said = call.input.clone().unwrap_or_else(|| json!({}));
+    tool.title = Some(title(call, action, renamed));
+    tool.kind = Some(kind(action).to_owned());
+    let nothing = json!({});
+    let said = call.input.as_ref().unwrap_or(&nothing);
     let mut changes = false;
     // The same words again, for a client that reads no `_meta`.
     if let Some(content) = &mut tool.content {
-        content.retain(|item| !matches!(item, ToolContent::Text(text) if repeats(text, &action, &said)));
+        content.retain(|item| !matches!(item, ToolContent::Text(text) if repeats(text, action, said)));
         changes = content.iter().any(|item| matches!(item, ToolContent::Diff { .. }));
     }
-    let Some(mut input) = call.input else { return permission };
+    let Some(mut input) = call.input.clone() else { return permission };
     // The changes, which the request shows as such.
     if let Some(input) = input.as_object_mut().filter(|_| changes) {
         input.remove("files");

@@ -1,8 +1,8 @@
 //! The cards an agent's own requests left waiting as the last host stopped (`Kept::cards`): the next host keeps them
 //! open, and when the shim sends a request again it comes back to its card (a permission by its JSON-RPC id, as several
-//! can wait on one tool call, a question by its parameters) before the bot's mode or a ceiling could answer it, so no second card shows and nothing
-//! is approved by itself. A card no request comes back for soon after the take-over expires, and so does every one
-//! when the take-over fails.
+//! can wait on one tool call, a question by its parameters) before the bot's mode or a ceiling could answer it, so no
+//! second card shows and nothing is approved by itself. A card no request comes back for soon after the take-over
+//! expires, and so does every one when the take-over fails.
 
 use super::Actor;
 use crate::analytics::{CardKind, KeptCard};

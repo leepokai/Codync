@@ -41,12 +41,11 @@ impl ScriptCall {
 
 /// `{requestID, action, input, mcp?: {server, tool}}` beside the script's own title and input.
 fn from_details(tool: &Value) -> Option<ScriptCall> {
-    let details = tool["_meta"][DETAILS].as_object()?;
-    let text = |value: &Value| value.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
-    let mcp = details.get("mcp").and_then(|mcp| Some((text(&mcp["server"])?, text(&mcp["tool"])?)));
+    let details = Some(&tool["_meta"][DETAILS]).filter(|details| details.is_object())?;
+    let mcp = name(&details["mcp"]["server"]).zip(name(&details["mcp"]["tool"]));
     Some(ScriptCall {
-        action: details.get("action").and_then(text),
-        input: details.get("input").and_then(|input| said(input, mcp.is_some())),
+        action: name(&details["action"]),
+        input: said(&details["input"], mcp.is_some()),
         mcp,
         script: None,
     })
@@ -56,14 +55,12 @@ fn from_details(tool: &Value) -> Option<ScriptCall> {
 /// call's arguments under `input`).
 fn from_parent(tool: &Value) -> Option<ScriptCall> {
     let script = tool["_meta"][PARENT].as_str()?;
-    let (input, arguments) = match &tool["rawInput"] {
-        input if input["input"].is_object() => (&input["input"], true),
-        input => (input, false),
-    };
+    let raw = &tool["rawInput"];
+    let arguments = raw["input"].is_object();
     Some(ScriptCall {
-        action: tool["name"].as_str().filter(|name| !name.is_empty()).map(str::to_owned),
+        action: name(&tool["name"]),
         mcp: None,
-        input: said(input, arguments),
+        input: said(if arguments { &raw["input"] } else { raw }, arguments),
         script: Some(script.to_owned()),
     })
 }
@@ -71,6 +68,11 @@ fn from_parent(tool: &Value) -> Option<ScriptCall> {
 /// Only the script: OpenCode names the tool on the request (`name`) and sends the script as its input.
 fn unsaid(tool: &Value) -> Option<ScriptCall> {
     (tool["name"] == SCRIPT_TOOL && tool["rawInput"]["code"].is_string()).then(ScriptCall::default)
+}
+
+/// A name exactly as the agent wrote it, when it isn't empty.
+fn name(value: &Value) -> Option<String> {
+    value.as_str().filter(|name| !name.is_empty()).map(str::to_owned)
 }
 
 /// `input` where it says something: empty only when it is a tool's own `arguments`, one called with none.

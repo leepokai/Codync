@@ -127,7 +127,8 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
   git names, `.husky`, `.vscode`, `.envrc`, `.claude`, …: they would run on that computer's next `git`, editor or agent
   start, outside any sandbox). A copy writes each file to its own partial file beside it, never through a link; on the
   bot's own computer, a bot in [Codync's sandbox](codync-sandbox.md) copies only from what its sandbox reads and to
-  what it may change (`sandbox::copier`; `remote_copy_held`). `remote_read` numbers lines (2,000 from an offset, 256 KiB), sends images (scaled to
+  what it may change (`sandbox::copier`; `remote_copy_held`). What is opened is checked to be the place the check read
+  (`opened`), here and in the file tools. `remote_read` numbers lines (2,000 from an offset, 256 KiB), sends images (scaled to
   1,568 px), describes binaries; `remote_write` at most 1 MiB, keeping the file's mode; `remote_glob` and
   `remote_grep` follow `.gitignore` and skip `.git`.
 - **Commands** (`remote_bash`): run on that computer in a granted folder, as its user, **in the sandbox** where that

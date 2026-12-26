@@ -257,7 +257,8 @@ can't be read or listed, the project is writable, `.git/hooks` and paths outside
 **Host hardening** (the host is the trusted program outside): every git the host runs gets
 `-c core.hooksPath=/dev/null -c core.fsmonitor=false` (`host/src/git.rs`, and the bot-folder versions, whose
 `.git/no-hooks` was inside a folder the agent writes); `send_file` and `publish_artifact` from a sandboxed agent
-refuse hidden paths, and `remote_copy` those and any place the agent may not change.
+refuse hidden paths, and `remote_copy` those and any place the agent may not change; each opens only the place it
+checked (`host/src/opened.rs`).
 
 **Landlock** (Linux where bubblewrap can't run, such as stock Ubuntu 24.04, whose AppArmor refuses it) holds plans
 from ABI 3 (Linux 6.2), the first that stops a read-only file being truncated. It can't refuse writes to the agent's

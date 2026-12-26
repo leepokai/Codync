@@ -5,7 +5,7 @@
 //! changes only what its sandbox lets the bot itself.
 
 use super::computers::{self, Row};
-use super::files::{self, Answer, Fence, OpError, PIECE};
+use super::files::{self, Answer, Data, Fence, OpError, PIECE};
 use super::grants::Grant;
 use super::paths;
 use crate::hub::Hub;
@@ -105,14 +105,6 @@ impl Does {
             Self::Change => "change",
         }
     }
-
-    fn check(self, held: Option<&Policy>, args: &Value) -> anyhow::Result<()> {
-        let path = Path::new(args["path"].as_str().unwrap_or_default().trim());
-        match self {
-            Self::Read => sandbox::check_read(held, path),
-            Self::Change => sandbox::check_write(held, path),
-        }
-    }
 }
 
 /// The home computer's side of a copy: the same fence as a grant of `root` alone.
@@ -144,13 +136,6 @@ fn left_out(listed: &Value) -> String {
     )
 }
 
-/// Why a file op on the home computer didn't run through.
-enum Stopped {
-    /// The bot's sandbox keeps it from there.
-    Held(String),
-    Op(OpError),
-}
-
 struct Copier<'a> {
     hub: &'a Hub,
     caller: codync_network::Caller,
@@ -171,28 +156,25 @@ impl Copier<'_> {
         does: Does,
         op: fn(&Fence, &Value) -> Result<Answer, OpError>,
         args: Value,
-    ) -> Result<Value, String> {
+    ) -> Result<Answer, String> {
         let (grant, held) = (home_grant(Path::new(root)), self.held.clone());
-        let done = tokio::task::spawn_blocking(move || {
-            does.check(held.as_deref(), &args).map_err(|why| Stopped::Held(format!("{why:#}")))?;
-            op(&Fence::new(&grant), &args).map_err(Stopped::Op)
-        })
-        .await;
+        let done = tokio::task::spawn_blocking(move || op(&Fence { held, ..Fence::new(&grant) }, &args)).await;
         match done.map_err(|e| e.to_string())? {
-            Ok(answer) => Ok(answer.result),
-            Err(Stopped::Held(why)) => {
-                crate::analytics::remote_copy_held(self.hub, does);
+            Ok(answer) => Ok(answer),
+            Err(OpError::Refused(refusal, why)) => {
+                if refusal == paths::Refusal::Sandbox {
+                    crate::analytics::remote_copy_held(self.hub, does);
+                }
                 Err(why)
             }
-            Err(Stopped::Op(OpError::Refused(_, why))) => Err(why),
-            Err(Stopped::Op(OpError::Failed(e))) => Err(format!("{e:#}")),
+            Err(OpError::Failed(e)) => Err(format!("{e:#}")),
         }
     }
 
     /// Copies the files `from` lists to `to`.
     async fn copy(&self, from: &Place, to: &Place) -> Result<Copied, String> {
         let listed = match &from.side {
-            Side::Home => self.at_home(&from.path, Does::Read, files::list, json!({"path": from.path})).await?,
+            Side::Home => self.at_home(&from.path, Does::Read, files::list, json!({"path": from.path})).await?.result,
             Side::Remote(row) => self.ask(row, Op::List, json!({"path": from.path})).await?,
         };
         let files: Vec<(String, u64)> = listed["files"]
@@ -232,10 +214,13 @@ impl Copier<'_> {
             Side::Home => {
                 // The same check a home `get` makes: inside the copied folder, nothing private.
                 let checked = self.at_home(&from.path, Does::Read, files::get, json!({"path": source})).await?;
-                if checked["size"].as_u64() != Some(size) {
+                let Data::File(path) = checked.data else { return Err(format!("{source} isn't a file")) };
+                if checked.result["size"].as_u64() != Some(size) {
                     return Err(format!("{source} changed while it was copied"));
                 }
-                let mut file = tokio::fs::File::open(source).await.map_err(|e| e.to_string())?;
+                let file = tokio::task::spawn_blocking(move || crate::opened::file(&path)).await;
+                let file = file.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))?;
+                let mut file = tokio::fs::File::from_std(file);
                 let mut buf = vec![0; PIECE];
                 loop {
                     let n = file.read(&mut buf).await.map_err(|e| e.to_string())?;
@@ -308,7 +293,9 @@ impl Sink<'_> {
 
     async fn send(&self, args: Value) -> Result<Value, String> {
         match &self.to.side {
-            Side::Home => self.copier.at_home(&self.to.path, Does::Change, files::put, args).await,
+            Side::Home => {
+                self.copier.at_home(&self.to.path, Does::Change, files::put, args).await.map(|answer| answer.result)
+            }
             Side::Remote(row) => self.copier.ask(row, Op::Put, args).await,
         }
     }
@@ -382,9 +369,14 @@ mod tests {
             copier.copy(&place(from), &place(to)).await.map(|c| c.files)
         };
         assert_eq!(copy("given/a.txt", "open/new/a.txt").await, Ok(1));
-        for from in ["hidden/key", "given/link", "given/../hidden/key", "hidden"] {
+        for (from, says) in [
+            ("hidden/key", "sandbox can read"),
+            ("given/link", "sandbox can read"),
+            ("hidden", "sandbox can read"),
+            ("given/../hidden/key", "without `..`"),
+        ] {
             let why = copy(from, "open/key").await.expect_err(from);
-            assert!(why.contains("sandbox can read"), "{from}: {why}");
+            assert!(why.contains(says), "{from}: {why}");
         }
         for to in ["other/a.txt", "open/link/a.txt", "open/.envrc", "open/../other/a.txt"] {
             assert!(copy("given/a.txt", to).await.is_err(), "{to}");

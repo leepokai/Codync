@@ -19,6 +19,8 @@ exclude = ["vendor"]
 anyhow = "1.0.104"
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
+# A folder held open: what is done through it stays in it, whatever its path leads to meanwhile.
+cap-std = "4.0.3"
 chacha20poly1305 = "0.11.0"
 chrono = { version = "0.4.45", features = ["unstable-locales"] }
 chrono-tz = "0.10.4"
@@ -99,6 +101,7 @@ codync-network = { path = "crates/network", default-features = false, features =
 common = { package = "codync-test-support", path = "tests/common" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
 keyring = { version = "3.6.3", features = ["apple-native"] }
 # Checking the code signature of the process on screen.sock (src/screen/peer.rs).
 security-framework = "3.7"
@@ -113,7 +116,7 @@ keyring = { version = "3.6.3", features = ["windows-native"] }
 windows-registry = "0.6.1"
 # A project's folder linked into a bot's folder without Developer Mode (agent/project_settings/links.rs).
 junction = { version = "2.1.0", default-features = false }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_SystemInformation", "Win32_Storage_FileSystem"] }
 
 [lints]
 workspace = true

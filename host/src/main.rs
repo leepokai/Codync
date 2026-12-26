@@ -26,6 +26,7 @@ mod market;
 mod mcp;
 mod network;
 mod network_cli;
+mod opened;
 mod pair_cli;
 mod prompt;
 mod remote;

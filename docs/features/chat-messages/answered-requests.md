@@ -25,4 +25,4 @@ Anything else in the chat, a conversation's capsule too, ends the group, so the 
 
 ## Opened
 
-A request shows the command (with a copy button) or the change once, the error when it failed, then how it was answered, when and where; **Details** has its other arguments. A group opens to each one's own line. In the terminal a click, or `o` on the picked line, opens everything at once. `requests_opened` counts it.
+A request shows the command (with a copy button) or the change once, the error when it failed, then how it was answered, when and where; **Details** has its other arguments and, on the desktop, what the call returned. A group opens to each one's own line. In the terminal a click, or `o` on the picked line, opens everything at once. `requests_opened` counts it.

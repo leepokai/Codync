@@ -49,6 +49,8 @@ onFlowComplete:
 - assertNotVisible: "允许一次"
 - tapOn: "Reject"
 # Settled (the options gone), the card is a line that says what was asked and how it ended, in the app's language.
+# The iPhone gives it as one text, Android as one for each part.
 - assertNotVisible: "Allow"
-- assertVisible: "(?s).*编辑 a.txt.*已拒绝.*"
+- assertVisible: "(?s).*编辑 a.txt.*"
+- assertVisible: "(?s).*已拒绝.*"
 - assertNotVisible: "Reject"

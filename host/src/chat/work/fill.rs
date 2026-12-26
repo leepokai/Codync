@@ -118,7 +118,7 @@ pub(super) fn place(
     let copies = copies.iter().filter(open).map(|path| (Stage::Include, path));
     for (stage, path) in copies.chain(links.into_iter().map(|path| (Stage::Link, path))) {
         let (from, to) = (main.join(path), new.join(path));
-        let made = stays_in(new, &to).and_then(|()| match stage {
+        let made = folder_for(new, &to).and_then(|()| match stage {
             Stage::Include => copy_all(&from, &from, &to),
             Stage::Link => link(&from, &to),
         });
@@ -173,7 +173,7 @@ pub(super) async fn unlink(dir: &Path, main: &Path) -> anyhow::Result<()> {
 }
 
 /// Makes the folder `to` goes in, refused where a link the commit has leads it out of the worktree `new`.
-fn stays_in(new: &Path, to: &Path) -> std::io::Result<()> {
+fn folder_for(new: &Path, to: &Path) -> std::io::Result<()> {
     let Some(folder) = to.parent() else { return Ok(()) };
     if !real(folder).starts_with(real(new)) {
         return Err(std::io::Error::other("its folder is a link out of the worktree"));
@@ -181,8 +181,8 @@ fn stays_in(new: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(folder)
 }
 
-/// Copies the file or folder `from`, `top` or in it, to `to`. A link is made again, never followed: what it leads to
-/// may be a place the thread's sandbox keeps from it. Anything else (a socket, a pipe) is passed over.
+/// Copies the file or folder `from`, `top` or in it, to `to`. A link is made again ([`leads_to`]), never followed.
+/// Anything else (a socket, a pipe) is passed over.
 fn copy_all(top: &Path, from: &Path, to: &Path) -> std::io::Result<()> {
     let kind = std::fs::symlink_metadata(from)?.file_type();
     if kind.is_symlink() {
@@ -207,7 +207,8 @@ fn copy_all(top: &Path, from: &Path, to: &Path) -> std::io::Result<()> {
 fn leads_to(top: &Path, from: &Path) -> std::io::Result<PathBuf> {
     let target = std::fs::read_link(from)?;
     let full = from.parent().unwrap_or(from).join(&target);
-    Ok(if target.is_relative() && real(&full).starts_with(real(top)) && from != top { target } else { full })
+    let within = from != top && target.is_relative() && real(&full).starts_with(real(top));
+    Ok(if within { target } else { full })
 }
 
 #[cfg(unix)]

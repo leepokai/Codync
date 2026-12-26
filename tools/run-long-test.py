@@ -116,7 +116,7 @@ assert code == 1 and out.startswith("RUN lost "), out
 
 # Each Dev install holds one turn across the phone and desktop builds.
 heavy = runpy.run_path(SCRIPT)["heavy"]
-for installer in ("install-dev.sh", "install-dev-hy-2.sh"):
+for installer in ("install-dev.sh", "install-dev-hy2.sh"):
     assert heavy([f"tools/{installer}"], False) == installer
 
 # Heavy work waits for its turn on the computer (tools/work-queue.mjs), whose place is free again when it ends. The limit

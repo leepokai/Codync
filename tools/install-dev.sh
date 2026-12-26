@@ -107,7 +107,7 @@ if [[ -n $screen_ok ]] && (cd apps/desktop && CODYNC_SCREEN_BUILT=1 npm run dist
   mac_ok=""
   if install_mac; then mac_ok=1; else failed+=("this Mac: install failed (see above)"); fi
   # --- Mac mini: the same build ---
-  if [[ ${1:-} != --direct ]] && this_mac_is_mac_mini; then
+  if [[ ${1:-} != --hy2 ]] && this_mac_is_mac_mini; then
     if [[ -n $mac_ok ]]; then
       echo "installed on this Mac (this Mac is the Mac mini)" >"$logs/mini.log"
     else
@@ -115,7 +115,7 @@ if [[ -n $screen_ok ]] && (cd apps/desktop && CODYNC_SCREEN_BUILT=1 npm run dist
     fi
   else
     mini_args=(--no-build)
-    if [[ ${1:-} == --direct ]]; then mini_args=(--direct --no-build); fi
+    if [[ ${1:-} == --hy2 ]]; then mini_args=(--hy2 --no-build); fi
     tools/install-dev-mac-mini.sh "${mini_args[@]}" >"$logs/mini.log" 2>&1 || failed+=("Mac mini: see $logs/mini.log")
   fi
 else

@@ -68,25 +68,25 @@ function installDev({ fails = '' } = {}) {
   }
 }
 
-test('direct install checks the alternate SSH and SCP route before handing off the build', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'codync-direct-'))
+test('HY2 install checks the alternate SSH and SCP route before handing off the build', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'codync-hy2-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   for (const folder of ['bin', 'tools']) mkdirSync(join(dir, folder))
-  for (const name of ['install-dev-hy-2.sh', 'install-dev-mac-mini.sh']) copyFileSync(join(repo, 'tools', name), join(dir, 'tools', name))
+  for (const name of ['install-dev-hy2.sh', 'install-dev-mac-mini.sh']) copyFileSync(join(repo, 'tools', name), join(dir, 'tools', name))
   const stub = (file, body) => writeFileSync(join(dir, file), `#!/bin/sh\n${LIB}${body}\n`, { mode: 0o755 })
   stub('bin/ssh', 'event "ssh $7"; exit "$SSH_STATUS"')
   stub('bin/scp', 'event "scp $7"; echo ok >"$8"')
   stub('tools/install-dev.sh', 'event "install $*"; exit 11')
   const events = join(dir, 'events')
-  const run = (args, sshStatus = 0, installer = 'install-dev-hy-2.sh') => {
+  const run = (args, sshStatus = 0, installer = 'install-dev-hy2.sh') => {
     writeFileSync(events, '')
     const env = { PATH: `${dir}/bin:${process.env.PATH}`, EVENTS: events, SSH_STATUS: String(sshStatus), TMPDIR: dir }
     const result = spawnSync(join(dir, 'tools', installer), args, { env, timeout: 10_000 })
     return [result.status, readFileSync(events, 'utf8').trim().split('\n')]
   }
-  const check = ['ssh mac-mini-direct', 'scp mac-mini-direct:/etc/shells']
+  const check = ['ssh mac-mini-hy2', 'scp mac-mini-hy2:/etc/shells']
   assert.deepEqual(run(['--check']), [0, check])
-  assert.deepEqual(run([]), [11, [...check, 'install --direct']])
+  assert.deepEqual(run([]), [11, [...check, 'install --hy2']])
   assert.deepEqual(run([], 55), [55, [check[0]]])
   assert.deepEqual(run(['--typo']), [2, ['']])
   assert.deepEqual(run(['--check'], 0, 'install-dev-mac-mini.sh'), [0, ['ssh mac-mini', 'scp mac-mini:/etc/shells']])

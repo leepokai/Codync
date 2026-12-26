@@ -312,6 +312,46 @@ async fn a_thread_works_only_in_the_bots_folders() {
     assert!(!outside.join("made.txt").exists());
 }
 
+/// A sandboxed thread's prompt names the files sent to it: they were in Codync's hidden folder, so it couldn't open them.
+#[tokio::test]
+async fn a_sandboxed_thread_reads_the_files_sent_to_it_and_no_other_threads() {
+    let Some(place) = Place::new(false).await else { return };
+    let project = place.folder("project");
+    let bot = place.bot(json!({"cwd": project, "projects": [project]})).await;
+    place.set(&bot, json!({"hold": "codync"})).await;
+    let upload = async || {
+        let id = uuid::Uuid::new_v4().to_string();
+        let file = json!({"botId": bot, "uploadId": id, "name": "shot.png", "offset": 0, "data": "aGk=", "done": true});
+        place.host.call("upload", file).await;
+        id
+    };
+    let steps = "DO:attached:read DO:attached:write";
+    let first = upload().await;
+    let body = json!({"botId": bot, "text": steps, "attachments": [first], "setup": {"cwd": project}});
+    let thread = place.host.call("startThread", body).await["taskId"].as_str().expect("a thread").to_owned();
+    let said = place.thread_said(&bot).await;
+    assert!(said.contains("attached=read; attached=refused"), "{said}");
+
+    let bots = place.root.join("data/bots");
+    let find = |name: &str| {
+        let folders = std::fs::read_dir(&bots).expect("the bots' folders").flatten().map(|f| f.path());
+        folders
+            .map(|f| f.join("uploads").join(name).join("shot.png"))
+            .find(|f| f.exists() && !f.starts_with(bots.join(&bot)))
+    };
+    let others = find(&first).unwrap_or_else(|| panic!("thread {thread} keeps its own copy"));
+    let second = upload().await;
+    let text = format!("/plan {steps} DO:read:{}", others.display());
+    place.host.call("send", json!({"botId": bot, "text": text, "attachments": [second], "clientNonce": "p1"})).await;
+    let mut planned = String::new();
+    common::eventually("the plan thread's turn", Duration::from_secs(30), async || {
+        planned = place.thread_said(&bot).await;
+        planned.contains("; read=")
+    })
+    .await;
+    assert!(planned.contains("attached=read; attached=refused; read=refused"), "{planned}");
+}
+
 /// A command Codex left at work in the sandbox holds its thread's task, as one outside it does. Under bubblewrap what
 /// Codex runs was taken for Codync's own, so the command ended with the agent as the turn did.
 #[cfg(unix)]

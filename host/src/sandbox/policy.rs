@@ -186,6 +186,8 @@ pub(crate) fn build(
     // A plan thread reads its bot's memory and its own folder (a thread's worktree is in the data folder).
     policy.readable.push(PathBuf::from(&cfg.cwd));
     policy.readable.push(data.join("bots").join(cfg.owner()));
+    // The files sent to this thread, not another's.
+    policy.readable.push(crate::chat::uploads::data_root(&cfg.id));
     policy.readable.push(crate::chat::memory::files::folder(None));
     let cwd = PathBuf::from(&cfg.cwd);
     policy.readable.extend(git_dir(&cwd));
@@ -432,6 +434,19 @@ mod tests {
         }
         assert!(!policy.env.drops("ANTHROPIC_API_KEY".as_ref()), "its own sign-in stays");
         assert!(policy.env.drops("GITHUB_TOKEN".as_ref()));
+    }
+
+    #[test]
+    fn a_thread_reads_the_files_sent_to_it_and_no_other_threads() {
+        let cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
+        for profile in [Profile::PlanReadOnly, Profile::AppThread, Profile::Bot] {
+            let policy = build(profile, &cfg, &[], None, &[]);
+            let own = crate::chat::uploads::data_root("thread-1");
+            assert!(policy.readable.contains(&own), "{profile:?}: the files sent to it");
+            assert!(!policy.writable.iter().any(|w| own.starts_with(w)), "{profile:?}: it only reads them");
+            let other = crate::chat::uploads::data_root("thread-2");
+            assert!(!policy.readable.iter().any(|r| other.starts_with(r)), "{profile:?}: another thread's stay hidden");
+        }
     }
 
     #[test]

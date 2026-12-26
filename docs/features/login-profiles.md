@@ -21,12 +21,12 @@ sign-in, `login_profiles/keys.rs` an API key profile's variables and the import 
 agents and no app, for the account kind: `agents.rs` (how each agent keeps a login in a folder), `slot.rs` (what a
 slot shares), `identity.rs` (who a login is) and the `Account` record. Clients: on the desktop, a **Login profiles** tab of
 Extensions (one card per agent that takes them: the default one first, then the others; each can be named;
-`LoginProfilesPanel.tsx`), which the agent's setup sheet links to and a bot's **Add login profile…** (the
+`LoginProfilesPanel.tsx`), which the agent's setup sheet links to and a bot's **Add login profile** (the
 model panel's `+`) opens at that agent. The phones have the same tab (`AgentLogins` on iOS and Android); their agent
-sheet links to that agent's login profiles as a page of its own, where a bot's **Add login profile…** opens it. Every place
+sheet links to that agent's login profiles as a page of its own, where a bot's **Add login profile** opens it. Every place
 that picks an agent picks its login with it: the desktop's model panel (`views/bots/ModelPicker.tsx`, its rail's seats from
 `loginSeats` in `views/bots/seats.ts`: a bot's settings, a fallback, Thread settings' threads' agent, a chat's message
-box, a new thread) and the phones' agent picker list each agent once per login, and only the logins there are to run on: the default one while
+box, a new thread) and the phones' (`ModelPanel`, its title's menu; a bot's settings open it from an `AgentRow`) list each agent once per login, and only the logins there are to run on: the default one while
 the agent's `defaultLogin` says so (signed in, or the CLI installed and not known to be signed out;
 `login_profiles::annotate`), then the signed-in login profiles, and always the one in use. An agent without a login (a
 registry agent nobody signed in to) isn't listed until it gets one: Extensions lists every agent, to install and sign in

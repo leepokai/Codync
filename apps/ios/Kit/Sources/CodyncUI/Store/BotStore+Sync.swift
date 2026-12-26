@@ -325,12 +325,22 @@ extension BotStore {
         threadEntries = threadEntries.filter { named.contains($0.key) }
     }
 
-    func upsert(_ e: Entry) {
-        refetched?.insert(e.id)
-        var list = entries[e.botId] ?? []
+    func upsert(_ e: Entry) { upsert([e], of: e.botId) }
+
+    /// Entries of one chat that came together, so whoever shows it hears of them once.
+    func upsert(_ new: [Entry], of botId: String) {
+        // Only while it is on: writing through the optional tells whoever read it (each open chat, by `canLoadOlder`) even while
+        // it is nil.
+        if refetched != nil { refetched?.formUnion(new.map(\.id)) }
+        var list = entries[botId] ?? []
+        let changed = new.filter { Self.place($0, in: &list) }
+        if !changed.isEmpty { entries[botId] = list }
+    }
+
+    /// Whether `list` changed: a late API response mustn't undo a newer SSE update.
+    private static func place(_ e: Entry, in list: inout [Entry]) -> Bool {
         if let i = list.firstIndex(where: { $0.id == e.id }) {
-            // A late API response mustn't undo a newer SSE update.
-            guard e.rev >= list[i].rev else { return }
+            guard e.rev >= list[i].rev else { return false }
             list[i] = e
         } else {
             // Replace the optimistic copy of a message we sent.
@@ -344,7 +354,7 @@ extension BotStore {
                 list.append(e)
             }
         }
-        entries[e.botId] = list
+        return true
     }
 
     func setUsage(_ u: Usage) {

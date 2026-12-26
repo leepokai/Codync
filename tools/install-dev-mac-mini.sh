@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Build Codync Dev on this Mac and replace the install on the Mac mini (ssh host `mac-mini`).
+# Build Codync Dev on this Mac and replace the install on the Mac mini using a local SSH alias.
 # Touches only Codync Dev (com.pokai.Codync.dev): never production, never its data directory.
-# Usage: tools/install-dev-mac-mini.sh [--no-build]
+# Usage: tools/install-dev-mac-mini.sh [--hy2] [--no-build | --check]
 set -euo pipefail
 
 REMOTE=mac-mini
+if [[ ${1:-} == --hy2 ]]; then
+  REMOTE=mac-mini-hy2
+  shift
+fi
 APP_NAME="Codync Dev"
 HOST_LABEL=com.pokai.codync.dev.host
 PORT=19223
@@ -18,6 +22,14 @@ trap 'rm -rf "$work"' EXIT
 ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10)
 # shellcheck disable=SC2029  # expanded here on purpose: the values are this script's constants
 rssh() { ssh "${ssh_opts[@]}" "$REMOTE" "$@"; }
+
+if [[ ${1:-} == --check ]]; then
+  rssh true
+  scp "${ssh_opts[@]}" "$REMOTE:/etc/shells" "$work/probe"
+  test -s "$work/probe"
+  echo "SSH and SCP passed on $REMOTE. No installation performed."
+  exit 0
+fi
 
 if [[ "${1:-}" != "--no-build" ]]; then
   (cd "$root/apps/desktop" && npm run dist:mac:dev)

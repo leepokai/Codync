@@ -81,7 +81,8 @@ private let pullRefreshEvery: Duration = .seconds(120)
 /// the chat's bubbles, what it put in the bot's chat (a card to answer, a file, an artifact) as the chat's own rows,
 /// what it was told folded on top, and while it works the chat's working line with its steps and, over the composer,
 /// what its agent runs in the background. On top: Back, the bot
-/// (a thread without a bot: its agent) and the title over how it stands, its pull request (a tap opens it), and one
+/// (a thread without a bot: its agent) and the title over how it stands (a tap opens its brief and what was added to it,
+/// `TaskWordsSheet`), its pull request (a tap opens it), and one
 /// capsule with Try again after a failure, the ring of its plan's usage (a tap opens Usage), and ⋯ (Rename, Details, Stop,
 /// copy, Drop). Under it:
 /// the chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or
@@ -105,6 +106,8 @@ struct ThreadChatView: View {
     @State private var rewinding: RewindTarget?
     @State private var question: WorkQuestion?
     @State private var showingUsage = false
+    /// Its brief and what was added to it, from a tap on its title.
+    @State private var showingWords = false
     @State private var renaming: ThreadRename?
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
@@ -121,6 +124,8 @@ struct ThreadChatView: View {
     @State private var pushedChat: PushedChat?
     @State private var viewingImage: ImageViewing?
     @State private var previewing: FilePreviewing?
+    /// The text open for selecting a part of it.
+    @State private var selectingText: TextSelecting?
     /// What the last look at its pull request answered (`refreshThreadPr`), with the task's own `pr` when asked.
     @State private var shownPull: (answer: ShownPull, asked: PullRequest?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -137,7 +142,7 @@ struct ThreadChatView: View {
     var body: some View {
         let task = current
         let live = task.status.isLive
-        let entries = (fetched ?? []).mergingThreadEntries(task.thread.flatMap { model.threadEntries[$0] } ?? [])
+        let entries = (fetched ?? []).mergingThreadEntries(task.thread.map(model.transcript) ?? [])
         let transcript = entries.threadTranscript
         ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following)
             .background(Palette.background)
@@ -145,6 +150,7 @@ struct ThreadChatView: View {
             .environment(\.workThread, task.workThread(of: botId))
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
             .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
+            .takesGrabberTaps()
             .task(id: Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online)) { await load(task.thread) }
             // Its pull request is looked up again as it shows, and every two minutes while it does.
             .task(id: task.thread) {
@@ -166,6 +172,7 @@ struct ThreadChatView: View {
             .stopWorkDialog(isPresented: $confirmingStop) { model.stopWork(botId, task: task.id) }
             .workQuestion($question)
             .codyncSheet(isPresented: $showingUsage) { ThreadUsageSheet(botId: botId, task: task) }
+            .codyncSheet(isPresented: $showingWords) { TaskWordsSheet(botId: botId, task: task) }
             .codyncSheet(item: $plan) { PlanSheet(botId: botId, target: $0) }
             // A pushed destination doesn't inherit this view's environment objects: the store goes along (as
             // `threadChat` gives it), and the tab bar stays hidden.
@@ -176,6 +183,7 @@ struct ThreadChatView: View {
             }
             .threadRename($renaming)
             .imageViewer($viewingImage)
+            .textSelecting($selectingText)
             .filePreviewer($previewing)
             .rewindDialog($rewinding)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil && previewing == nil)
@@ -190,7 +198,7 @@ struct ThreadChatView: View {
             .tracked(.screenViewed(.thread))
     }
 
-    private var bot: Bot? { model.bots[botId] }
+    private var bot: Bot? { model.bot(botId) }
 
     /// Its pull request: what the last look answered while the task's own `pr` is still what it was when asked (so a
     /// late answer never replaces a newer one; an older thread, past `work`, gets it only so), else the task's.
@@ -205,7 +213,7 @@ struct ThreadChatView: View {
     /// The task as it reads now: the bot's own copy while its `work` carries it, else its older thread as paged (which a
     /// rename names), else as the page was opened with.
     private var current: WorkTask {
-        model.bots[botId]?.work.first { $0.id == task.id } ?? model.olderThreads.task(task.id, of: botId) ?? task
+        model.bot(botId)?.work.first { $0.id == task.id } ?? model.olderThreads.task(task.id, of: botId) ?? task
     }
 
     /// The bar's right side, in one capsule: Try again once it failed or was stopped, the ring of how much of its plan
@@ -263,11 +271,16 @@ struct ThreadChatView: View {
                 }
             }
             VStack(alignment: .leading, spacing: Space.s2) {
-                Text(task.title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
+                Button { showingWords = true } label: {
+                    Text(task.title)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHint(L10n.tr("Details"))
+                .accessibilityIdentifier("thread-title")
                 if task.isPlan {
                     PlanReadOnlyLine(task: task)
                 } else {
@@ -276,6 +289,9 @@ struct ThreadChatView: View {
                 }
             }
         }
+        // The title is the button; the rest of the bar's middle opens it too.
+        .contentShape(Rectangle())
+        .onTapGesture { showingWords = true }
     }
 
     private func takesMessages(_ task: WorkTask) -> Bool { task.talk && task.thread != nil }
@@ -302,7 +318,7 @@ struct ThreadChatView: View {
     /// The thread's chat rows (`ChatItem.thread`) with the state above them and the working line under them.
     private func rows(_ transcript: ThreadTranscript, steps: [Entry], of task: WorkTask) -> [ConversationRow] {
         let live = task.status.isLive
-        let items = ChatItem.thread(transcript, chat: model.chat(botId), threadId: task.thread, cardId: task.card?.id, working: live)
+        let items = ChatItem.thread(transcript, chat: model.messages(botId), threadId: task.thread, cardId: task.card?.id, working: live)
         var rows: [ConversationRow] = []
         if error != nil || fetched == nil || items.isEmpty {
             rows.append(ConversationRow("state") { state.frame(maxWidth: .infinity).padding(.vertical, Space.s14) })
@@ -313,7 +329,7 @@ struct ThreadChatView: View {
         // Offline, "working" is only what the computer last said; don't show it as live.
         if live, !model.isOffline, let bot {
             rows.append(ConversationRow("working", isStatus: true) {
-                WorkingIndicator(bot: working(bot, task), steps: steps)
+                WorkingIndicator(now: WorkingNow(working(bot, task)), steps: steps)
                     .id(task.startedAt)
                     .padding(.top, Space.s6)
             })
@@ -340,9 +356,11 @@ struct ThreadChatView: View {
                 PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
             }
             .padding(.top, Space.s12)
-        case .conversation(let entries):
-            ConversationCapsuleRow(owner: botId, entries: entries) { pushedChat = $0 }
-        case .routineRuns:
+        case .conversation(let e, let link):
+            ConversationCapsuleRow(owner: botId, link: link, anchor: e.data.conversationAnchor) { pushedChat = $0 }
+        case .talks(let entries):
+            MoreTalks(owner: botId, entries: entries) { pushedChat = $0 }
+        case .routineRuns, .steps:
             // Routine lines are written in the bot's chat alone.
             EmptyView()
         case .entry(let e, let groupStart):
@@ -362,6 +380,7 @@ struct ThreadChatView: View {
                     }
                     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
                     ChatRow(entry: e, groupStart: groupStart, chat: bot,
+                            selectText: { selectingText = TextSelecting(text: e.data.sentText() ?? "") },
                             rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
                             openSettings: showsDetails && bot?.plain != true ? { details = DetailsRequest(tab: .settings) } : nil,
                             openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) },
@@ -453,7 +472,7 @@ private struct ThreadStatusLine: View {
             if let started = task.startedByLine() {
                 Text(started).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
-            if let group = task.groupLine(conversation: task.group.flatMap { model.bots[$0.id] }?.isConversation == true) {
+            if let group = task.groupLine(conversation: task.group.flatMap { model.bot($0.id) }?.isConversation == true) {
                 Text(group).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
             if showsWhere { WhereCopy(task: task) }
@@ -572,7 +591,7 @@ private struct ToldText: View {
             Text(entry.data.text ?? "")
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)
-                .textSelection(.enabled)
+                .copyActions(entry.data.text ?? "")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -67,8 +67,9 @@ struct Inner {
     rules: Mutex<Vec<Rule>>,
     /// What a sender no rule matches gets ([`Node::set_default_access`]).
     default_access: Mutex<rules::Access>,
-    /// Requests this computer sent, newest kept: the letter's id, the computer it went to and
-    /// the agent here that sent it. That computer's answer to that agent passes the rules.
+    /// Requests this computer sent, newest kept, those of the node before it among them ([`Node::still_asks`]): the
+    /// letter's id, the computer it went to and the agent here that sent it. That computer's answer to that agent
+    /// passes the rules.
     asked: Mutex<VecDeque<(String, EndpointId, String)>>,
     outbox: Mutex<Vec<outbox::Queued>>,
     /// How the letters that waited went, newest kept ([`outbox`]).
@@ -437,6 +438,16 @@ impl Node {
         }
     }
 
+    /// Request `id`, which the app sent `computer` as `from` before this node started, still waits for its answer: that
+    /// passes the rules as an answer to a letter sent since does, `from` offered or not. Said before the first
+    /// [`Node::set_agents`], from which on letters come in.
+    pub fn still_asks(&self, id: &str, from: &str, computer: &str) {
+        // One that left the network answers nothing.
+        if let Ok(peer) = self.inner.member(computer) {
+            remember(&mut locked(&self.inner.asked), (id.to_owned(), peer, from.to_owned()), HEARD_MAX);
+        }
+    }
+
     /// Whether the computer called `computer` can read a letter that carries a level ([`Letter::level`]), as far as it
     /// said. One that can't never takes such a letter.
     pub fn reads_levels(&self, computer: &str) -> bool {
@@ -537,7 +548,38 @@ fn check_name(name: &str) -> Result<String> {
     if name.is_empty() || name.len() > 40 || name.contains(roster::NOT_IN_NAMES) {
         bail!("a computer's name is 1–40 characters, without spaces, /, @ or .");
     }
+    // A rule reads `*` as every computer, and one with a line break or a character nobody sees couldn't be named in a
+    // rule, or would read as another computer's.
+    if name == rules::ANY || name.contains(|c: char| c.is_whitespace() || is_unseen(c)) {
+        bail!("a computer's name has only characters that show, and isn't *");
+    }
     Ok(name.into())
+}
+
+/// Whether `c` doesn't show: a control character, one that takes no room or turns the text around it (Unicode's
+/// default ignorable ones), or a blank that isn't whitespace. A name that has one can read as another.
+pub fn is_unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            u32::from(c),
+            0x00AD
+                | 0x034F
+                | 0x061C
+                | 0x115F..=0x1160
+                | 0x17B4..=0x17B5
+                | 0x180B..=0x180F
+                | 0x200B..=0x200F
+                | 0x202A..=0x202E
+                | 0x2060..=0x206F
+                | 0x2800
+                | 0x3164
+                | 0xFE00..=0xFE0F
+                | 0xFEFF
+                | 0xFFA0
+                | 0xFFF0..=0xFFFB
+                | 0x1D173..=0x1D17A
+                | 0xE0000..=0xE0FFF
+        )
 }
 
 /// Keeps `item` in a list of the newest `max`.
@@ -546,6 +588,31 @@ fn remember<T>(list: &mut VecDeque<T>, item: T, max: usize) {
         list.pop_front();
     }
     list.push_back(item);
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::check_name;
+
+    #[test]
+    fn a_computers_name_shows_whole_and_is_never_everyones() {
+        for name in ["laptop", "Kevin's-mac", "書房"] {
+            assert_eq!(check_name(name).expect("a name"), name);
+        }
+        for name in [
+            "*",
+            "a\nb",
+            "a\tb",
+            "x\u{202e}y",
+            "lap\u{200b}top",
+            "laptop\u{3164}",
+            "laptop\u{2800}",
+            "laptop\u{e0041}",
+            "",
+        ] {
+            check_name(name).expect_err("no name for a computer");
+        }
+    }
 }
 
 #[cfg(test)]

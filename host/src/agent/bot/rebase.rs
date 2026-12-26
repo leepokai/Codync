@@ -9,7 +9,7 @@
 //! change it. Where the agent still runs work, which the stop would end, the condition's is a compaction in place
 //! instead (`in_place`).
 
-use super::{Actor, Adapter, Done, Queued};
+use super::{Actor, Adapter, Done, FreeRestart, Queued};
 use crate::analytics::{self, IdleBy, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia};
 use crate::chat::{context, handoff, memory};
 use crate::prompt::PatchKind;
@@ -178,7 +178,7 @@ impl Actor {
             Some(RebaseHeld::Background)
         } else if crate::chat::work::threads_working(&self.hub.store, &self.cfg.id) {
             Some(RebaseHeld::Threads)
-        } else if self.restart_when_free {
+        } else if self.restart_when_free == Some(FreeRestart::Adopted) {
             Some(RebaseHeld::Adopted)
         } else {
             None
@@ -274,6 +274,8 @@ impl Actor {
         self.raw_prompt = true;
         // A compaction has no messages to send again: nothing of an earlier turn is restored into it.
         self.forget_tried();
+        // It is no step of a chain: what the turn before it left running goes on from there.
+        self.turn_hops = self.hub.team.last_hops(&self.cfg.id);
         if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx).await {
             self.start_failed(&e);
         }

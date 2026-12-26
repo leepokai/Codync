@@ -50,8 +50,8 @@ pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use remote_work::{
-    remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_path_mixed,
-    remote_sandbox_changed,
+    GrantRefused, remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_grant_refused,
+    remote_path_mixed, remote_sandbox_changed,
 };
 pub use reported::track;
 pub use sandbox::{
@@ -68,12 +68,12 @@ pub use turns::{
     agent_build_installed, agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired,
     agent_returned, agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user,
     agent_tools_missing, approval_cut, approval_in_script, approval_unmatched, cache_warming_applied,
-    chat_model_picked, context_compacted, context_compaction_failed, context_rolled_over, decision_answer_waited,
-    fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, job_fell_back, memory_notice,
-    message_steered, model_fell_back, network_wait, opencode_logins_imported, parting_pass_cut, plugin_skills_checked,
-    project_folder_withheld, queued_message_recalled, rebase, resend, session_started, skill_command_sent,
-    stop_crossed_message, stop_forced, subagent_steps_closed, thread_fallbacks_stale, thread_phase_invalid,
-    turn_finished, warm_patch, work_started_late,
+    chat_model_picked, compact_size_raised, context_compacted, context_compaction_failed, context_rolled_over,
+    decision_answer_waited, fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, job_fell_back,
+    memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported, parting_pass_cut,
+    plugin_skills_checked, project_folder_withheld, queued_message_recalled, rebase, resend, session_started,
+    skill_command_sent, stop_crossed_message, stop_forced, subagent_steps_closed, thread_fallbacks_stale,
+    thread_phase_invalid, turn_finished, warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

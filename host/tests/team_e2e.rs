@@ -127,7 +127,7 @@ impl Host {
             loop {
                 let sync = common::snapshot(&self.base, &self.token).await;
                 if sync["bots"].as_array().expect("bots is a list").iter().all(|b| b["status"] == "idle")
-                    && links(&sync).iter().all(|e| e["data"]["conversation"]["status"] == "completed")
+                    && links(&sync).iter().all(|e| e["data"]["conversation"]["state"] != "waiting")
                 {
                     return sync;
                 }
@@ -138,10 +138,10 @@ impl Host {
         completed.expect("team flow did not release its turns and notices")
     }
 
-    /// The prompts `bot`'s agent took in its chat and side sessions, leaving out the conclusions handed home.
+    /// The prompts `bot`'s agent took in its chat and side sessions, leaving out the turns its records woke its chat for.
     fn prompts(&self, bot: &str) -> Vec<Value> {
         let all = self.fixture_log(bot, "prompts.jsonl");
-        all.into_iter().filter(|p| !p.as_str().is_some_and(|p| p.starts_with("<conclusion"))).collect()
+        all.into_iter().filter(|p| !p.as_str().is_some_and(common::wakes)).collect()
     }
 
     fn fixture_log(&self, bot: &str, file: &str) -> Vec<Value> {
@@ -156,7 +156,7 @@ impl Host {
 /// The rows the bots' own chats hold for what they asked each other.
 fn links(sync: &Value) -> Vec<&Value> {
     let entries = sync["entries"].as_array().expect("entries is a list");
-    entries.iter().filter(|e| e["data"]["conversation"]["id"].is_string()).collect()
+    entries.iter().filter(|e| e["data"]["conversation"]["id"].is_string() && e["data"]["removed"] != true).collect()
 }
 
 fn finals(history: &Value) -> Vec<&str> {
@@ -189,7 +189,7 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     );
     assert_eq!(
         row["conversation"],
-        json!({"level": "allow", "threads": [], "counterparts":{(lead.as_str()):"reviewer",(reviewer.as_str()):"lead"},"topic":null}),
+        json!({"level": "allow", "threads": [], "sides": [{"id": lead, "name": "lead", "bot": lead}, {"id": reviewer, "name": "reviewer", "bot": reviewer}],"topic":null}),
         "what its capsule draws"
     );
     let permission =
@@ -204,18 +204,14 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
         .await;
     assert_eq!(relayed["data"]["text"], "Relayed: reply: PERMISSION review the changes");
     let sync = host.wait_finished().await;
-    // One row in each bot's own chat, both leading to the conversation, and the reviewer's side concluded home.
+    // One capsule in each bot's own chat, both leading to the conversation, and both brought something home.
     let rows = links(&sync);
-    let entries = sync["entries"].as_array().unwrap();
-    let settled: Vec<_> =
-        entries.iter().filter(|e| e["data"]["conclusion"]["conversation"] == conversation.as_str()).collect();
-    assert_eq!(settled.len(), 1);
-    assert_eq!(settled[0]["botId"], reviewer.as_str());
     assert_eq!(rows.len(), 2);
     for entry in &rows {
         assert_eq!(entry["kind"], "notice");
         assert_eq!(entry["data"]["conversation"]["id"], conversation.as_str());
-        assert_eq!(entry["data"]["conversation"]["status"], "completed");
+        assert_eq!(entry["data"]["conversation"]["state"], "answered");
+        assert_eq!(entry["data"]["conversation"]["brought"], true);
     }
     let said = host.call("history", json!({"botId": conversation})).await;
     assert_eq!(finals(&said), ["PERMISSION review the changes", "reply: PERMISSION review the changes"]);
@@ -230,7 +226,8 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     assert_eq!(finals(&lead_history), ["Message queued", "Relayed: reply: PERMISSION review the changes"]);
     let prompts = host.prompts("lead");
     assert_eq!(prompts.len(), 2);
-    assert!(prompts[1].as_str().unwrap().contains("reviewer replied to your send_message request"));
+    let read = prompts[1].as_str().unwrap();
+    assert!(read.contains("reviewer replied to your send_message request") && read.contains("<group_chat"), "{read}");
 }
 
 /// A routine's run asks another bot: the answer comes back to the run's own thread, which waits for it, and the run's
@@ -257,8 +254,8 @@ async fn a_routines_run_gets_its_answer_and_writes_its_result_from_it() {
     common::eventually("the run succeeded", Duration::from_secs(10), succeeded).await;
 }
 
-/// A routine run's request a restart cut off still answers the run, not the bot's chat: the request keeps which run
-/// asked, and the run waits for it in its session.
+/// A routine run's request a restart cut off still answers the run, not the bot's chat: the reviewer goes on with it,
+/// told of the restart, and the run, which waits for it in its session, writes its result from the answer.
 #[tokio::test]
 async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
     let mut host = Host::start().await;
@@ -277,18 +274,16 @@ async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
     .await
     .expect("the reviewer took the request");
     host.restart().await;
-    let cut = "couldn't finish your send_message request";
-    let prompts =
-        || std::fs::read_to_string(common::folder(&host.home, "lead").join("prompts.jsonl")).unwrap_or_default();
-    tokio::time::timeout(FLOW, async {
-        while !prompts().lines().any(|p| p.contains(cut)) {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("the answer reached the lead");
-    let heard: Vec<String> = prompts().lines().filter(|p| p.contains(cut)).map(str::to_owned).collect();
-    assert!(heard.iter().all(|p| p.contains("not the user's words") && !p.contains("bot_replies")), "{heard:?}");
+    let result = |e: &Value| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Result: reply: "));
+    host.wait_for(&lead, |e| e["kind"] == "agent" && result(e)).await;
+    let told = host.prompts("reviewer");
+    assert_eq!(told.len(), 2, "asked once, then told to go on: {told:?}");
+    assert!(told[1].as_str().unwrap().contains("Codync restarted"), "{told:?}");
+    let heard = host.prompts("lead");
+    let heard = heard.iter().filter_map(Value::as_str).filter(|p| p.contains("answered your message"));
+    let heard: Vec<&str> = heard.collect();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert!(heard[0].contains("Carry on with your task"), "{heard:?}");
 }
 
 #[tokio::test]
@@ -342,19 +337,20 @@ async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
     let prompts = host.prompts("reviewer");
     let first = prompts.last().unwrap().as_str().unwrap();
     assert!(first.contains("began as a copy of your own chat"), "{first}");
-    assert!(first.contains("This is your chat in one group chat"), "where it now is, after the copy: {first}");
+    assert!(first.contains("This is your side of one conversation"), "where it now is, after the copy: {first}");
     assert!(!first.contains("<bot_profile"), "the copied history holds the profile: {first}");
 
     // A conclusion survives restart. The next exchange copies the home as it is when asked again.
-    let concluded = host.wait_for(&reviewer, |e| e["data"]["conclusion"].is_object()).await;
-    let conversation = &concluded["data"]["conclusion"]["conversation"];
+    let concluded = host.wait_for(&reviewer, |e| e["data"]["conversation"]["brought"] == true).await;
+    let conversation = &concluded["data"]["conversation"]["id"];
     host.restart().await;
     host.call("send", json!({"botId": reviewer, "text": "use the new deadline"})).await;
     host.wait_for(&reviewer, |e| e["data"]["text"] == "reply: use the new deadline").await;
     assert_eq!(host.forked("reviewer").len(), 1, "home turns do not fork");
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
     host.wait_for(&reviewer, |e| {
-        e["id"] != concluded["id"] && e["data"]["conclusion"]["conversation"] == *conversation
+        let to = &e["data"]["conversation"];
+        e["id"] != concluded["id"] && to["brought"] == true && to["id"] == *conversation
     })
     .await;
     host.wait_finished().await;
@@ -422,18 +418,23 @@ async fn a_bot_on_its_fallback_answers_another_bot_from_a_fork_of_its_chat_there
 }
 
 /// Where the fallback can't copy a session, the side session is told what the chat holds, as the chat's own next agent
-/// would be; and where the chat holds nothing, it is told that.
+/// would be, in every round it opens; and where the chat holds nothing, it is told that.
 #[tokio::test]
 async fn a_side_session_that_cant_be_a_fork_is_told_the_chat_or_that_there_is_none() {
     let host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.fallen_back("reviewer", "").await;
-    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
-    host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
-    let prompts = host.prompts("reviewer");
-    let asked = prompts.last().unwrap().as_str().unwrap();
-    assert!(asked.contains("This is your own chat so far") && asked.contains("what we talked about"), "{asked}");
-    assert!(asked.contains("search_history with from"), "{asked}");
+    for round in 1..=2 {
+        let before = host.prompts("reviewer").len();
+        host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+        common::eventually("the reviewer is asked", FLOW, async || host.prompts("reviewer").len() > before).await;
+        host.wait_finished().await;
+        let prompts = host.prompts("reviewer");
+        let asked = prompts.last().unwrap().as_str().unwrap();
+        assert!(asked.contains("This is your own chat so far") && asked.contains("what we talked about"), "{asked}");
+        assert!(asked.contains("search_history with from"), "{asked}");
+        assert_eq!(asked.contains("<record round=\"1\""), round == 2, "beside what the last round came to: {asked}");
+    }
 
     let new = host.bot("newcomer").await;
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {new}")})).await;
@@ -473,20 +474,12 @@ async fn a_bot_request_answers_the_sender_and_never_the_user() {
     host.wait_finished().await;
     for bot in [&lead, &reviewer] {
         let history = host.call("history", json!({"botId": bot})).await;
-        let notices: Vec<_> = history["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "notice").collect();
-        let kinds: Vec<_> = notices
-            .iter()
-            .map(|n| {
-                if n["data"]["conclusion"].is_object() {
-                    "conclusion"
-                } else {
-                    n["data"]["conversation"]["status"].as_str().unwrap()
-                }
-            })
-            .collect();
-        // The reviewer's side answered, so its conclusion goes home to its chat.
-        let expected = if bot == &reviewer { vec!["completed", "conclusion"] } else { vec!["completed"] };
-        assert_eq!(kinds, expected);
+        // The reviewer's side handed something on, and the lead's chat has the answer: one capsule each, at its newest spot.
+        let notices = history["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "notice");
+        let shown: Vec<_> =
+            notices.filter(|e| e["data"]["removed"] != true).map(|e| &e["data"]["conversation"]).collect();
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        assert_eq!((&shown[0]["state"], &shown[0]["brought"]), (&json!("answered"), &json!(true)));
         assert!(!history["entries"].as_array().unwrap().iter().any(|e| e["data"]["text"] == "Report for the user"));
         if bot == &reviewer {
             assert_eq!(finals(&history), ["Noted"]);
@@ -559,19 +552,19 @@ async fn message_ping_pong_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     common::eventually("the chain went on past 90% with the brake off", FLOW, async || handoffs().await >= past + 2)
         .await;
     host.call("updateBot", json!({"id": first, "pauseNearLimit": true})).await;
-    let paused = host
-        .wait_for(&first, |e| {
-            e["kind"] == "agent" && e["data"]["text"].as_str().is_some_and(|s| s.contains("near its usage limit"))
-        })
-        .await;
-    assert!(paused["data"]["text"].as_str().unwrap().contains("Chain stopped"));
+    // Its fork is told on their page, and the user has the notice in `first`'s own chat.
+    let paused = host.wait_for(&first, |e| e["data"]["continueChain"] == true).await;
     let sync = host.wait_finished().await;
     let entries = sync["entries"].as_array().unwrap();
-    let completed = entries.iter().find(|e| e["id"] == paused["id"]).expect("completed pause entry");
-    assert_eq!(completed["data"]["final"], true, "a reply turn answers the user");
+    let told = |e: &&Value| {
+        let text = e["data"]["text"].as_str().unwrap_or_default();
+        e["kind"] == "agent" && text.contains("Chain stopped") && text.contains("near its usage limit")
+    };
+    assert_ne!(entries.iter().find(told).expect("the fork was told")["botId"], first.as_str());
     // The paused chain left the user one Continue notice, which sends `first` "Continue" as the user's message.
     let continues: Vec<_> = entries.iter().filter(|e| e["data"]["continueChain"] == true).collect();
     assert_eq!(continues.len(), 1, "one notice a paused chain");
+    assert_eq!(continues[0]["id"], paused["id"]);
     let sent = host.call("continueChain", json!({"entryId": continues[0]["id"]})).await;
     assert_eq!(sent["entry"]["kind"], "user");
     assert_eq!(sent["entry"]["data"]["text"], "Continue");

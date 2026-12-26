@@ -76,12 +76,4 @@ class RoutineRunsTest {
         assertEquals(listOf("Created routine: A", "Routine could not finish: timed out", "Workflow · Release"),
             entries.filterNot { it.isRoutineStatus }.map { it.text })
     }
-
-    @Test fun `requests in a row in one conversation between bots are one line`() {
-        fun asked(id: String, conversation: String, at: Long) = Entry(id, at, "b", at, "notice", 1,
-            JsonObject(mapOf("conversation" to JsonObject(mapOf("id" to JsonPrimitive(conversation))))), createdAt = at)
-        val runs = chatItems(listOf(asked("a", "dex", 1), asked("b", "dex", 2), asked("c", "owen", 3), asked("d", "dex", 4)), emptyList())
-            .filterIsInstance<ChatItem.Conversation>().map { item -> item.entries.map { it.id } }
-        assertEquals(listOf(listOf("a", "b"), listOf("c"), listOf("d")), runs)
-    }
 }

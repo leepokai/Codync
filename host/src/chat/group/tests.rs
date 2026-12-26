@@ -2,6 +2,7 @@ use super::*;
 use crate::prompt::{Element, NoteKind, Tag};
 use codync_network::Access;
 use serde_json::json;
+use std::sync::Arc;
 
 /// `text` as the fake agents log a prompt holding it (a JSON string), for looking it up in `prompts.jsonl`.
 fn logged(text: &str) -> String {
@@ -30,66 +31,6 @@ fn said(text: &str) -> Entry {
         created_at: 0,
         updated_at: 0,
     }
-}
-
-#[test]
-fn mentions_pick_responders_and_no_mention_means_everyone() {
-    let members = [bot("a", "Alice Chen"), bot("b", "Bob"), bot("c", "尼采課")];
-    let ids = |m: &[BotConfig], text: &str| -> Vec<String> {
-        responders(m, &[said(text)]).into_iter().map(|b| b.id.clone()).collect()
-    };
-    assert_eq!(ids(&members, "hi all"), ["a", "b", "c"]);
-    assert_eq!(ids(&members, "@bob can you look"), ["b"]);
-    assert_eq!(ids(&members, "@alicechen and @Alice"), ["a"]);
-    assert_eq!(ids(&members, "@尼采課幫我整理"), ["c"], "CJK names can run into the message");
-    assert_eq!(ids(&members, "@bobby?"), ["a", "b", "c"], "a longer word isn't a mention");
-    assert_eq!(ids(&members, "@all go"), ["a", "b", "c"]);
-    let mut reply = said("why?");
-    reply.data["replyTo"] = json!({"id": "x", "author": "b", "text": "done"});
-    let replied: Vec<String> = responders(&members, &[reply]).into_iter().map(|b| b.id.clone()).collect();
-    assert_eq!(replied, ["b"], "a reply asks the bot it quotes");
-}
-
-#[test]
-fn later_rounds_ask_only_the_members_another_member_mentioned() {
-    let members = [bot("a", "Alice"), bot("b", "Bob"), bot("c", "Cara")];
-    let by = |author: &str, text: &str, seq: i64| Entry {
-        seq,
-        kind: "agent".into(),
-        data: json!({"text": text, "author": author}),
-        ..said(text)
-    };
-    let asked_ids = |messages: &[Entry], asked: &[(&str, i64)]| -> Vec<String> {
-        let asked = asked.iter().map(|(id, seq)| ((*id).to_owned(), *seq)).collect();
-        cited(&members, messages, &asked).into_iter().map(|b| b.id.clone()).collect()
-    };
-    let ids = |messages: &[Entry]| asked_ids(messages, &[]);
-    assert_eq!(ids(&[said("hi all"), by("a", "done", 2)]), Vec::<String>::new(), "nobody named: the room turn ends");
-    let named = [said("hi"), by("a", "@bob check", 2)];
-    assert_eq!(asked_ids(&named, &[("b", 2)]), Vec::<String>::new(), "Bob saw it and passed");
-    assert_eq!(asked_ids(&named, &[("b", 1)]), ["b"], "Bob was asked before he was named");
-    assert_eq!(ids(&[said("hi"), by("a", "@bob can you check?", 2)]), ["b"]);
-    assert_eq!(
-        ids(&[said("hi"), by("a", "@bob check", 2), by("b", "checked", 3)]),
-        Vec::<String>::new(),
-        "Bob already answered"
-    );
-    assert_eq!(ids(&[said("hi"), by("a", "@bob check", 2), by("b", "ok", 3), by("c", "@bob again", 4)]), ["b"]);
-    assert_eq!(ids(&[said("hi"), by("a", "@alice @all over to you", 2)]), ["b", "c"], "not yourself");
-    assert_eq!(
-        ids(&[said("@cara look"), by("a", "ok", 2)]),
-        Vec::<String>::new(),
-        "the user's mentions pick the first round"
-    );
-    let late_turn = |late: &[Entry]| -> Vec<String> {
-        let first = speakers(&members, &[said("@cara look")], Some(late), 0, &HashMap::new());
-        first.into_iter().map(|b| b.id.clone()).collect()
-    };
-    assert_eq!(
-        late_turn(&[by("a", "@bob check", 2)]),
-        ["b"],
-        "a late turn asks who the late answer names, from round 0"
-    );
 }
 
 use crate::api::devices::Caller;
@@ -187,29 +128,43 @@ impl Room {
         .expect(what);
     }
 
-    fn asked(&self, bot: &str) -> bool {
-        self.dir.join(bot).join("prompts.jsonl").exists()
-    }
-
     async fn settle(&self) {
+        let members = chats::group(&self.hub.store, &self.group).unwrap().members;
+        let ids: Vec<_> = members.iter().map(|b| [b.clone(), self.thread(b)]).collect();
         tokio::time::timeout(WAIT, async {
             loop {
                 tokio::time::sleep(Duration::from_millis(300)).await;
-                let ids = ["a", "b"].map(|b| [b.to_owned(), self.thread(b)]);
                 let idle = ids.iter().flatten().all(|b| self.hub.runtime(b).status == BotStatus::Idle);
-                if idle && self.hub.bots_json(0).unwrap().iter().all(|b| b["status"] == "idle") {
+                if idle && self.hub.store.open_round(&self.group).unwrap().is_none() {
                     break;
                 }
             }
         })
         .await
         .unwrap_or_else(|_| {
-            let ids = ["a", "b"].map(|b| [b.to_owned(), self.thread(b)]);
             let rts: Vec<_> = ids.iter().flatten().map(|b| (b.clone(), self.hub.runtime(b).status)).collect();
             let bots: Vec<_> =
                 self.hub.bots_json(0).unwrap().iter().map(|b| (b["id"].clone(), b["status"].clone())).collect();
             panic!("room settles: {rts:?} {bots:?}")
         });
+    }
+
+    /// What `member` says on the prompts that have these words.
+    fn script(&self, member: &str, rules: &[(&str, &str)]) {
+        let rules: Vec<_> = rules.iter().map(|(when, say)| json!({"when": when, "say": say})).collect();
+        std::fs::write(self.dir.join(member).join("script.json"), json!(rules).to_string()).unwrap();
+    }
+
+    /// The prompts `member` got, oldest first.
+    fn prompts(&self, member: &str) -> Vec<String> {
+        let log = std::fs::read_to_string(self.dir.join(member).join("prompts.jsonl")).unwrap_or_default();
+        log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+    }
+
+    /// Who said what in the group, once everybody is done.
+    async fn said(&self) -> Vec<(String, String)> {
+        self.settle().await;
+        self.replies(&Lane::main(&self.group))
     }
 
     /// `member`'s group chat in the group.
@@ -224,50 +179,6 @@ impl Room {
 }
 
 #[tokio::test]
-async fn room_turns_follow_mentions_and_end_when_everyone_passes() {
-    let room = Room::new();
-    let row = room.hub.store.bot(&room.group).unwrap().unwrap();
-    assert_eq!(row.config.members, ["a", "b"], "members are deduplicated");
-    let again = room
-        .hub
-        .create_bot(
-            serde_json::from_value(json!({"id": "", "kind": "group", "name": "Dup", "members": ["b", "a"]})).unwrap(),
-        )
-        .unwrap();
-    assert_eq!(again["id"], room.group, "the same bots reopen their group");
-
-    let main = Lane::main(&room.group);
-    room.send("hello everyone", None).await;
-    room.settle().await;
-    // `a` answers the user; `b` then sees a bot spoke last and passes. Nobody named anyone: no second round.
-    assert_eq!(room.replies(&main), [("a".to_owned(), "reply: group".to_owned())]);
-    let prompts = |bot: &str| std::fs::read_to_string(room.dir.join(bot).join("prompts.jsonl")).unwrap_or_default();
-    assert_eq!((prompts("a").lines().count(), prompts("b").lines().count()), (1, 1));
-
-    room.send("@b your turn", None).await;
-    room.settle().await;
-    assert_eq!(room.replies(&main).last().unwrap().0, "b", "only the mentioned bot answers");
-    assert_eq!(room.replies(&main).len(), 2);
-    let listed = room.hub.bot_value_for_test(&room.group);
-    assert_eq!(listed["lastMessage"], "b: reply: group");
-
-    // A member brings a teammate into the next round by naming it.
-    room.send("@a PING", None).await;
-    room.settle().await;
-    assert_eq!(room.replies(&main).last().unwrap(), &("a".to_owned(), "@b over to you".to_owned()));
-    assert!(
-        prompts("b").lines().last().unwrap().contains(&room_line("a", "@b over to you")),
-        "b is asked in round two"
-    );
-    assert_eq!(prompts("b").lines().count(), 3);
-    let prompts = prompts("a");
-    assert!(prompts.contains("Ship the release) with the user"), "members are told what the room is for: {prompts}");
-    // The members' own chats stay private: the room's entries live in the group.
-    assert!(room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().is_empty());
-    room.shutdown().await;
-}
-
-#[tokio::test]
 async fn a_skill_command_reaches_the_members_that_have_the_skill_on() {
     let room = Room::new();
     let pdf = json!([{"id": "pdf", "name": "PDF", "description": "", "source": "custom"}]);
@@ -278,30 +189,34 @@ async fn a_skill_command_reaches_the_members_that_have_the_skill_on() {
     let group = room.hub.store.bot(&room.group).unwrap().unwrap().config;
     assert_eq!(members_skills(&room.hub, &group), ["pdf"], "the skills the room's messages can ask for");
 
-    room.send("/pdf merge these", None).await;
+    room.send("/pdf merge these @all", None).await;
     room.settle().await;
     let prompts = |id: &str| std::fs::read_to_string(room.dir.join(id).join("prompts.jsonl")).unwrap();
     let picked = room_line("user", &format!("{}\nThe user picked the \"PDF\" skill", NoteKind::Skill.open()));
     assert!(prompts("a").contains(&picked), "{}", prompts("a"));
     assert!(
-        prompts("b").contains(&room_line("user", "/pdf merge these")),
+        prompts("b").contains(&room_line("user", "/pdf merge these @all")),
         "a member without it reads what was typed: {}",
         prompts("b")
     );
     room.shutdown().await;
 }
 
-/// The user's reply to a message held further than the turn that reads it quotes that it is there, not its words.
+/// The user's reply to a held message holds whoever reads it, as anything else read on a page does: an agent with no
+/// mode careful enough doesn't get its words, and the group says so.
 #[tokio::test]
-async fn a_reply_to_a_held_message_quotes_no_words_of_it_to_a_freer_turn() {
+async fn a_reply_to_a_held_message_holds_whoever_reads_it() {
     let room = Room::new();
     let main = Lane::main(&room.group);
     let held = json!({"text": "HELD words", "final": true, "author": "b", "level": "ask"});
     let held = room.hub.add_entry(&main, EntryKind::Agent, 1, &held).expect("added");
     room.send("@a about that", Some(&held.id)).await;
     room.settle().await;
-    let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
-    assert!(prompts.contains("about that") && !prompts.contains("HELD words"), "{prompts}");
+    let notices = room.hub.store.entries_since(0, 100).unwrap();
+    let failed = |id: &str| notices.iter().any(|e| e.data["author"] == id && e.data["stopReason"] == "start_failed");
+    for id in ["a", "b"] {
+        assert!(failed(id) && !room.dir.join(id).join("prompts.jsonl").exists(), "{id}: {notices:?}");
+    }
     room.shutdown().await;
 }
 
@@ -374,19 +289,6 @@ async fn replies_quote_the_message_they_answer() {
     room.shutdown().await;
 }
 
-#[tokio::test]
-async fn stop_ends_the_room_turn_before_the_next_speaker() {
-    let room = Room::new();
-    room.send("BLOCK everyone look", None).await;
-    room.until(|| room.hub.runtime(&room.thread("a")).status == BotStatus::Working, "a starts").await;
-    crate::api::dispatch(&room.hub, &Caller::Local, "stop", json!({"botId": room.group})).await.unwrap();
-    room.settle().await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!(!room.asked("b"), "b never got a turn after Stop");
-    assert!(room.replies(&Lane::main(&room.group)).iter().all(|(_, t)| t != "reply: group"));
-    room.shutdown().await;
-}
-
 /// `a` answers the room from its group chat there: its own chat's turn doesn't hold the room up.
 #[tokio::test]
 async fn a_member_busy_in_its_own_chat_answers_the_room_at_once() {
@@ -435,59 +337,6 @@ async fn the_room_and_a_members_own_chat_never_wait_on_each_other() {
     room.shutdown().await;
 }
 
-/// One group chat per member and group, whose session goes on across room turns until it took `MAX_TURNS`; it goes
-/// when the member leaves, and a new one answers when it comes back.
-#[tokio::test]
-async fn a_group_chat_keeps_its_session_and_goes_with_the_member() {
-    let room = Room::new();
-    let ask = async |text: &str| {
-        room.send(text, None).await;
-        room.settle().await;
-        let prompts = std::fs::read_to_string(room.dir.join("a/prompts.jsonl")).unwrap();
-        prompts.lines().last().unwrap().to_owned()
-    };
-    // The sessions `a`'s agent began (the fixture names every session alike); its own chat stays quiet here.
-    let begun = || {
-        let log = std::fs::read_to_string(room.dir.join("a/sessions.jsonl")).unwrap_or_default();
-        log.lines().filter(|l| l.contains("\"session/new\"")).count()
-    };
-    let thread = room.thread("a");
-    let row = || room.hub.store.bot(&thread).unwrap().filter(|r| !r.deleted);
-    ask("@a first").await;
-    assert_eq!(begun(), 1);
-    let prompt = ask("@a second").await;
-    assert_eq!(begun(), 1, "the same session");
-    assert!(
-        prompt.contains(&room_line("user", "@a second")) && !prompt.contains("@a first"),
-        "only what's new: {prompt}"
-    );
-    // What the user said in the room reaches the member's dreaming as the user's words.
-    let read = room.hub.store.conversation_since("a", std::slice::from_ref(&room.group), 0, 100).unwrap();
-    assert!(read.iter().any(|e| e.data["text"] == "@a second"));
-
-    // A session that took its room turns starts over, and reads the room's recent lines again.
-    room.hub.store.kv_set(&chats::turns_key(&thread), &chats::MAX_TURNS.to_string()).unwrap();
-    let prompt = ask("@a third").await;
-    assert_eq!(begun(), 2, "a new session");
-    assert!(prompt.contains("@a first"), "a new session reads the room: {prompt}");
-
-    room.hub.update_bot(&json!({"id": room.group, "members": ["b"]})).unwrap();
-    assert!(row().is_none(), "it left with the member");
-    // Back in the group, the member answers from a new group chat, which keeps its session in turn.
-    room.hub.update_bot(&json!({"id": room.group, "members": ["a", "b"]})).unwrap();
-    ask("@a fourth").await;
-    assert_eq!(begun(), 3, "a new thread, a new session");
-    let prompt = ask("@a fifth").await;
-    assert_eq!(begun(), 3, "the new thread keeps its session");
-    assert!(!prompt.contains("@a fourth"), "only what's new: {prompt}");
-    assert!(row().is_some_and(|r| r.config.is_group_chat() && r.session_id.is_some()));
-
-    // The group's deletion takes its group chats with it.
-    room.hub.delete_bot(&room.group).unwrap();
-    assert!(row().is_none() && room.hub.store.kv_get(&chats::turns_key(&thread)).is_none());
-    room.shutdown().await;
-}
-
 /// A card in a group waits on the group chat of the member that raised it; a thread's on that thread.
 #[test]
 fn a_card_in_a_group_is_answered_by_its_members_group_chat() {
@@ -500,21 +349,6 @@ fn a_card_in_a_group_is_answered_by_its_members_group_chat() {
     assert_eq!(crate::chat::work::card_actor(&card("a", None)), chats::id("g", "a"));
     assert_eq!(crate::chat::work::card_actor(&card("g", None)), "g", "the chat's own");
     assert_eq!(crate::chat::work::card_actor(&card("a", Some("thread-1"))), "thread-1");
-}
-
-/// The room stopped waiting for a member that ran long: its answer still asks who it names.
-#[tokio::test]
-async fn a_member_that_outlives_the_room_still_has_its_mentions_asked() {
-    let room = Room::new();
-    let main = Lane::main(&room.group);
-    // The fixture answers in two chunks 0.4 s apart, so a 200 ms wait always ends first.
-    room.hub.groups.set_member_timeout(Duration::from_millis(200));
-    room.send("@a PING take your time", None).await;
-    room.until(|| room.asked("b"), "b is asked after the overdue answer").await;
-    let prompts = std::fs::read_to_string(room.dir.join("b/prompts.jsonl")).unwrap();
-    assert!(prompts.contains(&room_line("a", "@b over to you")), "b sees what named it: {prompts}");
-    assert_eq!(room.replies(&main), [("a".to_owned(), "@b over to you".to_owned())]);
-    room.shutdown().await;
 }
 
 #[test]
@@ -696,9 +530,6 @@ async fn a_member_starts_its_own_task_from_its_group_chat_and_the_room_hears_it_
     // The member's own chat is told nothing: its box and memory are the same in both.
     assert!(hub.store.messages_after(&Lane::main("a"), 0, 10).unwrap().is_empty());
 
-    // The line is the host's: it moves no read position of the member's in the room.
-    assert_eq!(hub.store.last_spoke(&Lane::main("g"), "a"), 0);
-
     // Stopped, the room hears no end from the host while a report will speak for it; tried again, that it starts
     // again; dropped while it waits, with no report coming, that it stopped.
     let last_line = || {
@@ -720,287 +551,19 @@ async fn a_member_starts_its_own_task_from_its_group_chat_and_the_room_hears_it_
     std::fs::remove_dir_all(dir).ok();
 }
 
-/// A report of `task` that ended with `text`.
-fn report(task: &str, text: &str) -> crate::chat::work::Report {
-    serde_json::from_value(json!({"task": task, "title": "Ship the fix", "outcome": {"Ok": text}, "hops": 0})).unwrap()
+fn lines(said: &[(&str, &str)]) -> Vec<(String, String)> {
+    said.iter().map(|(who, text)| ((*who).to_owned(), (*text).to_owned())).collect()
 }
 
-#[tokio::test]
-async fn a_report_comes_back_to_the_group_and_who_it_names_answers_once() {
+/// What an answer asks of the one that goes last, or tags, is read by that one in its turn: it starts none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_in_an_answer_wakes_nobody() {
     let room = Room::with(&["a", "b", "c"]);
-    let main = Lane::main(&room.group);
-    let crew = crate::chat::work::FromGroup { id: room.group.clone(), name: "Crew".into() };
-    speak::report(&room.hub, "a", &crew, report("t1", "Done. SPEAK_NAME_B"));
-    room.until(|| room.replies(&main).len() >= 2, "a speaks and b answers").await;
-    room.settle().await;
-    let said = room.replies(&main);
-    assert_eq!(said[0], ("a".to_owned(), "@b take a look".to_owned()), "the member tells the room: {said:?}");
-    assert_eq!(said[1], ("b".to_owned(), "@c your turn".to_owned()), "who it named answers once: {said:?}");
-    assert_eq!(said.len(), 2, "b naming c pulls nobody in: {said:?}");
-    assert!(!room.asked("c"), "c was never asked");
-    let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
-    assert!(prompts.contains("Your task \\\"Ship the fix\\\" (t1) finished"), "the report reached it: {prompts}");
-    // Its own chat got neither the report nor a word of it.
-    assert!(room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().is_empty());
-    assert!(room.replies(&main).iter().all(|(_, t)| !t.starts_with("Finished")), "no host line when it spoke");
-
-    // Nothing to say: the room still sees the task end, from the host.
-    speak::report(&room.hub, "a", &crew, report("t2", "SPEAK_SILENT"));
-    room.until(
-        || room.hub.store.messages_after(&main, 0, 100).unwrap().iter().any(|e| e.data["groupTask"]["task"] == "t2"),
-        "the host's line",
-    )
-    .await;
-    let line = room.hub.store.messages_after(&main, 0, 100).unwrap().pop().unwrap();
-    assert_eq!(line.data["groupTask"]["status"], "done");
+    room.script("a", &[("Friday?", "Monday. @b, is that fine? @c too?")]);
+    room.script("b", &[("Friday?", "@a said Monday, and so do I. @all")]);
+    room.send("@a @b Friday?", None).await;
+    let said = lines(&[("a", "Monday. @b, is that fine? @c too?"), ("b", "@a said Monday, and so do I. @all")]);
+    assert_eq!(room.said().await, said);
+    assert_eq!(["a", "b", "c"].map(|member| room.prompts(member).len()), [1, 1, 0]);
     room.shutdown().await;
-}
-
-/// The host's line on how a task ended has its report's first line and is held as that report is, whether the report's
-/// turn passed or failed: a turn held as strictly reads it, a freer one only that there is a message.
-#[tokio::test]
-async fn the_rooms_line_on_how_a_task_ended_is_held_as_its_report_is() {
-    let ask = Some(crate::access::Level::Ask);
-    for (level, passes) in [(ask, true), (ask, false), (None, true)] {
-        let room = Room::with(&["a", "b", "c"]);
-        // An agent that lists no mode careful enough takes no held turn: its turn on the report fails.
-        let careful = [json!({"id": "default", "name": "Default"})];
-        let modes = json!({"modes": {"currentModeId": "default", "availableModes": careful}});
-        for bot in if passes { ["a", "c"].as_slice() } else { &["c"] } {
-            std::fs::write(room.dir.join(bot).join("modes.json"), modes.to_string()).unwrap();
-        }
-        let main = Lane::main(&room.group);
-        let ended = |task: &str| {
-            let said = room.hub.store.messages_after(&main, 0, 9).unwrap();
-            said.into_iter().find(|e| e.data["groupTask"]["task"] == task)
-        };
-        let crew = crate::chat::work::FromGroup { id: room.group.clone(), name: "Crew".into() };
-        let came = |level, task: &str, text: &str| crate::chat::work::Report { level, ..report(task, text) };
-        speak::report(&room.hub, "a", &crew, came(level, "t1", "\nSPEAK_SILENT found it.\n\nDetails…"));
-        room.until(|| ended("t1").is_some(), "the host's line").await;
-        room.settle().await;
-        let (line, text) = (ended("t1").unwrap(), "Finished: Ship the fix\n\nSPEAK_SILENT found it.");
-        assert_eq!((line.data["text"].as_str(), line.data["level"].as_str()), (Some(text), level.map(|_| "ask")));
-        assert_eq!(line.data["groupTask"]["summary"], "SPEAK_SILENT found it.");
-        let home = room.hub.store.messages_after(&Lane::main("a"), 0, 9).unwrap();
-        assert_eq!(home.is_empty(), passes, "a report whose turn failed goes home: {home:?}");
-
-        // The turn on the user's message is free, that on a held report held.
-        room.send("@b hello", None).await;
-        room.settle().await;
-        speak::report(&room.hub, "c", &crew, came(ask, "t2", "SPEAK_SILENT"));
-        room.until(|| ended("t2").is_some(), "c's report").await;
-        let reads = |bot: &str| {
-            let prompts = std::fs::read_to_string(room.dir.join(bot).join("prompts.jsonl")).unwrap();
-            [text, WITHHELD].map(|words| prompts.contains(&room_line("a", words)))
-        };
-        assert_eq!((reads("b"), reads("c")), ([level.is_none(), level.is_some()], [true, false]), "{level:?} {passes}");
-        room.settle().await;
-        room.shutdown().await;
-    }
-}
-
-#[tokio::test]
-async fn a_report_waits_for_the_running_room_turn_and_the_users_next_message_sends_it_home() {
-    let room = Room::new();
-    let main = Lane::main(&room.group);
-    let crew = crate::chat::work::FromGroup { id: room.group.clone(), name: "Crew".into() };
-    // `a` holds the room turn (BLOCK) while its report arrives: it waits.
-    room.send("@a BLOCK", None).await;
-    room.until(|| room.hub.runtime(&room.thread("a")).status == BotStatus::Working, "a works").await;
-    speak::report(&room.hub, "a", &crew, report("t1", "Fixed it"));
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(room.replies(&main).is_empty(), "the report waits its turn");
-
-    // The user writes: the report hadn't begun, so it goes to the member's own chat, and the room sees the task end.
-    room.send("@b hello", None).await;
-    // b's prompt shows the room's BLOCK too.
-    for member in ["a", "b"] {
-        std::fs::write(room.dir.join(member).join("release"), "").unwrap();
-    }
-    room.until(|| !room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().is_empty(), "a's own chat").await;
-    room.settle().await;
-    let lines = room.hub.store.messages_after(&main, 0, 100).unwrap();
-    assert!(lines.iter().any(|e| e.data["groupTask"]["task"] == "t1" && e.data["groupTask"]["status"] == "done"));
-
-    // A member that left the group: its report goes to its own chat.
-    room.hub.update_bot(&json!({"id": room.group, "members": ["b"]})).unwrap();
-    let before = room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().len();
-    speak::report(&room.hub, "a", &crew, report("t2", "Also fixed"));
-    room.until(|| room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().len() > before, "home").await;
-    room.shutdown().await;
-}
-
-#[tokio::test]
-async fn the_groups_stop_sends_a_waiting_report_home() {
-    let room = Room::new();
-    let main = Lane::main(&room.group);
-    let crew = crate::chat::work::FromGroup { id: room.group.clone(), name: "Crew".into() };
-    room.send("@a BLOCK", None).await;
-    room.until(|| room.hub.runtime(&room.thread("a")).status == BotStatus::Working, "a works").await;
-    speak::report(&room.hub, "a", &crew, report("t1", "Fixed it"));
-    stop(&room.hub, &room.group);
-    std::fs::write(room.dir.join("a").join("release"), "").unwrap();
-    room.until(|| !room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().is_empty(), "a's own chat").await;
-    room.settle().await;
-    let lines = room.hub.store.messages_after(&main, 0, 100).unwrap();
-    assert!(lines.iter().any(|e| e.data["groupTask"]["task"] == "t1" && e.data["groupTask"]["status"] == "done"));
-    room.shutdown().await;
-}
-
-#[tokio::test]
-async fn a_waiting_group_follow_up_is_cancelled_by_the_users_message_or_stop() {
-    let room = Room::new();
-    let follow_ups = || room.hub.routines.list("a")["followUps"].as_array().map_or(0, Vec::len);
-    let cancelled = |note: &str| {
-        let text = format!("Follow-up cancelled: {note}");
-        room.hub.store.history(&room.group, i64::MAX, 100).unwrap().iter().any(|e| e.data["text"] == text.as_str())
-    };
-    for (note, by_stop) in [("Check the build", false), ("Check the deploy", true)] {
-        room.send("@a BLOCK", None).await;
-        room.until(|| room.hub.runtime(&room.thread("a")).status == BotStatus::Working, "a works").await;
-        room.hub.routines.due_for_test(&room.hub, "a", Some(&room.group), note);
-        assert_eq!(follow_ups(), 1, "it waits for the running room turn");
-        if by_stop {
-            stop(&room.hub, &room.group);
-        } else {
-            room.send("@b hello", None).await;
-        }
-        assert_eq!(follow_ups(), 0, "dropped");
-        assert!(cancelled(note), "the group says so");
-        // b's prompt shows the room's BLOCK too.
-        for member in ["a", "b"] {
-            std::fs::write(room.dir.join(member).join("release"), "").unwrap();
-        }
-        room.settle().await;
-        for member in ["a", "b"] {
-            std::fs::remove_file(room.dir.join(member).join("release")).ok();
-        }
-    }
-    assert!(room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().is_empty(), "its own chat ran none");
-    room.shutdown().await;
-}
-
-#[tokio::test]
-async fn a_follow_up_set_in_the_group_comes_back_there() {
-    let room = Room::new();
-    let main = Lane::main(&room.group);
-    room.hub.routines.due_for_test(&room.hub, "a", Some(&room.group), "Check the build");
-    room.until(|| !room.replies(&main).is_empty(), "a speaks up in the group").await;
-    room.settle().await;
-    assert_eq!(room.replies(&main), [("a".to_owned(), "Told the room".to_owned())]);
-    let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
-    assert!(prompts.contains("Follow-up you set for yourself"), "{prompts}");
-    let notices = room.hub.store.history(&room.group, i64::MAX, 100).unwrap();
-    assert!(notices.iter().any(|e| e.data["text"] == "Follow-up · Check the build"), "its line is the group's");
-    // Its own chat heard nothing of it.
-    assert!(room.hub.store.messages_after(&Lane::main("a"), 0, 100).unwrap().is_empty());
-    room.shutdown().await;
-}
-
-#[tokio::test]
-async fn a_message_to_a_bot_is_refused_in_a_group_chat_with_the_way_to_ask() {
-    let room = Room::new();
-    let chat = room.thread("a");
-    chats::sync(&room.hub, &room.group, &room.hub.store.bot("a").unwrap().unwrap().config).unwrap();
-    let refused = crate::chat::work::acting_as(&room.hub, &chat, "send_message").unwrap_err().to_string();
-    assert!(refused.contains("@-mention"), "{refused}");
-    for tool in ["list_bots", "follow_up", "list_routines"] {
-        assert_eq!(crate::chat::work::acting_as(&room.hub, &chat, tool).unwrap(), "a", "{tool} acts as its bot");
-    }
-    room.shutdown().await;
-}
-
-#[test]
-fn a_members_task_line_asks_nobody_into_the_room() {
-    let members = [bot("a", "Alice"), bot("b", "Bob")];
-    let line = |text: &str, seq: i64| Entry {
-        seq,
-        kind: "agent".into(),
-        data: json!({"text": text, "author": "a", "final": true, "groupTask": {"bot": "a", "status": "started"}}),
-        ..said(text)
-    };
-    let ids = |found: Vec<&BotConfig>| -> Vec<String> { found.into_iter().map(|b| b.id.clone()).collect() };
-    let asked = ids(responders(&members, &[said("@alice go"), line("Started: Ask @Bob about @all", 2)]));
-    assert_eq!(asked, ["a"], "a task's title names nobody");
-    let cited_ids = ids(cited(&members, &[said("hi"), line("Finished: @Bob check @all", 2)], &HashMap::new()));
-    assert_eq!(cited_ids, Vec::<String>::new(), "nor does its result");
-}
-
-/// A side session is a fork of the bot's own chat at every level: it may answer from it, held or not.
-#[tokio::test]
-async fn a_side_session_may_answer_from_the_users_chat_at_every_level() {
-    let room = Room::new();
-    let bot = |id: &str| room.hub.store.bot(id).unwrap().unwrap().config;
-    let (a, b) = (bot("a"), bot("b"));
-    let side = crate::chat::team::conversation::Side::Bot(&b);
-    let talk = crate::chat::team::conversation::between(&room.hub, &a, side, Access::Allow).unwrap();
-    let members = members(&room.hub, &talk);
-    let prompt = |hold| member_prompt(&room.hub, &talk, &members, &a, (&[], hold), None);
-    assert!(prompt(Hold::FREE).contains("You may answer from what you know of your own chat"));
-    assert!(prompt(Hold::message(Access::Ask)).contains("You may answer from what you know of your own chat"));
-    room.shutdown().await;
-}
-
-/// Threads `x` and `y` of the bot Ada, each at work on the plan of the app it is named after, and their conversation.
-fn threads_of_two_apps() -> (Arc<Hub>, [BotConfig; 2], BotConfig) {
-    use crate::chat::team::{control::clients, conversation};
-    let hub = crate::chat::calls::context::tests::hub();
-    clients::let_in(&hub.store, &["x", "y"], &[]);
-    hub.store.save_bot(&bot("a", "Ada")).expect("saved");
-    let threads = ["x", "y"].map(|id| BotConfig { thread_of: Some("a".into()), ..bot(id, "Ada") });
-    for thread in &threads {
-        hub.store.save_bot(thread).expect("saved");
-    }
-    let tasks = ["x", "y"].map(|id| {
-        json!({"id": id, "title": format!("Plan of {id}"), "brief": "b", "status": "working", "order": 1,
-            "createdAt": 0, "startedAt": 1, "thread": id, "source": {"kind": "user"},
-            "startedBy": {"client": id, "label": id, "level": "allow", "from": format!("app:{id}")}})
-    });
-    hub.store.kv_set("work.a", &json!(tasks).to_string()).expect("saved");
-    let talk =
-        conversation::between(&hub, &threads[0], conversation::Side::Bot(&threads[1]), Access::Allow).expect("made");
-    (hub, threads, talk)
-}
-
-/// Each side reads of the other by the name it may see: a bot of its thread by the task's title, an app's thread of
-/// another app's by what stands in for it.
-#[tokio::test]
-async fn a_side_reads_of_the_other_by_the_name_it_may_see() {
-    use crate::chat::team::conversation;
-    let (hub, [x, y], apps) = threads_of_two_apps();
-    let ada = hub.store.bot("a").expect("read").expect("saved").config;
-    let own = conversation::between(&hub, &ada, conversation::Side::Bot(&x), Access::Allow).expect("made");
-    let said = |talk: &BotConfig, by: &BotConfig, me: &BotConfig| {
-        let data = json!({"text": "look", "final": true, "author": by.id});
-        let entry = hub.add_entry(&Lane::main(&talk.id), EntryKind::Agent, 1, &data).expect("saved");
-        line(&hub, talk, &entry, me, None).to_string()
-    };
-    assert!(said(&own, &x, &ada).contains(r#"from="Plan of x""#), "{}", said(&own, &x, &ada));
-    assert!(said(&own, &ada, &x).contains(r#"from="Ada""#), "{}", said(&own, &ada, &x));
-    assert!(said(&apps, &y, &x).contains(r#"from="y thread y""#), "{}", said(&apps, &y, &x));
-    assert!(said(&apps, &x, &y).contains(r#"from="x thread x""#), "{}", said(&apps, &x, &y));
-}
-
-/// Where the user closed the way from one app's threads to another's, the side session that way reads none of the other
-/// side's lines in the conversation, only the user's.
-#[tokio::test]
-async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_lines() {
-    let (hub, threads, talk) = threads_of_two_apps();
-    let lane = Lane::main(&talk.id);
-    for (author, text) in [("x", "words of x"), ("y", "words of y")] {
-        hub.add_entry(&lane, EntryKind::Agent, 1, &json!({"text": text, "final": true, "author": author}));
-    }
-    hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "words of the user"}));
-    let reads = |me: &BotConfig| ask(&hub, &talk, &threads, me, &lane, (true, Hold::FREE), None).expect("asked").0;
-    let rule = |access: &str| {
-        let rows = json!([{"from": "app:y", "to": "app:x", "access": access}, {"from": "app:*", "to": "*", "access": "allow"}]);
-        hub.store.kv_set(crate::access::KV, &rows.to_string()).expect("saved");
-    };
-    rule("allow");
-    assert!(reads(&threads[0]).contains("words of y"));
-    rule("deny");
-    let read = reads(&threads[0]);
-    assert!(!read.contains("words of y") && read.contains("words of the user"), "{read}");
-    assert!(reads(&threads[1]).contains("words of x"), "the other way stays open");
 }

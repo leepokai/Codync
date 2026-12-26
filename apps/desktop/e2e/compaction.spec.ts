@@ -236,6 +236,40 @@ test('a zero context reading before the real one is no summary, a real fall stil
   }
 })
 
+test('a size too small for what a summary leaves is raised, and the chat says so', async () => {
+  const { browser, page } = await attach()
+  const name = `Size too small e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const command = `${fixtureCommand(agent)} claude`
+    botId = (await api<{ bot: Bot }>(page, 'createBot', { name, backend: 'custom', command, connectors: [], skills: [], notify: false })).bot.id
+    await api(page, 'updateBot', { id: botId, compaction: 200_000 })
+    await page.locator('.roster-row', { hasText: name }).click()
+    const chat = page.getByRole('log', { name: 'Messages' })
+    const raised = chat.getByText(/^A summary still left about .+ tokens in this conversation/)
+
+    await typeMessage(page, 'COMPACT_NOW USAGE 60000 SIZE 1000000')
+    await expect(chat.getByText('ok', { exact: true })).toHaveCount(1, { timeout: 20_000 })
+    await expect(raised, 'a summary that made room changes nothing').toHaveCount(0)
+
+    // Issue #1626: 154k left at 200k filled up again at once, until Claude Code gave up and blamed a large file.
+    await typeMessage(page, 'COMPACT_NOW USAGE 154000 SIZE 1000000 THRASH')
+    await expect(raised).toHaveText('A summary still left about 154K tokens in this conversation, too close to the 200K set in “Summarize long chats”. From the next message on, it is summarized at 290K instead.', { timeout: 20_000 })
+    await expect(chat.getByText(/the 200K set in “Summarize long chats” is too small for it\. It is summarized at 290K from now on\./)).toBeVisible()
+    await expect(chat.getByText(/Autocompact is thrashing/)).toHaveCount(0)
+
+    // The conversation goes on, and the size the user picked stays theirs.
+    await typeMessage(page, 'go on')
+    await expect(chat.getByText('ok', { exact: true })).toHaveCount(2, { timeout: 20_000 })
+    await page.locator('.thread-option[title="Model"]').click()
+    await expect(page.locator('.model-picker .model-picker-compaction')).toHaveText('200K')
+    expect(await stored(page, botId)).toBe(200_000)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
 test("the chat's model panel switches Compact while idle, and a Claude bot has no Keep the cache warm", async () => {
   const { browser, page } = await attach()
   const name = `Summarize idle e2e ${Date.now()}`

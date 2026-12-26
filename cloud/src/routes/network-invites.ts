@@ -6,6 +6,7 @@
 
 import type { Env } from "../index";
 import { randomId } from "../auth";
+import { machineFor } from "../cloud-machines";
 import { ApiError, body, host, notify, str, type Ctx } from "./common";
 
 /** As long as the invite inside works (`codync_network::INVITE_FOR`). */
@@ -23,10 +24,12 @@ export async function networkInvitesFor(env: Env, computerId: string, now: numbe
 
 /** `POST /v1/host/network-invites {computerId, network, sealed}` (Sig(host)): an invite into `network` for one of the
  * same account's cloud computers, sealed to its box key. One per computer and network at a time; the cloud computer
- * hears of it at once. */
+ * hears of it at once. It comes from one of the user's own computers, where someone pressed the button: a cloud
+ * computer joins networks and invites nobody into one. */
 export async function hostSendNetworkInvite(c: Ctx) {
   const comp = await host(c);
   if (!comp.owner_user_id) throw new ApiError("forbidden", "This computer isn't in your Codync account.");
+  if (await machineFor(c.env, comp.id)) throw new ApiError("forbidden", "a cloud computer sends no network invites");
   const b = body(c);
   const target = str(b, "computerId", 64);
   const network = str(b, "network", 128);

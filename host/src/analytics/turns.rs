@@ -478,6 +478,8 @@ pub enum Retired {
     RoutineFinished,
     /// A thread's turn ended and the agent couldn't close its session, which holds MCP servers (Cursor can't close one).
     SessionNotClosed,
+    /// A round of a conversation was over, and its side's session with it (`chat::rounds`).
+    RoundOver,
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
     ServersLost,
@@ -830,11 +832,21 @@ pub enum CompactionFailure {
     Unconfirmed,
     /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.
     NoSummary,
+    /// Claude Code gave up: its context filled up again right after each compaction, at a size of the user's own.
+    SizeTooSmall,
+    /// The same with no size set.
+    Thrashing,
 }
 
 pub fn context_compaction_failed(hub: &Hub, agent: &str, reason: CompactionFailure) {
     let p = json!({"agent": agent, "reason": reason});
     capture(hub, Event::ContextCompactionFailed, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `compact_size_raised`: Claude Code's summaries left too much for the user's size, so the conversation got a larger one.
+pub fn compact_size_raised(hub: &Hub, agent: &str, chosen: u64, raised: u64) {
+    let p = json!({"agent": agent, "chosen": chosen, "raised": raised});
+    capture(hub, Event::CompactSizeRaised, p.as_object().cloned().unwrap_or_default());
 }
 
 /// What became of a queued message handled before its turn (`message_steered`).

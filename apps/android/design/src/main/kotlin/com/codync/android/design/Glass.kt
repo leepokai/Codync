@@ -42,8 +42,10 @@ import com.kyant.shapes.RoundedRectangle
 import com.kyant.shapes.RoundedRectangularShape
 import kotlin.math.min
 
+private val NoBackdrop = emptyBackdrop()
+
 /** What Liquid Glass above refracts: the nearest `GlassStage`'s content. */
-val LocalBackdrop = staticCompositionLocalOf<Backdrop> { emptyBackdrop() }
+val LocalBackdrop = staticCompositionLocalOf<Backdrop> { NoBackdrop }
 
 /**
  * Content with glass chrome floating over it (iOS 26 bars over scroll content). `content` is
@@ -100,11 +102,11 @@ private fun edgeScrim(solid: Float, top: Boolean): Brush {
 }
 
 /**
- * A scroll view whose rows blur and wash into [ground] under either edge while there is more past it (the
- * desktop's `.scroll-edges`). [ground] is what it sits on: the page, or a card's fill.
+ * A scroll view whose rows blur and wash into the page under either edge while there is more past it (the
+ * desktop's `.scroll-edges`).
  */
-@Composable fun ScrollEdges(state: ScrollableState, modifier: Modifier = Modifier, ground: Color = Palette.background,
-    list: @Composable () -> Unit) {
+@Composable fun ScrollEdges(state: ScrollableState, modifier: Modifier = Modifier, list: @Composable () -> Unit) {
+    val ground = Palette.background
     GlassStage(modifier, ground = ground, chrome = {
         val top by animateFloatAsState(if (state.canScrollBackward) 1f else 0f, Motion.fade(), label = "Top edge")
         val bottom by animateFloatAsState(if (state.canScrollForward) 1f else 0f, Motion.fade(), label = "Bottom edge")
@@ -135,6 +137,8 @@ enum class GlassStyle { Regular, Clear, Menu }
     val surface = when {
         tint.isSpecified -> tint
         style == GlassStyle.Clear -> if (dark) Color(0x33000000) else Color(0x33FFFFFF)
+        // In a sheet no stage is recorded behind a menu, so nothing blurs the text under it: it is covered instead.
+        style == GlassStyle.Menu && backdrop === NoBackdrop -> if (dark) Color(0xFF262626) else Color(0xFFFAFAFA)
         style == GlassStyle.Menu -> if (dark) Color(0xB8262626) else Color(0xC7FAFAFA)
         LocalGlassOverPage.current -> Palette.glass.copy(alpha = .93f)
         dark -> Color(0xA8222222)

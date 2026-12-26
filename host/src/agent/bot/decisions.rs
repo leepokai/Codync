@@ -7,12 +7,12 @@ use super::Actor;
 use super::held::Held;
 use crate::analytics::{self, Event};
 use crate::chat::decision::{self, Asker, Expiry, Via};
-use crate::chat::replies;
 use crate::chat::work::external::StartedBy;
 use crate::chat::work::{self, SettleWhy};
-use crate::hub::BotStatus;
+use crate::chat::{replies, rounds};
+use crate::hub::{BotStatus, Hub};
 use crate::remote::push::{self, AlertKind, AlertSource, Words};
-use crate::store::{Entry, EntryKind, Lane};
+use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow, ensure};
 use codync_agent::acp;
 use serde_json::{Map, Value, json};
@@ -43,9 +43,16 @@ impl Actor {
     /// `request_decision`: its card in the running turn's chat, open until the user answers; the card's id.
     pub(super) fn ask(&mut self, data: Value, started_at: i64) -> Result<String> {
         self.expire_abandoned_decisions();
+        let running = self.hub.runtime(&self.cfg.id).started_at == Some(started_at);
+        if running && self.can_ask_on_page() {
+            self.close_seg();
+            let card = rounds::put_up(&self.hub, &self.cfg.id, data, started_at)?;
+            self.tell_of_card(&card, Asker::Tool);
+            return Ok(card.id);
+        }
         ensure!(
-            self.can_ask() && self.hub.runtime(&self.cfg.id).started_at == Some(started_at),
-            "request_decision works only in the current turn of your own chat"
+            running && self.can_ask(),
+            "request_decision works only in the current turn of your own chat, or of a page you take part in"
         );
         let asked_here = self.open_card.as_ref().is_some_and(|card| card.asked_in == started_at);
         ensure!(
@@ -67,6 +74,20 @@ impl Actor {
             && self.lane.chat == self.cfg.id
     }
 
+    /// Whether the running turn is a side's on a page, whose card is on that page (`rounds::cards`).
+    fn can_ask_on_page(&self) -> bool {
+        self.turn.is_some() && !self.stop_requested && self.shared_page().is_some()
+    }
+
+    /// The call that put card `id` up was gone before it heard so: the card comes down again.
+    pub(super) fn take_card_down(&mut self, id: &str) {
+        if self.open_card.as_ref().is_some_and(|card| card.id == id) {
+            self.expire_open_card(Expiry::Cancelled);
+        } else {
+            rounds::take_down(&self.hub, id);
+        }
+    }
+
     /// Shows a card, telling the user it needs them. A card that was open goes: one card waits at a time.
     pub(super) fn post_decision(&mut self, data: Value, asker: Asker) -> Option<Entry> {
         self.expire_open_card(Expiry::AskedAgain);
@@ -77,10 +98,19 @@ impl Actor {
         // Whether it outlives the host (`decision::outlives_host`).
         data["asker"] = json!(asker);
         let card = self.add_for_user(EntryKind::Notice, data)?;
+        self.needs_answer(card.data["question"].as_str().unwrap_or_default());
+        self.tell_of_card(&card, asker);
+        Some(card)
+    }
+
+    /// `card`, just put up, needs the user.
+    fn tell_of_card(&self, card: &Entry, asker: Asker) {
         let question = card.data["question"].as_str().unwrap_or_default();
-        self.needs_answer(question);
-        // Tapping it opens where the card is: the thread the user started, else its bot's chat.
-        let chat = self.alert_target(self.chat_of(&card));
+        // Tapping it opens where the card is: the thread the user started, else its bot's chat. A page's card is there
+        // too.
+        let on_page = decision::is_on_page(card);
+        let bot = on_page.then(|| self.hub.store.bot(self.cfg.owner()).ok().flatten()).flatten();
+        let chat = bot.map_or_else(|| self.alert_target(self.chat_of(card)), |row| row.config);
         push::notify(
             &self.hub,
             &chat,
@@ -94,9 +124,12 @@ impl Actor {
         analytics::capture(
             &self.hub,
             Event::DecisionAsked,
-            Map::from_iter([("options".into(), decision::choices(&card).len().into()), ("asker".into(), json!(asker))]),
+            Map::from_iter([
+                ("options".into(), decision::choices(card).len().into()),
+                ("asker".into(), json!(asker)),
+                ("chat".into(), self.cfg.chat_kind().into()),
+            ]),
         );
-        Some(card)
     }
 
     /// The agent's own question on a card, its answer on `reply` (`elicitations`).
@@ -466,18 +499,8 @@ impl Actor {
         Some(self.answer_prompt(&card, &entry))
     }
 
-    /// What the agent hears of the user's own message `entry`, saved as the answer to `card`.
     fn answer_prompt(&self, card: &Entry, entry: &Entry) -> String {
-        let mut prompt = crate::chat::prompt::of_entry(&self.hub, &self.cfg, entry);
-        // The bot gets the option even when the user typed its number.
-        let typed = entry.data["text"].as_str().unwrap_or_default();
-        if let Some((choice, Via::Text)) = decision::answer_card(card, typed, true) {
-            prompt = format!("{prompt}\n{}", selected(&choice));
-        }
-        if entry.data["replyTo"]["id"] != card.id.as_str() {
-            prompt = format!("{prompt}\n{}", answers(card.data["question"].as_str().unwrap_or_default()));
-        }
-        prompt
+        answer_prompt(&self.hub, &self.cfg, card, entry)
     }
 
     /// The open card's question, as the late answer's `replyTo`.
@@ -491,6 +514,20 @@ impl Actor {
         via.capture(&self.hub, self.cfg.chat_kind());
         Ok(())
     }
+}
+
+/// What the agent of `cfg` hears of the user's message `entry`, saved as the answer to `card`.
+pub(crate) fn answer_prompt(hub: &Hub, cfg: &BotConfig, card: &Entry, entry: &Entry) -> String {
+    let mut prompt = crate::chat::prompt::of_entry(hub, cfg, entry);
+    // The bot gets the option even when the user typed its number.
+    let typed = entry.data["text"].as_str().unwrap_or_default();
+    if let Some((choice, Via::Text)) = decision::answer_card(card, typed, true) {
+        prompt = format!("{prompt}\n{}", selected(&choice));
+    }
+    if entry.data["replyTo"]["id"] != card.id.as_str() {
+        prompt = format!("{prompt}\n{}", answers(card.data["question"].as_str().unwrap_or_default()));
+    }
+    prompt
 }
 
 /// The activity of a chat whose card asks `question`.
@@ -510,7 +547,7 @@ fn typed_answer(card: &Entry, entry: &Entry) -> Option<(String, Via)> {
 /// What the user's message answers on the open `request_decision` card: an option or its number, else, when the user
 /// wrote it, the message itself as their own words (its files named when it has no text), for the agent to read.
 /// A `/command` runs as its own message, and what a call, an app or the host passes on answers only with an option.
-fn message_answer(card: &Entry, entry: &Entry) -> Option<(String, Via)> {
+pub(crate) fn message_answer(card: &Entry, entry: &Entry) -> Option<(String, Via)> {
     if !written_by_user(entry) {
         return typed_answer(card, entry).filter(|_| entry.data["from"].is_null());
     }

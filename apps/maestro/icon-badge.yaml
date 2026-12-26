@@ -58,15 +58,13 @@ onFlowComplete:
       - scrollUntilVisible:
           element: "Needs-you count on app icon"
           centerElement: true
-      # iOS shows a badge only once the app may notify.
+      # iOS shows a badge only once the app may notify. Maestro's driver answers the system prompt by itself; a tap of our
+      # own on "Allow" would land on the row behind.
       - runFlow:
           when:
             visible: "Turn on"
           commands:
             - tapOn: "Turn on"
-            - tapOn:
-                text: "Allow"
-                optional: true
       - tapOn: "Needs-you count on app icon"
       - tapOn:
           text: "Bots"

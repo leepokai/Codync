@@ -3,11 +3,14 @@ import SwiftUI
 
 /// The permission control at the bottom right of a model panel (the desktop's `useModeMenu`): the modes the agent's
 /// list gives (`ModeChoice`), each with its icon and what it does, the one `mode` shows as on the button. Only Codync's
-/// own names are translated. A pick sets the mode; an unlisted one changes nothing.
+/// own names are translated. A pick sets the mode; an unlisted one changes nothing. A settings card has it as a row of
+/// its own (`outlined`).
 struct ModeMenu: View {
     @Binding var mode: String?
     /// The agent's model list; nil while it loads.
     let catalog: AgentModels?
+    /// An outlined pill, as a settings row's value (`ChoicePicker`).
+    var outlined = false
 
     var body: some View {
         let (all, selected) = ModeChoice.choices(mode: mode, catalog: catalog)
@@ -18,7 +21,11 @@ struct ModeMenu: View {
                 }
             }
         } label: {
-            PanelChipLabel(icon: selected.icon, value: selected.shownLabel)
+            if outlined {
+                MenuValueLabel(selected.shownLabel, icon: selected.icon)
+            } else {
+                PanelChipLabel(icon: selected.icon, value: selected.shownLabel)
+            }
         }
         .accessibilityLabel(L10n.tr("Permissions"))
         .accessibilityValue(selected.shownLabel)

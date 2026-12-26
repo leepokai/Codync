@@ -1,8 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-/// A setting in a settings card (the model panel's, the bot's model picker): its label, then its value at the end, or
-/// under it where both don't fit.
+/// A setting in a settings card (the model panel's): its label, then its value at the end, or under it where both don't fit.
 struct SettingLine<Value: View>: View {
     let label: String
     @ViewBuilder let value: Value

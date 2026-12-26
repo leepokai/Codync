@@ -117,8 +117,10 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     const row = el.querySelector(`[data-entry-id="${CSS.escape(revealing.entryId)}"]`)
     // What unfolds in it is measured whole: one still growing seems to end the chat, which would then be followed down.
     row?.getAnimations({ subtree: true }).forEach((moving) => { if (moving instanceof CSSTransition) moving.finish() })
+    // Where a round begins, it is read from there.
+    const round = !!row?.querySelector('.round-divider')
     row?.scrollIntoView({ block: 'center' })
-    if (row && topOf(el, row) < el.scrollTop) row.scrollIntoView({ block: 'start' })
+    if (row && (round || topOf(el, row) < el.scrollTop)) row.scrollIntoView({ block: 'start' })
     if (!atEnd(el)) setFollowing(false)
   }, [revealing])
 

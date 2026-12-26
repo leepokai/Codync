@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// room, and a hot cache makes reading the history cheap.
 const TURN_END_CAP: u64 = 200_000;
 /// A size the user sets is a multiple of this...
-const STEP: u64 = 10_000;
+pub(super) const STEP: u64 = 10_000;
 /// ...at least this: the summary and the opening alone take some 20k, so less would compact every few turns...
 const MIN_TOKENS: u64 = 50_000;
 /// ...and leaves this much of the window to the compaction turn: its prompt and a summary of about 20k.

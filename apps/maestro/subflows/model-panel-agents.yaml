@@ -1,0 +1,14 @@
+# Opens the agent menu of the model panel that is up: its title on iPhone (AGENT: the agent's name there, as a pattern; the
+# login under it opens nothing), the agent chip on Android.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: ${AGENT}
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Agent"

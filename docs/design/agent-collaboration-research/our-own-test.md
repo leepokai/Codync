@@ -5,7 +5,8 @@ description: Read when judging or repeating the real-agent test of answering in 
 
 **By the counts it ships as [decided](proposal.md): answering apart first cuts the wait for the last answer by a third on
 Claude Code and by a quarter on Codex, and nothing got clearly worse.** Which way is right more often stays unknown: no
-run of either way ended wrong. The maintainer's own pick in 12 pairs is still open and can turn the call.
+run of either way ended wrong. Nor is it known which conclusion reads better: a blind pick of 12 pairs was prepared and
+not made, so the counts alone settled it.
 
 ## Contents
 
@@ -50,7 +51,6 @@ Times, tokens and lengths are medians. The outcome is the newest answer of a run
 | Answers | 4 | 3 | 3 | 3 |
 | **Tokens from the question on** | 57k | **41k: −27%** (−34 to −9) | 40k | **40k: +1%** (−2 to +4) |
 | Length of the outcome, characters | 320 | 477 | 89 | 172 |
-| Picked by the maintainer, of 6 pairs | open | open | open | open |
 
 In brackets: the 95% interval, resampled. Tokens are given as plain input, each kind weighed by its list price
 (`host/crates/memory/src/prompt_caches.json`). Two readers, both Claude, judged the wrong belief in all 80 outcomes
@@ -63,8 +63,7 @@ settle.
   and in 1 of 20 when it hadn't seen A's answer. C put it right every time, so here it cost nothing.
 - **What speaks against another's choice can go unsaid.** On Codex, B knew how far away the hotel is that A wanted. In
   turn it said so in 5 of 5 runs, unseen in none, and C had to choose without it.
-- **The last answer is longer,** as it says where the others agree and differ. Whether that is better is the
-  maintainer's pick.
+- **The last answer is longer,** as it says where the others agree and differ. Whether that is better wasn't tested.
 
 ## The call
 
@@ -73,14 +72,11 @@ This table was set before the runs.
 | Outcome | Call |
 |---|---|
 | No count is clearly worse than in turn, the wait to the last answer is at least a quarter shorter, tokens stay within 10%, and the user doesn't prefer in turn in 10 of the 12 pairs | It ships as decided, also when neither gets clearly more right: it saves the time |
-| Anything else | The prompt changes first. After two tries the numbers go to the maintainer, as for the plan's other [real-agent tests](../../plans/unified-conversations.md#real-agent-tests) |
+| Anything else | The prompt changes first. After two tries the numbers go to the maintainer, and no hard limit is added instead |
 
 *Clearly* means p < 0.05 (Fisher's exact test). **By the counts the first row holds on both agents**, on Codex just over
-the line of a quarter. Open is the pick: ten of 12 pairs for in turn (p = 0.039) would mean the second row.
-
-The pairs were drawn before the runs, and nothing on their page tells the way. Each shows the last one's newest answer.
-Where that only goes into a follow-up, which happened twice, both in turn, it shows the one before: else the new way
-would win those pairs for free.
+the line of a quarter. The pick of the pairs was left out: the maintainer settled it by the counts, 2026-12-25. So the
+last condition of that row was never checked, and nothing here says that anybody prefers the new way.
 
 ## What part 5 takes from it
 
@@ -118,8 +114,9 @@ To the last one, followed by the answers under their names:
 
 - **Which way is right more often.** Four levels of difficulty were tried first (26 runs, one wrong), and at the last one
   still nobody ended wrong. With 20 runs each, only a way that is wrong 5 times in 20 would have shown.
-- **The built version.** [Part 6](../../plans/unified-conversations.md#6-release) plays it again. In turn then needs a
-  host from before part 5.
+- **Which conclusion reads better.** Nobody compared them.
+- **The built version.** It can be played again on that one when the maintainer asks, since it calls real models. In turn then
+  needs a host from before part 5.
 - **Quick questions.** In one earlier run of each way on Codex, where in turn took 5 to 7 s an answer, the new way was
   the slower one (20 s against 16): C spent the time on checking.
 - More or fewer than three bots, other agents, a member that fails, a user who cuts in, work that changes files, a

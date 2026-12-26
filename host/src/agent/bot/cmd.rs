@@ -123,6 +123,9 @@ pub enum Cmd {
     CancelGroup {
         chat: String,
     },
+    /// The page's round of this number is over (`chat::rounds`): its side's session ends with it, and the next round
+    /// starts a new one.
+    RoundOver(i64),
     /// Stop everything the bot does and has waiting ([`Hub::stop_bot`]). `seen`: the newest entry of its chat as Stop
     /// was pressed, so a message saved by then and still on its way here stops too, and one sent after it doesn't.
     Stop {

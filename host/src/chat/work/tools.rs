@@ -4,12 +4,13 @@
 
 use super::steer::{self, Steer};
 use super::tasks::{self, FolderKind, Kind, Shown, Status, Task};
-use super::tell::{self, Ended, Passed, Told};
+use super::tell::{self, Ended, Passed, Reopens, Told, Words};
 use super::thread;
 use super::worktree::PlaceChoice;
 use super::{MAX_BRIEF, MAX_TITLE, dispatch, recall, sources};
 use crate::LockExt;
 use crate::analytics::{self, Event};
+use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::mcp::ChatOf;
 use crate::store::{BotConfig, now_ms};
@@ -181,6 +182,10 @@ pub async fn call(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Resul
 
 fn call_now(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Value> {
     let bot = &chat_owner(hub, chat);
+    // A turn that winds down after a Stop changes no work any more (`add` says so in its own count).
+    if matches!(name, "steer_task" | TELL) {
+        crate::chat::rounds::check_open(hub, chat)?;
+    }
     match name {
         ADD => add(hub, chat, args),
         "steer_task" => steer_task(hub, bot, users_words(hub, chat), args),
@@ -342,6 +347,7 @@ fn target(hub: &Hub, chat: &str) -> Result<Target, Refusal> {
             let why = anyhow!("add_task works only while you answer in this group chat");
             return Err((Admission::Elsewhere, why));
         };
+        crate::chat::rounds::check_open(hub, chat).map_err(|stopped| (Admission::Elsewhere, stopped))?;
         // A pause near the usage limit tells the user in the group, where the chain runs.
         let hops = super::next_hop(hub, &owner, &group.id, chat).map_err(brake)?;
         let words = users_words(hub, chat);
@@ -378,6 +384,7 @@ fn admit(hub: &Hub, chat: &str, args: &Value) -> Result<Admitted, Refusal> {
     task.setup.remote = remote;
     let group = from.group().cloned();
     task.chat = from;
+    task.question = hub.rounds.question_of(chat);
     let folder = task.existing_folder(&cfg).map_err(|error| (Admission::Invalid, error))?;
     let kind = FolderKind::of(&cfg, &folder);
     let (place, place_note) = placed(asked, kind, &folder, task.after.is_some());
@@ -510,11 +517,11 @@ fn tell(hub: &Arc<Hub>, chat: &str, by_user: bool, args: &Value) -> Result<Value
     }
     let now = args["now"] == true;
     let mut kind = None;
-    let told = told(hub, bot, args, now, &mut kind);
+    let told = told(hub, bot, chat, args, &mut kind);
     // The words went out by now: a count that can't be saved is no reason to have the chat send them again.
     if by_user
         && let Ok((id, _)) = &told
-        && let Err(error) = tell::starts_over(hub, bot, id)
+        && let Err(error) = tell::starts_over(hub, bot, id, chat)
     {
         tracing::warn!(bot, task = id, error = format!("{error:#}"), "couldn't start a thread's rounds over");
     }
@@ -558,9 +565,9 @@ fn awaits_card(hub: &Hub, bot: &str, thread: &str) -> bool {
     hub.store.open_cards(bot, thread).unwrap_or_default().iter().any(crate::chat::decision::is_card)
 }
 
-/// Passes `tell_thread`'s words on to the thread its arguments name: its task's id, and where they went. `kind`: the
-/// task's, once it is found in the box.
-fn told(hub: &Arc<Hub>, bot: &str, args: &Value, now: bool, kind: &mut Option<Kind>) -> Result<(String, Told)> {
+/// Passes `tell_thread`'s words on from `chat`, one of `bot`'s, to the thread its arguments name: its task's id, and
+/// where they went. `kind`: the task's, once it is found in the box.
+fn told(hub: &Arc<Hub>, bot: &str, chat: &str, args: &Value, kind: &mut Option<Kind>) -> Result<(String, Told)> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let invalid = |why: String| thread::Refused::error("invalid", why);
     let id = tell::named(args)?;
@@ -569,15 +576,18 @@ fn told(hub: &Arc<Hub>, bot: &str, args: &Value, now: bool, kind: &mut Option<Ki
         return Err(invalid(format!("text is at most {MAX_BRIEF} bytes")));
     }
     *kind = the_bots(hub, bot, id)?;
-    let to = tell::tell(
-        hub,
-        bot,
-        id,
-        words,
-        now,
-        Passed::Told,
-        if args["resume"] == true { Ended::Reopen } else { Ended::Refuse },
-    )?;
+    // The question the turn that calls it answers.
+    let question = hub.rounds.question_of(chat);
+    let words = Words {
+        text: words,
+        now: args["now"] == true,
+        passed: Passed::Told,
+        ended: if args["resume"] == true { Ended::Reopen(Reopens::Turn(chat)) } else { Ended::Refuse },
+        hold: Hold::FREE,
+        question: question.as_deref(),
+        answers: None,
+    };
+    let to = tell::tell(hub, bot, id, &words)?;
     Ok((id.to_owned(), to))
 }
 
@@ -727,8 +737,8 @@ mod tests {
         assert!(hub.ceilings.check_tool("b1", TELL).is_err(), "it acts later: held under a ceiling");
     }
 
-    /// The rounds count those without the user, so words the user had the chat pass on start them over; the chat's own
-    /// (a report's turn) don't.
+    /// The rounds count those without the user, so words the user had the chat pass on start them over. The chat's own
+    /// (a report's turn) don't: work under way stays as far as it came, and ended work goes on one round past that turn.
     #[tokio::test]
     async fn words_the_user_had_the_chat_pass_on_start_a_threads_rounds_over() {
         use crate::chat::calls::context::tests::{bot, hub};
@@ -747,15 +757,18 @@ mod tests {
                 task["thread"] = "thread-1".into();
             }
             let tasks = json!([task]).to_string();
-            let say = |chat: &str| {
+            let say = |chat: &str, hops: u8| {
                 hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks).expect("saved");
                 hub.work.answering("thread-1", 8);
+                hub.team.start_turn(chat, hops);
                 call_now(&hub, chat, TELL, &json!({"thread": "i1", "text": "go on","resume":status=="done"}))
                     .expect("told");
+                hub.team.end_turn(chat);
                 (hub.work.hops("thread-1"), tasks::load(&hub.store, "b1")[0].hops)
             };
+            let after = |hops: u8| if status == "done" { (hops + 1, hops + 1) } else { (8, 8) };
             hub.set_runtime("b1", |r| r.message = None);
-            assert_eq!(say("b1").0, 8, "{status}: no word of the user's");
+            assert_eq!(say("b1", 5), after(5), "{status}: no word of the user's");
             let typed = hub.add_entry(
                 &crate::store::Lane::main("b1"),
                 crate::store::EntryKind::User,
@@ -765,9 +778,36 @@ mod tests {
             hub.set_runtime("b1", |r| r.message = typed.map(|e| e.id));
             // A waiting task has no thread yet: it starts in the count saved with it (`dispatch::begin`).
             let thread = if status == "waiting" { 8 } else { 1 };
-            assert_eq!(say("b1"), (thread, 1), "{status}: the user's word");
-            assert_eq!(say(&group).0, 8, "{status}: a group's turn isn't the user's word, whatever b1's chat answers");
+            assert_eq!(say("b1", 0), (thread, 1), "{status}: the user's word");
+            assert_eq!(say(&group, 3), after(3), "{status}: a group's turn isn't theirs, whatever b1's chat answers");
         }
+    }
+
+    /// What the chat asks a thread about its finished work is one more round of the chat's chain, which the bot's limit
+    /// ends.
+    #[tokio::test]
+    async fn a_question_about_finished_work_counts_towards_the_limit_on_rounds() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::store::{Limit, LimitKey};
+        let hub = hub();
+        hub.rounds.hold();
+        let mut owner = bot("b1", "Mika", "/tmp");
+        owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
+        hub.store.save_bot(&owner).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        let tasks = json!([{"id": "i1", "title": "Docs", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
+            "startedAt": 1, "thread": "thread-1"}]);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+        let ask = |hops: u8| {
+            hub.team.start_turn("b1", hops);
+            call_now(&hub, "b1", TELL, &json!({"thread": "i1", "text": "Which tests ran?"}))
+        };
+        let asked = ask(3).expect("the fourth round");
+        let asked = hub.store.question(asked["requestId"].as_str().expect("its id")).expect("read").expect("kept");
+        assert_eq!(asked.hops, 4);
+        let refusal = ask(4).expect_err("the fifth").to_string();
+        assert!(refusal.contains("already went 4 rounds"), "{refusal}");
     }
 
     #[test]
@@ -905,7 +945,7 @@ mod tests {
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "test".into(), identity, "test".into(), 0);
         hub.set_runtime("bot", |r| r.lane = Some(crate::store::Lane::main("bot")));
-        hub.work.answering("bot", 30);
+        hub.team.start_turn("bot", 30);
         admit(&hub, "bot", &json!({"title": "Dig", "brief": "Look"})).map_err(|(_, e)| e).expect("no hop limit");
         hub.claude_usage_for_test(95.0);
         for _ in 0..2 {
@@ -916,11 +956,6 @@ mod tests {
         let notices = hub.store.history("bot", i64::MAX, 100).unwrap();
         let continues = notices.iter().filter(|e| e.kind == "notice" && e.data["continueChain"] == true).count();
         assert_eq!(continues, 1, "one notice a turn, however often the bot tries");
-        // A reply turn's chain (counted by team) brakes work it adds too.
-        hub.work.answering("bot", 0);
-        hub.team.start_turn("bot", 1);
-        let (outcome, _) = admit(&hub, "bot", &json!({"title": "Dig", "brief": "Look"})).expect_err("a reply's chain");
-        assert_eq!(outcome, Admission::Usage);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

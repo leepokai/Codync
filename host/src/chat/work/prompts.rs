@@ -370,7 +370,7 @@ pub(super) fn run_result(text: String, told: &[String]) -> String {
     format!("While it ran, you wrote to it:\n{}\n\n{text}", quoted.join("\n"))
 }
 
-/// The prompt of the turn that takes `reports` in the bot's chat: a `<task_report>` each.
+/// What the turn that takes `reports`, in a group or on a page, reads of them: a `<task_report>` each.
 pub fn report_prompt(reports: &[Report]) -> String {
     let parts: Vec<String> = reports
         .iter()
@@ -397,7 +397,7 @@ pub fn report_prompt(reports: &[Report]) -> String {
     // Short: the box's brief (`BRIEF`) says how a thread that stopped short goes on (tell_thread).
     let end = note(
         NoteKind::TaskReports,
-        "Task reports, not the user speaking. Tell the user what matters, or reply (pass).",
+        "Task reports, not the user speaking. Say here what matters of them, or reply (pass).",
     );
     format!("{}\n\n{end}", parts.join("\n\n"))
 }
@@ -455,6 +455,8 @@ mod tests {
             told: Vec::new(),
             level: None,
             stayed_done: false,
+            at: 0,
+            question: None,
         };
         let done = report("i1", "Fix login", Ok("All green."));
         let failed = report("i2", "Docs", Err("it was cut off"));
@@ -470,7 +472,7 @@ mod tests {
         assert!(prompt.contains("Your task \"Docs\" (i2) did not finish: it was cut off"));
         let end = note(
             NoteKind::TaskReports,
-            "Task reports, not the user speaking. Tell the user what matters, or reply (pass).",
+            "Task reports, not the user speaking. Say here what matters of them, or reply (pass).",
         );
         assert!(prompt.ends_with(&end), "{prompt}");
         assert!(!prompt.contains("the user wrote to it"), "nothing is added when the user wrote nothing");
@@ -488,6 +490,8 @@ mod tests {
             told,
             level: None,
             stayed_done: false,
+            at: 0,
+            question: None,
         };
         let prompt = report_prompt(&[report]);
         assert!(prompt.contains(&format!(

@@ -27,6 +27,11 @@ test("the lead's menu takes the role away, leaving the computer without a lead u
     await row.click({ button: 'right' })
     await expect(make).toHaveCount(0)
     await expect(remove).toContainText('Its routines, like Check in, keep running')
+    // The detail stands under the label and leaves it its one line.
+    const label = await remove.getByText('Remove as lead agent', { exact: true }).boundingBox()
+    const detail = await remove.getByText('Its routines, like Check in, keep running', { exact: true }).boundingBox()
+    expect(label?.height).toBeLessThan(30)
+    expect(detail?.y).toBeGreaterThan(label?.y ?? Infinity)
     await shoot(page.getByRole('menu').first(), info.outputPath('lead-menu.png'))
     await remove.click()
     await expect(star).toHaveCount(0)

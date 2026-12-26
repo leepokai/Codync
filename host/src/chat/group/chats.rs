@@ -1,11 +1,11 @@
 //! A member's chat in a group: another chat of the bot's, with the tools, rules and instructions of its own chat
-//! (`send_message` to a bot aside, outside two bots' conversation: the room talks by @-mention), so the room never
+//! (`send_message` to a bot aside, outside a page of two sides: the room talks by @-mention), so the room never
 //! waits on the bot's own chat and the chat never waits on the room. One per (member, group), with its own actor, agent
-//! process and session, kept across room turns so it remembers the room, and (in ordinary rooms only) started over after [`MAX_TURNS`] of them. It is a side row of the bot's
-//! (`BotConfig::is_group_chat`) outside its box: no task, no seat under `maxThreads`. The work it starts is the bot's
-//! own, in the bot's box, and reports back here (`chat::group::speak`). Its session begins as a fork of the bot's own
-//! chat (`agent::bot::fork`), so it knows that chat up to then; each room turn shows it the work the bot has under way
-//! ([`work`]).
+//! process and session, kept across room turns so it remembers the room and started over after [`MAX_TURNS`] of them;
+//! a page's side has it for one round (`chat::rounds`). It is a side row of the bot's (`BotConfig::is_group_chat`)
+//! outside its box: no task, no seat under `maxThreads`. The work it starts is the bot's own, in the bot's box, and
+//! reports back here (`chat::group::speak`, `rounds::report`). Its session begins as a fork of the bot's own chat
+//! (`agent::bot::fork`), so it knows that chat up to then; each turn shows it the work the bot has under way ([`work`]).
 
 use crate::LockExt;
 use crate::agent::bot::{Cmd, StartedBy};
@@ -23,9 +23,14 @@ pub fn id(group: &str, member: &str) -> String {
     format!("{GROUP_CHAT_PREFIX}{group}.{member}")
 }
 
+/// The group (or page of two sides) a group chat's id names, and the member whose chat there it is.
+pub fn place(chat: &str) -> Option<(&str, &str)> {
+    chat.strip_prefix(GROUP_CHAT_PREFIX)?.split_once('.')
+}
+
 /// The group a group chat's id names.
 pub fn group_id(chat: &str) -> Option<&str> {
-    chat.strip_prefix(GROUP_CHAT_PREFIX)?.split_once('.').map(|(group, _)| group)
+    place(chat).map(|(group, _)| group)
 }
 
 /// The group `chat` (a member's group chat, `cfg`) answers in `lane`, the lane of its running room turn: its own
@@ -67,17 +72,6 @@ pub(crate) fn turns_key(chat: &str) -> String {
     format!("group.chat.turns.{chat}")
 }
 
-/// The analytics bucket of how many turns the side session `chat` has taken: `1`, `2`, `3`, `4-9`, `10+`.
-pub(crate) fn round(store: &Store, chat: &str) -> &'static str {
-    match store.kv_get(&turns_key(chat)).and_then(|t| t.parse::<u32>().ok()).unwrap_or(1) {
-        0..=1 => "1",
-        2 => "2",
-        3 => "3",
-        4..=9 => "4-9",
-        _ => "10+",
-    }
-}
-
 /// The chat of `member` in `group`, ready for a room turn: its row follows the member's setup (sent to its
 /// actor when it changed), its actor runs, and a session that took [`MAX_TURNS`] starts over. Its id, and whether its
 /// session is new (it then reads the room's recent lines, not only those since it last spoke).
@@ -86,7 +80,7 @@ pub fn ready(hub: &Arc<Hub>, group: &BotConfig, member: &BotConfig) -> Result<(S
     let key = turns_key(&id);
     let mut turns: u32 = if saved { hub.store.kv_get(&key).and_then(|v| v.parse().ok()).unwrap_or(0) } else { 0 };
     // Only between its turns: an overdue reply still running there keeps its session and lands late (`chat::group`).
-    if group.conversation.is_none() && turns >= MAX_TURNS && hub.runtime(&id).status == BotStatus::Idle {
+    if turns >= MAX_TURNS && hub.runtime(&id).status == BotStatus::Idle {
         hub.send_cmd(&id, Cmd::NewSession(StartedBy::Rollover))?;
         turns = 0;
     }
@@ -184,8 +178,7 @@ pub fn forget(hub: &Hub, group: &str, member: &str) {
         Ok(_) => Ok(()),
         Err(error) => Err(error),
     };
-    let keys = [turns_key(&id), crate::chat::team::conversation::others_key(&id)];
-    if let Err(error) = removed.and_then(|()| keys.iter().try_for_each(|key| hub.store.kv_delete(key))) {
+    if let Err(error) = removed {
         tracing::warn!(chat = %id, error = format!("{error:#}"), "couldn't remove a group chat");
     }
 }

@@ -257,8 +257,8 @@ async fn a_routines_run_gets_its_answer_and_writes_its_result_from_it() {
     common::eventually("the run succeeded", Duration::from_secs(10), succeeded).await;
 }
 
-/// A routine run's request a restart cut off still answers the run, not the bot's chat: the request keeps which run
-/// asked, and the run waits for it in its session.
+/// A routine run's request a restart cut off still answers the run, not the bot's chat: the reviewer goes on with it,
+/// told of the restart, and the run, which waits for it in its session, writes its result from the answer.
 #[tokio::test]
 async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
     let mut host = Host::start().await;
@@ -277,18 +277,16 @@ async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
     .await
     .expect("the reviewer took the request");
     host.restart().await;
-    let cut = "couldn't finish your send_message request";
-    let prompts =
-        || std::fs::read_to_string(common::folder(&host.home, "lead").join("prompts.jsonl")).unwrap_or_default();
-    tokio::time::timeout(FLOW, async {
-        while !prompts().lines().any(|p| p.contains(cut)) {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("the answer reached the lead");
-    let heard: Vec<String> = prompts().lines().filter(|p| p.contains(cut)).map(str::to_owned).collect();
-    assert!(heard.iter().all(|p| p.contains("not the user's words") && !p.contains("bot_replies")), "{heard:?}");
+    let result = |e: &Value| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Result: reply: "));
+    host.wait_for(&lead, |e| e["kind"] == "agent" && result(e)).await;
+    let told = host.prompts("reviewer");
+    assert_eq!(told.len(), 2, "asked once, then told to go on: {told:?}");
+    assert!(told[1].as_str().unwrap().contains("Codync restarted"), "{told:?}");
+    let heard = host.prompts("lead");
+    let heard = heard.iter().filter_map(Value::as_str).filter(|p| p.contains("replied to your send_message request"));
+    let heard: Vec<&str> = heard.collect();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert!(heard[0].contains("not the user's words") && !heard[0].contains("bot_replies"), "{heard:?}");
 }
 
 #[tokio::test]
@@ -342,7 +340,7 @@ async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
     let prompts = host.prompts("reviewer");
     let first = prompts.last().unwrap().as_str().unwrap();
     assert!(first.contains("began as a copy of your own chat"), "{first}");
-    assert!(first.contains("This is your chat in one group chat"), "where it now is, after the copy: {first}");
+    assert!(first.contains("This is your side of one conversation"), "where it now is, after the copy: {first}");
     assert!(!first.contains("<bot_profile"), "the copied history holds the profile: {first}");
 
     // A conclusion survives restart. The next exchange copies the home as it is when asked again.
@@ -422,18 +420,23 @@ async fn a_bot_on_its_fallback_answers_another_bot_from_a_fork_of_its_chat_there
 }
 
 /// Where the fallback can't copy a session, the side session is told what the chat holds, as the chat's own next agent
-/// would be; and where the chat holds nothing, it is told that.
+/// would be, in every round it opens; and where the chat holds nothing, it is told that.
 #[tokio::test]
 async fn a_side_session_that_cant_be_a_fork_is_told_the_chat_or_that_there_is_none() {
     let host = Host::start().await;
     let lead = host.bot("lead").await;
     let reviewer = host.fallen_back("reviewer", "").await;
-    host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
-    host.wait_for(&lead, |e| e["data"]["text"] == "Relayed: Answer for the requesting bot").await;
-    let prompts = host.prompts("reviewer");
-    let asked = prompts.last().unwrap().as_str().unwrap();
-    assert!(asked.contains("This is your own chat so far") && asked.contains("what we talked about"), "{asked}");
-    assert!(asked.contains("search_history with from"), "{asked}");
+    for round in 1..=2 {
+        let before = host.prompts("reviewer").len();
+        host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
+        common::eventually("the reviewer is asked", FLOW, async || host.prompts("reviewer").len() > before).await;
+        host.wait_finished().await;
+        let prompts = host.prompts("reviewer");
+        let asked = prompts.last().unwrap().as_str().unwrap();
+        assert!(asked.contains("This is your own chat so far") && asked.contains("what we talked about"), "{asked}");
+        assert!(asked.contains("search_history with from"), "{asked}");
+        assert_eq!(asked.contains("<record round=\"1\""), round == 2, "beside what the last round came to: {asked}");
+    }
 
     let new = host.bot("newcomer").await;
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {new}")})).await;

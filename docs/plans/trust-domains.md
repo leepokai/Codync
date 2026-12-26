@@ -135,8 +135,8 @@ Proposed throughout, unless marked decided.
 ### A message's level
 
 - **Stamped on the entry.** Every message a thread or chat gets from another party keeps its level in its `data`
-  (`level`, beside `fromThread`, `mcp` or `relay`), and a request in a conversation keeps it on its record
-  (`conversation::Record`). It is never kept only in memory, so a restart, a fallback agent and a resend can work it
+  (`level`, beside `fromThread`, `mcp` or `relay`), a request in a conversation too, whose
+  [round](../features/conversations.md#the-one-rule) is held to it. It is never kept only in memory, so a restart, a fallback agent and a resend can work it
   out again.
 - **What a message carries** is the lower of:
   - the sender's domain level toward the recipient's bot: Allow for this computer; for app X its row for that bot,
@@ -216,7 +216,7 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
   a routine's run. The thread then needs the `team` server, which a thread on the bot's own work or the user's doesn't
   get today (`session.rs`, `bots_own`): it gets that server with `message_bot` and `list_bots` only. What a run does
   today generalizes: the request keeps the thread's task (`Record::run` becomes `Record::thread`), the thread waits for
-  the answer as for `ask_chat` (`thread_reply::waits`), the answer reaches it as a message and reopens it once it ended
+  the answer as for `ask_chat` (`rounds::waits`), the answer reaches it as a message and reopens it once it ended
   (`thread_reply`). The time limit and the brake on rounds stay as for a run.
 - **One conversation**: every thread of A asking B uses the one A ⇄ B conversation (decided). B answers one request
   at a time, as it does today; each request names the thread that asked (`Record::thread`, in B's prompt and in the

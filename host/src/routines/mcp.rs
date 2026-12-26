@@ -4,6 +4,12 @@ use super::{Arc, Cancelled, Context, Hub, Result, Value, bail, json, required};
 /// A routine tool call for `bot`. `caller`: the actor whose running turn made it, `bot` itself or a thread of its on a
 /// routine run or another bot's request (`chat::work::acting_as`).
 pub fn call(hub: &Arc<Hub>, bot: &str, caller: &str, name: &str, args: &Value) -> Result<Value> {
+    // A turn that winds down after a Stop only reads (`follow_up` says so in its own count).
+    let rotates = args["rotate"].as_bool().unwrap_or(false);
+    let reads = matches!(name, "list_routines" | "read_progress") || (name == "routine_webhook" && !rotates);
+    if !reads && name != "follow_up" {
+        crate::chat::rounds::check_open(hub, caller)?;
+    }
     match name {
         "list_routines" => Ok(hub.routines.list(bot)),
         "save_routine" => hub.routines.save(hub, bot, args),
@@ -24,9 +30,7 @@ pub fn call(hub: &Arc<Hub>, bot: &str, caller: &str, name: &str, args: &Value) -
             }
             hub.routines.enqueue(&hub.store, bot, id, json!({"source":"test"}), None, true)
         }
-        "routine_webhook" => {
-            hub.routines.credentials(hub, bot, required(args, "id")?, args["rotate"].as_bool().unwrap_or(false))
-        }
+        "routine_webhook" => hub.routines.credentials(hub, bot, required(args, "id")?, rotates),
         "save_progress" => hub.routines.save_progress(hub, bot, required(args, "id")?, required(args, "content")?),
         "read_progress" => hub.routines.progress(bot, required(args, "id")?),
         "follow_up" => hub.routines.follow_up(hub, bot, caller, args),

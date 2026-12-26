@@ -6,13 +6,13 @@ use super::decisions::Picked;
 use super::opened_servers;
 use super::steer::Otherwise;
 use super::tools_change::{self, Apply, Change as ToolsChange};
-use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_PROMPT, Seg, StartedBy};
+use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_PROMPT, Replies, Seg, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::analytics::RebaseCause;
-use crate::chat::group::TurnKind;
-use crate::chat::memory;
+use crate::chat::group::{GroupTurn, TurnKind};
 use crate::chat::work::{self, Failure, Outcome};
+use crate::chat::{memory, rounds};
 use crate::hub::BotStatus;
 use crate::prompt::{self, NoteKind};
 use crate::store::{Lane, now_ms};
@@ -69,12 +69,18 @@ impl Actor {
                 let _ = reply.send(self.recall(&entry_id, ask));
             }
             Cmd::Group(turn) => {
-                // The room asks again: this turn answers for any still waiting there, but not a request, a reply or a
-                // thread's question, which only a turn of its own delivers.
-                self.queue.retain(
-                    |q| !matches!(q, Queued::Group(g) if g.lane == turn.lane && !g.asked.kind.keeps_its_place()),
-                );
+                // The room asks again: this turn, which shows all of it, answers for one still waiting there. Any other
+                // is for something of its own: a report, a follow-up, a mention, or what a page's turn is for
+                // (`chat::rounds`).
+                let room = |turn: &GroupTurn| turn.page.is_none() && turn.asked.kind == TurnKind::Room;
+                if room(&turn) {
+                    self.queue.retain(|q| !matches!(q, Queued::Group(g) if room(g) && g.lane == turn.lane));
+                }
                 self.enqueue(Queued::Group(turn), done_tx).await;
+            }
+            Cmd::RoundOver(round) => {
+                self.round_over = Some(round);
+                self.end_round().await;
             }
             // A group chat works for its room alone: the room's Stop is its Stop, which ends whatever it does
             // (the work a card it raised goes on with too) and marks what waited as cancelled.
@@ -86,7 +92,13 @@ impl Actor {
                     self.cancel_turn().await;
                 }
             }
-            Cmd::BotReply(reply) => self.enqueue(Queued::BotReply(reply), done_tx).await,
+            Cmd::BotReply(reply) => {
+                // An answer that came as the host started is told again once that took up what the last one left.
+                let waits = |q: &Queued| matches!(q, Queued::BotReply(waiting) if waiting.id() == reply.id());
+                if !self.queue.iter().any(waits) && rounds::unheard(&self.hub, reply.id()) {
+                    self.enqueue(Queued::BotReply(reply), done_tx).await;
+                }
+            }
             Cmd::Conclusions => {
                 if !self.queue.iter().any(|q| matches!(q, Queued::Conclusions)) {
                     self.enqueue(Queued::Conclusions, done_tx).await;
@@ -384,7 +396,7 @@ impl Actor {
         // A thread whose task waits between turns for an answer (its card's, its chat's) has no turn to cancel.
         let waited = self.turn.is_none()
             && self.cfg.is_thread()
-            && (self.open_card.is_some() || work::ask_chat::waits(&self.hub, &self.cfg.id));
+            && (self.open_card.is_some() || rounds::waits(&self.hub, &self.cfg.id));
         // Stop means "stop everything": the question the bot left open goes too.
         self.expire_open_card(crate::chat::decision::Expiry::Stopped);
         if let Err(error) = self.hub.routines.drop_queued_follow_ups(&self.hub, &self.cfg.id) {
@@ -398,8 +410,8 @@ impl Actor {
                 }
                 // Conclusions are news the user still wants (a task's report among them): they wait in the store.
                 Queued::Conclusions => self.queue.push_back(queued),
-                // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
-                Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
+                // Its page keeps the outcome; a host restart doesn't bring back what the user stopped.
+                Queued::BotReply(reply) => rounds::heard(&self.hub, &[reply.id().to_owned()], &[]),
                 Queued::User { entry_id, .. } => {
                     if let Some(message) = self.hub.store.entry(&entry_id) {
                         self.cancel_waiting(message);
@@ -503,6 +515,8 @@ impl Actor {
         }
         // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
         self.finish_rewind().await;
+        // Before the next round's first turn, which may wait here already.
+        self.end_round().await;
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
         }
@@ -513,6 +527,7 @@ impl Actor {
             // own access is known (a restricted Group, BotReply or thread sets it below).
             self.turn_carried = None;
             self.own_row = false;
+            self.turn_hops = 0;
             self.hold_turn();
             // A turn that comes back to the chat waits for a rebase that is due. The user's own `/compact` is that rebase,
             // and a call's opening doesn't wait: someone is on the line.
@@ -569,20 +584,21 @@ impl Actor {
                     }
                     let hold = replies.first().map_or(crate::chat::team::Hold::FREE, crate::chat::team::BotReply::hold);
                     self.turn_carried = Some(hold);
-                    self.own_row = replies.iter().any(crate::chat::team::BotReply::is_from_here);
-                    self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
-                    let prompt =
-                        crate::chat::team::reply_prompt(&replies, hold.access(), crate::chat::team::Reads::Chat);
-                    let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
-                    let started = result.is_ok();
-                    if let Err(e) = result {
+                    self.own_row = replies.iter().any(crate::chat::team::BotReply::is_under_own_row);
+                    self.turn_hops = replies.iter().map(crate::chat::team::BotReply::hops).max().unwrap_or(0);
+                    self.replies = Some(Replies::Unheard);
+                    let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
+                    if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
                         self.start_error(e, done_tx).await;
                     }
-                    // Only once the agent has the prompt (or the turn failed where the user sees it): a host restart
-                    // before that relays them again from their notices. From then on a restart resumes the turn: the
-                    // one write that takes them also marks it running.
-                    let running = (started && self.resumes()).then(|| self.inflight_row(true));
-                    crate::chat::team::relayed(&self.hub, &replies, running.as_slice());
+                    // Only once an agent has the prompt, the bot's own or the next in its list (or the turn failed
+                    // where the user sees it): a host restart before that tells them again. From then on a restart
+                    // resumes the turn: the one write that takes them also marks it running.
+                    let runs = self.turn.is_some();
+                    self.replies = runs.then_some(Replies::Heard);
+                    let running = (runs && self.resumes()).then(|| self.inflight_row(true));
+                    let ids: Vec<String> = replies.iter().map(|reply| reply.id().to_owned()).collect();
+                    rounds::heard(&self.hub, &ids, running.as_slice());
                     continue;
                 }
                 Some(Queued::Conclusions) => {
@@ -593,10 +609,9 @@ impl Actor {
                     };
                     self.conclusions = taken.keys;
                     self.host_turn = Some(HostTurn::Conclusions { work: taken.work });
-                    match self.start_turn(main.clone(), &[], &taken.prompt, false, done_tx).await {
-                        // A task this turn adds carries the chain on, as a report's did.
-                        Ok(()) => self.hub.work.answering(&self.cfg.id, taken.hops),
-                        Err(e) => self.start_error(e, done_tx).await,
+                    self.turn_hops = taken.hops;
+                    if let Err(e) = self.start_turn(main.clone(), &[], &taken.prompt, false, done_tx).await {
+                        self.start_error(e, done_tx).await;
                     }
                     continue;
                 }
@@ -607,10 +622,9 @@ impl Actor {
                     // The task ended or was set aside while this waited: nothing is left to look at.
                     let Some((prompt, hops)) = stuck.turn(&self.hub.store, &self.cfg.id) else { continue };
                     self.host_turn = Some(HostTurn::Watchdog);
-                    match self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
-                        // A task this turn adds carries the chain on, as a report's turn does.
-                        Ok(()) => self.hub.work.answering(&self.cfg.id, hops),
-                        Err(e) => self.start_error(e, done_tx).await,
+                    self.turn_hops = hops;
+                    if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
+                        self.start_error(e, done_tx).await;
                     }
                     continue;
                 }
@@ -630,9 +644,11 @@ impl Actor {
                         unreachable!("front is a follow-up")
                     };
                     match self.hub.routines.begin_follow_up(&self.hub, &self.cfg.id, &id) {
-                        Ok(Some(prompt)) => {
+                        Ok(Some(begun)) => {
                             self.host_turn = Some(HostTurn::FollowUp);
-                            if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
+                            self.hub.routines.resume_follow_up(&self.cfg.id, begun.chain);
+                            self.turn_hops = begun.hops;
+                            if let Err(e) = self.start_turn(main.clone(), &[], &begun.prompt, false, done_tx).await {
                                 self.start_error(e, done_tx).await;
                             }
                         }
@@ -648,53 +664,36 @@ impl Actor {
                     let Some(Queued::Group(mut turn)) = self.queue.pop_front() else {
                         unreachable!("front is a group turn")
                     };
-                    // A newer message in the room (or Stop) ended the room turn that queued this. A request, a reply
-                    // or a thread's question is asked all the same, however long it waited behind another turn.
-                    let kind = turn.asked.kind;
-                    if !kind.keeps_its_place()
+                    // A newer message in the room (or Stop) ended the room turn that queued this.
+                    if turn.page.is_none()
                         && (turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch))
                     {
                         continue;
                     }
-                    // A request stopped or answered before its turn began: the room's Stop can get here first.
-                    if kind == TurnKind::Request
-                        && turn.asked.request.as_deref().is_some_and(|id| !self.hub.team.is_open(id))
-                    {
-                        crate::analytics::capture(
-                            &self.hub,
-                            crate::analytics::Event::BotRequestStoppedStarting,
-                            serde_json::Map::new(),
-                        );
-                        continue;
+                    match self.prepare_group(&mut turn) {
+                        Ok(true) => {}
+                        // Nothing is left of what it was for.
+                        Ok(false) => {
+                            let _ = turn.reply.send(Ok(None));
+                            continue;
+                        }
+                        Err(error) => {
+                            tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "group turn dropped");
+                            if turn.page.is_some() {
+                                self.active_group = Some(*turn);
+                                self.complete_group(Err(error), false);
+                            }
+                            continue;
+                        }
                     }
-                    if let Err(error) = self.prepare_group(&mut turn) {
-                        tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
-                        continue;
-                    }
-                    let (lane, prompt) = (turn.lane.clone(), turn.prompt.clone());
-                    let carries =
-                        matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
-                            .then_some(turn.asked.hops);
-                    let delivers = turn.asked.delivers.clone();
-                    let question = turn.asked.question.clone();
-                    // What it brings (a reply from a stricter side) or reads there (`group::raised`) holds the turn.
+                    let (lane, prompt, kind) = (turn.lane.clone(), turn.prompt.clone(), turn.asked.kind);
+                    let resumed = turn.page.as_ref().is_some_and(rounds::Turn::is_cut_off);
+                    // What it brings (a reply from a stricter side) or reads there (`group::held_at`) holds the turn.
                     self.active_group = Some(*turn);
                     self.hold_turn();
                     self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });
-                    match self.start_turn(lane, &[], &prompt, false, done_tx).await {
-                        // A task such a turn adds carries the chain on, as in the bot's own chat.
-                        Ok(()) => {
-                            if let Some(entry) = delivers {
-                                crate::chat::team::delivered(&self.hub, &entry);
-                            }
-                            if let Some(hops) = carries {
-                                self.hub.work.answering(&self.cfg.id, hops);
-                            }
-                            if let Some(question) = &question {
-                                work::ask_chat::taken(&self.hub, question);
-                            }
-                        }
-                        Err(e) => self.start_error(e, done_tx).await,
+                    if let Err(e) = self.start_turn(lane, &[], &prompt, resumed, done_tx).await {
+                        self.start_error(e, done_tx).await;
                     }
                     continue;
                 }
@@ -747,7 +746,7 @@ impl Actor {
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
-        self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
+        self.complete_group(Err(anyhow!("couldn't start: {e:#}")), false);
         let asked = self.note_routine_setup(e);
         if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
@@ -762,7 +761,7 @@ impl Actor {
             let idle = self.queue.is_empty()
                 && !self.runs_in_background()
                 && self.open_card.is_none()
-                && !work::ask_chat::waits(&self.hub, &self.cfg.id);
+                && !rounds::waits(&self.hub, &self.cfg.id);
             work::peer::cant_hold(&self.hub, &self.cfg, &entries, idle);
             None
         } else {
@@ -773,7 +772,7 @@ impl Actor {
         self.relay.carried = None;
         self.turn = None;
         self.turn_carried = None;
-        self.reply_hops = None;
+        self.replies = None;
         self.end_host_turn(false);
         memory::turns::drop_turn(&self.cfg.id);
         self.set_inflight(false);
@@ -820,112 +819,47 @@ impl Actor {
     /// instead, which then stays as it is ([`work::finished`]).
     pub(super) fn turn_over(&mut self, outcome: Outcome) -> bool {
         self.hub.mark_turn_ended(&self.cfg.id);
-        let goes_on = if self.cfg.is_thread() {
-            let goes_on = work::finished(&self.hub, &self.cfg, outcome);
-            if !goes_on {
-                // Its task's next round begins from what runs then.
-                self.detached_before = None;
-            }
-            goes_on
-        } else {
+        if !self.cfg.is_thread() {
             work::turn_over(&self.hub, &self.cfg.id, matches!(outcome, Outcome::Stopped));
-            false
-        };
-        crate::chat::team::conclusion::look_again(&self.hub);
+            return false;
+        }
+        let goes_on = work::finished(&self.hub, &self.cfg, outcome);
+        if !goes_on {
+            // Its task's next round begins from what runs then.
+            self.detached_before = None;
+        }
         goes_on
     }
 
-    /// Only a live, dequeued turn may consume a boundary. A queued `NewSession` could cancel a running turn.
-    fn prepare_group(&mut self, turn: &mut crate::chat::group::GroupTurn) -> Result<()> {
-        let side = &self.cfg.id;
-        let exchange = if self.cfg.is_group_chat() && self.open_card.is_none() {
-            crate::chat::team::conclusion::next_exchange(&self.hub.store, &turn.lane.chat, side)?
-        } else {
-            None
-        };
-        turn.fresh |= exchange.is_some();
-        crate::chat::group::refresh(&self.hub, turn, self.side())?;
-        if let Some((key, boundary)) = exchange {
-            self.forget_session();
-            self.network.forget();
-            self.forget_parked();
-            self.drop_handoff();
-            self.hub.store.kv_set(&crate::chat::group::chats::turns_key(&self.cfg.id), "1")?;
-            // The new session knows nothing of what others said to the one before it.
-            self.hub.store.kv_delete(&crate::chat::team::conversation::others_key(&self.cfg.id))?;
-            self.hub.store.kv_set(&key, &boundary)?;
+    /// Readies `turn` as it starts: a room's shows the room as it is now, a page's what its side reads there, in a new
+    /// session when this one is from an earlier round. False when nothing is left of what it was for.
+    fn prepare_group(&mut self, turn: &mut GroupTurn) -> Result<bool> {
+        if turn.page.is_none() {
+            crate::chat::group::refresh(&self.hub, turn, self.side())?;
+            if let Some(chain) = turn.asked.follow_up {
+                self.hub.routines.resume_follow_up(&self.cfg.id, chain);
+            }
+            return Ok(true);
         }
-        Ok(())
+        match rounds::ready(&self.hub, turn, self.side(), self.session_id.is_some())? {
+            rounds::Ready::Over => return Ok(false),
+            rounds::Ready::Runs { afresh: true } => self.start_afresh(),
+            rounds::Ready::Runs { afresh: false } => {}
+        }
+        self.round = turn.page.as_ref().map(rounds::Turn::round);
+        Ok(true)
     }
 
-    pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
-        if let Some(turn) = self.active_group.take() {
-            // How far into its chain the turn was, for its conclusion to carry on.
-            let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
-            self.hub.mark_turn_ended(&self.cfg.id);
-            self.hub.work.answered(&self.cfg.id);
-            let card_open = self.open_card.is_some();
-            // A request whose turn still waits here is answered by that turn, not by this one's end.
-            let waiting: Vec<&str> = self
-                .queue
-                .iter()
-                .filter_map(|queued| match queued {
-                    Queued::Group(group) => group.asked.request.as_deref(),
-                    _ => None,
-                })
-                .collect();
-            let side = self.side();
-            crate::chat::team::conversation::turn_ended(&self.hub, side, &turn, &result, card_open, &waiting);
-            let said = result.as_ref().ok().and_then(Option::as_deref);
-            let group = &turn.lane.chat;
-            let delivers = turn.asked.delivers.as_deref();
-            // Its home waits for these words: a task's report, or the answer to what its chat asked.
-            let report = turn.asked.kind == TurnKind::Report
-                || delivers.is_some_and(|entry| crate::chat::team::conversation::asked_by_chat(&self.hub, entry));
-            let draft = result
-                .is_ok()
-                .then(|| crate::chat::team::conclusion::submission::finish(&self.hub, &self.cfg.id))
-                .flatten();
-            let explicit = draft.as_ref().map(|d| d.text.as_str());
-            let original = turn.asked.fallback.as_deref().filter(|_| result.is_ok());
-            let ended = crate::chat::team::conclusion::Ended {
-                said: original,
-                explicit,
-                topic: draft.as_ref().and_then(|d| d.topic.as_deref()),
-                title: turn.asked.title.as_deref(),
-                hops,
-                report,
-                failed: turn.asked.failed,
-                card_open,
-                waiting: &waiting,
-            };
-            let query = matches!(turn.asked.kind, TurnKind::Request | TurnKind::Reply)
-                && crate::chat::team::conclusion::query_ended(
-                    &self.hub,
-                    side,
-                    group,
-                    turn.asked.delivers.as_deref(),
-                    &ended,
-                );
-            if !query {
-                crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
-            }
-            // The answer goes back at what held this turn, which may have read stricter words than the question's, and
-            // however long the turn took: the room stops waiting for a long one.
-            if let Some(question) = &turn.asked.question {
-                let held = self.hub.ceilings.answers_at(&self.cfg.id).access();
-                match said {
-                    Some(text) => work::ask_chat::answered(&self.hub, question, text, held),
-                    None => work::ask_chat::unheard(&self.hub, question),
-                }
-            }
-            let result = if crate::chat::team::conversation::get(&self.hub.store, group).is_some() {
-                result.map(|reply| reply.map(|text| crate::chat::team::conclusion::outward(&text)))
-            } else {
-                result
-            };
-            let _ = turn.reply.send(result);
+    /// The running turn in a room or on a page is over, as `result` says: its page takes note first (`rounds::ended`),
+    /// then whoever handed it over hears so. `left`: its agent still runs something it will say more of.
+    pub(super) fn complete_group(&mut self, result: Result<Option<String>>, left: bool) {
+        let Some(turn) = self.active_group.take() else { return };
+        self.hub.mark_turn_ended(&self.cfg.id);
+        if turn.asked.follow_up.is_some() {
+            self.hub.routines.end_follow_up(&self.cfg.id);
         }
+        rounds::ended(&self.hub, self.side(), &turn, &result, left);
+        let _ = turn.reply.send(result);
     }
 
     /// Grok Bot's upgrade resume: the previous host process stopped mid-turn, so
@@ -935,6 +869,7 @@ impl Actor {
         let follow_up = inflight.and_then(|turn| turn.follow_up);
         let hold = inflight.and_then(|turn| turn.hold);
         self.set_inflight(false);
+        self.resume_chain(inflight.map_or(0, |turn| turn.hops));
         if self.session_id.is_none() {
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             return;
@@ -969,6 +904,13 @@ impl Actor {
         }
     }
 
+    /// The turn that was cut off, or is taken over, goes on as far into its chain as its row says, and a thread's work
+    /// with it.
+    pub(super) fn resume_chain(&mut self, hops: u8) {
+        self.turn_hops = hops;
+        work::thread_turn_resumes(&self.hub, &self.cfg, hops);
+    }
+
     /// Whether a host restart resumes the turn starting now. A room turn isn't (the room that waited is gone). Nor is a call's
     /// opening (the call is over). A reply turn is, and so is a follow-up, which is gone from the list by now. A held
     /// turn is resumed held (`Inflight::hold`), words from elsewhere included. Nor is a workflow step: its run doesn't
@@ -992,7 +934,8 @@ impl Actor {
                 .then(|| self.hub.routines.follow_up_chain(&self.cfg.id).unwrap_or(0));
             let held = self.hub.ceilings.held(&self.cfg.id);
             let hold = held.access().is_ceiling().then_some(held);
-            Inflight { started: now_ms(), follow_up, hold, own_row: self.own_row }
+            let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
+            Inflight { started: now_ms(), follow_up, hold, own_row: self.own_row, hops }
         });
         Inflight::put(&self.cfg.id, turn)
     }
@@ -1006,14 +949,15 @@ pub(super) mod turbo_tests {
     use crate::chat::calls::context::tests::hub;
     use crate::chat::group::{Asked, GroupTurn, TurnKind};
     use crate::chat::team::control::Level;
+    use crate::store::rounds::Levels;
     use codync_agent::acp::{Incoming, copilot};
     use codync_agent::modes::BYPASS as TURBO;
     use codync_mem::cache_ttl::{CacheTtl, Source};
     use codync_mem::compaction as rules;
     use codync_network::Access;
     use serde_json::{Value, json};
-    use std::sync::{Arc, OnceLock};
     use std::time::Duration;
+    use tokio::sync::oneshot;
 
     pub(in crate::agent::bot) const PROCESS_EXIT: Duration = Duration::from_secs(20);
 
@@ -1037,17 +981,28 @@ pub(super) mod turbo_tests {
         count: usize,
         label: &str,
     ) -> Vec<Value> {
+        wait_for_calls(log, "session/prompt", count, label).await;
+        calls(log)
+    }
+
+    /// The calls of `method` that reached an ACP process, once there are `count` of them.
+    pub(in crate::agent::bot) async fn wait_for_calls(
+        log: &std::path::Path,
+        method: &str,
+        count: usize,
+        label: &str,
+    ) -> Vec<Value> {
         tokio::time::timeout(PROCESS_EXIT, async {
             loop {
-                let calls = calls(log);
-                if calls.iter().filter(|c| c["method"] == "session/prompt").count() >= count {
-                    return calls;
+                let of_method: Vec<Value> = calls(log).into_iter().filter(|c| c["method"] == method).collect();
+                if of_method.len() >= count {
+                    return of_method;
                 }
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("{label}: no prompt reached an ACP process"))
+        .unwrap_or_else(|_| panic!("{label}: no {method} reached an ACP process"))
     }
 
     async fn wait_for_exit(pid: u32) {
@@ -1088,7 +1043,9 @@ pub(super) mod turbo_tests {
         crate::chat::team::BotReply::with_access(access)
     }
 
-    fn group_turn(fixture: &TurboFixture, access: Access) -> GroupTurn {
+    /// A turn on a report held to `access` in a room of the fixture's bot, and the room's wait for its end, without which
+    /// the turn is dropped.
+    fn group_turn(fixture: &TurboFixture, access: Access) -> (GroupTurn, oneshot::Receiver<Result<Option<String>>>) {
         let group = format!("{}-room", fixture.actor.cfg.id);
         let mut group_cfg = crate::chat::calls::context::tests::bot(&group, "Room", &fixture.actor.cfg.cwd);
         group_cfg.kind = crate::store::BotKind::Group;
@@ -1097,29 +1054,132 @@ pub(super) mod turbo_tests {
         fixture.actor.hub.store.save_bot(&fixture.actor.cfg).expect("save group member");
         let lane = Lane::main(&group);
         let epoch = fixture.actor.hub.groups.start_test_epoch(&lane);
-        let (tx, _rx) = tokio::sync::oneshot::channel();
-        GroupTurn {
-            local_conversation: false,
+        let (reply, ends) = oneshot::channel();
+        let turn = GroupTurn {
             lane,
             asked: Asked {
-                kind: TurnKind::Request,
-                hold: crate::chat::team::Hold::message(access),
-                fallback: None,
-                title: None,
-                failed: false,
-                request: None,
-                delivers: None,
-                question: None,
+                kind: TurnKind::Report,
                 lead: None,
                 hops: 0,
+                hold: crate::chat::team::Hold::message(access),
+                follow_up: None,
             },
-            prompt: "a restricted room request".into(),
+            prompt: "a restricted room report".into(),
             shown: 0,
             epoch,
             fresh: false,
-            reply: tx,
+            reply,
             answers: Vec::new(),
+            page: None,
+        };
+        (turn, ends)
+    }
+
+    /// A room that asks a busy member again is answered once, by a turn that shows it all. What else waits there for that
+    /// member keeps its place.
+    #[tokio::test]
+    async fn a_rooms_next_ask_takes_the_place_of_its_last_and_of_nothing_else() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("asks");
+        let cfg = turbo_cfg("asks", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        let mut room = Vec::new();
+        for (kind, words) in [
+            (TurnKind::Report, "runs"),
+            (TurnKind::Room, "first ask"),
+            (TurnKind::Report, "report"),
+            (TurnKind::Mentioned, "mention"),
+            (TurnKind::FollowUp, "follow-up"),
+            (TurnKind::Room, "second ask"),
+        ] {
+            let (mut turn, ends) = group_turn(&fixture, Access::Allow);
+            (turn.asked.kind, turn.prompt) = (kind, words.into());
+            room.push(ends);
+            Box::pin(fixture.actor.on_cmd(Cmd::Group(Box::new(turn)), &done_tx)).await;
         }
+        let words =
+            |queued: &Queued| if let Queued::Group(turn) = queued { turn.prompt.clone() } else { String::new() };
+        let waiting: Vec<_> = fixture.actor.queue.iter().map(words).collect();
+        assert_eq!(waiting, ["report", "mention", "follow-up", "second ask"]);
+    }
+
+    /// A follow-up's turn in a room is marked as that follow-up's from its start to its end, however long the room waits.
+    #[tokio::test]
+    async fn a_group_turn_is_its_follow_ups_from_start_to_end() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("follow-up");
+        let cfg = turbo_cfg("follow-up", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
+        let (mut turn, _ends) = group_turn(&fixture, Access::Allow);
+        (turn.asked.kind, turn.asked.follow_up) = (TurnKind::FollowUp, Some(3));
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        fixture.actor.queue.push_back(Queued::Group(Box::new(turn)));
+        Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
+        let (hub, chat) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone());
+        assert_eq!(hub.routines.follow_up_chain(&chat), Some(3), "what it sets is the fourth in a row");
+        fixture.actor.complete_group(Ok(None), false);
+        assert_eq!(hub.routines.follow_up_chain(&chat), None);
+    }
+
+    /// Replies are heard once an agent has them, the bot's own or, with that one out of usage, the next in its list: a
+    /// restart resumes the turn on whichever runs it.
+    #[tokio::test]
+    async fn a_turn_on_replies_is_resumed_on_whichever_agent_runs_it() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("replies");
+        let mut cfg = turbo_cfg("replies", &dir, None, false);
+        cfg.fallbacks = vec![crate::store::Fallback {
+            backend: cfg.backend.clone(),
+            command: Some(format!("python3 -X utf8 -u '{}'", dir.join("turbo_acp.py").display())),
+            ..Default::default()
+        }];
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        let resumes = |actor: &Actor| Inflight::load(&actor.hub.store, &actor.cfg.id).is_some();
+        actor.queue.push_back(Queued::BotReply(reply(Access::Allow)));
+        Box::pin(actor.next_in_queue(&done_tx)).await;
+        assert!(actor.turn.is_some() && resumes(actor), "its agent has them");
+
+        let limit = codync_agent::acp::RpcError {
+            code: -32603,
+            message: "out of usage".into(),
+            kind: Some("rate_limit".into()),
+        };
+        assert!(Box::pin(actor.fall_back(&limit.into(), &done_tx)).await, "the next agent takes it");
+        assert!(actor.cfg.command.is_some() && resumes(actor), "the turn runs on the fallback");
+        assert!(matches!(actor.source(), crate::analytics::TurnSource::Bot), "it is still the replies' turn");
+    }
+
+    /// The user's message starts a thread's count over, and a restart in the middle of its turn keeps that, however far
+    /// its task came before.
+    #[tokio::test]
+    async fn a_threads_turn_goes_on_after_a_restart_as_far_into_its_chain_as_it_was() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("thread-chain");
+        let cfg = turbo_cfg("thread-chain", &dir, Some("owner"), false);
+        let mut fixture = turbo_test_actor(hub(), cfg.clone(), &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let hub = actor.hub.clone();
+        for cfg in [&turbo_cfg("owner", &dir, None, false), &cfg] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let task = json!({"id": "t", "title": "Docs", "brief": "x", "status": "working", "order": 0, "createdAt": 0,
+            "startedAt": 1, "thread": cfg.id, "hops": 7});
+        hub.store.kv_set("work.owner", &json!([task]).to_string()).expect("saved");
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        let into = |actor: &Actor| (actor.turn.is_some(), crate::chat::team::limit::hops(&hub, &cfg.id));
+        let lane = actor.lane.clone();
+        let typed = hub.add_entry(&lane, crate::store::EntryKind::User, 1, &json!({"text": "go on"})).expect("typed");
+        actor.start_turn(lane.clone(), &[typed.id], "go on", false, &done_tx).await.expect("starts");
+        assert_eq!(into(actor), (true, 0), "a chain of the user's");
+
+        // The next host has the task's count and the turn's row.
+        work::thread_turn_resumes(&hub, &cfg, 7);
+        actor.turn = None;
+        Box::pin(actor.resume_interrupted(lane, &done_tx)).await;
+        assert_eq!(into(actor), (true, 0), "the row says how far this turn is");
     }
 
     fn external_thread(owner: &mut TurboFixture, id: &str, level: Level) -> Lane {
@@ -1201,52 +1261,57 @@ pub(super) mod turbo_tests {
         let cfg = turbo_cfg("turbo-group", &dir, None, false);
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
-        let turn = group_turn(&fixture, access);
+        let (turn, _ends) = group_turn(&fixture, access);
         fixture.actor.queue.push_back(Queued::Group(Box::new(turn)));
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
         wait_for_exit(old).await;
         let log = wait_for_prompts(&fixture.log, 1, "restricted group").await;
-        assert_restricted(&log, "a restricted group request");
+        assert_restricted(&log, "a restricted group report");
     }
 
     #[tokio::test]
-    async fn a_group_request_held_to_ask_retires_turbo_before_its_prompt() {
+    async fn a_group_report_held_to_ask_retires_turbo_before_its_prompt() {
         Box::pin(assert_group_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
-    async fn a_group_request_held_to_auto_retires_turbo_before_its_prompt() {
+    async fn a_group_report_held_to_auto_retires_turbo_before_its_prompt() {
         Box::pin(assert_group_boundary(Access::Auto)).await;
     }
 
-    /// A side session that had to start new reads its conversation's older lines again, one of them held to Ask: the
-    /// process that started in Turbo for a free turn is replaced before it hears them.
+    /// A page's round gained words held to Ask since the side's last turn there: the process that started in Turbo for
+    /// a free turn is replaced before it reads them, in the same session.
     #[tokio::test]
-    async fn a_new_side_session_that_reads_held_words_again_is_held_before_its_prompt() {
+    async fn a_page_turn_that_reads_held_words_is_held_before_its_prompt() {
         crate::agent::init_runtime();
-        let dir = fixture_dir("rebuilt");
-        let cfg = turbo_cfg("turbo-rebuilt", &dir, None, false);
-        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
-        let turn = group_turn(&fixture, Access::Allow);
-        let (store, me) = (&fixture.actor.hub.store, fixture.actor.cfg.id.clone());
-        let mut talk = store.bot(&turn.lane.chat).expect("read").expect("the group").config;
-        talk.conversation = Some(crate::store::Conversation { peer: None, floor: None, origin: None });
-        store.save_bot(&talk).expect("a conversation");
+        let dir = fixture_dir("page");
+        let cfg = turbo_cfg("turbo-page", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
+        let old = pid(&fixture);
+        let page = group_turn(&fixture, Access::Allow).0.lane;
+        let (hub, me) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone());
+        let mut talk = hub.store.bot(&page.chat).expect("read").expect("the group").config;
+        talk.conversation = Some(crate::store::Conversation::default());
+        hub.store.save_bot(&talk).expect("a conversation");
+        hub.change_rounds(|c| {
+            let (round, _) = c.join(&page.chat, "other", &Levels::default())?;
+            // It had a turn in it, so its session goes on.
+            c.side(&page.chat, round.n, &me, |_, state| state.turns = 1)
+        })
+        .expect("a round");
         let held = json!({"text": "HELD WORDS", "final": true, "author": "other", "level": "ask"});
-        let answered = json!({"text": "heard", "final": true, "author": me});
-        for data in [held, answered] {
-            fixture.actor.hub.add_entry(&turn.lane, crate::store::EntryKind::Agent, 1, &data).expect("a line");
-        }
-        fixture.actor.queue.push_back(Queued::Group(Box::new(turn)));
+        hub.add_entry(&page, crate::store::EntryKind::Agent, 1, &held).expect("a line");
+        hub.add_entry(&page, crate::store::EntryKind::User, 1, &json!({"text": "go on"})).expect("a message");
+        fixture.actor.queue.push_back(Queued::Group(Box::new(rounds::on_users_words(&page.chat))));
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.next_in_queue(&done_tx).await;
-        let log = wait_for_prompts(&fixture.log, 1, "rebuilt prompt").await;
-        assert!(log.iter().any(|c| c["method"] == "session/new" && c["turbo"] == true), "it began free: {log:?}");
+        Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
+        wait_for_exit(old).await;
+        let log = wait_for_prompts(&fixture.log, 1, "a page's prompt").await;
         let prompt = log.iter().find(|c| c["method"] == "session/prompt").expect("a prompt");
-        assert!(prompt["params"].to_string().contains("HELD WORDS"), "read again: {prompt}");
-        assert_restricted(&log, "a rebuilt room prompt");
-        assert_eq!(fixture.actor.hub.ceilings.carried(&fixture.actor.cfg.id), Access::Ask);
+        assert!(prompt["params"].to_string().contains("HELD WORDS"), "it reads them: {prompt}");
+        assert_restricted(&log, "a page's turn");
+        assert_eq!(hub.ceilings.carried(&me), Access::Ask);
     }
 
     /// The user wrote to a thread whose task had just ended, while its actor still stopped the agent: the turn that
@@ -1267,43 +1332,6 @@ pub(super) mod turbo_tests {
             assert_eq!(hub.team.chain_hops("left-late").is_some(), next, "with a next actor: {next}");
             hub.stop_actor("left-late");
         }
-    }
-
-    /// What a conversation finds of its side's row at the moment it hears how the turn ended.
-    struct Hears {
-        hub: Arc<crate::hub::Hub>,
-        row: OnceLock<bool>,
-    }
-
-    impl std::task::Wake for Hears {
-        fn wake(self: Arc<Self>) {
-            self.row.get_or_init(|| crate::agent::shim::left_running(&self.hub.store, "shut-down"));
-        }
-    }
-
-    /// A conversation that finds a stopped side's row waits for the next host to go on with the turn (`group::speak`):
-    /// one whose agent stops with this host has none by the time the conversation hears that it failed.
-    #[tokio::test]
-    async fn a_conversation_hears_a_turn_failed_once_its_row_is_gone() {
-        use crate::agent::shim;
-        crate::agent::init_runtime();
-        let dir = fixture_dir("shut-down");
-        let cfg = turbo_cfg("shut-down", &dir, None, false);
-        let hub = hub();
-        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
-        let row: shim::Kept =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v6.json")).expect("a kept agent");
-        shim::save(&hub.store, "shut-down", &row).expect("the row as its turn ran");
-        fixture.actor.row = Some(String::new());
-        let (reply, mut ended) = tokio::sync::oneshot::channel();
-        fixture.actor.active_group = Some(GroupTurn { reply, ..group_turn(&fixture, Access::Allow) });
-        let conversation = Arc::new(Hears { hub, row: OnceLock::new() });
-        let waker = std::task::Waker::from(conversation.clone());
-        let waits = std::pin::Pin::new(&mut ended).poll(&mut std::task::Context::from_waker(&waker));
-        assert!(waits.is_pending(), "its turn runs");
-        fixture.actor.shut_down().await;
-        assert!(ended.await.expect("it hears how the turn ended").is_err(), "the turn failed");
-        assert_eq!(conversation.row.get(), Some(&false), "its row was gone as it heard");
     }
 
     async fn assert_thread_boundary(level: Level) {

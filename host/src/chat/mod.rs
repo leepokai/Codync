@@ -23,6 +23,7 @@ pub mod profile;
 pub mod prompt;
 pub mod reactions;
 pub mod replies;
+pub mod rounds;
 pub mod send;
 pub mod side;
 pub mod skills;

@@ -124,13 +124,16 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
 - In a group the user made, a turn reads the room's words only as far as its hold covers them: what a held turn says
   there carries its hold (`data.level`, `Actor::add`), and a freer turn reads that such a message is there, never its
   words (`group::covers`), which wait for a turn held as strictly. A [conversation](../features/conversations.md)'s side
-  session reads all of its conversation, every word: each turn of it is held to the level the rules give the other side,
-  read again at each turn (`conversation::level`, `Actor::side_hold`), and to the strictest level on the messages that
-  turn reads or quotes there (`group::raised`), the user's own turn too. This computer's own row holds each
-  of its turns again, so what a turn says there carries every level but the row.
-- An answer with `replyTo` in the matching conversation goes back at the level of the turn that gave it, a thread's as much as the side
-  session's (`Ceilings::answers_at`). To another computer, and on its message here, it carries only what others than its
-  asker said there, in the whole exchange: [answers between computers](permissions/answers-between-computers.md).
+  session reads every word of its [round](../features/conversations.md#rounds): each turn of it is held to the level the
+  rules give the other side, read again at each turn (`conversation::level`, `Actor::side_hold`), and to the strictest
+  level on what it reads or quotes there (`group::held_at`), the user's own turn too, or the round was held to
+  before (`Round::level`). Of earlier rounds it reads
+  [what its hold covers](../features/conversations/questions.md#what-a-fork-reads). This computer's own row holds each
+  of its turns again, elsewhere from the first in a round that reads something under it (`SideState::own_row`), so what a
+  turn says there carries every level but the row.
+- An answer goes back at the level of its question and of what others than whoever asked had said in the round by then
+  (`rounds::Heard`), a thread's as much as a side session's. To another computer it carries only the second:
+  [answers between computers](permissions/answers-between-computers.md).
 - Work a turn leaves running in the background holds the turn its agent later begins about it as that turn was held
   (`inflight::background_hold`), whatever ran in between and after a host restart.
 - A conversation is with one party: two clients of a cloud assistant behind one computer's address, or one address in
@@ -160,24 +163,23 @@ Every way another party's words reach a turn, and what holds the turn for them:
 |---|---|---|
 | Messages in a thread, batched or after a restart | `data.level` on each | `entries_hold` → `turn_carried` |
 | A message steered into a running turn | `data.level` | `join_hold`; a stricter one waits for a turn of its own |
-| Replies, reports, answers to a question | the turn that gave them (`answers_at`); from another computer, its letter's and the rule for it | `turn_carried`, one level a batch |
-| A conversation's lines, and what they quote | the level on each, the conversation's rules now | `group::raised` → `active_group`; `side_hold` |
+| Reports, and answers to a question | the turn that gave a report; [its question's and what others had said](permissions/answers-between-computers.md) for an answer; the rules now | `turn_carried`, one level a batch; on a page `rounds::ready` |
+| A round's lines, and what they quote | the level on each, the round's so far, the rules now | `rounds::ready` (`group::held_at`) → `active_group`; `side_hold` |
 | The same lines read again by a new session (a lost session, a fallback agent) | as above | `settle_session` |
 | A group's lines | the level on each | not read when stricter (`group::covers`) |
-| A turn resumed or taken over by the next host | `Inflight::hold`, stopped and resumed instead when its row is lower now (`row_lowered`); a conversation's turn is never taken over | `turn_carried`, held by `begin_task_source` |
+| A turn resumed or taken over by the next host | `Inflight::hold`, stopped and resumed instead when its row is lower now (`row_lowered`); a conversation's turn: its round's level, the rules now | `turn_carried`, held by `begin_task_source`; `restore_side` |
 | A turn the agent begins itself | `background_hold`, and the turn before it | `turn_carried` |
 | A recap for another agent, or of its home's chat for a session that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) | none needed: only what an agent here already heard (`main_messages`), which a fork would hold too | – |
 | A compaction's summary | none needed: the same session's words | – |
-| News of a conversation in the bot's own chat | words from below Allow are left out (`conversation::remember`) | – |
 | A conversation's conclusion in its home, an answer the chat asked for in its own words among them | the strictest of the turns that said it and the rules now (`Conclusion::level`) | none: [framed, not held](../features/conversations.md#below-allow-framed-not-held) |
 
 ## Host tools under a ceiling
 
 A turn under a ceiling calls only the host tools in `UNDER_CEILING` (`host/src/chat/team/ceilings.rs`):
-`send_message`, `send_file`, `request_decision`, `react`, `publish_artifact`, and tools that only read (`list_*`,
-`work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`), and the messaging tools
-`send_message` to `coordinator` and `send_message` to `bot:<id>`: their own rules check them, and they carry the turn's level on (a
-conversation a held side session opens keeps it as its floor). Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
+`send_file`, `request_decision`, `react`, `publish_artifact`, tools that only read (`list_*`,
+`work_status`, `recall_task`, `read_progress`, `search_memory`, `search_history`, `read_memory`), and `send_message`: its
+own rules check it, and it carries the turn's level on (it holds the round the words join or open; [some agents nothing
+can hold](permissions/agents-nothing-can-hold.md)). Every other tool (`edit_memory`, routines, follow-ups, dev servers, the bot's profile, skills or fallbacks) is
 refused, and so is any tool added later until it is listed. The check runs on every bot tool call
 (`api::bots::call`, `Ceilings::check_tool`). A thread's own `send_message` to `thread:<taskId>` and `work_status` carry the sender's level
 rather than being blocked by `Ceilings::check_tool`.
@@ -193,7 +195,7 @@ Between threads of one bot (`work::peer`, [details](../features/work.md#who-talk
 - Every working thread of a bot can message every other working thread of that bot (`send_message` to `thread:<taskId>`). The message opens
   (or continues) the two threads' conversation: the recipient answers from a side session forked from its own session,
   whose turn runs at `min(sender level, recipient mode)`; the recipient thread itself is never held by it. The answer
-  comes back to the sender at that level, and what the conversation settles on goes home to the recipient thread as
+  comes back to the sender at that level, and what the side session hands on goes home to the recipient thread as
   words of its own.
 - Between two outside apps' threads the user may add an [access rule](../features/codync-network.md#access-rules)
   `app:X → app:Y`: it joins the `min`, and at Read or Deny closes that direction, answers included (`app_rule`). It
@@ -277,4 +279,4 @@ path as other entries. Only the originating side receives its deliverable conclu
 
 ## Conversation submissions
 
-The host checks the side identity, live turn, conversation membership and current direction before accepting `report_conclusion`. No recipient is accepted. At settlement the strictest of the current level and the submitting turns' levels applies.
+The host checks the side identity, live turn, conversation membership and current direction before accepting `report_conclusion`. No recipient is accepted. As the round ends, the strictest of the current level and the submitting turns' levels applies.

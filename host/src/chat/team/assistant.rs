@@ -14,12 +14,10 @@ mod replies;
 
 use super::control::clients::{Inbox, Principal};
 use super::control::tasks::{Shape, Work};
-use super::{
-    Back, Message, MessageLifetime, RequestStatus, Side, check_message, directory, recipient_bot, remote,
-    request_prompt,
-};
+use super::{Message, RequestStatus, Side, check_message, directory, recipient_bot, remote};
 use crate::access::{self as rules, Level, Row, Sender};
 use crate::analytics::ToolOutcome;
+use crate::chat::rounds::{self, Ask};
 use crate::chat::work::external::{Asked, StartedBy};
 use crate::chat::work::{SEND, peer};
 use crate::hub::Hub;
@@ -28,12 +26,14 @@ use crate::network::addresses::{Addresses, session_holder};
 use crate::network::sessions::{Caller, Live, Mail, Session};
 use crate::remote::cloud::{self, CloudStatus};
 use crate::store::BotConfig;
+use crate::store::rounds::{Back, Lead, Levels, Via};
 use anyhow::{Result, anyhow, bail};
 use codync_network::{Access, AgentKind};
 pub(crate) use renamed::is_old_name;
 pub use replies::Replies;
 use replies::read_replies;
 pub(super) use replies::{Reply, answered, cancelled};
+pub(in crate::chat) use replies::{question_answered, relist};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -47,7 +47,7 @@ pub(crate) const HANDLE: &str = "cloud-assistant";
 
 /// An assistant app's id in a bot's chat (`sourceBotId`) and whose replies are whose: short, and without the URL its
 /// client id is.
-fn cloud_id(client: &str) -> String {
+pub(super) fn cloud_id(client: &str) -> String {
     use sha2::{Digest, Sha256};
     let hex = crate::chat::files::digest_hex(&Sha256::digest(client.as_bytes()));
     format!("cloud:{}", &hex[..16])
@@ -599,14 +599,20 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, message: Message<'_>) -> Result<
     if !level.sends() {
         return Err(closed(&target.name, level));
     }
-    let access = level.access();
     let (source, name) = (asker.id.as_str(), asker.name.as_str());
     let rule = crate::store::PeerRule::Sender { from: asker.sender.word() };
     let from = hub.network.handle_of(&target.id).unwrap_or_else(|| target.id.clone());
-    let to = Question { to: &target, name: &target.name, from: &from, floor: Access::Allow, text: message };
-    let request = ask(hub, &asker.inbox(), Side::Peer { id: source, name, rule: &rule }, &to, |request| {
-        request_prompt(&asker.who, name, source, request, access, message)
-    })?;
+    let lead = Lead::Request { who: asker.who.clone(), name: name.to_owned(), handle: source.to_owned() };
+    let words = Words {
+        to: &target,
+        name: &target.name,
+        from: &from,
+        text: message,
+        via: Via::ToBot,
+        lead,
+        level: Access::Allow,
+    };
+    let request = ask(hub, &asker.inbox(), Side::Peer { id: source, name, rule: &rule }, words)?;
     Ok(json!({
         "requestId": request, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         // interface-text-ok: the assistant or agent session that called reads it
@@ -614,46 +620,49 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, message: Message<'_>) -> Result<
     }))
 }
 
-/// Whom an outside party asks, and what.
-struct Question<'a> {
-    /// The bot asked, or the thread.
+/// What an outside party asks a bot or a thread here.
+struct Words<'a> {
     to: &'a BotConfig,
-    /// As the asker's requests list it.
+    /// The recipient as the asker's requests list it.
     name: &'a str,
     /// The address its reply is from.
     from: &'a str,
-    /// What the asker held itself to, below its rules (`Conversation::floor`).
-    floor: Access,
     text: &'a str,
+    via: Via,
+    lead: Lead,
+    /// What the asker held itself to, below its rules: the round's level is as strict.
+    level: Access,
 }
 
-/// Opens a request of `party`'s in its conversation with a bot or a thread here, which answers it from its side session
-/// there with what `prompt` asks (given the request's id); the reply goes to `inbox`. The request's id.
-fn ask(
-    hub: &Arc<Hub>,
-    inbox: &Inbox,
-    party: Side<'_>,
-    asked: &Question<'_>,
-    prompt: impl FnOnce(&str) -> String,
-) -> Result<String> {
-    let Question { to, name, from, floor, text } = *asked;
+/// `party` asks a bot or a thread here, on their page; what comes of it goes to `inbox`
+/// ([`replies::question_answered`]). The request's id.
+fn ask(hub: &Arc<Hub>, inbox: &Inbox, party: Side<'_>, words: Words<'_>) -> Result<String> {
+    let Words { to, name, from, text, via, lead, level } = words;
     let request = uuid::Uuid::new_v4().to_string();
-    let back = Back::Assistant { request: request.clone() };
-    let mut lifetime = MessageLifetime::new(hub, &request, text, back, name, 1);
-    let conversation = super::conversation::between(hub, to, party, floor)?;
-    let new = super::conversation::New {
+    let page = super::conversation::between(hub, to, party)?;
+    super::runs(hub, to)?;
+    // Listed before it is asked: an outcome as quick as a refusal finds it.
+    remote::keep_reply(hub, Reply::queued(&inbox.asker, &inbox.mailbox, &request, name, from, text))?;
+    let back = Back::Mailbox { asker: inbox.asker.clone(), mailbox: inbox.mailbox.clone(), signed: from.to_owned() };
+    let ask = Ask {
         id: &request,
+        page: &page.id,
         from: party,
         to: Side::Bot(to),
+        name,
         text,
+        via,
+        lead: Some(lead),
+        back,
+        place: None,
+        serves: None,
         hops: 1,
-        origin: None,
-        others: None,
-        asker: None,
+        levels: Levels::of_others(level),
+        waiter: None,
+        letter: None,
+        cap: None,
     };
-    lifetime.entry = Some(super::conversation::open(hub, &conversation.id, &new)?);
-    remote::keep_reply(hub, Reply::queued(&inbox.asker, &inbox.mailbox, &request, name, from, text))?;
-    lifetime.deliver(&to.id, &conversation.id, prompt(&request))?;
+    rounds::ask(hub, &ask).inspect_err(|_| hub.assistant.take(&request))?;
     Ok(request)
 }
 
@@ -673,9 +682,16 @@ pub(super) fn ask_thread(
     text: &str,
 ) -> Result<String> {
     let (id, name, rule) = party(hub, by)?;
-    let floor = by.limit.unwrap_or(Level::Allow).ceiling();
-    let to = Question { to: &told.thread, name: &told.title, from: &thread_address(task), floor, text };
-    ask(hub, inbox, Side::Peer { id: &id, name: &name, rule: &rule }, &to, |_| told.lead.clone())
+    let words = Words {
+        to: &told.thread,
+        name: &told.title,
+        from: &thread_address(task),
+        text,
+        via: Via::ToThread,
+        lead: Lead::Words { prompt: told.lead.clone() },
+        level: by.limit.unwrap_or(Level::Allow).ceiling(),
+    };
+    ask(hub, inbox, Side::Peer { id: &id, name: &name, rule: &rule }, words)
 }
 
 /// What `send_message` takes to write to the thread of `task`, and what its replies are from.

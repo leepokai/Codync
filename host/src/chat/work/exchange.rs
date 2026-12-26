@@ -57,14 +57,13 @@ pub(super) fn assigned(hub: &Hub, group: &str, bot: &str, task: &Task) -> Result
 
 pub(super) fn reported(hub: &Hub, group: &str, task: &Task, report: &Report) -> Result<()> {
     if let Some(thread) = task.thread.as_deref() {
-        let (source, words) = if report.stayed_done {
-            let source = format!("{}:resume-failed:{}", task.id, task.started_at.unwrap_or(task.created_at));
-            (source, super::prompts::report_words(report))
+        let words = if report.stayed_done {
+            super::prompts::report_words(report)
         } else {
-            let source = format!("{}:{}", task.id, task.ended_at.unwrap_or(task.created_at));
-            let words = report.outcome.as_ref().unwrap_or_else(|reason| reason).clone();
-            (source, words)
+            report.outcome.as_ref().unwrap_or_else(|reason| reason).clone()
         };
+        // Handed out again after a restart, it is there already.
+        let source = format!("{}:{}", task.id, report.at);
         mirror(hub, group, thread, &source, "report", &words, report.access())?;
     }
     Ok(())
@@ -85,7 +84,7 @@ fn with_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mut Task) -> R
         };
         task.capsule = conversation::link(hub, &thread.id, hub.store.max_turn(&thread.id), &link);
         if let Some(row) = &task.capsule {
-            conversation::mark(hub, row, RequestStatus::Sent, |_| false);
+            conversation::mark(hub, row, RequestStatus::Sent);
         }
     }
     Ok(talk)

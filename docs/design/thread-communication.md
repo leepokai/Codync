@@ -142,8 +142,8 @@ straight:
 - **Right: the host delivers directly.** A message from one thread to another is a request of their conversation
   ([work](../features/work.md#threads-talking-to-each-other)): the host forks the receiver's session into a side
   session (`groupchat-<conv>.<thread>`) and prompts it over ACP, and that side session's reply goes back to the
-  sender, whose task waits for it; the receiving thread's own turn is never interrupted, and what the conversation
-  settles on reaches it as words at its next step (`_session/steering` into a running turn, or its next prompt,
+  sender, whose task waits for it; the receiving thread's own turn is never interrupted, and what its side session hands
+  on reaches it as words at its next step (`_session/steering` into a running turn, or its next prompt,
   `agent/bot/steer.rs`). Nothing goes over a network, a mailbox or a hook. codync-network exists for the
   agents the host does *not* run: bots on other computers (a letter over iroh, turned into a bot request there) and
   coding agents the user started themselves (Claude Code, Codex and the rest, which get a mailbox they read with

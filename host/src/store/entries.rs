@@ -4,7 +4,7 @@ use super::model::{Entry, EntryKind, Lane, side_ids};
 use super::{Store, logged, next_rev, now_ms};
 use crate::LockExt;
 use anyhow::{Result, ensure};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::Value;
 use std::fmt::Write as _;
 
@@ -35,6 +35,15 @@ const LIVE_CHAT: &str = "WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id = ?2 AND 
 pub(super) const NOT_REMOVED: &str = "json_extract(data, '$.removed') IS NOT 1";
 /// Leaves out a `/side` question (`chat::side`): an aside no bot, session, memory or room reads.
 const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
+/// What was said on a conversation's page, as its reader sees it: messages, and the display copies of what a thread was
+/// handed and came to (`work::exchange`).
+pub(super) const SPOKEN: &str = "json_extract(data, '$.removed') IS NOT 1 AND json_extract(data, '$.side') IS NOT 1 \
+    AND (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1) \
+         OR (kind = 'notice' AND json_type(data, '$.exchange') = 'text'))";
+/// A chat's messages: the user's words and final replies, without what they took back or asked aside. The kind comes
+/// first, so no tool call's data is parsed for it.
+const MESSAGE: &str = "kind IN ('user', 'agent') AND json_extract(data, '$.removed') IS NOT 1 \
+    AND json_extract(data, '$.side') IS NOT 1 AND (kind = 'user' OR json_extract(data, '$.final') = 1)";
 /// An approval or choice card still waiting: what a thread's cards are to its bot and apps, and what a restart expires.
 pub(super) const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
   OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')";
@@ -91,6 +100,27 @@ pub(super) fn waiting_cards_sql() -> String {
     format!("SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {WAITING_CARD} ORDER BY seq")
 }
 
+/// Adds the entry `id` in a transaction of the caller's own, and answers it as a read gives it. Refused once the chat
+/// was deleted.
+pub(super) fn insert(
+    tx: &Transaction<'_>,
+    id: &str,
+    lane: &Lane,
+    kind: EntryKind,
+    turn: i64,
+    data: &Value,
+) -> Result<Entry> {
+    let added = tx.execute(
+        &format!(
+            "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 {LIVE_CHAT}"
+        ),
+        params![id, lane.chat, next_rev(tx)?, kind.as_str(), turn, data.to_string(), now_ms()],
+    )?;
+    ensure!(added == 1, "the chat was deleted");
+    Ok(tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry)?)
+}
+
 impl Store {
     pub fn insert_entry(&self, lane: &Lane, kind: EntryKind, turn: i64, data: &Value) -> Result<Entry> {
         let c = self.db.locked();
@@ -135,13 +165,7 @@ impl Store {
             {
                 return Ok((entry, false));
             }
-            let rev = next_rev(tx)?;
-            let now = now_ms();
-            let added = tx.execute(&format!("INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?7, ?5, ?6, ?6 {LIVE_CHAT}"),
-                params![id, lane.chat, rev, kind.as_str(), data.to_string(), now, turn])?;
-            ensure!(added == 1, "the chat was deleted");
-            let entry = tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?"), [id], row_entry)?;
-            Ok((entry, true))
+            Ok((insert(tx, id, lane, kind, turn, data)?, true))
         })
     }
 
@@ -177,7 +201,7 @@ impl Store {
     }
 
     pub(super) fn write_entries_kv(
-        tx: &rusqlite::Transaction<'_>,
+        tx: &Transaction<'_>,
         entries: &[(String, Value)],
         delete: &[String],
         set: &[(String, String)],
@@ -582,9 +606,7 @@ impl Store {
     pub fn exchange_anchor(&self, group: &str, through: i64) -> Result<Option<Entry>> {
         let db = self.db.locked();
         let sql = format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id=?1 AND seq<=?2 AND {NOT_REMOVED} AND {NOT_SIDE}
-            AND (kind='user' OR (kind='agent' AND json_extract(data,'$.final')=1)
-                OR (kind='notice' AND json_type(data,'$.exchange')='text')) ORDER BY seq DESC LIMIT 1"
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq <= ?2 AND {SPOKEN} ORDER BY seq DESC LIMIT 1"
         );
         Ok(db.query_row(&sql, params![group, through], row_entry).optional()?)
     }
@@ -608,14 +630,19 @@ impl Store {
     pub fn messages_through(&self, lane: &Lane, after_seq: i64, through: i64, limit: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND seq <= ?4 AND {NOT_REMOVED} AND {NOT_SIDE} AND
-               (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND seq <= ?4 AND {MESSAGE}
              ORDER BY seq DESC LIMIT ?3"
         ))?;
         let mut rows: Vec<Entry> =
             st.query_map(params![lane.chat, after_seq, limit, through], row_entry)?.collect::<rusqlite::Result<_>>()?;
         rows.reverse();
         Ok(rows)
+    }
+
+    /// How many of [`Self::messages_after`]'s messages there are in `lane` after `after_seq` and before `before_seq`.
+    pub fn count_messages(&self, lane: &Lane, after_seq: i64, before_seq: i64) -> Result<i64> {
+        let sql = format!("SELECT COUNT(*) FROM entries WHERE bot_id = ?1 AND seq > ?2 AND seq < ?3 AND {MESSAGE}");
+        Ok(self.db.locked().query_row(&sql, params![lane.chat, after_seq, before_seq], |r| r.get(0))?)
     }
 
     /// The newest `limit` tool calls of the work done in `lane` after `after_seq`, newest first: what a handoff's
@@ -673,38 +700,6 @@ impl Store {
         logged("last reply", row.optional()).flatten()
     }
 
-    /// The requests between bots still open (their message in the conversation), oldest first, which
-    /// `chat::team::restart` settles at start.
-    pub fn open_requests(&self) -> Result<Vec<Entry>> {
-        self.requests_where("json_extract(data, '$.request.status') IN ('queued', 'sent')")
-    }
-
-    /// Requests whose outcome their asker's turn never took (`relaying`), oldest first.
-    pub fn unrelayed_replies(&self) -> Result<Vec<Entry>> {
-        self.requests_where("json_extract(data, '$.request.relaying') = 1")
-    }
-
-    /// The rows of threads' questions to their bot's chat (`chat::work::ask_chat`) the last host left open.
-    pub fn open_asks(&self) -> Result<Vec<Entry>> {
-        self.entries_where(
-            "notice",
-            "json_extract(data, '$.conversation.lead') = 'asked' \
-             AND json_extract(data, '$.conversation.status') IN ('queued', 'sent')",
-        )
-    }
-
-    fn requests_where(&self, condition: &str) -> Result<Vec<Entry>> {
-        self.entries_where("agent", condition)
-    }
-
-    // ponytail: scans entries without an index, once per host start.
-    fn entries_where(&self, kind: &str, condition: &str) -> Result<Vec<Entry>> {
-        let c = self.db.locked();
-        let mut st =
-            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE kind = '{kind}' AND {condition} ORDER BY seq"))?;
-        Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
-    }
-
     /// The user's messages left `queued` behind a turn by the last host, oldest first: the next host hands them to
     /// their bots again (`chat::messages::hand_on_queued`), since the queue itself lived in the last one's memory. Not
     /// a removed copy: one written again below a *New session* divider is in the chat as its newer entry.
@@ -753,8 +748,8 @@ impl Store {
     /// how many. These stay open: Codync's own actions' (rows of theirs, `crate::actions::restore`), `request_decision`'s
     /// (its answer is the bot's next message, `Actor::reopen_card`), a plan's start (the host answers it alone) and the
     /// `kept` cards of an agent the next host takes over, whose requests come again to them. The user's queued messages
-    /// stay queued ([`Self::queued_at_start`]); requests between bots are left to `chat::team::restart`, which sends
-    /// them again or tells their senders.
+    /// stay queued ([`Self::queued_at_start`]); what one side of a conversation asked another is left to
+    /// `chat::rounds::restore`, which asks it again or tells whoever asked.
     pub fn expire_pending_but(&self, kept: &std::collections::HashSet<String>) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();

@@ -2409,6 +2409,7 @@ async fn a_fork_may_answer_from_the_users_chat_at_every_level() {
 }
 
 /// A turn on `page` on the user's words there, for whichever side takes it up.
+#[cfg(unix)] // Only the scripted agents of the Unix tests take one up.
 pub fn on_users_words(page: &str) -> GroupTurn {
     Turn::new(Cause::User, None, 0).on(page, 0).0
 }

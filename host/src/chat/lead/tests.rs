@@ -123,14 +123,14 @@ async fn a_lead_gives_up_the_role_and_a_restart_makes_no_new_one() {
     let bot = |name: &str| f.hub.create_bot(f.cfg(name)).unwrap()["id"].as_str().unwrap().to_owned();
     let (lead, other) = (bot("Boss"), bot("Other"));
     set(&f.hub, &lead).unwrap();
-    remove(&f.hub, &lead).unwrap();
+    assert!(remove(&f.hub, &lead).unwrap());
     assert_eq!(id(&f.hub.store).unwrap(), None);
     ensure(&f.hub).await.unwrap();
     assert_eq!(id(&f.hub.store).unwrap(), None, "the host makes no lead the user didn't want");
     f.hub.update_bot(&json!({"id": lead, "hidden": true})).expect("it is a bot like any other");
 
     set(&f.hub, &other).unwrap();
-    remove(&f.hub, &lead).unwrap();
+    assert!(!remove(&f.hub, &lead).unwrap(), "it no longer led");
     assert_eq!(id(&f.hub.store).unwrap().as_deref(), Some(other.as_str()), "a lead picked meanwhile stays");
     assert!(remove(&f.hub, "gone").is_err(), "an unknown bot");
     f.shutdown().await;

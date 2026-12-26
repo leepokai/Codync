@@ -81,8 +81,8 @@ pub fn set(hub: &Hub, bot: &str) -> Result<()> {
 }
 
 /// Takes the role from `bot` and gives it to none: the user's choice (`removeLead`), never a bot's. Everything else of
-/// the bot stays, its check-in included. Nothing changes when `bot` no longer leads.
-pub fn remove(hub: &Hub, bot: &str) -> Result<()> {
+/// the bot stays, its check-in included. Nothing changes when `bot` no longer leads (false).
+pub fn remove(hub: &Hub, bot: &str) -> Result<bool> {
     // First, so a restart right after never makes a new lead.
     mark_had(&hub.store)?;
     hub.remove_lead(bot)

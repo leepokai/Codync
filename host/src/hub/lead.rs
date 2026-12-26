@@ -21,19 +21,19 @@ impl Hub {
     }
 
     /// Makes `id` an ordinary bot again, leaving the computer without a lead (`chat::lead::remove`). Only `id` gives
-    /// the role up: when another app just made a different bot the lead, that pick stays.
-    pub(crate) fn remove_lead(&self, id: &str) -> Result<()> {
+    /// the role up: when another app just made a different bot the lead, that pick stays. Whether `id` led.
+    pub(crate) fn remove_lead(&self, id: &str) -> Result<bool> {
         let changed = {
             let _g = self.emit_lock.locked();
             let mut row = self.store.bot(id)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
             if !row.config.lead {
-                return Ok(());
+                return Ok(false);
             }
             row.config.lead = false;
             self.save_roles(vec![row.config])?
         };
         self.emit_roles(&changed);
-        Ok(())
+        Ok(true)
     }
 
     fn emit_roles(&self, changed: &[String]) {

@@ -9,10 +9,10 @@ import type { BotStore } from '../store/bot-store'
 export function leadItems(bot: Bot, store: BotStore): MenuItem[] {
   if (bot.lead) {
     if (!store.canRemoveLead) return []
-    return [{ title: 'Remove as lead agent', detail: 'Its routines, like Check in, keep running', icon: 'star.slash', action: () => store.removeLead(bot) }]
+    return [{ title: 'Remove as lead agent', detail: 'Its routines, like Check in, keep running', icon: 'star.slash', action: () => store.lead.take(bot) }]
   }
   if (isGroup(bot) || !store.hasLeadChoice) return []
-  return [{ title: 'Make lead agent', icon: 'star', action: () => store.setLead(bot) }]
+  return [{ title: 'Make lead agent', icon: 'star', action: () => store.lead.give(bot) }]
 }
 
 /** Whether a bot row offers Delete: the lead's waits for its computer's answer (`hasLeadChoice`). */

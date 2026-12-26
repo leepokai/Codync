@@ -4,12 +4,12 @@ import type { Bot } from '@shared/models'
 import type { BotStore } from '../store/bot-store'
 import { leadItems, offersDelete, voiceTarget } from './lead-menus.ts'
 
-/** A computer's store as the menus read it, logging the bots made lead. */
+/** A computer's store as the menus read it, logging the bots given and taken the role. */
 function computer(hasLeadChoice = true, canRemoveLead = hasLeadChoice) {
   const made: string[] = []
   const removed: string[] = []
   const store = {
-    hasLeadChoice, canRemoveLead, setLead: (bot: Bot) => made.push(bot.id), removeLead: (bot: Bot) => removed.push(bot.id),
+    hasLeadChoice, canRemoveLead, lead: { give: (bot: Bot) => made.push(bot.id), take: (bot: Bot) => removed.push(bot.id) },
   } as unknown as BotStore
   return { store, made, removed }
 }

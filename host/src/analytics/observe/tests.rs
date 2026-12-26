@@ -120,6 +120,10 @@ fn settings_routines_screen_and_devices() {
             Some((Event::LeadChanged, json!({"action": action, "outcome": "changed", "client": "local"})))
         );
     }
+    let (event, p) = props("removeLead", &json!({"botId": "b"})).expect("tracked");
+    let Value::Object(p) = p else { unreachable!() };
+    assert!(answered(event, p.clone(), &json!({"removed": true})).is_some());
+    assert!(answered(event, p, &json!({"removed": false})).is_none(), "another bot already led");
     assert_eq!(
         props("setRoutineEnabled", &json!({"botId": "b", "id": "r", "enabled": false})),
         Some((Event::RoutineToggled, json!({"enabled": false, "client": "local"})))

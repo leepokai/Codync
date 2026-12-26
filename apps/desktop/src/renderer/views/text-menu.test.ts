@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TextMenuTarget } from '../../shared/ipc.ts'
-import { textMenuItems } from './text-menu.ts'
+import { terminalMenuItems, textMenuItems } from './text-menu.ts'
 
 const everything: TextMenuTarget['can'] = { cut: true, copy: true, paste: true, select_all: true }
 
 /** The menu's titles, a `—` where a divider starts a part; the dimmed ones; and what each row did. */
-function menu(found: Partial<TextMenuTarget>) {
+function menu(found: Partial<TextMenuTarget>, rows = textMenuItems) {
   const did: string[] = []
-  const items = textMenuItems({ x: 0, y: 0, misspelled: '', suggestions: [], can: everything, ...found }, {
+  const items = rows({ x: 0, y: 0, misspelled: '', suggestions: [], can: everything, ...found }, {
     replace: (word) => did.push(`replace ${word}`),
     learn: () => did.push('learn'),
     edit: (command) => did.push(command),
@@ -43,4 +43,12 @@ test('anywhere else in a field the menu has only the editing commands, dimmed wh
   const { titles, dimmed } = menu({ can: { cut: false, copy: false, paste: true, select_all: false } })
   assert.deepEqual(titles, ['Cut', 'Copy', 'Paste', 'Select all'])
   assert.deepEqual(dimmed, ['Cut', 'Copy', 'Select all'])
+})
+
+test('a terminal offers Copy, dimmed with nothing selected in it, and Paste', () => {
+  const { titles, dimmed, items, did } = menu({ can: { cut: true, copy: false, paste: true, select_all: true } }, terminalMenuItems)
+  assert.deepEqual(titles, ['Copy', 'Paste'])
+  assert.deepEqual(dimmed, ['Copy'])
+  items[1]?.action?.()
+  assert.deepEqual(did, ['paste'])
 })

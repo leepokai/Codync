@@ -5,7 +5,7 @@
 //! running still calls through the earlier version's `codync-host mcp`.
 //!
 //! Bringing a large database up to date can outlast the 30 s in which an updater of 2.64.3 or older wants the new host's
-//! version from `/health`, or it puts the old one back. So an upgrade still going after [`HELD`] answers with it, and
+//! version from `/health`, or it puts the old one back. So a host still at it [`HELD`] after it came up answers with it, and
 //! `starting` beside it. Up to then a failed upgrade ends the host while the updater can still go back.
 
 use super::http::is_loopback;
@@ -24,7 +24,7 @@ use tower::ServiceExt;
 #[derive(Clone, Default)]
 pub struct Startup(Arc<SetOnce<Router>>, Arc<OnceLock<Upgrade>>);
 
-/// How long an upgrade goes on before `/health` answers for it: half of what those updaters wait.
+/// How long a host that upgrades is up before `/health` answers for it: half of what those updaters wait.
 const HELD: Duration = Duration::from_secs(15);
 
 /// The database is being brought up to date.
@@ -47,12 +47,8 @@ impl Startup {
         }
     }
 
-    /// The database of the host before is brought up to date from now on, on computer `computer`.
-    pub fn upgrading(&self, computer: &str) {
-        self.upgrading_since(computer, Instant::now());
-    }
-
-    fn upgrading_since(&self, computer: &str, since: Instant) {
+    /// This host, on computer `computer` and up since `since`, brings the database of the one before up to date.
+    pub fn upgrading(&self, computer: &str, since: Instant) {
         let _ = self.1.set(Upgrade { since, computer: computer.to_owned() });
     }
 
@@ -116,7 +112,7 @@ mod tests {
     async fn an_updater_hears_from_a_host_whose_upgrade_takes_long() {
         let health = async |since: Instant, query: &str| {
             let startup = Startup::default();
-            startup.upgrading_since("mac", since);
+            startup.upgrading("mac", since);
             let url = serve(&startup).await;
             reqwest::get(format!("{url}/health{query}")).await.expect("an answer")
         };

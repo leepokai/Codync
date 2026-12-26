@@ -676,6 +676,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     // Answers at once, `starting` until the API is ready: a slow start (many bots) isn't a host that doesn't answer.
     // Peer addresses: some settings may only be changed from this computer.
     let startup = api::Startup::default();
+    let up_since = std::time::Instant::now();
     let app = startup.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
     let mut server = tokio::spawn(axum::serve(listener, app).into_future());
     // Logging isn't up yet, so a failure has nowhere to go: `logging::rotate_loop` looks again at once and tells.
@@ -690,7 +691,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let (store, host_id, token) = open_store()?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;
     // The port is this host's now, so no older host still reads or writes what this takes over.
-    let upgraded = upgrade(&store, &startup, &identity.computer_id())?;
+    let upgraded = upgrade(&store, || startup.upgrading(&identity.computer_id(), up_since))?;
     write_token_file(&token)?;
     let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
     // Looked up now, so the first client already reads the real answer.
@@ -735,15 +736,15 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     std::process::exit(0)
 }
 
-/// Brings an older host's database up to date, telling the updater that waits for this host. Answers the schema it had
+/// Brings an older host's database up to date, `tell`ing the updater that waits for this host first. Answers the schema it had
 /// and how long it took; none when it was up to date.
-fn upgrade(store: &store::Store, startup: &api::Startup, computer: &str) -> Result<Option<(i64, Duration)>> {
+fn upgrade(store: &store::Store, tell: impl FnOnce()) -> Result<Option<(i64, Duration)>> {
     let Some(from) = store.older()? else {
         store.take_over()?;
         return Ok(None);
     };
     let started = std::time::Instant::now();
-    startup.upgrading(computer);
+    tell();
     tracing::info!(from, to = store::SCHEMA, "bringing the database up to date");
     store.take_over()?;
     let took = started.elapsed();

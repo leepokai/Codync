@@ -125,6 +125,24 @@ pub(super) fn bring_up(c: &Connection) -> Result<()> {
     drop_room_threads(c)?;
     ensure_ticket_level(c)?;
     codync_mem::schema::migrate(c)?;
+    index_chats(c)
+}
+
+/// The indexes for what every bot event and the hourly sweep read. Building one reads every chat, minutes on a slow
+/// disk, so an older host's database gets its new ones here, not in [`Store::open`].
+fn index_chats(c: &Connection) -> Result<()> {
+    let (recalled, waiting) = (super::entries::RECALLED, super::entries::WAITING_CARD);
+    let (unread, content_rev) = (super::entries::UNREAD_MESSAGE, super::entries::CONTENT_REV);
+    let thread_of = super::bots::THREAD_OF;
+    // The last three serve what every bot event reads (`Store::badge`, `waiting_cards`, `thread_bots_of`): without
+    // them each event reads the whole chat and every bot's threads (#1117).
+    c.execute_batch(&format!(
+        "CREATE INDEX IF NOT EXISTS entries_recalled ON entries({recalled}) WHERE {recalled} IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS entries_waiting ON entries(bot_id, seq) WHERE {waiting};
+         DROP INDEX IF EXISTS entries_unread;
+         CREATE INDEX IF NOT EXISTS entries_news ON entries(bot_id, {content_rev}) WHERE {unread};
+         CREATE INDEX IF NOT EXISTS bots_thread_of ON bots({thread_of}) WHERE {thread_of} IS NOT NULL;"
+    ))?;
     Ok(())
 }
 
@@ -567,18 +585,6 @@ impl Store {
              CREATE INDEX IF NOT EXISTS entries_bot ON entries(bot_id, seq);
              CREATE INDEX IF NOT EXISTS entries_turn ON entries(bot_id, turn);",
         )?;
-        let (recalled, waiting) = (super::entries::RECALLED, super::entries::WAITING_CARD);
-        let (unread, content_rev) = (super::entries::UNREAD_MESSAGE, super::entries::CONTENT_REV);
-        let thread_of = super::bots::THREAD_OF;
-        // The last three serve what every bot event reads (`Store::badge`, `waiting_cards`, `thread_bots_of`): without
-        // them each event reads the whole chat and every bot's threads (#1117).
-        c.execute_batch(&format!(
-            "CREATE INDEX IF NOT EXISTS entries_recalled ON entries({recalled}) WHERE {recalled} IS NOT NULL;
-             CREATE INDEX IF NOT EXISTS entries_waiting ON entries(bot_id, seq) WHERE {waiting};
-             DROP INDEX IF EXISTS entries_unread;
-             CREATE INDEX IF NOT EXISTS entries_news ON entries(bot_id, {content_rev}) WHERE {unread};
-             CREATE INDEX IF NOT EXISTS bots_thread_of ON bots({thread_of}) WHERE {thread_of} IS NOT NULL;"
-        ))?;
         c.execute_batch(super::archive::TABLES)?;
         c.execute_batch(super::plans::TABLES)?;
         c.execute_batch(super::remote_activity::TABLES)?;
@@ -625,6 +631,32 @@ mod tests {
         let s = Store::open(path).unwrap();
         s.take_over().unwrap();
         s
+    }
+
+    /// Opening it is quick however large it is, and leaves the older host, which may still serve, its own indexes.
+    #[test]
+    fn an_older_hosts_database_gets_its_new_indexes_from_the_host_that_serves_it() {
+        let path = temp_db();
+        let s = started(&path);
+        s.db.locked()
+            .execute_batch(
+                "DROP INDEX entries_news;
+                 CREATE INDEX entries_unread ON entries(bot_id, rev) WHERE kind = 'agent';
+                 UPDATE kv SET v = '18' WHERE k = 'schema';",
+            )
+            .unwrap();
+        drop(s);
+        let has = |s: &Store, name: &str| {
+            let sql = "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)";
+            s.db.locked().query_row(sql, [name], |r| r.get::<_, bool>(0)).unwrap()
+        };
+        let s = Store::open(&path).unwrap();
+        assert_eq!((has(&s, "entries_unread"), has(&s, "entries_news")), (true, false));
+        s.take_over().unwrap();
+        assert_eq!((has(&s, "entries_unread"), has(&s, "entries_news")), (false, true));
+        // Windows deletes no file that is still open.
+        drop(s);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     /// Words a host before 2.65.0 kept a level for hold every message of their conversation; the peer's own rule, read

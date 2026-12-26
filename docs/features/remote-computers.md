@@ -172,13 +172,14 @@ Allow gives, and who may ask: [asking for a grant](remote-computers/asking-for-a
 ## The bot's other computers
 
 Methods on the home computer, for the bot's Computer tab on every client (`remote_work/bot_computers.rs`):
-`botComputers {botId}` (`{inNetwork, computers: [{computer, online, reach, allowed, pending, computerUse,
+`botComputers {botId}` (`{inNetwork, cloud, computers: [{computer, online, reach, allowed, pending, computerUse,
 sandboxSupport, sandboxGaps, os, version, jobs}]}`, `allowed` and `pending` with `sandbox`, `sandboxSupport` `full` /
 `partial` / `unsupported` or missing from a computer too old to take the switch, asked of each computer now, `reach` `ready` / `tooOld` / `away`), `setBotComputer {botId, computer, on,
 files?, shell?, screen?, sandbox?, folders?}` (keeps what it doesn't name; off, or every toggle off, revokes), `stopRemoteWork
 {botId, computer, id}`, `remoteBrowse {botId, computer, path?}`. The answers are kept per bot (kv
 `bot_computers.<bot>`) to list a computer that's away, and a `botComputers` event tells open clients when a row
-changed.
+changed. `cloud` says this computer is a [cloud computer](remote-computers/cloud-computers.md), so the clients ask before one
+of its bots gets more elsewhere.
 
 ## Threads in a folder on another computer
 

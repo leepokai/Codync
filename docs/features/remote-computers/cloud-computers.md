@@ -24,10 +24,11 @@ word.
 
 ## How a computer is known for one
 
-By the user's own side first, never only by what the cloud computer says of itself:
+From the user's own side first; what a cloud computer says of itself only adds to that:
 
 1. *Add to the network* makes an invite for a cloud computer (`networkInviteCloud {providerName?}`,
-   `Node::invite_cloud`; the app sends the provider's name from the account's list). Whoever joins with it is known for one by the computer that made the invite.
+   `Node::invite_cloud`; the app sends the provider's name from the account's list). Whoever joins with it is known for
+   one by the computer that made the invite.
 2. That computer tells the other members in its hellos (`Offer::clouds`), and each keeps what it heard.
 3. A cloud computer also says it of itself, for one that joined before this or with a pasted invite. That can only add
    the warning: its word about other members, or about who its provider is, isn't taken.
@@ -41,9 +42,11 @@ out of the account. On the bot's page the app goes by the account's list, or els
 - A computer that joined before this, or with a pasted invite, and doesn't say what it is can't be told from a computer
   of the user's own. The last line of its card covers it.
 - Without the provider's name (such a computer, or an app that isn't signed in) the warning says "its provider".
+- On the iPhone the question has no Cancel button: a tap outside it cancels.
 - A server the user rents and set up over SSH isn't a Codync Cloud computer: only the card's last line speaks of it.
 
 ## Analytics
 
-`remote_grant_changed` says whether the computer is a cloud one (`cloud`); `network_failed` has the stage `keep_clouds`.
+`remote_grant_changed` says whether what is given now goes to a cloud computer (`cloud`, false on a revoke);
+`network_failed` has the stage `keep_clouds`. A warning cancelled in an app isn't counted.
 E2e: `host/tests/cloud_computer_e2e.rs`, `apps/desktop/e2e/cloud-access.spec.ts`.

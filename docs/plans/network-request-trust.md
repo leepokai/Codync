@@ -7,7 +7,8 @@ description: Read before you add protection to requests from other computers. Wh
 Status (2026-11-15): the levels are built. A network rule is `allow`, `auto`, `ask` or `deny`, and `auto` and `ask`
 are ceilings on how a bot works on that sender's text (`auto` by default)
 ([codync-network: ceilings](../features/codync-network.md#ceilings-auto-and-ask)). This page lists what that doesn't
-cover yet; what it means for the user: [risks](../reference/network-request-risks.md). Nothing below is built.
+cover yet; what it means for the user: [risks](../reference/network-request-risks.md). Nothing below is built, except
+the warning that took package 3's place.
 
 ## Why more
 

@@ -18,6 +18,8 @@ the sandbox turned off included, waits on an Allow card.
 The card is in the chat of that computer's lead bot, a stored action of kind `remoteGrant`, so every client shows it
 and it survives a restart: "lead on laptop asks to use this computer: Files, Shell", with what each grant gives.
 
+- For a [cloud computer](cloud-computers.md)'s bot it opens with a warning about the provider. Every card ends by saying
+  to allow only what you'd let that bot, and whoever runs its computer, do here.
 - Each folder is shown as where it really is, so a link shows the place it leads to.
 - With the sandbox off it says "No sandbox" and what that lets its commands reach.
 - The bot's name is what its computer says it is, so allow only what you'd let every bot of that computer do.

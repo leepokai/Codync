@@ -67,6 +67,11 @@ def others(host):
             if bot.get("kind") == "agent" and not bot.get("lead") and not bot.get("deleted")]
 
 
+def same_agent(results, args):
+    """Those of `results` that were played by the agent and model this run plays: one --out can hold several."""
+    return [r for r in results if (r["backend"], r["model"]) == (args.backend, args.model)]
+
+
 def report(scenes, played):
     results = [r for r in played if not r["broke"]]
     print(f"{'scene':24} {'passed':>7} {'turns':>12} {'read, as plain input':>21}")
@@ -104,11 +109,11 @@ def main():
     host = Host(args.home, args.port)
     left = others(host)
     if left:
-        return f"The host has bots of its own ({', '.join(left[:5])}), which the scenes' bots would ask too: use a new home."
+        return f"The host has bots of its own ({', '.join(left[:5])}), which the scenes' bots would ask too: use a new home, and --out for the runs there are."
     out = Path(args.out or host.home / f"conversations-{args.backend}.json")
     # One that broke off is played again.
     results = [r for r in json.loads(out.read_text()) if not r["broke"]] if out.exists() else []
-    had = {(r["scene"], r["run"]) for r in results if r["model"] == args.model}
+    had = {(r["scene"], r["run"]) for r in same_agent(results, args)}
 
     def play(scene, number):
         result = run(args, host, scene, number)
@@ -123,7 +128,7 @@ def main():
                  if (scene.__name__, number) not in had]
         for done in plays:
             done.result()
-    shown = [r for r in results if r["scene"] in {s.__name__ for s in scenes} and r["model"] == args.model]
+    shown = [r for r in same_agent(results, args) if r["scene"] in {s.__name__ for s in scenes}]
     report(scenes, shown)
     return 1 if any(r["failures"] or r["broke"] for r in shown) else 0
 

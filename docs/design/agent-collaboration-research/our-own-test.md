@@ -115,8 +115,8 @@ To the last one, followed by the answers under their names:
 - **Which way is right more often.** Four levels of difficulty were tried first (26 runs, one wrong), and at the last one
   still nobody ended wrong. With 20 runs each, only a way that is wrong 5 times in 20 would have shown.
 - **Which conclusion reads better.** Nobody compared them.
-- **The built version.** [What is left of the plan](../../plans/unified-conversations.md#open) plays it again. In turn then needs a
-  host from before part 5.
+- **The built version.** It can be played again on that one when the maintainer asks, since it calls real models. In turn then
+  needs a host from before part 5.
 - **Quick questions.** In one earlier run of each way on Codex, where in turn took 5 to 7 s an answer, the new way was
   the slower one (20 s against 16): C spent the time on checking.
 - More or fewer than three bots, other agents, a member that fails, a user who cuts in, work that changes files, a

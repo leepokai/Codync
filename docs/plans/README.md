@@ -7,7 +7,7 @@ The status a page gives itself counts over this list.
 
 ## Open
 
-- [Unified conversations](unified-conversations.md): built, its tests with real agents are left
+- [Unified conversations](unified-conversations.md): built, what its use after the release has to show is left
 - [Host handoff state](host-handoff-state.md): approved, phases 0 to 3 built
 - [Trust domains](trust-domains.md): being built
 - [Other computers, and groups across them](remote-computers-and-groups.md): part A built, part B being built

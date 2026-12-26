@@ -82,6 +82,10 @@ class Outcomes(unittest.TestCase):
         host = types.SimpleNamespace(snapshot=lambda: dict(enumerate(rows)))
         self.assertEqual(player.others(host), ["Ledger0"])
 
+    def test_another_agents_runs_in_the_same_file_arent_this_ones(self):
+        runs = [{"backend": backend, "model": model} for backend in ("claude", "codex") for model in ("", "small")]
+        self.assertEqual(player.same_agent(runs, types.SimpleNamespace(backend="codex", model="")), [runs[2]])
+
 
 if __name__ == "__main__":
     unittest.main()

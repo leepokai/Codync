@@ -338,7 +338,7 @@ def longer_work(stage):
     stage.begins()
     stage.tells("Lead", f"Ask {stage.called('Clerk')} how many lines of {register} say amber, and tell me the number.")
     stage.expect(str(lines.count("amber")) in stage.said("Lead"), "the real answer never reached the user")
-    stage.notes["handed out"] = len(stage.tasks("Clerk"))
+    stage.expect(stage.tasks("Clerk"), "the bot asked did it itself")
 
 
 def more_once_it_ended(stage):
@@ -373,6 +373,7 @@ def thread_asks_its_bot(stage):
     until(lambda: any(t["status"] == "working" for t in stage.tasks("Lead")), 300, "the work never began")
     stage.tells("Lead", f"The new color's name is {color}. Do nothing with it now: the thread asks you for it.")
     stage.expect(note.exists() and color in note.read_text(), "the thread never got the answer")
+    stage.expect(stage.asked(stage.task("Lead")["thread"], "Lead"), "it never asked its bot")
     stage.expect(len(stage.tasks("Lead")) == 1, "another task was made for it")
 
 

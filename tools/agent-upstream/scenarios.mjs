@@ -941,7 +941,10 @@ function chatCall(request, after, tool, args) {
 /** What a scenario's model says once a talk or a task of its bot has something to tell: the bot's fork, which reads
  * `came`, hands `word` on as a conclusion, and the chat, woken by that record, says it. Null for any other turn. */
 function broughtHome(request, { prompt, after }, { came, mark, word }) {
-  if (prompt.includes("<record ")) return { content: prompt.includes(word) ? `home: ${word}` : "home without the word" };
+  if (prompt.includes("<record ")) {
+    // The host hands on the other side's own words when the fork concluded nothing: those bring no word home here.
+    return { content: prompt.includes(`${mark}-RECORD: the word is ${word}`) ? `home: ${word}` : "home without the fork's conclusion" };
+  }
   if (!prompt.includes(came)) return null;
   if (called(after, "report_conclusion")) return { content: "(pass)" };
   if (!prompt.includes(word)) return { content: "the fork never read the word" };

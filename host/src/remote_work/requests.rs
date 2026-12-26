@@ -30,7 +30,7 @@ pub fn is_request(kind: &str) -> bool {
 /// computer says it, and the card repeats it, so nothing else gets that far; `*` (every bot) is only the user's to give.
 pub fn is_address_name(bot: &str) -> bool {
     (1..=crate::network::MAX_NUMBERED).contains(&bot.chars().count())
-        && bot.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+        && bot.chars().all(|c| (c.is_alphanumeric() && !codync_network::is_unseen(c)) || matches!(c, '-' | '_'))
 }
 
 /// Where each of `folders` really is now: a full path with its links followed, anything else as it was asked for
@@ -286,7 +286,7 @@ mod tests {
         for name in [&longest, &second] {
             assert!(is_address_name(name), "{name}");
         }
-        assert!(!is_address_name(&"x".repeat(200)));
+        assert!(!is_address_name(&"x".repeat(200)) && !is_address_name("coder\u{3164}"));
     }
 
     /// Its card names no real folders to hold the grant to.

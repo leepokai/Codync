@@ -556,11 +556,30 @@ fn check_name(name: &str) -> Result<String> {
     Ok(name.into())
 }
 
-/// Whether `c` doesn't show: a control character, or one that takes no room or turns the text around it. A name that
-/// has one can read as another.
+/// Whether `c` doesn't show: a control character, one that takes no room or turns the text around it (Unicode's
+/// default ignorable ones), or a blank that isn't whitespace. A name that has one can read as another.
 pub fn is_unseen(c: char) -> bool {
     c.is_control()
-        || matches!(u32::from(c), 0x00AD | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064 | 0x2066..=0x2069 | 0xFEFF)
+        || matches!(
+            u32::from(c),
+            0x00AD
+                | 0x034F
+                | 0x061C
+                | 0x115F..=0x1160
+                | 0x17B4..=0x17B5
+                | 0x180B..=0x180F
+                | 0x200B..=0x200F
+                | 0x202A..=0x202E
+                | 0x2060..=0x206F
+                | 0x2800
+                | 0x3164
+                | 0xFE00..=0xFE0F
+                | 0xFEFF
+                | 0xFFA0
+                | 0xFFF0..=0xFFFB
+                | 0x1D173..=0x1D17A
+                | 0xE0000..=0xE0FFF
+        )
 }
 
 /// Keeps `item` in a list of the newest `max`.
@@ -580,7 +599,17 @@ mod name_tests {
         for name in ["laptop", "Kevin's-mac", "書房"] {
             assert_eq!(check_name(name).expect("a name"), name);
         }
-        for name in ["*", "a\nb", "a\tb", "x\u{202e}y", "lap\u{200b}top", ""] {
+        for name in [
+            "*",
+            "a\nb",
+            "a\tb",
+            "x\u{202e}y",
+            "lap\u{200b}top",
+            "laptop\u{3164}",
+            "laptop\u{2800}",
+            "laptop\u{e0041}",
+            "",
+        ] {
             check_name(name).expect_err("no name for a computer");
         }
     }

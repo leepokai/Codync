@@ -41,4 +41,9 @@ public struct Conclusion: Codable, Hashable, Sendable {
     public var level: String
     /// Long enough to fold.
     public var foldable: Bool?
+    /// From a host before 2.66.0, on one in the chat or thread it came home to (`cameHome`).
+    var conversation: String?
+    var from: String?
+    var topic: String?
+    var failed: Bool?
 }

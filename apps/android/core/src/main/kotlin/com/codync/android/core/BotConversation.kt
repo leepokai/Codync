@@ -50,11 +50,14 @@ data class ConversationLink(val id: String?, val name: String, val bot: String? 
 
 /** The round this entry is the capsule of; null for one that isn't a notice or words the host put in a thread. */
 val Entry.conversationLink: ConversationLink? get() {
-    val link = (data["conversation"] as? JsonObject)?.takeIf { kind == "notice" || (kind == "user" && data.word("from") == "host") } ?: return null
-    val old = link.oldHostLink()
+    val told = kind == "user" && data.word("from") == "host"
+    if (kind != "notice" && !told) return null
+    oldHostHome()?.let { return it }
+    val link = data["conversation"] as? JsonObject ?: return null
+    val old = link.oldHostLink(told, data.word("conversationAnchor"))
     return ConversationLink(link.word("id"), link.word("name").orEmpty(), link.word("bot"), (link["app"] as? JsonObject)?.word("label"),
         link.word("topic"), RoundState.of(link.word("state")) ?: old?.state, HeldLevel.of(link.word("level")), work = link.word("work") == "true" || old?.work == true,
-        brought = link.word("brought") == "true", words = link.word("words"), with = link.asked("with"), group = link.word("group") == "true")
+        brought = link.word("brought") == "true" || old?.brought == true, words = link.word("words"), with = link.asked("with"), group = link.word("group") == "true")
 }
 
 /** The entry of its page a capsule opens at: its round's divider. */

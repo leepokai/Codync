@@ -4,6 +4,7 @@ package com.codync.android.core
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class OldHostWireTest {
@@ -33,8 +34,33 @@ class OldHostWireTest {
     @Test
     fun `a conclusion that names nobody still shows`() {
         val notice = Entry(id = "n", seq = 1, botId = "a", rev = 1, kind = "notice", turn = 1, createdAt = 0, updatedAt = 0,
-            data = Json.parseToJsonElement("""{"text":"","conclusion":{"conversation":"c","from":"Owen","to":null,"text":"Done.","level":"allow"}}""").jsonObject)
+            data = Json.parseToJsonElement("""{"text":"","conclusion":{"home":"a","to":null,"text":"Done.","level":"allow"}}""").jsonObject)
         assertEquals(Conclusion(null, "Done.", null, foldable = false), notice.conclusion)
+        assertNull(notice.conversationLink)
+    }
+
+    private fun entry(kind: String, data: String) = Entry(id = "n", seq = 1, botId = "a", rev = 1, kind = kind, turn = 1, createdAt = 0, updatedAt = 0,
+        data = Json.parseToJsonElement(data).jsonObject)
+
+    @Test
+    fun `what a host of 2_65_0 told a thread stays on its page as what it was told, not as a talk that is over`() {
+        fun told(status: String, at: String) = entry("user", """{"text":"Fix the login.","from":"host",${if (at.isEmpty()) "" else """"conversationAnchor":"$at","""}"conversation":{"id":"c","name":"Ada","status":"$status","incoming":true}}""").conversationLink
+        // They come with no anchor too.
+        for (at in listOf("", "exchange:c:followup:1")) {
+            val words = told("completed", at)
+            assertEquals("nobody answers it", ConversationLink("c", "Ada", brought = true), words)
+            assertEquals(false, words?.foldsAway)
+        }
+        for ((status, state) in listOf("completed" to RoundState.Answered, "failed" to RoundState.Failed, "cancelled" to RoundState.Stopped))
+            assertEquals("an answer says how it ended", ConversationLink("c", "Ada", state = state, brought = true), told(status, "m1"))
+    }
+
+    @Test
+    fun `what came home from a host of 2_65_0 names whose it is, how it ended and what it is held to`() {
+        fun home(kind: String, more: String) = entry(kind, """{"text":"Settled with Owen: Keep…","from":"host","conclusion":{"from":"Owen","topic":"Backups","text":"Keep four weeks.","level":"ask"$more}}""").conversationLink
+        val came = ConversationLink("c", "Owen", topic = "Backups", state = RoundState.Answered, level = HeldLevel.Ask, brought = true, words = "Keep four weeks.")
+        for (kind in listOf("notice", "user")) assertEquals(came, home(kind, ""","conversation":"c","to":"Ada","failed":false"""))
+        assertEquals("one with no page has its words", came.copy(id = null, state = RoundState.Failed), home("notice", ""","conversation":"","to":null,"failed":true"""))
     }
 
     @Test

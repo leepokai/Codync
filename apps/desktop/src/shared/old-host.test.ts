@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildChat } from '../renderer/views/chat/chat-items.ts'
+import { linkOf } from '../renderer/views/chat/conversation-state.ts'
 import type { ConversationLink, Entry, EntryData } from './models.ts'
 import { conclusionsOn } from './old-host.ts'
 
@@ -42,6 +43,29 @@ test('what an exchange came to on a 2.65.0 host shows under the message it ended
   assert.deepEqual(said.map(({ to, level, text, foldable }) => [to, level, text, foldable]),
     [['Mira', 'ask', 'Keep four weeks.', true], [null, 'ask', 'Ask again in May.', undefined], [null, 'allow', 'Nobody pays.', undefined]])
   assert.deepEqual(conclusionsOn({ text: 'Fine.' }), [])
+})
+
+test('what a 2.65.0 host told a thread stays on its page as what it was told, not as a talk that is over', () => {
+  const told = (id: string, more: object = {}, status = 'completed', conversationAnchor: string | undefined = undefined) =>
+    entry(id, 'user', { text: 'Fix the login.', from: 'host', conversation: { id: 'c', name: 'Ada', status, incoming: true, ...more }, conversationAnchor })
+  const rows = buildChat([told('1'), told('2', { app: { label: 'Cursor' } })]).filter((item) => item.kind !== 'separator')
+  assert.deepEqual(rows.map((item) => item.kind), ['conversation', 'conversation'])
+  // A thread's words come with no anchor, a chat's history of them with the exchange they were.
+  for (const at of [undefined, 'exchange:c:followup:1']) assert.deepEqual(linkOf(told('1', {}, 'completed', at)), { id: 'c', name: 'Ada', brought: true }, 'nobody answers it')
+  const answered = (status: string) => linkOf(told('3', {}, status, 'm1'))
+  assert.deepEqual(['completed', 'failed', 'cancelled'].map((status) => answered(status)?.state), ['answered', 'failed', 'stopped'], 'an answer says how it ended')
+})
+
+test('what came home from a 2.65.0 host names whose it is, how it ended and what it is held to', () => {
+  const conclusion = { conversation: 'c', from: 'Owen', to: 'Ada', topic: 'Backups', text: 'Keep four weeks.', level: 'ask', failed: false }
+  const link = { id: 'c', name: 'Owen', topic: 'Backups', level: 'ask', state: 'answered', brought: true, words: 'Keep four weeks.' }
+  const inChat = entry('1', 'notice', { text: 'Settled with Owen: Keep…', style: 'info', conclusion })
+  const inThread = entry('2', 'user', { text: 'Settled with Owen: Keep…', from: 'host', relay: true, concluded: true, conclusion })
+  assert.deepEqual([linkOf(inChat), linkOf(inThread)], [link, link])
+  assert.deepEqual(buildChat([inChat, inThread]).map((item) => item.kind), ['separator', 'conversation', 'conversation'])
+  const failed = linkOf(entry('3', 'notice', { text: '', conclusion: { ...conclusion, conversation: '', to: null, failed: true } }))
+  assert.deepEqual([failed?.id, failed?.state], [null, 'failed'], 'one with no page has its words')
+  assert.equal(linkOf(entry('4', 'notice', { text: '', conclusion: { home: 'a', to: 'Ada', text: 'Fine.', level: 'allow' } })), null, 'the card of a page of today')
 })
 
 test("a capsule of today is left as it is", () => {

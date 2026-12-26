@@ -3,8 +3,7 @@ import { askedFrom, linkFrom } from '../../../shared/old-host.ts'
 
 /** The conversation an entry is the capsule of. Null for one that isn't a notice or words the host put in a thread. */
 export function linkOf(e: Entry): ConversationLink | null {
-  const link = e.kind === 'notice' || (e.kind === 'user' && e.data.from === 'host') ? e.data.conversation : null
-  return link ? linkFrom(link) : null
+  return e.kind === 'notice' || (e.kind === 'user' && e.data.from === 'host') ? linkFrom(e.data) : null
 }
 
 /** Whether a talk is over and brought nothing here, so it goes into the one line such talks in a row fold into. */

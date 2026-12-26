@@ -1,5 +1,5 @@
 // Hosts before 2.66.0: goes when VersionMismatch.minHost reaches 2.66.0, with `ConversationLink.init(from:)` and
-// `EntryData.reports`.
+// `EntryData.reports`, `ConversationLink.incoming` and what `Conclusion` has for it.
 
 import Foundation
 
@@ -24,6 +24,32 @@ struct OldHostLink {
         case "cancelled": .stopped
         default: nil
         }
+    }
+}
+
+extension ConversationLink {
+    /// On what a thread was told: an answer, at the message it answers (`anchor`), or its bot's words, which nobody answers.
+    /// One of today stays as it is.
+    func told(at anchor: String?) -> ConversationLink {
+        guard incoming != nil else { return self }
+        var link = self
+        link.brought = true
+        if anchor?.hasPrefix("exchange:") != false { link.state = nil }
+        return link
+    }
+}
+
+extension Conclusion {
+    /// One in the chat or thread it came home to, which has whom it is `from`: whose it is, held to what, and its words where
+    /// no page has them. Nil for one of today.
+    var cameHome: ConversationLink? {
+        guard let from else { return nil }
+        let page = conversation.flatMap { $0.isEmpty ? nil : $0 }
+        var link = ConversationLink(id: page, name: from, state: (failed == true ? RoundState.failed : .answered).rawValue, brought: true)
+        link.topic = topic
+        link.level = level
+        link.words = text
+        return link
     }
 }
 

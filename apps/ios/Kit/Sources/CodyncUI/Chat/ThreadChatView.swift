@@ -124,6 +124,8 @@ struct ThreadChatView: View {
     @State private var pushedChat: PushedChat?
     @State private var viewingImage: ImageViewing?
     @State private var previewing: FilePreviewing?
+    /// The text open for selecting a part of it.
+    @State private var selectingText: TextSelecting?
     /// What the last look at its pull request answered (`refreshThreadPr`), with the task's own `pr` when asked.
     @State private var shownPull: (answer: ShownPull, asked: PullRequest?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -181,6 +183,7 @@ struct ThreadChatView: View {
             }
             .threadRename($renaming)
             .imageViewer($viewingImage)
+            .textSelecting($selectingText)
             .filePreviewer($previewing)
             .rewindDialog($rewinding)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil && previewing == nil)
@@ -377,6 +380,7 @@ struct ThreadChatView: View {
                     }
                     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
                     ChatRow(entry: e, groupStart: groupStart, chat: bot,
+                            selectText: { selectingText = TextSelecting(text: e.data.sentText() ?? "") },
                             rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
                             openSettings: showsDetails && bot?.plain != true ? { details = DetailsRequest(tab: .settings) } : nil,
                             openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) },
@@ -587,7 +591,7 @@ private struct ToldText: View {
             Text(entry.data.text ?? "")
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)
-                .textSelection(.enabled)
+                .copyActions(entry.data.text ?? "")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

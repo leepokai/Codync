@@ -26,7 +26,7 @@ struct ConversationCapsuleRow: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityHint(page == nil && inPlace == nil ? "" : L10n.tr(inPlace == nil ? "Open conversation" : shown ? "Show less" : "Show more"))
             if shown, let inPlace {
-                MarkdownText(inPlace).equatable().textSelection(.enabled)
+                MarkdownText(inPlace).equatable().copyActions(inPlace)
                     .conclusionCard()
                     .transition(.opacity)
             }

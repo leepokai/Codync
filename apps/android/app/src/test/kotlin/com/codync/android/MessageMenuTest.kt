@@ -39,15 +39,14 @@ class MessageMenuTest {
         assertEquals(listOf("Copy"), plain.textItems(MenuItem("Copy") {}).map { it.title })
     }
 
-    @Test fun `Select Text goes where Reply does on a message with text of its own`() {
+    @Test fun `every message with text of its own offers Select Text, also where it takes no reply`() {
         fun entry(text: String, artifact: Boolean = false) = Entry("e", 1, "b", rev = 1, kind = "agent", data = buildJsonObject {
             put("text", text); put("final", true)
             if (artifact) put("artifact", buildJsonObject { put("id", "a1"); put("title", "Plan") })
         })
-        assertTrue(MessageMenu.offersSelectText(entry("Step one."), replyable = true))
-        assertFalse(MessageMenu.offersSelectText(entry("Step one."), replyable = false))
-        assertFalse(MessageMenu.offersSelectText(entry("  "), replyable = true))
-        assertFalse(MessageMenu.offersSelectText(entry("Plan", artifact = true), replyable = true))
+        assertTrue(MessageMenu.offersSelectText(entry("Step one.")))
+        assertFalse(MessageMenu.offersSelectText(entry("  ")))
+        assertFalse(MessageMenu.offersSelectText(entry("Plan", artifact = true)))
     }
 
     @Test fun `Select Text waits for the computer's hello`() {

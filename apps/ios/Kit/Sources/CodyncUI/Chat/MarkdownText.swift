@@ -4,6 +4,8 @@ import SwiftUI
 /// The iPhone's Markdown renderer for messages (`MarkdownBlocks`: tables, rules, nested lists
 /// too); inline styling comes from `AttributedString(markdown:)`.
 /// Equatable so a reply that didn't change skips its body.
+/// Not selectable by itself: a page read on its own adds `.textSelection(.enabled)`; a chat row offers Select Text in its
+/// menu, since text selectable in place roughly doubles what a row costs as it scrolls into view.
 public struct MarkdownText: View, Equatable {
     let source: String
     /// The system's, outside this view's own (which counts each link by its kind).
@@ -20,7 +22,6 @@ public struct MarkdownText: View, Equatable {
                 MarkdownBlock(block: block)
             }
         }
-        .textSelection(.enabled)
         .environment(\.openURL, OpenURLAction { url in
             openURL.open(url, as: MarkdownBareLinks.isBare(url, in: source) ? .bareUrl : .markdown)
             return .handled

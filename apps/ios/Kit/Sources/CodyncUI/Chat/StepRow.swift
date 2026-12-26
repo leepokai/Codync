@@ -21,11 +21,11 @@ struct StepRow: View {
         case "agent":
             VStack(alignment: .leading, spacing: Space.s4) {
                 Text(L10n.tr("Said")).font(.caption2.bold()).foregroundStyle(Palette.tertiary)
-                MarkdownText(d.text ?? "")
+                MarkdownText(d.text ?? "").copyActions(d.text ?? "")
             }
         case "thought":
             Disclosure(isExpanded: $expanded) {
-                Text(d.text ?? "").font(.footnote).foregroundStyle(Palette.secondary).textSelection(.enabled)
+                Text(d.text ?? "").font(.footnote).foregroundStyle(Palette.secondary).copyActions(d.text ?? "")
             } label: {
                 Label { Text(L10n.tr("Thinking")) } icon: {
                     ThinkingOrb(size: 16, color: Palette.secondary, animated: false)

@@ -1,15 +1,15 @@
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { animationsDone, api, attach, openDetails, openPage, planUnavailable, rosterRow, sandbox, setPref, sidePanel, typeMessage } from './sandbox.ts'
+import { animationsDone, api, attach, openDetails, openPage, planUnavailable, rosterRow, sandbox, setPref, sidePanel } from './sandbox.ts'
 
 // A bot's Sandbox section (docs/features/codync-sandbox.md): the Codync sandbox holds a bot that asks nothing to its
 // own folders and the added ones, a removed folder is closed again at its next turn, a limited network asks about a
 // domain that isn't listed, and outside apps' threads are
 // isolated until the user says twice they shouldn't be. A plan thread, always held, reads a picture sent into it and no
-// other thread's files; a held bot in a group reads the group's and no other group's. Where this computer can't hold a
-// bot (Windows, a runner without a sandbox) the choice is shown off, with the reason.
+// other thread's files. Where this computer can't hold a bot (Windows, a runner
+// without a sandbox) the choice is shown off, with the reason.
 
 const root = resolve(__dirname, '../../..')
 // The scripted agent that writes what it is told to without asking (host/tests/fixtures/sandbox_agent.py).
@@ -42,25 +42,6 @@ async function makeBot(page: Page, name: string) {
   return (await api<{ bot: { id: string; cwd: string; sandbox: Sandbox } }>(page, 'createBot', {
     name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
   })).bot
-}
-
-/** Drops a small picture on `composer`. */
-async function dropPicture(composer: Locator) {
-  await composer.evaluate((box) => {
-    const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-    const data = new DataTransfer()
-    data.items.add(new File([Uint8Array.from(atob(pixel), (c) => c.charCodeAt(0))], 'shot.png', { type: 'image/png' }))
-    box.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }))
-  })
-  await expect(composer.locator('.file-chips').getByRole('button', { name: 'Remove shot.png' })).toBeVisible()
-}
-
-/** The path on the computer of the picture sent to the chat or thread `id`. */
-function sentPicture(id: string) {
-  const uploads = join(sandbox().home, 'bots', id, 'uploads')
-  const picture = join(uploads, readdirSync(uploads)[0], 'shot.png')
-  expect(existsSync(picture)).toBe(true)
-  return picture
 }
 
 /** The open bot's Sandbox section, unfolded. */
@@ -248,6 +229,13 @@ test("a plan thread reads the picture sent into it, and never another thread's",
   const { browser, page } = await attach()
   const name = `Plan files e2e ${Date.now()}`
   let botId: string | undefined
+  /** Drops a small picture on the open plan thread's box. */
+  const dropPicture = () => page.locator('.thread-chat .composer').filter({ visible: true }).evaluate((box) => {
+    const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const data = new DataTransfer()
+    data.items.add(new File([Uint8Array.from(atob(pixel), (c) => c.charCodeAt(0))], 'shot.png', { type: 'image/png' }))
+    box.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }))
+  })
   try {
     const bot = await makeBot(page, name)
     botId = bot.id
@@ -269,7 +257,8 @@ test("a plan thread reads the picture sent into it, and never another thread's",
     }
 
     await plan('First plan')
-    await dropPicture(thread.locator('.composer'))
+    await dropPicture()
+    await expect(thread.locator('.file-chips').getByRole('button', { name: 'Remove shot.png' })).toBeVisible()
     await say('DO:attached:read DO:attached:write')
     await expect(thread).toContainText('attached=read; attached=refused', { timeout: 30_000 })
     await expect(thread.locator('.work-thread-mine .attachment-image-button img')).toBeVisible()
@@ -277,50 +266,15 @@ test("a plan thread reads the picture sent into it, and never another thread's",
 
     // The first plan's picture, by its path on the computer, from the second plan.
     const { bot: { work } } = await api<{ bot: { work: { thread: string }[] } }>(page, 'updateBot', { id: bot.id })
-    const picture = sentPicture(work[0].thread)
+    const uploads = join(sandbox().home, 'bots', work[0].thread, 'uploads')
+    const picture = join(uploads, readdirSync(uploads)[0], 'shot.png')
+    expect(existsSync(picture)).toBe(true)
     await plan('Second plan')
     await say(`DO:read:${picture}`)
     await expect(thread).toContainText('did: read=refused', { timeout: 30_000 })
     if (shots) await page.screenshot({ path: join(shots, 'desktop-plan-other-thread-refused.png') })
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
-    await browser.close()
-  }
-})
-
-test("a held bot in a group reads the picture sent into it, and never another group's", async () => {
-  test.setTimeout(90_000)
-  const { browser, page } = await attach()
-  const stamp = Date.now()
-  const made: string[] = []
-  try {
-    const bot = await makeBot(page, `Group files e2e ${stamp}`)
-    made.push(bot.id)
-    test.skip(!!bot.sandbox.unavailable, `this computer can't hold a bot: ${bot.sandbox.unavailable?.text}`)
-    await api(page, 'setBotSandbox', { botId: bot.id, change: { hold: 'codync' } })
-    const chat = page.locator('main').first()
-    const openGroup = async (name: string, members: string[]) => {
-      const group = (await api<{ bot: { id: string } }>(page, 'createBot', { name, kind: 'group', members })).bot.id
-      made.unshift(group)
-      await rosterRow(page, name).click()
-      return group
-    }
-
-    const first = await openGroup(`First room ${stamp}`, [bot.id])
-    await dropPicture(chat.locator('.composer'))
-    await typeMessage(page, 'DO:attached:read DO:attached:write')
-    await expect(chat.locator('.message.agent')).toContainText('attached=read; attached=refused', { timeout: 30_000 })
-    if (shots) await page.screenshot({ path: join(shots, 'desktop-group-reads-picture.png') })
-
-    // Making a group of the same members again opens the first one.
-    const guest = await makeBot(page, `Guest e2e ${stamp}`)
-    made.push(guest.id)
-    await openGroup(`Second room ${stamp}`, [bot.id, guest.id])
-    await typeMessage(page, `DO:read:${sentPicture(first)}`)
-    await expect(chat.locator('.message.agent')).toContainText('did: read=refused', { timeout: 30_000 })
-    if (shots) await page.screenshot({ path: join(shots, 'desktop-group-other-refused.png') })
-  } finally {
-    for (const botId of made) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }
 })

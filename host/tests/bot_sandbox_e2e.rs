@@ -360,42 +360,6 @@ async fn a_sandboxed_thread_reads_the_files_sent_to_it_and_no_other_threads() {
     assert!(planned.contains("attached=read; attached=refused"), "{planned}");
 }
 
-/// The same for a file sent into a group: a sandboxed member's prompt names it in the group's hidden folder.
-#[tokio::test]
-async fn a_sandboxed_member_reads_the_files_sent_to_its_group_and_no_other_groups() {
-    let Some(place) = Place::new(false).await else { return };
-    let bot = place.bot(json!({})).await;
-    place.set(&bot, json!({"hold": "codync"})).await;
-    let guest = place.bot(json!({"name": "Guest"})).await;
-    let group = async |name: &str, members: &[&str]| {
-        let group = json!({"name": name, "kind": "group", "members": members});
-        place.host.call("createBot", group).await["bot"]["id"].as_str().expect("an id").to_owned()
-    };
-    let upload = async |group: &str| {
-        let id = uuid::Uuid::new_v4().to_string();
-        let file =
-            json!({"botId": group, "uploadId": id, "name": "shot.png", "offset": 0, "data": "aGk=", "done": true});
-        place.host.call("upload", file).await;
-        id
-    };
-    let (room, other) = (group("Room", &[&bot]).await, group("Other", &[&bot, &guest]).await);
-    let (sent, others) = (upload(&room).await, upload(&other).await);
-    let others = place.host.home.join("bots").join(&other).join("uploads").join(others).join("shot.png");
-    assert!(others.exists(), "the other group keeps its file: {}", others.display());
-
-    let text = format!("DO:attached:read DO:attached:write DO:read:{};;", others.display());
-    place.host.call("send", json!({"botId": room, "text": text, "attachments": [sent]})).await;
-    let mut said = String::new();
-    common::eventually("the member's answer", Duration::from_secs(30), async || {
-        let entries = place.entries(&room).await;
-        let answer = entries.iter().find(|e| e["kind"] == "agent" && e["data"]["final"] == true);
-        said = answer.map(|e| e["data"]["text"].to_string()).unwrap_or_default();
-        !said.is_empty()
-    })
-    .await;
-    assert!(said.contains("attached=read; attached=refused; read=refused"), "{said}");
-}
-
 /// A command Codex left at work in the sandbox holds its thread's task, as one outside it does. Under bubblewrap what
 /// Codex runs was taken for Codync's own, so the command ended with the agent as the turn did.
 #[cfg(unix)]

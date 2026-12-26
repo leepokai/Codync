@@ -4374,6 +4374,8 @@
   "{count} more talks": "Ещё разговоров: {count}",
   "Carries the last round's record": "С записью прошлого раунда",
   "Carries the last {count} rounds' records": "С записями прошлых раундов: {count}",
+  "Brief": "Задание",
+  "Added later": "Добавлено позже",
   "$5 free to start": "$5 бесплатно для старта",
   "Sign in, or sign up and finish the setup boxd shows.": "Войдите или зарегистрируйтесь и завершите настройку, которую показывает boxd.",
   "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd даёт $5 на использование для старта и ещё $25, когда вы добавите способ оплаты. Машина засыпает, пока боты бездействуют, и просыпается, когда вы пишете."

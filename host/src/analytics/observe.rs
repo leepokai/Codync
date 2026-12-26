@@ -187,6 +187,7 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         // Never the name: only how long it is.
         "renameWork" => {
             p.insert("length".into(), b["title"].as_str().map_or(0, |t| t.trim().chars().count()).into());
+            p.insert("by".into(), "user".into());
             Event::ThreadRenamed
         }
         // Send now and Remove on a message that waits in a task's thread.

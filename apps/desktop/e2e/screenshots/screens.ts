@@ -208,6 +208,12 @@ export const screens: Record<string, (page: Page) => Promise<void>> = {
     await page.locator('[data-thread-row^="Add a weekly pace chart"]').first().click()
     await expect(page.locator('.thread-chat')).toBeVisible()
   },
+  'task-words': async (page) => {
+    await rail('threads')(page)
+    await page.locator('[data-thread-row^="Draft the 1.4 release notes"]').first().click()
+    await page.locator('.title-pill').click()
+    await expect(page.getByTestId('task-later')).toBeVisible()
+  },
   'thread-plan': async (page) => {
     await rail('threads')(page)
     await page.locator('[data-thread-row^="Offline sync"]').first().click()

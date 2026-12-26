@@ -191,11 +191,9 @@ pub fn told(hub: &Hub, bot: &str, task: &str, question: &Question) {
     let hold = if answer.is_some() { Hold::message(question.level()) } else { Hold::FREE };
     let words = Words {
         text: answer.unwrap_or(UNHEARD),
-        now: true,
         passed: Passed::Told,
         ended: Ended::Refuse,
         hold,
-        question: None,
         // Its capsule opens at the question. None for the host's own words, which are in no conversation.
         answers: answer.map(|_| question),
     };
@@ -323,7 +321,9 @@ mod tests {
     }
 
     fn told_by(hub: &Hub, task: &str) -> Vec<String> {
-        tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == task).expect("the task").relayed
+        use super::super::later::{self, By};
+        let task = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == task).expect("the task");
+        later::by(&task, &By::Talk)
     }
 
     #[tokio::test]

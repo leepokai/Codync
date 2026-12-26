@@ -38,6 +38,13 @@ you were asked: your final message is the answer. If it takes longer work, hand 
 under way: its report comes back to you here, and your answer then goes to whoever asked. To ask someone else, call \
 send_message with their address: once everyone you asked has answered or failed, you get one turn with all of it.";
 
+/// How a change to a task goes, from a bot's fork.
+const CHANGE: &str = "A change to a task is never a conclusion: it goes into the task with update_task, once it is \
+decided, in one call that says all of it. The thread reads it in the middle of its work, so say what changes, what \
+stays, and what to finish first. Unless one sentence does or it can't wait, first ask the thread (send_message to \
+thread:<taskId>) how far it is and what the change would touch. Call update_task yourself when your chat, or the user \
+here, had decided the change; else take the question home.";
+
 /// What a bot's fork hands its home, and when. `searches`: its home can look up more (`memory::on`).
 fn hand_on(searches: bool) -> String {
     let look_up = if searches {
@@ -60,7 +67,9 @@ fn hand_on(searches: bool) -> String {
 
 /// How a thread's fork talks: it answers, and its thread works on.
 const ANSWER: &str = "Answer from what you know of your thread's work: your final message is the answer. Your thread \
-goes on meanwhile, and nothing said here changes its task. From here you only answer: nothing can be sent elsewhere. \
+goes on meanwhile, and nothing said here changes its task. Asked to change your own work, say how far it is and what \
+the change would take: your bot puts it into your task once it is decided. When the user asked you here, it is decided: \
+say that your bot has to put it into the task. From here you only answer: nothing can be sent elsewhere. \
 When your thread should know something of this, hand it that with report_conclusion: say what was ruled out and how \
 certain it is. Your thread works in one long turn, so now: true is usually what it needs; without it, it reads that \
 with its next turn.";
@@ -320,6 +329,7 @@ fn opening(hub: &Hub, talk: &BotConfig, me: &BotConfig, name: &str, with: &str) 
         out.push(ANSWER.to_owned());
     } else {
         out.push(TALK.to_owned());
+        out.push(CHANGE.to_owned());
         out.push(hand_on(memory::on(me)));
         out.push(format!(
             "You may answer from what you know of your own chat with the user: share what is needed here and no more. \

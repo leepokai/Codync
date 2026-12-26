@@ -371,7 +371,7 @@ pub enum Event {
     QuestionEnded,
     /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,
-    /// A message (`send_message` to a bot, `tell_thread` between threads, `add_task`, a letter from another computer) was
+    /// A message (`send_message` to a bot or between threads, `add_task`, a letter from another computer) was
     /// refused because its chain already went as far as the receiving bot's `limits.conversationRounds` (`limit`).
     ConversationRoundsLimited,
     /// The user wrote in two bots' conversation.
@@ -560,10 +560,14 @@ pub enum Event {
     /// A working task's thread was found in no phase: nothing would ever move it, a bug (`agent`, `found_by`: `idle`,
     /// `sweep`, `watchdog`).
     ThreadPhaseInvalid,
-    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), `now` and `reply`.
+    /// An agent's `send_message` finished (`destination`, `outcome`).
     MessageRouted,
-    WorkTold,
-    /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
+    /// A task was given new words (`update_task`, `thread_update`): what they did (`state`: `waiting` | `working` |
+    /// `ended`) or why not (`error`), who gave them (`by`: `chat` | `fork` | `app`), whether a new title came along
+    /// (`title`: `none` | `set` | `users`, which stays), whether the bot and the thread had talked since its last words
+    /// (`talked`) and the thread was handed something of that itself (`concluded`), and `kind`.
+    WorkUpdated,
+    /// A thread sent another thread of its bot a message (`send_message` there), or was refused.
     ThreadMessaged,
     /// A message crossed trust domains (`from`, `to`: `local` | `app` | `session` | `cloud`; `via`: `tell` |
     /// `ask_chat` | `message_bot` | `answer` | `thread_send` (an outside party's `send_message` to a thread); `level`;
@@ -592,6 +596,9 @@ pub enum Event {
     /// Programs a thread left running in its worktree (a sandbox, a dev server started through its shell) were
     /// stopped (`count`; `when`: `task_end`, `removal`) (`work::leftovers`).
     OrphanDevServersStopped,
+    /// An app opened a task's details (`taskWords`): what it was handed out with and what was said since (`kind`,
+    /// `status`, `later`: how many times).
+    TaskWordsShown,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
     WorkRecalled,
     /// Threads that last ended longer ago than the user keeps them were deleted (`count`, `days`) (`work::archive`).
@@ -1122,7 +1129,7 @@ impl Event {
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::MessageRouted => "message_routed",
-            Self::WorkTold => "work_told",
+            Self::WorkUpdated => "work_updated",
             Self::ThreadMessaged => "thread_messaged",
             Self::CrossDomainMessage => "cross_domain_message",
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
@@ -1134,6 +1141,7 @@ impl Event {
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
+            Self::TaskWordsShown => "task_words_shown",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",

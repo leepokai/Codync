@@ -74,7 +74,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `user_message id` (+ `replying_to`) | A user message in the bot's own chat (its skill notes, `replying_to`, `attachments` inside it), and the message it replies to; a `/side` question | data |
 | `task_brief title turn` | A task's brief as its thread is told it (`turn`: `first`, `next`, `resumed`, `earlier`, `opened`) | data (a bot wrote it) |
 | `user_words when` | The user's own words: that led to a task (`asked`), said since (`since`), written to its thread (`in_thread`, in a report), said on a call (`on_call`) | data |
-| `passed_on` (`ask="true"`) | What the bot's chat passed on to a thread (the bot's words, not the user's), or asks it | data |
+| `passed_on` | New words for a thread's task (`update_task`): its bot's, not the user's | data |
 | `task_report task title outcome` | What a thread reported when its task ended (`finished`, `failed`; `reported`, `none` for what a new session is told) | data |
 | `thread_question` `task title` | A thread asking its bot, in their conversation | data |
 | `thread_message thread title` | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot, heard by the receiver's side session in their conversation | data |

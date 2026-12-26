@@ -3,12 +3,12 @@
 //! `ask_chat` (`chat::rounds::waits`), so its result isn't posted before it; a routine's time limit still counts, from
 //! the run's start (`sources::watch`). The answer reaches it as a message at its next step, or as a turn of its own,
 //! held to the level it came with. One that comes once its task has ended (past a run's time limit, cut off by a
-//! restart) reopens it as a message does (`tell`'s `Reopens::Answer`). When the thread can't take it (stopped, or gone),
+//! restart) reopens it as a message does (`tell`'s `Ended::Reopen`). When the thread can't take it (stopped, or gone),
 //! its bot's fork with it does, for that bot's chat, where it is work of the bot's own or a routine's; a thread the user
 //! or an app started is theirs, so the answer stays in the conversation.
 
 use super::tasks::{self, Task};
-use super::tell::{self, Ended, Passed, Reopens, Words};
+use super::tell::{self, Ended, Passed, Words};
 use crate::access::Level;
 use crate::analytics::{self, Event};
 use crate::chat::prompt::Asked;
@@ -162,8 +162,8 @@ pub fn answer(hub: &Arc<Hub>, asker: &Asker, answer: &Answer<'_>) -> bool {
     let task = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
     let thread = task.as_ref().and_then(|t| t.thread.clone());
     let passed = Passed::Replied { here };
-    let ended = Ended::Reopen(Reopens::Answer(hops));
-    let words = Words { text, now: true, passed, ended, hold, question: None, answers: shown.then_some(asked) };
+    let ended = Ended::Reopen(hops);
+    let words = Words { text, passed, ended, hold, answers: shown.then_some(asked) };
     let close = || rounds::wait_over(hub, &asked.id).map(drop);
     let by = task.as_ref().and_then(|t| t.started_by.as_ref());
     let record = |outcome| super::level::record_cross_domain(hub, None, by, "answer", Level::of(hold.carried), outcome);
@@ -186,7 +186,7 @@ pub fn answer(hub: &Arc<Hub>, asker: &Asker, answer: &Answer<'_>) -> bool {
             if let Some(thread) = &thread {
                 hub.work.carry(thread, hops);
             }
-            if matches!(told, tell::Told::Reopened { .. }) { Went::Reopened } else { Went::Thread }
+            if matches!(told, tell::Told::Reopened) { Went::Reopened } else { Went::Thread }
         }
         Err(error) => {
             tracing::info!(task = id, error = format!("{error:#}"), "a thread couldn't take a bot's answer");
@@ -394,7 +394,7 @@ mod tests {
         assert!(texts.iter().any(|t| t.contains("no mode careful enough")), "{texts:?}");
         assert!(!texts.iter().any(|t| t.contains("secret")), "{texts:?}");
         let docs = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task");
-        assert!(docs.relayed.is_empty(), "the host's line is no word of its chat's: {:?}", docs.relayed);
+        assert!(docs.later.is_empty(), "the host's line is no word of its chat's: {:?}", docs.later);
     }
 
     /// A conversation can be deleted while its answer is on the way: the thread still gets the words, and the event says
@@ -414,8 +414,8 @@ mod tests {
         let chats = |task: &str| {
             let (passed, ended, answers) = (Passed::Told, Ended::Refuse, Some(&asked));
             let hold = Hold::FREE;
-            let words = Words { text: "From the chat", now: false, passed, ended, hold, question: None, answers };
-            tell::tell(&hub, "b1", task, &words).expect("told");
+            let words = Words { text: "From the chat", passed, ended, hold, answers };
+            tell::tell_closing(&hub, "b1", task, &words, || Ok(())).expect("told");
         };
         chats("r");
         chats("a");
@@ -444,7 +444,10 @@ mod tests {
             Ok(())
         })
         .expect("saved");
-        let relayed = || tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task").relayed;
+        let brought = || {
+            let task = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task");
+            super::super::later::by(&task, &super::super::later::By::Talk)
+        };
         assert!(
             !answer(
                 &hub,
@@ -453,9 +456,9 @@ mod tests {
             ),
             "the chat takes it"
         );
-        assert_eq!(relayed(), Vec::<String>::new());
+        assert_eq!(brought(), Vec::<String>::new());
         assert!(answer(&hub, &asker("a"), &reply("q2", "Rev replied: free")));
-        assert_eq!(relayed(), ["Rev replied: free"], "it reads it when it starts again");
+        assert_eq!(brought(), ["Rev replied: free"], "it reads it when it starts again");
     }
 
     /// The same for what a working task keeps for a new session.
@@ -464,16 +467,14 @@ mod tests {
         let hub = boxed("working");
         let words = Words {
             text: "held",
-            now: false,
             passed: Passed::Told,
             ended: Ended::Refuse,
             hold: Hold::message(Access::Ask),
-            question: None,
             answers: None,
         };
-        tell::tell(&hub, "b1", "a", &words).expect("told");
+        tell::tell_closing(&hub, "b1", "a", &words, || Ok(())).expect("told");
         let docs = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task");
-        assert!(docs.relayed.is_empty(), "{:?}", docs.relayed);
+        assert!(docs.later.is_empty(), "{:?}", docs.later);
         let posted = hub.store.history("thread-1", i64::MAX, 5).expect("read");
         assert_eq!(Passed::kept(posted.iter().map(|e| &e.data)), 0, "and it counts none as kept");
     }

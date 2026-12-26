@@ -30,6 +30,8 @@ export class FakeHost {
   private entries: Entry[] = []
   /** The threads' transcripts, each entry under its thread's id. */
   private threadEntries: Entry[] = []
+  /** What each seeded task was given (`taskWords`), by task id. */
+  private words = new Map<string, object>()
   /** The seeded plan threads' plans, by task id. */
   private plans = new Map<string, { title: string; text: string; savedAt: number }>()
   private listeners = new Set<(line: string) => void>()
@@ -75,10 +77,16 @@ export class FakeHost {
       const [task] = normalizeWork([{
         id: `task-${t.id}`, title: t.title, status: t.status, thread: t.id, createdAt: startedAt, startedAt, endedAt: t.ran ? startedAt + t.ran * 60_000 : null,
         result: t.result ?? '', talk: t.origin === 'user' || Boolean(t.routine), source: t.routine ? { kind: 'routine', id: t.routine } : null, origin: t.origin, dot: t.dot ?? null,
+        ...(t.later ? { later: t.later.length } : {}),
         ...(t.plan ? { kind: 'plan', hold: 'sandbox', seat: false, planDoc: { version: 1, title: t.plan.title, savedAt: startedAt + 60_000 }, ...(t.status === 'done' ? { planOpen: true } : {}) } : {}),
         ...t.row,
       }])
       if (task) bot.work = [...bot.work, task]
+      const [first] = t.said
+      this.words.set(`task-${t.id}`, {
+        title: t.title, by: t.routine ? 'routine' : t.origin, name: null, at: startedAt, brief: first && 'text' in first && first.kind === 'user' ? first.text : t.title,
+        later: (t.later ?? []).map(({ by, after, text }) => ({ by, name: null, at: startedAt + after * 60_000, text })),
+      })
       if (t.plan) this.plans.set(`task-${t.id}`, { ...t.plan, savedAt: startedAt + 60_000 })
       t.said.forEach(({ kind, ...line }, at) => {
         const time = startedAt + at * 60_000
@@ -443,6 +451,8 @@ export class FakeHost {
         if (!plan) throw fail('no plan saved yet')
         return { version: 1, ...plan, versions: [{ version: 1, title: plan.title, savedAt: plan.savedAt }] }
       }
+      case 'taskWords':
+        return this.words.get(str('taskId')) ?? { title: '', by: 'bot', name: null, at: null, brief: '', later: [] }
       case 'screenStatus':
         return story.screenStatus
       case 'agentMcp':

@@ -4374,6 +4374,8 @@
   "{count} more talks": "{count} weitere Gespräche",
   "Carries the last round's record": "Mit dem Protokoll der letzten Runde",
   "Carries the last {count} rounds' records": "Mit den Protokollen der letzten {count} Runden",
+  "Brief": "Auftrag",
+  "Added later": "Später ergänzt",
   "$5 free to start": "5 $ gratis zum Start",
   "Sign in, or sign up and finish the setup boxd shows.": "Melde dich an oder registriere dich und schließe die Einrichtung ab, die boxd anzeigt.",
   "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd schenkt dir zum Start Nutzung im Wert von 5 $ und weitere 25 $, sobald du eine Zahlungsmethode hinzufügst. Eine Maschine schläft, solange deine Bots nichts tun, und wacht auf, wenn du schreibst."

@@ -159,7 +159,7 @@ fn ask_again(hub: &Hub, question: &Question) {
 
 /// Whether the user closed the way `question` was sent since: this computer's own row, which holds what its bots and
 /// threads send each other. Not an outside app's thread, whichever side it is (`work::level::own_row`), nor what a bot
-/// asks about its thread's finished work.
+/// asks its own thread.
 fn is_closed(hub: &Hub, question: &Question) -> bool {
     let of_app = |id: &str| {
         let row = hub.store.bot(id).ok().flatten();
@@ -171,7 +171,7 @@ fn is_closed(hub: &Hub, question: &Question) -> bool {
         Back::Thread(asker) => asker.app.is_some(),
         Back::Own { thread, .. } => of_app(thread),
     };
-    question.via != Via::Finished
+    question.via != Via::OwnThread
         && !asked_by_app
         && !of_app(&question.recipient)
         && !crate::access::local_level(&hub.store).sends()

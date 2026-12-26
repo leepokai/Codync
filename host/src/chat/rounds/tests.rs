@@ -264,7 +264,7 @@ impl Talk {
         static MADE: AtomicI64 = AtomicI64::new(1);
         let mut task = json!({
             "id": id, "title": "Build", "brief": "x", "status": "working", "order": 1, "createdAt": 0, "startedAt": 1,
-            "source": {"kind": "bot"}, "question": question,
+            "source": {"kind": "bot"}, "askedFrom": [{"question": question}],
         });
         let key = format!("work.{bot}");
         let mut tasks: Vec<Value> = self.hub.store.kv_get_json(&key).unwrap_or_default();
@@ -272,7 +272,10 @@ impl Talk {
         if let Some(came) = came {
             task["status"] = "done".into();
             let came = report_on(id, came, MADE.fetch_add(1, Ordering::Relaxed));
-            task["report"] = json!(Report { question: question.map(str::to_owned), ..came });
+            task["report"] = json!(Report {
+                from: work::AskedFrom { question: question.map(str::to_owned), ..Default::default() },
+                ..came
+            });
             task["earlier"] = json!(before.iter().flat_map(unread).collect::<Vec<_>>());
         }
         tasks.push(task);
@@ -283,7 +286,7 @@ impl Talk {
     fn goes_on(&self, bot: &str, question: &str) {
         let key = format!("work.{bot}");
         let mut tasks: Vec<Value> = self.hub.store.kv_get_json(&key).unwrap();
-        (tasks[0]["status"], tasks[0]["question"]) = ("working".into(), question.into());
+        (tasks[0]["status"], tasks[0]["askedFrom"]) = ("working".into(), json!([{"question": question}]));
         self.hub.store.kv_set_json(&key, &tasks).unwrap();
     }
 
@@ -1292,7 +1295,7 @@ async fn what_is_kept_for_a_chat_is_held_by_the_question_it_quotes_also_when_no_
     let row = conversation::get(&talk.hub.store, page).unwrap();
     user_says(&talk.hub, &row, &json!({"text": "@Ada is it done?"})).unwrap();
     let (side, turn) = talk.begins(page);
-    let ac = talk.asks("done?", "a", "c", &With { via: Some(Via::Finished), ..With::from(page, None) }).page;
+    let ac = talk.asks("done?", "a", "c", &With { via: Some(Via::OwnThread), ..With::from(page, None) }).page;
     talk.ends(&side, &turn, Ok(None), false);
     talk.runs(&ac, Ok(Some("Yes.")));
     let (side, turn) = talk.begins(page);
@@ -1600,11 +1603,11 @@ async fn a_conclusion_going_home_to_a_thread_holds_up_no_page() {
 }
 
 #[tokio::test]
-async fn what_a_finished_threads_fork_hands_on_stays_in_the_record() {
+async fn what_a_finished_threads_fork_hands_on_reaches_the_thread_and_the_record() {
     let talk = Talk::new();
     talk.has_thread("t");
     let page = page_of(&talk.hub, "a", "t");
-    let finished = With { via: Some(Via::Finished), ..With::from(&page, None) };
+    let finished = With { via: Some(Via::OwnThread), ..With::from(&page, None) };
     talk.asks("q", "a", "t", &finished);
     let (side, turn) = talk.begins(&page);
     assert_eq!(side, "t");
@@ -1613,7 +1616,7 @@ async fn what_a_finished_threads_fork_hands_on_stays_in_the_record() {
     // Ada's fork reads the answer and has nothing to add: her chat, which asked, hears it as it came.
     assert_eq!(talk.runs(&page, Ok(None)).0, "a");
     assert!(talk.settles(&page));
-    assert_eq!(talk.homes_hear(), ["a: I changed the parser."]);
+    assert_eq!(talk.homes_hear(), ["a: I changed the parser.", "t: Ada asked about the parser."]);
     let by: Vec<String> = talk.record(&page).conclusions.into_iter().map(|c| c.by).collect();
     assert_eq!(by, ["t"]);
 }
@@ -1919,7 +1922,7 @@ async fn what_a_chat_asks_on_a_page_is_held_by_the_round_that_is_open_there() {
     let page = page_of(&talk.hub, "a", "t");
     talk.hub.change_rounds(|c| c.join(&page, "t", &Levels::of_others(Access::Ask))).unwrap();
     for (id, held) in [("said in it", Access::Ask), ("said after it", Access::Allow)] {
-        let finished = With { via: Some(Via::Finished), ..With::from(&page, None) };
+        let finished = With { via: Some(Via::OwnThread), ..With::from(&page, None) };
         assert_eq!(talk.asks(id, "a", "t", &finished).asked, Levels::of_others(held), "{id}");
         let (side, turn) = talk.begins(&page);
         assert_eq!(turn.asked.hold.access(), held, "{id}");

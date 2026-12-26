@@ -649,18 +649,18 @@ fn of_report(hub: &Hub, side: &str, report: &Report, page: &str) -> Option<Strin
     if hub.store.record(side, &work).ok().flatten().is_some() {
         return Some(work);
     }
-    let question = hub.store.question(report.question.as_deref()?).ok().flatten()?;
+    let question = hub.store.question(report.question()?).ok().flatten()?;
     (question.page == page).then(|| of_round(page, question.round))
 }
 
 /// What the home asked itself, or its fork asked on for it, of `read` with `replies`, which it hears whether its fork
-/// hands it on or not: what its thread said of finished work as it came, another answer with what it answers. Before
+/// hands it on or not: what its own thread said as it came, another answer with what it answers. Before
 /// that, which questions of `read` ended.
 fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<(Vec<String>, Said)> {
     let (mut ended, mut answers, mut level) = (Vec::new(), Vec::new(), Access::Allow);
     for (question, reply) in read.iter().zip(replies).filter(|(question, _)| !question.waits()) {
         ended.push(question.id.clone());
-        if question.via == Via::Finished {
+        if question.via == Via::OwnThread {
             answers.push(reply.original().to_owned());
         } else if question.for_home != ForHome::No {
             answers.push(reply.words());

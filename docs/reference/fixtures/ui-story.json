@@ -2562,6 +2562,7 @@
         "runsOn": null,
         "background": [],
         "pr": null,
+        "later": 0,
         "origin": "user",
         "dot": "unread"
        },
@@ -2592,6 +2593,7 @@
         "runsOn": null,
         "background": [],
         "pr": null,
+        "later": 0,
         "origin": "bot",
         "dot": null
        },
@@ -2627,6 +2629,7 @@
         },
         "hold": "sandbox",
         "planOpen": true,
+        "later": 0,
         "origin": "user",
         "dot": null
        }
@@ -3060,6 +3063,7 @@
         "runsOn": null,
         "background": [],
         "pr": null,
+        "later": 2,
         "origin": "bot",
         "dot": null
        },
@@ -3087,6 +3091,7 @@
         "runsOn": null,
         "background": [],
         "pr": null,
+        "later": 0,
         "origin": "user",
         "dot": null
        }
@@ -4375,6 +4380,7 @@
          "used": 84000,
          "size": 200000
         },
+        "later": 0,
         "origin": "user",
         "dot": null,
         "phase": "turn"
@@ -4403,6 +4409,7 @@
         "runsOn": "claude",
         "background": [],
         "pr": null,
+        "later": 0,
         "origin": "user",
         "dot": "needsYou",
         "phase": "awaiting",
@@ -4439,6 +4446,7 @@
          }
         ],
         "pr": null,
+        "later": 0,
         "origin": "user",
         "dot": null,
         "phase": "background"
@@ -5908,6 +5916,7 @@
          "runsOn": null,
          "background": [],
          "pr": null,
+         "later": 0,
          "origin": "user",
          "dot": "unread"
         },
@@ -5938,6 +5947,7 @@
          "runsOn": null,
          "background": [],
          "pr": null,
+         "later": 0,
          "origin": "bot",
          "dot": null
         },
@@ -5973,6 +5983,7 @@
          },
          "hold": "sandbox",
          "planOpen": true,
+         "later": 0,
          "origin": "user",
          "dot": null
         }
@@ -6645,6 +6656,7 @@
          "runsOn": null,
          "background": [],
          "pr": null,
+         "later": 2,
          "origin": "bot",
          "dot": null
         },
@@ -6672,6 +6684,7 @@
          "runsOn": null,
          "background": [],
          "pr": null,
+         "later": 0,
          "origin": "user",
          "dot": null
         }
@@ -7548,6 +7561,7 @@
           "used": 84000,
           "size": 200000
          },
+         "later": 0,
          "origin": "user",
          "dot": null,
          "phase": "turn"
@@ -7576,6 +7590,7 @@
          "runsOn": "claude",
          "background": [],
          "pr": null,
+         "later": 0,
          "origin": "user",
          "dot": "needsYou",
          "phase": "awaiting",
@@ -7612,6 +7627,7 @@
           }
          ],
          "pr": null,
+         "later": 0,
          "origin": "user",
          "dot": null,
          "phase": "background"
@@ -8296,6 +8312,131 @@
       "threadId": "thread-watch"
      },
      "result": {}
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-chart"
+     },
+     "result": {
+      "title": "Add a weekly pace chart",
+      "by": "user",
+      "name": null,
+      "at": 1781686860000,
+      "brief": "Add a small chart of the weekly pace under the totals.",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-nightly"
+     },
+     "result": {
+      "title": "Nightly test run",
+      "by": "routine",
+      "name": null,
+      "at": 1781671260000,
+      "brief": "Nightly test run",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-plan-sync"
+     },
+     "result": {
+      "title": "Offline sync",
+      "by": "user",
+      "name": null,
+      "at": 1781688180000,
+      "brief": "Plan how runs recorded offline should sync once the phone is back online.",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-notes"
+     },
+     "result": {
+      "title": "Draft the 1.4 release notes",
+      "by": "bot",
+      "name": null,
+      "at": 1781687220000,
+      "brief": "Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.",
+      "later": [
+       {
+        "by": "bot",
+        "name": null,
+        "at": 1781687280000,
+        "text": "Weekly totals come first."
+       },
+       {
+        "by": "user",
+        "name": null,
+        "at": 1781687340000,
+        "text": "Keep it under 200 words."
+       }
+      ]
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-readme"
+     },
+     "result": {
+      "title": "Update the README for weekly totals",
+      "by": "user",
+      "name": null,
+      "at": 1781682060000,
+      "brief": "Mention weekly totals in the README.",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-flaky"
+     },
+     "result": {
+      "title": "Fix the flaky sync test",
+      "by": "user",
+      "name": null,
+      "at": 1781688540000,
+      "brief": "Fix the flaky sync test",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-deploy"
+     },
+     "result": {
+      "title": "Deploy the staging build",
+      "by": "user",
+      "name": null,
+      "at": 1781688720000,
+      "brief": "Deploy the staging build",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-watch"
+     },
+     "result": {
+      "title": "Watch the error rate",
+      "by": "user",
+      "name": null,
+      "at": 1781687460000,
+      "brief": "Watch the error rate",
+      "later": []
+     }
     },
     {
      "method": "readPlan",

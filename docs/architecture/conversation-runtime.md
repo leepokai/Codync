@@ -79,7 +79,7 @@ Another bot's `send_message` to `bot:<id>` request is not a task: it is a turn o
 what that turn hands to `add_task` is a task of the first row.
 
 The bot sees and steers only its own work (its tasks and runs: `work_status`, `recall_task`,
-`steer_task`, `send_message` to `thread:<taskId>`); a thread the user or an app started is not its.
+`update_task`, `steer_task`, `send_message` to `thread:<taskId>`); a thread the user or an app started is not its.
 
 **Seats.** **Threads at once** (`maxThreads`: 1 to 99, or Unlimited, the default) is a per-bot ceiling on the bot's own work;
 the computer has none. The dispatcher (`dispatch::standings`, one pure function, run whenever the box or a thread

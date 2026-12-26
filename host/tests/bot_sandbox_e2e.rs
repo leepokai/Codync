@@ -326,42 +326,37 @@ async fn a_sandboxed_thread_reads_the_files_sent_to_it_and_no_other_threads() {
         place.host.call("upload", file).await;
         id
     };
+    let threads = async || common::bot(&place.host.snapshot().await, &bot)["work"].as_array().expect("threads").clone();
+    let said_with = async |step: &str| {
+        let mut said = String::new();
+        common::eventually("the plan thread's turn", Duration::from_secs(30), async || {
+            said = place.thread_said(&bot).await;
+            said.contains(step)
+        })
+        .await;
+        said
+    };
     let steps = "DO:attached:read DO:attached:write;;";
     let first = upload(None).await;
     let body = json!({"botId": bot, "text": steps, "attachments": [first], "setup": {"cwd": project}});
-    let thread = place.host.call("startThread", body).await["taskId"].as_str().expect("a thread").to_owned();
+    place.host.call("startThread", body).await;
     let said = place.thread_said(&bot).await;
     assert!(said.contains("attached=read; attached=refused"), "{said}");
 
-    let bots = place.root.join("data/bots");
-    let find = |name: &str| {
-        let folders = std::fs::read_dir(&bots).expect("the bots' folders").flatten().map(|f| f.path());
-        folders
-            .map(|f| f.join("uploads").join(name).join("shot.png"))
-            .find(|f| f.exists() && !f.starts_with(bots.join(&bot)))
-    };
-    let others = find(&first).unwrap_or_else(|| panic!("thread {thread} keeps its own copy"));
-    // A file sent into an open plan thread, by its task.
+    let thread = threads().await[0]["thread"].as_str().expect("its thread").to_owned();
+    let others = place.host.home.join("bots").join(thread).join("uploads").join(&first).join("shot.png");
+    assert!(others.exists(), "the thread keeps its own copy: {}", others.display());
     let text = format!("/plan DO:read:{};;", others.display());
     place.host.call("send", json!({"botId": bot, "text": text, "clientNonce": "p1"})).await;
-    let mut planned = String::new();
-    common::eventually("the plan thread's first turn", Duration::from_secs(30), async || {
-        planned = place.thread_said(&bot).await;
-        planned.contains("read=")
-    })
-    .await;
+    let planned = said_with("read=").await;
     assert!(planned.contains("read=refused"), "another thread's file: {planned}");
-    let sync = place.host.snapshot().await;
-    let rows = common::bot(&sync, &bot)["work"].as_array().expect("its threads").clone();
-    let plan = rows.iter().find(|t| t["kind"] == "plan").expect("the plan thread")["id"].clone();
+
+    // A file sent into an open plan thread, by its task.
+    let plan = threads().await.iter().find(|t| t["kind"] == "plan").expect("the plan thread")["id"].clone();
     let second = upload(Some(&plan)).await;
     let body = json!({"botId": bot, "taskId": plan, "text": steps, "attachments": [second], "clientNonce": "p2"});
     place.host.call("send", body).await;
-    common::eventually("the plan thread's turn with the file", Duration::from_secs(30), async || {
-        planned = place.thread_said(&bot).await;
-        planned.contains("attached=")
-    })
-    .await;
+    let planned = said_with("attached=").await;
     assert!(planned.contains("attached=read; attached=refused"), "{planned}");
 }
 

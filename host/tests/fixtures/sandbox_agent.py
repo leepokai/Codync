@@ -2,7 +2,8 @@
 asking (as an agent in a mode that never asks), and answers `<step>=<what came of it>` for each, joined with `; `:
 
 `write:<path>` creates or changes a file (`wrote` | `refused`), `read:<path>` reads one (`read` | `refused`),
-`attached:<read|write>` does so to the first file attached to the message, `link:<target>|<path>` makes a symlink at `path` and writes through it, `serve:<command>` asks for a dev server,
+`attached:<read|write>` does so to the first file attached to the message,
+`link:<target>|<path>` makes a symlink at `path` and writes through it, `serve:<command>` asks for a dev server,
 `connect:<ip>:<port>` opens a connection of its own (`open` | `refused`), `udp:<ip>:<port>` sends a packet, `proxy:<host>` asks
 the proxy its environment names for `host` (`blocked`, or `let` through to wherever it leads),
 `own:<host>` leaves a background workflow running (`own=later`): once `release-own` is in its folder it begins a turn of its own,
@@ -139,7 +140,7 @@ def do(step):
         names = {e["name"] for s in servers for e in s.get("env") or []}
         return "own" if "CODYNC_TOKEN" in names else "computer"
     if kind == "attached":
-        return {"write": write, "read": read}[rest](attached)
+        return do(f"{rest}:{attached}")
     return {"write": write, "read": read, "link": link, "tool": tool, "connect": connect, "proxy": proxy,
             "udp": lambda at: connect(at, socket.SOCK_DGRAM)}[kind](rest)
 

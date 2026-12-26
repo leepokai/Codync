@@ -753,7 +753,8 @@ struct Actor {
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_before_turn: bool,
     /// As `restart_before_turn`, unless the agent runs work in the background then, which a restart would end; the
-    /// turn after checks again. Set when the agent was taken over from the last host (`adopt`), which set it up.
+    /// turn after checks again. Set when the agent was taken over from the last host (`adopt`), which set it up, and
+    /// when its session gets a larger size to compact at (`raise_compact_size`).
     #[handoff(derived = "set as the agent is taken over")]
     restart_when_free: bool,
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.
@@ -850,6 +851,7 @@ impl Actor {
         {
             return;
         }
+        let done = self.explain_thrashing(done);
         let session = self.turn_session.clone();
         let failed = done.as_ref().is_err_and(acp::may_end_session);
         let left = self.left_running(&done).await;

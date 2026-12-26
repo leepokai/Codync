@@ -6,6 +6,7 @@ sessions, as an agent that loads its MCP tools upfront and can reopen its sessio
 them to compact. A prompt containing COMPACT_NOW, or one that is a `/compact` command, compacts; one containing
 `USAGE <n>` (optionally `SIZE <m>`) reports that much context in use; one containing `WROTE 5m` or `WROTE 1h` has the
 turn's usage say its cache writes were for that time, as Codync's adapter passes on what Claude Code says; one containing
+THRASH fails as Claude Code does when its context fills up again right after each compaction; one containing
 HOLD ends only once a `release` file appears in the working directory (and takes it), or exits with its parent (a
 background job that quotes the chat never gets one). A `compact` file there has it compact its last session by itself,
 whatever runs (and takes it).
@@ -102,6 +103,11 @@ for line in sys.stdin:
             size = re.search(r"SIZE (\d+)", text)
             update(session, {"sessionUpdate": "usage_update", "used": int(usage.group(1)),
                              "size": int(size.group(1)) if size else 200000})
+        if "THRASH" in text:
+            send({"id": request["id"], "error": {"code": -32603, "message": "Autocompact is thrashing: the context "
+                  "refilled to the limit within 3 turns of the previous compact, 3 times in a row. A file being read or "
+                  "a tool output is likely too large for the context window."}})
+            continue
         if "HOLD" in text:
             while not os.path.exists("release"):
                 if os.getppid() != parent:

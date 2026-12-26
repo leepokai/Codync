@@ -33,6 +33,8 @@ pub struct Reader {
     started: HashSet<String>,
     /// The context the main agent's latest model call sent, in tokens; none from a compaction until the next call.
     context: Option<u64>,
+    /// A compaction ended, and the next model call says what it left.
+    measures: bool,
     /// Compactions reported so far, for the id of the one under way.
     compactions: u32,
     compacting: bool,
@@ -90,6 +92,7 @@ impl Reader {
                 self.summary = Some(summary_id(&line["compact_metadata"]).map_or(Summary::Next, Summary::Anchor));
                 // The latest call sent the context from before the summary.
                 self.context = None;
+                self.measures = true;
                 if !std::mem::take(&mut self.compacting) {
                     self.compactions += 1;
                 }
@@ -244,7 +247,10 @@ impl Reader {
         match event["type"].as_str() {
             Some("message_start") if parent.is_none() => {
                 self.context = context_tokens(&event["message"]["usage"]);
-                Vec::new()
+                let left = self.context.filter(|_| std::mem::take(&mut self.measures));
+                left.map(|used| Event::Usage(Usage { used: Some(used), size: None, claude_rate_limit: None }))
+                    .into_iter()
+                    .collect()
             }
             Some("content_block_start") => {
                 let block = &event["content_block"];

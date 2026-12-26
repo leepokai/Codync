@@ -4375,5 +4375,8 @@
   "Below {size}, a summary costs more than it saves.": "{size} 未満では、要約の費用が節約できる分を上回ります。",
   "$5 free to start": "$5 分無料で開始",
   "Sign in, or sign up and finish the setup boxd shows.": "サインインするか、新規登録して boxd に表示される設定を完了します。",
-  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd では最初に $5 分を利用でき、支払い方法を追加するとさらに $25 分もらえます。マシンは bot が何もしていない間スリープし、メッセージを送ると復帰します。"
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd では最初に $5 分を利用でき、支払い方法を追加するとさらに $25 分もらえます。マシンは bot が何もしていない間スリープし、メッセージを送ると復帰します。",
+  "A summary still left about {left} tokens in this conversation, too close to the {chosen} set in “Summarize long chats”. From the next message on, it is summarized at {raised} instead.": "要約後もこの会話には約 {left} トークンが残り、「長いチャットを要約」で設定した {chosen} に近すぎます。次のメッセージからは {raised} で要約します。",
+  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "この会話は要約のたびにすぐまたいっぱいになりました。「長いチャットを要約」で設定した {chosen} では小さすぎます。今後は {raised} で要約します。続けるにはメッセージを送ってください。",
+  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "この会話は要約のたびにすぐまたいっぱいになりました。「長いチャットを要約」で設定した {chosen} では小さすぎます。もっと大きいサイズか「自動」を選んでください。"
 }

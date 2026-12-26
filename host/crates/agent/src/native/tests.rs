@@ -596,6 +596,22 @@ fn a_resumed_claude_session_numbers_its_next_compaction_after_the_transcripts() 
     assert_eq!(compactions(&events), [("claude-3", CompactionState::Done)]);
 }
 
+/// What a summary left is known at the next model call, before the rest of the turn fills the context again (#1626).
+#[test]
+fn claudes_first_model_call_after_a_compaction_says_what_it_left() {
+    let mut reader = claude::Reader::new();
+    let call = |reader: &mut claude::Reader, tokens: u64| {
+        let usage = json!({"input_tokens": 10, "cache_read_input_tokens": tokens - 10, "output_tokens": 1});
+        let start = json!({"type": "message_start", "message": {"usage": usage}});
+        let events = reader.read(json!({"type": "stream_event", "event": start})).events;
+        events.into_iter().filter_map(|e| if let Event::Usage(u) = e { u.used } else { None }).collect::<Vec<_>>()
+    };
+    assert!(call(&mut reader, 169_000).is_empty());
+    reader.read(json!({"type": "system", "subtype": "compact_boundary"}));
+    assert_eq!(call(&mut reader, 154_000), [154_000]);
+    assert!(call(&mut reader, 160_000).is_empty(), "the rest is told as the turn ends");
+}
+
 #[test]
 fn a_codex_file_change_carries_its_files_and_diff() {
     let item = json!({"type": "fileChange", "id": "f1", "status": "completed", "changes": [

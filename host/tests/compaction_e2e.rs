@@ -63,6 +63,41 @@ async fn a_full_conversation_is_compacted_with_its_keep_list() {
     assert!(host.prompts(&codex).iter().any(|p| p == "/compact"), "Codex's keep-list is in its config");
 }
 
+/// A summary that leaves 154k in a conversation set to 200k had Claude Code summarize every few calls until it gave up,
+/// blaming a large file (#1626).
+#[tokio::test]
+async fn a_size_too_small_for_what_a_summary_leaves_is_raised_and_named_when_claude_gives_up() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Claude-like", "instructions_agent.py", "claude").await;
+    host.call("updateBot", json!({"id": bot, "compaction": 200_000})).await;
+    host.reply(&bot, "USAGE 20000 SIZE 1000000").await;
+    host.reply(&bot, "COMPACT_NOW USAGE 60000 SIZE 1000000").await;
+    host.reply(&bot, "hello").await;
+    assert!(host.requests(&bot, "session/load").is_empty(), "a summary that made room changes nothing");
+
+    let text = "COMPACT_NOW USAGE 154000 SIZE 1000000 THRASH";
+    host.call("send", json!({"botId": bot, "text": text, "clientNonce": "n-thrash"})).await;
+    let (mut entries, mut failed) = (Value::Null, String::new());
+    common::eventually("the turn to fail", Duration::from_secs(30), async || {
+        entries = host.call("history", json!({"botId": bot})).await["entries"].clone();
+        let notice = entries.as_array().expect("entries is a list").iter().find(|e| e["data"]["stopReason"] == "error");
+        failed = notice.and_then(|e| e["data"]["text"].as_str()).unwrap_or_default().to_owned();
+        !failed.is_empty()
+    })
+    .await;
+    assert!(failed.contains("the 200K set in “Summarize long chats” is too small"), "{failed}");
+    assert!(failed.contains("summarized at 290K") && !failed.contains("file"), "{failed}");
+    assert!(entries.to_string().contains("A summary still left about 154K tokens"), "{entries}");
+
+    host.reply(&bot, "go on").await;
+    let loads = host.requests(&bot, "session/load");
+    assert_eq!(loads.len(), 1, "the same conversation, on an agent started again");
+    let settings = &loads[0]["params"]["_meta"]["claudeCode"]["options"]["settings"];
+    assert_eq!(settings["autoCompactWindow"], 290_000);
+    let shown = common::bot(&host.snapshot().await, &bot).clone();
+    assert_eq!(shown["compaction"], 200_000, "the user's choice stays as they set it");
+}
+
 /// A gateway's Responses stream announces itself before the model answers, so the adapter reports zero use; an agent
 /// that never reports compactions must not have that zero read as one (issue #496).
 #[tokio::test]

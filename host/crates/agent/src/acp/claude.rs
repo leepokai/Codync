@@ -61,6 +61,15 @@ pub fn refuse_peer_sessions(settings: &mut Value) {
 /// Claude Code ignores an `autoCompactWindow` under this many tokens.
 const MIN_COMPACT_WINDOW: u64 = 100_000;
 
+/// Claude Code compacts this far under its `autoCompactWindow`, keeping the room for its reply (by its code; 200k
+/// compacted at 169k, 300k at 269k in #1626).
+pub const COMPACT_ROOM: u64 = 33_000;
+
+/// Whether a turn's `error` is Claude Code giving up because its context filled up again right after each compaction.
+pub fn compaction_thrashed(error: &str) -> bool {
+    error.contains("Autocompact is thrashing")
+}
+
 /// Has Claude Code compact on its own once the context reaches about `tokens`, in a session's `settings`. A top-level
 /// value there replaces the user's own (`modelSettings` too: a settings source that sets it drops the per-model ones
 /// of the sources before it); one larger than the model's window is held to it. Under Claude Code's minimum it is

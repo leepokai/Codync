@@ -1,6 +1,6 @@
 # Two approval cards of one script: the first says only the script, so it shows it whole and that the agent doesn't say
-# which action asks; the second says its command and nothing of the script. Both phones, already paired to the isolated
-# dev host, in English.
+# which action asks; the second says its command and nothing of the script. Then the card of a long script
+# that its request only names, which has all of it. Both phones, already paired to the isolated dev host, in English.
 # Env: HOST_PORT, HOST_TOKEN and FAKE_AGENT (absolute path to host/tests/fixtures/script_call_agent.py). No production
 # endpoint or clearState.
 #   node tools/maestro-run.mjs --tags script-approval   (passes -e FAKE_AGENT="$PWD/host/tests/fixtures/script_call_agent.py")
@@ -38,4 +38,20 @@ onFlowComplete:
 - tapOn: "Reject"
 - extendedWaitUntil:
     visible: "Answered: once, reject"
+    timeout: 20000
+- runScript:
+    file: waiting-approval.js
+    env:
+      SEND: "true"
+      TEXT: "run the long script"
+- extendedWaitUntil:
+    visible: "The agent doesn't say which action in this script(.|\n)*"
+    timeout: 20000
+- assertVisible: "Scroll to see all of it"
+- assertNotVisible: "(.|\n)*doesn't show the whole script(.|\n)*"
+- waitForAnimationToEnd
+- takeScreenshot: script-long
+- tapOn: "Reject"
+- extendedWaitUntil:
+    visible: "Answered: reject"
     timeout: 20000

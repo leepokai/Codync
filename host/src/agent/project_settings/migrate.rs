@@ -28,6 +28,11 @@ fn migrate_all(hub: &Hub) -> Result<usize> {
         if found.is_empty() {
             continue;
         }
+        // Pi's bridge is new. Even a bot predating project settings needs an explicit answer.
+        if cfg.backend == "pi" {
+            super::offer(hub, None, &cfg);
+            continue;
+        }
         let text = format!(
             "This chat uses {}'s own agent settings again ({}), linked from the project so your edits there apply here. Turn it off in the bot's settings.",
             folder_name(project),

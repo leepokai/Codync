@@ -426,6 +426,8 @@ Two agents lose servers an app asks for, and the crate gets them through.
 - **pi** (`pi.rs`): pi-acp takes a session's `mcpServers` and never hands them to pi. `pi::env` points
   `PI_ACP_PI_COMMAND` at a launcher that starts pi with an extension of the app's, which registers the servers it
   finds in `<APP>_PI_MCP_SERVERS` (pi 0.99 or later) with the tool-call timeout the app passes (pi's own is 60 s).
+  For chats away from a trusted project, `pi::project` reads its MCP file and `pi::project_env` passes
+  servers and resource paths to the extension separately from ACP. See [Pi project trust](project-agent-settings.md#pi-project-trust).
   The same extension reports the error pi ended a turn in, which pi-acp drops (it answers `end_turn`):
   `turn_error_text` and `turn_result` turn it back into a failed turn, `rate_limit` for a 429 and `overloaded` for a
   5xx.

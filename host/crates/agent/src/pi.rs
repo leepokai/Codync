@@ -8,6 +8,8 @@
 // ponytail: drop the MCP registration once pi-acp passes `mcpServers` to pi itself (svkozak/pi-acp#164); the launcher
 // stays while the turn-error hook does.
 
+pub mod project;
+
 use crate::acp::{INTERNAL_ERROR, RpcError, StopReason};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -34,7 +36,14 @@ fn extension(app: &str) -> String {
         r#"export default function (pi) {{
   if (process.env.{warming} === "off") pi.on("cache_warming_decision", () => ({{ action: "stop" }}));
   let last;
-  const servers = process.env.PI_ACP_MCP_SERVERS ? {{}} : JSON.parse(process.env.{servers} || "{{}}");
+  const project = JSON.parse(process.env.{servers}_PROJECT || "{{}}");
+  delete process.env.{servers}_PROJECT;
+  if (project.skillPaths || project.promptPaths) {{
+    pi.on("resources_discover", () => ({{ skillPaths: project.skillPaths, promptPaths: project.promptPaths }}));
+  }}
+  // Only ACP servers can also arrive through pi-acp. Project servers never go over ACP.
+  const acp = process.env.PI_ACP_MCP_SERVERS ? {{}} : JSON.parse(process.env.{servers} || "{{}}");
+  const servers = {{ ...project.servers, ...acp }};
   const registers = typeof pi.registerMcpServer === "function";
   const started = Date.now();
   let looked = Object.keys(servers).length === 0;
@@ -112,6 +121,11 @@ pub async fn env(dir: PathBuf, app: &str, servers: &Value, call_timeout: u64) ->
         ("PI_ACP_PI_COMMAND".into(), launcher.to_string_lossy().into_owned()),
         (servers_var(app), pi_servers(servers, call_timeout).to_string()),
     ])
+}
+
+/// Project resources are private to the Pi process. Clear any inherited value even on a plain task.
+pub fn project_env(app: &str, resources: &str) -> (String, String) {
+    (format!("{}_PROJECT", servers_var(app)), resources.to_owned())
 }
 
 /// The error reply text carries when it's the extension's notification (pi-acp passes it on with `notice` `error`),
@@ -218,6 +232,40 @@ mod tests {
             json!({"manage": {"command": "/bin/app", "args": ["mcp", "manage"],
                 "env": {"APP_HOME": "/h"}, "exposure": "direct", "timeout": 330}})
         );
+    }
+
+    #[test]
+    fn pi_acp_can_forward_the_apps_servers_without_duplicating_project_servers() {
+        let script = extension("app").replace("export default function (pi)", "function load(pi)");
+        let test = r#"
+            const assert = require("node:assert/strict");
+            const events = new Map();
+            const seen = [];
+            const pi = {
+                on(key,fn) { events.set(key,fn) },
+                registerMcpServer(name, config) { seen.push([name,config]) },
+            };
+            for (const bridge of ["", "native"]) {
+                process.env.PI_ACP_MCP_SERVERS = bridge;
+                process.env.APP_PI_MCP_SERVERS = JSON.stringify({chat:{command:"app"}});
+                process.env.APP_PI_MCP_SERVERS_PROJECT = JSON.stringify({
+                    servers:{docs:{url:"https://example.invalid"}},
+                    skillPaths:["/project/skills"],promptPaths:["/project/review.md"]
+                });
+                load(pi);
+                assert.deepEqual(seen.splice(0).map(([name]) => name), bridge ? ["docs"] : ["docs","chat"]);
+                assert.equal(process.env.APP_PI_MCP_SERVERS_PROJECT,undefined);
+                assert.deepEqual(events.get("resources_discover")(), {
+                    skillPaths:["/project/skills"],promptPaths:["/project/review.md"]
+                });
+            }
+        "#;
+        let result = std::process::Command::new("node")
+            .arg("-e")
+            .arg(format!("{script}\n{test}"))
+            .output()
+            .expect("Node for the Pi extension");
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     }
 
     #[test]

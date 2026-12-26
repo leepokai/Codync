@@ -581,3 +581,161 @@ fn a_failed_hook_is_counted_by_whether_it_looked_in_the_bots_folder() {
     assert!(w.hub.project_settings.first_hook_failure("t17-a", "PreToolUse", notice::HookReason::Other));
     assert!(!w.hub.project_settings.first_hook_failure("t17-a", "PreToolUse", notice::HookReason::Other), "once a run");
 }
+
+fn pi_bot(w: &World, id: &str) -> BotConfig {
+    let mut cfg = bot(w, id, Some("plain"));
+    cfg.backend = "pi".into();
+    w.hub.store.save_bot(&cfg).unwrap();
+    let home = w.dir.join("pi-home");
+    std::fs::create_dir_all(&home).unwrap();
+    *w.hub.store.secret_key.locked() = Some(zeroize::Zeroizing::new(vec![7; 32]));
+    crate::market::vault::write(&w.hub.store, "agent-env:pi", &json!({"PI_CODING_AGENT_DIR": home}).to_string())
+        .unwrap();
+    cfg
+}
+
+#[tokio::test]
+async fn pi_project_servers_need_both_consent_and_saved_trust_and_never_reach_a_task() {
+    let w = world();
+    let cfg = pi_bot(&w, "pi-servers");
+    let dir = trust::real(&w.dir.join("plain"));
+    std::fs::create_dir_all(dir.join(".pi")).unwrap();
+    let config = json!({"mcpServers": {
+        "chat": {"command": "node", "args":["./tool.js"], "env":{"KEY":"private-value"}},
+        "sub": {"command":"./db", "cwd":"tools", "exposure":"deferred"},
+        "docs": {"url":"https://example.invalid/mcp", "headers":{"Authorization":"private-value"}},
+        "disabled": {"command":"off", "enabled":false}
+    }});
+    std::fs::write(dir.join(".pi/mcp.json"), config.to_string()).unwrap();
+    migrate(&w.hub);
+    assert_eq!(state(&saved(&w, &cfg.id)).unwrap().1, State::Ask);
+    assert_eq!(notices(&w, "pi-servers").len(), 1);
+    assert!(pi_launch(&w.hub, &cfg).await.unwrap().is_none());
+    let wire = set(&w.hub, &cfg.id, true, Via::Offer).unwrap();
+    assert_eq!(wire["projectSettings"]["files"][0]["status"], "failed");
+    assert!(!Path::new(&cfg.cwd).join(".pi/mcp.json").exists());
+    let mut cfg = saved(&w, &cfg.id);
+    let blocked = pi_launch(&w.hub, &cfg).await.unwrap().unwrap();
+    assert!(!blocked.payload.contains("private-value"));
+    let trust_file = w.dir.join("pi-home/trust.json");
+    std::fs::write(&trust_file, json!({dir.parent().unwrap().to_string_lossy():true}).to_string()).unwrap();
+    let ready = pi_launch(&w.hub, &cfg).await.unwrap().unwrap();
+    assert_ne!(blocked.stamp, ready.stamp);
+    let payload: Value = serde_json::from_str(&ready.payload).unwrap();
+    let servers = &payload["servers"];
+    assert_eq!(servers["project-chat"]["cwd"], json!(dir));
+    assert_eq!(servers["project-chat"]["env"]["KEY"], "private-value");
+    assert_eq!(servers["sub"]["cwd"], json!(dir.join("tools")));
+    assert_eq!(servers["sub"]["exposure"], "deferred");
+    assert_eq!(servers["docs"], config["mcpServers"]["docs"]);
+    assert_eq!(servers.as_object().unwrap().len(), 3);
+    let snapshot = super::wire(&w.hub.store, &cfg);
+    assert!(!snapshot.to_string().contains("private-value"));
+    assert_eq!(snapshot["files"][0]["servers"].as_array().unwrap().len(), 3);
+    assert_eq!(session_servers(&w.hub.store, &cfg, &[], Path::new("host"), 1), [] as [Value; 0]);
+    cfg.thread_of = Some("owner".into());
+    assert!(pi_launch(&w.hub, &cfg).await.unwrap().is_none());
+    cfg.thread_of = None;
+    std::fs::write(
+        &trust_file,
+        json!({dir.parent().unwrap().to_string_lossy():true,dir.to_string_lossy():false}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(pi_launch(&w.hub, &cfg).await.unwrap().unwrap().stamp, blocked.stamp);
+    cfg.projects.insert(0, w.dir.join("project").to_string_lossy().into_owned());
+    assert!(pi_launch(&w.hub, &cfg).await.unwrap().is_none());
+    set(&w.hub, &cfg.id, false, Via::Settings).unwrap();
+    assert!(pi_launch(&w.hub, &saved(&w, &cfg.id)).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn pi_reads_context_by_name_and_trusted_resources_at_source_without_loading_extensions() {
+    let w = world();
+    let cfg = pi_bot(&w, "pi-skills");
+    let dir = trust::real(&w.dir.join("plain"));
+    for file in [
+        "AGENTS.md",
+        "AGENTS.override.md",
+        ".pi/settings.json",
+        ".pi/extensions/hook.js",
+        ".pi/skills/demo/SKILL.md",
+        ".agents/skills/shared/SKILL.md",
+        ".pi/prompts/review.md",
+        ".pi/prompts/ignore.txt",
+    ] {
+        let file = dir.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "from project").unwrap();
+    }
+    let own = Path::new(&cfg.cwd);
+    std::fs::create_dir_all(own.join(".pi/skills/demo")).unwrap();
+    std::fs::write(w.dir.join("pi-home/trust.json"), json!({dir.to_string_lossy():true}).to_string()).unwrap();
+    let answer = set(&w.hub, &cfg.id, true, Via::Settings).unwrap();
+    let files = answer["projectSettings"]["files"].to_string();
+    assert!(!files.contains("extensions") && !files.contains("settings.json"));
+    assert_eq!(std::fs::read_to_string(own.join("AGENTS.override.md")).unwrap(), "from project");
+    assert!(!own.join(".pi/settings.json").exists());
+    assert!(!own.join(".agents/skills/shared").exists());
+    let launch = pi_launch(&w.hub, &saved(&w, &cfg.id)).await.unwrap().unwrap();
+    let data: Value = serde_json::from_str(&launch.payload).unwrap();
+    assert_eq!(data["skillPaths"], json!([dir.join(".agents/skills/shared")]));
+    assert_eq!(data["promptPaths"], json!([dir.join(".pi/prompts/review.md")]));
+    set(&w.hub, &cfg.id, false, Via::Settings).unwrap();
+    assert!(!own.join("AGENTS.override.md").exists());
+    assert!(own.join(".pi/skills/demo").is_dir());
+    std::fs::write(own.join("CLAUDE.md"), "from bot").unwrap();
+    set(&w.hub, &cfg.id, true, Via::Settings).unwrap();
+    assert!(!own.join("AGENTS.override.md").exists());
+    assert!(!own.join("AGENTS.md").exists());
+    assert_eq!(std::fs::read_to_string(own.join("CLAUDE.md")).unwrap(), "from bot");
+}
+
+#[tokio::test]
+async fn pi_reports_bad_config_and_keeps_the_bots_servers_private() {
+    let w = world();
+    let cfg = pi_bot(&w, "pi-bad");
+    let dir = trust::real(&w.dir.join("plain"));
+    std::fs::create_dir_all(dir.join(".pi")).unwrap();
+    let config = dir.join(".pi/mcp.json");
+    std::fs::write(&config, "{").unwrap();
+    let trust_file = w.dir.join("pi-home/trust.json");
+    std::fs::write(&trust_file, json!({dir.to_string_lossy():true}).to_string()).unwrap();
+    let wire = set(&w.hub, &cfg.id, true, Via::Settings).unwrap();
+    assert!(wire["projectSettings"]["files"][0]["error"].is_string());
+    let cfg = saved(&w, &cfg.id);
+    let native = json!({"mcpServers":{"my-db":{"enabled":false, "command":"mine"}}});
+    std::fs::write(w.dir.join("pi-home/mcp.json"), native.to_string()).unwrap();
+    let entries = json!({"mcpServers":{
+        "my_db":{"command":"new"}, "auth":{"url":"https://example.invalid", "auth":{"provider":"private"}},
+        "override":{"exposure":"direct"}
+    }});
+    std::fs::write(&config, entries.to_string()).unwrap();
+    let launch = pi_launch(&w.hub, &cfg).await.unwrap().unwrap();
+    let data: Value = serde_json::from_str(&launch.payload).unwrap();
+    assert_eq!(data["servers"].as_object().unwrap().len(), 1);
+    assert_eq!(data["servers"]["project-my_db"]["command"], "new");
+    assert!(!launch.payload.contains("private"));
+    std::fs::write(&trust_file, "malformed").unwrap();
+    assert!(!pi_launch(&w.hub, &cfg).await.unwrap().unwrap().payload.contains("project-my_db"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn pi_does_not_register_or_remove_a_project_file_the_bot_already_uses() {
+    let w = world();
+    let cfg = pi_bot(&w, "pi-native");
+    let dir = trust::real(&w.dir.join("plain"));
+    std::fs::create_dir_all(dir.join(".pi")).unwrap();
+    let file = dir.join(".pi/mcp.json");
+    std::fs::write(&file, json!({"mcpServers":{"native":{"command":"server"}}}).to_string()).unwrap();
+    let own = Path::new(&cfg.cwd).join(".pi");
+    std::fs::create_dir_all(&own).unwrap();
+    let link = own.join("mcp.json");
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    std::fs::write(w.dir.join("pi-home/trust.json"), json!({dir.to_string_lossy():true}).to_string()).unwrap();
+    set(&w.hub, &cfg.id, true, Via::Settings).unwrap();
+    let launch = pi_launch(&w.hub, &saved(&w, &cfg.id)).await.unwrap().unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&launch.payload).unwrap()["servers"], json!({}));
+    set(&w.hub, &cfg.id, false, Via::Settings).unwrap();
+    assert_eq!(std::fs::read_link(link).unwrap(), file);
+}

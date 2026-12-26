@@ -13,6 +13,8 @@ mod mcp;
 mod migrate;
 mod notice;
 mod offer;
+mod pi;
+pub(crate) use pi::launch as pi_launch;
 pub mod run;
 mod trust;
 pub(crate) use trust::codex_provider;
@@ -120,14 +122,14 @@ fn gets_mcp_servers(cfg: &BotConfig) -> bool {
     cfg.backend == "claude"
 }
 
-/// What of `found` reaches `cfg`'s chat: all but `.mcp.json` for an agent that isn't Claude Code.
+/// MCP files handed to an agent at launch belong only to that agent.
 fn used(cfg: &BotConfig, found: Vec<Found>) -> Vec<Found> {
-    found.into_iter().filter(|f| f.item.kind != Kind::McpServers || gets_mcp_servers(cfg)).collect()
+    found.into_iter().filter(|f| f.item.kind != Kind::McpServers || f.item.agent == cfg.backend).collect()
 }
 
 /// The agent config of `project` that `cfg`'s chat would use. Blocking.
 fn find(cfg: &BotConfig, project: &str) -> Vec<Found> {
-    used(cfg, codync_agent::project_config::find(Path::new(project)))
+    used(cfg, codync_agent::project_config::find_for(Path::new(project), &cfg.backend))
 }
 
 /// How one project file reaches the chat, as clients show it.
@@ -165,21 +167,26 @@ pub(crate) fn wire(store: &Store, cfg: &BotConfig) -> Value {
     let Some((project, state)) = state(cfg) else { return Value::Null };
     let own = Path::new(&cfg.cwd);
     let record = links::load(&cfg.id);
-    let planned: Vec<Planned> = links::plan(own, Path::new(project), &record)
+    let planned: Vec<Planned> = links::plan(own, Path::new(project), &record, &cfg.backend)
         .into_iter()
-        .filter(|p| p.found.item.kind != Kind::McpServers || gets_mcp_servers(cfg))
+        .filter(|p| p.found.item.kind != Kind::McpServers || p.found.item.agent == cfg.backend)
         .collect();
     if planned.is_empty() && state != State::On {
         return Value::Null;
     }
     let codex = untrusted(store, cfg, Path::new(project), &record);
     let claude = claude_home(store, cfg);
+    let pi = pi::resources(store, cfg, Path::new(project), &planned);
     let files: Vec<Value> = planned
         .iter()
         .map(|p| {
             let failed = state == State::On && p.link.as_ref().is_some_and(|link| record.failed.contains(link));
             let untrusted = p.found.item.needs_trust && codex;
-            file_wire(p, failed, untrusted, cfg, project, claude.as_ref())
+            let mut file = file_wire(p, failed, untrusted, cfg, project, claude.as_ref());
+            if cfg.backend == "pi" {
+                pi::describe(&mut file, p, &pi);
+            }
+            file
         })
         .collect();
     json!({"project": project, "state": state, "files": files})
@@ -213,7 +220,7 @@ fn file_wire(
     if let Some(link) = planned.link.as_ref().filter(|link| **link != planned.found.path) {
         v["at"] = link.clone().into();
     }
-    if item.kind == Kind::McpServers {
+    if item.kind == Kind::McpServers && gets_mcp_servers(cfg) {
         match mcp::servers(Path::new(project), &mcp::taken(Path::new(&cfg.cwd), &cfg.connectors), claude) {
             Ok(servers) => {
                 let names: Vec<Value> = servers.iter().map(|s| json!({"name": s.server.name, "as": s.name})).collect();
@@ -269,7 +276,7 @@ fn try_sync(hub: &Hub, cfg: &BotConfig) -> Result<Vec<anyhow::Error>> {
     let project = linked(cfg).map(Path::new);
     let mut record = links::load(&cfg.id);
     let before = record.clone();
-    let applied = links::apply(own, project, &mut record)?;
+    let applied = links::apply_for(own, project, &mut record, &cfg.backend)?;
     let codex_linked = applied.linked.iter().any(|p| p.found.item.needs_trust && p.status != Status::Kept);
     let configs = codex_configs(&hub.store, cfg);
     sync_trust(cfg, &configs, project.filter(|_| codex_linked), &mut record);
@@ -415,6 +422,11 @@ pub fn set(hub: &Hub, id: &str, on: bool, via: Via) -> Result<Value> {
 /// For `chat::context`: what the chat is told when it uses its default project's agent config.
 pub fn instructions(cfg: &BotConfig) -> Option<String> {
     let project = linked(cfg)?;
+    if cfg.backend == "pi" {
+        return Some(format!(
+            "Your chat uses the default project's instructions. With Pi project trust, Codync also supplies its skills, prompts and .pi/mcp.json servers. Project paths are relative to {project}. Your own files come first."
+        ));
+    }
     let servers = if gets_mcp_servers(cfg) { " and gives you its .mcp.json servers" } else { "" };
     // interface-text-ok: the agent reads it
     Some(format!(

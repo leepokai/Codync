@@ -335,6 +335,7 @@ host answers and sends it once the host is up.
 | `worktrees_tidied` | host | At host start, worktrees no task knew any more went because their commits were merged ([worktrees](../features/work.md#worktrees)); sent only when some went | `removed` (how many) |
 | `bot_project_added` | host | Projects were added to a bot, by any app or a managing bot ([where a thread works](../features/work.md#where-a-thread-works)) | `count` (how many); never a path |
 | `bot_project_removed` | host | Projects were taken off a bot | `count` (how many); never a path |
+| `pi_project_settings` | host | Pi started for a chat with project settings | `outcome` (`ready`, `untrusted`, `invalid`) |
 | `project_settings_set` | host | The user turned a bot's [project agent settings](../features/project-agent-settings.md) on or off | `on`, `via` (`offer` \| `settings`), `files` (how many the project has), `agent` |
 | `project_settings_offered` | host | A bot got a default project with agent config, and its chat offers to use it | `files` |
 | `project_settings_migrated` | host | At host start, once: bots with a project that has agent config started using it; sent only when some did | `count` |

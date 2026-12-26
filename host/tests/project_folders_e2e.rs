@@ -110,3 +110,39 @@ async fn claude_code_gets_a_projects_files_and_its_skills_while_they_are_on() {
         assert_eq!(skill.exists(), answer == Some(true), "{answer:?}");
     }
 }
+
+/// Trust changes outside Codync must replace a warm Pi session before it can use a stale server.
+#[tokio::test]
+async fn pi_restarts_on_trust_changes_and_keeps_project_servers_out_of_acp() {
+    let home = std::env::temp_dir().join(format!("codync-pi-e2e-{}", uuid::Uuid::new_v4()));
+    let login = home.join("pi-login");
+    let host = Host::start_in(home, &[("PI_CODING_AGENT_DIR", login.as_os_str())]).await;
+    let project = project(&host, "project");
+    std::fs::create_dir_all(project.join(".pi")).unwrap();
+    std::fs::write(project.join("AGENTS.md"), "Project instructions").unwrap();
+    std::fs::write(project.join(".pi/mcp.json"), r#"{"mcpServers":{"projectdb":{"command":"fixture"}}}"#).unwrap();
+    let command = common::fixture_command("memory_files_agent.py", "");
+    let created = host
+        .call(
+            "createBot",
+            json!({
+                "name":"Pi", "backend":"pi", "command":command, "projects":[project], "connectors":[], "notify":false
+            }),
+        )
+        .await;
+    let id = created["bot"]["id"].as_str().unwrap();
+    host.call("setProjectSettings", json!({"botId":id,"on":true})).await;
+    std::fs::create_dir_all(&login).unwrap();
+    let real = dunce::canonicalize(&project).unwrap();
+    for (trusted, launches) in [(false, 1), (true, 2), (true, 2), (false, 3)] {
+        std::fs::write(login.join("trust.json"), json!({real.to_string_lossy():trusted}).to_string()).unwrap();
+        host.reply(id, "hello").await;
+        assert_eq!(host.requests(id, "initialize").len(), launches);
+        assert!(host.workspace(id).join("AGENTS.md").exists());
+        assert!(!host.workspace(id).join(".pi/mcp.json").exists());
+        let sessions = host.requests(id, "session/new");
+        assert!(!sessions.last().unwrap()["params"]["mcpServers"].to_string().contains("projectdb"));
+    }
+    host.call("setProjectSettings", json!({"botId":id,"on":false})).await;
+    assert!(!host.workspace(id).join("AGENTS.md").exists());
+}

@@ -301,6 +301,8 @@ pub(crate) struct Conn {
     /// folder stops before the next turn, so the next one gets it.
     #[handoff(derived = "from the command it runs as")]
     pub(crate) trusted: bool,
+    #[handoff(derived = "rechecked from the current project and Pi trust before a turn, restarting an adopted Pi")]
+    pi_project: Option<String>,
     /// What the agent said it can do with sessions besides creating them. A reopened session's replay is thrown away
     /// (`drop_replay`), as the host keeps the chat itself.
     #[handoff(derived = "from its `initialize` answer")]

@@ -541,12 +541,11 @@ pub fn put(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
     let mut file = if offset == 0 {
         // Never through a link left in its place: removed (not followed), then made new.
         let _ = dir.remove_file(&partial);
-        dir.open_with(&partial, OpenOptions::new().write(true).create_new(true))?
+        dir.open_with(&partial, OpenOptions::new().write(true).create_new(true))?.into_std()
     } else {
         // Never through a link, only a plain file.
-        let plain = dir.symlink_metadata(&partial).is_ok_and(|m| m.is_file());
-        let file = plain.then(|| dir.open_with(&partial, OpenOptions::new().write(true)));
-        let file = file.transpose()?.context("the copy's first piece is missing")?;
+        let file = opened::plain(&dir, Path::new(&partial), OpenOptions::new().write(true))
+            .context("the copy's first piece is missing")?;
         if file.metadata()?.len() != offset {
             let _ = dir.remove_file(&partial);
             return Err(anyhow!("a piece came out of order; copy again").into());

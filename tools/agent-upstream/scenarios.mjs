@@ -1074,10 +1074,9 @@ async function brokenOnceProvider(delay) {
     const wait = broke ? delay : 0;
     broke = true;
     // sleep-ok: the provider takes that long to answer, so the check can see the new turn run.
-    setTimeout(() => {
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
-    }, wait);
+    await sleep(wait);
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return { url: `http://127.0.0.1:${server.address().port}`, seen, close: () => server.close() };

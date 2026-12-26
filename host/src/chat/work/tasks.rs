@@ -994,9 +994,10 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
 /// What a working task's thread does (`rt`: its runtime): its turn's activity, else between turns what its agent runs
 /// in the background, which then is the task's work; since when; and that work.
 fn now_doing(rt: crate::hub::Runtime) -> (String, Option<i64>, Vec<crate::hub::BackgroundTask>) {
-    let between = || rt.background.first().map(|t| t.activity.clone().unwrap_or_else(|| t.name.clone()));
+    let first = rt.background.first();
+    let between = || first.map(|t| t.activity.clone().unwrap_or_else(|| t.name.clone()));
     let activity = Some(rt.activity.clone()).filter(|a| !a.is_empty()).or_else(between).unwrap_or_default();
-    let since = rt.started_at.or_else(|| rt.background.first().map(|t| t.started_at));
+    let since = rt.started_at.or_else(|| first.map(|t| t.started_at));
     (activity, since, rt.background)
 }
 

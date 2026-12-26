@@ -15,6 +15,7 @@ The status a page gives itself counts over this list.
 - [Cloud review and CI](review-and-ci-flow.md), [its retrospective on 2026-12-27](review-retro-2026-12-27.md)
 - [Android parity](android-app.md), beside [its status](../../apps/android/README.md)
 - [Auto agent routing](agent-auto-routing.md): decided, not built
+- [Workflows, version 2](workflows-v2.md): Claude's scripts, any agent, your bots; proposed
 - [Codync sandbox](codync-sandbox.md): what isn't built, every decision; [outside sources](external-sandbox.md); [research on upstream sandboxes](codync-sandbox-upstream.md)
 - [Idle stop and the prompt cache](idle-and-prompt-cache.md): partly built
 - [Thread lifecycle and mailbox](thread-lifecycle-and-mailbox.md): partly built

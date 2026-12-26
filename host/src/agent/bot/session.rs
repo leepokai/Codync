@@ -400,10 +400,12 @@ impl Actor {
         // A stale process starts again and resumes its session. One that can't resume keeps its process and session:
         // its next new session gets the new tools.
         let stale = std::mem::take(&mut self.restart_before_turn);
-        let adopted = std::mem::take(&mut self.restart_when_free);
-        if let Some(conn) = self.conn.as_ref().filter(|c| (stale || adopted) && c.sessions.reopen().is_some()) {
+        let when_free = self.restart_when_free.take();
+        if let Some(conn) =
+            self.conn.as_ref().filter(|c| (stale || when_free.is_some()) && c.sessions.reopen().is_some())
+        {
             if !stale && (self.runs_in_background() || background_work::background_work(&conn.acp).await) {
-                self.restart_when_free = true;
+                self.restart_when_free = when_free;
             } else {
                 self.kill_agent().await;
             }
@@ -552,7 +554,7 @@ impl Actor {
             };
             let mut params = self.session_params(&servers, Some(&sid));
             if let Some(s) = &snapshot {
-                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), &s.system);
+                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), &s.system, self.raised_size(&sid));
             }
             if instructions == Instructions::SystemPrompt {
                 params["systemPrompt"] = system_prompt(&self.snapshot(&sid).await?.system);
@@ -760,7 +762,7 @@ impl Actor {
     fn instruct(&self, params: &mut Value, instructions: Instructions, system: &str) {
         match instructions {
             Instructions::ClaudeMeta => {
-                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system);
+                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system, None);
             }
             Instructions::SystemPrompt => params["systemPrompt"] = system_prompt(system),
             Instructions::FirstMessage => {}

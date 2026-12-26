@@ -4387,5 +4387,8 @@
   "Added later": "後來加的",
   "$5 free to start": "起步送 $5 額度",
   "Sign in, or sign up and finish the setup boxd shows.": "登入，或註冊並完成 boxd 顯示的設定。",
-  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd 一開始送你 $5 的用量，加入付款方式後再送 $25。bot 閒著時機器會進入睡眠，傳訊息時會再喚醒。"
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd 一開始送你 $5 的用量，加入付款方式後再送 $25。bot 閒著時機器會進入睡眠，傳訊息時會再喚醒。",
+  "A summary still left about {left} tokens in this conversation, too close to the {chosen} set in “Summarize long chats”. From the next message on, it is summarized at {raised} instead.": "壓縮後，這個對話仍有約 {left} 個 token，太接近「壓縮對話」裡設定的 {chosen}。從下一則訊息起，改為到 {raised} 時才壓縮。",
+  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "這個對話每次壓縮後馬上又滿了：「壓縮對話」裡設定的 {chosen} 對它來說太小。從現在起改為到 {raised} 時才壓縮。傳送一則訊息即可繼續。",
+  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "這個對話每次壓縮後馬上又滿了：「壓縮對話」裡設定的 {chosen} 對它來說太小。請選擇更大的大小，或「自動」。"
 }

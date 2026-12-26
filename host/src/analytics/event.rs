@@ -289,6 +289,8 @@ pub enum Event {
     ContextCompactionFailed,
     /// A full chat is offered a new conversation, as compacting it again wouldn't help (`reason`: `LoopGuard`).
     ContextRolledOver,
+    /// A conversation compacts at a larger size than the user's, which its summaries left too little room for.
+    CompactSizeRaised,
     UsageReadFailed,
     /// An agent's usage reading stopped where it was expected to, once per run and reason (`reason`: `no_command`,
     /// `signed_out`): not a failure.
@@ -1016,6 +1018,7 @@ impl Event {
             Self::Rebase => "rebase",
             Self::ContextCompactionFailed => "context_compaction_failed",
             Self::ContextRolledOver => "context_rolled_over",
+            Self::CompactSizeRaised => "compact_size_raised",
             Self::UsageReadFailed => "usage_read_failed",
             Self::UsageReadSkipped => "usage_read_skipped",
             Self::ModelListFetched => "model_list_fetched",

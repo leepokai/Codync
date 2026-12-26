@@ -73,7 +73,7 @@ mod tests {
         assert!(!skipped_files_only(&failed(Some(128), "fatal: adding files failed")), "git gave up");
         let full = "error: insufficient permission for adding an object to repository database .git/objects";
         assert!(!skipped_files_only(&failed(Some(1), full)), "git couldn't write");
-        assert!(!skipped_files_only(&anyhow!("git isn't installed")));
+        assert!(!skipped_files_only(&anyhow!("Git isn't installed on this computer")));
     }
 
     #[test]

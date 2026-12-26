@@ -14,18 +14,18 @@ struct AccountComputerRow: View {
         HStack(spacing: Space.s12) {
             ComputerBadge(Computer(id: computer.computerId, name: computer.name, signKey: computer.signKey, device: computer.device), size: 40)
                 .opacity(0.5)
-            VStack(alignment: .leading, spacing: Space.s2) {
+            WordsRow {
                 Text(computer.name).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-                Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(2)
+                Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary)
                 if let hosting = computer.cloud { CloudHostingLine(hosting) }
-            }
-            Spacer()
-            if ticket != nil {
-                Button(L10n.tr("Code"), action: ask).buttonStyle(.secondary)
-            } else if computer.isGranted, let revoke {
-                Button(L10n.tr("Revoke"), role: .destructive, action: revoke).buttonStyle(.secondary)
-            } else {
-                Button(L10n.tr("Ask for access"), action: ask).buttonStyle(.secondary)
+            } beside: {
+                if ticket != nil {
+                    Button(L10n.tr("Code"), action: ask).buttonStyle(.secondary)
+                } else if computer.isGranted, let revoke {
+                    Button(L10n.tr("Revoke"), role: .destructive, action: revoke).buttonStyle(.secondary)
+                } else {
+                    Button(L10n.tr("Ask for access"), action: ask).buttonStyle(.secondary)
+                }
             }
         }
         .padding(.vertical, Space.s2)
@@ -53,7 +53,7 @@ struct OlderCopyRow: View {
                 .opacity(0.35)
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(computer.name).font(.body.weight(.semibold)).foregroundStyle(Palette.secondary)
-                Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(2)
+                Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.tertiary)
             }
             Spacer()
         }

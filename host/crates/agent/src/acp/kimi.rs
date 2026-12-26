@@ -19,8 +19,10 @@ const NAME: &str = "Kimi Code CLI";
 /// limit.
 const BEGAN: [&str; 3] =
     ["Context compaction started — ", "Context compaction scheduled — ", "Compacting conversation context"];
+// interface-text-ok: Kimi Code's words, read here
 const DONE: &str = "Compaction completed.";
 /// Said of one that failed, too; the reason then follows at once, where it tells one.
+// interface-text-ok: Kimi Code's words, read here
 const CANCELLED: &str = "Compaction cancelled.";
 const FAILED: &str = "Compaction failed: ";
 /// Nothing began.

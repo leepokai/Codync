@@ -47,8 +47,10 @@ until another arrives. Answers and messages go through the chat window (`respond
 design canvas the island was built from.
 
 Every open view is the same size, so switching tabs or an alert taking over never moves the
-black shape: the next view cross-fades over the last. When another bot takes the focus it
-springs in out of a blur, a bot joining the pills or the column does the same, and the others
+black shape: the next view cross-fades over the last. An alert with more words or buttons than
+fit scrolls inside its card, a limit's reset goes under its bar where a language needs the room,
+and the working count goes whole rather than run under the notch. When another bot takes the focus
+it springs in out of a blur, a bot joining the pills or the column does the same, and the others
 slide to their new places.
 
 ## How it works

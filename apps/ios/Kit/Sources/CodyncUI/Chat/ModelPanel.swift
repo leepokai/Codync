@@ -50,6 +50,8 @@ struct ModelPanel: View {
 
     /// How many models show before "More models": an agent lists its newest first.
     private static let newest = 6
+    /// The room the models keep above their settings: about three of them.
+    @ScaledMetric private var leastList: CGFloat = 160
 
     private var current: AgentLogin { AgentLogin(backend: backend, loginProfile: loginProfile) }
     private var seat: LoginSeat? { seats.first { $0.login == current } }
@@ -107,10 +109,26 @@ struct ModelPanel: View {
     private var content: some View {
         VStack(spacing: 0) {
             if !searching, let status { status.transition(.opacity) }
-            list
-            // While searching, the list gets the room the keyboard leaves.
-            if !searching { settings }
-            if !searching, !notes.isEmpty {
+            // The settings stay in sight under the models, or scroll with them where a large text leaves no room for both.
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 0) {
+                    list { EmptyView() }.frame(idealHeight: leastList)
+                    // The models get what these leave; else the two would share the height evenly.
+                    foot.layoutPriority(1)
+                }
+                list { foot }
+            }
+        }
+        .animation(Motion.reduced(Motion.fade, reduceMotion), value: searching)
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: status?.text)
+    }
+
+    /// What stands under the models: their settings and the notes.
+    @ViewBuilder private var foot: some View {
+        // While searching, the list gets the room the keyboard leaves.
+        if !searching {
+            settings
+            if !notes.isEmpty {
                 VStack(alignment: .leading, spacing: Space.s6) {
                     ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
                         Text(note.text).font(.caption).foregroundStyle(note.tone)
@@ -120,10 +138,7 @@ struct ModelPanel: View {
                 .padding(.horizontal, Space.s20).padding(.bottom, Space.s12)
             }
         }
-        .animation(Motion.reduced(Motion.fade, reduceMotion), value: searching)
-        .animation(Motion.reduced(Motion.layout, reduceMotion), value: status?.text)
     }
-
 
     /// The agent in use, as the title's menu: the agents' logins, then adding a login profile to an agent that has them.
     @ViewBuilder private var agentMenu: some View {
@@ -141,7 +156,7 @@ struct ModelPanel: View {
         }
     }
 
-    private var list: some View {
+    private func list(@ViewBuilder foot: () -> some View) -> some View {
         ScrollView {
             LazyVStack(spacing: Space.s2) {
                 let headings = AgentModels.headings(shown)
@@ -183,6 +198,7 @@ struct ModelPanel: View {
                 }
             }
             .padding(.horizontal, Space.s8).padding(.bottom, Space.s8)
+            foot()
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)

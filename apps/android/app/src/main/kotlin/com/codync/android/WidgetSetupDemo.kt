@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -87,7 +86,8 @@ import kotlin.math.pow
     val says = tr(step.text)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.semantics(mergeDescendants = true) { contentDescription = label; stateDescription = says }) {
-            DemoPhone(t)
+            // A drawing: its words are as large as the phone in it.
+            FixedTextSize { DemoPhone(t) }
         }
         Crossfade(step.index, animationSpec = Motion.fade(), label = "Step") { index ->
             Text(tr(STEPS[index].text), Modifier.fillMaxWidth().clearAndSetSemantics {}, style = Type.footnote.medium, color = Palette.text,
@@ -266,12 +266,12 @@ private val DAY = LocalDate.of(2026, 10, 17)
     }
 }
 
-/** The Bots widget at a small scale: the same card the Home Screen gets. */
+/** The Bots widget at a small scale: the same card the Home Screen gets, in a widget as wide as a phone's (about 340 dp). */
 @Composable private fun WidgetThumb(width: Dp, height: Dp, fill: Color) {
-    val scale = 0.6f
+    val scale = 0.45f
     Box(Modifier.size(width, height), contentAlignment = Alignment.Center) {
         Box(Modifier.requiredSize(width / scale, height / scale).graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedRectangle(22.dp)).background(fill).padding(12.dp)) {
+            .clip(RoundedRectangle(28.dp)).background(fill).padding(16.dp)) {
             BotsWidgetCard(WidgetPreview.bots(translator()), WidgetPreview.activities, wide = true, large = false)
         }
     }

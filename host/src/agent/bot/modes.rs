@@ -196,7 +196,7 @@ impl Actor {
             }
             Pick::TurboRefused => {
                 turbo_launch(&self.hub, TurboWork::Bot, TurboLaunch::Refused(TurboRefusal::CeilingBoundary));
-                bail!("Turbo is not allowed for this turn; the running process must be retired first");
+                bail!("turbo is not allowed for this turn; the running process must be retired first");
             }
             Pick::Under(mode) => return self.sync_mode_under(sid, mode.clone()).await,
             Pick::NoneCareful => return Err(self.none_careful(sid)),
@@ -226,15 +226,21 @@ impl Actor {
             }
             Switch::To(mode) => (mode.clone(), None),
             Switch::StandIn(mode) => {
-                // Turbo by its name: Antigravity can't run its flag here.
-                let turbo = codync_agent::turbo::is_mode(&self.cfg.backend, wanted.as_deref());
-                let notice = format!(
-                    "{} doesn't have {}, the mode this bot works in; it runs this bot as {} instead.",
-                    crate::agent::fallback::name(&self.cfg.backend),
-                    if turbo { "Turbo here" } else { wanted.as_deref().unwrap_or_default() },
-                    mode.name
-                );
-                let kept = modes.and_then(|m| m.kept_id(wanted.as_deref().unwrap_or_default(), mode));
+                let agent = crate::agent::fallback::name(&self.cfg.backend);
+                let asked = wanted.as_deref().unwrap_or_default();
+                let notice = if codync_agent::turbo::is_mode(&self.cfg.backend, Some(asked)) {
+                    // Turbo by its name: Antigravity can't run its flag here.
+                    format!(
+                        "{agent} can't run Turbo here, the mode this bot works in; it runs this bot as {} instead.",
+                        mode.name
+                    )
+                } else {
+                    format!(
+                        "{agent} doesn't have {asked}, the mode this bot works in; it runs this bot as {} instead.",
+                        mode.name
+                    )
+                };
+                let kept = modes.and_then(|m| m.kept_id(asked, mode));
                 (mode.clone(), Some((notice, kept)))
             }
             Switch::Missing => {
@@ -294,7 +300,7 @@ impl Actor {
     /// Asks the agent to put session `sid` in `mode` (through the `config` option where it has one) and records it.
     async fn set_session_mode(&mut self, sid: &str, config: Option<String>, mode: &Mode) -> Result<()> {
         if codync_agent::turbo::is_mode(&self.cfg.backend, Some(&mode.id)) {
-            bail!("Antigravity's Turbo is a launch flag, not an ACP session mode");
+            bail!("not an ACP session mode: Antigravity's Turbo is a launch flag");
         }
         let (method, params) = mode_request(sid, config.as_deref(), &mode.id);
         let answer = self.session_request(method, params).await?;
@@ -341,7 +347,7 @@ impl Actor {
         crate::analytics::network_failed(&self.hub, crate::analytics::NetworkStage::Ceiling);
         let message = format!(
             "{} has no mode careful enough for what this computer's rules allow the sender, so this bot didn't work on \
-             its message",
+             its message.",
             crate::agent::fallback::name(&self.cfg.backend)
         );
         acp::Failure::error(acp::FailureKind::ModeMissing, message)

@@ -3,137 +3,21 @@
 //! reported as tasks (`asyncTasks`).
 
 #![cfg(unix)]
+use common::adapter::{Adapter, as_a_thread};
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
+use std::ffi::OsStr;
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc;
 use std::time::Duration;
 
-struct Adapter {
-    child: Child,
-    stdin: ChildStdin,
-    lines: mpsc::Receiver<Value>,
-    next: u64,
+/// The adapter on Claude Code replaying `capture`, with `env` (`fake_claude.py`'s and the adapter's settings).
+fn replaying(capture: &Path, env: &[(&str, &str)]) -> Adapter {
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_claude.py");
+    let settings = env.iter().map(|(name, value)| (*name, OsStr::new(value)));
+    let env: Vec<_> = settings.chain([("FAKE_CLAUDE_LINES", capture.as_os_str())]).collect();
+    Adapter::start(&fake, &env)
 }
 
-impl Adapter {
-    /// The adapter on Claude Code replaying `capture`, with `env` (`fake_claude.py`'s and the adapter's settings).
-    fn start(capture: &Path, env: &[(&str, &str)]) -> Self {
-        let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_claude.py");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_codync-host"))
-            .args(["agent-native", "claude"])
-            .arg(fake)
-            .env("FAKE_CLAUDE_LINES", capture)
-            .envs(env.iter().copied())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("the adapter starts");
-        let stdin = child.stdin.take().expect("piped");
-        let stdout = child.stdout.take().expect("piped");
-        let (tx, lines) = mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if let Ok(value) = serde_json::from_str(&line)
-                    && tx.send(value).is_err()
-                {
-                    break;
-                }
-            }
-        });
-        Self { child, stdin, lines, next: 0 }
-    }
-
-    fn send(&mut self, method: &str, params: &Value) -> u64 {
-        self.next += 1;
-        let line = json!({"jsonrpc": "2.0", "id": self.next, "method": method, "params": params});
-        writeln!(self.stdin, "{line}").expect("the adapter reads");
-        self.next
-    }
-
-    fn notify(&mut self, method: &str, params: &Value) {
-        let line = json!({"jsonrpc": "2.0", "method": method, "params": params});
-        writeln!(self.stdin, "{line}").expect("the adapter reads");
-    }
-
-    /// Lines until one matches `until` (included), within `within`.
-    fn read_until(&self, within: Duration, until: impl Fn(&Value) -> bool) -> Vec<Value> {
-        let mut seen = Vec::new();
-        loop {
-            let line =
-                self.lines.recv_timeout(within).unwrap_or_else(|_| panic!("nothing more within {within:?}: {seen:#?}"));
-            let done = until(&line);
-            seen.push(line);
-            if done {
-                return seen;
-            }
-        }
-    }
-
-    /// Lines for `within`.
-    fn read_for(&self, within: Duration) -> Vec<Value> {
-        let end = std::time::Instant::now() + within;
-        let mut seen = Vec::new();
-        while let Some(left) = end.checked_duration_since(std::time::Instant::now()) {
-            match self.lines.recv_timeout(left) {
-                Ok(line) => seen.push(line),
-                Err(_) => break,
-            }
-        }
-        seen
-    }
-
-    /// `initialize` asking for tasks, a session, and one prompt: every line up to the prompt's answer.
-    fn prompt(&mut self) -> Vec<Value> {
-        let (_, id) = self.send_prompt();
-        self.read_until(Duration::from_secs(10), |l| l["id"] == id)
-    }
-
-    /// `initialize` asking for tasks, a session, and one prompt sent: the session's id and the prompt's request id.
-    fn send_prompt(&mut self) -> (Value, u64) {
-        self.send_prompt_asking(&as_a_thread(), "go")
-    }
-
-    /// [`send_prompt`](Self::send_prompt) of `text`, with an `initialize` whose `_meta` is `asks`.
-    fn send_prompt_asking(&mut self, asks: &Value, text: &str) -> (Value, u64) {
-        let session = self.open_session(asks);
-        let id =
-            self.send("session/prompt", &json!({"sessionId": session, "prompt": [{"type": "text", "text": text}]}));
-        (session, id)
-    }
-
-    /// `initialize` with `asks` as its `_meta`, then a session: the session's id.
-    fn open_session(&mut self, asks: &Value) -> Value {
-        let id = self.send("initialize", &json!({"protocolVersion": 1, "clientCapabilities": {"_meta": asks}}));
-        self.read_until(Duration::from_secs(10), |l| l["id"] == id);
-        let cwd = std::env::temp_dir();
-        let id = self.send("session/new", &json!({"cwd": cwd, "mcpServers": []}));
-        let session = self.read_until(Duration::from_secs(10), |l| l["id"] == id).pop().expect("answered");
-        session["result"]["sessionId"].clone()
-    }
-
-    /// `session/set_config_option` `model` = `model`: its answer.
-    fn set_model(&mut self, session: &Value, model: &str) -> Value {
-        let params = json!({"sessionId": session, "configId": "model", "value": model});
-        let id = self.send("session/set_config_option", &params);
-        self.read_until(Duration::from_secs(10), |l| l["id"] == id).pop().expect("answered")
-    }
-}
-
-impl Drop for Adapter {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// What the host's `initialize` asks for a thread's agent, and for a bot's own chat's.
-fn as_a_thread() -> Value {
-    json!({"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}})
-}
-
+/// What the host's `initialize` asks for a bot's own chat's agent.
 fn as_a_chat() -> Value {
     json!({"codync": {"ownTurns": true}})
 }
@@ -176,7 +60,7 @@ fn background_work_that_ends_unheard_holds_the_turn_for_claudes_own_turn() {
     if common::python_missing() {
         return;
     }
-    let mut adapter = Adapter::start(&capture(UNHEARD), &[]);
+    let mut adapter = replaying(&capture(UNHEARD), &[]);
     let turn = adapter.prompt();
     let updates = task_updates(&turn);
     let own = updates.iter().find(|(_, u)| u == "async_task_spawned:turn").map(|(id, _)| id.clone());
@@ -199,7 +83,7 @@ fn a_chat_hears_of_claudes_background_work_and_of_each_turn_of_its_own_apart() {
     if common::python_missing() {
         return;
     }
-    let mut adapter = Adapter::start(&capture(UNHEARD), &[]);
+    let mut adapter = replaying(&capture(UNHEARD), &[]);
     let (_, id) = adapter.send_prompt_asking(&as_a_chat(), "go");
     let turn = adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
     assert_eq!(said(&turn), "STARTED, will notify");
@@ -214,7 +98,7 @@ fn a_chat_hears_of_claudes_background_work_and_of_each_turn_of_its_own_apart() {
 /// to the end of the turn Claude began by itself.
 fn compact(asks: &Value, fixture: &str) -> (Vec<Value>, Vec<Value>) {
     let fixture = capture(&format!("crates/agent/src/native/fixtures/claude-2.1.354-compact-{fixture}.jsonl"));
-    let mut adapter = Adapter::start(&fixture, &[]);
+    let mut adapter = replaying(&fixture, &[]);
     let (_, id) = adapter.send_prompt_asking(asks, "/compact Keep the running jobs");
     let answered = adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
     let over = |l: &Value| {
@@ -298,7 +182,7 @@ fn a_message_sent_as_claudes_own_turn_begins_is_answered_apart_from_it() {
     std::fs::write(&file, format!("{}\n{read}\n{answer}", lines[..=over].join("\n"))).expect("write the capture");
 
     for asks in [as_a_chat(), as_a_thread()] {
-        let mut adapter = Adapter::start(&file, &[]);
+        let mut adapter = replaying(&file, &[]);
         let (_, id) = adapter.send_prompt_asking(&asks, "go");
         let answered = adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
         let apart = ["shell began", "shell ended", "HEARD the job", "turn began", "turn ended", "ANSWER"];
@@ -328,7 +212,7 @@ fn a_cancel_interrupts_a_turn_claude_began_by_itself() {
     }
     // Up to the own turn's first words, with no `result` until the interrupt.
     let env = [("FAKE_CLAUDE_FIRST", "28"), ("FAKE_CLAUDE_INTERRUPTED", "1")];
-    let mut adapter = Adapter::start(&capture(UNHEARD), &env);
+    let mut adapter = replaying(&capture(UNHEARD), &env);
     let (session, id) = adapter.send_prompt_asking(&as_a_chat(), "go");
     adapter.read_until(Duration::from_secs(10), |l| l["id"] == id);
     adapter.read_until(Duration::from_secs(10), |l| l["params"]["update"]["taskType"] == "turn");
@@ -343,7 +227,7 @@ fn background_work_heard_within_the_turn_owes_no_turn() {
         return;
     }
     let mut adapter =
-        Adapter::start(&capture("crates/agent/src/native/fixtures/claude-2.1.337-background-heard.jsonl"), &[]);
+        replaying(&capture("crates/agent/src/native/fixtures/claude-2.1.337-background-heard.jsonl"), &[]);
     let mut lines = adapter.prompt();
     lines.extend(adapter.read_for(Duration::from_secs(1)));
     let updates = task_updates(&lines);
@@ -358,7 +242,7 @@ fn background_work_claude_stops_listing_ends_as_lost() {
     if common::python_missing() {
         return;
     }
-    let mut adapter = Adapter::start(&capture(DROPPED), &[]);
+    let mut adapter = replaying(&capture(DROPPED), &[]);
     let updates = task_updates(&adapter.prompt());
     let started = updates.iter().find(|(_, u)| u == "async_task_spawned:shell").map(|(id, _)| id.clone());
     let started = started.unwrap_or_else(|| panic!("the background command is reported: {updates:?}"));
@@ -372,7 +256,7 @@ fn an_owed_turn_claude_never_begins_ends_after_its_wait() {
         return;
     }
     let env = [("FAKE_CLAUDE_FIRST", UNHEARD_TO_RESULT), ("CODYNC_CLAUDE_OWN_TURN_START_SECS", "1")];
-    let mut adapter = Adapter::start(&capture(UNHEARD), &env);
+    let mut adapter = replaying(&capture(UNHEARD), &env);
     let updates = task_updates(&adapter.prompt());
     let own = updates.iter().find(|(_, u)| u == "async_task_spawned:turn").map(|(id, _)| id.clone());
     let own = own.unwrap_or_else(|| panic!("Claude's own turn is announced: {updates:?}"));
@@ -388,18 +272,25 @@ fn claude_exiting_loses_its_background_work_and_fails_its_own_turn() {
         return;
     }
     // The dropped capture up to its background command's start.
-    let mut adapter = Adapter::start(&capture(DROPPED), &[("FAKE_CLAUDE_FIRST", "12"), ("FAKE_CLAUDE_EXIT", "1")]);
+    let mut adapter = replaying(&capture(DROPPED), &[("FAKE_CLAUDE_FIRST", "12"), ("FAKE_CLAUDE_EXIT", "1")]);
     let updates = task_updates(&adapter.prompt());
     assert!(updates.contains(&("bdf785tf1".into(), "async_task_state_update:lost".into())), "{updates:?}");
     let mut adapter =
-        Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_FIRST", UNHEARD_TO_RESULT), ("FAKE_CLAUDE_EXIT", "1")]);
-    let updates = task_updates(&adapter.prompt());
+        replaying(&capture(UNHEARD), &[("FAKE_CLAUDE_FIRST", UNHEARD_TO_RESULT), ("FAKE_CLAUDE_EXIT", "1")]);
+    let mut lines = adapter.prompt();
+    let updates = task_updates(&lines);
     let own = updates.iter().find(|(_, u)| u == "async_task_spawned:turn").map(|(id, _)| id.clone());
     let own = own.unwrap_or_else(|| panic!("Claude's own turn is announced: {updates:?}"));
-    let after = adapter.read_until(Duration::from_secs(5), |l| l["params"]["update"]["asyncTaskId"] == own.as_str());
-    assert_eq!(task_updates(&after).pop(), Some((own, "async_task_state_update:failed".into())));
+    // The exit can be told before the prompt's answer: two tasks write them.
+    let ends = |l: &Value| {
+        let update = &l["params"]["update"];
+        update["asyncTaskId"] == own.as_str() && update["state"] == "failed"
+    };
+    if !lines.iter().any(ends) {
+        lines.extend(adapter.read_until(Duration::from_secs(5), ends));
+    }
     // Said why, so the host doesn't count the exit as a turn that failed with no reason.
-    let end = after.last().expect("the own turn's end");
+    let end = lines.iter().rfind(|l| ends(l)).expect("the own turn's end");
     assert_eq!(end["params"]["update"]["error"]["message"], "Claude Code exited", "{end:#}");
 }
 
@@ -419,7 +310,7 @@ fn an_own_turn_that_fails_says_why() {
     let file = std::env::temp_dir().join(format!("own-turn-limit-{}.jsonl", std::process::id()));
     std::fs::write(&file, lines.join("\n")).expect("write the capture");
 
-    let mut adapter = Adapter::start(&file, &[]);
+    let mut adapter = replaying(&file, &[]);
     let mut updates = adapter.prompt();
     updates.extend(adapter.read_until(Duration::from_secs(10), |l| l["params"]["update"]["state"] == "failed"));
     let end = updates.last().expect("the own turn's end");
@@ -432,7 +323,7 @@ fn a_compaction_on_claude_2_1_345_carries_its_summary() {
     if common::python_missing() {
         return;
     }
-    let mut adapter = Adapter::start(&capture("crates/agent/src/native/fixtures/claude-2.1.345-compact.jsonl"), &[]);
+    let mut adapter = replaying(&capture("crates/agent/src/native/fixtures/claude-2.1.345-compact.jsonl"), &[]);
     let turn = adapter.prompt();
     let updates: Vec<&Value> = turn.iter().map(|l| &l["params"]["update"]).collect();
     let summary = updates
@@ -454,7 +345,7 @@ fn a_cancel_before_the_echo_answers_at_the_result() {
     if common::python_missing() {
         return;
     }
-    let mut adapter = Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_HOOK_DROP", "1")]);
+    let mut adapter = replaying(&capture(UNHEARD), &[("FAKE_CLAUDE_HOOK_DROP", "1")]);
     let (session, id) = adapter.send_prompt();
     // Past the prompt's start, so the cancel stops its turn rather than crossing with it.
     assert!(adapter.read_for(Duration::from_millis(300)).iter().all(|l| l["id"] != id), "nothing answers yet");
@@ -470,7 +361,7 @@ fn a_cancel_of_a_queued_message_answers_at_the_interrupt() {
     if common::python_missing() {
         return;
     }
-    let mut adapter = Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_QUEUED_DROP", "1")]);
+    let mut adapter = replaying(&capture(UNHEARD), &[("FAKE_CLAUDE_QUEUED_DROP", "1")]);
     let (session, id) = adapter.send_prompt();
     assert!(adapter.read_for(Duration::from_millis(300)).iter().all(|l| l["id"] != id), "nothing answers yet");
     adapter.notify("session/cancel", &json!({"sessionId": session}));
@@ -495,7 +386,7 @@ fn an_alias_claude_code_lists_by_its_full_id_is_still_selected() {
     ])
     .to_string();
     let env = [("FAKE_CLAUDE_MODELS", models.as_str()), ("FAKE_CLAUDE_ALIASES", r#"{"fable": "claude-fable-5-2"}"#)];
-    let mut adapter = Adapter::start(&capture(UNHEARD), &env);
+    let mut adapter = replaying(&capture(UNHEARD), &env);
     let session = adapter.open_session(&json!({}));
     let answer = adapter.set_model(&session, "fable");
     let options = answer["result"]["configOptions"].as_array().unwrap_or_else(|| panic!("selected: {answer:#}"));
@@ -513,7 +404,7 @@ fn a_claude_code_that_quits_at_set_model_refused_no_model() {
     if common::python_missing() {
         return;
     }
-    let mut adapter = Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_QUITS_ON", "fable")]);
+    let mut adapter = replaying(&capture(UNHEARD), &[("FAKE_CLAUDE_QUITS_ON", "fable")]);
     let session = adapter.open_session(&json!({}));
     let answer = adapter.set_model(&session, "fable");
     assert_eq!(answer["error"]["data"]["errorKind"], "no_answer", "{answer:#}");

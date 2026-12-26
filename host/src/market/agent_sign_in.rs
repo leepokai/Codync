@@ -135,7 +135,7 @@ fn cancel_others(
         }
         let mut data = card.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Cancelled)?;
-        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not cancel the sign-in request"))?;
+        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not cancel the sign-in request"))?;
         let props =
             serde_json::Map::from_iter([("agent".to_owned(), json!(on.backend)), ("stage".to_owned(), json!(stage))]);
         analytics::capture(hub, Event::StaleSignInCard, props);
@@ -242,7 +242,7 @@ fn post(
             task.apply(&mut data);
         }
         if data != card.data {
-            hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not update the sign-in request"))?;
+            hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not update the sign-in request"))?;
         }
         return Ok(());
     }
@@ -258,7 +258,7 @@ fn post(
         task.apply(&mut data);
     }
     hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(bot), &data)
-        .ok_or_else(|| anyhow!("Could not save the sign-in request"))?;
+        .ok_or_else(|| anyhow!("could not save the sign-in request"))?;
     Ok(())
 }
 
@@ -364,7 +364,7 @@ pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Resul
         }
         let mut data = card.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
-        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not complete the sign-in request"))?;
+        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not complete the sign-in request"))?;
         let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
         // One card's messages that can't go out don't keep the next card's from going.
         if let Err(error) = send_again(hub, ids.iter().filter_map(Value::as_str)) {

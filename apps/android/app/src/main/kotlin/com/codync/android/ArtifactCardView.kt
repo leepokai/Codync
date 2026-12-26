@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +49,7 @@ import com.kyant.shapes.RoundedRectangle
             when {
                 gone -> Unit
                 html != null -> ArtifactWebView(card.id, html, gone = { gone = true },
+                    // text-fit-ok: the page as wide as it is made, drawn small
                     Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
                         .requiredSize(maxWidth / PREVIEW_SCALE, PREVIEW_HEIGHT / PREVIEW_SCALE)
                         .graphicsLayer { scaleX = PREVIEW_SCALE; scaleY = PREVIEW_SCALE; transformOrigin = TransformOrigin(0f, 0f) })

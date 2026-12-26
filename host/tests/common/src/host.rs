@@ -233,6 +233,15 @@ impl Host {
         self.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot answers the new bot").to_owned()
     }
 
+    /// A bot running `tests/fixtures/team_agent.py` that can work at every level: its agent lists a mode for each.
+    pub async fn able_bot(&self, name: &str) -> String {
+        let bot = self.fixture_bot(name, "team_agent.py", "").await;
+        let modes = [json!({"id": "bypassPermissions", "name": "Bypass"}), json!({"id": "default", "name": "Default"})];
+        let listed = json!({"modes": {"currentModeId": "bypassPermissions", "availableModes": modes}});
+        std::fs::write(self.workspace(&bot).join("modes.json"), listed.to_string()).expect("write the agent's modes");
+        bot
+    }
+
     /// The bot every new host makes by itself, put on `tests/fixtures/<fixture>` with `args`. A test whose host keeps its
     /// own clock (`CODYNC_BUILT_IN_SCHEDULES=on`) does this first, or that bot's check-in could start a real agent.
     pub async fn scripted_lead(&self, fixture: &str, args: &str) -> String {

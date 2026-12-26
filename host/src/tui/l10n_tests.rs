@@ -1,4 +1,7 @@
-use super::{AppLanguage, HANS, fill, language_title, resolved_language, set_language, tr, translate, translate_with};
+use super::{
+    AppLanguage, HANS, HANT, fill, is_own, keys, language_title, resolved_language, set_language, tr, translate,
+    translate_with,
+};
 use std::borrow::Cow;
 use unicode_width::UnicodeWidthStr;
 
@@ -9,6 +12,53 @@ fn what_fill_puts_in_stays_as_written() {
         "Build {other} and Reviewer"
     );
     assert_eq!(fill("{name} and {missing} {", &[("name", "Build")]), "Build and {missing} {");
+}
+
+#[test]
+fn a_line_of_keys_says_what_each_does_and_keeps_the_key() {
+    let line = "↑↓ scroll · esc close · Shipped · f fetch it";
+    assert_eq!(keys(line), line, "English is as written");
+    for (language, shown) in [
+        ("zh-Hant", "↑↓ 捲動 · esc 關閉 · Shipped · f fetch it"),
+        ("fr", "↑↓ faire défiler · esc fermer · Shipped · f fetch it"),
+        ("de", "↑↓ Scrollen · esc Schließen · Shipped · f fetch it"),
+    ] {
+        set_language(language);
+        assert_eq!(keys(line), shown, "a label follows its key as the language writes one; the rest stays");
+        assert_eq!(tr("esc close"), "esc close", "a line of keys is no phrase");
+    }
+}
+
+/// What `view/fit.rs` asks about a text that is cut.
+#[test]
+fn a_phrase_and_a_line_of_keys_are_known_as_this_apps_own_in_every_language() {
+    for language in ["en", "zh", "zh-Hant", "ja", "ko", "fr", "de", "es", "pt-BR", "ru", "it"] {
+        set_language(language);
+        for line in ["↑↓ scroll · esc close", "tab/⇧tab next · ^s save", "↵ send · esc NAV", "y copy"] {
+            assert!(is_own(&keys(line)), "{language}: {}", keys(line));
+        }
+        for text in ["No usage yet.", "2 connected", "1/3 connected"] {
+            assert!(is_own(&tr(text)), "{language}: {}", tr(text));
+        }
+    }
+    for theirs in [
+        "Ada · Crew",
+        "~/code/shop · main",
+        "f fetch it · esc close",
+        "·  · Ask me",
+        "New session · Settings",
+        "새 세션 · 설정",
+        "Pacer connected",
+    ] {
+        assert!(!is_own(theirs), "{theirs}");
+    }
+}
+
+#[test]
+fn a_count_in_a_phrase_is_a_number() {
+    assert_eq!(translate_with("3 installed", &HANS), "已安装 3 个");
+    let sentence = "The agent isn't installed";
+    assert_eq!(translate_with(sentence, &HANS), sentence, "words before “installed” are no count");
 }
 
 #[test]
@@ -123,6 +173,44 @@ fn bot_routine_and_message_slots_keep_what_the_user_wrote() {
     assert_eq!(translate_with("Message from Reviewer: Settings", &HANS), "来自 Reviewer 的消息：Settings");
 }
 
+fn hant(text: &str) -> Cow<'_, str> {
+    translate_with(text, &HANT)
+}
+
+#[test]
+fn a_text_of_several_lines_is_translated_line_by_line() {
+    // Until a phrase of several lines takes what someone wrote.
+    assert_eq!(
+        hant("Name: Reviewer\nModel: Default\nInstructions:\nName: the user\nBe brief."),
+        "名稱：Reviewer\n模型：預設\n指令：\nName: the user\nBe brief."
+    );
+    // What no phrase has stays, such as a program's own output.
+    assert_eq!(
+        hant("The agent failed: exit 1\nthread 'main' panicked"),
+        "Agent 執行失敗：exit 1\nthread 'main' panicked"
+    );
+    assert_eq!(hant("Routine · News\nSettings"), "例行任務 · News\n設定");
+    // A long text is an agent's: only its first lines are looked up.
+    let long = vec!["Fallbacks removed"; 45].join("\n");
+    let left: Vec<usize> =
+        hant(&long).lines().enumerate().filter(|(_, line)| *line == "Fallbacks removed").map(|(i, _)| i).collect();
+    assert_eq!(left, [40, 41, 42, 43, 44]);
+}
+
+#[test]
+fn what_fills_a_place_of_the_app_is_translated_too() {
+    assert_eq!(hant("Updated Reviewer: Name, Model, Instructions"), "已更新 Reviewer：名稱, 模型, 指令");
+    assert_eq!(hant("Updated Reviewer: Name, Mika"), "已更新 Reviewer：Name, Mika");
+    assert_eq!(
+        hant(
+            "Sandbox isn't available on this computer: this Linux kernel has no Landlock (it needs 5.13 or later, \
+             turned on), and bubblewrap isn't installed (`sudo apt install bubblewrap`)"
+        ),
+        "這臺電腦不能使用沙盒：這個 Linux 核心沒有 Landlock（需要 5.13 以上並已開啟），而且沒有安裝 \
+         bubblewrap（`sudo apt install bubblewrap`）"
+    );
+}
+
 #[test]
 fn additional_languages_resolve_regions_and_load_catalogs() {
     for (language, table) in [
@@ -202,15 +290,15 @@ fn a_missing_choice_follows_the_computer() {
     assert_eq!(super::system_script_of("zh-HK"), Some(super::ChineseScript::Hant));
     assert_eq!(super::system_script_of("zh_CN.UTF-8"), Some(super::ChineseScript::Hans));
     assert_eq!(super::system_script_of("en_US.UTF-8"), None);
-    assert_eq!(translate_with("Settings", &super::HANT).as_ref(), "設定");
-    assert_eq!(translate_with("Files", &super::HANT).as_ref(), "檔案");
+    assert_eq!(translate_with("Settings", &HANT).as_ref(), "設定");
+    assert_eq!(translate_with("Files", &HANT).as_ref(), "檔案");
 }
 
 #[test]
 fn catalogs_preserve_names_and_substitute_captured_values_once() {
     for table in [
         &*HANS,
-        &*super::HANT,
+        &*HANT,
         &*super::JA,
         &*super::KO,
         &*super::FR,
@@ -223,6 +311,12 @@ fn catalogs_preserve_names_and_substitute_captured_values_once() {
         for name in ["Plan", "connected", "Standby", "$&", "{hint}"] {
             let expected = translate_with("Routine · {name}", table).replace("{name}", name);
             assert_eq!(translate_with(&format!("Routine · {name}"), table), expected);
+            for notice in ["Planning · {title}", "Plan saved · v{version} · {title}"] {
+                let expected = translate_with(notice, table);
+                assert_ne!(expected, notice, "the computer says it in a plan's chat, so every language has it");
+                let filled = |text: &str| text.replace("{version}", "2").replace("{title}", name);
+                assert_eq!(translate_with(&filled(notice), table), filled(&expected));
+            }
             let title = translate_with("Message about “{title}”", table).replace("{title}", name);
             assert_eq!(translate_with(&format!("Message about “{name}”"), table), title);
         }
@@ -318,16 +412,13 @@ fn event_box_words_read_in_traditional_chinese() {
         ("Done", "完成"),
         ("Failed", "失敗"),
         ("Stopped", "已停止"),
-        ("B opens", "B 開啟"),
-        ("X stops", "X 停止"),
-        ("↵ opens", "↵ 開啟"),
     ] {
-        assert_eq!(translate_with(english, &super::HANT), chinese);
+        assert_eq!(translate_with(english, &HANT), chinese);
     }
     // Counts fill in, and a title stays as the bot wrote it.
-    assert_eq!(translate_with("2 working", &super::HANT), "2 進行中");
-    assert_eq!(translate_with("3 ahead", &super::HANT), "前面還有 3 件");
-    let title = fill(&translate_with("Let \"{title}\" cut in", &super::HANT), &[("title", "Fix login")]);
+    assert_eq!(translate_with("2 working", &HANT), "2 進行中");
+    assert_eq!(translate_with("3 ahead", &HANT), "前面還有 3 件");
+    let title = fill(&translate_with("Let \"{title}\" cut in", &HANT), &[("title", "Fix login")]);
     assert_eq!(title, "讓「Fix login」插隊");
 }
 
@@ -347,14 +438,13 @@ fn fallback_lines_read_in_traditional_chinese() {
     ];
     for rest in rests.map(Some).into_iter().chain([None]) {
         let key = using_phrase(rest);
-        assert_ne!(translate_with(&key, &super::HANT), key, "{rest:?}");
+        assert_ne!(translate_with(&key, &HANT), key, "{rest:?}");
     }
     for reason in [Reason::UsageLimit, Reason::SignedOut] {
-        assert_ne!(translate_with(rest_phrase(reason), &super::HANT), rest_phrase(reason), "{reason:?}");
+        assert_ne!(translate_with(rest_phrase(reason), &HANT), rest_phrase(reason), "{reason:?}");
     }
     let key = using_phrase(Some(Reason::SignedOut));
-    let line =
-        fill(&translate_with(&key, &super::HANT), &[("to", "Codex"), ("own", "Kimi Code (Work while traveling)")]);
+    let line = fill(&translate_with(&key, &HANT), &[("to", "Codex"), ("own", "Kimi Code (Work while traveling)")]);
     assert_eq!(line, "正在使用 Codex，Kimi Code (Work while traveling) 已登出");
 }
 
@@ -365,10 +455,10 @@ fn pairing_reads_pair_phone_like_the_other_apps() {
         ACTIONS.iter().find(|(_, _, action)| *action == Action::Pair).expect("the palette pairs a phone");
     // The desktop tray and Settings › Computers use these same keys, so every client says the same words.
     assert_eq!(*label, "Pair phone…");
-    assert_eq!(translate_with(label, &super::HANT), "配對手機…");
-    assert_eq!(translate_with("Pair phone", &super::HANT), "配對手機");
+    assert_eq!(translate_with(label, &HANT), "配對手機…");
+    assert_eq!(translate_with("Pair phone", &HANT), "配對手機");
     assert_eq!(
-        translate_with("Scan with the Codync app, or open on the phone:", &super::HANT),
+        translate_with("Scan with the Codync app, or open on the phone:", &HANT),
         "用 Codync App 掃描，或在手機上打開："
     );
 }

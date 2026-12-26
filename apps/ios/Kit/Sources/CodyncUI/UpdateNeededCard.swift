@@ -121,7 +121,7 @@ public enum UpdateNeededText {
             return L10n.fill(translate("This app needs to be {minimum} or newer ({host} requires it)."),
                              ["host": host, "minimum": minimum])
         case let .appFloor(reason):
-            return reason
+            return translate(reason)
         case let .updateHost(_, minimum) where cloud:
             return L10n.fill(translate("Your cloud computer is updating to Codync {minimum} or newer; this app reconnects when it is done."),
                              ["minimum": minimum])

@@ -1,6 +1,7 @@
 //! What each kind of action does once allowed, from its payload alone: the handler that asked may be gone with its
 //! host.
 
+use crate::agent::bot::tool_label::ToolIcon;
 use crate::hub::Hub;
 use anyhow::Result;
 use serde_json::Value;
@@ -44,6 +45,19 @@ impl Kind {
 
     pub fn parse(text: &str) -> Option<Self> {
         ALL.into_iter().find(|kind| kind.as_str() == text)
+    }
+
+    /// The tool a bot asks for it with, its server first, and the symbol of what it acts on. A request from another
+    /// computer comes from no tool here: it reads as what its bot will use, the `remote` tools.
+    pub fn tool(self) -> (&'static str, &'static str, ToolIcon) {
+        match self {
+            Self::DevServer => ("chat", "start_dev_server", ToolIcon::DevServer),
+            Self::CreateBot => ("manage", "create_bot", ToolIcon::Bot),
+            Self::UpdateBot => ("manage", "update_bot", ToolIcon::Bot),
+            Self::SaveWorkflow | Self::CreateWorkflow => ("workflows", "save_workflow", ToolIcon::Workflow),
+            Self::RunWorkflow => ("workflows", "run_workflow", ToolIcon::Workflow),
+            Self::RemoteGrant => ("remote", "remote_grant", ToolIcon::Computer),
+        }
     }
 }
 

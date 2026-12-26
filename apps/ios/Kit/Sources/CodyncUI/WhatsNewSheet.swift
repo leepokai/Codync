@@ -74,6 +74,7 @@ private struct FeatureStory: View {
             Link(destination: url) {
                 Image(systemName: "play.fill")
                     .font(.footnote)
+                    .fixedTextSize()
                     .foregroundStyle(Palette.white)
                     .frame(width: 32, height: 32)
                     .background(.ultraThinMaterial.opacity(0.9), in: Circle())

@@ -3,7 +3,7 @@
 //! here (`memory_edit`), brings in Claude Code's notes (`memory_import`), or tells the bot.
 
 use super::super::app::{App, BothOn, Confirm, ConfirmAct, Overlay, OwnMemory};
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::memory_edit::{NoteRef, new_note_fields};
 use super::s;
 use super::{Import, Page, Reply, Scroll};
@@ -125,6 +125,7 @@ impl MemorySheet {
         if !self.sections().contains(&self.section) {
             // Claude Code's memory was just turned off.
             self.section = Section::Bot;
+            self.scroll = Scroll::default();
         }
         let rows = self.rows();
         self.cursor = was
@@ -136,6 +137,12 @@ impl MemorySheet {
     pub fn sections(&self) -> Vec<Section> {
         let harness = self.view.as_ref().is_some_and(|v| v["projectMemory"].is_object());
         Section::ALL.into_iter().filter(|s| *s != Section::Harness || harness).collect()
+    }
+
+    /// Back to the section's page, at the row it was on.
+    pub(super) fn browse(&mut self) {
+        self.mode = MemoryMode::Browse;
+        self.scroll = Scroll::default();
     }
 
     fn step(&mut self, by: isize) {
@@ -212,11 +219,10 @@ impl App {
             self.open_page(page);
             return None;
         }
-        // Text scrolls; notes and dreams move between rows.
-        if (m.section.layer().is_some() || m.section == Section::Harness) && m.scroll.key(k) {
+        let rows = m.rows();
+        if m.scroll.rows_key(&mut m.cursor, rows.len(), k) {
             return Some(Overlay::Memory(m));
         }
-        let rows = m.rows();
         match k.code {
             KeyCode::Esc | KeyCode::Char('q' | 'M') => return None,
             // On a note `h` is its history; ← still goes to the section before.
@@ -226,8 +232,6 @@ impl App {
             }
             KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') => self.step_section(&mut m, 1),
             KeyCode::BackTab | KeyCode::Left | KeyCode::Char('h') => self.step_section(&mut m, -1),
-            KeyCode::Down | KeyCode::Char('j') => m.cursor = (m.cursor + 1).min(rows.len().saturating_sub(1)),
-            KeyCode::Up | KeyCode::Char('k') => m.cursor = m.cursor.saturating_sub(1),
             KeyCode::Char('r') => {
                 m.busy = true;
                 self.sheet("memory", m.body(), Reply::Memory(m.bot.clone()));
@@ -408,10 +412,13 @@ impl App {
             title,
             detail: tr("The bot may remember things twice, the two memories can disagree, and both take up room in its context.")
                 .into_owned(),
-            note: tr("Editing or forgetting something in Codync doesn't reach {name}'s own memory.")
-                .replace("{name}", &self.harness_name(&m.bot)),
+            note: fill(
+                &tr("Editing or forgetting something in Codync doesn't reach {name}'s own memory."),
+                &[("name", &self.harness_name(&m.bot))],
+            ),
             button: "Turn on",
             act: ConfirmAct::KeepBothMemories { bot: m.bot.clone(), turn_on },
+            scroll: Scroll::default(),
         };
         self.overlays.push(Overlay::Memory(m));
         self.overlays.push(Overlay::Confirm(c));
@@ -520,13 +527,13 @@ mod tests {
             section: Section::Notes,
             main: [None, None],
             cursor: 0,
-            scroll: Scroll { pos: 10, ..Scroll::default() },
+            scroll: Scroll { top: Some(10), ..Scroll::default() },
             mode: MemoryMode::File { name: "n".into(), shared: false, detail: None, history: None },
             error: None,
             busy: false,
         };
         m.show(files(["a", "n"]));
-        assert_eq!((m.cursor, m.scroll.pos), (1, 10), "the list keeps its row, the note its scroll");
+        assert_eq!((m.cursor, m.scroll.top), (1, Some(10)), "the list keeps its row, the note its scroll");
     }
 
     #[test]
@@ -538,13 +545,13 @@ mod tests {
             section: Section::Harness,
             main: [None, None],
             cursor: 0,
-            scroll: Scroll { pos: 3, ..Scroll::default() },
+            scroll: Scroll { top: Some(3), ..Scroll::default() },
             mode: MemoryMode::Browse,
             error: None,
             busy: false,
         };
         m.show(json!({"bot": layer, "projectMemory": null}));
-        assert_eq!((m.section, m.cursor), (Section::Bot, 0));
+        assert_eq!((m.section, m.cursor, m.scroll.top), (Section::Bot, 0, None), "from its first line");
     }
 
     #[test]

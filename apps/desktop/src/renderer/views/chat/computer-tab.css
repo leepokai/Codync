@@ -49,9 +49,6 @@
   color: var(--white);
   font-size: var(--text-caption);
   font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .computer-tab-expand {

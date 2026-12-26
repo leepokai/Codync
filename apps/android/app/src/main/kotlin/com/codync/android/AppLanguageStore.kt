@@ -16,6 +16,7 @@ import com.codync.android.design.LocalPhrases
 import com.codync.android.design.LocalSetAppLanguage
 import com.codync.android.design.LocalSystemChinese
 import com.codync.android.design.LocalSystemTag
+import com.codync.android.design.locale
 import com.codync.android.design.systemScript
 import com.codync.android.design.translate
 import kotlinx.coroutines.CancellationException
@@ -67,9 +68,13 @@ internal object AppLanguageStore {
     }
 }
 
+private val Context.systemTag: String get() = resources.configuration.locales[0].toLanguageTag()
+
 /** The language the app shows now, the phone's own when it follows that. */
-internal fun Context.appLanguage(): AppLanguage =
-    AppLanguageStore.get(this).resolved(resources.configuration.locales[0].toLanguageTag())
+internal fun Context.appLanguage(): AppLanguage = AppLanguageStore.get(this).resolved(systemTag)
+
+/** The locale of the app's language where no screen of the app gives it (`appLocale()` there). */
+internal val Context.appLocale: java.util.Locale get() = AppLanguageStore.get(this).locale(systemTag)
 
 /** [text] in the app's language where no screen of the app gives it (`tr` there): a notification, a widget, a tile. */
 internal fun Context.translated(text: String): String {

@@ -418,7 +418,7 @@ impl App {
             return;
         }
         if f.name.text.trim().is_empty() {
-            f.error = Some("Give the bot a name.".into());
+            f.error = Some("Name your bot".into());
             return;
         }
         let mut body = f.changes();

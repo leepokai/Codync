@@ -11,8 +11,8 @@
 - **Work**: a bot hands long work to threads of its own through its event box, so its chat keeps answering; how the chat, its threads, the box, seats, locks and reports fit together is [below](#bots-threads-and-work), every rule in [docs/features/work.md](../features/work.md).
 - Bot discovery uses `team.list_bots`. The built-in [message router](../features/conversations.md#sending-a-message)
   validates `to` and `text` against the current session. A direct user turn in a thread replies there and creates
-  no coordinator turn. A delegated round has its own report. A finished-task query runs in a fork. Only
-  the asking side's conclusion is delivered home. The answering side retains its conclusion in history.
+  no coordinator turn. A delegated round has its own report. A finished-task query runs in a fork. No answer goes
+  into a chat by itself: a fork reads it and hands on what counts ([records](../features/conversations/records.md)).
 - **Talking between bots and threads is asynchronous**. A receipt acknowledges admission. Answers and failures
   arrive later. A caller can finish its turn immediately.
 - **Brakes**: anything Codync does on its own to keep usage or work from running away (slowing down, pausing, refusing) is off by default, sits in the bot's Settings under **Limits** (a group's in the group's, the session wake-up limit on the Network page) and is adjustable (a switch and the number it acts at): [usage brakes](../features/usage-limits.md#usage-brakes), with the limits that aren't brakes.
@@ -30,15 +30,17 @@ event box) are the [Names](file-structure.md#names) table's.
                          bot (BotConfig)
  user ──── send ───────▶ chat: actor + agent + main session ──▶ messages, cards, alerts
                            │ add_task                 ▲
-                           ▼                          │ conclusion (Cmd::Conclusions), one turn
+                           ▼                          │ records, read as a turn starts (Cmd::Records wakes)
  routine run ─────────▶ event box (kv work.<bot>) ────┤
                            │ dispatcher: maxThreads seats
                            ▼                          │
  startThread / MCP ────▶ threads: thread bots, each its own actor + agent + session
 ```
 
-A thread's report and its `send_message` to `coordinator` questions go to the bot's side session in their (bot, thread) conversation. What that
-side concludes is a turn of the chat: on a question [while the thread works](../features/conversations/conclusion-while-thread-works.md), on the report once it came ([conclusions](../features/conversations.md#conclusions)).
+A thread's report and what it asks its own bot with `send_message` go to the bot's side session in their (bot, thread)
+conversation, in the [round](../features/conversations.md#rounds) open there. Once that is over, on a question [while the
+thread works](../features/conversations/rounds.md#while-a-thread-works), what the side session handed on, or else the
+report as it came, is the one turn the chat gets.
 
 **What runs an agent.** Everything that does is a bot row with an actor (`agent/bot/`), its own agent process and
 sessions, so a turn anywhere is keyed by a bot id:
@@ -54,11 +56,11 @@ sessions, so a turn anywhere is keyed by a bot id:
   left; its transcript stays. No client lists it as a bot.
 - **A group chat** (`chat/group/chats.rs`, id `groupchat-<group>.<bot>`, `BotConfig::is_group_chat`): the bot's chat
   in one group, one per member and group, answering that group's room turns. It is another chat of the bot's, with
-  its own chat's tools, rules and instructions (`send_message` to `bot:<id>` aside, except in a two-bot conversation: a room talks by @-mention; its messages, files
+  its own chat's tools, rules and instructions (its messages, files
   and artifact cards post in the room), and outside the
   box: no task, no seat ([groups](../features/groups-and-replies.md)). Its session
   [begins as a fork of the chat's](../features/bot-collaboration.md#how-a-conversations-session-begins), a room's too,
-  so it knows that chat and nothing of it is pasted into its turns; one that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) is told it once, ahead of its first message. After a [settled exchange](../features/conversations.md#one-history-a-new-fork-after-settlement), each conversation side forks again on demand. Its work tools act on the bot's one box; a task
+  so it knows that chat and nothing of it is pasted into its turns; one that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) is told it once, ahead of its first message. Every page, a group's too, forks each side again in every [round](../features/conversations.md#rounds). Its work tools act on the bot's one box; a task
   it adds reports back to it, and the bot tells the room ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group)).
   Threads and group chats are the bot's side rows (`store::is_side_id`), which no client lists as a bot.
 - **The box of threads without a bot** (`chat/work/plain.rs`): one hidden bot per computer whose threads run an
@@ -68,7 +70,7 @@ sessions, so a turn anywhere is keyed by a bot id:
 
 | Source | Waits for a seat | Its result | The user may write to its thread |
 | --- | --- | --- | --- |
-| The bot (`add_task`, from its own chat or its chat in a group) | Yes | For delegated rounds only (a direct follow-up to ended work stays in the thread), a report: its (bot, thread) conversation's, whose conclusion is a turn of the chat, or in a group, a turn of its chat there, where it speaks up (a conclusion of its own in its own chat when it left the group) | Yes |
+| The bot (`add_task`, from its own chat or its chat in a group) | Yes | For delegated rounds only (a direct follow-up to ended work stays in the thread), a report: its (bot, thread) conversation's, from which the chat hears what its fork hands on, or in a group, a turn of its chat there, where it speaks up (a record in its own chat when it left the group) | Yes |
 | A routine's run | Yes | The routine's message in the chat, with no turn of the bot's | No: read only |
 | The user (`startThread`) | No: starts at once | Stays in the thread | Yes |
 | An outside app over [MCP](../features/mcp-access.md) (`chat/work/external.rs`) | No: a user's thread, marked `startedBy`, its turns held to the app's level (`work::access_of`) | Read by the app (`thread_read`, `thread_wait`), reported nowhere | Yes |
@@ -77,7 +79,7 @@ Another bot's `send_message` to `bot:<id>` request is not a task: it is a turn o
 what that turn hands to `add_task` is a task of the first row.
 
 The bot sees and steers only its own work (its tasks and runs: `work_status`, `recall_task`,
-`steer_task`, `send_message` to `thread:<taskId>`); a thread the user or an app started is not its.
+`update_task`, `steer_task`, `send_message` to `thread:<taskId>`); a thread the user or an app started is not its.
 
 **Seats.** **Threads at once** (`maxThreads`: 1 to 99, or Unlimited, the default) is a per-bot ceiling on the bot's own work;
 the computer has none. The dispatcher (`dispatch::standings`, one pure function, run whenever the box or a thread
@@ -127,6 +129,9 @@ is answered by a throwaway agent from a snapshot of the chat (`chat/side.rs`: th
 OS sandbox read only, its requests on approval cards the user answers; none where no sandbox holds the agent), outside
 every session. A [group](../features/groups-and-replies.md) has no agent of its own.
 
-## Conversation submissions
+## Conversations
 
-A settled exchange advances the fork boundary even without a private submission. What a side submitted waits in the store until its home has it, whatever turns the side takes meanwhile. Display copies of delegated instructions and reports stay out of unread model history. See [conclusions](../features/conversations.md#conclusions).
+They run in [rounds](../features/conversations.md#rounds) (`chat/rounds/`), as a group does: two tables
+say whose turn it is and what became of each question, so a new host goes on from there. Display copies of
+delegated instructions and reports are never read as messages. What a side session hands on goes to its home's
+records, which its next turn reads ([records](../features/conversations/records.md)).

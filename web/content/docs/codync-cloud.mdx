@@ -1,11 +1,11 @@
-Codync Cloud runs a Linux computer for your bots on your own account with a cloud provider: **Boat** (in the EU), **InstaBox** or **E2B** (both in the US). Use it when no computer of yours stays on, or to give bots a machine of their own. Codync charges nothing for it; the provider bills your account under its own plan. Codync Cloud is a **beta** feature.
+Codync Cloud runs a Linux computer for your bots on your own account with a cloud provider: **Boat** (in the EU), **InstaBox** or **E2B** (both in the US), or **boxd** (in the EU). Use it when no computer of yours stays on, or to give bots a machine of their own. Codync charges nothing for it; the provider bills your account under its own plan. Codync Cloud is a **beta** feature.
 
 It needs a free Codync account (Apple, Google or GitHub). Every app reaches a cloud computer like any other computer in your account: the iPhone and Android apps, and the desktop app while you're using its window (so the cloud computer can still sleep when you aren't). When your computer wakes from sleep, the desktop app reconnects to its cloud computers right away instead of waiting on the connection from before the sleep.
 
 ## Start a cloud computer
 
 1. Open **Manage computers** on the iPhone or Android (tap the filter button at the top right of the Bots tab), or the **Computers** page in the desktop app, and in the **Codync Cloud** section choose **+**.
-2. Pick the provider. Each one shows where it runs and what it costs: Boat from $20 a month, InstaBox with a free plan that includes one machine (4 vCPU, 8 GiB), E2B with a free plan that includes $100 of usage.
+2. Pick the provider. Each one shows where it runs and what it costs: Boat from $20 a month, InstaBox with a free plan that includes one machine (4 vCPU, 8 GiB), E2B with a free plan that includes $100 of usage, boxd with $5 of free usage to start (about $0.04 an hour while awake).
 3. Without a key there yet, **Connect** walks you through making one: the steps on the provider's site, **Open** to go there, then paste the key. It's checked with the provider before it's saved. **Use the command line instead** shows the same steps as commands to copy.
 4. Name the cloud computer and choose **Create**. It shows "Preparing your cloud computer…" for a minute or two, then appears under its name with its own Codync bot.
 
@@ -18,6 +18,12 @@ On every provider, the name step also lists the machines already in your account
 ### E2B
 
 An E2B sandbox sleeps (a pause that keeps everything) after an hour awake on the free Hobby plan, or a day on Pro, and wakes when you message it. Its standard size is 2 vCPU with about half a GiB of memory, so Codync adds 2 GiB of swap; heavy agents run slowly there.
+
+### boxd
+
+A new boxd account shows its own setup first (it signs in through boxd's command line tool); finish it, then make the key. The $5 you start with needs no payment method and allows two machines at once; adding a payment method brings $25 more. A cloud computer there has 2 vCPU and 8 GiB of memory, and hibernates while your bots are idle, which keeps everything in place and costs only the disk it wrote.
+
+Every boxd machine has a public web address. On the ones Codync makes, that address asks for a boxd sign-in, so something a bot serves there isn't open to anyone; you can change that on boxd's site. A machine you add keeps the setting it had.
 
 Each account can have up to three cloud computers, on any provider. A provider's key stays while a cloud computer runs there. To replace it, open the provider's **⋯** in **New cloud computer** (or the cloud computer's **⋯** menu) and choose its API key; **Remove key** appears there once no cloud computer uses it.
 
@@ -39,7 +45,7 @@ A cloud computer goes to sleep while its bots have nothing to do, so it doesn't 
 ## Your keys
 
 - **The provider key** is stored encrypted, only for your account, and never shown again: the apps show its last four characters.
-- **What Codync does with it:** Codync's service opens the key to create your cloud computers, put them to sleep, wake them and delete them. A Boat key is limited to its `codync` environment and can't run commands on or read a running machine. An InstaBox key reaches every machine in its workspace, and an E2B key every sandbox in its project, and can run commands on them (that's how Codync installs the host there), so make the key in a workspace or project you use only for Codync.
+- **What Codync does with it:** Codync's service opens the key to create your cloud computers, put them to sleep, wake them and delete them. A Boat key is limited to its `codync` environment and can't run commands on or read a running machine. An InstaBox key reaches every machine in its workspace, an E2B key every sandbox in its project, and a boxd key every machine in its organization, and can run commands on them (that's how Codync installs the host there), so make the key in a workspace, project or organization you use only for Codync (on boxd, another organization needs a payment method).
 - **On the cloud computer**, your bots and their agents run as a user without sudo. Anthropic, OpenAI and Gemini API keys and voice keys you save there go through a keeper: the bots can use them but not read them. Other agent keys, connector settings and your agents' own sign-ins (Claude Code's or Codex's login) stay readable to the agents, as on any computer.
 - **The provider runs the hardware**, so it can in principle read a running machine's memory and files. Boat documents no encryption at rest for its disks, and its snapshots may be stored outside the EU.
 

@@ -49,9 +49,9 @@ export function WorkflowList({ stores, place, open }: {
             <div className={`computer-roster-content ${isFolded ? 'collapsed' : ''}`} inert={isFolded} aria-hidden={isFolded}>
               <div className="thread-group-rows">
                 {!ready ? (
-                  <div className="thread-row"><Text tone="tertiary" truncate>{tr(store.connectionLabel)}</Text></div>
+                  <div className="thread-row"><Text tone="tertiary">{tr(store.connectionLabel)}</Text></div>
                 ) : store.workflows.length === 0 ? (
-                  <div className="thread-row"><Text tone="tertiary" truncate>{tr('No workflows yet')}</Text></div>
+                  <div className="thread-row"><Text tone="tertiary">{tr('No workflows yet')}</Text></div>
                 ) : store.workflows.map((workflow) => (
                   <Action
                     key={workflow.id}

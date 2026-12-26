@@ -20,6 +20,8 @@ internal data class SlashCommand(val name: String, val icon: String, val title: 
     val isSkill: Boolean get() = skill != null
     /** One of Codync's skills, the only kind the host reads leading a message with more skills after it. */
     val isCodyncSkill: Boolean get() = isSkill && agent == null
+    /** One of Codync's own commands, whose words are the app's. */
+    val isOwn: Boolean get() = !isSkill && agent == null
 
     /** [title] and [detail] as shown: Codync's words in the app's language, an agent's as the agent gives them (iOS `shownTitle`). */
     fun shownTitle(translate: (String) -> String) = if (agent == null) translate(title) else title

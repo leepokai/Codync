@@ -129,11 +129,12 @@ white, and color comes from the bots.
 - **A long name in the title** ends in "…" where it has no room. On the desktop the server's gives way first, down to 74
   points, then the bot's, and each has all of it in its tooltip. The terminal gives the bot's name at most a third of the
   header and the server's what is left. The phones cut the server's on the subtitle's line, under the bot's name.
-- **Details:** a **Dev servers** section on the Details tab, after Routines, shown only when the bot has servers. A row is one line:
-  name and port (or `Running`, `Starting`, `Stopped`, `Failed to start`). A server on many ports keeps at least 80 pt of
-  name and cuts its ports (in the middle on the phones, at the end on the desktop), so the row never widens the page. A click opens it in the browser, or with no port
-  to open (a watch build, or one that ended) its logs; the rest (copy address, logs, restart, stop, remove) is behind
-  `⋯`, which on the desktop shows only when the row is hovered.
+- **Details:** a **Dev servers** section on the Details tab, after Routines, shown only when the bot has servers. A row is
+  the server's name and port (or `Running`, `Starting`, `Stopped`, `Failed to start`). Many ports never widen the page:
+  the desktop keeps at least 80 pt of the name and cuts the ports at the end, the phones put the ports under the name and
+  cut them in the middle. A click opens it in the browser, or with no port to open (a watch build, or one that ended) its
+  logs; the rest (copy address, logs, restart, stop, remove) is behind `⋯`, which on the desktop shows only when the row
+  is hovered.
 - **Other devices:** a server listening only on its computer can't be opened from a phone, or from a desktop over SSH
   (`store === app.local`, not `isLoopback`: an SSH store is loopback through its tunnel). Its menu says so. A server on all
   interfaces opens at its first `remote` address, which this device may not reach (a Tailscale address, without Tailscale
@@ -169,7 +170,7 @@ measures how often this happens; an idle stop that ended one all the same shows 
 crashed host's leftover process, an agent stopped after a routine's run (Windows can't tell that fixture from one with
 a server, see `background_work`) and a process list that can't be read. `apps/desktop/e2e/dev-servers.spec.ts` and
 `apps/maestro/dev-servers.yaml` walk the clients; `apps/maestro/details-width.yaml` and the spec's many-ports case check
-that a server on nine ports leaves the row on one line. `apps/desktop/e2e/title-bar.spec.ts` and a test in
+that a server on nine ports never widens the page (on the desktop its row stays one line). `apps/desktop/e2e/title-bar.spec.ts` and a test in
 `host/src/tui/view/chat.rs` check that a long name in the title lies over nothing beside it.
 
 ## Later

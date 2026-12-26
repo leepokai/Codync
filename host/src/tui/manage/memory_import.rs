@@ -3,7 +3,7 @@
 
 use super::super::app::{App, Overlay};
 use super::super::l10n::tr;
-use super::{MemoryMode, MemorySheet, Reply, s};
+use super::{MemoryMode, MemorySheet, Reply, Scroll, s};
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
@@ -71,16 +71,18 @@ impl App {
     /// `I`: Claude Code's notes, to pick from.
     pub(super) fn open_import(&mut self, m: &mut MemorySheet) {
         m.mode = MemoryMode::Import(Import::default());
+        m.scroll = Scroll::default();
         self.sheet("memoryImportSources", m.body(), Reply::MemoryImportSources(m.bot.clone()));
     }
 
     pub(super) fn import_key(&mut self, mut m: MemorySheet, k: KeyEvent) -> Overlay {
         let MemoryMode::Import(i) = &mut m.mode else { return Overlay::Memory(m) };
         let count = i.notes.as_ref().map_or(0, Vec::len);
+        if m.scroll.rows_key(&mut i.cursor, count, k) {
+            return Overlay::Memory(m);
+        }
         match k.code {
-            KeyCode::Esc | KeyCode::Char('q') => m.mode = MemoryMode::Browse,
-            KeyCode::Down | KeyCode::Char('j') => i.cursor = (i.cursor + 1).min(count.saturating_sub(1)),
-            KeyCode::Up | KeyCode::Char('k') => i.cursor = i.cursor.saturating_sub(1),
+            KeyCode::Esc | KeyCode::Char('q') => m.browse(),
             KeyCode::Char(' ') => {
                 if let Some(n) = i.notes.as_mut().and_then(|n| n.get_mut(i.cursor)) {
                     n.picked = !n.picked;
@@ -121,7 +123,7 @@ impl App {
                 && m.bot == bot
                 && matches!(m.mode, MemoryMode::Import(_))
             {
-                m.mode = MemoryMode::Browse;
+                m.browse();
             }
         }
         let count = |k: &str| v[k].as_array().map_or(0, Vec::len).to_string();

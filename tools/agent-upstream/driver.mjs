@@ -71,8 +71,13 @@ export function driver({ request, send, asked, backend, mode, home, data, url, m
     },
     /** Has the agent downloaded and answering, so no scenario's time limit counts its download. */
     async installed() {
-      const answer = await t.send((await t.bot()).id, "CODYNC-WARM: hello", INSTALL_TIMEOUT_SECONDS).done;
-      if (answer.status !== "completed") throw new Error(`${backend} didn't answer its first message: ${answer.status} ${answer.error ?? ""}`);
+      const bot = await t.bot();
+      const answer = await t.send(bot.id, "CODYNC-WARM: hello", INSTALL_TIMEOUT_SECONDS).done;
+      try {
+        completed(answer, await t.history(bot.id));
+      } catch (error) {
+        throw new Error(`${backend} didn't answer its first message: ${error.message}`);
+      }
     },
     /** Waits until the bot works on nothing. */
     idle: (botId) => t.until(async () => (await t.state(botId))?.status === "idle", "the bot to be idle"),

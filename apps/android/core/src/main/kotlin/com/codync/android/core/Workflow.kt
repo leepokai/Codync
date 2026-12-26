@@ -222,6 +222,12 @@ fun WorkflowNode.stepTitle(): String = when (kind) {
     else -> "Note"
 }
 
+/** What the computer calls a step that has no words of its own (`step_title` in `host/src/workflows/run.rs`). */
+private val STEP_TITLES = setOf("Agent", "Approval", "Chat", "Condition", "Manual", "Note", "Notification", "Prompt", "Schedule", "Webhook")
+
+/** A run's step, already translated: a prompt's first line or an approval's question stays as written. */
+fun WorkflowStep.shownTitle(tr: (String) -> String): String = if (title in STEP_TITLES) tr(title) else title
+
 /** The bot an agent or a chat output uses. Empty when the step has not chosen one. */
 fun WorkflowNode.stepWho(botName: (String) -> String?): String? = when (kind) {
     NodeKind.Agent -> fields.field("botId")?.let(botName)
@@ -229,20 +235,32 @@ fun WorkflowNode.stepWho(botName: (String) -> String?): String? = when (kind) {
     else -> null
 }
 
-/** One line under the kind: the task, the prompt, Manual, the next run, or Notification. */
-fun WorkflowNode.stepSummary(botName: (String) -> String? = { null }, schedule: String? = null): String = when (kind) {
+/** One line under the kind, already translated: the task, the prompt, Manual, the next run, or Notification. The step's own
+ *  task, prompt or question stays as written. */
+fun WorkflowNode.stepSummary(botName: (String) -> String?, schedule: String?, tr: (String) -> String): String = when (kind) {
     NodeKind.Trigger -> when (fields.field("trigger")) {
-        "schedule" -> schedule ?: "Schedule"
-        "webhook" -> "Webhook"
-        else -> "Manual"
+        "schedule" -> tr(schedule ?: "Schedule")
+        "webhook" -> tr("Webhook")
+        else -> tr("Manual")
     }
     NodeKind.Agent -> fields.field("task").firstLine()
-        ?: if (stepWho(botName) == null) "Choose a bot" else "Do this step with the input."
-    NodeKind.Output -> if (fields.field("target") == "chat") stepWho(botName) ?: "Choose a bot" else "Notification"
-    NodeKind.Prompt -> fields.field("text").firstLine() ?: "Prompt"
-    NodeKind.Condition -> fields.field("op")?.replaceFirstChar { it.uppercase() } ?: "Contains"
-    NodeKind.Approval -> fields.field("question").firstLine() ?: "Approve this step?"
+        ?: tr(if (stepWho(botName) == null) "Choose a bot" else "Do this step with the input.")
+    NodeKind.Output -> if (fields.field("target") == "chat") stepWho(botName) ?: tr("Choose a bot") else tr("Notification")
+    NodeKind.Prompt -> fields.field("text").firstLine() ?: tr("Prompt")
+    NodeKind.Condition -> condition(tr)
+    NodeKind.Approval -> fields.field("question").firstLine() ?: tr("Approve this step?")
     else -> ""
+}
+
+/** What a condition looks for in its input: "Contains refund", or "Empty". */
+private fun WorkflowNode.condition(tr: (String) -> String): String {
+    val value = fields.field("value").orEmpty()
+    return when (fields.field("op")) {
+        "equals" -> tr(if (value.isEmpty()) "Equals" else "Equals {value}")
+        "regex" -> tr(if (value.isEmpty()) "Matches" else "Matches {value}")
+        "empty" -> tr("Empty")
+        else -> tr(if (value.isEmpty()) "Contains" else "Contains {value}")
+    }.replace("{value}", value)
 }
 
 fun stepSymbol(kind: NodeKind): String = when (kind) {

@@ -5,8 +5,11 @@
 #   build/native/codync-speech      macOS on-device speech helper
 #   build/native/CodyncScreen.app   macOS screen helper (Xcode `Screen` target, with cua-driver inside)
 #   build/native/cua-driver.exe     Windows: the computer-use driver and its UI Automation helper
+# What the system reads from the packages by itself, in every language: the Linux launcher's line comes from this parent,
+# the Mac's reasons and the Windows installer's texts from after-pack.cjs.
+extends: tools/package-texts.cjs
 beforePack: tools/verify-build.cjs
-afterPack: tools/windows-archive.cjs
+afterPack: tools/after-pack.cjs
 appId: com.pokai.Codync
 productName: Codync
 copyright: ""

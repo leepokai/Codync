@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,7 +15,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentModels
 import com.codync.android.core.ModeChoice
@@ -57,7 +55,7 @@ import com.kyant.shapes.Capsule
     Row(Modifier.heightIn(min = 32.dp).padding(horizontal = Space.s8), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Symbol(icon, size = 13.dp, tint = Palette.secondary)
-        Text(value, style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, Modifier.weight(1f, fill = false), style = Type.subheadline, color = Palette.secondary)
         if (chevron) Symbol("chevron.up", size = 9.dp, tint = Palette.tertiary)
     }
 }

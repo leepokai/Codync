@@ -59,6 +59,7 @@ struct MemoryInfoSheet: View {
                         HStack(alignment: .firstTextBaseline, spacing: Space.s12) {
                             Image(systemName: item.icon)
                                 .foregroundStyle(Palette.secondary)
+                                .fixedTextSize()
                                 .frame(width: 22)
                             VStack(alignment: .leading, spacing: Space.s2) {
                                 Text(L10n.tr(item.title))

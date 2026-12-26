@@ -12,7 +12,7 @@ pub(super) fn listing(store: &Store, path: Option<PathBuf>) -> Result<Value> {
 
 pub(super) fn select(store: &Store, path: &str) -> Result<Value> {
     if path.trim().is_empty() {
-        bail!("choose a folder first");
+        bail!("Choose a folder first.");
     }
     let path = resolve(Path::new(path))?;
     // Check readability before recording a selection; never remember invalid paths.
@@ -32,11 +32,11 @@ fn resolve(path: &Path) -> Result<PathBuf> {
         path.to_path_buf()
     };
     if !expanded.is_absolute() {
-        bail!("enter an absolute folder path");
+        bail!("Enter the full path of a folder.");
     }
     // Preserve symlink names the user chose, while rejecting nonexistent folders.
     if !expanded.is_dir() {
-        bail!("folder does not exist: {}", expanded.display());
+        bail!("There's no folder {} on this computer.", expanded.display());
     }
     Ok(expanded)
 }

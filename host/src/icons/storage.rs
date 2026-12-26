@@ -1,7 +1,7 @@
 //! Private R2 transport; domain-separated encryption binds each blob to its slot.
 use crate::hub::Hub;
 use crate::remote::{cloud, crypto};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, anyhow, ensure};
 use chacha20poly1305::{
     ChaCha20Poly1305, Nonce,
     aead::{Aead, KeyInit, Payload},
@@ -31,18 +31,21 @@ async fn request(hub: &Hub, slot: u8, method: Method, bytes: Vec<u8>) -> Result<
         .body(bytes)
         .send()
         .await
-        .context("Icon storage is unreachable; your previous icon has been kept")?;
-    ensure!(response.status().is_success(), "{}; your previous icon has been kept", storage_error(response.status()));
+        .map_err(|error| {
+            tracing::warn!(error = format!("{error:#}"), "couldn't reach the icon storage");
+            anyhow!("Couldn't reach the icon storage.\nYour previous icon stays.")
+        })?;
+    ensure!(response.status().is_success(), "{}\nYour previous icon stays.", storage_error(response.status()));
     Ok(())
 }
 
 fn storage_error(status: reqwest::StatusCode) -> String {
     match status.as_u16() {
-        401 | 403 => "Sign in and claim this computer to store custom icons".into(),
-        404 => "Custom icon storage is not available on this server yet".into(),
-        429 => "Too many icon changes. Wait a moment and try again".into(),
-        500..=599 => "Custom icon storage is temporarily unavailable. Try again later".into(),
-        _ => format!("Icon storage returned {status}"),
+        401 | 403 => "Sign in and add this computer to your account to use your own icons.".into(),
+        404 => "This server can't store custom icons yet.".into(),
+        429 => "Too many icon changes. Wait a moment and try again.".into(),
+        500..=599 => "The icon storage is unavailable right now. Try again later.".into(),
+        _ => format!("The icon storage answered {status}."),
     }
 }
 
@@ -50,7 +53,7 @@ fn seal(key: &[u8; 32], slot: u8, png: &[u8]) -> Result<Vec<u8>> {
     let nonce = crypto::random::<12>();
     let encrypted = ChaCha20Poly1305::new(key.into())
         .encrypt(&Nonce::from(nonce), Payload { msg: png, aad: &[1, slot] })
-        .map_err(|_| anyhow::anyhow!("Cannot encrypt icon"))?;
+        .map_err(|_| anyhow::anyhow!("cannot encrypt icon"))?;
     Ok([&[1], nonce.as_slice(), encrypted.as_slice()].concat())
 }
 
@@ -65,7 +68,7 @@ mod tests {
         for code in [404, 429, 500, 503] {
             assert!(!storage_error(reqwest::StatusCode::from_u16(code).unwrap()).contains("Sign in"));
         }
-        assert!(storage_error(reqwest::StatusCode::NOT_FOUND).contains("not available on this server"));
+        assert!(storage_error(reqwest::StatusCode::NOT_FOUND).contains("can't store custom icons yet"));
     }
 
     #[test]

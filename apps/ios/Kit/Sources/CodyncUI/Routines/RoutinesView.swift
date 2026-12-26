@@ -109,7 +109,7 @@ struct RoutinesView: View {
             .buttonStyle(.plain)
             Toggle(isOn: Binding(get: { routine.enabled }, set: { action("setRoutineEnabled", routine, enabled: $0) })) { EmptyView() }
                 .toggleStyle(.codync)
-                .fixedSize()
+                .fixedSize() // text-fit-ok: a switch alone
                 .accessibilityLabel(routine.name)
                 .disabled(busy || model.isOffline)
         }
@@ -162,7 +162,7 @@ struct RoutinesView: View {
     /// A retry of a run that failed before acting, waiting until `at` (Unix ms).
     private func retrying(_ at: Int64) -> String {
         let date = Date(milliseconds: at)
-        return date > .now ? "Retrying at \(date.formatted(date: .omitted, time: .shortened))" : "Retrying"
+        return date > .now ? "Retrying at \(AppFormat.time(date))" : "Retrying"
     }
 
     private func animate(_ change: () -> Void) { withAnimation(Motion.reduced(Motion.layout, reduceMotion), change) }

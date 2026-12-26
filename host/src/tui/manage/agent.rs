@@ -4,11 +4,15 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
 use super::super::app::{After, App, Editor, Overlay};
+use super::super::l10n::{fill, tr};
 use super::{AgentSetup, Fields, Input, Reply, SetupRow, Shell, Submit, ctrl, s};
 
 impl App {
-    /// What the user calls agent `id` on this computer ("Claude Code").
+    /// What the user calls agent `id` on this computer ("Claude Code"); a command of the user's own has no name.
     pub fn agent_name(&self, id: &str) -> String {
+        if id == "custom" {
+            return tr("Custom command").into_owned();
+        }
         self.backends.iter().find(|b| b["id"] == id).and_then(|b| b["name"].as_str()).unwrap_or(id).to_owned()
     }
 
@@ -342,10 +346,9 @@ impl App {
             Some("exit") => {
                 let code = v["code"].as_i64().unwrap_or(-1);
                 sh.exited = Some(code);
-                let how = if code == 0 { "Done" } else { "Stopped" };
-                sh.out.extend_from_slice(
-                    format!("\r\n\x1b[2m{how}. Press any key to go back to Codync.\x1b[0m\r\n").as_bytes(),
-                );
+                let how = tr(if code == 0 { "Done" } else { "Stopped" });
+                let back = tr("Press any key to go back to Codync.");
+                sh.out.extend_from_slice(format!("\r\n\x1b[2m{how} · {back}\x1b[0m\r\n").as_bytes());
             }
             _ => {}
         }
@@ -384,20 +387,17 @@ fn env_fields(backend: &str, method: &Value, saved: &[String], host: &str) -> Fi
                 secret: v["secret"] != false,
                 required: v["optional"] != true && !has,
                 multiline: false,
-                placeholder: if has { "saved · type to replace".into() } else { name.clone() },
+                placeholder: if has { "Saved (type to replace)".into() } else { name.clone() },
                 name,
                 ed: Editor::default(),
             }
         })
         .collect();
+    let saved_there = fill(&tr("Saved on {name} only."), &[("name", host)]);
     let link = s(method, "link");
     Fields {
         title: s(method, "name"),
-        note: if link.is_empty() {
-            format!("Saved on {host} only.")
-        } else {
-            format!("Get one at {link} · saved on {host} only.")
-        },
+        note: if link.is_empty() { saved_there } else { format!("{}: {link} · {saved_there}", tr("Get a key")) },
         choices: vec![],
         choice: 0,
         inputs,
@@ -580,7 +580,7 @@ mod tests {
             "me@example.com",
             "Default · Signed in",
             "ada@example.com · Finish signing in in the browser on Mac…",
-            "r Rename login profile",
+            "r rename login profile",
         ] {
             assert!(text.contains(shown), "{shown}: {text}");
         }
@@ -618,11 +618,11 @@ mod tests {
         terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the sheet");
         let text: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
         for shown in [
-            "API key · OPENAI_API_KEY, OPENAI_BASE_URL · ↵ Edit keys",
+            "API key · OPENAI_API_KEY, OPENAI_BASE_URL · ↵ edit keys",
             "API key · No key yet",
             "Add API key",
             "Runs Codex on keys you type or import from your login shell.",
-            "x Remove login profile",
+            "x remove login profile",
         ] {
             assert!(text.contains(shown), "{shown}: {text}");
         }

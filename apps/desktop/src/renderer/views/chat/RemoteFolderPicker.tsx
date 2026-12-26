@@ -2,13 +2,14 @@ import { Action } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { DialogButton, ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
+import { ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
 import { Text } from '../../components/Text'
 import { remoteParent } from '../../lib/bot-computers'
 import { errorText } from '../../lib/error-text'
 import { useTr } from '../../lib/use-language'
 import type { BotComputersModel } from '../../store/bot-computers'
 import { lastPathComponent } from '../bots/drafts'
+import { FolderFooter } from '../bots/FolderPicker'
 import '../bots/folder-picker.css'
 
 /**
@@ -58,10 +59,6 @@ export function RemoteFolderPicker({ model, computer, roots, onPick }: {
       </div>
       {error ? <Text tone="danger" role="alert">{tr(error)}</Text> : null}
     </div>
-    <div className="workspace-footer">
-      <Text size="caption" tone="tertiary" truncate grow title={at ?? undefined}>{at ? `${computer}:${at}` : tr('Choose a folder')}</Text>
-      <DialogButton onClick={dismiss}>{tr('Cancel')}</DialogButton>
-      <DialogButton kind="prominent" onClick={() => at && onPick(at)} disabled={!at}>{tr('Use this folder')}</DialogButton>
-    </div>
+    <FolderFooter folder={at && `${computer}:${at}`} cancel={dismiss} use={() => at && onPick(at)} />
   </SheetPage>
 }

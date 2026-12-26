@@ -97,7 +97,7 @@ struct CallActivityViews {
                 Spacer(minLength: Space.s8)
                 buttons
             }
-            Text(context.state.activity.isEmpty ? L10n.tr(state.title) : context.state.activity)
+            Text(L10n.tr(context.state.activity.isEmpty ? state.title : context.state.activity))
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
                 .lineLimit(1)

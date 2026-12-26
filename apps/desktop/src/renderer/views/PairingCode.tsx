@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
+import { appFormat } from '@shared/app-format'
 import type { CloudStatus, PairingInfo } from '@shared/models'
 import { IconButton, Spinner } from '../components/Controls'
+import { ScrollPage } from '../components/PageFrame'
 import { HStack, VStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { useScreenViewed } from '../store/analytics'
@@ -45,46 +47,48 @@ export function PairingCode({ name, cloud, requestCode, renew = 0 }: { name: str
   }, [expiresAt, load])
 
   return (
-    <VStack align="center" gap={12} className="pairing">
-      {code ? (
-        <>
-          <div className="pairing-qr fade-in">
-            <img src={code.qr} alt={tr('Pairing code for {name}').replaceAll('{name}', () => name)} width={200} height={200} />
-          </div>
-          <Text as="div" size="caption" tone="secondary" className="pairing-note">
-            {/* In no account there's no relay: the note below says what reaches it. */}
-            {cloud?.canJoinAccount ? tr("Scan with the Codync app or your phone's camera.") : tr(`Scan with the Codync app or your phone's camera. No Tailscale or open ports needed: your phone connects directly on the same Wi-Fi, and through the encrypted relay anywhere else.`)}
-          </Text>
-          {cloud?.canJoinAccount ? (
-            <Text as="div" size="caption" tone="attention" className="pairing-note">
-              {tr('Not in an account: phones connect only over Wi-Fi or Tailscale until a signed-in phone adds it to its account.')}
+    <ScrollPage className="pairing">
+      <VStack align="center" gap={12}>
+        {code ? (
+          <>
+            <div className="pairing-qr fade-in">
+              <img src={code.qr} alt={tr('Pairing code for {name}').replaceAll('{name}', () => name)} width={200} height={200} />
+            </div>
+            <Text as="div" size="caption" tone="secondary" className="pairing-note">
+              {/* In no account there's no relay: the note below says what reaches it. */}
+              {cloud?.canJoinAccount ? tr("Scan with the Codync app or your phone's camera.") : tr(`Scan with the Codync app or your phone's camera. No Tailscale or open ports needed: your phone connects directly on the same Wi-Fi, and through the encrypted relay anywhere else.`)}
             </Text>
-          ) : null}
-          {cloud?.enabled !== true ? (
-            <Text as="div" size="caption" tone="attention" className="pairing-note">
-              {code.info.urls.length === 0
-                ? tr(`No network address found and “Reach from anywhere” is off. Connect to Wi-Fi or turn it on.`)
-                : tr('“Reach from anywhere” is off, so the phone only reaches {name} on the same network.').replaceAll('{name}', () => name)}
-            </Text>
-          ) : null}
-          <HStack gap={4}>
-            {expiresAt ? (
-              <Text size="caption2" tone="tertiary">
-                {tr('Works once, until {time}').replaceAll('{time}', () => new Date(expiresAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}
+            {cloud?.canJoinAccount ? (
+              <Text as="div" size="caption" tone="attention" className="pairing-note">
+                {tr('Not in an account: phones connect only over Wi-Fi or Tailscale until a signed-in phone adds it to its account.')}
               </Text>
             ) : null}
-            <IconButton title="New code" icon="arrow.clockwise" onClick={() => void load()} />
-            <IconButton title="Copy pairing link" icon="doc.on.doc" onClick={() => window.codync.app.copy(code.info.pairingUrl)} />
-          </HStack>
-        </>
-      ) : error ? (
-        <>
-          <Text as="div" size="caption" tone="danger" className="pairing-note fade-in">{tr(error)}</Text>
-          <IconButton title="Try again" icon="arrow.clockwise" onClick={() => void load()} />
-        </>
-      ) : (
-        <Spinner size={20} />
-      )}
-    </VStack>
+            {cloud?.enabled !== true ? (
+              <Text as="div" size="caption" tone="attention" className="pairing-note">
+                {code.info.urls.length === 0
+                  ? tr(`No network address found and “Reach from anywhere” is off. Connect to Wi-Fi or turn it on.`)
+                  : tr('“Reach from anywhere” is off, so the phone only reaches {name} on the same network.').replaceAll('{name}', () => name)}
+              </Text>
+            ) : null}
+            <HStack gap={4}>
+              {expiresAt ? (
+                <Text size="caption2" tone="tertiary">
+                  {tr('Works once, until {time}').replaceAll('{time}', () => appFormat.time(expiresAt))}
+                </Text>
+              ) : null}
+              <IconButton title="New code" icon="arrow.clockwise" onClick={() => void load()} />
+              <IconButton title="Copy pairing link" icon="doc.on.doc" onClick={() => window.codync.app.copy(code.info.pairingUrl)} />
+            </HStack>
+          </>
+        ) : error ? (
+          <>
+            <Text as="div" size="caption" tone="danger" className="pairing-note fade-in">{tr(error)}</Text>
+            <IconButton title="Try again" icon="arrow.clockwise" onClick={() => void load()} />
+          </>
+        ) : (
+          <Spinner size={20} />
+        )}
+      </VStack>
+    </ScrollPage>
   )
 }

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentAuthMethod
@@ -72,7 +72,7 @@ import kotlinx.coroutines.delay
     val title = method?.name ?: fill(tr("Sign in to {name}"), "name" to backend.name)
     val live = status.connected && status.exitCode == null && status.error == null
     Column(Modifier.fillMaxSize().background(Palette.background).imePadding()) {
-        ScreenHeader({ BackButton(leave) }, { Text(title, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }) {
+        ScreenHeader({ BackButton(leave) }, { HeaderTitle(title, TextAlign.Center) }) {
             IconButton("Copy selection", "doc.on.doc", enabled = renderer != null) { renderer?.copySelection() }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(start = Space.s10, end = Space.s10, top = Space.s6).clip(RoundedRectangle(Radius.m))) {

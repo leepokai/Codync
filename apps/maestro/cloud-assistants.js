@@ -1,12 +1,6 @@
-// Helps `cloud-assistants.yaml`, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed with `-e`):
-// the flow needs the account's ChatGPT and Claude apps on the host (chatgpt@cloud and claude@cloud), as the account's
-// cloud gives them; stops at once when they aren't there.
-const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/networkView`, {
-  headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },
-  body: '{}',
-})
-if (res.status !== 200) throw new Error(`networkView: ${res.status} ${res.body}`)
-const addresses = (json(res.body).cloudAssistants || []).map((a) => a.address)
-if (!addresses.includes('chatgpt') || !addresses.includes('claude')) {
-  throw new Error(`The host has no chatgpt and claude cloud assistants (it has: ${addresses.join(', ') || 'none'}); seed them first`)
-}
+// Helps `cloud-assistants.yaml`: asks the stand-in cloud (cloud-assistants-setup.mjs, whose address the runner passes as
+// STAND_IN_CLOUD) to put both assistants and ChatGPT's letter on the host. `output.seeded` says they are there; the
+// stand-in holds each answer for up to five seconds.
+const res = http.post(`${STAND_IN_CLOUD}/seed`, { headers: { 'Content-Type': 'application/json' }, body: '{}' })
+if (res.status !== 200) throw new Error(`The stand-in cloud: ${res.status} ${res.body}`)
+output.seeded = json(res.body).ready

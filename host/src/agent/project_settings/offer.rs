@@ -62,13 +62,13 @@ pub(super) fn forget(hub: &Hub, bot: &str) {
     }
 }
 
-/// "CLAUDE.md, .mcp.json and 3 more".
+/// "CLAUDE.md, .mcp.json, .claude/skills, +3".
 pub(super) fn listed(found: &[Found]) -> String {
     const SHOWN: usize = 3;
     let names: Vec<&str> = found.iter().take(SHOWN).map(|f| f.path.as_str()).collect();
     match found.len().saturating_sub(SHOWN) {
         0 => names.join(", "),
-        more => format!("{} and {more} more", names.join(", ")),
+        more => format!("{}, +{more}", names.join(", ")),
     }
 }
 

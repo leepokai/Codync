@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +26,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.CallMessage
 import com.codync.android.core.Entry
@@ -40,15 +38,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-/** A voice call's line in the chat (iOS `CallLineRow`): its title, written once the call ends, and length; it opens the call. */
+/** A call's title: what was talked about, as the bot words it once the call ends. Until then the computer calls it "Voice chat". */
+@Composable private fun callTitle(line: Entry?): String = line?.text?.takeUnless { it.isEmpty() || it == "Voice chat" } ?: tr("Voice chat")
+
+/** A voice call's line in the chat (iOS `CallLineRow`): its title and length; it opens the call. */
 @Composable internal fun CallLineRow(entry: Entry, open: () -> Unit) {
-    val title = tr(entry.text.ifEmpty { "Voice chat" })
+    val title = callTitle(entry)
     val length = callLength(entry)
     Row(Modifier.fillMaxWidth().plainButton(action = open).semantics(mergeDescendants = true) { contentDescription = title + length }
         .padding(vertical = Space.s6), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s6, Alignment.CenterHorizontally)) {
         Symbol("waveform", size = 13.dp, tint = Palette.secondary)
-        Text(title, style = Type.footnote, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.text, maxLines = 1)
         Text(length, style = Type.footnote.monospacedDigit, color = Palette.secondary)
         Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
     }
@@ -78,7 +79,7 @@ import kotlinx.serialization.json.longOrNull
     // The header item comes first, so the last message is at messages.size.
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.scrollToItem(messages.size) }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ModalHeader(tr(line?.text?.ifEmpty { null } ?: "Voice chat"))
+        ModalHeader(callTitle(line))
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = Space.s16, end = Space.s16, bottom = Space.s16)) {
             item("top") {
                 Column {
@@ -105,7 +106,7 @@ import kotlinx.serialization.json.longOrNull
             Box(Modifier.padding(bottom = Space.s8)) { BotAvatar(bot, state.bots, 52.dp, animated = false) }
             Text(bot.name, style = Type.headline, color = Palette.text)
         }
-        Text(RelativeTime.separator(line.createdAt, tr("Today"), tr("Yesterday")) + callLength(line),
+        Text(appFormat().separator(line.createdAt) + callLength(line),
             style = Type.footnote.monospacedDigit, color = Palette.tertiary)
     }
 }

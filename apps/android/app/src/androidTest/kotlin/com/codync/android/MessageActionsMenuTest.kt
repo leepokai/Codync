@@ -12,7 +12,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -26,6 +25,7 @@ import androidx.test.runner.lifecycle.Stage
 import com.codync.android.core.*
 import com.codync.android.design.MenuItem
 import com.codync.android.design.ReactionPick
+import com.codync.android.design.Text
 import com.codync.android.design.contextActions
 import kotlinx.serialization.json.*
 import org.junit.Assert.*

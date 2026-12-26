@@ -7,7 +7,7 @@ import Testing
 @MainActor @Test(arguments: AppLanguage.allCases.map(\.rawValue), [68, 72, 76])
 func roundWidgetKeepsItsWordsInsideTheCircle(language: String, side: Int) throws {
     let preference = try #require(AppLanguage(rawValue: language))
-    for word in ["Need you", "Working", "Bots", "Usage"] {
+    for word in ["Needs you", "Need you", "Working", "Bots", "Usage"] {
         let said = L10n.tr(word, preference: preference, systemIsChinese: false)
         let renderer = ImageRenderer(content: RoundWidgetCount(figure: "8", word: said)
             .frame(width: CGFloat(side), height: CGFloat(side)).foregroundStyle(Color.white))

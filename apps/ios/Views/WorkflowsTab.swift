@@ -27,13 +27,11 @@ struct WorkflowsTab: View {
                                   pendingToken: link?.workflowId == nil ? nil : link?.token, query: query)
                         .environment(store)
                         .id("\(store.computer.id)#\(app.workflowEpoch)")
-                        .navigationSubtitle(store.hostName)
                 } else {
                     EmptyState(title: "No computer yet", image: Image("workflow").resizable())
-                        .navigationTitle(L10n.tr("Workflows"))
                 }
             }
-            .navigationBarTitleDisplayMode(.inline)
+            .listTitle(L10n.tr("Workflows"), over: .name(store?.hostName ?? ""))
             // Another computer or a new link starts from its list (outside the list, which those build again).
             .onChange(of: store.map { "\($0.computer.id)#\(app.workflowEpoch)" }) { opened = nil }
             .toolbar {

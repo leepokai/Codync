@@ -66,7 +66,8 @@ struct ToolMark: View {
             ServiceLogo(website: nil, site: site, name: tool.server, size: size + 2)
         } else {
             switch data.tool.map({ ToolLabels.mark($0.icon) }) ?? .symbol(fallback) {
-            case let .symbol(name): Image(systemName: name).foregroundStyle(Palette.secondary)
+            // As the others: the slot it stands in doesn't grow with the text.
+            case let .symbol(name): Image(systemName: name).fixedTextSize().foregroundStyle(Palette.secondary)
             case let .asset(name): Image(name).renderingMode(.template).resizable().scaledToFit()
                 .frame(width: size, height: size).foregroundStyle(Palette.secondary)
             case .network: Image.codyncNetwork.renderingMode(.template).resizable().scaledToFit()

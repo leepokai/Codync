@@ -17,21 +17,21 @@ pub(crate) fn checked(text: &str) -> Result<String> {
         Some((host, port)) if !host.contains(':') && port.parse::<u16>().is_ok() => host,
         _ => name,
     };
-    let Some(host) = host(name) else { bail!("“{text}” isn't a domain") };
+    let Some(host) = host(name) else { bail!("“{text}” isn't a domain.") };
     match host.parse::<IpAddr>() {
         Ok(ip) if ip.is_loopback() || ip.is_unspecified() => {
-            bail!("{ip} is this computer: add the port under local ports instead")
+            bail!("{ip} is this computer. Add the port under local ports instead.")
         }
-        Ok(_) if !stars.is_empty() => bail!("“{text}” isn't a domain"),
+        Ok(_) if !stars.is_empty() => bail!("“{text}” isn't a domain."),
         Ok(_) => return Ok(host),
         Err(_) => {}
     }
     if is_localhost(&host) {
-        bail!("localhost is this computer: add the port under local ports instead");
+        bail!("localhost is this computer. Add the port under local ports instead.");
     }
     let letters = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
     if !host.contains('.') || !host.chars().all(letters) || host.split('.').any(str::is_empty) {
-        bail!("“{text}” isn't a domain (one like registry.npmjs.org or *.example.com)");
+        bail!("“{text}” isn't a domain, like registry.npmjs.org or *.example.com.");
     }
     Ok(format!("{stars}{host}"))
 }

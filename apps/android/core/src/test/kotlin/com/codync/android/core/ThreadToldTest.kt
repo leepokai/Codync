@@ -17,7 +17,6 @@ class ThreadToldTest {
         assertEquals(listOf("From Cursor"), line("""{"level":"ask","held":"sometimes","mcp":{"label":"Cursor"}}"""))
         assertEquals(listOf("From thread Release note"), line("""{"from":"host","fromThread":{"taskId":"t7","title":"Release note"}}"""))
         assertEquals(listOf("From the chat"), line("""{"from":"host","relay":true}"""))
-        assertEquals(listOf("From another bot or thread"), line("""{"from":"host","botReply":true}"""))
         assertEquals(emptyList<String>(), line("""{"from":"host"}"""))
     }
 
@@ -46,9 +45,7 @@ class ThreadToldTest {
 
     @Test fun `an answer to a thread the user started stays where it came`() {
         val mine = entry("""{"text":"Fix login"}""")
-        for (from in listOf("relay", "botReply")) {
-            val answer = entry("""{"text":"Use returnTo.","from":"host","$from":true}""")
-            assertEquals(ThreadTranscript(null, listOf(mine, answer)), threadTranscript(listOf(mine, answer)))
-        }
+        val answer = entry("""{"text":"Use returnTo.","from":"host","relay":true}""")
+        assertEquals(ThreadTranscript(null, listOf(mine, answer)), threadTranscript(listOf(mine, answer)))
     }
 }

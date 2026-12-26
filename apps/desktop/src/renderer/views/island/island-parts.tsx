@@ -102,8 +102,8 @@ export function AgentRow({ color, name, subtitle }: { color: string; name: strin
   return (
     <div className="island-agent">
       <span className="island-dot" style={{ background: avatarColor(color) }} />
-      <span className="island-agent-name">{name}</span>
-      <span className="island-agent-subtitle">{subtitle}</span>
+      <span className="truncate island-agent-name">{name}</span>
+      <span className="truncate truncate-first island-agent-subtitle">{subtitle}</span>
     </div>
   )
 }

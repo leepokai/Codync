@@ -58,11 +58,13 @@ function check(out: Outcome<unknown>, otherwise?: KeyProblem) {
 async function checkReaches(c: Ctx, userId: string, key: string, machine: CloudMachineRow) {
   const d = drivers[machine.provider];
   const res = await sendWith(c.env, machine.provider, key, d.get(machine.provider_id));
-  if (res.status === 404) {
+  // As its driver reads it: boxd says a machine isn't there with HTTP 200.
+  const found = d.done(res);
+  if (!found.ok && found.code === "notFound") {
     const saved = d.done(await providerSend(c.env, userId, machine.provider, d.get(machine.provider_id), c.now));
     if (!saved.ok && !saved.retryable) return;
   }
-  check(d.done(res), "keyCantReach");
+  check(found, "keyCantReach");
 }
 
 /** `DELETE /v1/cloud-credentials/:provider`: forgets the key. Not while a cloud computer runs on it: without the key

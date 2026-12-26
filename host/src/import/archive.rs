@@ -1,7 +1,7 @@
 //! The export file: a zip whose entries are listed and checked before anything is read. Paths that leave the
 //! archive, links, secrets, nested archives and version-control or package folders are never extracted.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read as _;
@@ -24,9 +24,9 @@ pub struct Archive {
 impl Archive {
     pub fn open(path: &Path) -> Result<Self> {
         let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-        let mut zip = ZipArchive::new(file).context("this isn't a zip file")?;
+        let mut zip = ZipArchive::new(file).map_err(|_| anyhow!("This isn't a zip file."))?;
         if zip.len() > MAX_ENTRIES {
-            bail!("the file has more than {MAX_ENTRIES} entries");
+            bail!("The file holds more than {MAX_ENTRIES} files.");
         }
         let (mut files, mut skipped, mut total) = (BTreeMap::new(), Vec::new(), 0u64);
         for index in 0..zip.len() {
@@ -49,7 +49,7 @@ impl Archive {
             }
             total = total.saturating_add(entry.size());
             if total > MAX_BYTES {
-                bail!("the file holds more than 500 MB");
+                bail!("The file holds more than 500 MB.");
             }
             files.insert(path, (index, entry.size()));
         }

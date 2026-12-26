@@ -23,15 +23,16 @@ struct ConnectionRequestCard: View {
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack(spacing: Space.s14) {
                 logo
-                VStack(alignment: .leading, spacing: Space.s2) {
+                WordsRow {
                     Text(request.title).font(.body.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
                     if let text = entry.data.text {
-                        // A folder trust card's text explains the risk, so it is shown whole.
-                        Text(text).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(folderTrust ? nil : 2)
+                        // An agent's sign-in and a folder's trust are the computer's own cards; on another the bot says
+                        // why it asks. A folder trust card's text explains the risk, so it is shown whole.
+                        Text(folderTrust || request.kind == "agent" ? L10n.tr(text) : text).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(folderTrust ? nil : 2)
                     }
+                } beside: {
+                    trailing
                 }
-                Spacer(minLength: Space.s8)
-                trailing
             }
             WorkThreadLine(data: entry.data)
             // The card has no fill, so each field gets one.
@@ -45,7 +46,7 @@ struct ConnectionRequestCard: View {
                     .plainTextInput()
                     .pill(fill: Palette.bubbleAgent)
                 Text(L10n.tr("Saved securely on this computer. The bot types it into the sign-in page but never sees it."))
-                    .font(.caption).foregroundStyle(Palette.secondary)
+                    .font(.caption).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             } else if pending, request.kind == "secret" {
                 Text("\(request.field ?? L10n.tr("Credential")) · \(request.location ?? "")")
                     .font(.caption).foregroundStyle(Palette.secondary)
@@ -53,7 +54,7 @@ struct ConnectionRequestCard: View {
                     .plainTextInput()
                     .pill(fill: Palette.bubbleAgent)
                 Text(L10n.tr("Saved securely on this computer. Never added to the conversation."))
-                    .font(.caption).foregroundStyle(Palette.secondary)
+                    .font(.caption).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let error { Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger) }
         }

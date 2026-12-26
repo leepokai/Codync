@@ -21,28 +21,31 @@ private struct ComposerList<Rows: View>: View {
     }
 }
 
-/// A row of a list above the box: its icon, name and what it is; a tap picks it.
+/// A row of a list above the box: its icon, name and what it is, on one line; the app's own words (`own`) show whole.
+/// A tap picks it.
 private struct ComposerListRow<Icon: View>: View {
     let title: String
     let detail: String
+    var own = false
     let pick: () -> Void
     @ViewBuilder let icon: Icon
 
     var body: some View {
         Button(action: pick) {
             HStack(spacing: Space.s10) {
-                icon.frame(width: 20)
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.secondary)
-                    .lineLimit(1)
+                icon.fixedTextSize().frame(width: 20)
+                let name = Text(title).foregroundStyle(Palette.text)
+                let about = Text(detail).foregroundStyle(Palette.secondary)
+                if own {
+                    WrapLayout(spacing: Space.s10, lineSpacing: Space.s2, fill: .greedy) { name; about }
+                } else {
+                    name.lineLimit(1).layoutPriority(1)
+                    about.lineLimit(1)
+                }
                 Spacer(minLength: 0)
             }
+            .font(.subheadline)
+            .multilineTextAlignment(.leading)
             .padding(.horizontal, Space.s14)
             .padding(.vertical, Space.s10)
             .contentShape(Rectangle())
@@ -80,7 +83,7 @@ struct CommandList: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 ForEach(group.commands) { command in
-                    ComposerListRow(title: command.shownTitle, detail: command.shownDetail) {
+                    ComposerListRow(title: command.shownTitle, detail: command.shownDetail, own: command.isOwn) {
                         pick(command)
                     } icon: {
                         CommandIcon(command: command, agentRegistry: agentRegistry, font: .subheadline, size: 17)

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,8 +62,10 @@ import kotlinx.coroutines.CancellationException
             header()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton("Parent folder", "chevron.left", enabled = trail.isNotEmpty()) { trail = trail.dropLast(1) }
-                Text(at?.let { "$computer:$it" } ?: fill(tr("Folders on {computer}"), "computer" to computer),
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()), style = Type.caption, color = Palette.secondary, maxLines = 1)
+                Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                    Text(at?.let { "$computer:$it" } ?: fill(tr("Folders on {computer}"), "computer" to computer),
+                        style = Type.caption, color = Palette.secondary, maxLines = 1)
+                }
             }
             val shown = folders?.filter { filter.isEmpty() || folderName(it).contains(filter, ignoreCase = true) }
             if (!folders.isNullOrEmpty()) SearchField(filter, { filter = it }, prompt = "Filter this folder")
@@ -93,12 +94,7 @@ import kotlinx.coroutines.CancellationException
             }
             Spacer(Modifier.height(Space.s12))
         }
-        Row(Modifier.fillMaxWidth().background(Palette.surface).padding(Space.s20), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-                Text(tr("Current folder"), style = Type.caption, color = Palette.secondary)
-                Text(at?.let { "$computer:$it" } ?: tr("Choose a folder"), style = Type.caption, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            }
+        FolderChosen("Current folder", at?.let { "$computer:$it" } ?: tr("Choose a folder")) {
             SecondaryButton("Cancel") { dismiss() }
             PrimaryButton("Use this folder", enabled = at != null && online) { at?.let(pick) }
         }

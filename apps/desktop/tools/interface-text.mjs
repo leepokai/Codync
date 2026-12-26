@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import ts from 'typescript'
-import { CATALOG, KEEPS_FAILURE, Phrases, quoted, REWORDED, sentence, worded } from '../../../tools/phrases.mjs'
+import { CATALOG, KEEPS_ID, KEEPS_MESSAGE, Phrases, quoted, REWORDED, sentence, TRANSLATED, worded } from '../../../tools/phrases.mjs'
 import { HOLE } from '../../../tools/source-tree.mjs'
 
 const phrases = new Phrases(readFileSync(new URL(`../../../${CATALOG}`, import.meta.url), 'utf8'))
@@ -22,10 +22,15 @@ const OPTIONS = /^(?:MenuItemConstructorOptions|(?:Open|Save)DialogOptions|FileF
 const OPTION = /^(?:label|sublabel|name|title|subtitle|body|message|detail|buttons|buttonLabel|checkboxLabel)$/
 /** Calls that give the text or the list they are called on back, or one like it. */
 const KEEPS = new Set(['trim', 'toUpperCase', 'toLowerCase', 'replace', 'replaceAll', 'join', 'filter', 'slice', 'concat', 'toString'])
+/** Calls that hand each thing of the list they are called on to a function. */
+const HANDS_ON = new Set(['map', 'flatMap', 'filter', 'forEach'])
 const { SyntaxKind } = ts
 /** The types whose `message` says what went wrong: `Error`, the bridge's `CallError`. */
 const FAILS = /Error$/
-const FAILURE = 'What a failure says'
+const MESSAGE = 'What a failure or the computer says'
+const ID = "The computer's own word for a status or kind"
+/** What a field says that no source gives a text: it is told only in a place of a phrase whose words are translated too. */
+const SENT = 'What the computer sends'
 const EITHER = new Set([SyntaxKind.QuestionQuestionToken, SyntaxKind.BarBarToken])
 /** The fields that hold what someone or something is called. */
 const NAMES = /^(?:name|\w+Name)$/
@@ -69,20 +74,23 @@ export class Texts {
    */
   written() {
     const fields = new Map()
-    const add = (field, name, value) => {
-      if (field && ts.isPropertySignature(field) && !NAMES.test(name)) fields.set(field, (fields.get(field) ?? new Set()).add(value))
+    const add = (type, name, value) => {
+      for (const one of type.isUnion() ? type.types : [type]) {
+        const field = this.checker.getPropertyOfType(one, name)?.valueDeclaration
+        if (field && ts.isPropertySignature(field) && !NAMES.test(name)) fields.set(field, (fields.get(field) ?? new Set()).add(value))
+      }
     }
     const visit = (node) => {
       const map = ts.isCallExpression(node) && called(node) === 'set' && node.arguments.length === 2 && this.mapOf(node)
       if (map) this.maps.set(map, [...(this.maps.get(map) ?? []), node.arguments[1]])
       const wanted = given(node) && this.checker.getContextualType(node)
       if (wanted && ts.isObjectLiteralExpression(node)) {
-        for (const { name, initializer } of node.properties) if (initializer) add(this.checker.getPropertyOfType(wanted, name.getText())?.valueDeclaration, name.getText(), initializer)
+        for (const { name, initializer } of node.properties) if (initializer) add(wanted, name.getText(), initializer)
       } else if (wanted) {
         const made = this.checker.getTypeAtLocation(node)
         const [from, to] = [made, wanted].map((type) => this.checker.getNonNullableType(this.checker.getIndexTypeOfType(type, ts.IndexKind.Number) ?? type))
         for (const { name, valueDeclaration: own } of from.isUnion() ? [] : from.getProperties()) {
-          if (own && ts.isPropertyAssignment(own)) add(this.checker.getPropertyOfType(to, name)?.valueDeclaration, name, own.initializer)
+          if (own && ts.isPropertyAssignment(own)) add(to, name, own.initializer)
         }
       }
       ts.forEachChild(node, visit)
@@ -94,15 +102,18 @@ export class Texts {
   /** What is shown that isn't translated, and what the translator is given that no catalog has: a `Map` of nodes to what is wrong. */
   findings() {
     const found = new Map()
-    // What a failure says is written nowhere, so it is told where it is shown.
+    // What a message says is written nowhere, so it is told where it is shown.
     const add = (place, { node, words, said = words, unwritten }, wrong, fix) => {
-      const at = unwritten === FAILURE || !checked(node.getSourceFile()) ? place : node
+      const at = unwritten === MESSAGE || !checked(node.getSourceFile()) ? place : node
       const shown = lineOf(at) === lineOf(place) ? '' : ` (${lineOf(place)})`
       if ((unwritten || worded(said)) && !found.has(at)) found.set(at, `${unwritten ?? quoted(said)} ${wrong}${shown}: ${fix} ${GUIDE}.`)
     }
     const untranslated = (texts, place) => texts.forEach((one) => add(place, one, 'is shown untranslated', 'give it to tr()'))
     const missing = (texts, place) => texts.flatMap((one) => (one.unwritten ? [] : phrases.missing(one))).forEach((one) => add(place, one, 'is in no catalog', 'add it to every one'))
     const visit = (node) => {
+      for (const { name, initializer: value = name } of ts.isCallExpression(node) ? this.fills(node) : []) {
+        if (this.said(value).some(({ unwritten }) => unwritten)) untranslated([{ node: value, words: HOLE, unwritten: `What fills {${name.getText()}}` }], value)
+      }
       for (const [text, end] of ts.isCallExpression(node) ? this.handed(node) : [[node, this.shown(node)]]) {
         if (end === 'raw') untranslated(this.texts(text), text)
         if (end === 'translated') missing(this.texts(text), text)
@@ -112,6 +123,16 @@ export class Texts {
     }
     this.files.forEach(visit)
     return found
+  }
+
+  /**
+   * What a phrase that is translated by then is filled with, `fill(tr('Not here: {reason}'), { reason })`, at the places whose
+   * words are translated too: the translator has to get those, or the sentence they fill in.
+   */
+  fills(call) {
+    const [template, values] = call.arguments
+    if (called(call) !== 'fill' || !template || !ts.isCallExpression(template) || !TRANSLATORS.has(called(template))) return []
+    return this.literals(values, ts.isObjectLiteralExpression).flatMap(({ properties }) => properties.filter(({ name }) => name && TRANSLATED.has(name.getText())))
   }
 
   /** What becomes of each thing a call is given: the translator looks its text up, one of ours does what it does with it. */
@@ -215,10 +236,15 @@ export class Texts {
   }
 
   /** The strings an expression comes down to with nothing translating them, `[{ node, words, sentence? }]`; what no source writes is told in `unwritten`. */
-  texts(node, seen = new Set()) {
+  texts(node) {
+    return this.said(node).filter(({ unwritten }) => unwritten !== SENT)
+  }
+
+  /** The same, with what the computer sends (`SENT`). */
+  said(node, seen = new Set()) {
     if (!node || seen.has(node)) return []
     seen.add(node)
-    const each = (nodes) => nodes.flatMap((one) => this.texts(one, seen))
+    const each = (nodes) => nodes.flatMap((one) => this.said(one, seen))
     if (ts.isJsxText(node)) return [{ node, words: node.text.replace(/\s+/g, ' ').trim() }]
     if (ts.isStringLiteralLike(node)) return [{ node, words: node.text }]
     const id = capitalized(node)
@@ -226,7 +252,7 @@ export class Texts {
     const parts = pieces(node)
     if (parts) return this.filled(node, parts, seen)
     if (ts.isJsxAttribute(node) || ts.isPropertyAssignment(node)) return each([node.initializer])
-    if (ts.isJsxExpression(node) || wraps(node)) return each([node.expression])
+    if (ts.isJsxExpression(node) || ts.isSpreadElement(node) || wraps(node)) return each([node.expression])
     if (ts.isConditionalExpression(node)) return each(chosen([node.whenTrue, node.whenFalse]))
     if (ts.isArrayLiteralExpression(node)) return each(node.elements)
     if (ts.isBinaryExpression(node)) return this.either(node, each)
@@ -239,7 +265,7 @@ export class Texts {
   /** A sentence with its places as holes, and what fills them, each with the `sentence` it makes there. */
   filled(node, parts, seen) {
     const said = (from, to) => parts.slice(from, to).map((part) => (typeof part === 'string' ? part : HOLE)).join('')
-    return [{ node, words: said() }, ...parts.flatMap((part, i) => (typeof part === 'string' ? [] : this.texts(part, seen).map((one) => (
+    return [{ node, words: said() }, ...parts.flatMap((part, i) => (typeof part === 'string' ? [] : this.said(part, seen).map((one) => (
       { ...one, sentence: said(0, i) + (one.sentence ?? one.words) + said(i + 1) }))))]
   }
 
@@ -259,6 +285,13 @@ export class Texts {
   answered(node, each) {
     const name = called(node)
     if (TRANSLATORS.has(name) || SPEAKS.has(name)) return []
+    if (name === 'String') return each(node.arguments)
+    if (name === 'fill') {
+      const places = this.literals(node.arguments[1], ts.isObjectLiteralExpression).flatMap(({ properties }) => properties)
+      const translated = new Set(this.fills(node))
+      // What the computer sends is told at the place it fills in, not again where the sentence is shown.
+      return [...each([node.arguments[0]]), ...places.flatMap((place) => each([place]).filter(({ unwritten }) => !unwritten || !translated.has(place)))]
+    }
     if (ts.isPropertyAccessExpression(node.expression) && KEEPS.has(name)) return each([node.expression.expression])
     if (name === 'get') return each(this.maps.get(this.mapOf(node)) ?? [])
     const made = this.checker.getResolvedSignature(node)?.declaration
@@ -275,23 +308,27 @@ export class Texts {
 
   named(node, each) {
     const name = ts.isPropertyAccessExpression(node) ? node.name.text : node.text
-    if (KEEPS_FAILURE.test(name) && this.isText(node)) return [{ node, words: HOLE, unwritten: FAILURE }]
     const made = this.declared(node)
+    if (KEEPS_MESSAGE.test(name) && this.isText(node) && !(made && ts.isVariableDeclaration(made) && translated(made.initializer))) return [{ node, words: HOLE, unwritten: MESSAGE }]
     if (made && ts.isGetAccessorDeclaration(made)) return each(chosen(returned(made)))
-    if (made) return each(this.held(made))
-    return name === 'message' && ts.isPropertyAccessExpression(node) && FAILS.test(this.ownerOf(node)) ? [{ node, words: HOLE, unwritten: FAILURE }] : []
+    if (KEEPS_ID.test(name) && ts.isPropertyAccessExpression(node) && this.isText(node)) return [{ node, words: HOLE, unwritten: ID }]
+    const said = made ? each(this.held(made)) : []
+    if (made) return said.length || !ts.isPropertySignature(made) || !this.isText(node) ? said : [{ node, words: HOLE, unwritten: SENT }]
+    return name === 'message' && ts.isPropertyAccessExpression(node) && FAILS.test(this.ownerOf(node)) ? [{ node, words: HOLE, unwritten: MESSAGE }] : []
   }
 
-  /** Whether an expression is a string, or none. */
+  /** Whether an expression is a string, a list of them, or none. */
   isText(node) {
     const type = this.checker.getNonNullableType(this.checker.getTypeAtLocation(node))
-    return Boolean(type.flags & ts.TypeFlags.StringLike)
+    const one = this.checker.isArrayType(type) ? this.checker.getTypeArguments(type)[0] : type
+    return Boolean(one.flags & ts.TypeFlags.StringLike)
   }
 
   /** What a value holds: what it starts as and, for one that changes, each thing it is set to. */
   held(made) {
     if (ts.isPropertySignature(made)) return [...(this.fields.get(made) ?? [])]
     if (ts.isPropertyDeclaration(made)) return [made.initializer, ...assigned(made)]
+    if (ts.isParameter(made)) return [made.initializer, ...handedTo(made)]
     return ts.isBindingElement(made) ? [made.initializer, ...this.taken(made)] : [made.initializer]
   }
 
@@ -304,7 +341,7 @@ export class Texts {
     }
     const state = made.parent.parent.initializer
     if (!state) return []
-    if (!ts.isCallExpression(state) || called(state) !== 'useState') return this.lists(state).map(({ elements }) => elements[place])
+    if (!ts.isCallExpression(state) || called(state) !== 'useState') return this.literals(state, ts.isArrayLiteralExpression).map(({ elements }) => elements[place])
     const [value, set] = made.parent.elements
     if (value !== made) return []
     const body = ts.findAncestor(made, ts.isFunctionLike)?.body
@@ -312,14 +349,16 @@ export class Texts {
     return [state.arguments[0], ...given].flatMap((one) => (one && ts.isFunctionLike(one) ? returned(one) : [one]))
   }
 
-  /** The lists written out that an expression can be. */
-  lists(node) {
-    if (ts.isArrayLiteralExpression(node)) return [node]
-    if (wraps(node)) return this.lists(node.expression)
-    if (ts.isConditionalExpression(node)) return [node.whenTrue, node.whenFalse].flatMap((one) => this.lists(one))
-    if (ts.isElementAccessExpression(node)) return this.table(node.expression).flatMap((one) => this.lists(one))
-    const made = ts.isIdentifier(node) || ts.isPropertyAccessExpression(node) ? this.declared(node)?.initializer : undefined
-    return made ? this.lists(made) : []
+  /** The lists, or the objects, written out that an expression can be. */
+  literals(node, is) {
+    if (!node) return []
+    if (is(node)) return [node]
+    const each = (nodes) => nodes.flatMap((one) => this.literals(one, is))
+    if (wraps(node)) return each([node.expression])
+    if (ts.isConditionalExpression(node)) return each([node.whenTrue, node.whenFalse])
+    if (ts.isElementAccessExpression(node)) return each(this.table(node.expression))
+    const made = ts.isIdentifier(node) || ts.isPropertyAccessExpression(node) ? this.declared(node) : undefined
+    return made ? each(this.held(made)) : []
   }
 
   /** The values of an object written out, there or where it is declared. */
@@ -340,7 +379,7 @@ export class Texts {
 
   /** Where a constant, a property or a getter is written. */
   declared(node) {
-    let symbol = this.checker.getSymbolAtLocation(node)
+    let symbol = this.symbolOf(node)
     if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = this.checker.getAliasedSymbol(symbol)
     const made = symbol?.valueDeclaration
     return made && !made.getSourceFile().isDeclarationFile ? made : undefined
@@ -381,6 +420,15 @@ function chosen(sides) {
   const translated = sides.flatMap((side) => (ts.isCallExpression(side) && TRANSLATORS.has(called(side)) ? [side.arguments[0]?.getText()] : []))
   return sides.filter((side) => !translated.includes(side.getText()))
 }
+
+/** The list whose things a function is handed: `notes` for the `note` of `notes.map((note) => …)`. */
+function handedTo({ parent: made, parent: { parent: call } }) {
+  return ts.isCallExpression(call) && ts.isPropertyAccessExpression(call.expression) && HANDS_ON.has(called(call)) && call.arguments[0] === made ? [call.expression.expression] : []
+}
+
+/** Whether an expression is what the translator gives, or nothing. */
+const translated = (node) => (ts.isConditionalExpression(node) ? translated(node.whenTrue) && translated(node.whenFalse)
+  : ts.isCallExpression(node) ? TRANSLATORS.has(called(node)) : ["''", 'null', 'undefined'].includes(node.getText()))
 
 /** What a class sets one of its own properties to. */
 function assigned(property) {

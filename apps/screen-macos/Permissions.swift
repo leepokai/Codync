@@ -15,7 +15,7 @@ enum ScreenPermissions {
                 _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
             }
         default:
-            throw HelperError("Unknown computer access permission.")
+            throw HelperError("unknown permission \(permission)")
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.codync.android
 
 import android.content.Context
-import java.text.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +40,6 @@ import com.codync.android.core.statusLabel
 import com.codync.android.core.workflowMatches
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
-import java.util.Date
 import kotlinx.coroutines.CancellationException
 
 /** The Workflows tab, view only: list, one workflow, its runs, or one run, where an approval step is answered. */
@@ -118,7 +114,7 @@ private sealed class WorkflowPage {
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
         ScrollEdge(Edge.Top, top + 64.dp)
         // The Bots tab's header: the title over the computer shown, then the computer to show and Search; no New yet.
-        ListHeader(app, account, "Workflows", state.hostName, searching, query, { query = it }, { searching = false; query = "" },
+        ListHeader(app, account, "Workflows", TitleLine.Name(state.hostName), searching, query, { query = it }, { searching = false; query = "" },
             Modifier.statusBarsPadding()) {
             if (computers.size > 1) DropdownMenu({
                 computers.map { other ->
@@ -164,7 +160,7 @@ private sealed class WorkflowPage {
     val line = when {
         status == null -> tr("Never run")
         workflow.running != null || ended == null -> tr(status)
-        else -> "${tr(status)} · ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ended))}"
+        else -> "${tr(status)} · ${appFormat().date(ended)}"
     }
     val tint = when (status) {
         "Failed" -> Palette.danger
@@ -206,7 +202,7 @@ private sealed class WorkflowPage {
     Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding().navigationBarsPadding()) {
         ScreenHeader({ BackButton(back) }, {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-                Text(title.ifBlank { tr("Workflow") }, Modifier.widthIn(max = 160.dp), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title.ifBlank { tr("Workflow") }, Modifier.weight(1f, fill = false), style = Type.body.semibold, color = Palette.text, maxLines = 1)
                 val short = id.take(8)
                 if (short.isNotBlank()) Text(short, style = Type.caption.monospaced, color = Palette.tertiary, maxLines = 1)
             }
@@ -218,20 +214,13 @@ private sealed class WorkflowPage {
 internal fun AppState.workflowBotName(id: String?): String? =
     id?.let { wanted -> bots.firstOrNull { it.id == wanted && !it.deleted }?.name }
 
-internal fun workflowStamp(milliseconds: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(milliseconds))
-
-internal fun workflowDuration(startedAt: Long, endedAt: Long): String {
-    val seconds = maxOf(0L, (endedAt - startedAt) / 1000)
-    val minutes = seconds / 60
-    return if (minutes > 0) "${minutes}m ${seconds % 60}s" else "${seconds}s"
-}
+@Composable internal fun workflowDuration(startedAt: Long, endedAt: Long): String = appFormat().length(maxOf(0L, (endedAt - startedAt) / 1000))
 
 @Composable internal fun workflowRunLine(status: String, startedAt: Long, endedAt: Long?): String {
     val label = com.codync.android.core.runStatusLabel(status)
     val ended = endedAt ?: return tr(label)
     return tr("{status} · {time} · {duration}")
         .replace("{status}", tr(label))
-        .replace("{time}", workflowStamp(ended))
+        .replace("{time}", appFormat().dateTime(ended))
         .replace("{duration}", workflowDuration(startedAt, ended))
 }

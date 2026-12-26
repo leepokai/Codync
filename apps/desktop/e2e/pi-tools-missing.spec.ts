@@ -27,7 +27,7 @@ test('a Pi bot without Codync\'s tools says so once, apart from its replies', as
     await api(page, 'send', { botId, text: 'one' })
     await expect(replies).toHaveCount(1, { timeout: 30_000 })
     await expect(notice).toHaveCount(1)
-    await expect(notice).toContainText('turn on mcp under Built-in in pi config')
+    await expect(notice).toContainText('Turn on mcp under Built-in in pi config')
     await api(page, 'send', { botId, text: 'two' })
     await expect(replies).toHaveCount(2, { timeout: 30_000 })
     await expect(notice).toHaveCount(1)

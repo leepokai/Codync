@@ -21,7 +21,7 @@ public struct AccessoryWidgetCard: View {
     /// "2 need you", "3 working" or "4 bots".
     private var summary: String {
         L10n.fill(L10n.tr(needs > 0 ? (needs == 1 ? "{count} needs you" : "{count} need you")
-            : working > 0 ? "{count} working" : bots.count == 1 ? "{count} bot" : "{count} bots"), ["count": "\(count)"])
+            : working > 0 ? "{count} working" : bots.count == 1 ? "1 bot" : "{count} bots"), ["count": "\(count)"])
     }
     private var top: (name: String, window: UsageWindow)? {
         usage.providers.flatMap { p in p.limits.map { (name: p.name, window: $0) } }
@@ -52,7 +52,7 @@ public struct AccessoryWidgetCard: View {
                     .accessibilityLabel(headline)
                 } else {
                     RoundWidgetCount(figure: kind == .bots ? "\(count)" : "—",
-                                     word: L10n.tr(kind == .bots ? (needs > 0 ? "Need you" : working > 0 ? "Working" : "Bots") : "Usage"))
+                                     word: L10n.tr(kind == .bots ? (needs > 0 ? (needs == 1 ? "Needs you" : "Need you") : working > 0 ? "Working" : "Bots") : "Usage"))
                 }
             case .rectangular:
                 VStack(alignment: .leading, spacing: Space.s2) {

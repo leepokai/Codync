@@ -61,6 +61,7 @@ export interface ArtifactChunk { data: string; size: number; artifact: Artifact 
 /** How a message about the artifact quotes its card (`chat::replies`) until the computer's own quote arrives; none
  * without a card (a workflow step published it, say). */
 export function artifactQuote(artifact: Artifact): ReplyQuote | null {
+  // eslint-disable-next-line interface/text -- the computer words it so, and its quote takes the place of this one
   return artifact.entryId ? { id: artifact.entryId, author: artifact.botId, text: `Artifact: ${artifact.title}`, artifact: artifact.id } : null
 }
 

@@ -10,6 +10,7 @@ import com.codync.android.core.PairingProblem
 import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.VersionMismatch
 import com.codync.android.core.VersionRefusal
+import com.codync.android.core.VoiceProvider
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
 import java.io.IOException
@@ -263,8 +264,19 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() =
             mapOf("outcome" to JsonPrimitive(if (failure == null) "played" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
     }
+    /** A dictation the message box showed is over: how, in which phase, and who transcribed it, null on device (iOS `dictationEnded`). */
+    data class DictationEnded(val outcome: DictationOutcome, val during: DictationPhase, val provider: VoiceProvider?) : AnalyticsEvent("dictation_ended") {
+        override val properties get() = mapOf("outcome" to outcome.json, "during" to during.json, "engine" to JsonPrimitive(provider?.id ?: "on_device"))
+    }
     /**
-     * Dictation's microphone took [delayMs] to deliver its first sound while the pill already ran: what was said meanwhile
+     * A press on the message box's Call button that began before Call was there, or just after it took [replaced]'s place: it
+     * started no call (iOS `callPressIgnored`).
+     */
+    data class CallPressIgnored(val replaced: CallReplaced) : AnalyticsEvent("call_press_ignored") {
+        override val properties get() = mapOf("replaced" to replaced.json)
+    }
+    /**
+     * Dictation's microphone took [delayMs] to deliver its first sound while the bar already ran: what was said meanwhile
      * was lost (iOS `dictationSoundLate`).
      */
     data class DictationSoundLate(val delayMs: Long) : AnalyticsEvent("dictation_sound_late") {
@@ -385,10 +397,15 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
-    /** A tap on a request's row: the conversation between the two bots, [found] false while this phone doesn't have it.
-     *  [concluded]: it had settled, so it opened at its conclusion (in place when not [found]). */
+    /** A tap on a conversation's capsule: [found] false when it has no page here to open. [concluded]: that round had
+     *  brought a conclusion or an outcome (which shows in place when not [found]). */
     data class ConversationOpened(val found: Boolean, val concluded: Boolean) : AnalyticsEvent("conversation_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found), "concluded" to JsonPrimitive(concluded))
+    }
+    /** The line that stands for talks which brought nothing, for the records a round began with or for the steps that led
+     *  to an answer was opened; [count]: how many it stands for (iOS `conversationUnfolded`). */
+    data class ConversationUnfolded(val what: FoldedRows, val count: Int) : AnalyticsEvent("conversation_unfolded") {
+        override val properties get() = mapOf("what" to what.json, "count" to JsonPrimitive(count))
     }
     /** A member's line about a task it started in a group was tapped: whether its thread was still there to open (iOS `groupTaskOpened`). */
     data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
@@ -438,6 +455,8 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply"), Question("question") }
+/** [AnalyticsEvent.ConversationUnfolded]'s `what`. */
+internal enum class FoldedRows(override val wire: String) : CatalogValue { Talks("talks"), Records("records"), Steps("steps") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 
 /** [AnalyticsEvent.PlanUnavailable]'s `at`: the + menu's Plan, or `/plan` picked from the list or sent bare. */
@@ -682,6 +701,13 @@ internal enum class LayoutOption(override val wire: String) : CatalogValue {
 internal enum class PreviewError(override val wire: String) : CatalogValue { Load("load"), Content("content") }
 
 internal enum class DevServerUse(override val wire: String) : CatalogValue { Open("open"), Copy("copy") }
+/** [Discarded]: its X. [Paused]: Android's recognizer heard the end of a sentence. [Interrupted]: another chat, a call or the camera. */
+internal enum class DictationOutcome(override val wire: String) : CatalogValue {
+    Stopped("stopped"), Sent("sent"), Discarded("discarded"), Paused("paused"), Interrupted("interrupted"), Failed("failed"),
+}
+/** The button Call took the place of, in the message box. */
+internal enum class CallReplaced(override val wire: String) : CatalogValue { Interrupt("interrupt"), Stop("stop"), Send("send") }
+internal enum class DictationPhase(override val wire: String) : CatalogValue { Listening("listening"), Transcribing("transcribing") }
 internal enum class VoiceNoteFailure(override val wire: String) : CatalogValue { Load("load"), Playback("playback") }
 
 internal enum class PasteFrom(override val wire: String) : CatalogValue { Field("field"), Menu("menu") }

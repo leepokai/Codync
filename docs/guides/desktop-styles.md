@@ -24,16 +24,16 @@ How the desktop renderer (`apps/desktop/src/renderer/`) styles its views. Views 
 | Text, multiline, form, fieldset | `TextInput`, `TextArea`, `EntryForm`, `FieldGroup`. Use explicit submit buttons. File and time fields keep the native input type. |
 | Filtered options | `FilterList`, `FilterInput`, `Results` and `Result` for an inline Base UI combobox; `PaletteList` in place of `FilterList` where nothing is selected, so Enter opens the first row from the start. The composer keeps its own slash and mention lists because these complete a token at the caret inside a contenteditable document. |
 | Tabs, choices, audio seeking and hints | `TabStrip`, `Tab`, `Options`, `Option`, `SeekBar` and `Tip` in `Choices.tsx`. The arrow keys, Home and End pick in a `TabStrip` and in `TabChoice` (`Controls.tsx`); in a `SegmentedChoice` they only move the focus and Enter or Space picks, so use it for a value that is saved. A view in a `TabStrip` that focuses itself when it mounts checks `arrowsOnTab()` (`lib/arrows-on-tab.ts`) first. The draggable splitter, spinner and drawn rings retain their app-specific geometry. |
-| Text in a type style and color | `<Text size="caption" tone="secondary" weight="semibold" mono as="div">` (`Text.tsx`). With `size` the weight defaults to regular (bold for `headline`); without it, size and weight come from around it. `truncate` ends one line with an ellipsis and is never wider than its box (so it truncates in a column that doesn't stretch it), `lines={n}` clamps to n lines, `grow` takes a stack's free space, `tabular` lines digits up |
-| A row / a column | `<HStack gap={8}>` (a step of the spacing scale; centered vertically; `align="stretch"` or `"baseline"` otherwise) / `<VStack gap={8}>` (`Stack.tsx`); `grow` takes the free space, `shrink` lets it shrink so text inside can truncate; `justify`, `wrap`, `as` |
+| Text in a type style and color | `<Text size="caption" tone="secondary" weight="semibold" mono as="div">` (`Text.tsx`). With `size` the weight defaults to regular (bold for `headline`); without it, size and weight come from around it. It wraps; `truncate` ends one line with an ellipsis and `lines={n}` clamps to n lines ([text that fits](#text-that-fits)). `grow` takes a stack's free space, `tabular` lines digits up |
+| A row / a column | `<HStack gap={8}>` (a step of the spacing scale; centered vertically; `align="stretch"` or `"baseline"` otherwise) / `<VStack gap={8}>` (`Stack.tsx`); `grow` takes the free space (`grow="words"` in a stack that wraps: at least a few words of it); `justify`, `wrap`, `as` |
 | Space between stack items | `<Spacer />`, `<Spacer min={8} />` |
 | A fixed-width column that centers an icon, so labels line up | `<IconSlot width={18} tone="secondary">` |
 | A row's title with a note under it | `RowLabel` (`Controls.tsx`); a long note wraps, inside a path too |
-| A label with its value on the right | `ValueRow` (`Controls.tsx`): plain text in `value`, which wraps beside the label (`truncate`: one line with an ellipsis, the rest in its tooltip); a control in `children`, alone or after the text, which doesn't shrink: never put long text there |
+| A label with its value on the right | `ValueRow` (`Controls.tsx`): plain text in `value`, which wraps (`truncate`: one line with an ellipsis); a control in `children`, alone or after the text. What has no room beside the label stands under it |
 | Reorder by dragging | `pointerDrag` (`lib/pointer-drag.ts`), not native drag and drop: the pointer holds a closed hand, and a roster row lifts as a smaller, translucent copy that settles into its slot |
-| A sheet's content | `<SheetPage>` with a `ModalHeader` (`Overlay.tsx`); `ModalHeader` takes an `icon` (an SF Symbol name on a tile, or a logo element), a title that wraps to two lines, a `subtitle` (up to two lines, the rest in its tooltip), and `onClose` when it heads a panel instead of a modal. A `Sheet` without `height` fits its content up to `maxHeight` (and the window); `FormSheet` does that unless `fixed` (content that fills the card or slides in pages that do: a terminal, an agent sheet) |
+| A sheet's content | `<SheetPage>` with a `ModalHeader` (`Overlay.tsx`); `ModalHeader` takes an `icon` (an SF Symbol name on a tile, or a logo element), a title that wraps to two lines, a `subtitle` (up to two lines), and `onClose` when it heads a panel instead of a modal. A `Sheet` without `height` fits its content up to `maxHeight` (and the window); `FormSheet` does that unless `fixed` (content that fills the card or slides in pages that do: a terminal, an agent sheet). What stands under the header of such a sheet goes in a `SheetBody`, a column that scrolls where the window is too low for all of it |
 | One line with an ellipsis on an element that isn't `Text` | `.truncate` |
-| A title beside buttons, as in the window's bar | `.title-pill`: its picture and its texts are its own children (an `HStack` around them without `shrink` never goes narrower than its text), each text with `truncate` and its words in `title`. What follows the name (a dev server, the connection, who started a thread) also takes `.title-detail`, so it gives way before the name does. `e2e/title-bar.spec.ts` measures the title bars with long names (`titleProblems`): a new one gets a line there |
+| A title beside buttons, as in the window's bar | `.title-pill`, with `<Text truncate>` for the name and `truncate="first"` for what follows it (a dev server, who started a thread) |
 | A page whose content scrolls under a header or a message box | `PageFrame`, `ListFrame` or `ScrollPage` (`PageFrame.tsx`): [pages](#pages) |
 | Controls | `Controls.tsx`, `Overlay.tsx`, `Menu.tsx`, `Icon.tsx`; `Hairline`, `Pill`, `Switch` and `ProgressBar` take a `className` for a view's own sizing, a menu beside an anchor is an `AnchoredMenu` (rows from `items`) and a panel of its own an `AnchoredPanel` (`children`), both in `Menu.tsx` |
 
@@ -51,6 +51,22 @@ What scrolls blurs and fades out where it meets chrome, on every page. There is 
 - `--edge-fill` is the fill the content sits on, over the page's `--background` (`.card-section-rows` sets it); `--edge-size` (`theme.css`) is a scroller's fade length; `--header-solid` is how far down a `PageFrame`'s edge stays whole, for a header that is bare text. A scroller that stacks its rows with a gap, or has padding under them, says so in `--edge-gap` and `--edge-end`.
 - A menu has no header and keeps its plain scroller. `e2e/page-frame.spec.ts` checks the edge on each kind of page, light and dark ([Reduce transparency](test-stack/flaky.md#flaky-the-machine)).
 
+## Text that fits
+
+A text never leaves its box, whatever name, language or text size comes ([which text does what](../design/visual-language/text-that-fits.md)). `Text` wraps by itself; one line that ends in "…" is one of:
+
+| Prop of `Text` (class) | For | Gives way |
+| --- | --- | --- |
+| `truncate` (`.truncate`) | A name, a path, a preview | Before buttons, icons and words that wrap |
+| `truncate="first"` (`.truncate-first`) | What follows a name | Before the name, and it goes whole where no word has room |
+| `truncate="whole"` (`.truncate-whole`) | The app's own word beside names, in a bar or a chip | After the names, and it shows whole or not at all |
+
+- **A stack around texts needs nothing to let them shrink**: a cut text counts as little as a letter in every stack around it, and the one that holds it gives way before its neighbours. A button wraps its label when it has a line to itself, and is never cut.
+- **Words beside controls**: `<HStack wrap>` with `grow="words"` on the words (a `Text` or a stack) puts the controls on the next line rather than leave the words less than 12em. `ValueRow` does it by itself.
+- **The app's own words are never cut.** A component that takes both kinds (`Option`, `MarketRow`, a composer menu's row) has a prop `own` for them: the words then wrap.
+- **A cut line has no padding above or below**: the next line would show in it. Put the padding on an element around it.
+- **The whole is read by pointing at it**: `lib/cut-text.ts` listens for the whole window and shows a cut text, a field's hint or its content in a tooltip. A `title` only says what isn't on screen.
+
 ## Where a style goes
 
 1. Text styling is `Text` props; layout is `HStack`/`VStack`/`Spacer`.
@@ -62,9 +78,9 @@ What scrolls blurs and fades out where it meets chrome, on every page. There is 
 
 ## The lint
 
-`npm run lint` holds the values to the tokens (rules and exemptions: [what is checked](../design/visual-language.md#what-is-checked)). Stylelint reads the stylesheets (`tools/design-values-css.mjs`) and ESLint the views (`tools/design-values-tsx.mjs`); both take the tokens from `theme.css`, and each finding names the one to use.
+`npm run lint` holds the values to the tokens (rules and exemptions: [what is checked](../design/visual-language.md#what-is-checked)). Stylelint reads the stylesheets (`tools/design-values-css.mjs`) and ESLint the views (`tools/design-values-tsx.mjs`); both take the tokens from `theme.css`, and each finding names the one to use. A second pair of rules (`codync/text-fit` and `layout/text-fit`, from `tools/text-fit.mjs`) refuses what keeps a text on one line or cuts it by hand (`nowrap`, `text-overflow`, a line clamp): [text that fits](#text-that-fits).
 
 - `npm run lint:css -- --fix` writes every number that a token holds as that token (`8px` → `var(--space-8)`). A number between two steps is yours to decide: the finding names both.
 - After a merge conflict, or on a branch from before the tokens: keep your version of the line and run that command.
 - A length that is measured, not chosen, is a custom property named for what it measures (`--header-solid`, `--queued-tuck`), so the reason is in its name.
-- What the rule can't know is excused where it stands, with its reason: `/* stylelint-disable codync/design-values -- <why> */` … `/* stylelint-enable codync/design-values */` around the declaration (inside a value on several lines a comment has no effect), `// eslint-disable-next-line design/values -- <why>` in a view. One without a reason fails, and so does one that no longer silences anything. The island's stylesheets are exempt as a whole (`stylelint.config.mjs`): it is drawn over the screen, black in both themes and sized to the camera housing it grows from.
+- What a rule can't know is excused where it stands, with its reason: `/* stylelint-disable codync/design-values -- <why> */` … `/* stylelint-enable codync/design-values */` around the declaration (inside a value on several lines a comment has no effect), `// eslint-disable-next-line design/values -- <why>` in a view, and the same with the text rules' names. One without a reason fails, and so does one that no longer silences anything. The island's stylesheets are exempt as a whole (`stylelint.config.mjs`): it is drawn over the screen, black in both themes and sized to the camera housing it grows from.

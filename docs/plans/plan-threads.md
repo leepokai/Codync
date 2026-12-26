@@ -288,7 +288,8 @@ theirs (`users`).
   `plan` is in `BUILT_IN` (`agent/bot/commands.rs`).
 - `/start` in a plan thread: `plan::on_message`, first in `work::thread::message`; anywhere else it reaches the agent.
 - The start and open cards are decision cards (`data.planStart`, `data.planOpen`) answered through `respondDecision`,
-  which hands them to `plan::start::answer`.
+  which hands them to `plan::start::answer`. `data.ours` marks them as
+  [the host's own words](../guides/localization.md#what-the-computer-says).
 
 ### Wire
 

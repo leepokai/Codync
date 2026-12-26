@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 use super::super::app::{App, Editor, Entry, Overlay};
+use super::super::l10n;
 use super::super::net::artifacts::ArtifactTo;
 use super::{Fields, Input, Library, Page, Reply, Submit};
 use crate::chat::artifacts::Artifact;
@@ -93,7 +94,7 @@ impl App {
             (KeyCode::Enter | KeyCode::Char('o'), Some(LibraryItem::Artifact(a))) => {
                 self.fetch_artifact(&bot, &a.id, ArtifactTo::Browser);
             }
-            (KeyCode::Enter | KeyCode::Char('o'), Some(_)) => self.flash("f saves it to Downloads"),
+            (KeyCode::Enter | KeyCode::Char('o'), Some(_)) => self.flash(&l10n::keys("f download")),
             (KeyCode::Char('f'), Some(item)) => self.save_item(&bot, item),
             (KeyCode::Char('r'), Some(LibraryItem::Artifact(a))) => {
                 self.overlays.push(Overlay::Library(l));
@@ -121,10 +122,7 @@ impl App {
     /// Reads the artifact's HTML into the browser or Downloads, in place of any download running.
     pub(in crate::tui) fn fetch_artifact(&mut self, bot: &str, artifact: &str, to: ArtifactTo) {
         self.download = Some(self.client.fetch_artifact(bot.to_owned(), artifact.to_owned(), to, self.tx.clone()));
-        self.flash(match to {
-            ArtifactTo::Browser => "Opening the artifact… · f cancels",
-            ArtifactTo::Downloads => "Saving the artifact… · f cancels",
-        });
+        self.flash(&l10n::keys("Loading… · f cancel"));
     }
 
     /// A card's title: the newest one known (a rename or a publish since), else the card's own.

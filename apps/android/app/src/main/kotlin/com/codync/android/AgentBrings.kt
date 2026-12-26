@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,7 +94,7 @@ private fun JsonObject.gearItems(key: String): List<GearItem> {
                             Box(Modifier.size(GEAR_ICON).clip(CircleShape).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                                 Symbol(icon(groupTitle), size = 13.dp, tint = Palette.text)
                             }
-                            Text(tr(groupTitle), Modifier.weight(1f).padding(start = Space.s10), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr(groupTitle), Modifier.weight(1f).padding(start = Space.s10), style = Type.body, color = Palette.text)
                             Text("${items.size}", Modifier.clip(CircleShape).background(Palette.bubbleAgent).padding(horizontal = Space.s6, vertical = Space.s2),
                                 style = Type.caption.semibold.monospacedDigit, color = Palette.secondary)
                         }) {

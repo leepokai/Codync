@@ -41,7 +41,7 @@ async fn concurrent_changes_and_unknown_targets_are_rejected_before_uploading() 
     let (hub, dir) = hub();
     assert!(set(&hub, &json!({"target": "bot:missing", "data": ""})).await.is_err());
     let agent = set(&hub, &json!({"target": "agent:claude", "remove": true})).await.unwrap_err();
-    assert!(agent.to_string().contains("Only bots"));
+    assert!(agent.to_string().contains("only bots"));
     let guard = hub.store.icon_lock.lock().await;
     let error = set(&hub, &json!({"target": "bot:b1", "data": ""})).await.unwrap_err();
     assert!(error.to_string().contains("Another icon"));

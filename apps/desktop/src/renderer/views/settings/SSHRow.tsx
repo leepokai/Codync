@@ -41,18 +41,20 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
         <IconSlot width={22} tone="secondary">
           <Icon name="terminal" size={13} />
         </IconSlot>
-        <VStack grow className="settings-stack">
+        <VStack grow="words" className="settings-stack">
           <Text size="callout" weight="medium">{profile.name || profile.host}</Text>
           <Text size="caption" tone={problem ? 'attention' : 'secondary'}>{line}</Text>
         </VStack>
-        {status.kind === 'installing' ? <Spinner /> : null}
-        {active ? (
-          <IconButton title="Disconnect" icon="stop.circle" onClick={() => bridge.disconnect(profile.id)} />
-        ) : (
-          <IconButton title="Connect" icon="arrow.clockwise" onClick={() => bridge.connect(profile.id)} />
-        )}
-        <IconButton title="Edit" icon="pencil" onClick={edit} />
-        <IconButton title="Remove" icon="trash" onClick={() => bridge.remove(profile.id)} />
+        <HStack gap={10}>
+          {status.kind === 'installing' ? <Spinner /> : null}
+          {active ? (
+            <IconButton title="Disconnect" icon="stop.circle" onClick={() => bridge.disconnect(profile.id)} />
+          ) : (
+            <IconButton title="Connect" icon="arrow.clockwise" onClick={() => bridge.connect(profile.id)} />
+          )}
+          <IconButton title="Edit" icon="pencil" onClick={edit} />
+          <IconButton title="Remove" icon="trash" onClick={() => bridge.remove(profile.id)} />
+        </HStack>
       </div>
       <Reveal show={status.kind === 'confirmHostKey'}>
         {status.kind === 'confirmHostKey' ? (

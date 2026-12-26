@@ -28,7 +28,7 @@ public struct NewBotView: View {
                 VStack(alignment: .leading, spacing: Space.s6) {
                     if computers.count > 1 {
                         ValueRow("Computer") {
-                            ChoicePicker(selection: $computer, options: computers, fitsAvailableWidth: true)
+                            ChoicePicker(selection: $computer, options: computers)
                                 .accessibilityLabel(L10n.tr("Computer"))
                         }
                     }
@@ -106,7 +106,7 @@ public struct NewGroupView: View {
                         ForEach(bots) { tile($0) }
                     }
                 }
-                Text(L10n.tr("Everyone answers in turn unless you @mention someone."))
+                Text(L10n.tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."))
                     .font(.caption)
                     .foregroundStyle(Palette.tertiary)
                     .multilineTextAlignment(.center)

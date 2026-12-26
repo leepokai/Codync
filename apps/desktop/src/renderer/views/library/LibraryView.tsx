@@ -164,8 +164,8 @@ function AttachmentRow({ botId, file, view }: { botId: string; file: Attachment;
 
 function Name({ name, detail, failed = false }: { name: string; detail: string; failed?: boolean }) {
   return (
-    <VStack gap={2} shrink>
-      <Text size="callout" truncate title={name}>{name}</Text>
+    <VStack gap={2}>
+      <Text size="callout" truncate>{name}</Text>
       <Text size="caption2" tone={failed ? 'danger' : 'tertiary'} truncate>{detail}</Text>
     </VStack>
   )

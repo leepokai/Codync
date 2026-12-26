@@ -109,7 +109,7 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
         let dictation = Dictation(service: DictationService(
             picked: { nil }, hasKey: { _, _ in false }, allowMic: { phone.allowsMic },
             openMic: { engine, heard in (try? phone.open(engine, heard)) != nil },
-            transcribe: { _, _, _ in "" }, speech: phone.speech))
+            transcribe: { _, _, _ in "" }, speech: phone.speech, ended: { _ in }))
         defer { dictation.stop() }
         phone.box = draft
         Task { await dictation.start(after: draft, model: store) { phone.box = $0(phone.box) } }
@@ -124,8 +124,8 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
             #expect(await until { phone.box == "Fix the bug in the" })
             phone.say("parser")
             var sent: [String] = []
-            dictation.finish { sent.append("dropped") }
-            dictation.finish { sent.append(phone.box) }
+            dictation.finish(thenSend: { sent.append("dropped") })
+            dictation.finish(thenSend: { sent.append(phone.box) })
             #expect(sent.isEmpty)
             #expect(await until { !dictation.busy })
             #expect(sent == ["Fix the bug in the parser."])
@@ -141,7 +141,7 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
             phone.say("Run the")
             #expect(await until { phone.box == "Run the" })
             var sent = false
-            dictation.finish { sent = true }
+            dictation.finish(thenSend: { sent = true })
             #expect(await until(6) { sent })
             #expect(phone.box == "Run the" && !dictation.busy)
             #expect(phone.events == [.onDeviceSpeech(.dictation, engine: "speech_transcriber", failure: nil, lastWordsMissing: true)])
@@ -164,21 +164,40 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
         }
     }
 
-    /// The pill has room for the share alone, so VoiceOver and the message box say what it is of.
+    /// The bar says what it waits for, a call the language too.
     @Test func aDownloadSaysHowFarItIs() {
         let words = [SpeechDownload(language: "French", share: nil), SpeechDownload(language: "French", share: 0.429)].map {
-            [$0.percent, $0.label, $0.line]
+            [$0.label, $0.line]
         }
-        #expect(words == [["0%", "Getting ready…", "Getting French speech ready…"],
-                          ["42%", "Getting ready… 42%", "Getting French speech ready… 42%"]])
+        #expect(words == [["Getting ready…", "Getting French speech ready…"],
+                          ["Getting ready… 42%", "Getting French speech ready… 42%"]])
     }
 
-    /// The pill's X stops the download, without a word about it.
+    /// The bar's X takes the words back out and drops those still to come; what the user typed stays, before and since.
+    @Test func discardingLeavesOnlyWhatTheUserWrote() async {
+        await dictating(after: "Fix the bug") { dictation in
+            #expect(await until { dictation.phase == .listening })
+            phone.say("in the")
+            #expect(await until { phone.box == "Fix the bug in the" })
+            phone.box += " please"
+            phone.say("parser")
+            #expect(await until { phone.box == "Fix the bug in the parser please" })
+            var sent = false
+            dictation.finish(thenSend: { sent = true })
+            dictation.discard()
+            #expect(!dictation.busy && phone.box == "Fix the bug please")
+            phone.say("too late")
+            for _ in 0..<20 { await Task.yield() }
+            #expect(phone.box == "Fix the bug please" && !sent && dictation.failure == nil)
+        }
+    }
+
+    /// The bar's X stops the download, without a word about it.
     @Test func cancellingStopsTheDownload() async {
         phone.needsModel = true
         await dictating { dictation in
             #expect(await until { dictation.busy })
-            dictation.cancelDownload()
+            dictation.discard()
             #expect(!dictation.busy)
             #expect(await until { phone.isCancelled })
             #expect(await until { phone.events == [.speechModelDownload(engine: "speech_transcriber", .cancelled, seconds: 0)] })
@@ -192,7 +211,7 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
         await dictating { dictation in
             #expect(await until { dictation.busy })
             var sent = false
-            dictation.finish { sent = true }
+            dictation.finish(thenSend: { sent = true })
             #expect(sent && !dictation.busy)
             phone.progress(0.5)
             #expect(!dictation.busy)

@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { isCut } from '../src/renderer/lib/cut-text.ts'
 import { api, attach, workBot } from './sandbox.ts'
 
 // A thread whose task runs a long shell command (the scripted agent's `COMMAND`, host/tests/fixtures/work_agent.py):
@@ -6,19 +7,18 @@ import { api, attach, workBot } from './sandbox.ts'
 const COMMAND = 'agentctl wait'
 
 /** Where a row's line, its text column and its time end or start, and whether the line is ellipsized. */
-const measure = (row: Locator) =>
-  row.evaluate((el) => {
+const measure = async (row: Locator) => ({
+  ...await row.evaluate((el) => {
     const open = el.querySelector('.work-row-open')!
     const column = open.querySelector(':scope > .vstack')!
-    const line = column.querySelector('.work-row-line')!
-    const time = open.lastElementChild!
     return {
-      lineRight: line.getBoundingClientRect().right,
+      lineRight: column.querySelector('.work-row-line')!.getBoundingClientRect().right,
       columnRight: column.getBoundingClientRect().right,
-      timeLeft: time.getBoundingClientRect().left,
-      truncated: line.scrollWidth > line.clientWidth,
+      timeLeft: open.lastElementChild!.getBoundingClientRect().left,
     }
-  })
+  }),
+  truncated: await row.locator('.work-row-line').evaluate(isCut),
+})
 
 test("a thread's long command ends with an ellipsis before the row's time", async () => {
   const { browser, page } = await attach()
@@ -62,14 +62,13 @@ test('a long title gives way to how the row stands, which stays beside it, a gap
     await expect(row.locator('.work-row-line')).toHaveText('Thinking…')
     const box = await row.evaluate((el) => {
       const rect = (q: string) => el.querySelector(q)!.getBoundingClientRect()
-      const line = el.querySelector('.work-row-line')!
       const [name, status] = [rect('.work-row-name'), rect('.work-row-line')]
-      return { gap: status.left - name.right, overlap: Math.min(name.bottom, status.bottom) - Math.max(name.top, status.top), width: status.width, text: line.textContent, truncated: line.scrollWidth > line.clientWidth }
+      return { gap: status.left - name.right, overlap: Math.min(name.bottom, status.bottom) - Math.max(name.top, status.top), width: status.width }
     })
     expect(box.overlap).toBeGreaterThan(0)
     expect(box.gap).toBeGreaterThanOrEqual(7.5)
     expect(box.width).toBeGreaterThan(0)
-    expect(box.truncated, `"${box.text}" is cut short`).toBe(false)
+    expect(await row.locator('.work-row-line').evaluate(isCut), 'how it stands is cut short').toBe(false)
   } finally {
     await cleanUp(page, botId)
     await browser.close()

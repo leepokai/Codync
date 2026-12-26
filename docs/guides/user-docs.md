@@ -63,7 +63,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
 | `other-computers` | A bot working on the user's other computers: grants, the Allow card, threads and the screen there | [remote computers](../features/remote-computers.md) | [plan](../plans/remote-computers-and-groups.md) A.3–A.9 |
 | `voice` | Calls, dictation, engines and keys | [voice calls](../features/voice-call.md), [on-device speech](../features/on-device-speech.md), [Shortcuts](../features/ios-shortcuts.md) | — |
 | `remote-access` | Relay, direct routes, pairing, accounts, reverse proxy, SSH computers | [accounts and SSH](accounts-and-ssh.md) | [remote protocol](../reference/remote-relay.md) |
-| `codync-cloud` | Cloud computers on the user's own Boat, InstaBox or E2B account: keys and what Codync does with them, create, add a machine already there, sleep and wake, rename, snapshots, delete, add to the network | — | [Codync Cloud](../plans/codync-cloud.md), [cloud computer testing](cloud-computer-testing.md), `cloud/src/cloud-credentials.ts` |
+| `codync-cloud` | Cloud computers on the user's own Boat, InstaBox, E2B or boxd account: keys and what Codync does with them, create, add a machine already there, sleep and wake, rename, snapshots, delete, add to the network | — | [Codync Cloud](../plans/codync-cloud.md), [cloud computer testing](cloud-computer-testing.md), `cloud/src/cloud-credentials.ts` |
 | `linux-servers` | Headless install, reaching it, firewall, approvals | [Linux servers](linux-servers.md) | — |
 | `windows-antivirus` | Security software stopping the Windows host or removing its startup entry: signs, what Codync installs and where, what to allow, the firewall prompt | — | `host/src/service/windows.rs`, `apps/desktop/electron-builder.yml`, [Windows testing](windows-testing.md) |
 | `updates` | App and host updates, version mismatch, What's new, uninstall | [updates](updates.md), [What's new](../features/whats-new.md) | [compatibility](../reference/compatibility.md) |
@@ -83,7 +83,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
 
 - **`manual-map`**, on every run: each manual page has a row, each page of `docs/features/` is followed or left out with a
   reason, and nothing the tables name is gone.
-- **`manual-behind`**, on a pull request into `dev`: it changes what a followed page says, and none of the manual pages that
+- **`manual-behind`**, on a pull request into `dev` (or into [the part before it](after-code-change/splitting.md#a-chain-of-pull-requests)): it changes what a followed page says, and none of the manual pages that
   follow it. Each docs page is asked about by itself. The finding names it, the sections and the manual pages to read: the
   whole page, against everything the pull request changes. The sentence that differs only says where to look (#1535, as
   first opened, changed one label the manual had right already, and left the same manual page describing a row it had
@@ -92,7 +92,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
   - when nothing in them has to change (it says so already, the change is internal, a typo), write that on a line of its own
     under *Notes* in the description: `Manual: N/A: <what changed, and why users needn't read about it>`. An empty
     reason, `N/A`, a single word or that `<…>` left as it stands doesn't count. The one line answers for every page the
-    finding names. Write it as you open the pull request: Claude judges it in the first review only. Saving the
+    finding names. Write it as you open the pull request: Claude reviews a pull request only once, when it opens. Saving the
     description later runs the check again, without a push.
 
   `node tools/repo-lint.mjs` in the worktree says it before the pull request does, and fails nothing there.
@@ -121,8 +121,10 @@ for every manual page that follows, it stops 125 and catches all 15.
   was modeled on, roadmap and internal investigations.
 - Every claim is checkable against the code or a doc above. Numbers and limits are written as the code has them.
   Security guidance (what the relay sees, loopback-only API, reverse-proxy rules) is exact.
-- MDX: the page's title (its `#` heading) and description live in `pages.ts`, so the file holds only `##` and
-  `###` sections, lists and small tables, no images or components. Never a bare `<`, `{` or `}` in prose: put code,
-  paths and placeholders in backticks. Link pages as `/docs/<slug>`, sections as `/docs/<slug>#<heading-id>`.
+- MDX: the page's title (its `#` heading) and description live in `pages.ts`, so the file holds only `##` and `###`
+  sections, lists and small tables, no images or components. A fenced block marked `answers` is drawn as a picture of
+  who answers in a group (its lines: `web/app/components/who-answers.tsx`) and stays text for AI engines. Never a bare
+  `<`, `{` or `}` in prose: put code, paths and placeholders in backticks. Link pages as `/docs/<slug>`, sections as
+  `/docs/<slug>#<heading-id>`.
 - Check: in `web/`, `npm run check:docs` (CI runs it on every PR) compiles every page, flags any `{…}`
   expression in prose, and checks that every `/docs` link and `#anchor` lands on an existing page and heading; `npm run build` must pass too.

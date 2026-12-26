@@ -107,6 +107,14 @@ pub fn stricter(a: Access, b: Access) -> Access {
     a.max(b)
 }
 
+/// `access` as what holds a turn: a closed way holds it as Ask, never as unheld ([`Access::is_ceiling`]).
+pub const fn holding(access: Access) -> Access {
+    match access {
+        Access::Deny => Access::Ask,
+        held => held,
+    }
+}
+
 /// Who a row is about, by its `from`.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
@@ -187,6 +195,7 @@ impl Row {
         let from = if rule.from_agent == ANY && rule.from_computer == ANY {
             ANY.to_owned()
         } else {
+            // interface-text-ok: an address
             format!("{}@{}", rule.from_agent, rule.from_computer)
         };
         Self { from, to: rule.to_agent.clone(), access: Level::of(rule.access), network: Some(network.to_owned()) }

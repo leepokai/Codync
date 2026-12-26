@@ -1,5 +1,6 @@
 //! Shared by the end-to-end tests.
 
+pub mod adapter;
 pub mod host;
 pub mod steer;
 
@@ -192,6 +193,11 @@ pub async fn eventually(what: &str, within: Duration, mut done: impl AsyncFnMut(
         assert!(Instant::now() < deadline, "timed out waiting until {what}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+}
+
+/// Whether `prompt` is of a chat that was woken for what came of its talks and work (`team::conclusion`).
+pub fn wakes(prompt: &str) -> bool {
+    prompt.contains("<codync_note kind=\"report_due\"") && prompt.contains("<record with=")
 }
 
 /// Python as the test machine names it.

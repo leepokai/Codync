@@ -78,7 +78,7 @@ extension MarketplaceView {
     }
 
     @ViewBuilder private var connectorsTab: some View {
-        MarketRow(title: "Custom connector", subtitle: "Any MCP server: a command or a URL", added: false, addLabel: "New") {
+        MarketRow(title: "Custom connector", subtitle: "Any MCP server: a command or a URL", added: false, addLabel: "New", own: true) {
             TileIcon(systemName: "point.3.connected.trianglepath.dotted")
         } add: {
             addingConnector = true
@@ -108,7 +108,7 @@ extension MarketplaceView {
     }
 
     @ViewBuilder private var skillsTab: some View {
-        MarketRow(title: "Your own skill", subtitle: "Write instructions a bot can follow", added: false, addLabel: "New") {
+        MarketRow(title: "Your own skill", subtitle: "Write instructions a bot can follow", added: false, addLabel: "New", own: true) {
             TileIcon(systemName: "square.and.pencil")
         } add: {
             writingSkill = true

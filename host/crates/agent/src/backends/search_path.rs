@@ -70,7 +70,7 @@ fn well_known_dirs_for(home: &Path, data_local: Option<&Path>) -> Vec<PathBuf> {
 
 /// Folders put ahead of the login shell's PATH: stub CLIs that must win over a real CLI of the same name (the e2e
 /// sandbox's stand-in agents, `apps/desktop/tools/dev.mjs --cdp`, and the host tests' stubs).
-const PATH_FIRST_VAR: &str = "CODYNC_PATH_FIRST";
+pub(crate) const PATH_FIRST_VAR: &str = "CODYNC_PATH_FIRST";
 
 /// Whether [`hydrate_path`] read the login shell's PATH.
 #[must_use]

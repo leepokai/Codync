@@ -11,6 +11,8 @@ function setup(over: Partial<DictationPlatform> = {}) {
   let feed: ((pcm: Int16Array, level: number) => void) | null = null
   const log: string[] = []
   const events: AnalyticsEvent[] = []
+  /** How each dictation the bar showed ended. */
+  const ended: string[] = []
   const pending: { piece: Int16Array; answer: (text: string) => void; fail: (e: Error) => void }[] = []
   const platform: DictationPlatform = {
     speech: {
@@ -35,7 +37,7 @@ function setup(over: Partial<DictationPlatform> = {}) {
     },
     transcribe: (_, piece) => new Promise((answer, fail) => pending.push({ piece, answer, fail })),
     count: (seconds) => void log.push(`count ${seconds}`),
-    track: (event) => void events.push(event),
+    track: (event) => void (event.event === 'dictation_ended' ? ended.push(`${event.outcome} ${event.during} ${event.engine}`) : events.push(event)),
     report: (message) => void log.push(`report ${message}`),
     shortcutTap: () => 'send',
     ...over,
@@ -46,6 +48,7 @@ function setup(over: Partial<DictationPlatform> = {}) {
     dictation,
     log,
     events,
+    ended,
     pending,
     box: () => box,
     type: (text: string) => void (box += text),
@@ -99,14 +102,14 @@ test("the X stops the speech model's download, and that is no error", () => {
   const s = setup()
   s.dictation.start(s.box())
   s.say({ type: 'preparing', engine: 'speech_transcriber', language: 'zh-TW' })
-  s.dictation.cancelDownload()
+  s.dictation.discard()
   assert.equal(s.log[1], 'speech.cancelDownload')
   assert.equal(s.dictation.busy, false)
   assert.equal(s.dictation.error, null)
   assert.deepEqual(s.events, [{ event: 'speech_model_download', engine: 'speech_transcriber', outcome: 'cancelled', seconds: 0 }])
 })
 
-test('a send while it gets ready goes at once, and what was on its way brings no pill back', () => {
+test('a send while it gets ready goes at once, and what was on its way brings no bar back', () => {
   for (const late of [started, { type: 'preparing', engine: 'speech_transcriber', language: 'zh-TW', share: 0.5 } as const]) {
     const s = setup()
     s.dictation.start(s.box())
@@ -339,4 +342,65 @@ test('a failed transcription reports it and sends nothing', async () => {
   assert.equal(s.dictation.error, 'Host error 500')
   assert.equal(sent, false)
   assert.equal(s.dictation.busy, false)
+})
+
+test("the bar's X takes on-device words back out, and what the user typed stays, before and since", () => {
+  const s = setup()
+  s.dictation.start(s.box())
+  s.say(started)
+  s.say({ type: 'heard', text: 'in the' })
+  s.type(' please')
+  s.say({ type: 'heard', text: 'in the parser' })
+  assert.equal(s.box(), 'Fix the bug in the parser please')
+  s.dictation.discard()
+  assert.equal(s.dictation.busy, false)
+  assert.equal(s.box(), 'Fix the bug please')
+  s.say({ type: 'said', text: 'too late' })
+  assert.equal(s.box(), 'Fix the bug please')
+  assert.deepEqual(s.ended, ['discarded listening on_device'])
+})
+
+for (const whileTranscribing of [true, false]) {
+  test(`a recording discarded while ${whileTranscribing ? 'transcribing' : 'listening'} never reaches the box, nor is it sent`, async () => {
+    const s = setup({ provider: () => 'openai' })
+    s.dictation.start(s.box())
+    await settle()
+    s.hear(MIN_SAMPLES)
+    s.type(' today')
+    let sent = false
+    if (whileTranscribing) s.dictation.finish(() => (sent = true))
+    s.dictation.discard()
+    assert.equal(s.dictation.phase, 'idle')
+    for (const { answer } of s.pending) answer('too late')
+    await settle()
+    assert.equal(s.pending.length, whileTranscribing ? 1 : 0)
+    assert.equal(s.box(), 'Fix the bug today')
+    assert.equal(sent, false)
+    assert.ok(s.log.includes('mic.close'))
+    assert.deepEqual(s.ended, [`discarded ${whileTranscribing ? 'transcribing' : 'listening'} openai`])
+  })
+}
+
+test('each dictation says once how it ended, a send asked for while a stop waits included', async () => {
+  const s = setup({ provider: () => 'gemini' })
+  const record = async (samples: number) => {
+    s.dictation.start(s.box())
+    await settle()
+    s.hear(samples)
+  }
+  await record(MIN_SAMPLES)
+  s.dictation.finish()
+  s.dictation.finish(() => {})
+  s.pending[0]!.answer('words')
+  await settle()
+  await record(MIN_SAMPLES)
+  s.dictation.finish()
+  s.pending[1]!.fail(new Error('Offline'))
+  await settle()
+  await record(2)
+  s.dictation.finish()
+  await record(2)
+  s.dictation.cancel()
+  s.dictation.cancel()
+  assert.deepEqual(s.ended, ['sent transcribing gemini', 'failed transcribing gemini', 'stopped listening gemini', 'interrupted listening gemini'])
 })

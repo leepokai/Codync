@@ -88,8 +88,13 @@ impl Edit<'_> {
             _ => bail!("content, or a note's description and body, required"),
         };
         let base = b["base"].as_str();
-        if base.is_none() && files::read(self.layer, name)?.is_some() {
-            bail!("There is already a note named {name}.");
+        if base.is_none() {
+            if name != MAIN && !mf::valid_name(name) {
+                bail!("{NAME_RULE}");
+            }
+            if files::read(self.layer, name)?.is_some() {
+                bail!("There is already a note named {name}.");
+            }
         }
         self.write_over(name, Some(&after), base, Cause::Edit)
     }

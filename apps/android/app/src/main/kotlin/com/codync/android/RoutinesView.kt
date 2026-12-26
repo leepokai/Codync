@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,7 +41,7 @@ import kotlinx.coroutines.delay
                 Symbol("clock", Modifier.padding(top = Space.s12), size = 13.dp, tint = Palette.secondary)
                 Column(Modifier.weight(1f).padding(vertical = Space.s10), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                     Text(followUp.note, style = Type.footnote, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(tr(followUp.line(appLocale())), style = Type.caption, color = Palette.secondary)
+                    Text(tr(followUp.line(appFormat()::time, appFormat()::dateTime)), style = Type.caption, color = Palette.secondary)
                 }
                 IconButton("Cancel follow-up", "xmark", Modifier.padding(top = Space.s2).offset(x = 6.dp), enabled = idle) {
                     store.cancelFollowUp(bot.id, followUp.id)
@@ -73,7 +72,7 @@ import kotlinx.coroutines.delay
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                     Column(Modifier.weight(1f).plainButton { editing = routine.id }, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                         Text(routine.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listing?.summary(routine, translator()).orEmpty(), style = Type.caption,
+                        Text(listing?.summary(routine, appFormat()::time, translator()).orEmpty(), style = Type.caption,
                             color = if (routine.lastError == null && routine.needsSetup == null) Palette.tertiary else Palette.danger, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     CodyncSwitch(routine.enabled, { store.routineAction(bot.id, routine.id, "setRoutineEnabled", it) },

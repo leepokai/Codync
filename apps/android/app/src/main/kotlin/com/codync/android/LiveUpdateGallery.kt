@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -150,7 +149,7 @@ internal object LiveUpdates {
 @Composable private fun Caption(phase: TaskPhase, started: Long) {
     val caption = if (phase.live) (if (phase == TaskPhase.NeedsInput) "Review the proposed changes." else "Running the test suite.") else phase.title
     Row(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
-        Text(tr(caption), Modifier.weight(1f, fill = false), style = Type.caption, color = if (phase == TaskPhase.Working) Palette.secondary else phase.tint(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(tr(caption), Modifier.weight(1f, fill = false), style = Type.caption, color = if (phase == TaskPhase.Working) Palette.secondary else phase.tint())
         if (phase.live) {
             Text("·", style = Type.caption, color = Palette.tertiary)
             Text(elapsed(started), style = Type.caption.monospacedDigit, color = Palette.secondary)

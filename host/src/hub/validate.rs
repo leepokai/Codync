@@ -21,7 +21,7 @@ pub(crate) fn validate(cfg: &BotConfig) -> Result<()> {
         bail!("the box of threads without a bot stays hidden");
     }
     if !cfg.cwd.is_empty() && !std::path::Path::new(&cfg.cwd).is_dir() {
-        bail!("workspace folder does not exist: {}", cfg.cwd);
+        bail!("There's no folder {} on this computer.", cfg.cwd);
     }
     if cfg.command.as_deref().map(str::trim).unwrap_or_default().is_empty()
         && !codync_agent::backends::is_known(&cfg.backend)

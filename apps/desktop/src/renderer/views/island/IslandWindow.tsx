@@ -1,5 +1,5 @@
 import { Action } from '../../components/Primitives'
-import { useRef } from 'react'
+import { useRef, type CSSProperties } from 'react'
 import { contentTop, isOpenMode, type IslandMode, type IslandTab } from '@shared/island'
 import { Icon } from '../../components/Icon'
 import { usePresence } from '../../components/Overlay'
@@ -109,7 +109,7 @@ function Header({ model, mode }: { model: IslandModel; mode: IslandMode }) {
   const selected = mode === 'message' || mode === 'usage' ? mode : mode === 'overview' || mode === 'empty' ? 'bots' : null
   const count = model.activeCount
   return (
-    <div className="island-header">
+    <div className="island-header" style={{ '--notch': `${model.screen.notch?.width ?? 0}px` } as CSSProperties}>
       <div className="island-tabs">
         {TABS.map((t) => (
           <Action key={t.tab} className={`island-tab ${selected === t.tab ? 'selected' : ''}`} title={tr(t.label)} aria-label={tr(t.label)} onClick={() => model.setTab(t.tab)}>
@@ -121,7 +121,7 @@ function Header({ model, mode }: { model: IslandModel; mode: IslandMode }) {
         </Action>
       </div>
       <div className="island-tabs">
-        {count ? <span className="island-count">{tr('{count} working').replaceAll('{count}', () => String(count))}</span> : null}
+        {count ? <span className="truncate-whole island-count">{tr('{count} working').replaceAll('{count}', () => String(count))}</span> : null}
         <UsageMeter model={model} />
         <Action className="island-tab" title={tr('Open Codync')} aria-label={tr('Open Codync')} onClick={() => model.openApp()}>
           <Icon name="arrow.up.right.square" size={13} scaled={false} />

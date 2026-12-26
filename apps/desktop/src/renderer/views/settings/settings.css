@@ -8,6 +8,8 @@
 /* The Settings entry's pages, in the list column beside the rail. */
 .settings-sidebar {
   width: 200px;
+  /* No page's name is broken inside a word. */
+  min-width: min-content;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -28,8 +30,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-10);
-  height: 32px;
-  padding: 0 var(--space-10);
+  min-height: 32px;
+  padding: var(--space-4) var(--space-10);
   border-radius: var(--radius-s);
   font-size: var(--text-body);
   color: var(--text);
@@ -75,6 +77,7 @@
 }
 .settings-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-10);
   width: 100%;
@@ -206,14 +209,8 @@
 .settings-ssh-editor {
   width: 460px;
 }
-.settings-ssh-editor-body {
-  padding: var(--space-4) var(--space-20) var(--space-20);
-}
 .settings-approval {
   width: 420px;
-}
-.settings-approval-body {
-  padding: 0 var(--space-24) var(--space-24);
 }
 .settings-analytics-icon {
   padding-top: var(--space-2);

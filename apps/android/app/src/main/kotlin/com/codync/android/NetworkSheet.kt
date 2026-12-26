@@ -7,10 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -56,11 +52,7 @@ import com.kyant.shapes.Capsule
     LaunchedEffect(Unit) { store.refreshNetwork() }
     var showOlder by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ModalHeader({
-            Symbol("codync.network", size = 24.dp, tint = Palette.text)
-            Spacer(Modifier.width(Space.s8))
-            Text(tr("Network"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        })
+        PageHeader("Network", icon = "codync.network")
         CardForm {
             // One section per network; who may message the bots here where it has rules or says its default.
             for (network in view.networks) {
@@ -137,17 +129,14 @@ import com.kyant.shapes.Capsule
  * to an app says that too, beside a bot of the same name. */
 @Composable private fun AccessRuleRow(text: String, level: String, note: String? = null, detail: String? = null, marksApp: Boolean = false) {
     val app = tr("App")
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Text(buildAnnotatedString {
-                append(text)
-                if (marksApp) withStyle(Type.caption.toSpanStyle().copy(color = Palette.tertiary)) { append(" $app") }
-            }, style = Type.body, color = Palette.text)
-            note?.let { Text(it, style = Type.caption, color = Palette.secondary) }
-            detail?.let { Text(it, style = Type.caption, color = Palette.tertiary) }
-        }
-        Text(tr(level), style = Type.body, color = Palette.secondary, textAlign = TextAlign.End)
-    }
+    WordsRow(words = {
+        Text(buildAnnotatedString {
+            append(text)
+            if (marksApp) withStyle(Type.caption.toSpanStyle().copy(color = Palette.tertiary)) { append(" $app") }
+        }, style = Type.body, color = Palette.text)
+        note?.let { Text(it, style = Type.caption, color = Palette.secondary) }
+        detail?.let { Text(it, style = Type.caption, color = Palette.tertiary) }
+    }) { Text(tr(level), style = Type.body, color = Palette.secondary) }
 }
 
 /** One rule, read-only: rules are changed on the computer. */

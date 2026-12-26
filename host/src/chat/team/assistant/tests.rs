@@ -22,7 +22,7 @@ async fn call(hub: &Arc<Hub>, user: &str, tool: &str, args: &Value) -> Value {
 
 /// `bot`'s running turn sends `text` to `bot:<to>`.
 async fn bot_sends(hub: &Arc<Hub>, bot: &str, to: &str, text: &str) -> Value {
-    crate::chat::team::send(hub, bot, bot, Message { to, text, reply_to: None }).await.unwrap()
+    crate::chat::team::tests::send_one(hub, bot, bot, Message { to, text, reply_to: None }).await.unwrap()
 }
 
 /// The reply letter to `request` waiting in the mailbox at `key`, without reading it.
@@ -169,7 +169,7 @@ async fn read_replies_tells_a_failed_request_from_a_stopped_one() {
     let running = || hub.assistant.running_of(&cloud_id(GPT), Some(&stopped));
     f.until(|| running().first().is_some_and(|r| r["status"] == "sent")).await;
     for conversation in crate::chat::team::conversation::of(&hub.store, "b") {
-        crate::chat::group::stop(hub, &conversation);
+        rounds::stop(hub, &conversation);
     }
     f.until(|| status(&stopped) == Some(RequestStatus::Cancelled)).await;
     assert_eq!(reply(hub, &gpt_box(), &stopped).unwrap().body, STOPPED);
@@ -238,10 +238,10 @@ async fn an_answer_from_another_computer_waits_in_the_replies() {
     };
     for request in ["l1", "l2"] {
         let _ = hub.assistant.add(added(request));
-        remote::awaits_in_replies(hub, request, "Coder on laptop", "status?", None);
+        remote::awaits_in_replies(hub, request, i64::MAX);
     }
     let (tx, rx) = tokio::sync::mpsc::channel(4);
-    tokio::spawn(remote::listen(hub.clone(), "network".into(), rx));
+    tokio::spawn(remote::listen(hub.clone(), "network".into(), vec![], rx));
     let answer = |request: &str, body: &str, status: &str| codync_network::Message {
         id: format!("re-{request}"),
         from: "coder@laptop".parse().unwrap(),
@@ -358,7 +358,7 @@ async fn a_session_on_this_computer_asks_without_the_cloud_and_reads_only_its_ow
     let inbox = local_call(hub, &claude, None, "check_inbox", &json!({}), Shape::Result).await.unwrap();
     let letters = inbox["letters"].as_str().unwrap();
     assert!(letters.contains("status=\"completed\"") && letters.contains(&format!("replyTo=\"{request}\"")), "{inbox}");
-    assert_eq!(f.asked(&request).1.as_deref(), Some("api-claude (this computer)"));
+    assert_eq!(f.asked(&request).1.as_deref(), Some("api-claude"));
     f.shutdown().await;
 }
 
@@ -502,7 +502,7 @@ async fn letters_from_another_computer_wait_in_a_sessions_mailbox() {
     let me = local_call(hub, &codex, None, "whoami", &json!({}), Shape::Result).await.unwrap();
     let address = me["address"].as_str().unwrap().to_owned();
     let (tx, rx) = tokio::sync::mpsc::channel(4);
-    tokio::spawn(remote::listen(hub.clone(), "network".into(), rx));
+    tokio::spawn(remote::listen(hub.clone(), "network".into(), vec![], rx));
     let letter = |from: &str, body: &str| codync_network::Message {
         id: uuid::Uuid::new_v4().to_string(),
         from: from.parse().unwrap(),
@@ -587,7 +587,7 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
         local_call(hub, &codex, None, "send_message", &answer, Shape::Result).await.unwrap()["status"],
         "delivered"
     );
-    f.until(|| f.asked(&request).0.data["request"]["status"] == "completed").await;
+    f.until(|| f.asked(&request).0.data["request"]["state"] == "answered").await;
     let conversation = f.asked(&request).0.bot_id;
     let said = hub.store.history(&conversation, i64::MAX, 50).unwrap();
     assert!(said.iter().any(|e| e.data["text"] == "yes, merged"));
@@ -608,7 +608,7 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
         .await
         .unwrap();
     }
-    f.until(|| f.asked(&dropped).0.data["request"]["status"] == "failed").await;
+    f.until(|| f.asked(&dropped).0.data["request"]["state"] == "failed").await;
     f.shutdown().await;
 }
 
@@ -624,14 +624,14 @@ async fn session_answers(hub: &Arc<Hub>, codex: &Caller, text: &str) -> String {
 }
 
 /// The level bot `b` reads the answer to its request `request` at: `words`, which keep the turn that reads them going
-/// (`HOLD_REPLY`). Below Allow that turn is its side session's in their conversation, never its own chat's.
+/// (`HOLD_REPLY`). That is its side's in their conversation, never its own chat's.
 async fn read_at(f: &Fixture, request: &str, words: &str) -> Access {
     let hub = &f.hub;
     let side = crate::chat::group::chats::id(&f.asked(request).0.bot_id, "b");
     f.until(|| f.prompts_of("b").iter().any(|prompt| prompt.contains(words))).await;
     let level = hub.ceilings.access(&side);
     assert!(!hub.ceilings.holds("b"), "its own chat is never held");
-    assert_eq!(hub.runtime("b").turn_runs(), level == Access::Allow, "who reads it at {level:?}");
+    assert!(!hub.runtime("b").turn_runs(), "nor reads it, at {level:?}");
     std::fs::write(f.dir.join("b").join("release"), "").unwrap();
     level
 }
@@ -658,8 +658,8 @@ async fn a_sessions_answer_is_read_at_its_row() {
 async fn a_sessions_answer_the_bots_agent_cant_be_held_to_comes_to_its_chat_framed() {
     let f = Fixture::new();
     session_answers(&f.hub, &session(AgentKind::Codex, "t1"), "yes, merged").await;
-    f.until(|| !f.conclusions_of("b").is_empty()).await;
-    let heard = f.conclusions_of("b");
+    f.until(|| !f.records_of("b").is_empty()).await;
+    let heard = f.records_of("b");
     assert!(heard[0].contains("yes, merged") && heard[0].contains(r#"level="auto""#), "{heard:?}");
     assert_eq!(f.prompts_of("b"), Vec::<String>::new(), "in no turn of its own");
     f.shutdown().await;
@@ -830,7 +830,7 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
     // Its answer comes back as the bot's reply turn.
     let answer = json!({"to": "bot:b", "text": "great, ship it", "replyTo": letter});
     assert_eq!(call(hub, "user_1", "send_message", &answer).await["result"]["status"], "delivered");
-    f.until(|| f.asked(&letter).0.data["request"]["status"] == "completed").await;
+    f.until(|| f.asked(&letter).0.data["request"]["state"] == "answered").await;
 
     // A session writes too, by the bare name nothing else here has, and the answer comes to its inbox.
     let codex = session(Codex, "t1");
@@ -868,7 +868,7 @@ async fn a_bot_keeps_its_name_and_x_at_cloud_still_names_the_assistant() {
     crate::remote::assistants::mailbox(hub, GPT, "b", "ChatGPT").unwrap();
     hub.team.start_turn("c", 0);
     let to_bot = bot_sends(hub, "c", "b", "hi").await;
-    assert!(to_bot["note"].as_str().unwrap().contains("reply comes back"), "the bare name is the bot's: {to_bot}");
+    assert_eq!(to_bot["botId"], "b", "the bare name is the bot's: {to_bot}");
     hub.team.start_turn("c", 0);
     let to_cloud = bot_sends(hub, "c", "b@cloud", "hi").await;
     assert_eq!(to_cloud["botId"], "b@cloud", "{to_cloud}");
@@ -914,12 +914,7 @@ async fn an_outside_agent_writes_only_to_what_it_can_list() {
     }
     refused(&call(hub, "user_1", SEND, &json!({"to": "user", "text": "hi"})).await, "takes to \"bot:<id>\"");
     // What only a thread takes is refused for a bot, never ignored.
-    let only_thread = [
-        ("now", json!(true)),
-        ("intent", json!("resume")),
-        ("clientRequestId", json!("r1")),
-        ("accessLimit", json!("ask")),
-    ];
+    let only_thread = [("clientRequestId", json!("r1")), ("accessLimit", json!("ask"))];
     for (more, value) in only_thread {
         let mut args = json!({"to": "bot:b", "text": "hi"});
         args[more] = value;
@@ -978,6 +973,28 @@ async fn to_thread(hub: &Arc<Hub>, caller: &Caller, task: &str, text: &str, shap
     local_call(hub, caller, None, SEND, &json!({"to": format!("thread:{task}"), "text": text}), shape).await.unwrap()
 }
 
+/// `caller` gives the work of `task`, a thread of bot `a` it started, the words `text`.
+async fn to_work(hub: &Arc<Hub>, caller: &Caller, task: &str, text: &str, shape: Shape) -> Value {
+    let words = json!({"botId": "a", "taskId": task, "text": text});
+    local_call(hub, caller, None, "thread_update", &words, shape).await.unwrap()
+}
+
+/// A call kept as `thread_send` answers its retry under that name, though the name now stands for `thread_update`.
+#[tokio::test]
+async fn a_retry_under_the_old_name_is_the_call_kept_under_it() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+    let asks = json!({"to": "thread:mine", "text": "how far?", "clientRequestId": "r1"});
+    let kept = local_call(hub, &claude, None, SEND, &asks, Shape::Result).await.unwrap();
+    let old = |key: &str| json!({"botId": "a", "taskId": "mine", "message": "how far?", "clientRequestId": key});
+    let again = local_call(hub, &claude, None, "thread_send", &old("r1"), Shape::Result).await.unwrap();
+    assert_eq!((&again["replayed"], &again["requestId"]), (&json!(true), &kept["requestId"]), "{again}");
+    let other = local_call(hub, &claude, None, "thread_send", &old("r2"), Shape::Result).await.unwrap();
+    assert_eq!(other["replayed"], false, "{other}");
+    f.shutdown().await;
+}
+
 /// A thread this session started answers each of its messages when it ends; one another session started answers from
 /// its side session, as a task for a client that takes them.
 #[tokio::test]
@@ -986,8 +1003,8 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
     let hub = &f.hub;
     let (claude, _busy) = with_threads(hub).await;
 
-    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
-    let second = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let first = to_work(hub, &claude, "mine", "look", Shape::Result).await;
+    let second = to_work(hub, &claude, "mine", "look", Shape::Result).await;
     assert!(first["entryId"].is_string() && first["requestId"] != second["requestId"], "{first} {second}");
     crate::chat::work::stop(hub, "a", Some("mine")).unwrap();
     let key = claude.key();
@@ -1010,7 +1027,8 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
             break now;
         }
         assert!(std::time::Instant::now() < deadline, "{now}");
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // Seldom enough to stay under the calls a minute an outsider has.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     };
     let result = done["result"].to_string();
     assert!(result.contains("look") && result.contains(NOT_THE_USERS), "{done}");
@@ -1035,13 +1053,13 @@ async fn a_threads_end_answers_into_a_full_mailbox_and_leaves_the_box_free() {
     let _asks = hub.attach_bot_for_test("thread-asks");
     hub.team.start_turn("thread-asks", 0);
     let to = Message { to: me["address"].as_str().unwrap(), text: "is it done?", reply_to: None };
-    crate::chat::team::send(hub, "a", "thread-asks", to).await.unwrap();
+    crate::chat::team::tests::send_one(hub, "a", "thread-asks", to).await.unwrap();
     let key = claude.key();
     let session = hub.network.sessions.by_key(&hub.store, &key).unwrap();
     for _ in 0..99 {
         crate::chat::team::mailbox::post(hub, &session, Mail::new(None, "someone", "a letter", None)).unwrap();
     }
-    let sent = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let sent = to_work(hub, &claude, "mine", "look", Shape::Result).await;
 
     // On a thread of its own: a box left locked would keep this test from ever ending.
     let (hub2, runtime) = (hub.clone(), tokio::runtime::Handle::current());
@@ -1063,14 +1081,14 @@ async fn a_message_its_threads_agent_cant_be_held_to_fails_by_itself() {
     let f = Fixture::new();
     let hub = &f.hub;
     let (claude, _busy) = with_threads(hub).await;
-    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
-    let second = to_thread(hub, &claude, "mine", "and here", Shape::Result).await;
+    let first = to_work(hub, &claude, "mine", "look", Shape::Result).await;
+    let second = to_work(hub, &claude, "mine", "and here", Shape::Result).await;
     let thread = hub.store.bot("thread-mine").unwrap().unwrap().config;
     let key = claude.key();
     let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap());
     let cant_hold = |sent: &Value| {
         let entry = sent["entryId"].as_str().unwrap().to_owned();
-        peer::cant_hold(hub, &thread, &[entry], true);
+        asks::cant_hold(hub, &thread, &[entry], true);
         let letter = letter(sent).expect("a letter");
         assert_eq!(letter.status, Some(RequestStatus::Failed), "{letter:?}");
         assert!(letter.body.contains("no mode careful enough"), "{letter:?}");
@@ -1091,7 +1109,7 @@ async fn deleting_the_bot_answers_what_its_threads_still_owed() {
     let f = Fixture::new();
     let hub = &f.hub;
     let (claude, _busy) = with_threads(hub).await;
-    let mine = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let mine = to_work(hub, &claude, "mine", "look", Shape::Result).await;
     let theirs = to_thread(hub, &claude, "theirs", "BLOCK look", Shape::Result).await;
     let key = claude.key();
     let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap());
@@ -1152,14 +1170,14 @@ async fn a_sessions_threads_stay_its_own_at_its_new_address() {
     let f = Fixture::new();
     let hub = &f.hub;
     let (claude, _busy) = with_threads(hub).await;
-    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let first = to_work(hub, &claude, "mine", "look", Shape::Result).await;
+    to_thread(hub, &claude, "mine", "how far is it?", Shape::Result).await;
     let talks = || crate::chat::team::conversation::of(&hub.store, "thread-mine");
     let before = talks();
     assert_eq!(before.len(), 1);
 
     local_call(hub, &claude, None, "set_name", &json!({"name": "reviewer"}), Shape::Result).await.unwrap();
-    let steer = json!({"to": "thread:mine", "text": "stop at the first one", "now": true});
-    let second = local_call(hub, &claude, None, SEND, &steer, Shape::Result).await.unwrap();
+    let second = to_work(hub, &claude, "mine", "stop at the first one", Shape::Result).await;
     crate::chat::work::stop(hub, "a", Some("mine")).unwrap();
     for sent in [&first, &second] {
         let letter = reply(hub, &claude.key(), sent["requestId"].as_str().unwrap()).expect("a letter");
@@ -1167,7 +1185,7 @@ async fn a_sessions_threads_stay_its_own_at_its_new_address() {
     }
     assert_eq!(talks(), before, "one conversation, under either address");
     let talk = hub.store.bot(&before[0]).unwrap().unwrap().config;
-    assert!(talk.name.contains("reviewer (this computer)"), "{}", talk.name);
+    assert!(talk.name.contains("reviewer"), "{}", talk.name);
     f.shutdown().await;
 }
 
@@ -1178,7 +1196,7 @@ async fn a_thread_taken_out_while_it_waits_again_answers_what_it_still_owed() {
     let f = Fixture::new();
     let hub = &f.hub;
     let (claude, _busy) = with_threads(hub).await;
-    let sent = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let sent = to_work(hub, &claude, "mine", "look", Shape::Result).await;
     let mut tasks: Value = serde_json::from_str(&hub.store.kv_get("work.a").unwrap()).unwrap();
     let mine = tasks.as_array_mut().unwrap().iter_mut().find(|t| t["id"] == "mine").unwrap();
     (mine["status"], mine["thread"]) = ("waiting".into(), Value::Null);

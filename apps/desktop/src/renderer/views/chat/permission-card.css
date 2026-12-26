@@ -25,17 +25,17 @@
 .request-line:hover {
   background: var(--field);
 }
-.request-line > * {
+.request-line > :not(.truncate, .truncate-whole) {
   flex: none;
 }
-.request-line > .truncate {
-  flex: 0 1 auto;
-  min-width: 0;
-}
 /* How it ended, right after its name, the chevron beside it (never pushed to the far end); a long ending (a path) gives
-   way with an ellipsis, as the name does, so the chevron stays in the line. */
+   way with an ellipsis, as the name does, so the chevron stays in the line. A short one shows whole however long the
+   name is. */
 .request-line-end {
   padding-left: var(--space-4);
+}
+.request-line-end.truncate {
+  min-width: calc-size(max-content, min(size, 50%));
 }
 /* The run's own lines, under its line and tight together, each as wide as the run. */
 .request-run-list {
@@ -115,9 +115,6 @@ button.decision-option:hover:not(:disabled),
   opacity: 0.4;
 }
 /* An option can be 200 characters with no spaces, and an own answer longer: they wrap inside the card instead of widening it. */
-.decision-option-label {
-  flex: 1;
-}
 .decision-option-label,
 .decision-outcome {
   min-width: 0;

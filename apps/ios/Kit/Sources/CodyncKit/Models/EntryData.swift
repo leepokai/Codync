@@ -35,7 +35,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var final: Bool?
     /// user: queued | sent | cancelled | failed, and before the computer has it: sending | waiting (in the relay) | held (on this phone) | delivering · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired
     public var status: String?
-    /// user: taken back while it waited (`unqueue`): it never went out, and no view reads it (`Entry.isShown`).
+    /// user: taken back while it waited (`unqueue`), so it never went out. notice: a capsule that moved on from here. No
+    /// view reads either (`Entry.isShown`).
     public var removed: Bool?
     /// user: a queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait.
     public var steering: Bool?
@@ -71,6 +72,11 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var recommended: Int?
     /// decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too.
     public var ownWords: Bool?
+    /// decision: a bot's side put it up in a conversation. In the bot's own chat it is the copy of that card.
+    public var page: CardPage?
+    /// decision: the computer asks it itself (a plan's card): its choices, and its question up to the first blank line, are
+    /// Codync's words, not a bot's. user: the computer wrote its text (a connection's setup is done).
+    public var ours: Bool?
     public var selected: String?
     /// decision: answered, but the agent hasn't read the answer yet: why (the host's word for it; the card only says
     /// that it waits).
@@ -89,9 +95,18 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var entries: [PlanItem]?
     /// notice: info | error
     public var style: String?
-    /// notice: a request between two bots, opening their conversation.
-    public var conversationAnchor: String?
+    /// notice, and what the host put in a thread: a round of a conversation, or work handed out (`Entry.conversationLink`).
     public var conversation: ConversationLink?
+    /// The entry of its page a capsule opens at: its round's divider.
+    public var conversationAnchor: String?
+    /// agent in a group or a conversation: whom it asks there, each with how it stands.
+    public var request: AskRequest?
+    /// agent in a group: written in the bot's own chat, not in a turn there.
+    public var fromChat: Bool?
+    /// notice in a conversation: where a round of it begins.
+    public var round: RoundInfo?
+    /// notice in a conversation: what a side of it handed on.
+    public var conclusion: Conclusion?
     public var heading: String?
     /// The bot that wrote it (a group shows who spoke).
     public var author: String?
@@ -118,16 +133,12 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var from: String?
     /// user, in a thread: the thread that sent it.
     public var fromThread: ThreadSender?
-    /// user, in a thread: the chat passed it on.
+    /// user, in a thread: the chat passed it on, or an answer to what the thread asked came back.
     public var relay: Bool?
-    /// user, in a thread: another bot's answer to what the thread asked it.
-    public var botReply: Bool?
     /// user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); nil when it wasn't.
     public var held: String?
-    /// notice: what a conversation settled on.
-    public var conclusion: Conclusion?
+    /// agent in a conversation: long enough to fold.
     public var foldable: Bool?
-    public var reports: [RoundReport]?
     /// notice: what was said on a realtime call, oldest first.
     public var transcript: [CallLine]?
     /// agent: an artifact card, the bot's artifact as published then (the newest version shows).
@@ -347,18 +358,39 @@ public extension EntryData {
     /// A choice card takes the user's own words: not a thread's, nor one only an option answers.
     var takesOwnWords: Bool { !isFromThread && ownWords != false }
 
+    /// A choice card's question: the computer's own part (`ours`) in the app's language, a bot's words as it wrote them.
+    func decisionQuestion(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
+        let question = question ?? ""
+        guard ours == true else { return question }
+        let end = question.range(of: "\n\n")?.lowerBound ?? question.endIndex
+        return tr(String(question[..<end])) + question[end...]
+    }
+
+    /// A message in the user's place as its bubble shows it: the computer's own sentence (`ours`) in the app's language,
+    /// what someone wrote as it is.
+    func sentText(_ tr: (String) -> String = { L10n.tr($0) }) -> String? { ours == true ? text.map(tr) : text }
+
+    /// A choice as its card shows it.
+    func decisionChoice(_ choice: String, _ tr: (String) -> String = { L10n.tr($0) }) -> String { ours == true ? tr(choice) : choice }
+
     /// What a decided choice card says: the option picked (marked when the bot answered it for the user), or that
     /// it went unanswered.
     var decisionOutcome: String {
         guard decisionStatus == .answered else {
             return askedAgain == true ? L10n.tr("Asked again below") : L10n.tr("No answer — the bot moved on")
         }
-        let chosen = selected ?? L10n.tr("Answered")
+        let chosen = selected.map { decisionChoice($0) } ?? L10n.tr("Answered")
         return forUser == nil ? chosen : "\(chosen) · \(L10n.tr("Answered for you"))"
     }
 
     /// A choice card's status; nil for a value this app doesn't know.
     var decisionStatus: DecisionStatus? { status.flatMap(DecisionStatus.init(rawValue:)) }
+}
+
+/// The conversation a choice card is of: `name` is whom it is with, on the copy in the bot's own chat alone.
+public struct CardPage: Codable, Hashable, Sendable {
+    public var id: String
+    public var name: String?
 }
 
 /// The thread that sent a message to another thread of its bot: its task's id and title.

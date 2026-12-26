@@ -49,13 +49,14 @@ export function useComposerMenu<T>(draft: string, at: number, items: T[], pick: 
 }
 
 /**
- * A list over the transcript, above the box: each row's icon, name and what it is. `section` names the group a row
- * comes from, null for the list's own (`ownSection`); while any row comes from elsewhere, a heading starts each group.
+ * A list over the transcript, above the box: each row's icon, name and what it is, on one line, or whole where the app
+ * itself says it (`own`). `section` names the group a row comes from, null for the list's own (`ownSection`); while any
+ * row comes from elsewhere, a heading starts each group.
  */
 function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
   menu: ComposerMenuState<T>
   label: string
-  row: (item: T) => { key: string; icon: ReactNode; title: string; detail: string; unavailable?: boolean }
+  row: (item: T) => { key: string; icon: ReactNode; title: string; detail: string; own?: boolean; unavailable?: boolean }
   section?: (item: T) => string | null
   ownSection?: string
 }) {
@@ -76,7 +77,7 @@ function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
     <div className={`composer-menu ${shown ? 'shown' : ''}`} inert={!open}>
       <div className="menu-panel" role="listbox" aria-label={label}>
         {list.map((item, i) => {
-          const { key, icon, title, detail, unavailable } = row(item)
+          const { key, icon, title, detail, own = false, unavailable } = row(item)
           const group = groupOf(item)
           return (
             <Fragment key={key}>
@@ -95,8 +96,8 @@ function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
                 onClick={() => menu.pick(item)}
               >
                 <span className="menu-icon">{icon}</span>
-                <Text truncate>{title}</Text>
-                <Text truncate grow tone="secondary">{detail}</Text>
+                <Text truncate={!own}>{title}</Text>
+                <Text truncate={!own} grow={own ? 'words' : true} tone="secondary">{detail}</Text>
               </Action>
             </Fragment>
           )
@@ -117,6 +118,7 @@ export function CommandMenu({ menu, agentName }: { menu: ComposerMenuState<Slash
     key: `${c.action.kind}:${c.name}`,
     icon: <CommandIcon icon={c.icon} size={12} color="var(--secondary)" />,
     ...shownWords(c, tr),
+    own: c.action.kind !== 'skill' && c.action.kind !== 'agent',
     unavailable: !!c.unavailable,
   })} />
 }

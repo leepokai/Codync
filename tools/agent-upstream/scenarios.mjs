@@ -1044,6 +1044,31 @@ const citations = {
   },
 };
 
+/** The provider's stream drops partway through a reply (#1592): Claude Code keeps what came and adds an "API Error: …
+ * mid-response" message of its own. In a thread, the partial reply stays, the task fails with that error instead of
+ * passing the cut reply off as its result, and nothing is left running. */
+const midResponse = {
+  name: "mid-response",
+  agents: ["claude"],
+  latency: { chunkSize: 20, truncateAfterChunks: 8, interruptWith: "reset" },
+  model: () => ({ content: LONG_TEXT }),
+  async run(t, mark) {
+    const bot = await t.bot();
+    const { taskId } = await t.api("startThread", { botId: bot.id, text: `${mark}: write a long answer` });
+    const row = async () => (await t.state(bot.id))?.work?.find((task) => task.id === taskId);
+    let task;
+    await t.until(async () => (task = await row())?.endedAt, "the thread's task to end", 1000, 150).catch(async (error) => {
+      throw new Error(`${error.message}: ${JSON.stringify(await row())}`);
+    });
+    const { entries } = await t.api("threadEntries", { botId: bot.id, threadId: task.thread });
+    const said = JSON.stringify(entries.map((e) => [e.kind, e.data.style ?? e.data.final ?? null, textOf(e.data.text).slice(0, 200)]));
+    if (task.status !== "failed") throw new Error(`the task ended ${task.status} (${task.result}): ${said}`);
+    if (entries.some((e) => e.kind === "agent" && /API Error/u.test(textOf(e.data.text)))) throw new Error(`the error reads as the agent's words: ${said}`);
+    if (!entries.some((e) => e.kind === "agent" && LONG_TEXT.startsWith(textOf(e.data.text).trim().slice(0, 40)))) throw new Error(`the partial reply is gone: ${said}`);
+    return `failed with ${JSON.stringify(task.result)} after ${t.requests(mark).length} requests: ${said}`.slice(0, 600);
+  },
+};
+
 /** A usage limit from the provider: the turn fails, and the chat names it a usage limit (`fallback/reason.rs`, a row
  * of claude-code.md). Last: the agent rests after it. */
 const limit = {
@@ -1236,6 +1261,7 @@ export const SCENARIOS = [
   cacheTime,
   usage,
   resume,
+  midResponse,
   limit,
   limitFallback,
   realTurn,

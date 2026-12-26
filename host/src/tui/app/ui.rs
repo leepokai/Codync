@@ -602,6 +602,8 @@ pub enum Overlay {
     Thread(ThreadSheet),
     /// A plan thread's plan, over its thread.
     Plan(super::super::manage::PlanSheet),
+    /// What a task was given, over its thread or the page its row is on.
+    TaskWords(super::super::manage::TaskWordsSheet),
     /// Which working task gives way to the one that cuts in.
     CutIn(CutIn),
     /// Every bot's work on one page.

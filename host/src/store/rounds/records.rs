@@ -496,6 +496,47 @@ impl Change<'_> {
         self.show_on(&of_work(task), &json!({"state": work.word(), "title": title}))
     }
 
+    /// Task `task` goes by `title` now: its capsules, what a home is still to read of it, and the rounds its reports
+    /// opened or were read in, with their dividers.
+    pub fn rename_work(&mut self, task: &str, title: &str) -> Result<()> {
+        let id = of_work(task);
+        self.show_on(&id, &json!({"title": title}))?;
+        for mut record in self.records(&id)? {
+            record.news.iter_mut().filter(|news| news.work).for_each(|news| title.clone_into(&mut news.from));
+            self.save_record(&record)?;
+        }
+        // The ones that name it anywhere: no index has it, and a rename is rare.
+        let sql = "SELECT data FROM rounds WHERE instr(data, ?1) > 0";
+        let rounds: Vec<Round> = super::all(self.tx, sql, [json!(task).to_string()])?;
+        for mut round in rounds {
+            let sides = round.sides.values_mut().flat_map(|side| {
+                side.reported.iter_mut().chain(side.owed.iter_mut().filter_map(|owed| owed.report.as_mut()))
+            });
+            let named = round.work.iter_mut().chain(sides).filter(|report| report.task == task);
+            named.for_each(|report| title.clone_into(&mut report.title));
+            self.save_round(&round)?;
+        }
+        Ok(())
+    }
+
+    /// The other side of `page` goes by `name` to `home` now: its capsules there, and what it is still to read.
+    pub fn rename_side(&mut self, home: &str, page: &str, name: &str) -> Result<()> {
+        for mut record in rows(self.tx, "SELECT data FROM records WHERE home = ?1 AND page = ?2", [home, page])? {
+            if let Some(capsule) = &record.capsule {
+                self.edit(capsule, |data| {
+                    let changed = put(&mut data["conversation"], &json!({"name": name}));
+                    if changed && data["from"] != "host" {
+                        data["text"] = line(&data["conversation"]).into();
+                    }
+                    changed
+                })?;
+            }
+            record.news.iter_mut().for_each(|news| name.clone_into(&mut news.from));
+            self.save_record(&record)?;
+        }
+        Ok(())
+    }
+
     fn show_on(&mut self, id: &str, shows: &Value) -> Result<()> {
         for entry in self.records(id)?.into_iter().filter_map(|record| record.capsule) {
             self.edit(&entry, |data| {

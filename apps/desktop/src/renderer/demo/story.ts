@@ -224,6 +224,8 @@ export interface SeedThread {
   routine?: string
   result?: string
   said: ({ kind: 'user' | 'agent'; text: string } | { kind: 'notice' } & Pick<EntryData, 'conversation' | 'conversationAnchor'>)[]
+  /** What was said about its work after its brief (its first words), minutes after it started. */
+  later?: { by: 'user' | 'bot'; after: number; text: string }[]
   /** What else its row says: where it works, its pull request, what it waits for. */
   row?: Partial<WorkTask>
   /** A plan thread's saved plan: it lists in its group under a Plans label (marked on its row elsewhere) and its plan opens beside it. */
@@ -256,6 +258,7 @@ const threads: SeedThread[] = [
   },
   {
     id: 'thread-notes', botId: 'relay', title: 'Draft the 1.4 release notes', status: 'done', at: 34, ran: 3, origin: 'bot',
+    later: [{ by: 'bot', after: 1, text: 'Weekly totals come first.' }, { by: 'user', after: 2, text: 'Keep it under 200 words.' }],
     said: [
       { kind: 'user', text: 'Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.' },
       { kind: 'agent', text: 'The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.' },

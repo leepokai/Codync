@@ -567,6 +567,13 @@ impl App {
                 self.overlays.push(Overlay::Fields(Box::new(fields)));
                 return None;
             }
+            // `w`: what it was given, over it.
+            KeyCode::Char('w') if let Some(task) = task.as_ref() => {
+                let bot = s.bot.clone();
+                self.overlays.push(Overlay::Thread(s));
+                self.open_task_words(&bot, task);
+                return None;
+            }
             // `p`: its pull request, in the browser.
             KeyCode::Char('p') => {
                 if let Some(pr) = s.pr(task.as_ref())

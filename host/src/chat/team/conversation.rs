@@ -14,7 +14,7 @@ use crate::chat::work::{self, external::StartedBy};
 use crate::hub::Hub;
 use crate::network::addresses::Addresses;
 use crate::store::rounds::records::{of_round, stands};
-use crate::store::rounds::{Back, Levels, Question, Round, Via};
+use crate::store::rounds::{Back, Levels, Question, Round};
 use crate::store::{BotConfig, BotKind, Conversation, Peer, PeerRule, Store};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
@@ -522,21 +522,54 @@ fn save(hub: &Hub, cfg: &BotConfig) -> Result<()> {
     Ok(())
 }
 
-/// `bot` was renamed: the conversations it is in go by its new name, and by its threads' tasks as before.
-pub fn renamed(hub: &Hub, bot: &str) {
-    for mut conversation in all(&hub.store).into_iter().filter(|c| c.members.iter().any(|m| m == bot)) {
+/// `side`, a bot or a thread, goes by another name now: so do the conversations it is in, and what its other sides' homes
+/// have of them, each by the name that side may see.
+pub fn renamed(hub: &Hub, side: &str) {
+    for mut conversation in all(&hub.store).into_iter().filter(|c| c.members.iter().any(|m| m == side)) {
         let named = |id: &String| {
             let side = side_of(&hub.store, id);
             side.map_or_else(|| hub.bot_name(id), |side| side_title(&hub.store, &conversation, &side))
         };
         let mut names: Vec<String> = conversation.members.iter().map(named).collect();
         names.extend(conversation.conversation.as_ref().and_then(|c| c.peer.as_ref()).map(|p| p.name.clone()));
-        let [first, second] = names.as_slice() else { continue };
-        conversation.name = title(first, second);
-        if let Err(error) = save(hub, &conversation) {
-            tracing::warn!(chat = %conversation.id, error = format!("{error:#}"), "couldn't rename a conversation");
+        if let [first, second] = names.as_slice() {
+            conversation.name = title(first, second);
+            if let Err(error) = save(hub, &conversation) {
+                tracing::warn!(chat = %conversation.id, error = format!("{error:#}"), "couldn't rename a conversation");
+            }
+        }
+        if let Err(error) = renamed_at_homes(hub, &conversation, side) {
+            tracing::warn!(chat = %conversation.id, error = format!("{error:#}"), "couldn't rename a conversation's side");
         }
     }
+}
+
+/// [`renamed`], in the other homes of `conversation`, and on the messages `side`, a thread, wrote on its page.
+fn renamed_at_homes(hub: &Hub, conversation: &BotConfig, side: &str) -> Result<()> {
+    let homes = conversation.members.iter().filter(|m| *m != side).filter_map(|m| side_of(&hub.store, m));
+    let homes: Vec<(String, String)> = homes.map(|me| (me.id.clone(), seen(hub, conversation, &me, side))).collect();
+    let thread = side_of(&hub.store, side).filter(BotConfig::in_box);
+    let task = thread.and_then(|thread| work::conversation_task(&hub.store, &thread));
+    hub.change_rounds(|c| {
+        for (home, name) in &homes {
+            c.rename_side(home, &conversation.id, name)?;
+        }
+        let Some((task, title)) = &task else { return Ok(()) };
+        let path = format!("$.{}.taskId", work::peer::FROM);
+        let homes = homes.iter().map(|(home, _)| home.as_str());
+        for chat in homes.chain([conversation.id.as_str()]) {
+            c.edit_where(chat, &path, task, |data| {
+                let from = &mut data[work::peer::FROM];
+                // One that stands in for a title the other side may not see stays.
+                let changed = from["titleHidden"] != true && from["title"] != title.as_str();
+                if changed {
+                    from["title"] = title.as_str().into();
+                }
+                changed
+            })?;
+        }
+        Ok(())
+    })
 }
 
 /// The conversations `bot` is in go with it, once what was asked there ended (`Hub::delete_bot`).
@@ -582,8 +615,7 @@ pub struct Placed {
     pub to: Value,
 }
 
-/// The capsules of `ask`, one for each side that is a bot or a thread here: put there unless their round has one. A
-/// thread its bot asks about its finished work hears nothing of it, so it gets none.
+/// The capsules of `ask`, one for each side that is a bot or a thread here: put there unless their round has one.
 pub fn placed(hub: &Hub, ask: &Ask<'_>) -> Vec<Placed> {
     // A thread the page isn't of (its own bot's fork elsewhere is asked) still has its own.
     let asker = match &ask.back {
@@ -593,9 +625,6 @@ pub fn placed(hub: &Hub, ask: &Ask<'_>) -> Vec<Placed> {
     };
     let of = |side: Side<'_>, other: Side<'_>, incoming: bool| {
         let Side::Bot(bot) = side else { return None };
-        if incoming && ask.via == Via::Finished {
-            return None;
-        }
         let home = asker.clone().filter(|_| !incoming).unwrap_or_else(|| bot.id.clone());
         let (name, app) = seen_from(hub, &home, other);
         let mut to = json!({"id": ask.page, "name": name});
@@ -815,7 +844,7 @@ mod tests {
                 to,
                 name: to.name(),
                 text: "which one?",
-                via: Via::ToThread,
+                via: crate::store::rounds::Via::ToThread,
                 lead: None,
                 back: Back::Thread(work::thread_reply::asking(&hub, "thread-1").expect("a thread")),
                 place: None,

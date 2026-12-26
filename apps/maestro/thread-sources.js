@@ -1,6 +1,6 @@
 // Makes what `thread-sources.yaml` reads, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed with `-e`),
 // on host/tests/fixtures/work_agent.py (TASK_AGENT, its full path): a bot in Bypass with a delegated thread, and an
-// outside app with a thread of its own there in Bypass, where it sends a message it holds to Ask itself (`SEND`), whose
+// outside app with a thread of its own there in Bypass, whose work it gives new words it holds to Ask itself (`SEND`), whose
 // turn so asks with a card. `CLEANUP`, when the flow completes, deletes the bot and revokes the app.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
@@ -23,8 +23,8 @@ if (typeof CLEANUP !== 'undefined') {
     botId: output.bot.id, message: output.app.task, mode: 'bypassPermissions', approval: 'allow',
   })
   call('thread_wait', { botId: thread.botId, taskId: thread.taskId, timeoutSecs: 30 })
-  call('send_message', {
-    to: `thread:${thread.taskId}`, text: `PERMISSION PERM_ALWAYS ${output.run}`, intent: 'resume', accessLimit: 'ask',
+  call('thread_update', {
+    botId: thread.botId, taskId: thread.taskId, text: `PERMISSION PERM_ALWAYS ${output.run}`, accessLimit: 'ask',
   })
 } else {
   const run = Math.random().toString(36).slice(2, 6)

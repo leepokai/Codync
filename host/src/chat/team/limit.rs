@@ -30,7 +30,7 @@ without the user pauses here: the user has a Continue button in the chat; tell t
 pub enum Via {
     /// `send_message`, to a bot here or on another computer.
     Message,
-    /// `add_task`, or `tell_thread` having an ended thread go on.
+    /// `add_task`, or `update_task` having an ended thread go on.
     Work,
 }
 

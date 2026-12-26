@@ -249,6 +249,7 @@ impl App {
         let Some(old) = old else { return };
         self.threads_ended(&old.work, &new.work);
         self.follow_threads(&new.id);
+        self.follow_task_words(&new.id);
         self.keep_details_cursor(&new.id, BotWork::of(Some(&old)));
     }
 

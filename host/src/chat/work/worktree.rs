@@ -1171,7 +1171,7 @@ mod tests {
     }
 
     impl Finished {
-        /// A message to its thread reopens the task (`intent: "resume"`).
+        /// A message to its thread reopens the task (`thread::send`).
         fn reopen(&mut self) {
             super::super::tasks::change(&self.hub, &self.owner.id, |all| {
                 super::super::thread::reopen(&self.hub, &self.owner, &mut all[0], &mut self.thread)

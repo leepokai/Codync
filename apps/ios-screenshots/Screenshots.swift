@@ -79,6 +79,7 @@ final class Screenshots: XCTestCase {
         .page("thread", "Threads", "Add a weekly pace chart*", shows: "Done: WeeklyChart *"),
         .screen("thread-menu", .then, "thread-more", shows: "Copy title"),
         .page("thread-told", "Threads", "Add a weekly pace chart*", "What it was told", shows: "Add a small chart *"),
+        .page("task-words", "Threads", "Draft the 1.4 release notes*", "thread-title", shows: "Added later"),
         .page("thread-working", "Threads", "Fix the flaky sync test", shows: "Editing sync/queue.js"),
         .page("thread-needs-you", "Threads", "Deploy the staging build*", shows: "Needs you, *"),
         .page("thread-plan", "Threads", "Plan, Offline sync", shows: "plan-read-only"),

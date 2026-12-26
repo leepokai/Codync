@@ -387,7 +387,7 @@ impl Actor {
         let picked_up = self.hear_thread(&written, &users, history);
         let fresh_thread =
             written.is_empty() && self.session_fresh && self.cfg.is_thread() && history == History::Untold;
-        // What its chat passed on reopened its task (`tell_thread`), in a session that isn't the one that did it.
+        // New words reopened its task (`update_task`), in a session that isn't the one that did it.
         let told = self.told_to_thread(entry_ids);
         let resumed = (fresh_thread && told > 0)
             .then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::Chat { told }))
@@ -475,7 +475,7 @@ impl Actor {
         (written, users)
     }
 
-    /// How many of its task's kept words `entry_ids` are, of what the bot's chat passed on (`tell_thread`, not a
+    /// How many of its task's kept words `entry_ids` are, of what the bot's chat passed on (`update_task`, not a
     /// question).
     fn told_to_thread(&self, entry_ids: &[String]) -> usize {
         let entries: Vec<_> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();

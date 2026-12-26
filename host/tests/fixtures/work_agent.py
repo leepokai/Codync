@@ -1,7 +1,8 @@
 """Deterministic ACP agent for the tests of a bot's box: a bot that adds and steers work, and the thread that does it.
 
-In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<here or worktree>]`, `STEER how|title[|brief, or the title that gives way]`,
-`TELL title|words[|now]` (passes words on to a thread), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
+In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<here or worktree>]`, `STEER how|title[|the title that gives way]`,
+`UPDATE title|words[|<new title>]` (gives a task new words), `TELL title|words` (asks a thread, or tells it something),
+`STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result, thread's steps and, while it works, phase). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
 `release-<name>` is there; `PERM_DENY`: it can be refused) and reports it `approved`, `refused` or, answered with no option, `dismissed`, `ASK` asks the user to
@@ -200,7 +201,7 @@ def relayed(text):
     said = []
     for report in find(text, "task_report"):
         head, _, body = re.sub(r"^</?[a-z_]+(?: [^>]*)?>\n?", "", report.body, flags=re.M).partition("\n")
-        # Each names its task's id after its title, for tell_thread: what the chat says leaves it out.
+        # Each names its task's id after its title, for `task_id`: what the chat says leaves it out.
         said.append(body.strip() or re.sub(r'^Your task ("[^"]*") \([^)]*\)', r"\1", head))
     return "Relayed: " + " | ".join(said)
 
@@ -700,6 +701,8 @@ def answer(text, session):
         return "Heard bot: " + " ".join(first(text, "bot_reply").lines())
     # A waiting task's first turn carries what was passed on to it after its brief: that turn is the task's.
     if has(text, "passed_on") and not (has(text, "task_brief", turn="first") or has(text, "task_brief", turn="next")):
+        # `AWAIT:<name>` in the words: the turn on them works until released.
+        hold(text, "AWAIT")
         return "Heard " + words_of(text)[-1]
     if note(text, "in_thread") is not None:
         return thread(text, session)
@@ -713,7 +716,7 @@ def answer(text, session):
     if has(text, "outside_app"):
         # A side session answering an app that wrote to its thread.
         return "reply: " + words_of(text)[-1]
-    command = re.search(r"^(ADD|STEER|TELL|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
+    command = re.search(r"^(ADD|STEER|UPDATE|TELL|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
         # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.
         hold(text, "PAUSE")
@@ -744,19 +747,18 @@ def answer(text, session):
     if name == "STEER":
         how, title, *more = rest.split("|")
         arguments = {"task": task_id(title), "how": how}
-        if more and how == "replace":
-            arguments["brief"] = more[0]
-        elif more:
+        if more:
             arguments["insteadOf"] = task_id(more[0])
         return said(chat_tool("steer_task", arguments), "Steered: ")
     if name == "TELL":
-        title, words, *flags = rest.split("|")
-        arguments = {"to": "thread:" + task_id(title), "text": words}
-        if "resume" in flags:
-            arguments["intent"] = "resume"
-        if "now" in flags:
-            arguments["now"] = True
-        return said(chat_tool("send_message", arguments), "Told: ")
+        title, words = rest.split("|")
+        return said(chat_tool("send_message", {"to": "thread:" + task_id(title), "text": words}), "Told: ")
+    if name == "UPDATE":
+        title, words, *renamed = rest.split("|")
+        arguments = {"task": task_id(title), "text": words}
+        if renamed:
+            arguments["title"] = renamed[0]
+        return said(chat_tool("update_task", arguments), "Updated: ")
     if name == "RECALL":
         found = json.loads(chat_tool("recall_task", {"query": rest})["content"][0]["text"])["tasks"]
         if not found:

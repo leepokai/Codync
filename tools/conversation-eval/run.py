@@ -185,7 +185,24 @@ def asks_a_working_thread(stage):
     stage.expect(len(stage.tasks("Lead")) == 1, "another task was made for it")
 
 
-SCENES = [right_one, on_their_page, longer_work, change_midway, asks_a_working_thread]
+def more_once_it_ended(stage):
+    """The user wants more of work that ended: its thread takes it up again as the same task, under a title that fits."""
+    colors, shapes = stage.folder / "colors.txt", stage.folder / "shapes.txt"
+    stage.bot("Lead")
+    stage.begins()
+    stage.tells("Lead", f"Hand this to a thread with add_task, titled \"List colors\": write five colors into {colors}, "
+                        "one a line, and report the third.")
+    stage.expect(colors.exists(), "the work was never done")
+    stage.tells("Lead", f"Have the thread that did that also write five shapes into {shapes}, and tell me the third.")
+    tasks = stage.tasks("Lead")
+    stage.expect(len(tasks) == 1, f"{len(tasks)} tasks did it")
+    stage.expect(shapes.exists(), "the new words were never done")
+    if shapes.exists():
+        stage.expect(shapes.read_text().split("\n")[2].lower() in stage.said("Lead").lower(), "the user never heard")
+    stage.notes["title"] = tasks[0]["title"] if tasks else ""
+
+
+SCENES = [right_one, on_their_page, longer_work, change_midway, asks_a_working_thread, more_once_it_ended]
 
 
 def run(args, host, scene, number):

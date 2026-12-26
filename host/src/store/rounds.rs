@@ -211,6 +211,9 @@ impl Owed {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Reported {
+    /// The task, whose later name it goes by too. Empty for one kept before that was.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub task: String,
     pub title: String,
     #[serde(default)]
     pub failed: bool,
@@ -218,7 +221,7 @@ pub struct Reported {
 
 impl Reported {
     pub fn of(report: &Report) -> Self {
-        Self { title: report.title.clone(), failed: report.failed() }
+        Self { task: report.task.clone(), title: report.title.clone(), failed: report.failed() }
     }
 }
 
@@ -481,8 +484,8 @@ pub enum Via {
     ToBot,
     /// `send_message` to another thread of the box (`work::peer`), or from outside to one.
     ToThread,
-    /// A bot asks about its thread's finished work.
-    Finished,
+    /// `send_message` from a bot to its own thread, whose work goes on, or ended.
+    OwnThread,
     /// `ask_chat`: a thread asks its bot.
     AskChat,
 }
@@ -956,6 +959,16 @@ impl Change<'_> {
         Ok(())
     }
 
+    /// Lets `edit` change each entry of `chat` whose data has `id` at `path`.
+    pub fn edit_where(&mut self, chat: &str, path: &str, id: &str, edit: impl Fn(&mut Value) -> bool) -> Result<()> {
+        let sql = "SELECT id FROM entries WHERE bot_id = ?1 AND instr(data, ?3) > 0 AND json_extract(data, ?2) = ?3";
+        let ids: Vec<String> = {
+            let mut st = self.tx.prepare_cached(sql)?;
+            st.query_map(params![chat, path, id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        ids.iter().try_for_each(|id| self.edit(id, &edit))
+    }
+
     /// The newest turn of `chat`.
     pub fn max_turn(&self, chat: &str) -> Result<i64> {
         let sql = "SELECT COALESCE(MAX(turn), 0) FROM entries WHERE bot_id = ?1";
@@ -1134,7 +1147,7 @@ mod tests {
         let ((), _) = store
             .change_rounds(|c| {
                 let (mut round, _) = c.join("p", "a", &Levels::default())?;
-                round.work = Some(Reported { title: "Build".into(), failed: false });
+                round.work = Some(Reported { task: String::new(), title: "Build".into(), failed: false });
                 c.save_round(&round)
             })
             .unwrap();

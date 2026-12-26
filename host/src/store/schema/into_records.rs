@@ -15,11 +15,12 @@
 use super::super::rounds::records::{How, News, Record, of_round, of_work};
 use super::super::rounds::{Change, Concluded, Question, Said};
 use super::super::{EntryKind, Lane, group_chat_member, next_rev};
+use super::into_rounds::pairs;
 use crate::access::{Level, stricter};
 use crate::chat::group::chats;
 use anyhow::Result;
 use codync_network::Access;
-use rusqlite::{Connection, OptionalExtension, Params, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -66,11 +67,6 @@ pub(super) fn waits(c: &Connection, page: &str, member: &str, n: i64, title: Opt
     let key = format!("{WAITING}{}#{n}#{}", chats::id(page, member), uuid::Uuid::new_v4());
     c.execute("INSERT INTO kv(k, v) VALUES(?1, ?2)", [key, serde_json::to_string(&conclusion)?])?;
     Ok(())
-}
-
-fn pairs(c: &Connection, sql: &str, with: impl Params) -> Result<Vec<(String, String)>> {
-    let mut st = c.prepare(sql)?;
-    Ok(st.query_map(with, |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Writes `data` on entry `id`, which the clients read again; what it says is no newer than it was.

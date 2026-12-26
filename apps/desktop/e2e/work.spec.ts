@@ -482,6 +482,18 @@ test('with one thread at once the next tasks wait, and First and Drop change the
     // The first in line has no First; each row has Drop.
     await expect(waiting.nth(0).getByRole('button', { name: 'First', exact: true })).toHaveCount(0)
 
+    // A task that waits has no thread to open: its row shows what it was given, and what was said since.
+    await api(page, 'send', { botId, text: 'UPDATE Third job|the API page too' })
+    await expect(page.locator('.transcript')).toContainText('Updated:')
+    await waiting.nth(1).locator('.work-row-open').click()
+    const words = page.getByRole('dialog')
+    await expect(words.getByTestId('task-brief')).toContainText(HOLD)
+    await expect(words.getByTestId('task-later')).toContainText(name)
+    await expect(words.getByTestId('task-later')).toContainText('the API page too')
+    await page.screenshot({ path: test.info().outputPath('waiting-details.png') })
+    await page.keyboard.press('Escape')
+    await expect(words).toHaveCount(0)
+
     await hoverAction(waiting.nth(1), 'First')
     await expect(waiting).toHaveText([/^1Third job.*Next up/, /^2Second job.*1 ahead/])
     await expect(row(details, 'Threads', 'First job')).toHaveAttribute('data-work-status', 'working')
@@ -1374,10 +1386,11 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     botId = await openBot(page, name)
     await addWork(page, botId, 'Audit the repo', 'HOLD:tell')
 
-    // The chat's send_message to a thread: the task takes the words once its current turn ends, before it reports.
-    await api(page, 'send', { botId, text: 'TELL Audit the repo|and the tests' })
-    await expect(page.locator('.transcript')).toContainText('Told:')
-    await expect(page.locator('.transcript')).toContainText('before it reports')
+    // The chat's update_task: the thread takes the words in the work it is in, before it reports. Its agent takes
+    // nothing into a running turn, so that turn gives way to one on the words, which works until released.
+    await api(page, 'send', { botId, text: 'UPDATE Audit the repo|AWAIT:tell and the tests' })
+    await expect(page.locator('.transcript')).toContainText('Updated:')
+    await expect(page.locator('.transcript')).toContainText('reads this at its next step')
 
     // In its thread they read as what it was told, not as the user's message waiting with Send now.
     const details = await openDetailsFromCapsule(page)
@@ -1387,17 +1400,17 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     await expect(thread.locator('.work-thread-mine', { hasText: 'and the tests' })).toHaveCount(0)
     await closeThread(details)
 
-    // Its turn over, the thread takes them, and the task reports once: after them.
+    // The task reports once: after them.
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-tell'), '')
     await expect(row(details, 'Recent', 'Audit the repo')).toHaveAttribute('data-work-status', 'done')
-    await expect(page.locator('.transcript')).toContainText('Relayed: Heard and the tests')
+    await expect(page.locator('.transcript')).toContainText('Relayed: Heard AWAIT:tell and the tests')
     await expect(page.locator('.transcript .message.agent', { hasText: 'Relayed:' })).toHaveCount(1)
 
-    // A question uses the fork. Only an explicit resume works in the original thread again.
+    // A question uses the fork. Only new words for the work have the thread itself go on.
     await api(page, 'send', { botId, text: 'TELL Audit the repo|status please' })
     await expect(page.locator('.transcript .message.agent', { hasText: 'Fork answered once' })).toHaveCount(1)
     await expect(row(details, 'Recent', 'Audit the repo')).toHaveAttribute('data-work-status', 'done')
-    await api(page, 'send', { botId, text: 'TELL Audit the repo|check once more|resume' })
+    await api(page, 'send', { botId, text: 'UPDATE Audit the repo|check once more' })
     await expect(page.locator('.transcript')).toContainText('Relayed: Heard check once more')
     await expect(page.locator('.transcript .message.agent', { hasText: 'Fork answered once' })).toHaveCount(1)
   } finally {

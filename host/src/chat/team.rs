@@ -224,7 +224,7 @@ impl BotReply {
     pub fn words(&self) -> String {
         let asked = match self.via {
             Via::ToBot => format!("your send_message request {} (\"{}\")", self.id, self.quote),
-            Via::ToThread | Via::Finished | Via::AskChat => format!("your message (\"{}\")", self.quote),
+            Via::ToThread | Via::OwnThread | Via::AskChat => format!("your message (\"{}\")", self.quote),
         };
         let name = &self.from_name;
         match (&self.outcome, self.via) {
@@ -693,50 +693,72 @@ fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &s
 }
 
 // interface-text-ok: the agent reads it
-pub(crate) fn query_prompt(text: &str) -> String {
-    Element::new(Tag::ThreadMessage)
-        .data("Your coordinator asks about your finished work. Answer from the context here. Do not perform new work or contact the original thread. Your conclusion stays in conversation history only. If more work is necessary, tell the coordinator to resume it explicitly.")
-        .data(text).to_string()
+pub(crate) fn query_prompt(text: &str, held: Access) -> String {
+    let element = Element::new(Tag::ThreadMessage).ours(
+        "Your bot asks your thread this, not the user. Answer from what you know of your task: your reply is the answer \
+         and goes back to it. Your own session goes on with its task meanwhile, or stays as it ended. Nothing here \
+         changes that task: for a change, say how far it is and what the change would take, and your bot puts it into \
+         the task once it is decided.",
+    );
+    let caution = caution(held).trim_start();
+    let element = if caution.is_empty() { element } else { element.ours(caution) };
+    element.data(text).to_string()
 }
 
-/// `caller`, the bot whose thread `target` is, or its fork on a page, asks about the thread's finished work: a question
-/// on the page of the two, which only the thread's fork answers. The answer comes back to the bot's fork, on the page
-/// it was asked from or on their own, and what that hands on is the one thing the bot's chat hears.
-pub(crate) fn query_thread(hub: &Arc<Hub>, caller: &str, target: &BotConfig, text: &str) -> Result<String> {
-    let owner = visible_bot(hub, target.owner())?;
-    anyhow::ensure!(
-        target.in_box() && !target.plan && !owner.plain && crate::chat::work::chat_owner(hub, caller) == owner.id,
-        "not an owned work thread"
-    );
+/// `caller`, a bot's chat or its fork on a page, asks the thread of the bot's task `id` something: a question on the page
+/// of the two, which only the thread's fork answers, whether the task works or ended. The answer comes back to the bot's
+/// fork, on the page it was asked from or on their own, and what that hands on is the one thing the bot's chat hears. It
+/// carries what holds the caller's turn.
+pub(crate) fn ask_own_thread(hub: &Arc<Hub>, caller: &str, id: &str, text: &str) -> Result<Value> {
+    let owner = visible_bot(hub, &crate::chat::work::chat_owner(hub, caller))?;
+    anyhow::ensure!(!owner.plain, "only a bot asks its threads");
+    let refused = |category, why: String| crate::chat::work::ThreadRefused::error(category, why);
+    if text.is_empty() || text.len() > crate::chat::work::MAX_BRIEF {
+        return Err(refused("invalid", format!("text is 1 to {} bytes", crate::chat::work::MAX_BRIEF)));
+    }
+    let target = &crate::chat::work::own_thread(hub, &owner.id, id)?;
+    let levels = conversation::carries(hub, caller);
+    let held = levels.strictest();
+    if !hub.ceilings.can_hold(&hub.store, target, held) {
+        // interface-text-ok: the bot that asked reads it
+        let why = format!(
+            "that thread's agent has no mode careful enough to handle a message at {}: nothing was sent",
+            access::Level::of(held).word()
+        );
+        return Err(refused("cant_hold", why));
+    }
     let page = conversation::between(hub, &owner, Side::Bot(target))?;
     let (place, serves) = asked_from(hub, caller);
-    let id = uuid::Uuid::new_v4().to_string();
+    let request = uuid::Uuid::new_v4().to_string();
     asked(
         hub,
         &owner,
         &Ask {
-            id: &id,
+            id: &request,
             page: &page.id,
             from: Side::Bot(&owner),
             to: Side::Bot(target),
             name: &crate::chat::work::side_name(&hub.store, target),
             text,
-            via: Via::Finished,
-            lead: Some(Lead::Words { prompt: query_prompt(text) }),
+            via: Via::OwnThread,
+            lead: Some(Lead::Words { prompt: query_prompt(text, held) }),
             back: Back::Bot { bot: owner.id.clone() },
             place: Some(place.as_deref().unwrap_or(&page.id)),
             serves,
             hops: hops(hub, &owner, caller, Some(target))?,
-            levels: Levels::default(),
+            levels,
             waiter: None,
             letter: None,
             cap: cap(&owner),
         },
     )?;
-    Ok(id)
+    // interface-text-ok: the bot that asked reads it
+    let note = "Its copy answers while the thread's own work goes on. The answer comes back by itself: don't wait for \
+                it. The task is as it was.";
+    Ok(json!({"taskId": id, "requestId": request, "status": "queued", "note": note}))
 }
 
-/// What a thread tells a sibling (`tell_thread`), once `work::peer` checked the rules.
+/// What a thread tells a sibling (`send_message`), once `work::peer` checked the rules.
 pub struct ThreadTold<'a> {
     pub text: &'a str,
     /// The level it carries, which holds the round it joins.

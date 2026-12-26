@@ -196,6 +196,7 @@ fn thread_keys(
         lines.then_some("tab cards and files"),
         pr.then_some("p open pull request"),
         renames.then_some("R rename"),
+        Some("w details"),
         Some("T full text · ↑↓ scroll · esc close"),
     ];
     keys.into_iter().flatten().collect::<Vec<_>>().join(" · ")
@@ -895,7 +896,7 @@ mod tests {
             lines[waits + 1].starts_with("› Message this thread") && lines[waits + 1].ends_with("i type"),
             "{lines:?}"
         );
-        assert!(lines[waits + 2].contains("X stop · R rename · T full text"), "{lines:?}");
+        assert!(lines[waits + 2].contains("X stop · R rename · w details · T full text"), "{lines:?}");
         assert_eq!(lines.iter().filter(|line| line.contains("and the tests")).count(), 1, "not among the steps");
 
         own.typing = true;

@@ -1,7 +1,8 @@
 # A thread waiting on the user keeps its seat, on the phones: with two threads at once, "Audit the repo" working and a
 # task whose approval card is up take both, so the next task waits in the Event box and Threads reads `2 / 2`, none
-# Free. The bot passes words on to a working task (`tell_thread`): in that task's thread they are a capsule, as its brief is,
-# never as the user's message waiting with Send now. The card answered, the first task reports and the next takes its
+# Free. The bot passes words on to a working task (`update_task`): in that task's thread they are a capsule, as its
+# brief is, never as the user's message waiting with Send now; its title opens them in the task's details, and so does the
+# row of a task that waits. The card answered, the first task reports and the next takes its
 # seat. The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow
 # makes its own bot there:
@@ -47,14 +48,22 @@ onFlowComplete:
 - assertVisible: "Event box"
 - assertVisible: ".*Goes next.*"
 - takeScreenshot: task-seat-threads
+- tapOn: ".*Goes next.*"
+- extendedWaitUntil:
+    visible: ".*HOLD:next.*"
+    timeout: 10000
+- assertVisible: "(?i)Brief"
+- takeScreenshot: task-seat-waiting-details
+- tapOn: "Close"
+- waitForAnimationToEnd
 - tapOn: "Close details"
-# The bot passes words on to the task under way.
+# The bot passes words on to the task under way, which goes on working on them.
 - runScript:
     file: tasks.js
     env:
-      SAY: "TELL Audit the repo|and the tests"
+      SAY: "UPDATE Audit the repo|AWAIT:tell and the tests"
 - extendedWaitUntil:
-    visible: "Told:.*"
+    visible: "Updated:.*"
     timeout: 20000
 - tapOn: "Work · (Needs you.*)?"
 - tapOn: ".*Audit the repo.*"
@@ -68,6 +77,17 @@ onFlowComplete:
 - assertNotVisible: ".*and the tests.*"
 - assertNotVisible: "Send now"
 - takeScreenshot: task-seat-told
+# The words are under the thread's title, with whose they are.
+- tapOn:
+    id: "thread-title"
+- extendedWaitUntil:
+    visible: ".*and the tests.*"
+    timeout: 10000
+- assertVisible: "(?i)Added later"
+- assertVisible: ".*HOLD:audit.*"
+- takeScreenshot: task-seat-details
+- tapOn: "Close"
+- waitForAnimationToEnd
 - runFlow: subflows/thread-back.yaml
 - tapOn: "Close details"
 # Answered, the asking task goes on and reports, and the next task takes its seat.

@@ -54,14 +54,12 @@ async fn steer_task(hub: &Arc<Hub>, steer: Steer, b: &Value) -> Result<Value> {
         let named = || task.as_deref().ok_or_else(|| anyhow!("taskId required"));
         match steer {
             Steer::First => work::first(&hub, &bot, named()?),
-            Steer::Now => work::cut_in(&hub, &bot, named()?, instead_of.as_deref()),
+            Steer::Start => work::cut_in(&hub, &bot, named()?, instead_of.as_deref()),
             Steer::Anyway => work::start_anyway(&hub, &bot, named()?),
             Steer::Drop => work::drop_task(&hub, &bot, named()?),
             Steer::Retry => work::retry(&hub, &bot, named()?),
             // One task, or every one that is working or waiting.
             Steer::Stop => work::stop(&hub, &bot, task.as_deref()),
-            // No method asks for it.
-            Steer::Replace => bail!("only the bot replaces a brief"),
         }
     })
     .await??;
@@ -74,8 +72,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
     }
     // A turn a network rule holds to a ceiling calls only the host's tools that read or answer the user. `botId`
     // is whoever's turn calls, a thread included. The computer and connector servers are the agent's own tools, which
-    // its mode holds. A thread's own `tell_thread` and `work_status` reach only threads at its level or below
-    // (`work::peer::level`), the level its ceiling comes from, so a ceiling doesn't hold them.
+    // its mode holds. A thread's own `work_status` lists only threads at its level or below
+    // (`work::peer::level`), the level its ceiling comes from, so a ceiling doesn't hold it.
     if BOT_TOOL_CALLS.contains(&method) {
         let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
         if !(method == "chatCall" && work::peer::takes(hub, bot, name)?) {
@@ -142,16 +140,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "chatCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
-            // A thread's `tell_thread` and `work_status` are its own, to its siblings (`work::peer`).
-            if name == work::TELL || name == "ask_chat" {
-                bail!("use send_message with a recipient");
-            }
+            // A thread's `work_status` is its own, of its siblings (`work::peer`).
             let peer = work::peer::takes(hub, bot, name)?;
             if !peer {
                 work::refuse_chat_only(hub, bot, name)?;
             }
             if peer {
-                work::peer::call(hub, bot, name, &b["arguments"]).await?
+                work::peer::status(hub, bot).await?
             } else if work::TOOLS.contains(&name) {
                 work::call(hub, bot, name, &b["arguments"]).await?
             } else if work::plan::tools::is_plan_tool(name) {
@@ -295,6 +290,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             tokio::task::spawn_blocking(move || work::rename(&hub, &bot, &task, &title)).await??;
             json!({})
         }
+        // What a task was handed out with and what was said about it since, for its details (`opened`: as they open).
+        "taskWords" => work::words(hub, str_arg(&b, "botId")?, str_arg(&b, "taskId")?, b["opened"] == true)?,
         // Ended threads older than the bots' `work` carries (of `botId`, else of every bot), newest first, a page at a
         // time: `before` the `endedAt` of the oldest the app has.
         "olderThreads" => {

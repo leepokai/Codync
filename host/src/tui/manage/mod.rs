@@ -31,6 +31,7 @@ mod replies;
 mod routines;
 mod scroll;
 mod skill;
+mod task_words;
 mod threads;
 mod when;
 mod work;
@@ -70,6 +71,9 @@ pub use plan::{PlanFetched, PlanLink, PlanRead, PlanSheet};
 pub(in crate::tui) use routines::has_webhook;
 pub use scroll::Scroll;
 pub use skill::SkillSheet;
+#[cfg(test)]
+pub(in crate::tui) use task_words::Who;
+pub use task_words::{Said, TaskWordsSheet, WordsFetched};
 pub use threads::{Fetched, ThreadEntries, ThreadSheet};
 pub use when::complete_zone;
 pub use work::{CutIn, DetailRow, DetailSection, Offers, WorkAct, giving_way};
@@ -141,6 +145,8 @@ pub enum Reply {
     ThreadEntries(String),
     /// `readPlan` for a plan thread's sheet, by the plan's task id.
     Plan(String),
+    /// `taskWords` for a task.
+    TaskWords(String),
     /// `send` to a task's thread (the task's id; its thread may change meanwhile): its draft leaves the composer once
     /// the host has the message.
     ThreadSent(String),

@@ -12,7 +12,7 @@ Design decision (2026-12): how threads of one bot avoid breaking each other's wo
 
 - [What we do](#what-we-do)
 - [Why](#why)
-- [Why `tell_thread`, not Claude Code's or Codex's own messaging](#why-tell_thread-not-claude-codes-or-codexs-own-messaging)
+- [Why `send_message`, not Claude Code's or Codex's own messaging](#why-send_message-not-claude-codes-or-codexs-own-messaging)
 - [Why thread-to-thread delivery doesn't go through codync-network](#why-thread-to-thread-delivery-doesnt-go-through-codync-network)
 - [Where it is in the code](#where-it-is-in-the-code)
 
@@ -22,8 +22,8 @@ Design decision (2026-12): how threads of one bot avoid breaking each other's wo
 |---|---|---|
 | The chat knows two tasks will change the same code | the chat | queues the later one with `after`; if they must run side by side, says in each brief what the other one is doing (prompt only) |
 | Two working threads' changes would conflict now | the host, in the watchdog's look | merges the two checkouts in memory (`git merge-tree`), every working thread of the bot whoever started it, one in the project's own folder too; tells the later thread once per file (without leaking unseen titles to an app thread), no reply wanted |
-| The told thread's change goes the opposite way to the other's (not only the same lines) | the told thread | `tell_thread` once: what it does and why. The other answers from a copy of its session (agree, or its own way and why), and what they settle on reaches it as a note; whatever is left the one that merges second resolves (prompt only) |
-| A thread changed something others must follow (a function signature, a data format, a name, a repo-wide convention) | that thread | `tell_thread` to each working thread it concerns, once: what changed, from what to what, what they must do |
+| The told thread's change goes the opposite way to the other's (not only the same lines) | the told thread | `send_message` once: what it does and why. The other answers from a copy of its session (agree, or its own way and why), and what they settle on reaches it as a note; whatever is left the one that merges second resolves (prompt only) |
+| A thread changed something others must follow (a function signature, a data format, a name, a repo-wide convention) | that thread | `send_message` to each working thread it concerns, once: what changed, from what to what, what they must do |
 | Anything else (progress, which files I touch, "FYI") | nobody | not said |
 
 Not built, on purpose: file locks, periodic syncs, broadcasting progress, a model judging overlap, a new limit switch
@@ -101,7 +101,7 @@ language files, generated files or lockfiles, and 7 touched source code. That is
 why the way to leave a file out is a `.gitattributes` line (`-codync-notice`, `linguist-generated`) a repository
 writes for itself instead of a list inside the host.
 
-## Why `tell_thread`, not Claude Code's or Codex's own messaging
+## Why `send_message`, not Claude Code's or Codex's own messaging
 
 Checked against the official docs and the installed builds (Claude Code 2.1.345, Codex 0.167.0).
 
@@ -124,7 +124,7 @@ Checked against the official docs and the installed builds (Claude Code 2.1.345,
   docs on 2026-12-19, have none Codync can close ([bot
   collaboration](../features/bot-collaboration.md#the-agents-own-session-messaging)).
 
-So between threads there is one way to talk: `tell_thread`, which the user can read in each thread, which works the
+So between threads there is one way to talk: `send_message`, which the user can read in each thread, which works the
 same for every agent, and which Codync counts and limits.
 
 ## Why thread-to-thread delivery doesn't go through codync-network
@@ -135,7 +135,7 @@ other computers or the user's own coding agents is codync-network's job and is u
 The reasoning behind it: *codync-network's MCP side exists for coding agents Codync did not start: they have to read
 their mail themselves (pull), be told at their next step by a hook, or be pushed through an inbox socket. A thread is
 started by the host, which holds the agent's session over ACP, so the host should put the message into the session
-itself and not use those workarounds. The sending side can stay a tool (`tell_thread`) that says what to pass on;
+itself and not use those workarounds. The sending side can stay a tool (`send_message`) that says what to pass on;
 delivery goes over ACP.* Checked against the code and the ACP spec, this is **right**, with three details to keep
 straight:
 
@@ -151,7 +151,7 @@ straight:
   [coding agents' sessions](../features/codync-network.md#coding-agents-sessions)). For those there is no stdio to
   write to, so letters and an MCP server are the only way in. For a thread there is, so none of it is needed.
 - **Detail: the sending side is a tool, as the scope above allows.** An agent says something to the host only by calling a tool; ACP has no
-  channel for "send this to another session". So `tell_thread` is a tool on Codync's `chat` MCP server (and
+  channel for "send this to another session". So `send_message` is a tool on Codync's `chat` MCP server (and
   `work_status` the same). What the host skips is the receiving side's workaround, not MCP altogether.
 - **Detail: ACP doesn't insert a message mid-turn** (this is how the chat's words and a conversation's conclusion reach
   a thread). In ACP v1, which Codync speaks, the client can only cancel a turn
@@ -169,6 +169,6 @@ straight:
 
 ## Where it is in the code
 
-`host/src/chat/work/overlap.rs` (detection, called from `watch.rs`'s look), `peer.rs` (`tell_thread`, its words, the
+`host/src/chat/work/overlap.rs` (detection, called from `watch.rs`'s look), `peer.rs` (`send_message`, its words, the
 `afterOverlap` count), `prompts.rs` (the chat's rule and the thread's rule), `host/src/agent/bot/launch.rs` (closing
 Claude's session messaging for threads), `.gitattributes` (files the notice leaves out).

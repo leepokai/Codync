@@ -39,8 +39,6 @@ pub enum AlertSource {
     Routine,
     /// A follow-up the bot set itself.
     FollowUp,
-    /// The watchdog's look at a stuck task.
-    Watchdog,
     /// The bot going on after a thread answered or asked it something.
     Continuation,
     /// A group member speaking without the user having asked.
@@ -654,7 +652,6 @@ mod tests {
             AlertSource::Workflow,
             AlertSource::Routine,
             AlertSource::FollowUp,
-            AlertSource::Watchdog,
             AlertSource::Continuation,
             AlertSource::Unprompted,
             AlertSource::Card,

@@ -68,10 +68,9 @@ const TOOLS = [
       "Send a self-contained message to one of the user's Codync bots or to a thread. To a bot it is a request that runs in " +
       "the bot's conversation with you on the user's computer, with its tools, folder and permissions, and this returns as " +
       "soon as it is queued. The reply comes to your inbox on that computer (check_inbox); if your MCP client handles tasks " +
-      "(the Tasks extension), it gets a task that ends with the reply instead. To a thread you started (thread_launch) it goes " +
-      "into its work: a running turn makes it wait unless now, one that ended works again only with intent resume, and its " +
-      "result answers you. Any other thread you may see answers from a side session while its own work goes on: you can't " +
-      "steer or restart it. To answer a letter from check_inbox, set replyTo to its id, to to bot:<its from> and computer to " +
+      "(the Tasks extension), it gets a task that ends with the reply instead. To a thread it is a question, or something " +
+      "it should know: a copy of the thread answers from a side session while its own work goes on, and nothing of its work " +
+      "changes. One you started answers after it ended too; new words for its work go in with thread_update. To answer a letter from check_inbox, set replyTo to its id, to to bot:<its from> and computer to " +
       "the computer it waits on. A letter from thread:<taskId> is that thread's answer: to write again, set to to its from " +
       "as it is, without replyTo.",
     inputSchema: {
@@ -83,8 +82,6 @@ const TOOLS = [
         },
         text: { type: "string", description: "The task, relevant context, file paths and the expected result." },
         replyTo: { type: "string", description: "When answering a letter from check_inbox: its id. Not for a thread." },
-        now: { type: "boolean", description: "Only for a thread you started that is working: it reads this at its next step instead of after its turn." },
-        intent: { type: "string", enum: ["resume"], description: "Only for a thread you started that ended: resume has it work again, from this message." },
         clientRequestId: { type: "string", description: "Only for a thread: the same id again sends nothing more." },
         accessLimit: { ...LIMIT, description: `Only for a thread. ${LIMIT.description}` },
         computer: COMPUTER,
@@ -209,6 +206,28 @@ const WORKER_TOOLS = [
         computer: COMPUTER,
       },
       required: ["message"],
+    },
+    annotations: WRITES,
+  },
+  {
+    name: "thread_update",
+    title: "Update a thread's work",
+    description:
+      "Give a thread you started (thread_launch) new words for its work: what changes, or what it should also know. One that " +
+      "waits has them as it starts, one that works reads them at its next step and goes on in the same session, and one that " +
+      "ended works again; one the user stopped, only they start again. It reads them in the middle of its work, so say all of " +
+      "it in one call: what changes, what stays, and what to finish first. To ask a thread something without changing its " +
+      "work, use send_message to thread:<taskId>. If your MCP client handles tasks, it gets a task that ends with the thread.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...THREAD,
+        text: { type: "string", description: "The new words, standing alone." },
+        title: { type: "string", description: "A new title, only when the old one no longer fits the work. A name the user gave stays." },
+        clientRequestId: { type: "string", description: "Your id for this call: the same id again changes nothing more." },
+        accessLimit: LIMIT,
+      },
+      required: ["botId", "taskId", "text"],
     },
     annotations: WRITES,
   },

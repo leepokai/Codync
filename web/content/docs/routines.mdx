@@ -85,6 +85,7 @@ The routine list also shows what each routine is doing, such as Queued, Running,
 - **Away from the chat.** A run is a [task](/docs/conversations#work) of the bot: a thread of the bot does it, so the chat stays free and you can keep writing to the bot while a routine runs. The thread's session is a new one each time. Like any thread, it knows what you and the bot talked about, besides the bot's instructions, its memory and the routine's own prompt. What a routine carries from one run to the next is its [progress note](#progress-from-one-run-to-the-next). When the run ends, its session and the agent started for it stop.
 - **Its turn in the event box.** A run waits for a free thread like the bot's other tasks (**Threads at once** in the bot's **Settings**), so several routines of one bot can run side by side. In the bot's **Details** you can stop a run, drop one that waits, and try a failed one again. **Stop** in the chat doesn't stop a run.
 - **No backlog.** Runs that came due while the host couldn't run them don't pile up. The routine runs once, then keeps its schedule.
+- **Asking another bot.** A run can ask another of your bots and waits for the answer, within its timeout. An answer that comes after the run ended doesn't start it again.
 - **Approvals.** A run follows the bot's **Permissions**: what needs your approval waits for you on a card in the chat, within its timeout.
 
 ### Progress from one run to the next

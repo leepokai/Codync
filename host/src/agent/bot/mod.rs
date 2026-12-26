@@ -77,6 +77,7 @@ pub use commands::{
 };
 pub(crate) use compaction::compact_command;
 pub use compaction::{agents_own_size, offers_threshold};
+pub(crate) use decisions::{answer_prompt, message_answer};
 pub(crate) use fallback::{context_window, kept_step, leave_fallback, lost_step, on_fallback, owe_move, owe_switch};
 pub use handover::{Handed, Handover, hand_over};
 use inflight::Inflight;
@@ -1049,7 +1050,7 @@ impl Actor {
     fn sign(&self, kind: EntryKind, data: &mut Value) {
         data["author"] = self.author().into();
         if self.cfg.is_thread_side() && matches!(kind, EntryKind::Agent | EntryKind::Permission) {
-            crate::chat::work::thread_reply::sign(&self.hub, self.side(), data);
+            crate::chat::work::names::sign(&self.hub, self.side(), data);
         }
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();

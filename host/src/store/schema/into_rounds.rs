@@ -18,14 +18,14 @@ use super::super::rounds::{
     Running, Said, SideState, State, UnderWay, Via,
 };
 use super::super::{Entry, EntryKind, INTERRUPTED, Lane, group_chat_member, is_side_id, next_rev, now_ms};
+use super::into_homes::thread_of;
 use super::into_records::{Conclusion, WAITING, waits};
 use crate::access::{Level, stricter};
 use crate::chat::team::conclusion::outward;
 use crate::chat::team::{RequestStatus, query_prompt};
 use crate::chat::uploads;
 use crate::chat::work::level::{FIELD, stamp};
-use crate::chat::work::peer::FROM;
-use crate::chat::work::thread_reply::Asker;
+use crate::chat::work::names::{FROM, Signed};
 use anyhow::Result;
 use codync_network::Access;
 use rusqlite::{Connection, OptionalExtension, Params, Transaction, params};
@@ -44,7 +44,7 @@ fn fork_of(page: &str, member: &str) -> String {
 }
 
 /// The two columns of each row `sql` picks.
-fn pairs(c: &Connection, sql: &str, with: impl Params) -> Result<Vec<(String, String)>> {
+pub(super) fn pairs(c: &Connection, sql: &str, with: impl Params) -> Result<Vec<(String, String)>> {
     let mut st = c.prepare(sql)?;
     Ok(st.query_map(with, |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
 }
@@ -453,7 +453,8 @@ fn side(c: &Connection, page: &Page, member: &str, turn: Option<&Speaking>, n: i
         let hops = ready["hops"].as_u64().and_then(|hops| u8::try_from(hops).ok()).unwrap_or_default();
         let held = level(ready["held"].as_str());
         let words = said(&ready["text"][0], &ready["topic"], (held, held), hops);
-        let report = word(&ready["title"]).map(|title| Reported { title, failed: ready["failed"] == true });
+        let report =
+            word(&ready["title"]).map(|title| Reported { task: String::new(), title, failed: ready["failed"] == true });
         // Else a report's own words, or an answer's, stand in.
         match (words, &report) {
             (Some(words), _) if ready["text"][1] == true => handed.push(words),
@@ -673,11 +674,11 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
     // A bot asks about its thread's finished work.
     let finished = asker.is_none() && to.as_ref().is_some_and(|to| to["threadOf"] == request.from.as_str());
     let lead = if finished {
-        Lead::Words { prompt: query_prompt(text) }
+        Lead::Words { prompt: query_prompt(text, Access::Allow) }
     } else {
         let peer = page.peer.as_ref().filter(|peer| peer.id == request.from).map(|peer| peer.name.clone());
         let name = peer.unwrap_or_else(|| name(from.as_ref(), &request.from));
-        Lead::Request { who: Asker::who(asker.as_ref(), &name), name, handle: request.from.clone() }
+        Lead::Request { who: Signed::who(asker.as_ref(), &name), name, handle: request.from.clone() }
     };
     let (state, reason) = match request.status {
         RequestStatus::Queued | RequestStatus::Sent => (State::Waiting, None),
@@ -685,6 +686,9 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         RequestStatus::Failed => (State::Failed, Some(Reason::Error)),
         RequestStatus::Cancelled => (State::Failed, Some(Reason::Stopped)),
     };
+    // A thread asked under its bot's name; one that is gone has nobody else to hear the answer.
+    let home = asker.as_ref().map(|asker| thread_of(c, &asker.bot_id, &asker.task_id)).transpose()?.flatten();
+    let home = home.unwrap_or_else(|| request.from.clone());
     let answer = if state == State::Answered { kept_at(c, &format!("{RELAYING}{}", entry.id))? } else { None };
     Ok(Question {
         id: request.id.clone(),
@@ -705,7 +709,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         detail: request.detail.clone(),
         serves: None,
         via: if finished {
-            Via::Finished
+            Via::OwnThread
         } else if is_side_id(&request.to) {
             Via::ToThread
         } else {
@@ -714,7 +718,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         lead: (request.status == RequestStatus::Queued).then_some(lead),
         hops: request.hops,
         waiter: asker.as_ref().map(|asker| waiting_thread(c, asker)).transpose()?.flatten(),
-        back: asker.map_or_else(|| Back::Bot { bot: request.from.clone() }, Back::Thread),
+        back: Back::Home { home, bot: request.from.clone() },
         asked: Levels::of_others(level(entry.data[FIELD].as_str())),
         begun: request.status != RequestStatus::Queued,
         under_way: None,
@@ -728,25 +732,21 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
 }
 
 /// The thread that asked `request`, if one did.
-fn asker(c: &Connection, entry: &Entry, request: &Request) -> Result<Option<Asker>> {
-    let Some(run) = &request.run else {
-        let asker: Option<Asker> = serde_json::from_value(entry.data[FROM].clone()).ok();
-        // What a sibling answers is the thread's alone (`team::tell_thread`).
-        return Ok(asker.map(|asker| Asker { to_chat: asker.to_chat && !is_side_id(&request.to), ..asker }));
-    };
+fn asker(c: &Connection, entry: &Entry, request: &Request) -> Result<Option<Signed>> {
+    let Some(run) = &request.run else { return Ok(serde_json::from_value(entry.data[FROM].clone()).ok()) };
     let title = tasks(c, &request.from)?.iter().find(|t| t["id"] == run.as_str()).map(|t| t["title"].clone());
     let title = title.and_then(|title| title.as_str().map(str::to_owned)).unwrap_or_default();
-    Ok(Some(Asker { task_id: run.clone(), title, bot_id: request.from.clone(), app: None, to_chat: true }))
+    Ok(Some(Signed { task_id: run.clone(), title, bot_id: request.from.clone(), app: None }))
 }
 
 /// `bot`'s box.
-fn tasks(c: &Connection, bot: &str) -> Result<Vec<Value>> {
+pub(super) fn tasks(c: &Connection, bot: &str) -> Result<Vec<Value>> {
     let tasks = kept_at(c, &format!("work.{bot}"))?.and_then(|text| serde_json::from_str(&text).ok());
     Ok(tasks.unwrap_or_default())
 }
 
 /// `asker`'s thread, while it works on the task it asked for: it waits for the answer.
-fn waiting_thread(c: &Connection, asker: &Asker) -> Result<Option<String>> {
+fn waiting_thread(c: &Connection, asker: &Signed) -> Result<Option<String>> {
     let tasks = tasks(c, &asker.bot_id)?;
     let task = tasks.iter().find(|t| t["id"] == asker.task_id.as_str() && t["status"] == "working");
     Ok(task.and_then(|task| task["thread"].as_str().map(str::to_owned)))
@@ -1020,7 +1020,7 @@ mod tests {
         db.run("INSERT INTO questions SELECT 'odd', page, round, asked_at, open, '{}' FROM questions", [])
             .run("UPDATE kv SET v = '22' WHERE k = 'schema'", []);
         let store = db.stops();
-        assert_eq!(store.kv_get("schema").as_deref(), Some("23"));
+        assert_eq!(store.kv_get("schema").as_deref(), Some("25"));
         assert!(store.question("fresh").expect("read").is_some());
     }
 
@@ -1129,7 +1129,7 @@ mod tests {
                 {"id": "v", "status": "done", "createdAt": 9000, "chat": {"group": {"id": PAGE, "name": "x"}}},
                 {"id": "w", "status": "done", "createdAt": 1000, "endedAt": 1500, "report": {"task": "w", "hops": 1}},
                 {"id": "x", "status": "done", "createdAt": 2000, "chat": {"group": {"id": PAGE, "name": "x"}},
-                    "report": {"task": "x", "hops": 1}},
+                    "report": {"task": "x", "outcome": {"Ok": "Green."}, "hops": 1}},
             ]),
         )
         .keep("reply.relaying.told", &json!("Green."))
@@ -1153,11 +1153,12 @@ mod tests {
         assert_eq!((&link["conversation"]["bot"], &link["conversation"]["state"]), (&json!("b"), &json!("waiting")));
         let tasks: Value = serde_json::from_str(&store.kv_get("work.b").expect("a box")).expect("a box");
         assert_eq!(
-            (&tasks[0]["question"], &tasks[1]["question"], &tasks[2]["question"]),
+            (&tasks[0]["askedFrom"][0]["question"], &tasks[1]["askedFrom"], &tasks[2]["askedFrom"]),
             (&json!("worked"), &Value::Null, &Value::Null)
         );
         assert_eq!(tasks[3]["report"]["at"], 1500, "what nobody has read yet was made as its task ended");
-        let questions = |task: &Value| (task["question"].clone(), task["report"]["question"].clone());
+        let questions =
+            |task: &Value| (task["askedFrom"][0]["question"].clone(), task["report"]["from"]["question"].clone());
         assert_eq!(questions(&tasks[3]), (Value::Null, Value::Null));
         assert_eq!(questions(&tasks[4]), (json!("worked"), json!("worked")), "and was made for it");
 
@@ -1191,7 +1192,7 @@ mod tests {
         assert!(store.question("away").expect("read").is_none(), "nobody waits for it here");
         assert_eq!(shown("away"), "failed");
         let sent = question("sent");
-        assert_eq!((sent.reason, sent.back), (Some(Reason::Restart), Back::Bot { bot: "b".into() }));
+        assert_eq!((sent.reason, sent.back), (Some(Reason::Restart), Back::Home { home: "b".into(), bot: "b".into() }));
         let lines = |page: &str| {
             let rows = store.history(page, i64::MAX, 30).expect("read");
             rows.iter().filter(|e| e.data["text"] == INTERRUPTED).count()
@@ -1286,7 +1287,11 @@ mod tests {
         assert_eq!((news.how, news.from.as_str(), news.topic.as_deref()), (How::Now, "Bo", Some("Build")));
         assert_eq!((news.text.as_str(), news.level, news.hops), ("Green.", Access::Auto, 3));
         assert_eq!(round.conclusions[0].text, "Green.");
-        assert_eq!(side.reported, Some(Reported { title: "Export".into(), failed: true }), "the report it read");
+        assert_eq!(
+            side.reported,
+            Some(Reported { task: String::new(), title: "Export".into(), failed: true }),
+            "the report it read"
+        );
     }
 
     /// A pair's pages each settled by themselves: what a side had ready on more than one of them all goes home.
@@ -1303,7 +1308,7 @@ mod tests {
         let round = store.open_round(PAGE).expect("read").expect("open");
         assert_eq!(kept(&store, "a"), [("Blue.", Access::Auto), ("Green.", Access::Allow)].map(own));
         let side = round.side("b");
-        let build = Some(Reported { title: "Build".into(), failed: false });
+        let build = Some(Reported { task: String::new(), title: "Build".into(), failed: false });
         let report = Owed { report: build, ..owed(words("Built: 42.", Access::Allow, 1)) };
         assert_eq!(side.owed, [report, owed(words("Bo replied: 7.", Access::Auto, 1))]);
         assert_eq!(side.reported.map(|report| report.title).as_deref(), Some("Build"));
@@ -1529,7 +1534,7 @@ mod tests {
         assert_eq!(found(&store, "late").data[FIELD], "auto");
         assert_eq!(found(&store, "writing").data[FIELD], "auto", "its turn may run on and end with it");
         assert_eq!(kept(&store, "a"), [("Green.", Access::Allow)].map(own));
-        assert_eq!(store.kv_get("schema").as_deref(), Some("23"));
+        assert_eq!(store.kv_get("schema").as_deref(), Some("25"));
     }
 
     /// A host from before pages had a floor keeps the levels of its words beside them, also of those it writes until it
@@ -1639,7 +1644,7 @@ mod tests {
         ];
         assert_eq!(keys, kept);
         assert_eq!(found(&store, "ask").data["conversation"]["state"], "failed", "nobody holds that question any more");
-        assert_eq!(store.kv_get("schema").as_deref(), Some("23"));
+        assert_eq!(store.kv_get("schema").as_deref(), Some("25"));
     }
 
     /// Every message on a page of `CODYNC_UPGRADE_DB`, a copy of a real database at an older schema, stays at least as

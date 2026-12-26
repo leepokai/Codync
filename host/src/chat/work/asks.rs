@@ -1,26 +1,24 @@
-//! Threads of one bot talking to each other, without the bot's chat in between: `tell_thread` and `work_status` as a
-//! thread has them. A message reaches only a thread that is working now (a turn, background work, or waiting on a
-//! card or an answer); a waiting or ended task refuses it. It is a message of the two threads' conversation
-//! (docs/features/conversations.md#who-talks-from-where): the thread told answers from its side session there, a fork of
-//! its own session, so its own turn goes on untouched, and that answer comes back to the teller as words, which its task
-//! waits for as for another bot's (`thread_reply`). Once the conversation settles, the side session's conclusion goes
-//! home to the thread told (`team::conclusion`). Both threads show a capsule that leads to it
-//! (`team::conversation::capsules`). Every working thread of one bot takes part, whoever started it (the bot, the user, an outside app over
-//! MCP, a routine's run); never a plan thread, another bot's thread or a thread without a bot ([`takes_part`]). A
-//! message carries its sender's level (`super::level`), which holds the side session that answers it
-//! (`docs/plans/trust-domains.md`).
+//! Whom a thread may ask, and at which level: its own bot ([`own_bot`]), another working thread of the same bot
+//! ([`tell`]), and what an outside party may ask it ([`from_outside`]). What is asked is a question on the page of the two
+//! like any other (`chat::rounds`): the fork of whoever is asked answers, so its own turn goes on untouched, and the
+//! asker's fork reads the answer. A thread that asked waits for it: its task isn't over (`chat::rounds::waits`). Here are
+//! only the rules, and `work_status` as a thread has it. Every working thread of one bot takes part, whoever started it
+//! (the bot, the user, an outside app over MCP, a routine's run); never a plan thread, another bot's thread or a thread
+//! without a bot ([`takes_part`]). A question carries its asker's level (`super::level`), which holds the fork that
+//! answers it (`docs/plans/trust-domains.md`).
 
 use super::external::StartedBy;
 use super::level as msg_level;
+use super::names::{app, sees_title, visible_title};
 use super::tasks::{self, Kind, Status, Task};
-use super::tell;
 use super::thread::{Refused, thread_of};
-use super::{MAX_BRIEF, overlap, tools::TELL};
+use super::{MAX_BRIEF, overlap, prompts};
 use crate::access::{self, Level};
 use crate::analytics::{self, Event};
+use crate::chat::team::{self, Hold, conversation};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use crate::store::{BotConfig, Store};
+use crate::store::{BotConfig, is_thread_side_id};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
 use serde_json::{Value, json};
@@ -28,23 +26,134 @@ use std::sync::Arc;
 
 pub const STATUS: &str = "work_status";
 
-/// The field of a message's `data` that says which thread sent it: `{taskId, title, titleHidden?, app?}` ([`named`]).
-pub const FROM: &str = "fromThread";
-
 /// Whether `name`, called from `bot`, is a thread's own tool here rather than the chat's.
 pub fn takes(hub: &Hub, bot: &str, name: &str) -> Result<bool> {
     let thread = |cfg: &BotConfig| crate::mcp::ChatOf::of_config(cfg) == crate::mcp::ChatOf::Thread;
-    Ok([STATUS, TELL].contains(&name) && hub.store.bot(bot)?.is_some_and(|row| thread(&row.config)))
+    Ok(name == STATUS && hub.store.bot(bot)?.is_some_and(|row| thread(&row.config)))
 }
 
-/// A call of one of them from `thread`, on a blocking thread.
-pub async fn call(hub: &Arc<Hub>, thread: &str, name: &str, args: &Value) -> Result<Value> {
-    let (hub, thread, name, args) = (hub.clone(), thread.to_owned(), name.to_owned(), args.clone());
+/// Whether thread `cfg` may ask bots: any that works for its bot, the user or an app. A plan thread only plans, and a
+/// thread without a bot has none to ask as.
+pub fn may_ask(cfg: &BotConfig) -> bool {
+    cfg.is_thread() && !cfg.is_group_chat() && !cfg.plan && !cfg.plain
+}
+
+/// The thread that asks in `turn`: the one it is, or whose fork on a page it is. None for a bot's chat or its forks.
+pub fn asking(hub: &Hub, turn: &str) -> Option<BotConfig> {
+    let thread = crate::store::group_chat_member(turn).unwrap_or(turn);
+    hub.store.bot(thread).ok()?.map(|row| row.config).filter(may_ask)
+}
+
+/// `work_status` as `thread` has it, on a blocking thread.
+pub async fn status(hub: &Arc<Hub>, thread: &str) -> Result<Value> {
+    let (hub, thread) = (hub.clone(), thread.to_owned());
     tokio::task::spawn_blocking(move || {
         let me = hub.store.bot(&thread)?.ok_or_else(|| anyhow!("unknown thread"))?.config;
-        if name == STATUS { status(&hub, &me) } else { send(&hub, &me, &args) }
+        listed(&hub, &me)
     })
     .await?
+}
+
+/// `send_message` from `turn`'s running turn, a thread's or its fork's, to the thread of task `id`, on a blocking thread.
+pub async fn tell(hub: &Arc<Hub>, turn: &str, id: &str, text: &str) -> Result<Value> {
+    let (hub, turn, id, text) = (hub.clone(), turn.to_owned(), id.to_owned(), text.to_owned());
+    tokio::task::spawn_blocking(move || {
+        let me = asking(&hub, &turn).ok_or_else(|| Refused::error("excluded", EXCLUDED.to_owned()))?;
+        send(&hub, Teller { me: &me, turn: &turn }, &id, &text)
+    })
+    .await?
+}
+
+/// Who tells a sibling something: a thread, in its own turn or in its fork's on a page.
+#[derive(Clone, Copy)]
+struct Teller<'a> {
+    me: &'a BotConfig,
+    /// The chat whose turn says it, which carries what that turn handles.
+    turn: &'a str,
+}
+
+const EXCLUDED: &str = "only a working thread of a bot talks to other threads: not a plan or a thread without a bot";
+
+/// What a thread asks its own bot, once the rules let it ([`own_bot`]).
+pub struct OwnBot {
+    /// The task it works on, and the outside app that started it, if one did.
+    pub task: String,
+    pub by: Option<StartedBy>,
+    /// What the bot's fork is asked.
+    pub lead: String,
+    /// What it carries, which holds the round it joins.
+    pub level: Access,
+}
+
+/// Whether thread `me` of `owner` may ask it `text` in `turn`, and what it is then: work its bot handed out, or a thread
+/// the user or an outside app started. A routine's run and a plan have no bot that waits for them.
+pub fn own_bot(hub: &Hub, owner: &BotConfig, me: &BotConfig, turn: &str, text: &str) -> Result<OwnBot> {
+    let asks = |task: &Task| takes_part(owner, task) && task.source.own();
+    let Some(task) = super::task_of(&hub.store, me).filter(asks) else {
+        let why = "a routine's run or a plan has nobody to ask here: say what you need in your message, or call \
+                   request_decision when the user must choose";
+        return Err(Refused::error("not_handed_out", why.to_owned()));
+    };
+    if !is_thread_side_id(turn) && super::direct(hub, me) && task.started_by.is_none() {
+        return Err(Refused::error("direct", "answer the user here in this thread".to_owned()));
+    }
+    let hold = level(hub, turn, owner, &task)?;
+    let from = handed_out_in(hub, owner, &task);
+    Ok(OwnBot {
+        lead: prompts::question(&task, text, from.as_deref()),
+        level: hold.without_row(),
+        task: task.id,
+        by: task.started_by,
+    })
+}
+
+/// Where `owner` handed `task` out, as it would look there (`search_history`): none for its own chat.
+fn handed_out_in(hub: &Hub, owner: &BotConfig, task: &Task) -> Option<String> {
+    let place = task.chat.group()?;
+    let Some(page) = conversation::get(&hub.store, &place.id) else {
+        return Some(format!("the group \"{}\"", place.name));
+    };
+    let with = conversation::other_side(hub, &page, owner)?;
+    let at = conversation::address(hub, &page, owner).map(|at| format!(" (search_history with where: \"{at}\")"));
+    Some(format!("your conversation with {with}{}", at.unwrap_or_default()))
+}
+
+/// What holds the turn of `owner`'s fork on what a thread on `task` of its asks in `turn`: the stricter of what that turn
+/// carries and what the access rules let its app do with the bot now, or for this computer's own thread its row. Refused
+/// where they let it send nothing, or where the bot's agent can't be held to it.
+fn level(hub: &Hub, turn: &str, owner: &BotConfig, task: &Task) -> Result<Hold> {
+    let by = task.started_by.as_ref();
+    let domain = msg_level::domain_on_owner(hub, owner, by);
+    let row = msg_level::own_row(hub, &[by]);
+    let access = access::stricter(domain.ceiling(), hub.ceilings.passes_on(turn));
+    let hold = Hold::message(access).with_row(row.ceiling());
+    let refuse = |category, outcome, why: &str| {
+        msg_level::record_cross_domain(hub, by, None, msg_level::VIA_BOT, domain, outcome);
+        Err(Refused::error(category, why.to_owned()))
+    };
+    if !row.sends() {
+        return refuse(
+            "local_rule",
+            "refused",
+            "the user closed messages between this computer's bots and threads: nothing was asked",
+        );
+    }
+    if !domain.sends() {
+        return refuse("denied", "refused", "this computer's access rules don't let this thread message its bot");
+    }
+    if !hub.ceilings.can_hold(&hub.store, owner, hold.access()) {
+        let why = "your bot's agent has no mode careful enough to handle your question: nothing was asked";
+        return refuse("cant_hold", "cant_hold", why);
+    }
+    Ok(hold)
+}
+
+/// Whether what thread `asker` asks its own bot `side` comes under this computer's own row, which holds the turn on it.
+/// Not an outside app's thread, which that app's own rules hold ([`level`]).
+pub fn is_under_own_row(hub: &Hub, asker: &str, side: &str) -> bool {
+    let cfg = hub.store.bot(asker).ok().flatten().map(|row| row.config);
+    let thread = cfg.filter(|cfg| cfg.in_box() && cfg.owner() == side);
+    thread.is_some_and(|cfg| super::external::of_thread(&hub.store, &cfg).is_none())
 }
 
 /// Whether `task`, in the box of bot `owner`, takes part: work, whoever started it (a routine's run too), but not a
@@ -60,52 +169,9 @@ pub(super) fn talks(task: &Task) -> bool {
 
 /// The task thread `me` works, when it may talk to its siblings.
 fn mine<'a>(owner: &BotConfig, tasks: &'a [Task], me: &str) -> Result<&'a Task> {
-    tasks::of_thread(tasks, me).filter(|task| takes_part(owner, task)).ok_or_else(|| {
-        let why = "only a working thread of a bot talks to other threads: not a plan or a thread without a bot";
-        Refused::error("excluded", why.to_owned())
-    })
-}
-
-/// Whether `viewer` (a thread's task) may see `other`'s title in `work_status` or an overlap notice:
-/// this computer's threads see every title; an app's thread sees its own app's titles and, with `allThreads`,
-/// this computer's threads' titles, never another app's title.
-pub(super) fn sees_title(store: &Store, viewer: &Task, other: &Task) -> bool {
-    let Some(by) = viewer.started_by.as_ref() else { return true };
-    if msg_level::same_domain(store, Some(by), other.started_by.as_ref()) {
-        return true;
-    }
-    other.started_by.is_none() && msg_level::has_all_threads(store, by)
-}
-
-/// How thread `viewer` may name its sibling thread `other` ([`visible_title`]); none unless both are threads of one
-/// bot's box, including tasks that have ended.
-pub fn seen_title(store: &Store, viewer: &BotConfig, other: &BotConfig) -> Option<String> {
-    seen(store, viewer, other).map(|(title, _)| title)
-}
-
-/// [`seen_title`], and whether it stands in for a title `viewer` may not see. A thread whose task can't be read counts
-/// as hidden.
-fn seen(store: &Store, viewer: &BotConfig, other: &BotConfig) -> Option<(String, bool)> {
-    let (true, true) = (viewer.in_box(), other.in_box()) else { return None };
-    let (Some(mine), Some(theirs)) = (super::shown_task(store, viewer), super::shown_task(store, other)) else {
-        return Some(("Thread".into(), true));
-    };
-    Some((visible_title(store, &mine, &theirs), !sees_title(store, &mine, &theirs)))
-}
-
-/// `from`, the thread `author` a message of `conversation` names ([`FROM`]), as the clients may show it: where the
-/// thread it talks with may not see its title, the stand-in marked `titleHidden`, as the conversation's names have it.
-pub fn hide_title(store: &Store, conversation: &BotConfig, author: &str, from: &mut Value) {
-    let other = conversation.members.iter().find(|m| *m != author);
-    // A bot sees its own threads' titles: nothing to look up for work it handed out.
-    let Some(other) = other.filter(|m| from["botId"] != m.as_str()) else { return };
-    let thread = |id: &str| super::thread_reply::author_thread(store, id);
-    if let (Some(viewer), Some(cfg)) = (thread(other), thread(author))
-        && let Some((title, true)) = seen(store, &viewer, &cfg)
-    {
-        from["title"] = title.into();
-        from["titleHidden"] = true.into();
-    }
+    tasks::of_thread(tasks, me)
+        .filter(|task| takes_part(owner, task))
+        .ok_or_else(|| Refused::error("excluded", EXCLUDED.to_owned()))
 }
 
 /// Whether `viewer` sees `other` in `work_status`: this computer's threads see every working thread; an app's
@@ -116,7 +182,7 @@ fn lists(hub: &Hub, viewer: &Task, other: &Task) -> bool {
         || msg_level::has_all_threads(&hub.store, by)
 }
 
-fn status(hub: &Hub, me: &BotConfig) -> Result<Value> {
+fn listed(hub: &Arc<Hub>, me: &BotConfig) -> Result<Value> {
     let owner = hub.store.bot(me.owner())?.ok_or_else(|| anyhow!("unknown bot"))?.config;
     let tasks = tasks::load(&hub.store, me.owner());
     let mine = mine(&owner, &tasks, &me.id)?;
@@ -146,20 +212,19 @@ fn status(hub: &Hub, me: &BotConfig) -> Result<Value> {
     Ok(json!({"working": listed, "talks": super::tools::talks(hub, me), "note": note}))
 }
 
-fn send(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<Value> {
-    let sent = deliver(hub, me, args);
-    messaged(hub, me, args, &sent);
-    let note = "Sent. Its answer, or word that none comes, reaches you as a message: your task waits for it.";
-    sent.map(|id| json!({"thread": id, "note": note}))
+fn send(hub: &Arc<Hub>, from: Teller<'_>, id: &str, text: &str) -> Result<Value> {
+    let sent = deliver(hub, from, id, text);
+    messaged(hub, from.me, id, &sent);
+    sent.map(|()| json!({"thread": id, "note": team::sent_note(from.turn)}))
 }
 
-/// `thread_messaged`: how thread `me`'s message (`args`) went, and whether an app's thread wrote it or was told.
-fn messaged(hub: &Hub, me: &BotConfig, args: &Value, sent: &Result<String>) {
+/// `thread_messaged`: how thread `me`'s message to task `id` went, and whether an app's thread wrote it or was told.
+fn messaged(hub: &Hub, me: &BotConfig, id: &str, sent: &Result<()>) {
     let tasks = tasks::load(&hub.store, me.owner());
     let from = tasks::of_thread(&tasks, &me.id);
     let mut properties = match sent {
-        Ok(to) => {
-            let after = from.is_some_and(|from| overlap::exchange(hub, &from.id, to).is_some());
+        Ok(()) => {
+            let after = from.is_some_and(|from| overlap::exchange(hub, &from.id, id).is_some());
             json!({"outcome": "sent", "afterOverlap": after})
         }
         Err(error) => {
@@ -169,7 +234,7 @@ fn messaged(hub: &Hub, me: &BotConfig, args: &Value, sent: &Result<String>) {
     };
     let app = |task: &Task| task.started_by.is_some();
     properties["fromApp"] = from.is_some_and(app).into();
-    if let Some(to) = tell::named(args).ok().and_then(|id| tasks.iter().find(|t| t.id == id)) {
+    if let Some(to) = tasks.iter().find(|t| t.id == id) {
         properties["toApp"] = app(to).into();
     }
     analytics::capture(hub, Event::ThreadMessaged, properties.as_object().cloned().unwrap_or_default());
@@ -186,43 +251,40 @@ struct Checked {
     name: String,
 }
 
-/// Sends the message to the thread `args` name: checked under the box's lock, then sent ([`hand_over`]). Answers the
-/// task's id.
-fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<String> {
+/// Sends `text` to the thread of task `id`: checked under the box's lock, then sent ([`hand_over`]).
+fn deliver(hub: &Arc<Hub>, from: Teller<'_>, id: &str, text: &str) -> Result<()> {
     let refused = |category, why: String| Refused::error(category, why);
-    let id = tell::named(args)?;
-    let text = args["text"].as_str().map(str::trim).filter(|t| !t.is_empty());
+    let text = Some(text.trim()).filter(|t| !t.is_empty());
     let text = text.ok_or_else(|| refused("invalid", "text is required: what to tell it".into()))?;
     if text.len() > MAX_BRIEF {
         return Err(refused("invalid", format!("text is at most {MAX_BRIEF} bytes")));
     }
-    let owner = hub.store.bot(me.owner())?.ok_or_else(|| anyhow!("unknown bot"))?.config;
-    let checked = tasks::change(hub, &owner.id, |tasks| check(hub, &owner, me, tasks, id, text))?;
-    hand_over(hub, &owner, me, text, &checked)?;
-    Ok(id.to_owned())
+    let owner = hub.store.bot(from.me.owner())?.ok_or_else(|| anyhow!("unknown bot"))?.config;
+    let checked = tasks::change(hub, &owner.id, |tasks| check(hub, &owner, from, tasks, id, text))?;
+    hand_over(hub, &owner, from, text, &checked)
 }
 
 /// Sends `text`, which the rules let through (`checked`), as a request of the two threads' conversation
 /// (`team::tell_thread`), off the box's lock, which the request's end takes. So the task told may end in between: what
 /// it left unanswered as it ended didn't hold this one yet, which goes unanswered now.
-fn hand_over(hub: &Arc<Hub>, owner: &BotConfig, me: &BotConfig, text: &str, checked: &Checked) -> Result<()> {
-    crate::chat::team::tell_thread(hub, me, &checked.to, team_told(text, checked))?;
+fn hand_over(hub: &Arc<Hub>, owner: &BotConfig, from: Teller<'_>, text: &str, checked: &Checked) -> Result<()> {
+    team::tell_thread(hub, (from.me, from.turn), &checked.to, team_told(text, checked))?;
     ended_meanwhile(hub, owner, &checked.to);
     Ok(())
 }
 
-/// What [`crate::chat::team::tell_thread`] sends of `checked`.
-fn team_told<'a>(text: &'a str, checked: &Checked) -> crate::chat::team::ThreadTold<'a> {
-    crate::chat::team::ThreadTold { text, level: checked.level, lead: checked.lead.clone(), name: checked.name.clone() }
+/// What [`team::tell_thread`] sends of `checked`.
+fn team_told<'a>(text: &'a str, checked: &Checked) -> team::ThreadTold<'a> {
+    team::ThreadTold { text, level: checked.level, lead: checked.lead.clone(), name: checked.name.clone() }
 }
 
-/// Whether thread `me` of `owner` may tell the task `id` of its box `tasks` `text`, under this computer's rules: what
+/// Whether `from`, a thread of `owner`, may tell the task `id` of its box `tasks` `text`, under this computer's rules: what
 /// the message is then.
-fn check(hub: &Hub, owner: &BotConfig, me: &BotConfig, tasks: &mut [Task], id: &str, text: &str) -> Result<Checked> {
+fn check(hub: &Hub, owner: &BotConfig, from: Teller<'_>, tasks: &mut [Task], id: &str, text: &str) -> Result<Checked> {
     let refused = |category, why: String| Refused::error(category, why);
     // Its own app's words count too: what the app held to Ask (`accessLimit`) must not go on at Allow.
-    let held = hub.ceilings.passes_on(&me.id);
-    let sender = mine(owner, tasks, &me.id)?;
+    let held = hub.ceilings.passes_on(from.turn);
+    let sender = mine(owner, tasks, &from.me.id)?;
     let (sender_id, sender_by) = (sender.id.clone(), sender.started_by.clone());
     let Some(target) = tasks.iter().find(|t| t.id == id) else {
         return Err(refused("unknown", "no working thread has that id: work_status lists them".into()));
@@ -282,18 +344,7 @@ struct Reach<'a> {
     sender: &'a str,
 }
 
-/// How `target` is named to `viewer`: its title when `viewer` may see it (`sees_title`), else its app's name or id.
-fn visible_title(store: &Store, viewer: &Task, target: &Task) -> String {
-    if sees_title(store, viewer, target) {
-        target.title.clone()
-    } else if let Some(by) = &target.started_by {
-        format!("{} thread {}", by.label, target.id)
-    } else {
-        format!("thread {}", target.id)
-    }
-}
-
-/// How `viewer`'s thread and the clients are told which thread `other` is ([`FROM`]): its title, or where `viewer` may
+/// How `viewer`'s thread and the clients are told which thread `other` is ([`super::names::FROM`]): its title, or where `viewer` may
 /// not see it, a stand-in marked `titleHidden`; and the outside app that started it.
 fn named(hub: &Hub, viewer: &Task, other: &Task) -> Value {
     let mut from = json!({"taskId": other.id, "title": visible_title(&hub.store, viewer, other)});
@@ -304,11 +355,6 @@ fn named(hub: &Hub, viewer: &Task, other: &Task) -> Value {
         from["app"] = app(by);
     }
     from
-}
-
-/// How a message names the outside app that started the thread it is from.
-pub(super) fn app(by: &StartedBy) -> Value {
-    json!({"label": by.label, "client": by.client, "from": by.from})
 }
 
 /// How `target` is quoted in a refusal message to `viewer`: `"<title>"` when visible, else `thread <id>`.
@@ -353,20 +399,24 @@ pub struct FromOutside {
     pub title: String,
     /// What the thread's side session is asked.
     pub lead: String,
+    /// The outside party started that thread.
+    pub own: bool,
 }
 
 /// Whether the thread of task `id` in bot `owner`'s box answers `text` from the outside party `by`, at `level`: as for
-/// another thread's message ([`check`]), only one that works now, from its side session. The rules let `by` in already.
+/// another thread's message ([`check`]), only one that works now, from its side session. One it started itself (`own`)
+/// answers after its work ended too. The rules let `by` in already.
 pub fn from_outside(
     hub: &Hub,
     owner: &BotConfig,
     id: &str,
-    by: &StartedBy,
+    (by, own): (&StartedBy, bool),
     level: Access,
     text: &str,
 ) -> Result<FromOutside> {
     tasks::change(hub, &owner.id, |tasks| {
-        let Some(target) = tasks.iter().find(|t| t.id == id) else {
+        let archived = own.then(|| super::archive::task(&hub.store, &owner.id, id)).flatten();
+        let Some(target) = tasks.iter().find(|t| t.id == id).or(archived.as_ref()) else {
             // Only the archive has it (`external::target` found it).
             return Err(Refused::error("ended", "that thread has ended: nothing was sent".to_owned()));
         };
@@ -377,7 +427,9 @@ pub fn from_outside(
                 format!("{label} is a plan thread: it takes no messages from apps"),
             ));
         }
-        works(target, &label)?;
+        if !own || target.thread.is_none() {
+            works(target, &label)?;
+        }
         let thread = thread_of(&hub.store, target)?;
         let held = access::stricter(level, super::ceiling_of(hub, &thread).0);
         if !hub.ceilings.can_hold(&hub.store, &thread, held) {
@@ -386,11 +438,17 @@ pub fn from_outside(
         let said = "It wrote this to your thread: not the user, and not your chat. Your reply is the answer and goes \
                     back to it. Your own session goes on with its task meanwhile, and nothing here changes that task.";
         let mut element = super::external::element(&by.label).ours(said);
-        let caution = crate::chat::team::caution(held).trim_start();
+        if own {
+            element = element.ours(
+                "It started your thread: when it wants the task changed, say how far it is and what that would take, \
+                 and that thread_update puts it into the task.",
+            );
+        }
+        let caution = team::caution(held).trim_start();
         if !caution.is_empty() {
             element = element.ours(caution);
         }
-        Ok(FromOutside { title: target.title.clone(), lead: element.data(text).to_string(), thread })
+        Ok(FromOutside { title: target.title.clone(), lead: element.data(text).to_string(), thread, own })
     })
 }
 
@@ -411,10 +469,10 @@ pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool)
         entry.data["status"] = "failed".into();
         hub.set_entry(id, &entry.data);
     }
-    super::exchange::not_held(hub, me, entries);
+    super::outcome::not_held(hub, me, entries);
     if idle {
         // That message was never handled: the turn that asks for the report isn't held to it.
-        hub.ceilings.hold(&me.id, crate::chat::team::Hold::FREE);
+        hub.ceilings.hold(&me.id, Hold::FREE);
         let restored = tasks::change(hub, me.owner(), |tasks| {
             let Some(task) = tasks::of_thread_mut(tasks, &me.id) else { return Ok(false) };
             if task.source == super::Source::User {
@@ -471,7 +529,7 @@ fn lead(from: &Value, exchange: Option<overlap::Exchange>, text: &str, level: Ac
     if level.is_ceiling() {
         element = element.attr("level", Level::of(level).word());
     }
-    let caution = crate::chat::team::caution(level).trim_start();
+    let caution = team::caution(level).trim_start();
     let element = element.ours(said);
     let element = if caution.is_empty() { element } else { element.ours(caution) };
     element.data(text).to_string()
@@ -484,6 +542,7 @@ mod tests {
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::team::control::access::Scope;
     use crate::chat::team::control::clients;
+    use crate::chat::work::names::{hide_title, seen_title};
     use crate::store::rounds::Levels;
     use crate::store::{EntryKind, Lane, Limit, LimitKey};
 
@@ -532,10 +591,15 @@ mod tests {
         hub.store.bot(id).expect("read").expect("saved").config
     }
 
+    /// `me`, a thread, in its own turn.
+    fn own_turn(me: &BotConfig) -> Teller<'_> {
+        Teller { me, turn: &me.id }
+    }
+
     /// What thread `from` telling task `to` "hi" comes to under the rules: the message it would send, or its refusal.
     fn say(hub: &Arc<Hub>, from: &str, to: &str) -> Result<Checked> {
         let (owner, me) = (config(hub, "b1"), config(hub, from));
-        tasks::change(hub, "b1", |tasks| check(hub, &owner, &me, tasks, to, "hi"))
+        tasks::change(hub, "b1", |tasks| check(hub, &owner, own_turn(&me), tasks, to, "hi"))
     }
 
     fn refusal(sent: Result<Checked>) -> &'static str {
@@ -553,9 +617,12 @@ mod tests {
         let _teller = hub.attach_bot_for_test("thread-1");
         hub.team.start_turn("thread-1", 0);
         let send = |checked: &Checked| {
-            hand_over(&hub, &config(&hub, "b1"), &config(&hub, "thread-1"), "hi", checked).expect("sent");
+            hand_over(&hub, &config(&hub, "b1"), own_turn(&config(&hub, "thread-1")), "hi", checked).expect("sent");
         };
-        let waits = || crate::chat::rounds::waits(&hub, "thread-1");
+        let waits = || {
+            let open = hub.store.open_questions().expect("read");
+            open.iter().any(crate::store::rounds::Question::waits)
+        };
 
         let checked = say(&hub, "thread-1", "b").expect("it works");
         tasks::change(&hub, "b1", |tasks| {
@@ -579,7 +646,7 @@ mod tests {
     #[tokio::test]
     async fn a_message_reaches_only_a_working_thread_of_the_same_bot() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
-        let listed = status(&hub, &config(&hub, "thread-1")).expect("listed");
+        let listed = listed(&hub, &config(&hub, "thread-1")).expect("listed");
         assert_eq!(listed["working"], "b · Refactor auth\nc · Docs\nu · Mine\ne · App\nr · Nightly");
 
         let sent = say(&hub, "thread-1", "b").expect("sent");
@@ -607,7 +674,8 @@ mod tests {
         hub.store.kv_set(&format!("{}b2", tasks::PREFIX), &z.to_string()).expect("saved");
         assert_eq!(refusal(say(&hub, "thread-1", "z")), "unknown", "another bot's thread");
         let (other_owner, z_thread) = (config(&hub, "b2"), config(&hub, "thread-z"));
-        let from_other = tasks::change(&hub, "b1", |tasks| check(&hub, &other_owner, &z_thread, tasks, "a", "hi"));
+        let from_other =
+            tasks::change(&hub, "b1", |tasks| check(&hub, &other_owner, own_turn(&z_thread), tasks, "a", "hi"));
         assert_eq!(refusal(from_other), "excluded", "from another bot");
     }
 
@@ -643,7 +711,7 @@ mod tests {
     async fn an_apps_thread_messages_any_thread_carrying_its_level_and_answers_come_back() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         // Without allThreads, an app's thread lists only its own app's threads.
-        let listed = status(&hub, &config(&hub, "thread-e")).expect("listed");
+        let listed = listed(&hub, &config(&hub, "thread-e")).expect("listed");
         assert_eq!(listed["working"], "No other thread is working.");
 
         // App thread at Ask messages a Bypass thread: its side session answers at Ask, stamped with its app.
@@ -657,10 +725,10 @@ mod tests {
         say(&hub, "thread-e", "a").expect("answered");
 
         // A held turn carries its level on: `thread-1` handling Ask tells `thread-2` → at Ask.
-        hub.ceilings.hold("thread-1", crate::chat::team::Hold::message(Access::Ask));
+        hub.ceilings.hold("thread-1", Hold::message(Access::Ask));
         let sent = say(&hub, "thread-1", "b").expect("sent carrying level");
         assert_eq!(sent.level, Access::Ask);
-        hub.ceilings.hold("thread-1", crate::chat::team::Hold::FREE);
+        hub.ceilings.hold("thread-1", Hold::FREE);
     }
 
     /// The app may do anything with the bot, but its own words held this turn to Ask (`accessLimit`): what the turn
@@ -676,10 +744,10 @@ mod tests {
         .expect("saved");
         let rows = json!([{"from": "app:c", "to": "*", "access": "allow"}]);
         hub.store.kv_set(access::KV, &rows.to_string()).expect("saved");
-        hub.ceilings.hold("thread-e", crate::chat::team::Hold::thread(Access::Ask, Access::Allow));
+        hub.ceilings.hold("thread-e", Hold::thread(Access::Ask, Access::Allow));
         assert_eq!(say(&hub, "thread-e", "a").expect("sent").level, Access::Ask);
         // Its own Ask for want of a sandbox holds its agent, not what it says.
-        hub.ceilings.hold("thread-e", crate::chat::team::Hold::FREE.under(Access::Ask));
+        hub.ceilings.hold("thread-e", Hold::FREE.under(Access::Ask));
         assert_eq!(say(&hub, "thread-e", "b").expect("sent").level, Access::Allow);
     }
 
@@ -744,7 +812,7 @@ mod tests {
             .kv_set(&format!("{}b1", tasks::PREFIX), &serde_json::to_string(&tasks).expect("json"))
             .expect("saved");
         clients::let_in(&hub.store, &["c", "other"], &[Scope::Threads, Scope::AllThreads]);
-        let listed = status(&hub, &config(&hub, "thread-e")).expect("listed");
+        let listed = listed(&hub, &config(&hub, "thread-e")).expect("listed");
         let text = listed["working"].as_str().expect("text");
         assert!(text.contains("a · OAuth"), "sees local thread titles with allThreads: {text}");
         assert!(text.contains("y · Linear") && !text.contains("Secret roadmap"), "no cross-app title: {text}");
@@ -756,9 +824,9 @@ mod tests {
         say(&hub, "thread-e", "a").expect("sent under min");
         say(&hub, "thread-1", "e").expect("told down");
         let (e, one) = (config(&hub, "thread-e"), config(&hub, "thread-1"));
-        messaged(&hub, &e, &json!({"thread": "a"}), &Ok("a".into()));
-        messaged(&hub, &one, &json!({"thread": "e"}), &Ok("e".into()));
-        messaged(&hub, &one, &json!({"thread": "x"}), &Err(Refused::error("unknown", "x")));
+        messaged(&hub, &e, "a", &Ok(()));
+        messaged(&hub, &one, "e", &Ok(()));
+        messaged(&hub, &one, "x", &Err(Refused::error("unknown", "x")));
         let events = hub.analytics.take_events();
         let sent: Vec<Value> =
             events.iter().filter(|e| e["event"] == "thread_messaged").map(|e| e["properties"].clone()).collect();
@@ -775,12 +843,12 @@ mod tests {
         assert_eq!(cross.len(), 2, "both app↔local messages recorded");
     }
 
-    /// The ceiling the app's thread's turn is held to doesn't stop its own `tell_thread`: the call gets as far as
+    /// The ceiling the app's thread's turn is held to doesn't stop its own `send_message`: the call gets as far as
     /// sending (here, to a thread whose actor doesn't run). The chat's tool of that name stays held.
     #[tokio::test]
     async fn an_apps_thread_under_its_ceiling_still_talks_to_any_sibling() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
-        hub.ceilings.hold("thread-e", crate::chat::team::Hold::thread(Access::Ask, Access::Allow));
+        hub.ceilings.hold("thread-e", Hold::thread(Access::Ask, Access::Allow));
         hub.team.start_turn("thread-e", 0);
         hub.set_runtime("thread-e", |r| r.status = crate::hub::BotStatus::Working);
         let call = |bot: &str, name: &str, arguments: Value| {
@@ -820,7 +888,47 @@ mod tests {
         }
     }
 
-    /// What a sibling answers is for the thread alone: one that can't take it any more leaves it on their page.
+    /// What thread `id`, in its own turn, asking its bot "which?" comes to under the rules: what holds the round, or why not.
+    fn asks_its_bot(hub: &Hub, id: &str) -> Result<OwnBot> {
+        own_bot(hub, &config(hub, "b1"), &config(hub, id), id, "which?")
+    }
+
+    fn why_not(asked: Result<OwnBot>) -> &'static str {
+        asked.err().expect("refused").downcast_ref::<Refused>().expect("a refusal").category
+    }
+
+    #[tokio::test]
+    async fn a_thread_on_work_asks_its_bot_and_a_run_or_a_plan_never() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        assert_eq!(why_not(asks_its_bot(&hub, "thread-r")), "not_handed_out", "a routine's run");
+        assert_eq!(why_not(asks_its_bot(&hub, "thread-p")), "not_handed_out", "a plan thread");
+        let asked = asks_its_bot(&hub, "thread-1").expect("asked");
+        assert_eq!((asked.task.as_str(), asked.level), ("a", Access::Allow));
+        assert!(asked.lead.contains("which?"), "{}", asked.lead);
+    }
+
+    #[tokio::test]
+    async fn an_apps_question_carries_the_stricter_of_its_level_and_its_turns() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let level = |id: &str| asks_its_bot(&hub, id).map(|asked| asked.level);
+        assert_eq!(level("thread-1").expect("asked"), Access::Allow);
+        assert_eq!(level("thread-e").expect("asked"), Access::Ask);
+        // Its thread handles an app's message: what it asks carries that message's level.
+        hub.ceilings.hold("thread-1", Hold::message(Access::Auto));
+        assert_eq!(level("thread-1").expect("asked"), Access::Auto);
+        // This computer's own row holds the fork on its threads' questions, not what they carry, nor an app's.
+        hub.ceilings.hold("thread-1", Hold::FREE);
+        access::set_local(&hub.store, Level::Ask).expect("saved");
+        assert_eq!(level("thread-1").expect("asked"), Access::Allow);
+        access::set_local(&hub.store, Level::Deny).expect("saved");
+        assert_eq!(why_not(asks_its_bot(&hub, "thread-1")), "local_rule");
+        assert_eq!(level("thread-e").expect("asked"), Access::Ask);
+        // An app disconnected while its thread works asks nothing more.
+        clients::let_in(&hub.store, &[], &[]);
+        assert_eq!(why_not(asks_its_bot(&hub, "thread-e")), "denied");
+    }
+
+    /// What a sibling answers is for the thread alone: one whose task is over isn't given it, and nobody else is told.
     #[tokio::test]
     async fn a_siblings_answer_its_thread_cant_take_goes_nowhere_else() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
@@ -828,19 +936,18 @@ mod tests {
         let _told = hub.attach_bot_for_test("thread-2");
         hub.team.start_turn("thread-1", 0);
         let checked = say(&hub, "thread-1", "b").expect("it works");
-        hand_over(&hub, &config(&hub, "b1"), &config(&hub, "thread-1"), "hi", &checked).expect("sent");
-        let asked = hub.store.open_questions().expect("read").pop().expect("it waits").id;
+        hand_over(&hub, &config(&hub, "b1"), own_turn(&config(&hub, "thread-1")), "hi", &checked).expect("sent");
+        let asked = hub.store.open_questions().expect("read").pop().expect("it waits");
         tasks::change(&hub, "b1", |tasks| {
             tasks.retain(|t| t.id != "a");
             Ok(())
         })
         .expect("gone");
+        crate::chat::rounds::task_over(&hub, "thread-1");
         let yes = crate::chat::rounds::End::Answered { text: "yes".into(), held: Levels::default(), shown: false };
-        assert!(crate::chat::rounds::end(&hub, &asked, &yes));
-        let events = hub.analytics.take_events();
-        let replied = events.iter().filter(|e| e["event"] == "run_replied");
-        assert_eq!(replied.map(|e| &e["properties"]["outcome"]).collect::<Vec<_>>(), ["nowhere"]);
-        assert!(hub.store.open_questions().expect("read").is_empty(), "nobody else is told");
+        assert!(crate::chat::rounds::end(&hub, &asked.id, &yes));
+        assert!(!crate::chat::rounds::waits(&hub, "thread-1"), "nobody waits for it");
+        assert_eq!(hub.store.homes_with_news().expect("read"), Vec::<String>::new(), "no chat is told");
     }
 
     /// The brake on rounds counts the handoffs a thread's task came with, which its turn doesn't know of.
@@ -853,7 +960,7 @@ mod tests {
         hub.team.start_turn("thread-1", 0);
         let send = || {
             let checked = say(&hub, "thread-1", "b").expect("the rules let it");
-            hand_over(&hub, &config(&hub, "b1"), &config(&hub, "thread-1"), "hi", &checked)
+            hand_over(&hub, &config(&hub, "b1"), own_turn(&config(&hub, "thread-1")), "hi", &checked)
         };
         hub.work.carry("thread-1", 3);
         send().expect("the fourth round");

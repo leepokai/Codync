@@ -27,7 +27,7 @@ pub(super) enum Held {
     /// Its turn ended while its `request_decision` card waits: the user's choice comes as its next message, and its
     /// task goes on with it.
     Choice,
-    /// Its turn ended while its `ask_chat` question waits: the chat's answer comes as its next message.
+    /// Its turn ended while the answer to its question is to come: it reads that as its next message.
     Question,
 }
 
@@ -60,6 +60,8 @@ impl Actor {
         }
         let outcome = outcome();
         if let Some(waits) = self.waits_for_answer(&outcome) {
+            // What its answer needs may wait for the place it leaves.
+            work::rests(&self.hub, &self.cfg);
             return Some(waits);
         }
         if asked_in_vain
@@ -71,7 +73,7 @@ impl Actor {
         self.turn_over(outcome).then_some(Held::Background)
     }
 
-    /// A thread's turn that ended well while its question is open (`request_decision`'s card, `ask_chat`): its task
+    /// A thread's turn that ended well while its question is open (`request_decision`'s card, what it asked with `send_message`): its task
     /// isn't over, it waits for the answer, which comes as its next message and goes on in a turn of its own.
     fn waits_for_answer(&self, outcome: &Outcome) -> Option<Held> {
         if !self.cfg.cards_in_chat() || !self.cfg.in_box() || !matches!(outcome, Outcome::Done(_)) {

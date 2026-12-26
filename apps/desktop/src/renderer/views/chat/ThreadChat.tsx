@@ -39,6 +39,7 @@ import { RequestRun } from './PermissionCard'
 import { ThreadRunOptions } from './RunOptions'
 import { workingSteps } from './steps'
 import { StopWorkDialog } from './WorkDialogs'
+import { TaskWordsSheet } from './TaskWordsSheet'
 import { useDoubleEsc } from './double-esc'
 import { rewindable } from '@shared/rewind'
 import { RewindDialog, type RewindTarget } from './RewindDialog'
@@ -115,6 +116,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   // On screen, the thread is read: its row's dot goes on every device. Not while its panel covers it.
   useReading(store, threadId, panel.reading)
   const [stopping, setStopping] = useState(false)
+  const [readingWords, setReadingWords] = useState(false)
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   // The user's messages to a thread they can write to offer going back to them, on a computer that rewinds.
   const rewinds = task.talk && store.hostSupported
@@ -212,14 +214,18 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
       <PageFrame className="conversation" inert={panel.covered}
         header={<>
           {bar.title ? createPortal(<>
-            <div className="title-pill" title={[task.title, ...origin].join('\n')}>
+            <Action className="title-pill" aria-label={tr('{name}, view details').replaceAll('{name}', () => task.title)} title={[task.title, ...origin].join('\n')} onClick={() => setReadingWords(true)}>
               {bot.plain ? <AgentIcon registry={store.agentRegistry(agent)} size={18} /> : <BotAvatar bot={bot} size={22} animated={false} />}
               <Text size="body" weight="medium" tone="text" truncate>{task.title}</Text>
-            </div>
+              <span className="title-pill-chevron">
+                <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />
+              </span>
+            </Action>
             <span className="window-bar-status">{lead}{trail}</span>
           </>, bar.title) : (
             <HStack gap={6} className="thread-chat-status">
               {lead}
+              <IconButton title="Details" icon="info.circle" size={24} onClick={() => setReadingWords(true)} />
               <Spacer />
               {trail}
             </HStack>
@@ -303,6 +309,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
       </Sheet>
       <StopWorkDialog botId={bot.id} taskId={stopping ? task.id : null} onClose={() => setStopping(false)} />
+      <TaskWordsSheet bot={bot} task={readingWords ? task : null} onClose={() => setReadingWords(false)} />
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
     </OpenBeside.Provider>

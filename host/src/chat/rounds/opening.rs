@@ -27,7 +27,8 @@ outside), beside your own chat with the user. It is a chat of yours with your to
 talk there. The first turn says what the conversation is, who takes part, how to talk there and what was said before; \
 each later turn brings what is new. Everyone there reads your final message, or what you send with send_message or \
 send_file when you send something. Your own chat hears only what you hand it with report_conclusion. Work you start \
-here with add_task reports back here, and a follow_up you set here comes back here. Memory: when the talk settles \
+here with add_task reports back here, a follow_up you set here comes back here, and so does what the user picks on a \
+request_decision card, which your own chat shows too. Memory: when the talk settles \
 something worth keeping (a decision, who does what, a preference), write it to your memory with edit_memory. Here \
 memory only grows. Don't save the conversation itself, only what is worth knowing later.";
 
@@ -37,6 +38,13 @@ in one message, send no thanks, acknowledgements or progress notes, and stop onc
 you were asked: your final message is the answer. If it takes longer work, hand it out with add_task and say it is \
 under way: its report comes back to you here, and your answer then goes to whoever asked. To ask someone else, call \
 send_message with their address: once everyone you asked has answered or failed, you get one turn with all of it.";
+
+/// How a change to a task goes, from a bot's fork.
+const CHANGE: &str = "A change to a task is never a conclusion: it goes into the task with update_task, once it is \
+decided, in one call that says all of it. The thread reads it in the middle of its work, so say what changes, what \
+stays, and what to finish first. Unless one sentence does or it can't wait, first ask the thread (send_message to \
+thread:<taskId>) how far it is and what the change would touch. Call update_task yourself when your chat, or the user \
+here, had decided the change; else take the question home.";
 
 /// What a bot's fork hands its home, and when. `searches`: its home can look up more (`memory::on`).
 fn hand_on(searches: bool) -> String {
@@ -58,12 +66,17 @@ fn hand_on(searches: bool) -> String {
     )
 }
 
-/// How a thread's fork talks: it answers, and its thread works on.
-const ANSWER: &str = "Answer from what you know of your thread's work: your final message is the answer. Your thread \
-goes on meanwhile, and nothing said here changes its task. From here you only answer: nothing can be sent elsewhere. \
-When your thread should know something of this, hand it that with report_conclusion: say what was ruled out and how \
-certain it is. Your thread works in one long turn, so now: true is usually what it needs; without it, it reads that \
-with its next turn.";
+/// How a thread's fork talks: it answers and reads what its thread asked for, and its thread works on.
+const ANSWER: &str = "Asked something, answer from what you know of your thread's work: your final message is the \
+answer. Your thread goes on meanwhile, and nothing said here changes its task. Asked to change your own work, say how \
+far it is and what the change would take: your bot puts it into your task once it is decided. When the user asked you \
+here, it is decided: say that your bot has to put it into the task. When you can't answer without someone else, ask \
+them with send_message: once everyone you asked has answered or failed, you get one turn with all of it. You can't hand \
+out or change work from here. What your thread asked for comes back here, and it waits for that: hand it the answer \
+with report_conclusion and now: true, in one call that says all it needs, with what was ruled out and how certain it \
+is. Hand on nothing, and your thread gets the answer as it came. Ask on first when the answer leaves open what it needs. \
+Anything else your thread should know goes to it the same way: it works in one long turn, so without now: true it reads \
+that only with its next one.";
 
 /// What a fork is asked once what its agent left running there ended, when it says nothing of that by itself.
 const RESTED: &str = "What you ran in the background here has ended, or was stopped with your agent. Check what it left \
@@ -85,6 +98,12 @@ pub(super) enum Lead<'a> {
     },
     /// Reports on work it handed out, a follow-up it set, or what it left running, for `question`.
     Work {
+        prompt: String,
+        question: Option<&'a Question>,
+    },
+    /// The user answered a card of its with this message, for `question`.
+    Choice {
+        answer: &'a str,
         prompt: String,
         question: Option<&'a Question>,
     },
@@ -222,8 +241,7 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
         levels.join(&brings);
     }
     let hold = hold.joined(Hold::message(stricter(brings.strictest(), raised)));
-    // A thread's fork writes to nobody else ([`ANSWER`]).
-    let asks_on = || !for_user && !me.is_thread() && conversation::is_with_unheld(hub, talk);
+    let asks_on = || !for_user && conversation::is_with_unheld(hub, talk);
     let goes_to = question.map(Question::place).or_else(|| asks_on().then(|| talk.id.clone()));
     let carries = goes_to.as_ref().map(|place| levels.besides(place).with(&Levels::of_others(acts_as)));
     let carries = carries.unwrap_or_default();
@@ -320,6 +338,7 @@ fn opening(hub: &Hub, talk: &BotConfig, me: &BotConfig, name: &str, with: &str) 
         out.push(ANSWER.to_owned());
     } else {
         out.push(TALK.to_owned());
+        out.push(CHANGE.to_owned());
         out.push(hand_on(memory::on(me)));
         out.push(format!(
             "You may answer from what you know of your own chat with the user: share what is needed here and no more. \
@@ -399,6 +418,7 @@ impl Lead<'_> {
         match self {
             Self::Asked(question) => question.entry == e.id,
             Self::Answers { replies, .. } => replies.iter().any(|reply| reply.brings(e)),
+            Self::Choice { answer, .. } => *answer == e.id,
             Self::User | Self::Work { .. } | Self::Made(_) => false,
         }
     }
@@ -430,7 +450,7 @@ impl Lead<'_> {
                 let end = end.data(format!("{}{caution}", goes_to(*question)).trim_start());
                 format!("{}\n\n{end}", lines.join("\n\n"))
             }
-            Self::Work { prompt, question } => {
+            Self::Work { prompt, question } | Self::Choice { prompt, question, .. } => {
                 let goes_to = goes_to(*question);
                 if goes_to.is_empty() { prompt.clone() } else { format!("{prompt}\n\n{}", goes_to.trim_start()) }
             }

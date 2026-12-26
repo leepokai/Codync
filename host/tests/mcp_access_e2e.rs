@@ -101,14 +101,11 @@ async fn an_app_at_ask_starts_follows_and_writes_to_a_thread_that_runs_no_freer_
     let result = row["result"].as_str().unwrap();
     assert!(result.starts_with("mode ") && !result.starts_with("mode agent-full-access"), "{result}");
 
-    // A message to it is the app's, framed as such for the agent; the same request id sends nothing more (the
-    // launch's id is another tool's: it sends).
-    // A thread that ended works again only when asked to.
-    let more = json!({"clientRequestId": "r1"});
-    let ended = refused("send_message", to(&thread, "and the docs", more)).await;
-    assert!(ended.contains("intent \"resume\""), "{ended}");
-    let first =
-        tool("send_message", to(&thread, "and the docs", json!({"intent": "resume", "clientRequestId": "r1"}))).await;
+    // New words for its work are the app's, framed as such for the agent, and the thread that ended works again; the same
+    // request id gives nothing more (the launch's id is another tool's: it gives).
+    let words = json!({"text": "and the docs", "clientRequestId": "r1"});
+    let first = tool("thread_update", with(&thread, words)).await;
+    assert_eq!(first["state"], "ended", "{first}");
     // The retry comes from a session that still has the tool list from before the rename.
     let second = tool("thread_send", with(&thread, json!({"message": "and the docs", "clientRequestId": "r1"}))).await;
     assert!(first["replayed"] == false && first["entryId"].is_string(), "{first}");
@@ -182,7 +179,7 @@ async fn an_apps_answer_to_a_choice_is_marked_as_the_apps_never_the_users_words(
     }
     let card = tool("thread_pending", thread.clone()).await["pending"][0].clone();
     // What the app writes in the thread is no answer of the user's, even when it names an option: the card stays open.
-    tool("send_message", to(&thread, "Left", json!({"clientRequestId": "not-an-answer"}))).await;
+    tool("thread_update", with(&thread, json!({"text": "Left", "clientRequestId": "not-an-answer"}))).await;
     let still = tool("thread_pending", thread.clone()).await["pending"][0].clone();
     assert_eq!(still["requestId"], card["requestId"], "{still}");
     let answer = with(&thread, json!({"action": "answer", "requestId": card["requestId"], "option": "Right"}));
@@ -287,7 +284,7 @@ async fn a_message_an_app_holds_lower_in_its_own_thread_says_its_turn_was_lowere
     let id = thread["taskId"].as_str().expect("a task id").to_owned();
     for (words, more) in [("one", json!({"accessLimit": "ask"})), ("two", json!({}))] {
         task(&host, &bot, &id, |t| t["status"] == "done").await;
-        tool("send_message", to(&thread, words, with(&json!({"intent": "resume"}), more))).await;
+        tool("thread_update", with(&thread, with(&json!({"text": words}), more))).await;
     }
     let done = |t: &Value| t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains("two"));
     let ended = task(&host, &bot, &id, done).await;
@@ -297,6 +294,8 @@ async fn a_message_an_app_holds_lower_in_its_own_thread_says_its_turn_was_lowere
         entries.iter().find(|e| e["data"]["text"] == words).expect("the app's message")["data"]["held"].clone()
     };
     assert_eq!((held("one"), held("two")), (json!("ask"), Value::Null));
+    let one = entries.iter().find(|e| e["data"]["text"] == "one").expect("the app's message");
+    assert_eq!(one["data"]["readByAgent"], true, "a session that starts anew may be told it: {one}");
 
     // The capsule names the app once, and in their conversation what the thread came to is the thread's.
     let link = entries.iter().find(|e| e["data"]["conversation"].is_object()).expect("a capsule");
@@ -318,7 +317,7 @@ async fn app_all_threads(host: &Host, label: &str, access: &str) -> (String, Val
 }
 
 /// An app at Ask writes to the user's thread on a Bypass bot: its side session answers, held to Ask, while the thread's
-/// own turn goes on free; the app can neither steer nor restart it.
+/// own turn goes on free; the app can't change its work.
 #[tokio::test]
 async fn the_side_session_of_a_thread_an_app_didnt_start_answers_it() {
     let host = Host::start().await;
@@ -335,10 +334,9 @@ async fn the_side_session_of_a_thread_an_app_didnt_start_answers_it() {
 
     assert!(refused(&reader, to(&thread, "hi", json!({}))).await.contains("capability_denied"));
     assert!(refused(&narrow, to(&thread, "hi", json!({}))).await.contains("not_found"), "it doesn't see it");
-    for more in [json!({"now": true}), json!({"intent": "resume"})] {
-        let why = refused(&token, to(&thread, "hi", more)).await;
-        assert!(why.contains("only steer or restart a thread you started"), "{why}");
-    }
+    let update = with(&thread, json!({"text": "hi"}));
+    let why = host.refused("agentCall", call(&token, "thread_update", update)).await;
+    assert!(why.contains("only change the work of a thread you started"), "{why}");
     let sent = host
         .call(
             "agentCall",
@@ -358,6 +356,16 @@ async fn the_side_session_of_a_thread_an_app_didnt_start_answers_it() {
     assert!(answer["reply"].as_str().is_some_and(|b| b.contains("what will you change?")), "{answer}");
     let side = session_modes(&host, &bot, "<outside_app");
     assert_eq!(side.last().map(String::as_str), Some("default"), "its side session was held to Ask: {side:?}");
+    // The name this tool had asks a thread another app started too: only its own takes words for its work.
+    let (other, _) = app_all_threads(&host, "AppY", "allow").await;
+    let launch = json!({"botId": bot, "message": "Theirs"});
+    let theirs = host.call("agentCall", call(&other, "thread_launch", launch)).await["thread"].clone();
+    task(&host, &bot, theirs["taskId"].as_str().expect("a task id"), |t| t["status"] == "done").await;
+    let old = call(&token, "thread_send", with(&theirs, json!({"message": "which branch?"})));
+    assert!(
+        host.refused("agentCall", old).await.contains("has ended"),
+        "it is asked, as any thread that isn't its own"
+    );
     let working = task(&host, &bot, &id, |t| t["status"] == "working").await;
 
     // The thread shows a capsule that leads to their conversation, and none of its words as a message of its own.
@@ -374,7 +382,7 @@ async fn the_side_session_of_a_thread_an_app_didnt_start_answers_it() {
     assert_eq!(own.last().map(String::as_str), Some("bypassPermissions"), "{own:?}");
     assert!(refused(&token, to(&thread, "and now?", json!({}))).await.contains("has ended"));
     let old = host.refused("agentCall", call(&token, "thread_send", with(&thread, json!({"message": "again"})))).await;
-    assert!(old.contains("only steer or restart a thread you started"), "nor under the old name: {old}");
+    assert!(old.contains("has ended"), "nor under the old name: {old}");
 }
 
 #[tokio::test]
@@ -399,8 +407,8 @@ async fn a_stricter_steer_waits_for_its_own_held_turn_whose_card_offers_no_alway
     }
 
     // A call X itself holds to Ask, for the running Bypass turn: must wait, neither joining nor interrupting.
-    let args = to(&started, "PERMISSION PERM_ALWAYS", json!({"now": true, "accessLimit": "ask"}));
-    host.call("agentCall", call(&token_x, "send_message", args)).await;
+    let args = with(&started, json!({"text": "PERMISSION PERM_ALWAYS", "accessLimit": "ask"}));
+    host.call("agentCall", call(&token_x, "thread_update", args)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let still_working = task(&host, &bot, &id, |t| t["status"] == "working").await;
     assert_eq!(still_working["status"], "working");
@@ -435,6 +443,39 @@ async fn a_stricter_steer_waits_for_its_own_held_turn_whose_card_offers_no_alway
     let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread_id, "limit": 50})).await;
     let text = entries.to_string();
     assert!(!text.contains("joined PERMISSION"), "Ask message never joined the Bypass turn: {text}");
+}
+
+/// What the user took back of an app's words stays gone when the work is stopped and tried again in a new thread.
+#[tokio::test]
+async fn an_apps_message_the_user_removed_never_comes_back_with_the_work() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
+    let (token, _) = app(&host, "AppX", "allow").await;
+    let tool = async |name: &str, arguments: Value| host.call("agentCall", call(&token, name, arguments)).await;
+    let launch = json!({"botId": bot, "message": "HOLD:first", "approval": "allow", "mode": "bypassPermissions"});
+    let thread = tool("thread_launch", launch).await["thread"].clone();
+    let id = thread["taskId"].as_str().expect("a task id").to_owned();
+    let of_task = json!({"botId": bot, "taskId": id});
+    let old = task(&host, &bot, &id, |t| t["status"] == "working").await["thread"].clone();
+    let mut sent = Vec::new();
+    for words in ["wrong words", "right words"] {
+        let update = tool("thread_update", with(&thread, json!({"text": words, "accessLimit": "ask"}))).await;
+        sent.push(update["entryId"].clone());
+    }
+    let back = host.call("recallQueued", with(&of_task, json!({"entryId": sent[0]}))).await;
+    assert_eq!(back["text"], "wrong words", "{back}");
+    host.call("stopWork", of_task.clone()).await;
+    task(&host, &bot, &id, |t| t["status"] == "stopped").await;
+    std::fs::write(host.workspace(&bot).join("release-first"), "").expect("release");
+
+    host.call("retryWork", of_task).await;
+    let done = task(&host, &bot, &id, |t| {
+        t["status"] == "done" && t["result"].as_str().is_some_and(|result| result.contains("right words"))
+    })
+    .await;
+    assert_ne!(done["thread"], old, "it started over");
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": done["thread"], "limit": 50})).await;
+    assert!(!entries.to_string().contains("wrong words"), "{entries}");
 }
 
 #[tokio::test]
@@ -476,8 +517,8 @@ async fn a_host_restart_mid_held_turn_resumes_held_and_the_next_turn_runs_free()
     task(&host, &bot, &id, |t| t["status"] == "done").await;
 
     // A message X itself holds to Ask, which holds mid-turn.
-    let args = to(&started, "HOLD:cut", json!({"intent": "resume", "accessLimit": "ask"}));
-    let sent = host.call("agentCall", call(&token_x, "send_message", args)).await;
+    let args = with(&started, json!({"text": "HOLD:cut", "accessLimit": "ask"}));
+    let sent = host.call("agentCall", call(&token_x, "thread_update", args)).await;
     let deadline = Instant::now() + Duration::from_secs(20);
     let prompts_path = host.workspace(&bot).join("prompts.jsonl");
     while !std::fs::read_to_string(&prompts_path).unwrap_or_default().contains("HOLD:cut") {
@@ -695,15 +736,15 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     let talks = talks.filter(|b| b["conversation"]["peer"]["name"] == "AppX" && b["members"] == json!([bo]));
     assert_eq!(talks.count(), 1);
 
-    // Closed to X, Bo hears nothing; and the owner is addressed as coordinator.
+    // Closed to X, Bo hears nothing; the thread's own bot, open to X, is asked like any other.
     rule(&host, "read").await;
     // A word nothing else puts in Bo's prompts.
     let id = launch(&host, format!("BOTQ:{bo} quokka-417;")).await;
     let refused = result(&host, &id, "Refused:").await;
     assert!(refused.contains("access rules don't let this thread's app message Bo"), "{refused}");
     let id = launch(&host, format!("BOTQ:{mika} hello;")).await;
-    let own = result(&host, &id, "Refused:").await;
-    assert!(own.contains("your own bot") && own.contains("coordinator"), "{own}");
+    let own = result(&host, &id, "Heard bot:").await;
+    assert!(own.contains("Chat: hello"), "{own}");
     assert!(!std::fs::read_to_string(host.workspace(&bo).join("prompts.jsonl")).expect("read").contains("quokka-417"));
 
     // A host restart cuts Bo's work off: Bo goes on with it, told so, and the thread that waits for it has its answer.
@@ -717,7 +758,7 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     task(&host, &mika, &id, |t| t["awaiting"] == "bot").await;
     host.restart(|_| {}).await;
     let cut = result(&host, &id, "Heard bot:").await;
-    assert!(cut.contains("replied to your send_message request") && cut.contains("Codync restarted"), "{cut}");
+    assert!(cut.contains("answered your message") && cut.contains("Codync restarted"), "{cut}");
 }
 
 /// The modes of the session of `bot`'s agent that first heard `words`, in order.

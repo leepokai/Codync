@@ -83,6 +83,7 @@ impl App {
             }
             Reply::ThreadEntries(thread) => self.thread_fetched(&thread, Ok(&v)),
             Reply::Plan(task) => self.plan_read(&task, Ok(&v)),
+            Reply::TaskWords(task) => self.task_words_read(&task, Ok(&v)),
             Reply::ThreadSent(task) => self.thread_sent(&task, Ok(())),
             Reply::DevServerLogs(id) => {
                 let text = v["text"].as_str().unwrap_or_default().to_owned();
@@ -404,6 +405,7 @@ impl App {
             }
             Reply::ThreadEntries(thread) => self.thread_fetched(thread, Err(e)),
             Reply::Plan(task) => self.plan_read(task, Err(&e)),
+            Reply::TaskWords(task) => self.task_words_read(task, Err(&e)),
             Reply::ThreadSent(task) => self.thread_sent(task, Err(e)),
             Reply::DevServerLogs(id) => self.dev_server_logs(id, Err(e)),
             Reply::SkillDetails(id) => {

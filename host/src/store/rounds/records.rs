@@ -82,6 +82,9 @@ pub struct News {
     /// How far into its chain it is (`limit::hops`).
     #[serde(default)]
     pub hops: u8,
+    /// It answers what the home, a thread, asked in a turn of its own: what holds the turn that reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Holds>,
     /// A turn of the home has it, and hasn't ended.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reading: bool,
@@ -100,9 +103,21 @@ impl News {
             level,
             work: false,
             hops: 0,
+            answers: None,
             reading: false,
         }
     }
+}
+
+/// What holds the turn of a thread that reads the answer to its own question, as a message of whoever answered would.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Holds {
+    /// What the turn carries on.
+    pub level: Access,
+    /// This computer's own row holds it too, as that is when the turn begins.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_row: bool,
 }
 
 /// How something comes home.
@@ -494,6 +509,47 @@ impl Change<'_> {
     /// The capsules of task `task` say how its work stands, and its `title`.
     pub fn show_work(&mut self, task: &str, title: &str, work: Work) -> Result<()> {
         self.show_on(&of_work(task), &json!({"state": work.word(), "title": title}))
+    }
+
+    /// Task `task` goes by `title` now: its capsules, what a home is still to read of it, and the rounds its reports
+    /// opened or were read in, with their dividers.
+    pub fn rename_work(&mut self, task: &str, title: &str) -> Result<()> {
+        let id = of_work(task);
+        self.show_on(&id, &json!({"title": title}))?;
+        for mut record in self.records(&id)? {
+            record.news.iter_mut().filter(|news| news.work).for_each(|news| title.clone_into(&mut news.from));
+            self.save_record(&record)?;
+        }
+        // The ones that name it anywhere: no index has it, and a rename is rare.
+        let sql = "SELECT data FROM rounds WHERE instr(data, ?1) > 0";
+        let rounds: Vec<Round> = super::all(self.tx, sql, [json!(task).to_string()])?;
+        for mut round in rounds {
+            let sides = round.sides.values_mut().flat_map(|side| {
+                side.reported.iter_mut().chain(side.owed.iter_mut().filter_map(|owed| owed.report.as_mut()))
+            });
+            let named = round.work.iter_mut().chain(sides).filter(|report| report.task == task);
+            named.for_each(|report| title.clone_into(&mut report.title));
+            self.save_round(&round)?;
+        }
+        Ok(())
+    }
+
+    /// The other side of `page` goes by `name` to `home` now: its capsules there, and what it is still to read.
+    pub fn rename_side(&mut self, home: &str, page: &str, name: &str) -> Result<()> {
+        for mut record in rows(self.tx, "SELECT data FROM records WHERE home = ?1 AND page = ?2", [home, page])? {
+            if let Some(capsule) = &record.capsule {
+                self.edit(capsule, |data| {
+                    let changed = put(&mut data["conversation"], &json!({"name": name}));
+                    if changed && data["from"] != "host" {
+                        data["text"] = line(&data["conversation"]).into();
+                    }
+                    changed
+                })?;
+            }
+            record.news.iter_mut().for_each(|news| name.clone_into(&mut news.from));
+            self.save_record(&record)?;
+        }
+        Ok(())
     }
 
     fn show_on(&mut self, id: &str, shows: &Value) -> Result<()> {

@@ -207,22 +207,23 @@ pub fn of_result(hub: &Arc<Hub>, p: &Principal, tool: &str, args: &Value, made: 
             let note = format!("Thread started (botId {bot}, taskId {task}): thread_read reads its steps.");
             (Work::Thread { bot, task }, String::new(), note)
         }
-        SEND => {
+        // Into the work of its own thread, whose end answers it.
+        "thread_update" => {
             let (Some(bot), Some(task)) = (named(&made["thread"]["botId"]), named(&made["thread"]["taskId"])) else {
                 return Ok(made);
             };
-            if let Some(entry) = named(&made["entryId"]) {
-                // Into its own thread, whose end answers it.
-                if external::target(hub, &bot, &task).is_none_or(|t| t.status.ended()) {
-                    return Ok(made);
-                }
-                (Work::Thread { bot, task }, entry, "Message sent: the thread works on it.".to_owned())
-            } else {
-                let (Some(request), Some(inbox)) = (named(&made["requestId"]), &p.inbox) else { return Ok(made) };
-                let note = format!("Sent to {}: the task ends with its reply.", made["name"].as_str().unwrap_or("it"));
-                let (asker, mailbox) = (inbox.asker.clone(), inbox.mailbox.clone());
-                (Work::Letter { request, asker, mailbox }, String::new(), note)
+            if external::target(hub, &bot, &task).is_none_or(|t| t.status.ended()) {
+                return Ok(made);
             }
+            // Words that wait with the task are no message yet: the request tells them apart.
+            let entry = named(&made["entryId"]).or_else(|| named(&made["requestId"])).unwrap_or_default();
+            (Work::Thread { bot, task }, entry, "The thread has it: the task ends with its work.".to_owned())
+        }
+        SEND => {
+            let (Some(request), Some(inbox)) = (named(&made["requestId"]), &p.inbox) else { return Ok(made) };
+            let note = format!("Sent to {}: the task ends with its reply.", made["name"].as_str().unwrap_or("it"));
+            let (asker, mailbox) = (inbox.asker.clone(), inbox.mailbox.clone());
+            (Work::Letter { request, asker, mailbox }, String::new(), note)
         }
         "routine_run" => {
             let (Some(bot), Some(run)) = (named(&args["botId"]), named(&made["run"]["run"]["id"])) else {

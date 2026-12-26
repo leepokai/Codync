@@ -5,9 +5,8 @@
 //! these is a bug: nothing would ever move it (`thread_phase_invalid`).
 
 use super::tasks::{Status, Task};
-use crate::chat::rounds;
+use crate::chat::rounds::{self, WaitsFor};
 use crate::hub::{BotStatus, Hub};
-use crate::store::rounds::Via;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -33,9 +32,9 @@ pub enum Phase {
 pub enum Await {
     /// A card or a sign-in in the bot's chat.
     User,
-    /// Its `ask_chat` question, while its call waits for the bot's answer.
+    /// Its bot's answer to what it asked.
     Chat,
-    /// Another bot's answer to a routine run's `send_message` (`thread_reply`).
+    /// The answer of another bot, or of another thread.
     Bot,
     /// Its turn waits to go out again: a usage limit's reset, the network.
     Resend,
@@ -49,7 +48,7 @@ pub enum Next {
     Thread,
     /// The user's: a card or a sign-in.
     User,
-    /// The bot's chat: a question to answer.
+    /// Its bot's: a question to answer.
     Chat,
     /// Another bot's: a request to answer.
     OtherBot,
@@ -131,7 +130,7 @@ impl Phase {
 pub struct Facts {
     pub settling: bool,
     pub needs_user: bool,
-    /// Its question to its bot (`ask_chat`) waits for the answer.
+    /// Its question to its bot waits for the answer.
     pub asked: bool,
     pub resend: bool,
     pub turn: bool,
@@ -169,14 +168,14 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
 }
 
 /// [`of`] one of many tasks, by what every thread waits for ([`rounds::waiting`]).
-pub(super) fn among(hub: &Hub, task: &Task, waiting: &HashMap<String, Vec<Via>>) -> Option<Phase> {
+pub(super) fn among(hub: &Hub, task: &Task, waiting: &HashMap<String, Vec<WaitsFor>>) -> Option<Phase> {
     if task.status != Status::Working {
         return None;
     }
     let thread = task.thread.as_deref()?;
     let rt = hub.runtime(thread);
     let waited = waiting.get(thread).map_or(&[][..], Vec::as_slice);
-    let from_chat = |via: &Via| *via == Via::AskChat;
+    let from_chat = |whom: &WaitsFor| *whom == WaitsFor::ItsBot;
     decide(Facts {
         settling: task.settling.is_some(),
         needs_user: super::tasks::thread_asks_user(hub, thread),

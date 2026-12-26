@@ -32,6 +32,19 @@ internal suspend fun AppStore.loadThread(botId: String, threadId: String) {
 }
 
 /**
+ * What [botId]'s task [taskId] was handed out with and what was said about it since; [opened] when its details have just
+ * been opened. Throws what the computer said, and for an answer this app can't read.
+ */
+internal suspend fun AppStore.taskWords(botId: String, taskId: String, opened: Boolean): TaskWords {
+    val request = buildJsonObject {
+        put("botId", botId)
+        put("taskId", taskId)
+        put("opened", opened)
+    }
+    return TaskWords.decode(hostCall("taskWords", request, 20_000)) ?: throw IllegalStateException("Couldn't complete the action.")
+}
+
+/**
  * Plan thread [taskId]'s plan (`readPlan`): the latest, or [version], with every version listed. Throws what the computer
  * said ("no plan saved yet" before its first save, [isNoPlanYet]), and for an answer this app can't read.
  */

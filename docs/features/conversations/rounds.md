@@ -15,7 +15,8 @@ next side speaks, and the long turn goes on beside it.
 | A question | To its recipient |
 | Answers | To the fork that asked, once nobody has a turn left for anything it asked for the same thing |
 | Reports | To the fork that handed the work out; what comes back for one question before its turn is one turn |
-| A follow-up | To the fork that set it |
+| A follow-up, the user's choice on a [card](cards.md) | To the fork that set it |
+| A turn that looks stuck ([watchdog](../work.md#watchdog)) | To the fork of whoever handed out that work, or asked |
 | What its agent left running | To the fork whose agent it was, once that ended |
 
 ## When a round is over

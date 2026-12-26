@@ -1,58 +1,37 @@
-//! Display copies of real deliveries. Store notices so unread prompt history never replays them.
+//! What a thread reported, copied to the page of whoever handed its work out: a notice, so unread prompt history never
+//! replays it. The brief and what was said since are the task's own (`later`), never copied.
 use super::external::{Asked, StartedBy};
 use super::tasks::{self, Status};
-use super::{Report, Task, level, thread_reply};
+use super::{Report, Task, level, names};
 use crate::{
     chat::team::{RequestStatus, conversation},
     hub::Hub,
-    store::{BotConfig, Entry, EntryKind, Lane, rounds::records::of_work},
+    store::{BotConfig, EntryKind, Lane, rounds::records::of_work},
 };
 use anyhow::Result;
 use codync_network::Access;
 use serde_json::{Value, json};
 
-pub(super) fn incoming(hub: &Hub, thread: &BotConfig, task: &Task, data: &mut Value) -> Result<Option<String>> {
-    if task.chat.group().is_some() || !task.source.is_bot() {
-        return Ok(None);
+/// What `task`'s bot has `thread` told in `data` leads to their conversation: a word of its bot's, never one of the
+/// talks that brought nothing.
+pub(super) fn from_bot(hub: &Hub, thread: &BotConfig, task: &Task, data: &mut Value) -> Result<()> {
+    if task.chat.group().is_none() && task.source.is_bot() {
+        let owner = thread.owner();
+        let talk = conversation::handed(hub, owner, &thread.id, &task.id)?;
+        data["conversation"] = json!({"id": talk.id, "name": hub.bot_name(owner), "brought": true});
     }
-    let owner = thread.owner();
-    let talk = conversation::handed(hub, owner, &thread.id, &task.id)?;
-    // Its bot's words, handed out or passed on: never one of the talks that brought nothing.
-    data["conversation"] = json!({"id": talk.id, "name": hub.bot_name(owner), "brought": true});
-    Ok(Some(talk.id))
-}
-
-pub(super) fn mirror(
-    hub: &Hub,
-    group: &str,
-    author: &str,
-    source: &str,
-    kind: &str,
-    text: &str,
-    access: Access,
-) -> Result<()> {
-    let mut data = json!({"author":author,"exchange":kind,"text":text});
-    level::stamp(&mut data, access);
-    thread_reply::sign(hub, author, &mut data);
-    let key = format!("exchange:{group}:{kind}:{source}");
-    hub.add_entry_once(&key, &Lane::main(group), EntryKind::Notice, hub.store.max_turn(group) + 1, &data).inspect_err(
-        |_| {
-            let props = json!({"kind":kind});
-            crate::analytics::capture(
-                hub,
-                crate::analytics::Event::ExchangeRecordFailed,
-                props.as_object().cloned().unwrap_or_default(),
-            );
-        },
-    )?;
     Ok(())
 }
 
-pub(super) fn assigned(hub: &Hub, group: &str, bot: &str, task: &Task) -> Result<()> {
-    mirror(hub, group, bot, &task.id, "assignment", &task.brief, Access::Allow)?;
-    for (i, text) in task.relayed.iter().enumerate() {
-        mirror(hub, group, bot, &format!("{}:{i}", task.id), "followup", text, Access::Allow)?;
-    }
+/// Puts what `thread` reported (`source`: which report) on `page`, once.
+fn mirror(hub: &Hub, page: &str, thread: &str, source: &str, text: &str, access: Access) -> Result<()> {
+    let mut data = json!({"author": thread, "exchange": "report", "text": text});
+    level::stamp(&mut data, access);
+    names::sign(hub, thread, &mut data);
+    let key = format!("exchange:{page}:report:{source}");
+    hub.add_entry_once(&key, &Lane::main(page), EntryKind::Notice, hub.store.max_turn(page) + 1, &data).inspect_err(
+        |_| crate::analytics::capture(hub, crate::analytics::Event::ExchangeRecordFailed, serde_json::Map::new()),
+    )?;
     Ok(())
 }
 
@@ -65,7 +44,7 @@ pub(super) fn reported(hub: &Hub, group: &str, task: &Task, report: &Report) -> 
         };
         // Handed out again after a restart, it is there already.
         let source = format!("{}:{}", task.id, report.at);
-        mirror(hub, group, thread, &source, "report", &words, report.access())?;
+        mirror(hub, group, thread, &source, &words, report.access())?;
     }
     Ok(())
 }
@@ -82,16 +61,15 @@ fn with_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &Task) -> Resul
     Ok(talk)
 }
 
-/// App `by`'s message `entry` in the thread `thread` it started (`kind`: what started it, or more) is one of their
-/// conversation. A display copy: the thread has the words, so one that can't be kept is only logged.
-pub(super) fn app_wrote(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &Task, kind: &str, entry: &Entry) {
-    let text = entry.data["text"].as_str().unwrap_or_default();
-    let kept = with_app(hub, thread, by, task).and_then(|talk| {
-        let author = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()).map_or("", |peer| &peer.id);
-        mirror(hub, &talk.id, author, &entry.id, kind, text, by.level.ceiling())
-    });
-    if let Err(error) = kept {
-        tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't record an app's words to its thread");
+/// The conversation of app `by` with `thread`, which it started on `task`, is there from the start ([`with_app`]). The
+/// thread works without it, so one that can't be opened is only logged.
+pub(super) fn opened_by_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &Task) {
+    if let Err(error) = with_app(hub, thread, by, task) {
+        tracing::warn!(
+            task = task.id,
+            error = format!("{error:#}"),
+            "couldn't open an app's conversation with its thread"
+        );
     }
 }
 
@@ -124,7 +102,7 @@ pub(super) fn app_ended(hub: &Hub, bot: &str, task: &Task) {
         format!("{}:{}", task.id, task.ended_at.unwrap_or(task.created_at))
     };
     let kept = conversation::with_app(hub, &thread, by, &task.id)
-        .and_then(|talk| mirror(hub, &talk.id, &thread.id, &source, "report", &words, by.level.ceiling()));
+        .and_then(|talk| mirror(hub, &talk.id, &thread.id, &source, &words, by.level.ceiling()));
     if let Err(error) = kept {
         tracing::warn!(bot, task = task.id, error = format!("{error:#}"), "couldn't record how an app's thread ended");
     }
@@ -191,7 +169,7 @@ mod tests {
         assert_eq!(meta["counterparts"]["a"], "#1425 docs cleanup");
         assert_eq!(meta["counterparts"]["t"], "Bot");
         for _ in 0..2 {
-            mirror(&hub, &talk.id, "t", "task:1", "report", "done", Access::Ask).unwrap();
+            mirror(&hub, &talk.id, "t", "task:1", "done", Access::Ask).unwrap();
         }
         let rows = hub.store.history(&talk.id, i64::MAX, 20).unwrap();
         assert_eq!(rows.len(), 1);
@@ -214,7 +192,7 @@ mod tests {
         let task = json!({"id":"task","title":"Docs cleanup","brief":"docs","status":"done","order":1,"createdAt":0,"endedAt":5,"thread":"t"});
         hub.store.kv_set_json("work.a", &json!([task])).unwrap();
         let talk = conversation::handed(&hub, "a", "t", "task").unwrap();
-        mirror(&hub, &talk.id, "t", "task:5", "report", "done", Access::Allow).unwrap();
+        mirror(&hub, &talk.id, "t", "task:5", "done", Access::Allow).unwrap();
         let mut row = hub.store.history(&talk.id, i64::MAX, 20).unwrap().remove(0);
         let named = json!({"taskId":"task","title":"Docs cleanup","botId":"a"});
         assert_eq!(row.data["fromThread"], named);

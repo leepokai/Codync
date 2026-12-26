@@ -67,7 +67,7 @@ pub fn declared(tool: &str, args: &Value) -> Option<(Class, Option<Scope>)> {
         "thread_pending" if args["action"] == "answer" => (C::WritesThreads, Some(S::Threads)),
         "thread_list" | "thread_wait" | "thread_read" | "thread_pending" => (C::Reads, Some(S::Threads)),
         "thread_launch" => (C::StartsThreads, Some(S::Threads)),
-        "thread_steer" | "thread_interrupt" => (C::WritesThreads, Some(S::Threads)),
+        "thread_update" | "thread_steer" | "thread_interrupt" => (C::WritesThreads, Some(S::Threads)),
         "routine_list" => (C::Reads, Some(S::Routines)),
         "routine_run" => (C::WritesOwnerWork, Some(S::Routines)),
         "workflow_list" => (C::Reads, Some(S::Workflows)),
@@ -239,7 +239,9 @@ mod tests {
     #[test]
     fn a_read_only_app_is_refused_every_write_before_anything_else() {
         let all = [Scope::Threads, Scope::Routines, Scope::Workflows];
-        for tool in ["thread_launch", "thread_steer", "thread_interrupt", "routine_run", "workflow_run"] {
+        for tool in
+            ["thread_launch", "thread_update", "thread_steer", "thread_interrupt", "routine_run", "workflow_run"]
+        {
             let refused = admit(tool, &json!({}), Level::Read, &all).err().expect("refused");
             let code = refused.downcast_ref::<Refusal>().expect("a refusal").code;
             assert_eq!(code, Code::CapabilityDenied, "{tool}");

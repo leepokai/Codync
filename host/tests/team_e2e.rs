@@ -280,10 +280,10 @@ async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
     assert_eq!(told.len(), 2, "asked once, then told to go on: {told:?}");
     assert!(told[1].as_str().unwrap().contains("Codync restarted"), "{told:?}");
     let heard = host.prompts("lead");
-    let heard = heard.iter().filter_map(Value::as_str).filter(|p| p.contains("replied to your send_message request"));
+    let heard = heard.iter().filter_map(Value::as_str).filter(|p| p.contains("answered your message"));
     let heard: Vec<&str> = heard.collect();
     assert_eq!(heard.len(), 1, "{heard:?}");
-    assert!(heard[0].contains("not the user's words") && !heard[0].contains("bot_replies"), "{heard:?}");
+    assert!(heard[0].contains("Carry on with your task"), "{heard:?}");
 }
 
 #[tokio::test]

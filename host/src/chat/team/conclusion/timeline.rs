@@ -16,14 +16,6 @@ fn long(text: &str) -> bool {
 /// The same for history, a reconnect and live updates.
 pub fn wire(store: &Store, e: &Entry) -> Value {
     let mut v = json!(e);
-    // A forwarded message was posted before its display copy. Its immutable row ID links the two.
-    if e.kind == EntryKind::User.as_str()
-        && e.data["relay"] == true
-        && e.data["conversationAnchor"].is_null()
-        && let Some(group) = e.data["conversation"]["id"].as_str()
-    {
-        v["data"]["conversationAnchor"] = format!("exchange:{group}:followup:{}", e.id).into();
-    }
     if e.kind == EntryKind::Notice.as_str() && e.data["exchange"].is_string() {
         v["kind"] = EntryKind::Agent.as_str().into();
         v["data"]["final"] = true.into();
@@ -32,13 +24,13 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
         && e.data["fromThread"].is_null()
         && let Some(author) = e.data["author"].as_str().filter(|author| *author != e.bot_id)
     {
-        work::thread_reply::sign_saved(store, author, &mut v["data"]);
+        work::names::sign_saved(store, author, &mut v["data"]);
     }
     if v["data"]["fromThread"].is_object()
         && let Some(author) = e.data["author"].as_str()
         && let Some(talk) = conversation::get(store, &e.bot_id)
     {
-        work::peer::hide_title(store, &talk, author, &mut v["data"]["fromThread"]);
+        work::names::hide_title(store, &talk, author, &mut v["data"]["fromThread"]);
     }
     if v["kind"] == "agent"
         && v["data"]["final"] == true

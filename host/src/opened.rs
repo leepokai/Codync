@@ -3,10 +3,11 @@
 //! (`remote_work::paths::real`), as the check read it.
 
 use anyhow::{Context as _, Result, ensure};
+use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _, OpenOptionsSyncExt as _};
 use cap_std::ambient_authority;
-use cap_std::fs::Dir;
+use cap_std::fs::{Dir, OpenOptions};
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// Opens the plain file at `path`, for reading.
 pub(crate) fn file(path: &Path) -> Result<File> {
@@ -35,6 +36,26 @@ pub(crate) fn folder(path: &Path) -> Result<Dir> {
     let dir = dir.open_dir(rest).context("opening the folder")?;
     same(&dir.try_clone()?.into_std_file(), path)?;
     Ok(dir)
+}
+
+/// The folder `path` in `root`, none of it a link (`root` itself may be reached through one); `make`: made where it is
+/// missing.
+pub(crate) fn inside(root: &Path, path: &Path, make: bool) -> std::io::Result<Dir> {
+    let mut dir = Dir::open_ambient_dir(root, ambient_authority())?;
+    for part in path.components().filter(|part| *part != Component::CurDir) {
+        let Component::Normal(name) = part else { return Err(std::io::ErrorKind::InvalidInput.into()) };
+        if make && dir.symlink_metadata(name).is_err() {
+            dir.create_dir(name)?;
+        }
+        dir = dir.open_dir_nofollow(name)?;
+    }
+    Ok(dir)
+}
+
+/// Opens the plain file `name` of the open folder `dir`, never a link, as `options` say.
+pub(crate) fn plain(dir: &Dir, name: &Path, options: &mut OpenOptions) -> std::io::Result<File> {
+    let file = dir.open_with(name, options.follow(FollowSymlinks::No).nonblock(true))?.into_std();
+    if file.metadata()?.is_file() { Ok(file) } else { Err(std::io::Error::other("not a plain file")) }
 }
 
 /// Fails unless `file` is what was at the real path `path`.

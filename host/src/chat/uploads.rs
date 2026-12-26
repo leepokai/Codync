@@ -2,9 +2,11 @@
 //! message at 1 MiB), then names the uploads in `send`; the agent gets their paths.
 
 use crate::agent::workspace;
+use crate::opened;
 use crate::service;
 use crate::store::BotConfig;
 use anyhow::{Context as _, Result, bail};
+use cap_std::fs::{Dir, OpenOptions};
 use serde_json::{Value, json};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -29,6 +31,17 @@ fn dir(root: &Path, upload: &str) -> Result<PathBuf> {
     Ok(root.join(upload.to_ascii_lowercase()))
 }
 
+/// [`dir`] held open, no link on the way: the folder is the bot's own, where it may put one. `make`: made where it is
+/// missing.
+fn held(root: &Path, upload: &str, make: bool) -> Result<Dir> {
+    let dir = dir(root, upload)?;
+    let home = root.parent().context("uploads have a folder")?;
+    if make {
+        std::fs::create_dir_all(home)?;
+    }
+    Ok(opened::inside(home, dir.strip_prefix(home)?, make)?)
+}
+
 /// The file's own name only: no folders, no hidden or empty names.
 fn clean_name(name: &str) -> Result<String> {
     let name = name.rsplit(['/', '\\']).next().unwrap_or_default().trim();
@@ -41,22 +54,21 @@ fn clean_name(name: &str) -> Result<String> {
 /// Appends one chunk at `offset`. A repeated chunk (a retry) is accepted as is.
 /// Returns the attachment once `done`.
 pub fn append(root: &Path, upload: &str, name: &str, offset: u64, data: &[u8], done: bool) -> Result<Option<Value>> {
-    let dir = dir(root, upload)?;
-    let path = dir.join(clean_name(name)?);
-    std::fs::create_dir_all(&dir).context("creating the upload folder")?;
-    let len = std::fs::metadata(&path).map_or(0, |m| m.len());
+    let file_name = clean_name(name)?;
+    let dir = held(root, upload, true).context("creating the upload folder")?;
+    let len = dir.symlink_metadata(&file_name).map_or(0, |m| m.len());
     let end = offset + data.len() as u64;
     if end > MAX_FILE {
         bail!("{name} is larger than {} MB.", MAX_FILE / 1024 / 1024);
     }
     if offset == len {
-        let mut file =
-            std::fs::OpenOptions::new().create(true).append(true).open(&path).context("opening the upload")?;
+        let mut file = opened::plain(&dir, Path::new(&file_name), OpenOptions::new().create(true).append(true))
+            .context("opening the upload")?;
         file.write_all(data).context("writing the upload")?;
     } else if end != len {
         bail!("upload out of order: at {len}, got {offset}");
     }
-    Ok(done.then(|| json!({"id": upload, "name": path.file_name().map(|n| n.to_string_lossy()), "size": end})))
+    Ok(done.then(|| json!({"id": upload, "name": file_name, "size": end})))
 }
 
 /// A finished upload: its path and chat metadata.
@@ -109,9 +121,15 @@ pub fn copy(from: &Path, to: &Path, meta: &Value) -> Result<()> {
     let (Some(source), Some(target)) = (path_of(from, meta), path_of(to, meta)) else { bail!("invalid upload") };
     // A thread working in its bot's own folder has the bot's uploads.
     if source != target {
-        std::fs::create_dir_all(target.parent().context("an upload has a folder")?)
-            .context("creating the upload folder")?;
-        std::fs::copy(&source, &target).context("copying the upload")?;
+        let id = meta["id"].as_str().context("an upload has an id")?;
+        let name = Path::new(source.file_name().context("an upload has a name")?);
+        let mut file = opened::plain(&held(from, id, false)?, name, OpenOptions::new().read(true))
+            .context("opening the upload")?;
+        let to = held(to, id, true).context("creating the upload folder")?;
+        // Copied before: again.
+        let _ = to.remove_file(name);
+        let mut made = opened::plain(&to, name, OpenOptions::new().write(true).create_new(true))?;
+        std::io::copy(&mut file, &mut made).context("copying the upload")?;
     }
     Ok(())
 }
@@ -142,6 +160,48 @@ mod tests {
         remove(&root, &upload).expect("remove");
         assert!(resolve(&root, &upload).is_err());
         std::fs::remove_dir_all(&root).expect("clean up");
+    }
+
+    #[test]
+    fn a_copied_upload_is_the_same_file_and_may_be_copied_again() {
+        let base = std::env::temp_dir().join(format!("codync-uploads-{}", uuid::Uuid::new_v4()));
+        let (from, to) = (base.join("bot/uploads"), base.join("thread/uploads"));
+        let id = uuid::Uuid::new_v4().to_string();
+        let meta = append(&from, &id, "a.txt", 0, b"hi", true).expect("upload").expect("done");
+        for _ in 0..2 {
+            copy(&from, &to, &meta).expect("copied");
+            assert_eq!(read(&to, &id, 0, 100).expect("read"), (b"hi".to_vec(), 2));
+        }
+        std::fs::remove_dir_all(&base).expect("clean up");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_upload_that_is_a_link_is_neither_copied_nor_added_to() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("codync-uploads-{}", uuid::Uuid::new_v4()));
+        let (from, to, other) = (base.join("bot/uploads"), base.join("thread/uploads"), base.join("other"));
+        std::fs::create_dir_all(&other).expect("a folder");
+        std::fs::write(other.join("a.txt"), "other").expect("a file");
+        let ids = [(); 3].map(|()| uuid::Uuid::new_v4().to_string());
+        let sent = |id: &str| append(&from, id, "a.txt", 0, b"hi", true).expect("upload").expect("done");
+        let metas = [&ids[0], &ids[1], &ids[2]].map(|id| sent(id));
+        // The file, its folder, and where it is copied to.
+        std::fs::remove_file(from.join(&ids[0]).join("a.txt")).expect("removed");
+        symlink(other.join("a.txt"), from.join(&ids[0]).join("a.txt")).expect("linked");
+        std::fs::remove_dir_all(from.join(&ids[1])).expect("removed");
+        symlink(&other, from.join(&ids[1])).expect("linked");
+        std::fs::create_dir_all(&to).expect("a folder");
+        symlink(&other, to.join(&ids[2])).expect("linked");
+        for meta in &metas {
+            assert!(copy(&from, &to, meta).is_err(), "{meta}");
+        }
+        for id in &ids[..2] {
+            assert!(append(&from, id, "a.txt", 5, b"more", true).is_err(), "added through a link");
+        }
+        assert_eq!(std::fs::read_to_string(other.join("a.txt")).expect("read"), "other");
+        assert!(!to.join(&ids[0]).join("a.txt").exists() && !to.join(&ids[1]).join("a.txt").exists());
+        std::fs::remove_dir_all(&base).expect("clean up");
     }
 
     #[test]

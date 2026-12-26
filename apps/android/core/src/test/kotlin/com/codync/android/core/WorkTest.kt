@@ -40,6 +40,13 @@ class WorkTest {
         assertEquals("they survive the mirror's copy", tasks, mirrored.work)
     }
 
+    @Test fun `a thread's clock counts what runs now, not the hours since its task began`() {
+        val task = WorkTask("w1", "Fix login", WorkStatus.Working, startedAt = 5, activeSince = 8)
+        assertEquals(8L, task.workingSince)
+        assertEquals("an older host says only when the task started", 5L, task.copy(activeSince = null).workingSince)
+        assertNull("no clock while it waits to resend", task.copy(activeSince = null, phase = ThreadPhase.Awaiting).workingSince)
+    }
+
     @Test fun `a bot's work decodes, and survives the mirror's copy`() {
         val bot = bot(""","maxThreads":4,"work":[
             {"id":"w1","title":"Fix login","status":"working","activity":"Reading","thread":"thread-1","wait":null,"cutIn":false,"createdAt":3,"startedAt":5,"activeSince":8,"endedAt":null,"result":"","brief":"x"},

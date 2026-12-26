@@ -576,6 +576,10 @@ public extension WorkTask {
         return activity.isEmpty ? title : tr(activity)
     }
 
+    /// Since when a thread's working line counts: what runs now, not the task's whole time (#1592). Nothing while it
+    /// waits on someone with no turn running; an older host says only when the task started.
+    var workingSince: Int64? { activeSince ?? (phase == .awaiting ? nil : startedAt) }
+
     /// What a working task's thread does between turns, as its host's `phase` says: a phrase to look up. Nil during a
     /// turn (its activity says more), and from an older host.
     var phaseWords: String? {

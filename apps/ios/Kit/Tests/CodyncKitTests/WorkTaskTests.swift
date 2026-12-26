@@ -83,6 +83,16 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(work[3].phaseWords == nil, "a turn's activity says more")
     }
 
+    /// A message sent again after an error counted the hours since the task began (#1592).
+    @Test func aThreadsClockCountsWhatRunsNow() {
+        var task = WorkTask(id: "i1", title: "Fix login", status: .needsYou, startedAt: 5, activeSince: 8)
+        #expect(task.workingSince == 8)
+        task.activeSince = nil
+        #expect(task.workingSince == 5, "an older host says only when the task started")
+        task.phase = .awaiting
+        #expect(task.workingSince == nil, "no clock while it waits to resend")
+    }
+
     @Test func aBotCarriesItsWork() throws {
         let work = try bot(#","work":[{"id":"i1","title":"Fix login","status":"needsYou","activity":"Reading","thread":"thread-1","wait":null,"cutIn":false,"createdAt":1,"startedAt":5,"activeSince":8,"endedAt":null,"result":""},{"id":"i2","title":"Docs","status":"waiting","activity":"","thread":null,"wait":{"kind":"behind","ahead":2},"cutIn":true,"createdAt":2},{"id":"i3","title":"CI","status":"failed","thread":"thread-2","createdAt":3,"startedAt":10,"endedAt":70,"result":"No network"}]"#).work
         #expect(work == [

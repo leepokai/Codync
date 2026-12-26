@@ -810,6 +810,12 @@ export function waitText(task: WorkTask, tr: Translate, now = Date.now()): strin
   }
 }
 
+/** Since when a thread's working line counts: what runs now, not the task's whole time (#1592). Nothing while it waits
+ * on someone with no turn running; an older host says only when the task started. */
+export function workingSince(task: Pick<WorkTask, 'activeSince' | 'startedAt' | 'phase'>): number | undefined {
+  return task.activeSince ?? (task.phase === 'awaiting' ? undefined : task.startedAt ?? undefined)
+}
+
 /** What a working task's thread does between turns, as its host's `phase` says: a phrase to translate. Null during a
  * turn (its activity says more), and from an older host. */
 export function phaseWords(task: Pick<WorkTask, 'phase' | 'awaiting'>): string | null {

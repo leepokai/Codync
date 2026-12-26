@@ -718,6 +718,10 @@ fun folderName(path: String): String = path.split('/', '\\').lastOrNull { it.isN
  *  which the caller names in its language; or (an older host) its project folder's name. */
 val Bot.folderName: String? get() = projects.firstOrNull()?.let(::folderName) ?: if (managedWorkspace) null else folderName(cwd)
 
+/** Since when a thread's working line counts: what runs now, not the task's whole time (#1592). Nothing while it waits
+ * on someone with no turn running; an older host says only when the task started. */
+val WorkTask.workingSince: Long? get() = activeSince ?: startedAt.takeIf { phase != ThreadPhase.Awaiting }
+
 /** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): whose move it is. */
 @Serializable
 enum class ThreadPhase(val wire: String) {

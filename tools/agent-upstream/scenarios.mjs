@@ -1045,63 +1045,82 @@ const citations = {
   },
 };
 
-/** An Anthropic Messages server whose every answer breaks: a streamed one says `PARTIAL`, then an `error` event, as a
- * provider or a gateway that fails partway sends it (aimock only drops the connection); any other is an HTTP 500. */
 const PARTIAL = "The first half of the answer.";
-async function brokenProvider() {
+const WHOLE = "The whole answer, at last.";
+
+/** An Anthropic endpoint that breaks its first streamed reply off with a server error, once a block of it has ended (so
+ * Claude Code has shown it, and reports the cut instead of asking again), and answers every later one after `delay` ms. */
+async function brokenOnceProvider(delay) {
   const seen = [];
   const error = { type: "error", error: { type: "api_error", message: "Internal server error" } };
-  const events = [
-    { type: "message_start", message: { id: "msg_partial", type: "message", role: "assistant", model: "claude", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } },
+  const usage = { input_tokens: 10, output_tokens: 1 };
+  const reply = (text, ...end) => [
+    { type: "message_start", message: { id: `msg_${seen.length}`, type: "message", role: "assistant", model: "claude", content: [], stop_reason: null, stop_sequence: null, usage } },
     { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: PARTIAL } },
-    // A block that ended has been shown, so Claude Code doesn't ask again without streaming: it reports the cut.
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
     { type: "content_block_stop", index: 0 },
-    { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
-    error,
+    ...end,
   ];
+  let broke = false;
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
     const streams = body.includes('"stream":true');
     seen.push(`${request.url} ${streams ? "stream" : "whole"}`);
     if (!streams) return response.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify(error));
-    response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+    const events = broke
+      ? reply(WHOLE, { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage }, { type: "message_stop" })
+      : reply(PARTIAL, { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } }, error);
+    const wait = broke ? delay : 0;
+    broke = true;
+    // sleep-ok: the provider takes that long to answer, so the check can see the new turn run.
+    setTimeout(() => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+    }, wait);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return { url: `http://127.0.0.1:${server.address().port}`, seen, close: () => server.close() };
 }
 
-/** The provider fails partway through a reply (#1592): Claude Code keeps what came and adds an "API Error: Server error
- * mid-response" message of its own. In a thread, the partial reply stays, the task fails with that error instead of
- * passing the cut reply off as its result, and nothing is left running. */
+/** The provider fails partway through a reply (#1592): Claude Code ends the turn with "API Error: Server error
+ * mid-response". In a thread, the partial reply stays, the error is a line of its own, nothing runs until Codync sends
+ * the message again, and that turn's clock starts with it, not with the task. */
 const midResponse = {
   name: "mid-response",
   agents: ["claude"],
   model: () => ({ content: "ok" }),
   async run(t, mark) {
-    const provider = await brokenProvider();
+    const provider = await brokenOnceProvider(8000);
     try {
       await t.restartHost({ ANTHROPIC_BASE_URL: provider.url });
       const bot = await t.bot();
       const { taskId } = await t.api("startThread", { botId: bot.id, text: `${mark}: write a long answer` });
-      const row = async () => (await t.state(bot.id))?.work?.find((task) => task.id === taskId);
-      const said = async (task) => {
+      let task;
+      const row = async () => (task = (await t.state(bot.id))?.work?.find((one) => one.id === taskId));
+      const said = async () => {
         const { entries } = await t.api("threadEntries", { botId: bot.id, threadId: task.thread });
         return entries.map((e) => [e.kind, e.data.style ?? e.data.final ?? null, textOf(e.data.text).slice(0, 200)]);
       };
-      let task;
-      await t.until(async () => (task = await row())?.endedAt, "the thread's task to end", 1000, 240).catch(async (error) => {
-        const now = await row();
-        throw new Error(`${error.message}: ${JSON.stringify([now.status, now.activity, now.phase])} ${JSON.stringify(await said(now))} ${JSON.stringify(provider.seen)}`);
-      });
-      const entries = await said(task);
-      const all = `${JSON.stringify(entries)} ${JSON.stringify(provider.seen)}`;
-      if (task.status !== "failed") throw new Error(`the task ended ${task.status} (${task.result}): ${all}`);
-      if (entries.some(([kind, , text]) => kind === "agent" && text.includes("API Error"))) throw new Error(`the error reads as the agent's words: ${all}`);
-      if (!entries.some(([kind, , text]) => kind === "agent" && text.includes(PARTIAL))) throw new Error(`the partial reply is gone: ${all}`);
-      return `failed with ${task.result}: ${all}`;
+      const reach = async (what, check) =>
+        t.until(async () => check(await row()), what, 500, 180).catch(async (error) => {
+          const now = [task?.status, task?.activity, task?.phase, task?.activeSince];
+          throw new Error(`${error.message}: ${JSON.stringify(now)} ${JSON.stringify(await said())} ${JSON.stringify(provider.seen)}`);
+        });
+
+      await reach("the thread to wait after the error", (now) => now?.phase === "awaiting");
+      const failed = Date.now();
+      const entries = await said();
+      const all = JSON.stringify(entries);
+      if (!entries.some(([kind, , text]) => kind === "agent" && text === PARTIAL)) throw new Error(`the partial reply is gone: ${all}`);
+      if (!entries.some(([kind, style, text]) => kind === "notice" && style === "error" && text.includes("mid-response"))) throw new Error(`no line says what failed: ${all}`);
+      if (task.activeSince) throw new Error(`its working line runs on while it waits (since ${task.activeSince}): ${all}`);
+
+      await reach("the message to go out again", (now) => now?.activeSince);
+      if (task.activeSince < failed) throw new Error(`the new turn counts from ${failed - task.activeSince} ms before it: ${all}`);
+      await reach("the thread's task to end", (now) => now?.endedAt);
+      if (task.status !== "done") throw new Error(`the task ended ${task.status} (${task.result}): ${JSON.stringify(await said())}`);
+      return `failed partway, waited, and answered on a clock of its own: ${task.result}`;
     } finally {
       provider.close();
       await t.restartHost();

@@ -40,8 +40,8 @@ enum Outcome {
 }
 
 /// `networkInviteCloud`: puts the cloud computer `computer` (its id and box key, as the account lists it) in this
-/// computer's `network`, as `networkInvite` + `networkJoin` there do for a computer managed over SSH. `provider`: who runs it, for the warning before
-/// its bots get access here (`network::cloud`).
+/// computer's `network`, as `networkInvite` + `networkJoin` there do for a computer managed over SSH.
+/// `provider`: who runs it, for the warning before its bots get access here (`network::cloud`).
 pub async fn send(
     hub: &Arc<Hub>,
     network: Option<&str>,

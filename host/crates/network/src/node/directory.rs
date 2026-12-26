@@ -85,12 +85,11 @@ impl Inner {
     /// only ever added: it makes a member trusted less, so a wrong word costs a warning, never hides one. A cloud
     /// computer is heard about itself alone, and never on who runs it.
     fn heard_clouds(&self, from: EndpointId, said: &[CloudMember]) -> bool {
-        let members: Vec<EndpointId> =
-            locked(&self.roster).iter().flat_map(|r| r.members().keys().copied().collect::<Vec<_>>()).collect();
+        let Some(roster) = locked(&self.roster).clone() else { return false };
         let mut clouds = locked(&self.clouds);
         let itself = clouds.contains_key(&from) || said.iter().any(|c| c.id == from);
         let mut learned = false;
-        for c in said.iter().filter(|c| members.contains(&c.id) && (!itself || c.id == from) && c.id != self.me()) {
+        for c in said.iter().filter(|c| roster.is_member(&c.id) && (!itself || c.id == from) && c.id != self.me()) {
             let provider = c.provider.clone().filter(|p| !itself && is_provider_name(p));
             let known = clouds.entry(c.id).or_insert_with(|| {
                 learned = true;

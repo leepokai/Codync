@@ -154,7 +154,7 @@ async fn add<T>(
     let mut all = saved::load(&hub.store);
     let id = saved::new_id(&all);
     let saved = Saved::new(id.clone(), saved::free_name(&all, name)?, connector);
-    let (node, inbox) = start_node(&saved, crate::remote::managed::is_managed(&hub.store)).await?;
+    let (node, inbox) = start_node(hub, &saved).await?;
     let made = match first(&node).await {
         Ok(it) => it,
         Err(error) => {

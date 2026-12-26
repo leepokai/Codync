@@ -379,20 +379,20 @@ async fn keep_members(hub: &Hub, slot: &Slot) {
 
 /// Starts one network's node and takes it in.
 async fn boot(hub: &Arc<Hub>, saved: &saved::Saved) -> Result<Slot> {
-    let (node, inbox) = start_node(saved, crate::remote::managed::is_managed(&hub.store)).await?;
+    let (node, inbox) = start_node(hub, saved).await?;
     Ok(take_in(hub, saved, node, inbox))
 }
 
-/// `managed`: this computer is a cloud computer.
 async fn start_node(
+    hub: &Hub,
     saved: &saved::Saved,
-    managed: bool,
 ) -> Result<(Node, tokio::sync::mpsc::Receiver<codync_network::Message>)> {
-    let started = Node::start(&saved::dir(&saved.id), &saved.connector).await.context("couldn't start the network")?;
+    let (node, inbox) =
+        Node::start(&saved::dir(&saved.id), &saved.connector).await.context("couldn't start the network")?;
     // Before its first hello, which tells the others.
-    let own = managed.then(|| CloudMember { id: started.0.id(), provider: None });
-    started.0.set_clouds(saved.clouds.iter().cloned().chain(own).collect());
-    Ok(started)
+    let own = crate::remote::managed::is_managed(&hub.store).then(|| CloudMember { id: node.id(), provider: None });
+    node.set_clouds(saved.clouds.iter().cloned().chain(own).collect());
+    Ok((node, inbox))
 }
 
 /// A started node becomes one of this computer's networks: its rules and name, what this computer

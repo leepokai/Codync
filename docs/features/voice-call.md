@@ -272,7 +272,8 @@ in the system browser. Metadata may be absent; clients do not invent citations o
 **Default models follow the provider.** Nothing pins a model version: once a day (and whenever a
 key is saved or the model list is opened) the host reads each keyed provider's model list and
 keeps its newest model per mode (`voice::newest`, stored as `voice-defaults.<provider>`), and
-`voiceStatus` / `voiceModels` report them as `defaults`. OpenAI's list is dated, so its newest
+`voiceStatus` / `voiceModels` report them as `defaults`. A closed vault (as
+after a start) skips the daily read. OpenAI's list is dated, so its newest
 generation wins, full models over `mini`; Gemini's names carry the version, plain names over
 `-lite` / variants; dated snapshots and previews never become defaults. Clients remember the
 last `defaults` they saw (`callDefaults.<provider>`) and refresh them at every call. The ids
@@ -293,7 +294,7 @@ the provider shows its speech-to-text picker too. When dictation's engine is a p
 engine isn't, that provider gets its own section below with just the key and speech-to-text picker
 ("For dictation in the message box."), so its key can be added without switching the call engine; its **Test** lists the key's models instead of minting a call credential. The model list comes from the provider through the computer (`voiceModels`: OpenAI `GET /v1/models`
 ids sorted into realtime, transcribe and tts models; Gemini `GET v1beta/models` by
-`bidiGenerateContent` / `generateContent` and name; translation and diarization models left out), fetched after a successful test and each time the form opens. The call bar
+`bidiGenerateContent` / `generateContent` and name (`gemini-live-1`, listed without methods, by name; not `gemini-live-duplex-1`: calls don't use its API); no translation or diarization models), fetched after a successful test and each time the form opens. The call bar
 shows the provider's name next to the dots whenever audio leaves the device.
 
 ### Where the key lives

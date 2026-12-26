@@ -4,9 +4,9 @@ import { attach, openPage } from './sandbox.ts'
 // Computers → Codync Cloud → "+": E2B among the providers; a provider's name step offers the machines already in its
 // account (Existing on {provider}); one the provider won't wake shows why and adds nothing, one that runs is added under
 // its own name, and deleting it says the machine stays in the provider account (docs/plans/codync-cloud-providers.md).
-// Makes no machine: it needs a local cloud offering Codync Cloud (CLOUD_SECRET_KEYS) whose INSTABOX_API_URL, E2B_API_URL
-// and BOAT_API_URL are cloud/test/e2e/provider-stub.ts (`stub-awake` running, `stub-sleeper` refused a wake); the
-// sandbox runs on that cloud
+// Makes no machine: it needs a local cloud offering Codync Cloud (CLOUD_SECRET_KEYS) whose INSTABOX_API_URL, E2B_API_URL,
+// BOAT_API_URL and BOXD_API_URL are cloud/test/e2e/provider-stub.ts (`stub-awake` running, `stub-sleeper` refused a
+// wake); the sandbox runs on that cloud
 // (`CODYNC_CLOUD_URL=<url> CODYNC_DEVICE_CERT_KEY=<certPub> npm run dev -- --cdp --cloud`). Skips on any other cloud, and on an account that already holds a cloud computer or provider key.
 
 type Offer = { available?: boolean; cloudComputers?: { cloudComputerId: string }[]; providers?: { provider: string; credential: unknown }[] }
@@ -27,7 +27,7 @@ test('New cloud computer adds a machine already in the provider account', async 
     const offer = (await cloud(page, 'GET', 'v1/cloud-computers')).value as Offer | undefined
     const listed = (p: string) => offer?.providers?.some((x) => x.provider === p)
     const empty = offer?.cloudComputers?.length === 0 && !offer.providers?.some((p) => p.credential)
-    test.skip(!offer?.available || !listed('e2b') || !listed('instabox') || !empty, 'Needs a cloud with stubbed providers and no cloud computer or provider key: see the top of this file.')
+    test.skip(!offer?.available || !listed('e2b') || !listed('boxd') || !listed('instabox') || !empty, 'Needs a cloud with stubbed providers and no cloud computer or provider key: see the top of this file.')
     owned = true
     const saved = (await cloud(page, 'PUT', 'v1/cloud-credentials/instabox', { key: STUB_KEY })).ok
     const importable = saved
@@ -43,10 +43,11 @@ test('New cloud computer adds a machine already in the provider account', async 
     const machine = (name: string) => existing.locator('.settings-row').filter({ has: page.getByText(name, { exact: true }) })
     const row = (name: string) => section.locator('.settings-row').filter({ has: page.getByText(name, { exact: true }) })
 
-    // Every provider on its logo tile, E2B among them.
+    // Every provider on its logo tile, E2B and boxd among them.
     await section.getByRole('button', { name: 'New cloud computer' }).click()
     await expect(newSheet.locator('button.cloud-provider-pick', { hasText: 'E2B' })).toBeVisible()
-    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(3)
+    await expect(newSheet.locator('button.cloud-provider-pick', { hasText: 'boxd' })).toContainText('EU · $5 free to start')
+    await expect(newSheet.locator('.cloud-provider-tile .agent-icon')).toHaveCount(4)
 
     // InstaBox's name step lists its machines with their state.
     await newSheet.locator('button.cloud-provider-pick', { hasText: 'InstaBox' }).click()

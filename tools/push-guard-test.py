@@ -21,7 +21,7 @@ def gate_state(code, **extra):
     base = {"head": sha, "head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "approved": [],
             "awaiting_approval": [], "missing": [], "deferred": [], "labeled": False, "proven": False,
             "require_proven": False, "greptile": {"score": 5, "commit": sha, "current": True, "out_of_credits": None, "skipped": False}, "min_score": 4,
-            "unhandled": [], "codex_pending": False, "waited_out": False, "title_problems": []}
+            "unhandled": [], "codex_pending": False, "waited_out": False, "title_problems": [], "base_problem": None}
     if code == 2:
         base |= {"ci": "pending", "running": [1], "greptile": {"score": None, "commit": None, "current": False, "out_of_credits": None, "skipped": False}}
     if code == 1:

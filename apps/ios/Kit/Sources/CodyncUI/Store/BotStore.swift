@@ -368,6 +368,14 @@ public final class BotStore {
     /// "Make lead agent" (`setLead`) and the lead's Delete wait for a supported host.
     public var supportsLeadChoice: Bool { hostSupported }
 
+    /// The first host that goes without a lead on request (`removeLead`).
+    static let removeLeadHost = "2.66.0"
+
+    /// "Remove as lead agent" (`removeLead`) shows from host 2.66.0, the first that goes without a lead on request.
+    public var supportsLeadRemoval: Bool {
+        hostSupported && hostVersion.map { !AppVersion.isBelow($0.version, Self.removeLeadHost) } ?? false
+    }
+
     /// A queued message is sent now (`steer`) or taken back (`unqueue`) on a supported host; before that it only shows.
     public var supportsQueueActions: Bool { hostSupported }
 

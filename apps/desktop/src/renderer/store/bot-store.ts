@@ -813,13 +813,22 @@ export class BotStore extends BotSync {
 
   /** Makes `bot` the lead, in place of the one before; a refusal gives the star back. */
   setLead(bot: Bot) {
+    this.changeLead(bot, 'setLead', bot.id)
+  }
+
+  /** Takes the role from the lead, leaving the computer without one; a refusal gives the star back. */
+  removeLead(bot: Bot) {
+    this.changeLead(bot, 'removeLead', undefined)
+  }
+
+  private changeLead(bot: Bot, method: 'setLead' | 'removeLead', lead: string | undefined) {
     const before = [...this.bots.values()].find((b) => b.lead)?.id
-    const show = (lead: string | undefined) => {
-      for (const [id, b] of this.bots) this.bots.set(id, { ...b, lead: id === lead })
+    const show = (shown: string | undefined) => {
+      for (const [id, b] of this.bots) this.bots.set(id, { ...b, lead: id === shown })
       this.changed()
     }
-    show(bot.id)
-    void this.perform((c) => c.call('setLead', { botId: bot.id }), true, () => show(before))
+    show(lead)
+    void this.perform((c) => c.call(method, { botId: bot.id }), true, () => show(before))
   }
 
   /** Whether the chat uses the default project's agent settings: from its switch in settings, shown at once (a

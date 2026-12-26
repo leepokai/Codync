@@ -449,6 +449,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             crate::chat::lead::set(hub, str_arg(&b, "botId")?)?;
             json!({})
         }
+        // The user takes the role from this bot, and the computer has no lead.
+        "removeLead" => {
+            crate::chat::lead::remove(hub, str_arg(&b, "botId")?)?;
+            json!({})
+        }
         "markRead" => {
             hub.mark_read(str_arg(&b, "botId")?)?;
             json!({})

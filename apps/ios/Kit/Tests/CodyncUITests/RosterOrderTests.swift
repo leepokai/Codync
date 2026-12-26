@@ -207,6 +207,16 @@ private func rosterBot(_ id: String, pinned: Bool = false, lead: Bool = false, h
     #expect(!store.rewinds && !store.hasLibrary && !store.canRename)
 }
 
+@MainActor @Test func onlyAHostThatCanGoWithoutALeadOffersToRemoveIt() throws {
+    let (store, done) = rosterStore([])
+    defer { done() }
+    #expect(!store.supportsLeadRemoval)
+    store.hostVersion = HostVersion(version: VersionMismatch.minHost)
+    #expect(!store.supportsLeadRemoval && store.supportsLeadChoice)
+    store.hostVersion = HostVersion(version: BotStore.removeLeadHost)
+    #expect(store.supportsLeadRemoval)
+}
+
 @MainActor @Test func aQueuedMessageTakenBackGoesAtOnceAndComesBackWhenRefused() async throws {
     let (store, done) = rosterStore([])
     defer { done() }

@@ -142,6 +142,11 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         }
         "updateBot" => Event::BotUpdated,
         "reorderBots" => Event::BotsReordered,
+        "setLead" | "removeLead" => {
+            p.insert("action".into(), (if method == "setLead" { "picked" } else { "removed" }).into());
+            p.insert("outcome".into(), "changed".into());
+            Event::LeadChanged
+        }
         "renameSection" => {
             // Whether it took the section away; the names never leave the computer.
             p.insert("removed".into(), b["to"].as_str().is_none_or(|t| t.trim().is_empty()).into());
@@ -620,7 +625,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
 
 /// What a failed call reports: a `network*` call's failure keeps what it was (`via` or
 /// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a voice request (`voice_request_failed`), a team
-/// change, an artifact publish and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
+/// change, a change of lead, an artifact publish and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
 /// failures report nothing.
 pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) -> Option<(Event, Map<String, Value>)> {
     match event {
@@ -658,6 +663,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         // A host update's `bot_working`, `setup_running` (`hub::cut_off::CutOff`): what it would cut off.
         Event::LoginProfileChanged
         | Event::HostUpdateInstalled
+        | Event::LeadChanged
         | Event::WorkMessaged
         | Event::ThreadModelSwitched
         | Event::ThreadOptionsSet

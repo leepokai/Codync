@@ -376,6 +376,11 @@ pub enum Reported {
         action: TextMenuAction,
         outcome: TextMenuOutcome,
     },
+    /// A paste into a desktop terminal: whose terminal, and how it ended; never the text.
+    TerminalPasted {
+        terminal: PastedTerminal,
+        outcome: TerminalPasteOutcome,
+    },
     /// The desktop's spelling dictionary (Linux) couldn't be downloaded, or came on a later try. Before 2.65.0 there was
     /// no later try until the app was opened again.
     SpellingDictionaryDownload {
@@ -1024,6 +1029,29 @@ pub enum TextMenuAction {
 pub enum TextMenuOutcome {
     Done,
     Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// The terminal a paste went into (`Reported::TerminalPasted`): an agent's install or sign-in, or the user's own shell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PastedTerminal {
+    Setup,
+    Shell,
+    #[serde(other)]
+    Other,
+}
+
+/// How a paste into a terminal ended: typed into it, nothing on the clipboard, not taken by the computer, or its key
+/// pressed and no paste came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalPasteOutcome {
+    Done,
+    Empty,
+    Failed,
+    Ignored,
     #[serde(other)]
     Other,
 }
@@ -1874,6 +1902,10 @@ mod tests {
             (
                 json!({"event": "text_menu_used", "app": "desktop", "action": "select_all", "outcome": "failed"}),
                 Event::TextMenuUsed,
+            ),
+            (
+                json!({"event": "terminal_pasted", "app": "desktop", "terminal": "setup", "outcome": "ignored"}),
+                Event::TerminalPasted,
             ),
             (
                 json!({"event": "spelling_dictionary_download", "app": "desktop", "outcome": "recovered"}),

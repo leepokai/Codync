@@ -128,8 +128,8 @@ pub(super) fn bring_up(c: &Connection) -> Result<()> {
     index_chats(c)
 }
 
-/// The indexes for what every bot event and the hourly sweep read. Building one reads every chat, minutes on a slow
-/// disk, so an older host's database gets its new ones here, not in [`Store::open`].
+/// Every index of `entries`, and the bots' one. Building one reads every chat, minutes on a slow disk, so an older
+/// host's database gets those it lacks here, never in [`Store::open`].
 fn index_chats(c: &Connection) -> Result<()> {
     let (recalled, waiting) = (super::entries::RECALLED, super::entries::WAITING_CARD);
     let (unread, content_rev) = (super::entries::UNREAD_MESSAGE, super::entries::CONTENT_REV);
@@ -137,7 +137,10 @@ fn index_chats(c: &Connection) -> Result<()> {
     // The last three serve what every bot event reads (`Store::badge`, `waiting_cards`, `thread_bots_of`): without
     // them each event reads the whole chat and every bot's threads (#1117).
     c.execute_batch(&format!(
-        "CREATE INDEX IF NOT EXISTS entries_recalled ON entries({recalled}) WHERE {recalled} IS NOT NULL;
+        "CREATE INDEX IF NOT EXISTS entries_rev ON entries(rev);
+         CREATE INDEX IF NOT EXISTS entries_bot ON entries(bot_id, seq);
+         CREATE INDEX IF NOT EXISTS entries_turn ON entries(bot_id, turn);
+         CREATE INDEX IF NOT EXISTS entries_recalled ON entries({recalled}) WHERE {recalled} IS NOT NULL;
          CREATE INDEX IF NOT EXISTS entries_waiting ON entries(bot_id, seq) WHERE {waiting};
          DROP INDEX IF EXISTS entries_unread;
          CREATE INDEX IF NOT EXISTS entries_news ON entries(bot_id, {content_rev}) WHERE {unread};
@@ -580,10 +583,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS entries(
                 seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, bot_id TEXT NOT NULL,
                 rev INTEGER NOT NULL, kind TEXT NOT NULL, turn INTEGER NOT NULL, data TEXT NOT NULL,
-                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-             CREATE INDEX IF NOT EXISTS entries_rev ON entries(rev);
-             CREATE INDEX IF NOT EXISTS entries_bot ON entries(bot_id, seq);
-             CREATE INDEX IF NOT EXISTS entries_turn ON entries(bot_id, turn);",
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);",
         )?;
         c.execute_batch(super::archive::TABLES)?;
         c.execute_batch(super::plans::TABLES)?;
@@ -641,19 +641,21 @@ mod tests {
         s.db.locked()
             .execute_batch(
                 "DROP INDEX entries_news;
+                 DROP INDEX entries_turn;
                  CREATE INDEX entries_unread ON entries(bot_id, rev) WHERE kind = 'agent';
                  UPDATE kv SET v = '18' WHERE k = 'schema';",
             )
             .unwrap();
         drop(s);
-        let has = |s: &Store, name: &str| {
-            let sql = "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)";
-            s.db.locked().query_row(sql, [name], |r| r.get::<_, bool>(0)).unwrap()
+        let indexes = |s: &Store| {
+            let sql = "SELECT group_concat(name, ' ' ORDER BY name) FROM sqlite_master
+                       WHERE type = 'index' AND tbl_name = 'entries' AND sql IS NOT NULL";
+            s.db.locked().query_row(sql, [], |r| r.get::<_, String>(0)).unwrap()
         };
         let s = Store::open(&path).unwrap();
-        assert_eq!((has(&s, "entries_unread"), has(&s, "entries_news")), (true, false));
+        assert_eq!(indexes(&s), "entries_bot entries_recalled entries_rev entries_unread entries_waiting");
         s.take_over().unwrap();
-        assert_eq!((has(&s, "entries_unread"), has(&s, "entries_news")), (false, true));
+        assert_eq!(indexes(&s), "entries_bot entries_news entries_recalled entries_rev entries_turn entries_waiting");
         // Windows deletes no file that is still open.
         drop(s);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();

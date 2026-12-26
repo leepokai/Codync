@@ -152,7 +152,8 @@ test("a thread that asks another bot is named over its question in the bots' con
     await page.screenshot({ path: test.info().outputPath('asker.png') })
 
     // From the other bot's chat too, where the thread isn't beside it. Once answered, it has folded away there.
-    await expect(asked).toContainText('Answered', { timeout: 60_000 })
+    // The answer comes as a capsule of its own, for a moment beside the one it takes the place of.
+    await expect(asked.last()).toContainText('Answered', { timeout: 60_000 })
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: reviewer }).click()
     await openTalk(page.locator('.transcript'), title, 'last')

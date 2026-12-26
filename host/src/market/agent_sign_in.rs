@@ -772,4 +772,19 @@ mod tests {
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    #[tokio::test]
+    async fn a_turn_on_a_login_shown_signed_out_over_its_check_is_reported() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let bot: BotConfig = serde_json::from_value(json!({"id": "bot", "name": "bot", "backend": "doubao"})).unwrap();
+        backends::note_prompt_refused("doubao");
+        assert_eq!(backends::apply_prompt_refusal("doubao", Some(true)), Some(false));
+        answered(&hub, &bot);
+        answered(&hub, &bot);
+        let events = hub.analytics.take_events();
+        let reported: Vec<_> = events.iter().filter(|e| e["event"] == "sign_in_overruled").collect();
+        assert_eq!(reported.len(), 1, "once, by the turn that ends the refusal: {events:?}");
+        assert_eq!(reported[0]["properties"]["agent"], "doubao");
+        backends::set_signed_in("doubao", None);
+    }
 }

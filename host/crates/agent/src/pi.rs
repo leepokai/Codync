@@ -154,13 +154,30 @@ pub fn turn_result(done: Result<Value>, error: Option<String>) -> Result<Value> 
 
 /// The failure of a turn pi ended in `message` (pi's words: `503: {…}`). The HTTP status it starts with says why: a
 /// busy or rate-limited provider.
-fn turn_error(message: &str) -> anyhow::Error {
+pub fn turn_error(message: &str) -> anyhow::Error {
     let kind = match message.split([':', ' ']).next().and_then(|s| s.parse::<u16>().ok()) {
         Some(429) => Some("rate_limit"),
         Some(500..=599) => Some("overloaded"),
         _ => None,
     };
     RpcError { code: INTERNAL_ERROR, message: message.to_owned(), kind: kind.map(Into::into) }.into()
+}
+
+/// The text pi streams when its provider drops a response partway through (pi's `API_ERROR` message for HTTP
+/// 450/500/503/524 and other `Server error mid-response` failures). It arrives as ordinary `agent_message_chunk`
+/// text, not as a notification, so without this check the turn would end with `end_turn` and the error would read as
+/// a successful reply (#1592). Only the whole chunk is treated as the error: an agent quoting it in a longer reply is
+/// still talking.
+pub fn mid_response_error(text: &str) -> Option<&str> {
+    const PREFIX: &str = "API Error: ";
+    const MARKER: &str = "Server error mid-response";
+    let body = text.trim().strip_prefix(PREFIX).unwrap_or(text.trim());
+    // pi sometimes puts the HTTP status ahead of the message (`524: Server error mid-response…`).
+    let message = body
+        .split_once(": ")
+        .filter(|(head, _)| !head.is_empty() && head.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(body, |(_, rest)| rest);
+    message.starts_with(MARKER).then_some(body)
 }
 
 /// Blocking: the launcher and the extension in `dir`, each written beside the old one and renamed over it, and
@@ -267,6 +284,21 @@ mod tests {
         assert!(turn_result(ended(), None).is_ok());
         let cancelled = json!({ "stopReason": "cancelled" });
         assert_eq!(turn_result(Ok(cancelled.clone()), error()).expect("not failed"), cancelled);
+    }
+
+    #[test]
+    fn a_mid_response_error_in_pi_s_text_is_not_a_reply() {
+        let error = "API Error: Server error mid-response. The response above may be incomplete.";
+        assert_eq!(mid_response_error(error), Some("Server error mid-response. The response above may be incomplete."));
+        assert_eq!(
+            mid_response_error("  API Error: 524: Server error mid-response.  "),
+            Some("524: Server error mid-response.")
+        );
+        assert_eq!(mid_response_error("524: Server error mid-response."), Some("524: Server error mid-response."));
+        assert_eq!(mid_response_error("Here is the quote: API Error: Server error mid-response."), None);
+        assert_eq!(mid_response_error("API Error: Connection refused"), None);
+        assert_eq!(mid_response_error("All done."), None);
+        assert_eq!(turn_error(error).downcast::<RpcError>().expect("an RPC error").kind, None);
     }
 
     #[test]

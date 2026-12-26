@@ -2,7 +2,8 @@ import { compactCount } from '../../../shared/compact-count.ts'
 import type { Entry, Subagent } from '../../../shared/models.ts'
 
 /** What the running turn has done so far, in order: the steps the working indicator unfolds. The running turn is the
- * newest one; a queued message already holds the next. */
+ * newest one; a queued message already holds the next. An ended turn's steps stay in the transcript, not in the
+ * working indicator. */
 export function workingSteps(entries: Entry[]): Entry[] {
   const turn = entries.reduce((t, e) => (e.data.status === 'queued' ? t : Math.max(t, e.turn)), -1)
   return entries.filter((e) => e.turn === turn && isWorkingStep(e))

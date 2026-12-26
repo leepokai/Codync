@@ -147,6 +147,14 @@ impl Actor {
                     self.agent_error = Some(error.to_owned());
                     return;
                 }
+                // Pi streams a mid-response provider failure as ordinary reply text. Keep the partial reply above
+                // it, but record the error so the turn fails instead of ending as a successful answer (#1592).
+                if self.cfg.backend == "pi"
+                    && let Some(error) = codync_agent::pi::mid_response_error(&text)
+                {
+                    self.agent_error = Some(error.to_owned());
+                    return;
+                }
                 if let Some(why) =
                     codync_agent::pi::tools_missing(crate::agent::APP, &self.cfg.backend, notice.as_deref(), &text)
                 {
@@ -172,6 +180,11 @@ impl Actor {
             Event::Thought { text } => {
                 self.flush_pending_limit_notice();
                 self.last_chunk_unrecognized_limit = false;
+                // An empty thought chunk is not thinking: setting "Thinking…" on it leaves an empty indicator
+                // with an hours-long timer after a provider error or a stalled turn (#1592).
+                if text.trim().is_empty() {
+                    return;
+                }
                 self.append(SegKind::Thought, &text);
                 self.set_activity("Thinking…");
             }

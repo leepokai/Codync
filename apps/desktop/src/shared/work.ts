@@ -135,6 +135,8 @@ export interface WorkTask extends PlanFields {
   /** How much of its plan the account its thread runs on has used: its header's ring. Undefined without a reading of
    * that plan, and from an older host. */
   plan?: PlanRing
+  /** How often something was said about it since it was handed out: its words (`taskWords`) are read again as it grows. */
+  later: number
   /** Who started it: the user (a thread without a bot, or one started with a bot), or a bot (its `add_task`, a
    * routine's run, another bot's request). Only the user's notify. `bot` from a host before dots. */
   origin: 'user' | 'bot'
@@ -403,6 +405,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           ...(isCompaction(t.compaction) ? { compaction: t.compaction } : {}),
           ...fallbackOf(t.fallback),
           ...planFieldsOf(t as Record<string, unknown>),
+          later: typeof t.later === 'number' ? t.later : 0,
           origin: t.origin === 'user' ? 'user' : 'bot',
           dot: t.origin === 'user' ? parseDot(t.dot) : null,
           // One this app doesn't know (a newer host's) is left out: the row says what it did before.
@@ -940,7 +943,7 @@ export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = '
   const shown = entries.filter(isShown)
   // Another thread's message, an outside app's, or the chat's or another bot's answer is never what it was told first, even where
   // the transcript starts with one.
-  const told = shown.find((e) => isTold(e) && !e.data.fromThread && !e.data.mcp && !e.data.relay && !e.data.botReply) ?? null
+  const told = shown.find((e) => isTold(e) && !e.data.fromThread && !e.data.mcp && !e.data.relay) ?? null
   const own = shown.filter((e) => e !== told)
   const shared = chat.filter((e) => e.data.thread?.id === threadId && isShown(e))
   const waiting = waitingCard(own, shared, cardId)

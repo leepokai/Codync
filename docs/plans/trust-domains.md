@@ -4,7 +4,8 @@
 proposed here and checked against the code on `dev` (2026-12-17). Each point is marked **decided** or
 **proposed** (this plan's, open to change). This page covers only how threads, chats and bots talk to each other. The
 sandbox is out of its scope; its plan is
-[sandbox for outside sources](external-sandbox.md), unchanged by this page.
+[sandbox for outside sources](external-sandbox.md), unchanged by this page. `ask_chat`, `answer_thread`, `message_bot` and
+`tell_thread` below are `send_message` now ([what comes back](unified-conversations/what-comes-back.md)).
 
 Sources of truth this changes (read them first; this page only says what changes):
 [permissions](../architecture/permissions.md) (levels, a thread's level, host tools under a ceiling, who talks to
@@ -14,7 +15,7 @@ and [asking from a thread](../features/work.md#asking-and-sharing-from-a-thread)
 [codync-network access rules](../features/codync-network.md#access-rules) and
 [ceilings](../features/codync-network.md#ceilings-auto-and-ask), [thread communication](../design/thread-communication.md),
 [compatibility](../reference/compatibility.md), [analytics](../features/analytics.md#adding-a-feature). Code:
-`host/src/chat/work/{peer,external,ask_chat,thread_reply,tools,overlap,tell}.rs`,
+`host/src/chat/work/{asks,external,names,tools,overlap,tell}.rs`,
 `host/src/chat/team/{ceilings,conversation,assistant}.rs`, `host/src/agent/bot/{queue,turn,steer,modes}.rs`.
 
 ## The one rule

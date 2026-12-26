@@ -15,9 +15,8 @@ mod missing;
 
 pub use missing::Missing;
 
-use crate::chat::team::conversation;
+use crate::chat::rounds;
 use crate::chat::work::Source;
-use crate::chat::{group, rounds};
 use crate::prompt::{Element, PatchKind, Tag};
 use crate::store::{BotConfig, Store};
 use anyhow::Result;
@@ -293,18 +292,18 @@ everything you know about it is in the message that gives it to you, and you don
 need isn't there, look it up (search_memory and read_memory, the files) before you ask. Your last message is your \
 report: the bot that gave you the task tells the user what matters, so say what you did, what you found, what is left \
 and where (files, branch). When you need something only the bot that gave you the task can tell you (what it or the \
-user meant, a choice within the task), ask it with send_message to coordinator instead of stopping; when the user must choose, call \
+user meant, a choice within the task), ask that bot with send_message to bot:{bot} instead of stopping; when the user must choose, call \
 request_decision. Neither call waits: the answer comes later as a message of its own, so go on with what doesn't \
 depend on it, or end your turn and your task waits for it. To hand over a file or a page, send_file or \
 publish_artifact. The bot's notes, listed below, hold what it learned working with the user: read one when its topic \
 comes up. When you hit a problem and find its cause and fix, or learn how the user wants work done, add it with \
 edit_memory to your task's topic folder (<topic>/decisions.md, or <topic>/feedback/<point>.md: the rule, then Why: \
-and How to apply:), never the task's progress; here memory only grows. When the bot that gave you the task asks you a question, answer it in one short message, then go \
-on with your task.";
+and How to apply:), never the task's progress; here memory only grows. A question the bot has for you goes to a copy of you, which answers it: \
+your own work goes on.";
 
 /// What a thread the user opened with the bot is told of where it is.
 const USER: &str = "The user opened this thread to work with you directly; the user reads your \
-answers here and may write to you again. Reply only here. Do not ask or report to the coordinator. When they must choose before \
+answers here and may write to you again. Reply only here, and don't ask or report to your chat. When they must choose before \
 you can go on, call request_decision; to hand over a file or a page, send_file or publish_artifact. Here memory only grows.";
 
 /// When a thread asks another bot.
@@ -317,20 +316,6 @@ report progress or only to let it know something. You reach the bot, not its thr
 const ROUTINE: &str = "You are running one of your routines. Its message says which and what to \
 do; your final reply is the run's result, posted in your chat, so write it for the user. The user may also write to \
 you here while you run, as in any thread: take it into account in the same run. Here memory only grows.";
-
-/// What the bot's chat in a group is told of where it is (`chat::group::chats`), in place of its own chat's paragraph
-/// on other conversations.
-pub(crate) const GROUP: &str = "This is your chat in one group chat, where the user and other bots talk in one room, beside \
-your own chat with the user. It is a chat of yours with your tools, in a session of its own that began as a copy of \
-your own chat when your agent could make one: after that it doesn't follow your own chat, so each turn tells you the \
-work in your event box, which both chats share. Each turn starts with a group_chat tag holding the room's new messages. \
-The room sees what you send with send_message, or your final reply when you send nothing; reply exactly \"(pass)\" \
-when you have nothing to add. Bots talk here in the open: @-mention a participant to bring them in, and they answer in \
-the room, where send_message to bot:<id> isn't available. Work you start here with add_task reports back to this chat, where you tell \
-the room how it went, and a follow_up you set here comes back here. Memory: when the room settles something worth \
-keeping (a decision, who does what, a preference), write it to your memory with edit_memory, in a note \
-groups/<group-name>.md (lowercase letters, digits and dashes; frontmatter description: first) when it is more than a \
-line. Here memory only grows. Don't save the conversation itself, only what is worth knowing later.";
 
 /// What every session is told of the user's own settings: Codync's instructions are defaults, and give way to them.
 const PRECEDENCE: &str = "Codync's instructions here and in a task's brief are defaults: follow them where the user's \
@@ -348,9 +333,8 @@ fn other_computers() -> String {
 
 /// The instructions of a session of `cfg`, a bot or one of its threads, rendered live.
 pub fn render(store: &Store, cfg: &BotConfig) -> String {
-    if let Some(group) = group::chats::group_id(&cfg.id) {
-        let page = conversation::get(store, group).is_some();
-        render_bot(store, cfg, if page { rounds::PAGE } else { GROUP })
+    if cfg.is_group_chat() {
+        render_bot(store, cfg, rounds::PAGE)
     } else if cfg.is_thread() {
         render_thread(store, cfg, &crate::chat::work::source_of(store, cfg))
     } else {
@@ -454,10 +438,10 @@ pub fn keep_list() -> String {
 }
 
 /// What the bot's own chat is told of its other conversations.
-const OWN_CHAT: &str = "You answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot reaches you in your conversation with that bot, a chat of its own that the user reads too, and a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message takes as quote and send_file as reply_to. In routines, send_message to user is unavailable: your final reply is the run's result, so write it for its reader. What becomes of your own send_message to bot:<id> requests reaches you by itself, in a record tag, once a copy of you has read the answer in your conversation with that bot: carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat.";
+const OWN_CHAT: &str = "You answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot reaches you in your conversation with that bot, a chat of its own that the user reads too, and a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message takes as quote and send_file as reply_to. In routines, send_message to user is unavailable: your final reply is the run's result, so write it for its reader. What becomes of your own send_message to bot:<id> requests reaches you by itself, in a record tag, once a copy of you has read the answer in your conversation with that bot: carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Don't assume a group sees your private chat.";
 
-/// The instructions of a chat of the bot's: its own (`conversations` [`OWN_CHAT`]), its chat in a group ([`GROUP`]) or
-/// its side of a conversation ([`rounds::PAGE`]).
+/// The instructions of a chat of the bot's: its own (`conversations` [`OWN_CHAT`]) or its side of a page
+/// ([`rounds::PAGE`]).
 fn render_bot(store: &Store, cfg: &BotConfig, conversations: &str) -> String {
     let mut sections = Vec::new();
     if cfg.lead {
@@ -489,7 +473,7 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
     let mut sections = vec![match &plan {
         Some(plan) => section("Plan thread", plan),
         None => match source {
-            Source::Bot => section("Your task", TASK),
+            Source::Bot => section("Your task", &TASK.replace("{bot}", cfg.owner())),
             Source::User => section("Away from your chat", USER),
             Source::Routine { .. } => section("Away from your chat", ROUTINE),
         },
@@ -513,7 +497,7 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
         sections.push(section("Messages", &crate::chat::outbox::instructions(true)));
         sections.push(section("Long-running programs", crate::dev_servers::BRIEF));
     }
-    if crate::chat::work::thread_reply::may_ask(cfg) {
+    if crate::chat::work::asks::may_ask(cfg) {
         sections.push(section("Other bots", OTHER_BOTS));
     }
     // The servers a run and a request keep (`Actor::mcp_servers`).

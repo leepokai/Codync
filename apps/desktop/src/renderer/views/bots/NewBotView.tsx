@@ -92,7 +92,7 @@ export function NewGroupView({ computer }: { computer: ComputerChoice | null }) 
       ) : (
         <Text tone="secondary">{tr(`No bots yet. Create a bot first.`)}</Text>
       )}
-      <Text as="div" size="caption" tone="tertiary">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>
+      <Text as="div" size="caption" tone="tertiary">{tr(`The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.`)}</Text>
     </CreateLayout>
   )
 }

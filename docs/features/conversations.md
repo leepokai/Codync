@@ -100,6 +100,7 @@ Each gives one side a turn in its fork.
 | Whose turn it is, when a round is over, Stop, why a fork each round | [Turns and the end of a round](conversations/rounds.md) |
 | How a question ends and who hears it, longer work, what a fork reads | [Questions](conversations/questions.md) |
 | What comes home, when, and where it shows | [Records](conversations/records.md) |
+| A choice card a side puts up on its page | [Cards](conversations/cards.md) |
 | What the next host takes up, and the upgrade | [Restart](conversations/restart.md) |
 
 ## Who talks from where
@@ -135,9 +136,8 @@ own contract.
 | Recipient | Route |
 | --- | --- |
 | `user` | Post in the originating chat, room or ordinary work thread. An optional `quote` names a message there. No fallback to the bot's chat. |
-| `coordinator` | Ask from delegated work or an eligible external task. A bot side session answers. A user-initiated thread turn stays local. |
-| `bot:<id>` | Use a visible address from `list_bots`, including remote addresses. Groups use mentions. An external task can reach only its permitted local bots. |
-| `thread:<taskId>` | Pass words to managed work, or ask a working sibling through its own side session. A sibling cannot schedule or resume work. |
+| `bot:<id>` | Use a visible address from `list_bots`, including remote addresses. Groups use mentions. A thread names its own bot so too, but not in a turn on the user's words, which it answers itself. An external task can reach only its permitted local bots. |
+| `thread:<taskId>` | Ask its side session: the bot one of its own threads, a thread a working sibling. The thread's work goes on; new words for the work go through [`update_task`](work/updates.md). |
 
 A thread side session can answer only its own open request. `replyTo` identifies that request, and answers it at once.
 The host checks the recipient, current conversation and open request together. Without the ID it is the request the turn
@@ -148,25 +148,26 @@ or failure arrives asynchronously.
 ### An outside party and a thread
 
 `send_message` from outside to `thread:<taskId>` is a message of the one conversation between that party and that
-thread (`control/threads/send.rs`). A task id is a random UUID, so it names the thread without its bot. Who started the
-thread decides who answers:
+thread (`control/threads/send.rs`). A task id is a random UUID, so it names the thread without its bot. A side session
+answers, a fork of the thread, as for another thread's message: the thread's own work goes on, and the conclusion goes
+home to it.
 
-| The thread | Who answers | `now` | `intent: "resume"` |
-| --- | --- | --- | --- |
-| One the party started (`thread_launch`) | The thread itself: it was born of this conversation, so it is its side. The words go into its work, and what it ends with answers every message sent into it | read at its next step | an ended one works again; without it, refused with that hint |
-| Any other it may see | A side session, a fork of the thread, as for another thread's message. The thread's own work goes on, and the conclusion goes home to it | refused | refused: only the user or whoever started it restarts it |
+What the party wants a thread to *do* it says with `thread_update`, only for a thread it started
+([new words for work](work/updates.md)): the words go into the work, and what that ends with answers every message
+sent into it.
 
 - **Each party is its own** (decided 2026-12-22): a coding agent's session is a party, so a thread another session
-  started answers from its side session too, though both count as "a session on this computer" for `thread_list` and
+  started takes no `thread_update` from it, though both count as "a session on this computer" for `thread_list` and
   `thread_steer`. It stays the same party, in the same conversation, once `set_name` gave it another address
   (`access::Sender::parse`).
-- A side session answers only for a thread that works now. A waiting, ended or stopped one, and a plan thread, refuse,
-  as between threads. An ended thread's result is in `thread_read`.
-- An ended thread whose session went on with a task that followed it (`add_task`'s `after`) takes no message,
+- For a thread the party started, a side session answers after it ended too. For any other it answers only while that
+  works, as between threads: a waiting, ended or stopped one, and a plan thread, refuse. An ended thread's result is in
+  `thread_read`.
+- An ended thread whose session went on with a task that followed it (`add_task`'s `after`) takes no update,
   interrupt or choice from the party that started it until that one ends too: that work is someone else's
   (`threads::not_followed`).
 - The answer is a letter in the party's inbox with `replyTo`, from `thread:<taskId>`, or ends its MCP task. When a thread
-  the party started got several messages, the newest gets the result and the earlier ones point to it. Whom to answer
+  the party started got several updates, the newest gets the result and the earlier ones point to it. Whom to answer
   is kept on the task (`Task::asked`), or on the question a side session answers, so either outlives a
   [host restart](conversations/restart.md). Deleting the bot, or taking a thread that waits again out of the box,
   answers whatever was still owed, as cancelled. A message whose turn turns out to need a mode the thread's agent
@@ -178,19 +179,17 @@ thread decides who answers:
 
 ### Task delivery and scheduling
 
-`add_task` starts delegated work and `steer_task` still controls order, starting, replacement and stopping.
-`send_message({to:"thread:t1", text:"Check the new tests", now:true})` asks a running task to read the
-message at its next step. Waiting work keeps its place. See [work](work.md#tools-on-the-chat-mcp-server).
+`add_task` starts delegated work, `update_task` gives it [new words](work/updates.md) and `steer_task` controls when it
+runs. See [work](work.md#tools-on-the-chat-mcp-server).
 
-For done or failed work, `send_message({to:"thread:t1", text:"What did CI report?"})` asks a fork of the saved
-thread session. The task keeps its status and result, even with all seats occupied. The question and answer
+`send_message({to:"thread:t1", text:"What did CI report?"})` asks a fork of the thread, while it works and once it ended.
+The task keeps its status and result, even with all seats occupied. The question and answer
 belong to the conversation. The bot's own fork there reads the answer, and what it hands on is the one delivery to
-the chat; when it hands on nothing, the chat gets the answer as it came. What the thread's fork hands on stays with
-the round's record and wakes nobody, even if the task works again by then. An explicit `intent:"resume"` hands the
-thread its task again, with the usual ownership, capacity and usage checks. A stopped task still needs new work.
+the chat; when it hands on nothing, the chat gets the answer as it came. What the thread's fork hands on goes home to the
+thread ([records](conversations/records.md)): one whose work ended reads it when it works again.
 
 When the user writes directly in a thread, that turn has its own task context and replies only there. It
-cannot contact the coordinator or generate a report to it. Queued direct words start a separate turn after
+cannot ask its bot or generate a report to it. Queued direct words start a separate turn after
 the delegation has reported. A decision answer or a steer within the current turn preserves its destination.
 
 ## Permission rules
@@ -239,7 +238,7 @@ lower a rule rather than raise it when unsure of a computer.
 ### Sending on from a held side session
 
 **Built** (bitter lesson): a held side session may `send_message` to `bot:<id>` and message threads like any session; the block on
-`send_message` to `bot:<id>` / `send_message` to `coordinator` / `answer_thread` for words from elsewhere (`MESSAGING_UNDER_CEILING`) goes. The safety comes
+`send_message` to `bot:<id>` for words from elsewhere went. The safety comes
 from the level travelling with the words instead: the message keeps the level its sender was held to, and the round it
 joins or opens is held to it ([the one rule](#the-one-rule)). Example: Reviewer's side session, held to Ask by laptop,
 asks Scout (here, Bypass). The round of Reviewer ⇄ Scout is held to Ask from then on, so both side sessions run at Ask on
@@ -279,7 +278,7 @@ party's words under Ask. It keeps that level for good. In its own round the turn
 included, is held to it and reads every word. In a later round it is only said to be there, to a freer turn and to one
 whose answer would bring it to somebody new, unless the user quotes it. An answer goes back at the level of its question
 and of what others than whoever asked had said in the round ([to another
-computer](../architecture/permissions/answers-between-computers.md) only the second), a thread's included. The answer to a thread's question (`send_message` to `coordinator`) goes back as that turn ends, however long the turn took.
+computer](../architecture/permissions/answers-between-computers.md) only the second), a thread's included.
 
 ## Conclusions
 
@@ -340,13 +339,12 @@ in Limits, adjustable (the project's rule for brakes). The rounds counted here a
 | `botRounds` | `team.rs:730` | brake in Limits, off, 8 when on, local chains only | **rename `conversationRounds`**, still off by default: one brake for the rounds of a chain across every conversation, other computers included; the receiving bot's setting applies to chains reaching it |
 | `guard::MAX_HOPS` = 8 | `crates/network/src/guard.rs:12`, checked by both computers | **hard-coded, not a setting** (`usage-limits.md` § Not brakes) | **delete**; `conversationRounds` covers it as an opt-in brake. No compatibility code: an older peer keeps refusing past 8 until it updates |
 | `threadMessages` | `peer.rs:232` | brake in Limits, off, 20 when on | **delete**; thread ⇄ thread is a conversation, so `conversationRounds` covers it |
-| `groupRounds`, `groupReplies` | `group.rs:276-301` | group's Limits, off | keep: rooms the user made, not conversations (a conversation runs one room round, `group.rs:281`) |
+| `groupRounds`, `groupReplies` | `chat/rounds/limits.rs` | group's Limits, off | keep: the user's own, for the groups they made |
 | Usage brake (`pauseNearLimit`) | `team/limit.rs` | Limits, off, 90 % | keep: usage, not rounds |
 | `waitingRequests`, `waitingTasks`, `routineQueue`, `waitingFollowUps`, `followUpChain`, `watchdogWakes` | | Limits, off | keep: queues and the bot's own wake-ups |
 | Session wake-ups | `network/sessions.rs:33` | Network page, off | keep: protects someone's coding agent session |
 | Burst 5, refill 2 min, repeat window | `guard.rs` | hard-coded | keep: a security boundary between computers (flooding from outside), not a rule on the user's own agents |
-| `MAX_LATE_TURNS`, `MEMBER_TIMEOUT`, `rounds::TURN_WAIT` | rooms, pages | hard-coded | keep: who speaks next while a turn takes over ten minutes; it isn't stopped |
-| `chats::MAX_TURNS` = 60 | `group/chats.rs:19` | hard-coded | ordinary rooms only, between turns |
+| `MEMBER_TIMEOUT` | groups, pages | hard-coded | keep: who speaks next while a turn takes over ten minutes; it isn't stopped |
 | `assistant::MAX_RUNNING` 16, `MAX_LIVE` 8 | | hard-coded | keep: capacity |
 
 The side-session prompt (`host/src/prompt`) carries the guidance: ask only what you can't go on without, answer in
@@ -358,13 +356,12 @@ The bitter lesson pass over what the host enforces on agents today, beyond level
 
 | Rule | Where | Proposal |
 | --- | --- | --- |
-| A held turn can't `send_message` to `bot:<id>` / `send_message` to `coordinator` / `answer_thread` | `ceilings.rs:43` | delete; the level travels instead ([sending on](#sending-on-from-a-held-side-session)) |
-| One open question per thread (`Work::questions`) | `ask_chat.rs` | delete: a thread may send several messages in its conversation |
-| `answer_thread` only to an open question; `forUser` refused; the `bots_own` gate | `ask_chat.rs`, `thread.rs:252` | delete with `answer_thread`; levels decide |
+| A held turn can't `send_message` to `bot:<id>` | `ceilings.rs` | gone; the level travels instead ([sending on](#sending-on-from-a-held-side-session)) |
+| One open question per thread | | gone: a thread may send several messages in its conversation |
 | A conclusion from below Allow waits for the user before a private chat reads it (the drafts' proposal) | none yet | dropped: it wakes the chat, framed ([below Allow](#below-allow-framed-not-held)) |
 | A thread messages another bot only when it needs it | `work::BRIEF` | already a prompt rule; keep as guidance |
 | One request at a time per conversation | `chat/rounds/` | keep: it orders a session's input, it doesn't refuse |
-| The tool descriptions that state limits (`team.rs:83`, `peer.rs`' refusal, `group.rs:324`, `remote.rs:323`) | | rewritten as guidance or deleted with their limit |
+| The tool descriptions that state limits (`team.rs`, `group.rs`, `remote.rs`) | | rewritten as guidance or deleted with their limit |
 
 ## Capsule
 
@@ -380,12 +377,11 @@ No other mark: a symbol stands for an action or a Git branch, never for a thread
   chevron; it opens the thread. After it, small: the app that started it, or its bot's name on a page with two bots'. The
   bot speaking for itself has its name. A title the host hides (`titleHidden`) never shows, in a label or a tooltip
   either: the line is the bot's name and **From another thread**, and opens nothing. `timeline::wire` hides it on every
-  message as `counterparts` does, whatever an entry kept.
-- **The page's title**: both sides on one line with as much room each (`sidesOf`, `Bot.sides`): the first is
-  `counterparts[members[1]]`, the second `counterparts[members[0]]`, each as the other may see it. Never
-  `threads[].title`, which isn't hidden, nor the pair's `name` taken apart, which a renamed thread leaves behind. The
-  avatar of two sides of one bot is there once. A side on another computer is `peer`; a host before 2.65 gives only
-  `name`.
+  message as `conversation.sides` does, whatever an entry kept.
+- **The page's title**: every side on one line with as much room each (`conversation.sides`: this computer's in the
+  order of `members`, then a `peer`), each by the name the others may see. Never `threads[].title`, which isn't hidden,
+  nor the page's `name` taken apart, which a renamed thread leaves behind. The avatar of two sides of one bot is there
+  once. From three sides on the faces overlap and the names have commas between; the terminal writes ⇄.
 - **The tab** (desktop, `tabName`): what the conversation is about, else **⇄** and the side the panel isn't beside. A topic
   that is a thread's own title isn't one: that thread's tab has it. A thread's tab has its bot's avatar.
 
@@ -408,7 +404,8 @@ can't draw a fade: it shows the first lines with `o · Show more` and `o` unfold
 - **One per round**, and one for each piece of work handed out, in a chat and on a thread's page. Talks that are over
   and brought nothing [fold into one line](conversations/records.md#where-it-shows).
 - **Contents, in order**: the other side's mark (the bot's avatar; the thread symbol for work and for a thread of the
-  reader's own bot), its name, where it is (`on laptop`) or the outside app's name, what the round is about, how it
+  reader's own bot), its name (several: up to three, each with how it stands, then "+2 · 3/5", how many of all have
+  answered; phones show faces only from three on), where it is (`on laptop`) or the outside app's name, what the round is about, how it
   stands, the level it is held to, a chevron. Never what was said. Where it is narrow the topic gives way first, then the
   name.
 - **How it stands**: **Waiting for you** with the amber orb while a card waits in the conversation, **Waiting** with the
@@ -427,7 +424,7 @@ can't draw a fade: it shows the first lines with `o · Show more` and `o` unfold
   that is the side here (`p` in the terminal). A conversation opened from a thread's page has no link: Back leads there.
 
 **Wire.** [What each entry carries](conversations/records.md#wire). The conversation's own bot row carries
-`conversation`: `level` (read from the rules as they are now and from the
+`conversation`: `sides` (`[{id, name, bot?}]`, everybody there by the name to show), `level` (read from the rules as they are now and from the
 open round; a change of either sends the row again), `threads` (`{id, taskId, title, botId}`: the sides that are
 threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
 
@@ -441,10 +438,8 @@ Feature use only, never content; the fields are in [analytics events](../referen
 `conversation_started`, `round_opened`, `round_settled` (its turns, whether it settled or was stopped, how many sides
 handed something on), `question_ended` (its state and why it failed), `conversation_turn` (whether
 the guidance keeps conversations short now that nothing stops them), `record_delivered`, `conversation_rounds_limited`,
-`conversation_opened`, `conversation_unfolded`, `chat_asked` and `chat_answered`. Two failure events must stay at zero: `main_chat_held` (a turn
+`conversation_opened`, `conversation_unfolded`, `watchdog_looked`. Two failure events must stay at zero: `main_chat_held` (a turn
 of a bot's chat started held) and `question_ended` with `lost` (a question waited with nothing left to come for it).
-`answer_unlinked` must stay rare: a thread shows an
-answer's words as a quote only when the conversation they were given in is gone.
 
 ## Compatibility
 
@@ -458,13 +453,15 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 | Part of `host/src/` | Does |
 | --- | --- |
 | `chat/rounds/mod.rs` | What is due on each page and whose turn it is: the user's words, reports and follow-ups come in here |
+| `chat/rounds/panel.rs`, `opening/asked.rs` | Who answers the user, in which order, and what each of them is told |
+| `chat/rounds/limits.rs` | The user's limits on a group |
 | `chat/rounds/ask.rs` | Asking somebody, how a question ends, and who hears it |
 | `chat/rounds/turn.rs` | A side's turn from being due to its end, and what its agent left running |
 | `chat/rounds/opening.rs` | What a fork reads |
 | `chat/rounds/settle.rs` | A round's end, Stop, and what `report_conclusion` keeps |
 | `chat/rounds/restart.rs` | What the next host takes up, and the sweep |
 | `store/rounds.rs` | The two tables, one transaction for each step |
-| `chat/team/conversation.rs` | The page itself: one per pair, its level, its capsules |
+| `chat/team/conversation.rs` | The page itself: one for each set of participants, its level, its capsules |
 | `chat/team/conclusion.rs`, `store/rounds/records.rs` | What comes home, and how it is read once |
 | `agent/bot/side_turn.rs`, `lifecycle.rs` (`end_round`) | The fork's agent: kept across a restart, stopped when its round is over |
 
@@ -474,16 +471,16 @@ behave there, and what a talk costs them: [`tools/conversation-eval`](../../tool
 - **Sides are read, not stored.** A thread is a bot row, so a conversation's `members` are this computer's sides and
   `peer` the one elsewhere. `origin` names the task the conversation handed out.
 - **One conversation for a thread's life.** Each later task of a thread is a new message in it. A task that starts over
-  (`steer_task`'s `replace`, or one that gave way to `now`) gets a new thread and so a new conversation.
+  (tried again, or one that gave way) gets a new thread and so a new conversation.
 - **A thread's `send_message` to `bot:<id>` opens (thread, other)**, not (its bot, other).
 - **A report no fork takes** (its conversation couldn't be opened, the bot left it, its turn never ran, failed or was
   stopped) answers what its work was for, once nothing else is left for that. Else it comes home as it is
   (`conclusion::report_home`), at the level the report was held to.
 - **An answer no fork takes** comes home as it is, at its level (`conclusion::answer_home`).
 - **One check for the rounds of a chain**, on the receiving bot (`team::limit::rounds`).
-- **A thread's question is a message of the conversation** (`ask_chat`), at the level its turn carried. A task
-  started in two bots' conversation asks there, and the message names the thread (`data.fromThread`).
-- **A thread's messages carry its title whatever became of its task** (`thread_reply::sign`): no client lists a thread, so
+- **A thread's question to its own bot** is a message of the page of the two, wherever the task was handed out: the fork
+  is told where that was, and how to read it (`asks::own_bot`).
+- **A thread's messages carry its title whatever became of its task** (`names::sign`): no client lists a thread, so
   one that isn't named reads "A deleted bot". A report is written once its task has ended, and a message an earlier host
   saved without the name gets it as it is read (`timeline::wire`), its task in the box or archived. Only a removed thread
   has none.

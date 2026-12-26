@@ -384,13 +384,13 @@ impl Actor {
         } else {
             History::Untold
         };
-        let picked_up = self.hear_thread(&written, &users, history);
+        let picked_up = self.hear_thread(entry_ids, (&written, &users), history);
         let fresh_thread =
             written.is_empty() && self.session_fresh && self.cfg.is_thread() && history == History::Untold;
-        // What its chat passed on reopened its task (`tell_thread`), in a session that isn't the one that did it.
+        // New words reopened its task (`update_task`), in a session that isn't the one that did it.
         let told = self.told_to_thread(entry_ids);
         let resumed = (fresh_thread && told > 0)
-            .then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::Chat { told }))
+            .then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::Chat { told }, entry_ids))
             .flatten();
         // A task that goes on from another in this thread, in a session that isn't the one that did that work.
         let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
@@ -475,24 +475,29 @@ impl Actor {
         (written, users)
     }
 
-    /// How many of its task's kept words `entry_ids` are, of what the bot's chat passed on (`tell_thread`, not a
+    /// How many of its task's kept words `entry_ids` are, of what the bot's chat passed on (`update_task`, not a
     /// question).
     fn told_to_thread(&self, entry_ids: &[String]) -> usize {
         let entries: Vec<_> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
-        work::Passed::kept(entries.iter().map(|e| &e.data))
+        work::kept(entries.iter().map(|e| &e.data))
     }
 
-    /// A thread's turn for what the user wrote to its thread (`written`) begins: its task keeps their words for its
-    /// report (once per turn, not again on a fallback retry). What goes before the message: the work itself, when the
+    /// A thread's turn for what the user wrote to its thread (`written`, in the messages `now`) begins: its task keeps
+    /// their words for its report (once per turn, not again on a fallback retry). What goes before the message: the work itself, when the
     /// session that did it couldn't be picked up and this one is new — unless `carry_in` already carried the thread's
     /// history (`history`) or a rewind recap is owed.
-    fn hear_thread(&mut self, written: &[String], users: &[String], history: History) -> Option<String> {
+    fn hear_thread(
+        &mut self,
+        now: &[String],
+        (written, users): (&[String], &[String]),
+        history: History,
+    ) -> Option<String> {
         if written.is_empty() {
             return None;
         }
         let fresh = self.session_fresh && !self.rewind_owed() && history == History::Untold;
         let writer = work::Writer::Direct { by: work::WrittenBy::of(!users.is_empty()), written };
-        let picked_up = fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, writer)).flatten();
+        let picked_up = fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, writer, now)).flatten();
         if !self.relay.retrying_turn() && !users.is_empty() {
             work::heard(&self.hub, &self.cfg, users);
         }
@@ -653,6 +658,11 @@ impl Actor {
         }
         // The bot talked through send_message, or a reaction (or one it held back) was its whole reply: what it wrote
         // stays in the trace. With a message that joined the turn, either may have answered only what came before it.
+        if matches!(reacted, Reacted::With(_))
+            && let Some(turn) = self.active_group.as_mut()
+        {
+            turn.page.reacts();
+        }
         if !self.joined && (!sent.is_empty() || !matches!(reacted, Reacted::No)) {
             self.last_text = None;
         }
@@ -664,6 +674,11 @@ impl Actor {
             // text and the run still says nothing; any other reply that says something loses only the token.
             let pass: fn(&str) -> bool =
                 if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::only_passes };
+            if text.as_ref().is_some_and(|text| !text.trim().is_empty() && pass(text))
+                && let Some(turn) = self.active_group.as_mut()
+            {
+                turn.page.passes();
+            }
             if let Some(text) = text.filter(|text| !pass(text)) {
                 let said = crate::chat::group::without_parting_pass(&text);
                 if said.is_some() {
@@ -1011,17 +1026,10 @@ impl Actor {
         }
         let side = self.side().to_owned();
         let turn = self.active_group.as_mut().filter(|g| !g.fresh)?;
-        let rebuilt = match &turn.page {
-            Some(page) if page.is_cut_off() => return None,
-            Some(_) => rounds::lost_session(&self.hub, turn, &side),
-            None => {
-                turn.fresh = true;
-                // The turn still answers the message it began on: its call and memory were taken from it.
-                let answers = turn.answers.clone();
-                crate::chat::group::refresh(&self.hub, turn, &side).map(|()| turn.answers = answers)
-            }
-        };
-        match rebuilt {
+        if turn.page.is_cut_off() {
+            return None;
+        }
+        match rounds::lost_session(&self.hub, turn, &side) {
             Ok(()) => Some(turn.prompt.clone()),
             Err(error) => {
                 tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "couldn't rebuild a group prompt");
@@ -1058,11 +1066,12 @@ impl Actor {
             TurnSource::Routine
         } else if let Some(group) = &self.active_group {
             match group.asked.kind {
-                crate::chat::group::TurnKind::Room | crate::chat::group::TurnKind::Mentioned => TurnSource::Group,
+                crate::chat::group::TurnKind::Room => TurnSource::Group,
                 // As the same turns in the bot's own chat.
                 crate::chat::group::TurnKind::Report => TurnSource::Host,
                 crate::chat::group::TurnKind::Exchange => TurnSource::Bot,
                 crate::chat::group::TurnKind::FollowUp => TurnSource::FollowUp,
+                crate::chat::group::TurnKind::Watchdog => TurnSource::Watchdog,
             }
         } else {
             self.host_turn.map_or(TurnSource::User, HostTurn::source)
@@ -1105,7 +1114,6 @@ const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
     match host_turn {
         None | Some(HostTurn::Opening | HostTurn::Own) => AlertSource::Reply,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
-        Some(HostTurn::Watchdog) => AlertSource::Watchdog,
         Some(HostTurn::Records { work: true }) => AlertSource::Report,
         Some(HostTurn::Records { work: false }) => AlertSource::Continuation,
     }

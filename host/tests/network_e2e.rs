@@ -173,7 +173,7 @@ impl Host {
     async fn detail(&self, link: &Value) -> String {
         let said = self.conversation(link).await;
         let request = said.iter().rev().find(|e| e["data"]["request"].is_object()).expect("the request");
-        request["data"]["request"]["detail"].as_str().expect("why it ended").to_owned()
+        request["data"]["request"]["to"][0]["detail"].as_str().expect("why it ended").to_owned()
     }
 
     /// The newest answer in `link`'s conversation.
@@ -646,13 +646,12 @@ async fn a_chain_past_eight_handoffs_reaches_another_computer_until_its_bots_rou
     // With the reviewer's brake on rounds on, the desk refuses the chain reaching it, with the reason.
     desk.call("updateBot", json!({"id": reviewer, "limits": {"conversationRounds": {"on": true, "at": 4}}})).await;
     deep("deep two").await;
-    let refused =
-        async || {
-            let sync = common::snapshot(&laptop.base, &laptop.token).await;
-            sync["entries"].as_array().expect("entries").iter().any(|e| {
-                e["data"]["request"]["detail"].as_str().is_some_and(|d| d.contains("Limit conversation rounds"))
-            })
-        };
+    let refused = async || {
+        let sync = common::snapshot(&laptop.base, &laptop.token).await;
+        sync["entries"].as_array().expect("entries").iter().any(|e| {
+            e["data"]["request"]["to"][0]["detail"].as_str().is_some_and(|d| d.contains("Limit conversation rounds"))
+        })
+    };
     common::eventually("the desk refused the chain past its rounds", Duration::from_mins(1), refused).await;
     assert!(!prompts(&desk, "Reviewer").contains("deep two"), "the reviewer never took it");
 }

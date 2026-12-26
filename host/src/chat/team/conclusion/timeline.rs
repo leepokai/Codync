@@ -3,6 +3,7 @@
 use super::{conversation, work};
 use crate::store::{Entry, EntryKind, Store};
 use serde_json::{Value, json};
+use std::cell::OnceCell;
 
 /// The most lines and characters of a text that shows whole.
 pub const FOLD_LINES: usize = 6;
@@ -16,14 +17,8 @@ fn long(text: &str) -> bool {
 /// The same for history, a reconnect and live updates.
 pub fn wire(store: &Store, e: &Entry) -> Value {
     let mut v = json!(e);
-    // A forwarded message was posted before its display copy. Its immutable row ID links the two.
-    if e.kind == EntryKind::User.as_str()
-        && e.data["relay"] == true
-        && e.data["conversationAnchor"].is_null()
-        && let Some(group) = e.data["conversation"]["id"].as_str()
-    {
-        v["data"]["conversationAnchor"] = format!("exchange:{group}:followup:{}", e.id).into();
-    }
+    let read = OnceCell::new();
+    let page = || read.get_or_init(|| conversation::get(store, &e.bot_id)).as_ref();
     if e.kind == EntryKind::Notice.as_str() && e.data["exchange"].is_string() {
         v["kind"] = EntryKind::Agent.as_str().into();
         v["data"]["final"] = true.into();
@@ -32,21 +27,32 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
         && e.data["fromThread"].is_null()
         && let Some(author) = e.data["author"].as_str().filter(|author| *author != e.bot_id)
     {
-        work::thread_reply::sign_saved(store, author, &mut v["data"]);
+        work::names::sign_saved(store, author, &mut v["data"]);
     }
     if v["data"]["fromThread"].is_object()
         && let Some(author) = e.data["author"].as_str()
-        && let Some(talk) = conversation::get(store, &e.bot_id)
+        && let Some(talk) = page()
     {
-        work::peer::hide_title(store, &talk, author, &mut v["data"]["fromThread"]);
+        work::names::hide_title(store, talk, author, &mut v["data"]["fromThread"]);
     }
     if v["kind"] == "agent"
         && v["data"]["final"] == true
         && e.data["author"].is_string()
         && v["data"]["text"].as_str().is_some_and(long)
-        && conversation::get(store, &e.bot_id).is_some()
+        && page().is_some_and(|page| !conversation::is_group(page))
     {
         v["data"]["foldable"] = true.into();
+    }
+    // Only looked up: on an agent's own question card `request` is a word.
+    if let Some(asked) = v.pointer_mut("/data/request/to").and_then(Value::as_array_mut)
+        && let Some(page) = page()
+    {
+        for one in asked {
+            let party = one["id"].as_str().and_then(|id| conversation::party(store, page, id));
+            if let (Some(one), Some(Value::Object(party))) = (one.as_object_mut(), party) {
+                one.extend(party);
+            }
+        }
     }
     if let Some(text) = e.data["conclusion"]["text"].as_str() {
         v["data"]["conclusion"]["foldable"] = long(text).into();
@@ -80,6 +86,15 @@ mod tests {
             let entry = hub.add_entry(&Lane::main(&talk.id), EntryKind::Notice, 1, &data).unwrap();
             let shown = wire(&hub.store, &entry)["data"]["conclusion"].clone();
             assert_eq!((&shown["to"], &shown["foldable"]), (&json!(name), &json!(folds)), "{shown}");
+        }
+    }
+    /// The key of an agent's own question is under the same name as whom a message asks.
+    #[test]
+    fn an_entry_that_asks_nobody_goes_out_as_it_is() {
+        let hub = hub();
+        for data in [json!({"text": "Which?", "request": "q1"}), json!({"text": "Hello"})] {
+            let entry = hub.add_entry(&Lane::main("a"), EntryKind::Notice, 1, &data).unwrap();
+            assert_eq!(wire(&hub.store, &entry)["data"], data);
         }
     }
 }

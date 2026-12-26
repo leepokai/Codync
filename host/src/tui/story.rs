@@ -54,10 +54,9 @@ impl LongWords {
                 }
             }
             Value::Array(items) => items.iter_mut().for_each(|v| self.lengthen(v, key)),
-            // A map of texts (a conversation's counterparts) keeps the field's kind for its values.
             Value::Object(fields) => {
                 for (name, v) in fields {
-                    self.lengthen(v, if key == "counterparts" { key } else { name });
+                    self.lengthen(v, name);
                 }
             }
             _ => {}
@@ -111,7 +110,7 @@ macro_rules! sheets {
 }
 
 sheets! {
-    Goto Help LeadAgent Confirm NewBot Folder Form ProjectFiles Group Usage UsageChooser Pair Memory Thread Plan CutIn
+    Goto Help LeadAgent Confirm NewBot Folder Form ProjectFiles Group Usage UsageChooser Pair Memory Thread Plan TaskWords CutIn
     AllWork DevServers Details Routine Computer Library Gear Market Agent Fields KeyImport Skill Connector Analytics
     Network Mcp WhatsNew Workflows Kofi
 }
@@ -324,6 +323,13 @@ fn screens() -> Vec<Screen> {
         on("Thread", "a thread at work", "pilot", "R↵"),
         on("Thread", "a thread that asks", "pilot", "R↓↵"),
         on("Thread", "a plan's thread", "scout", "R↵"),
+        Screen {
+            open: |app| {
+                let task = app.bots["relay"].work.iter().find(|t| t.id == "task-thread-notes").cloned();
+                app.open_task_words("relay", &task.expect("the story has it"));
+            },
+            ..on("TaskWords", "what a task was given", "relay", "")
+        },
         Screen { open: |app| app.open_plan("scout", "task-thread-plan-sync"), ..on("Plan", "a plan", "scout", "") },
         Screen {
             open: |app| {

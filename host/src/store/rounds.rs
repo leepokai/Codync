@@ -1,4 +1,4 @@
-//! The rounds of every page of two sides, and the questions asked on them
+//! The rounds of every page, and the questions asked on them
 //! (docs/features/conversations.md#data-model): the one record of whose turn it is, what was asked and what became of
 //! it. Each step of a round ([`Change`]) is one transaction, so a host that dies leaves it before or after the step,
 //! never between. What the clients read of a question (its message's `data.request`, its capsules'
@@ -6,12 +6,11 @@
 
 use super::entries::{ENTRY_COLS, insert, row_entry};
 use super::model::{Entry, EntryKind, Lane};
-use super::{Put, Store};
+use super::{BotConfig, Put, Store};
 use crate::LockExt;
 use crate::access::stricter;
 use crate::chat::team::RequestStatus;
 use crate::chat::work::Report;
-use crate::chat::work::thread_reply::Asker;
 use anyhow::Result;
 use codync_network::{Access, AgentKind};
 use rusqlite::types::Type;
@@ -22,9 +21,13 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 mod levels;
+mod panels;
 pub mod records;
+mod watches;
 
 pub use levels::Levels;
+pub use panels::{Panel, Picked, Seated, Stands};
+pub use watches::{GoesOn, Look, Looks, Stuck, StuckTurn, Unsaid, Watch};
 
 /// The tables, made with the others (`Store::open`). `rounds_open`: a page has one open round at most. A question is
 /// `open` until whoever asked heard how it ended, so what a host looks at while it runs is a handful of rows.
@@ -70,6 +73,18 @@ pub struct Round {
     /// Where each side of this computer stands in it, by member.
     #[serde(default)]
     pub sides: BTreeMap<String, SideState>,
+    /// Who answers each message the user wrote in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<Panel>,
+    /// The side that last said something in it, or reacted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spoke: Option<String>,
+    /// How many times its sides said something since the user last wrote, which a group's own limit counts.
+    #[serde(default)]
+    pub replies: u32,
+    /// That limit, or the one on rounds, was reached since, as the page says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub limited: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +135,9 @@ pub struct SideState {
     /// round takes along.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub owed: Vec<Owed>,
+    /// It read an answer there that its home asked for itself, or that its fork asked on about one ([`ForHome`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub answers: bool,
     /// The newest report it read there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reported: Option<Reported>,
@@ -131,6 +149,15 @@ pub struct SideState {
     /// row is by then.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub own_row: bool,
+    /// The user's messages that answer its cards there, which no turn of it has begun to read yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub chosen: Vec<String>,
+    /// What the watchdog has it look at there, until its home heard of that or the round is over.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub watches: Vec<Watch>,
+    /// Who takes part, as its session was last told of each, by member: what changed since is said in its next turn.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub told: BTreeMap<String, String>,
     /// The turn it is in, or what its agent still runs in the background after one ([`Cause::Background`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<Running>,
@@ -144,10 +171,13 @@ impl SideState {
         self.owed.extract_if(.., |owed| !waits(owed)).collect()
     }
 
-    /// Its fork handed something on in round `n`: that stands for what it had read there.
+    /// Its fork handed something on in round `n`: that stands for what it had read there. In a turn on reports it tells of
+    /// their tasks alone, so another task's report from an earlier turn is still owed.
     pub fn hands_on(&mut self, n: i64) {
         self.handed_on = true;
-        self.owed.retain(|owed| owed.round != n);
+        let reads = self.turn.as_ref().map_or(&[][..], |turn| turn.why.reports());
+        let of_others = |report: &Reported| !reads.is_empty() && reads.iter().all(|read| read.task != report.task);
+        self.owed.retain(|owed| owed.round != n || owed.report.as_ref().is_some_and(of_others));
     }
 
     /// Whether its home is owed an answer read in round `n`, which waits for what its fork asks on about it
@@ -172,6 +202,7 @@ impl SideState {
         }
         owed.said = owed.said.after(before);
         self.owed.push(owed);
+        self.answers = true;
     }
 
     /// Its fork asked `question` on about the last answer it read for its home in round `n`.
@@ -211,6 +242,9 @@ impl Owed {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Reported {
+    /// The task, whose later name it goes by too. Empty for one kept before that was.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub task: String,
     pub title: String,
     #[serde(default)]
     pub failed: bool,
@@ -218,7 +252,7 @@ pub struct Reported {
 
 impl Reported {
     pub fn of(report: &Report) -> Self {
-        Self { title: report.title.clone(), failed: report.failed() }
+        Self { task: report.task.clone(), title: report.title.clone(), failed: report.failed() }
     }
 }
 
@@ -275,11 +309,17 @@ pub struct Running {
     /// The home's record that what it reads is of, where that isn't the one of its round ([`records`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
+    /// The user's messages it answers ([`Panel::words`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<String>,
+    /// How many questions on this page led to it ([`Question::depth`]).
+    #[serde(default)]
+    pub depth: u32,
 }
 
 impl Running {
     pub fn of(why: Cause, question: Option<String>, hops: u8) -> Self {
-        Self { why, question, cut: false, follow_up: None, hops, about: None }
+        Self { why, question, cut: false, follow_up: None, hops, about: None, words: Vec::new(), depth: 0 }
     }
 }
 
@@ -297,6 +337,10 @@ pub enum Cause {
     Report(Vec<Report>),
     /// The follow-up of this id, set there, came due.
     FollowUp(String),
+    /// This message of the user's, on the page, answers a card it had put up there.
+    Choice(String),
+    /// This turn looks stuck: that of a thread it handed work to, or of whoever it asked something.
+    Watchdog(Stuck),
     /// What its agent left running in the background there: it runs on, or ended and the turn is about that.
     Background,
 }
@@ -310,7 +354,24 @@ impl Cause {
             Self::Answers => "answers",
             Self::Report(_) => "report",
             Self::FollowUp(_) => "followUp",
+            Self::Choice(_) => "choice",
+            Self::Watchdog(_) => "watchdog",
             Self::Background => "background",
+        }
+    }
+
+    /// Whether a turn for it needs a place under the user's limit on a group's replies: what is a side's own needs none.
+    pub const fn needs_place(&self) -> bool {
+        matches!(self, Self::User | Self::Question | Self::Answers)
+    }
+
+    /// The looks a turn for it is about, as [`SideState`] picks them: none for any other turn.
+    pub const fn looks(&self) -> Option<Looks<'_>> {
+        match self {
+            Self::Watchdog(stuck) => Some(Looks::At(&stuck.turn)),
+            Self::Answers => Some(Looks::On(GoesOn::Answers)),
+            Self::Background => Some(Looks::On(GoesOn::Background)),
+            Self::User | Self::Question | Self::Report(_) | Self::FollowUp(_) | Self::Choice(_) => None,
         }
     }
 
@@ -358,7 +419,10 @@ pub struct Question {
     pub asked: Levels,
     /// The chain's handoffs so far.
     pub hops: u8,
-    /// The thread whose task waits for its answer.
+    /// How many questions asked on this page led to it, itself included: a group's own limit on rounds counts these.
+    #[serde(default)]
+    pub depth: u32,
+    /// The thread whose task waits for its answer, until that is on its way home (`records::News`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiter: Option<String>,
     /// The recipient took it up.
@@ -438,6 +502,8 @@ pub enum Reason {
     Expired,
     /// The other computer, or its mailbox, refused it.
     Refused,
+    /// The user's own limit on the group left no turn for it.
+    Limited,
     /// Nothing ran for it any more, which no path should leave.
     Lost,
 }
@@ -445,7 +511,7 @@ pub enum Reason {
 impl Reason {
     /// Somebody ended it on purpose, rather than it going wrong.
     pub const fn cancels(self) -> bool {
-        matches!(self, Self::Stopped | Self::Over)
+        matches!(self, Self::Stopped | Self::Over | Self::Limited)
     }
 
     /// Whether the words kept with it (`Question::detail`) may be the recipient's agent's or another computer's. Any
@@ -477,28 +543,22 @@ pub enum Lead {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Via {
-    /// `send_message` to a bot.
+    /// `send_message` to a bot, a thread's own too.
     ToBot,
-    /// `send_message` to another thread of the box (`work::peer`), or from outside to one.
+    /// `send_message` to another thread of the box (`work::asks`), or from outside to one.
     ToThread,
-    /// A bot asks about its thread's finished work.
-    Finished,
-    /// `ask_chat`: a thread asks its bot.
-    AskChat,
+    /// `send_message` from a bot to its own thread, whose work goes on, or ended.
+    OwnThread,
 }
 
 /// Where a question's outcome goes.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", tag = "to")]
 pub enum Back {
-    /// A bot here: its fork where it asked from ([`Question::from`]), else its chat.
+    /// The chat of `bot`, or a thread of its, `home`: its fork reads it where it was asked from ([`Question::from`]),
+    /// else on the question's own page.
     #[serde(rename_all = "camelCase")]
-    Bot { bot: String },
-    /// A bot's thread that asked another bot or thread.
-    Thread(Asker),
-    /// A thread that asked its own bot.
-    #[serde(rename_all = "camelCase")]
-    Own { bot: String, thread: String, task: String },
+    Home { home: String, bot: String },
     /// An agent on another computer (its address there): its letter, and the name it is answered under. `asked_in`: what
     /// that computer calls the place it was asked from, which only tells that agent's questions apart.
     #[serde(rename_all = "camelCase")]
@@ -516,11 +576,23 @@ pub enum Back {
 }
 
 impl Back {
+    /// To the chat or thread `asker`.
+    pub fn to(asker: &BotConfig) -> Self {
+        Self::Home { home: asker.id.clone(), bot: asker.owner().to_owned() }
+    }
+
     /// The bot on whose side it was asked, whose limits hold it; none for an outside party.
     pub fn bot(&self) -> Option<&str> {
         match self {
-            Self::Bot { bot } | Self::Own { bot, .. } => Some(bot),
-            Self::Thread(asker) => Some(&asker.bot_id),
+            Self::Home { bot, .. } => Some(bot),
+            Self::Computer { .. } | Self::Mailbox { .. } => None,
+        }
+    }
+
+    /// The chat or thread that asked; none for an outside party.
+    pub fn home(&self) -> Option<&str> {
+        match self {
+            Self::Home { home, .. } => Some(home),
             Self::Computer { .. } | Self::Mailbox { .. } => None,
         }
     }
@@ -621,9 +693,10 @@ impl Question {
         self.from.is_some() && !self.waits() && !self.heard
     }
 
-    /// Whether anything about it is still to come: its answer, or whoever asked hearing it.
+    /// Whether anything about it is still to come: its answer, whoever asked hearing it, or the thread that waits for it
+    /// having what its fork made of it.
     pub fn is_open(&self) -> bool {
-        self.waits() || !self.heard
+        self.waits() || !self.heard || self.waiter.is_some()
     }
 
     /// The status it has in a letter to another computer, a mailbox and a list of what runs.
@@ -637,25 +710,37 @@ impl Question {
         }
     }
 
-    /// Its message's `data.request`: none for a thread's question to its own bot, which reads as its words.
-    fn shown(&self) -> Option<Value> {
-        if self.via == Via::AskChat {
-            return None;
-        }
-        let mut request = json!({"id": self.id, "from": self.asker, "to": self.recipient, "state": self.word()});
+    /// How it stands for its recipient, in its message's `data.request.to`.
+    fn stands(&self) -> Value {
+        let mut to = json!({"id": self.recipient, "state": self.word()});
         if let Some(detail) = &self.detail {
-            request["detail"] = detail.as_str().into();
+            to["detail"] = detail.as_str().into();
         }
-        Some(request)
+        to
     }
 }
 
-/// Where `asker` asks something from: a `page` here, or, asked from no page, its own chat, a thread's task, or what
+/// The `data.request` of the message that asks `asked`: whom, each with how it stands, and how all of it does (one that
+/// waits comes first, then one that failed).
+fn request(asked: &[Question]) -> Value {
+    let to: Vec<Value> = asked.iter().map(Question::stands).collect();
+    let newest = |of: State| asked.iter().rfind(|q| q.state == of);
+    let all = [State::Waiting, State::Failed, State::Answered, State::Passed].into_iter().find_map(newest);
+    let (Some(first), Some(all)) = (asked.first(), all) else { return Value::Null };
+    let mut request = json!({"id": first.id, "from": first.asker, "to": to, "state": all.word()});
+    if let Some(detail) = &all.detail {
+        request["detail"] = detail.as_str().into();
+    }
+    request
+}
+
+/// Where `asker` asks something from: a `page` here, or, asked from no page, its own chat or thread, or what
 /// another computer calls it.
 pub fn place(page: Option<&str>, back: &Back, asker: &str) -> String {
     match (page, back) {
         (Some(page), _) => page.to_owned(),
-        (None, Back::Thread(thread)) => thread.task_id.clone(),
+        // An outside app's thread asks in the app's name.
+        (None, Back::Home { home, .. }) => home.clone(),
         // Under its agent's address, so it is never taken for a place here.
         (None, Back::Computer { address, asked_in: Some(there), .. }) => format!("{address} {there}"),
         (None, _) => asker.to_owned(),
@@ -675,7 +760,12 @@ impl Round {
     /// Its sides whose homes are owed something still, with just that.
     fn owing(&self) -> BTreeMap<String, SideState> {
         let owing = self.sides.iter().filter(|(_, state)| !state.owed.is_empty());
-        let just = |state: &SideState| SideState { owed: state.owed.clone(), ..SideState::default() };
+        let just = |state: &SideState| SideState {
+            owed: state.owed.clone(),
+            // What its next fork hands on tells of that too.
+            answers: state.answers,
+            ..SideState::default()
+        };
         owing.map(|(side, state)| (side.clone(), just(state))).collect()
     }
 
@@ -758,6 +848,12 @@ impl Store {
         open_questions(&self.db.locked())
     }
 
+    /// Whether `thread`'s task waits for the answer to a question.
+    pub fn has_waiter(&self, thread: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM questions WHERE open = 1 AND json_extract(data, '$.waiter') = ?1)";
+        Ok(self.db.locked().query_row(sql, [thread], |r| r.get(0))?)
+    }
+
     /// The page's newest round, open or over.
     pub fn newest_round(&self, page: &str) -> Result<Option<Round>> {
         newest_round(&self.db.locked(), page)
@@ -792,7 +888,8 @@ impl Store {
 #[derive(Default)]
 pub struct News {
     pub shown: Vec<Shown>,
-    /// The pages that are held to another level than before, by the round that is open there.
+    /// The pages that are held to another level than before by the round that is open there, or where somebody else
+    /// answers now.
     pub releveled: Vec<String>,
 }
 
@@ -827,7 +924,8 @@ impl Change<'_> {
     }
 
     /// The page's open round, which `opener` opens when none is, held by `levels` too; and whether it was opened here,
-    /// from what is said on the page next. It takes along what the last one still owes a home.
+    /// from what is said on the page next. It takes along what the last one still owes a home, and how many replies there
+    /// were since the user wrote.
     pub fn join(&mut self, page: &str, opener: &str, levels: &Levels) -> Result<(Round, bool)> {
         if let Some(round) = self.open_round(page)? {
             return Ok((self.hold(round, levels)?, false));
@@ -835,6 +933,7 @@ impl Change<'_> {
         let n =
             self.tx.query_row("SELECT COALESCE(MAX(n), 0) + 1 FROM rounds WHERE page = ?1", [page], |r| r.get(0))?;
         let since = self.last_seq(page)?;
+        let last = self.newest_round(page)?;
         let round = Round {
             page: page.to_owned(),
             n,
@@ -846,7 +945,11 @@ impl Change<'_> {
             conclusions: Vec::new(),
             work: None,
             divider: Some(self.divider(page, n)?),
-            sides: self.newest_round(page)?.map(|last| last.owing()).unwrap_or_default(),
+            sides: last.as_ref().map(Round::owing).unwrap_or_default(),
+            panels: Vec::new(),
+            spoke: None,
+            replies: last.as_ref().map_or(0, |last| last.replies),
+            limited: last.is_some_and(|last| last.limited),
         };
         self.save_round(&round)?;
         Ok((round, true))
@@ -874,7 +977,7 @@ impl Change<'_> {
     }
 
     pub fn save_round(&mut self, round: &Round) -> Result<()> {
-        let of = |open: &Round| (open.level(), open.sides.values().any(|side| side.own_row));
+        let of = |open: &Round| (open.level(), open.sides.values().any(|side| side.own_row), open.answering());
         let held = |c: &Self| anyhow::Ok(c.open_round(&round.page)?.as_ref().map(of).unwrap_or_default());
         let before = held(self)?;
         self.tx.execute(
@@ -916,6 +1019,21 @@ impl Change<'_> {
         open_questions(self.tx)
     }
 
+    /// What thread `home` waited for and its fork on `page` has read is on its way to it, or never comes: it waits for
+    /// none of that any more. Whether it did.
+    pub fn has_come(&mut self, page: &str, home: &str) -> Result<bool> {
+        let read = |q: &Question| {
+            q.waiter.as_deref() == Some(home) && q.heard && q.from.as_ref().is_some_and(|from| from.page == page)
+        };
+        let come: Vec<Question> = self.open_questions()?.into_iter().filter(read).collect();
+        let any = !come.is_empty();
+        for mut question in come {
+            question.waiter = None;
+            self.save(&question)?;
+        }
+        Ok(any)
+    }
+
     /// Saves `question`, and shows where it stands on its message and its capsules. One whose page was deleted goes once
     /// nothing is to come of it ([`Self::forget`]).
     pub fn save(&mut self, question: &Question) -> Result<()> {
@@ -935,14 +1053,20 @@ impl Change<'_> {
                 serde_json::to_string(question)?
             ],
         )?;
-        if let Some(request) = question.shown() {
-            self.edit(&question.entry, |data| {
-                let changed = data["request"] != request;
-                data["request"] = request;
-                changed
-            })?;
-        }
+        let request = request(&self.asked_in_one(question)?);
+        self.edit(&question.entry, |data| {
+            let changed = data["request"] != request;
+            data["request"] = request;
+            changed
+        })?;
         self.show(&question.page, question.round)
+    }
+
+    /// The questions that `question`'s message asks, itself included: one for each of its recipients.
+    pub fn asked_in_one(&self, question: &Question) -> Result<Vec<Question>> {
+        let mut asked = questions_of(self.tx, &question.page, question.round)?;
+        asked.retain(|q| q.entry == question.entry);
+        Ok(asked)
     }
 
     /// Changes entry `id` where `edit` says it did; one that is gone stays gone.
@@ -954,6 +1078,16 @@ impl Change<'_> {
             self.news.shown.extend(updated.into_iter().map(|entry| Shown { entry, added: false }));
         }
         Ok(())
+    }
+
+    /// Lets `edit` change each entry of `chat` whose data has `id` at `path`.
+    pub fn edit_where(&mut self, chat: &str, path: &str, id: &str, edit: impl Fn(&mut Value) -> bool) -> Result<()> {
+        let sql = "SELECT id FROM entries WHERE bot_id = ?1 AND instr(data, ?3) > 0 AND json_extract(data, ?2) = ?3";
+        let ids: Vec<String> = {
+            let mut st = self.tx.prepare_cached(sql)?;
+            st.query_map(params![chat, path, id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        ids.iter().try_for_each(|id| self.edit(id, &edit))
     }
 
     /// The newest turn of `chat`.
@@ -1021,9 +1155,10 @@ mod tests {
                 serves: None,
                 via: Via::ToBot,
                 lead: None,
-                back: Back::Bot { bot: "asker".to_owned() },
+                back: Back::Home { home: "asker".to_owned(), bot: "asker".to_owned() },
                 asked: Levels::default(),
                 hops: 1,
+                depth: 1,
                 waiter: None,
                 begun: false,
                 under_way: None,
@@ -1134,7 +1269,7 @@ mod tests {
         let ((), _) = store
             .change_rounds(|c| {
                 let (mut round, _) = c.join("p", "a", &Levels::default())?;
-                round.work = Some(Reported { title: "Build".into(), failed: false });
+                round.work = Some(Reported { task: String::new(), title: "Build".into(), failed: false });
                 c.save_round(&round)
             })
             .unwrap();

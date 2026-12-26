@@ -3,7 +3,7 @@
     "more": " with a name that goes on 名字很長很長還沒有結束 and-on-in-one-word-that-has-no-place-to-break",
     "fields": [
       "name", "title", "label", "description", "activity", "topic", "question", "choices", "selected", "optionId", "text", "detail", "command", "site", "email", "place", "content",
-      "lastMessage", "fromName", "toName", "counterparts", "result", "note", "section", "computer", "reason", "error", "instruction", "triggerDescriptions", "summary", "task", "value"
+      "lastMessage", "fromName", "toName", "result", "note", "section", "computer", "reason", "error", "instruction", "triggerDescriptions", "summary", "task", "value"
     ]
   },
   "paths": {

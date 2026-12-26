@@ -62,7 +62,8 @@ JWTs for an hour. Ruled out opaque tokens: every service would have to call back
 
 **The capsule** is made when the round opens and changes where it stands. When something comes home it moves to the end
 of the chat: the old entry is marked `removed` and a new one says `brought`. That lights the unread dot and never
-pushes. Work handed out has one capsule of its own, in the place of the round that reports it.
+pushes. Work handed out has one capsule of its own, in the place of the round that reports it. What its thread asks its
+bot shows there too and makes no second one.
 
 **Talks that are over and brought nothing** fold into one line, "3 more talks", also a single one. It opens in place.
 Work, and a talk that still waits, never fold.
@@ -70,13 +71,18 @@ Work, and a talk that still waits, never fold.
 **The divider** is one entry of the page, kept up to date while the round goes on: topic, state, level. Under it "Carries
 the last 2 rounds' records" opens to their topics and states. A capsule opens its page at that divider.
 
+**The steps** that led to a message on a page or in a group fold into one line over it, "3 steps", where *Show thinking
+details* is on. It opens in place. Steps of a turn that ended without an answer are left out.
+
 **The conclusion card** stands where it was handed on: **Conclusion**, "→ Ada", its level, then its words. Long ones fold.
 
 ## Wire
 
 | On an entry | Fields |
 | --- | --- |
-| A capsule: a notice, or in a thread a `user` entry the host wrote | `data.conversation`: `{id, name, bot?, app?, topic?, state?, level, work?, brought?, words?}`, and `data.conversationAnchor`, the divider |
+| A capsule: a notice, or in a thread a `user` entry the host wrote | `data.conversation`: `{id, name, bot?, app?, topic?, state?, level, work?, brought?, words?, with?, group?}`, and `data.conversationAnchor`, the divider. `with`: on a page of three or more, everybody but the reader, `{id, bot, name, state?}` with the state of what was asked of them. `group`: the page is a group the user made |
+| A message that asks somebody | `data.request.to`: `[{id, state, detail?, name, bot?}]`, one for each it asks |
+| A member's message put in a group from its own chat | `data.fromChat: true` |
 | A divider: a notice, `style: "round"` | `data.round`: `{n, carries: [{n, topic, state}], topic, state, level, open, work}` |
 | A conclusion card: a notice of the page | `data.conclusion`: `{home, to, topic, text, level, foldable}` |
 

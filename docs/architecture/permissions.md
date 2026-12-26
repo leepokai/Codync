@@ -115,7 +115,7 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   messages in that turn (`carried`) via `min(sender level, recipient mode)`. Once that turn ends, the thread's own
   ceiling (or none) comes back.
 - This computer's own row of the [access rules](../features/codync-network.md#access-rules) (`rowLevel` on the message,
-  `Hold::row`) joins that `min` for `send_message` to `thread:<taskId>`, `send_message` to `coordinator`, `send_message` to `bot:<id>` and their answers between the user's own
+  `Hold::row`) joins that `min` for `send_message` to `thread:<taskId>` and `bot:<id>` and their answers between the user's own
   bots and threads. It holds only the turn that handles the message: the reports and answers that turn sends don't carry
   it, unlike an outside source's level. A restart takes the stricter of the stored level and the row as it is now.
   A chat's `send_message` to `bot:<id>` is refused at send when the sender's own agent has no mode that can hold the answer to the row.
@@ -187,10 +187,10 @@ rather than being blocked by `Ceilings::check_tool`.
 ## Who talks to whom
 
 Under [trust domains](../plans/trust-domains.md) a message carries its source's level, and the turn that handles it is
-held to `min(source level, recipient mode)`. Message levels (`send_message` to `thread:<taskId>`, an outside app's included), and `send_message` to `coordinator` and
-`send_message` to `bot:<id>` from threads are built, and so are the rows between two outside apps.
+held to `min(source level, recipient mode)`. Message levels (`send_message` to `thread:<taskId>`, an outside app's included, and to
+`bot:<id>` from threads) are built, and so are the rows between two outside apps.
 
-Between threads of one bot (`work::peer`, [details](../features/work.md#who-talks-to-whom)):
+Between threads of one bot (`work::asks`, [details](../features/work.md#who-talks-to-whom)):
 
 - Every working thread of a bot can message every other working thread of that bot (`send_message` to `thread:<taskId>`). The message opens
   (or continues) the two threads' conversation: the recipient answers from a side session forked from its own session,
@@ -206,14 +206,15 @@ Between threads of one bot (`work::peer`, [details](../features/work.md#who-talk
 
 A thread and its bot's chat:
 
-- **`send_message` to `coordinator`** (a thread asks its chat) works for a task the chat handed out and a thread an outside app
-  started (`ask_chat::may_ask`; a routine's run, a plan thread and a thread without a bot are refused,
+- **`send_message` to `bot:<its own bot>`** works for a task the bot handed out, and for a thread the user or an outside
+  app started (`asks::own_bot`; a routine's run, a plan thread and a thread without a bot are refused,
   `not_handed_out`). The question carries the stricter of what the app's rule lets it do with that bot now and what
-  its turn is held to (`ask_chat::level`). It goes to the bot's side session in their conversation, a fork of the
+  its turn is held to (`asks::level`). It goes to the bot's side session in their conversation, a fork of the
   chat, whose turn runs at `min` of that and its own mode; the bot's own chat is never held. An app's rule at Read or
   Deny, or an app no longer let in there, refuses it (`denied`), and so does a bot whose agent can't be held to it
   (`cant_hold`).
-- **The answer** is the side session's reply, which goes to the thread at the question's level. An app gets what the
+- **The answer** is the side session's reply. The thread's own fork reads it on that page, held as any answer is, and
+  what it hands on, or the answer as it came, holds the thread's turn on it. An app gets what the
   side session says, which may come from the user's private chat with that bot (it is a fork of it,
   [conversations](../features/conversations.md#who-talks-from-where)). There is no `answer_thread`: the chat can't
   answer or tell a thread the user or an app started anything else (`users`).
@@ -232,7 +233,7 @@ Bots and other bots (`send_message` to `bot:<id>`, [bot collaboration](../featur
   changed it: both are the user's bots, and the sender's own turn ran at Allow.
 - From a thread on the bot's work, the user's or a routine's (not a plan thread): it asks as its bot
   (`work::acting_as`), in the two bots' one conversation, and the request names the thread. A request from a held turn
-  holds the recipient's turn to the same level. The answer goes back to that thread alone (`work::thread_reply`), whose
+  holds the recipient's turn to the same level. The answer goes back to that thread alone (`Back::to`), whose
   turn on it is held to the level it came with: the recipient's turn's, or the network rule's for another computer's.
 - From an outside app's thread: it asks as the app, never as the bot it runs on. The app's rule for **the bot asked**
   decides (`work::level::on_other_bot`), narrowed by what the app held its own call to (`accessLimit`, a lower
@@ -254,15 +255,15 @@ Bots and other bots (`send_message` to `bot:<id>`, [bot collaboration](../featur
 | An app at Allow | `thread_launch` with no mode | Allow, the bot's thread mode | a Bypass bot's thread asks nothing |
 | An app at Allow, `accessLimit: ask` | `thread_launch` | Ask | the limit narrows the call |
 | An app at Auto | `thread_launch` | Auto inside the OS sandbox; Ask where it can't run; Auto outside it on a bot whose user turned isolation off | its agent changes only its folder |
-| An app's thread at Ask | `send_message` to `coordinator` to the Bypass bot's chat | Ask for that turn; the chat's next one runs free | the chat answers, its every request a card |
-| A thread the user opened | `send_message` to `coordinator` | refused, direct replies stay in that thread |
+| An app's thread at Ask | `send_message` to `bot:<id>`, its own Bypass bot | Ask, in the bot's side session; its chat runs free | the side session answers, its every request a card |
+| A thread, in a turn on the user's words | `send_message` to `bot:<id>`, its own bot | refused (`direct`) | the user is right there: it answers them |
 | An app's thread at Ask | `send_message` to `thread:<taskId>` to the chat's own thread | sent; recipient's turn runs at Ask (`min`) | next turn on that thread runs free again |
 | An app's thread at Ask | `send_message` to `thread:<taskId>` to another app's thread at Ask | sent; the other runs at Ask | same level, both ways |
 | App X's thread | `send_message` to `thread:<taskId>` to app Y's, with a row X → Y at Read or Deny | refused (`app_rule`) | Y's to X still goes through |
 | An app's thread at Ask | `edit_memory`, `start_dev_server` | refused (ceiling) | it says in its last message what it would do |
 | An app's thread at Ask | `send_file`, `request_decision` | at Ask: shown to the user | the user decides on the card |
 | The chat's own thread | `send_message` to `thread:<taskId>` to an app's thread at Ask | sent asynchronously | recipient runs at Ask, answer back holds the asker's turn to Ask |
-| The chat's own thread | `send_message` to `coordinator` | the chat answers at its own mode | both run at Allow |
+| The chat's own thread | `send_message` to `bot:<id>`, its own bot | the bot's side session, at its own mode | both run at Allow |
 | A bot's chat on this computer | `send_message` to `bot:<id>` to another bot | the recipient's own mode | a Bypass recipient asks nothing |
 | A thread the user opened | `send_message` to `bot:<id>` to another bot | the recipient's own mode | the answer comes back to that thread, not its bot's chat |
 | An app's thread (Allow on its own bot) | `send_message` to `bot:<id>` to a bot the app has at Ask | Ask | the app's rule for the bot asked decides; the answer comes back at Ask |
@@ -273,7 +274,7 @@ Bots and other bots (`send_message` to `bot:<id>`, [bot collaboration](../featur
 
 The built-in [message router](../features/conversations.md#sending-a-message) resolves identity from the session.
 A ceiling that permits answering still excludes task control. The host checks thread ownership before opening
-a query fork or resuming work. A user-initiated turn in a thread cannot contact its coordinator or fall back to
+a query fork or resuming work. A user-initiated turn in a thread cannot ask its own bot or fall back to
 the private chat. The question and the answer use the same protected conversation read
 path as other entries. Only whoever opened a talk is owed its outcome.
 

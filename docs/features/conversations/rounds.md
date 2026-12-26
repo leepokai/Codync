@@ -15,7 +15,8 @@ next side speaks, and the long turn goes on beside it.
 | A question | To its recipient |
 | Answers | To the fork that asked, once nobody has a turn left for anything it asked for the same thing |
 | Reports | To the fork that handed the work out; what comes back for one question before its turn is one turn |
-| A follow-up | To the fork that set it |
+| A follow-up, the user's choice on a [card](cards.md) | To the fork that set it |
+| A turn that looks stuck ([watchdog](../work.md#watchdog)) | To the fork of whoever handed out that work, or asked |
 | What its agent left running | To the fork whose agent it was, once that ended |
 
 ## When a round is over
@@ -76,8 +77,7 @@ Round 2      latest home -> Ada's fork       latest home -> Bo's fork
 ```
 
 The page stays, so the user can trace a decision back to the messages that led to it. The two sides may take different
-things away from a round. The home, the task itself and unrelated rooms go on independently. Only ordinary rooms use the
-60-turn rollover.
+things away from a round. The home, the task itself and unrelated pages go on independently.
 
 Side sessions take no thread seat and [stop when idle](../../plans/idle-and-prompt-cache.md). Keeping the exact home
 prefix can make reading it again cheaper. New messages still need processing, and a provider's cache can expire or miss:

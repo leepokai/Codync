@@ -45,13 +45,14 @@ function requestWords(d: EntryData, tr: (s: string) => string): { name: string; 
   return title ? { name: title, source: null, literal: false } : requestName(d.title ?? '')
 }
 
-/** Under what a thread put in the chat (its approval or choice card, a file, an artifact): that it comes from the bot's
- * work, and which task. Nothing for the chat's own. */
+/** Under what came to the chat from elsewhere: a thread's approval or choice card, file or artifact says it is the bot's
+ * work, and which task; a choice card from a conversation says whom that is with. Nothing for the chat's own. */
 
 export function ThreadLine({ entry }: { entry: Entry }) {
   const tr = useTr()
-  const thread = entry.data.thread
-  return thread ? <Text as="div" size="caption" tone="tertiary" truncate className="thread-line">{tr('Work')} · {thread.title}</Text> : null
+  const { thread, page } = entry.data
+  const from = thread ? `${tr('Work')} · ${thread.title}` : page?.name ? `${tr('Conversation')} · ${page.name}` : null
+  return from ? <Text as="div" size="caption" tone="tertiary" truncate className="thread-line">{from}</Text> : null
 }
 
 /**

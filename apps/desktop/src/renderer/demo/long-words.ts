@@ -23,7 +23,5 @@ export function inLongWords<T>(value: T, key = ''): T {
   }
   if (Array.isArray(value)) return value.map((item) => inLongWords(item as unknown, key)) as T
   if (value === null || typeof value !== 'object') return value
-  // A map of texts (a conversation's counterparts) keeps the field's kind for its values.
-  const inherits = key === 'counterparts'
-  return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, inLongWords(item as unknown, inherits ? key : name)])) as T
+  return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, inLongWords(item as unknown, name)])) as T
 }

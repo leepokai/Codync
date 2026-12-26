@@ -6,20 +6,34 @@ use crate::store::BotConfig;
 use anyhow::Result;
 
 impl Hub {
-    /// A group is busy while one of its members works in it: that member's status and activity.
+    /// A group is busy while members of it work in it: the status and activity of the one that does, or, of several at
+    /// once, who they are, waiting for the user when one of them does.
     pub fn group_runtime(&self, group: &BotConfig) -> Runtime {
-        let busy = {
+        let busy: Vec<(&String, Runtime)> = {
             let runtime = self.runtime.locked();
             // Its members answer it from their group chats there.
-            group.members.iter().find_map(|m| {
-                let r = runtime.get(&crate::chat::group::chats::id(&group.id, m))?;
-                (r.status != BotStatus::Idle && r.lane.as_ref().is_some_and(|l| l.chat == group.id))
-                    .then(|| (m.clone(), r.clone()))
-            })
+            let here = |r: &Runtime| r.status != BotStatus::Idle && r.lane.as_ref().is_some_and(|l| l.chat == group.id);
+            group
+                .members
+                .iter()
+                .filter_map(|m| Some((m, runtime.get(&crate::chat::group::chats::id(&group.id, m))?.clone())))
+                .filter(|(_, r): &(_, Runtime)| here(r))
+                .collect()
         };
-        let Some((member, mut r)) = busy else { return Runtime::default() };
-        let name = self.bot_name(&member);
-        r.activity = if r.activity.is_empty() { name } else { format!("{name}: {}", r.activity) };
+        let names: Vec<String> = busy.iter().map(|(member, _)| self.bot_name(member)).collect();
+        let since = busy.iter().filter_map(|(_, r)| r.started_at).min();
+        let several = busy.len() > 1;
+        let shown = busy.iter().position(|(_, r)| r.status == BotStatus::NeedsYou).unwrap_or_default();
+        let Some((_, mut r)) = busy.into_iter().nth(shown) else { return Runtime::default() };
+        r.started_at = since;
+        r.activity = match names.as_slice() {
+            [name] if !r.activity.is_empty() => format!("{name}: {}", r.activity),
+            _ => names.join(", "),
+        };
+        if several {
+            // What one of them runs on is not the others'.
+            r.agent_step = None;
+        }
         r
     }
 

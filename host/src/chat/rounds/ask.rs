@@ -1,8 +1,8 @@
 //! Asking somebody on a page, and what becomes of it. A question waits until its recipient answers, passes or can't
 //! ([`End`]), however many turns, further questions or tasks that takes, and whoever asked hears it once
 //! ([`tell`]): a side's fork where they asked, once nothing else it asked for the same thing is still to come, or, for
-//! what a bot's chat asked, its fork on the question's page; a thread or somebody outside, as it ends. No answer goes
-//! into a chat ([`to_bot`]).
+//! what a home (a bot's chat, or a thread) asked itself, its fork on the question's page; somebody outside, as it ends. An
+//! answer goes into a home as it came only where it has no fork to read it ([`to_home`]).
 
 use super::{Coming, Due, Pages, go, opened_by, settle, wake};
 use crate::access::stricter;
@@ -10,19 +10,20 @@ use crate::analytics::{self, Event};
 use crate::chat::group::chats;
 use crate::chat::team::conversation::{self, Side};
 use crate::chat::team::{self, BotReply};
-use crate::chat::work::{self, thread_reply};
+use crate::chat::work::{self, names};
 use crate::hub::Hub;
 use crate::store::rounds::records::of_round;
 use crate::store::rounds::{
     self, Back, Cause, Change, ForHome, Lead, Letter, Levels, Place, Question, Reason, Round, State, UnderWay, Via,
 };
-use crate::store::{EntryKind, Lane, now_ms};
+use crate::store::{BotConfig, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow, bail, ensure};
 use codync_network::Access;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// Something to ask on a page.
+#[derive(Clone)]
 pub struct Ask<'a> {
     pub id: &'a str,
     pub page: &'a str,
@@ -34,6 +35,8 @@ pub struct Ask<'a> {
     pub via: Via,
     pub lead: Option<Lead>,
     pub back: Back,
+    /// The thread that asks, as its message names it, where that isn't its author.
+    pub signed: Option<names::Signed>,
     /// The page it is asked from, whose fork there reads the answer; none: the asker's home, or somebody outside.
     pub place: Option<&'a str>,
     /// The question the turn that asks is answering.
@@ -64,14 +67,24 @@ fn message(hub: &Hub, author: &str, text: &str, level: Access) -> Value {
     if level.is_ceiling() {
         work::level::stamp(&mut data, level);
     }
-    thread_reply::sign(hub, author, &mut data);
+    names::sign(hub, author, &mut data);
     data
 }
 
-/// Asks `ask` on its page, in the round that is open there or a new one: its message, the round's capsule in each side's
-/// chat or thread, and the recipient's turn, unless a letter carries it.
+/// Asks `ask` on its page ([`ask_each`]).
 pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
-    let capsules = conversation::placed(hub, ask);
+    ask_each(hub, std::slice::from_ref(ask))?.pop().ok_or_else(|| anyhow!("nothing was asked"))
+}
+
+/// One message that asks each of `asks`, whose page, words and asker are the same, in the round that is open there or a
+/// new one: that message, the round's capsule in each side's chat or thread, and each recipient's turn, unless a letter
+/// carries it. Several answer at the same time.
+pub fn ask_each(hub: &Hub, asks: &[Ask<'_>]) -> Result<Vec<Question>> {
+    let ask = asks.first().ok_or_else(|| anyhow!("nobody to ask"))?;
+    let capsules = conversation::placed(hub, asks);
+    let led = if ask.place == Some(ask.page) { hub.rounds.depth(ask.page, ask.from.id()) } else { 0 };
+    let depth = led + 1;
+    super::limits::deep(hub, ask.page, depth)?;
     let mut pages = hub.rounds.locked();
     let carries = match ask.place {
         Some(_) => ask.levels.clone(),
@@ -87,18 +100,21 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
         (carries.clone(), carries)
     };
     let mut data = message(hub, ask.from.id(), ask.text, asked.strictest());
-    if let Back::Thread(asker) = &ask.back {
-        data[work::peer::FROM] = serde_json::to_value(asker)?;
+    if let Some(thread) = &ask.signed {
+        data[names::FROM] = serde_json::to_value(thread)?;
     }
+    from_chat(&mut data, hub, ask.page, ask.place, ask.signed.is_some());
     // The id of a letter from another computer is that computer's choice.
-    ensure!(hub.store.question(ask.id)?.is_none(), "that request was already taken");
+    for ask in asks {
+        ensure!(hub.store.question(ask.id)?.is_none(), "that request was already taken");
+    }
     let open = hub.store.open_questions()?;
     if let (Some(cap), Some(bot)) = (ask.cap, ask.back.bot())
-        && waiting_of(&open, bot) >= cap
+        && waiting_of(&open, bot) + asks.len() > cap
     {
         return Err(team::Full(cap).into());
     }
-    let (question, round) = hub.change_rounds(|c| {
+    let (questions, round) = hub.change_rounds(|c| {
         let (round, opened) = c.join(ask.page, ask.from.id(), &brings)?;
         let entry = c.add(&Lane::main(ask.page), EntryKind::Agent, c.max_turn(ask.page)? + 1, &data)?;
         let record = of_round(ask.page, round.n);
@@ -111,24 +127,16 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
             Some(page) => c.open_round(page)?,
             None => None,
         };
-        let owed = |from: &Round| ask.back.bot().filter(|bot| from.side(bot).owes_answer(from.n)).map(str::to_owned);
+        let owed = |from: &Round| ask.back.home().filter(|home| from.side(home).owes_answer(from.n)).map(str::to_owned);
         let asks_on = from.as_ref().filter(|_| ask.serves.is_none()).and_then(owed);
-        // A thread waits for the newest question it asked its bot; an earlier one's answer still reaches it.
-        if ask.via == Via::AskChat {
-            for mut earlier in c.open_questions()? {
-                if earlier.via == Via::AskChat && earlier.waiter.is_some() && earlier.waiter == ask.waiter {
-                    earlier.waiter = None;
-                    c.save(&earlier)?;
-                }
-            }
-        }
-        let question = Question {
+        let from = from.map(|from| Place { page: from.page, round: from.n });
+        let questions = asks.iter().map(|ask| Question {
             id: ask.id.to_owned(),
             page: ask.page.to_owned(),
             round: round.n,
-            entry,
+            entry: entry.clone(),
             asker: ask.from.id().to_owned(),
-            from: from.map(|from| Place { page: from.page, round: from.n }),
+            from: from.clone(),
             for_home: if asks_on.is_some() { ForHome::AskedOn } else { ForHome::No },
             recipient: ask.to.id().to_owned(),
             name: ask.name.to_owned(),
@@ -139,8 +147,9 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
             via: ask.via,
             lead: ask.lead.clone(),
             back: ask.back.clone(),
-            asked,
+            asked: asked.clone(),
             hops: ask.hops,
+            depth,
             waiter: ask.waiter.clone(),
             begun: false,
             // A session reads its mail by itself, and the call that asked says so.
@@ -155,23 +164,81 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
             letter: ask.letter.clone(),
             asked_at: now_ms(),
             ended_at: None,
-        };
-        c.save(&question)?;
-        if let (Some(side), Some(from)) = (asks_on, &question.from) {
-            c.side(&from.page, from.round, &side, |_, state| state.asks_on(from.round, ask.id))?;
+        });
+        let questions: Vec<Question> = questions.collect();
+        for question in &questions {
+            c.save(question)?;
+            if let (Some(side), Some(from)) = (&asks_on, &question.from) {
+                c.side(&from.page, from.round, side, |_, state| state.asks_on(from.round, &question.id))?;
+            }
+            if let (Some(home), Some(from)) = (ask.back.home().filter(|_| ask.serves.is_none()), &question.from) {
+                let looks = c.round(&from.page, from.round)?.is_some_and(|round| !round.side(home).watches.is_empty());
+                if looks {
+                    c.side(&from.page, from.round, home, |_, state| state.looks_ask(&question.id))?;
+                }
+            }
         }
-        Ok((question, opened.then_some(round)))
+        Ok((questions, opened.then_some(round)))
     })?;
-    if question.letter.is_none() {
-        let due = Due::new(&question.recipient, Cause::Question, Some(question.id.clone()));
-        pages.page(ask.page).add(due);
+    let here: Vec<&Question> = questions.iter().filter(|question| question.letter.is_none()).collect();
+    if !here.is_empty() {
+        for question in &here {
+            pages.page(ask.page).add(Due::asked(question, here.len() > 1));
+        }
         go(hub, &mut pages, ask.page);
     }
     drop(pages);
     if let Some(round) = round {
         opened_by(hub, &round, Cause::Question.word());
     }
-    Ok(question)
+    Ok(questions)
+}
+
+/// Notes in `data`, a message of a member's on `page`, a group's, that it wrote it in its own chat: not in its turn there,
+/// and not in a thread, which is named beside it (`signed`).
+fn from_chat(data: &mut Value, hub: &Hub, page: &str, place: Option<&str>, signed: bool) {
+    let in_group = || conversation::get(&hub.store, page).is_some_and(|page| conversation::is_group(&page));
+    if place != Some(page) && !signed && in_group() {
+        data["fromChat"] = true.into();
+    }
+}
+
+/// Words a bot puts on a page, which ask nobody.
+pub struct Post<'a> {
+    pub page: &'a str,
+    pub from: &'a str,
+    pub text: &'a str,
+    pub signed: Option<&'a names::Signed>,
+    /// The home they come from.
+    pub home: &'a BotConfig,
+    pub levels: &'a Levels,
+}
+
+/// Puts `post` on its page, in the round that is open there or one of its own, which is over at once: everybody there
+/// reads it with their next turn.
+pub fn post(hub: &Hub, post: &Post<'_>) -> Result<()> {
+    let mut data = message(hub, post.from, post.text, post.levels.strictest());
+    if let Some(thread) = post.signed {
+        data[names::FROM] = serde_json::to_value(thread)?;
+    }
+    from_chat(&mut data, hub, post.page, None, post.signed.is_some());
+    let to = conversation::get(&hub.store, post.page).map(|talk| conversation::capsule(hub, &talk, post.home));
+    let to = to.ok_or_else(|| anyhow!("that conversation is gone"))?;
+    let opened = {
+        let _pages = hub.rounds.locked();
+        hub.change_rounds(|c| {
+            let (round, opened) = c.join(post.page, post.from, post.levels)?;
+            c.add(&Lane::main(post.page), EntryKind::Agent, c.max_turn(post.page)? + 1, &data)?;
+            let turn = c.max_turn(&post.home.id)?;
+            c.capsule(&post.home.id, &of_round(post.page, round.n), post.page, turn, &to)?;
+            Ok(opened.then_some(round))
+        })?
+    };
+    if let Some(round) = opened {
+        opened_by(hub, &round, "post");
+        settle::settle(hub, post.page);
+    }
+    Ok(())
 }
 
 /// How many of `bot`'s questions wait for a bot here to take them up.
@@ -366,10 +433,20 @@ fn ended_as(hub: &Hub, ended: Option<Question>) -> bool {
 
 /// The letter that carries question `id` couldn't go, as the call that asked says: it ends, and nobody is told again.
 pub(crate) fn refused(hub: &Hub, id: &str, why: &anyhow::Error) {
-    let end = End::failed(Reason::Refused, format!("{why:#}"));
+    end_heard(hub, id, &End::failed(Reason::Refused, format!("{why:#}")));
+}
+
+/// The thread that asked question `id` has its answer as new words for its work (`work::update`): it ends, and nobody is
+/// told again.
+pub(crate) fn answered_in_words(hub: &Hub, id: &str) {
+    end_heard(hub, id, &End::Answered { text: String::new(), held: Levels::default(), shown: true });
+}
+
+/// Ends question `id` as `end` says, which whoever asked knows already.
+fn end_heard(hub: &Hub, id: &str, end: &End) {
     let ended = {
         let _pages = hub.rounds.locked();
-        close(hub, id, &end, None, |question| question.heard = true)
+        close(hub, id, end, None, |question| (question.heard, question.waiter) = (true, None))
     };
     let Some(question) = ended else { return };
     count(hub, &question);
@@ -448,11 +525,11 @@ fn steps_aside(hub: &Hub, question: &Question) {
     if hub.routines.stopping() {
         return;
     }
-    if let (Some(from), Back::Bot { bot }) = (&question.from, &question.back) {
+    if let (Some(from), Some(home)) = (&question.from, question.back.home()) {
         let asked_for = question.serves.as_deref();
-        let came = to_read(&hub.rounds.locked(), &open_questions(hub), bot, &from.page, asked_for);
+        let came = to_read(&hub.rounds.locked(), &open_questions(hub), home, &from.page, asked_for);
         // The round there is held already by what came back into it.
-        let due = || Due::new(bot, Cause::Answers, question.serves.clone());
+        let due = || Due::new(home, Cause::Answers, question.serves.clone());
         if !came.is_empty() && wake(hub, &from.page, &Levels::default(), due()) {
             return;
         }
@@ -478,27 +555,9 @@ fn tell_of(hub: &Hub, question: &Question, stopped: bool) {
         return;
     }
     match &question.back {
-        Back::Bot { bot } => to_bot(hub, bot, question, None, stopped),
+        Back::Home { home, .. } => to_home(hub, home, question, stopped),
         // Only a fork, which could end its own part meanwhile, is told that something is under way.
         _ if question.waits() => {}
-        Back::Thread(asker) => {
-            let reply = BotReply::of(hub, question, &asker.bot_id);
-            let (words, here) = (reply.words(), reply.is_under_own_row());
-            // The page has the question and its answer, not that no answer comes.
-            let shown = !reply.is_closed();
-            let (hops, hold) = (reply.hops(), reply.hold());
-            let answer = thread_reply::Answer { asked: question, shown, text: &words, hops, hold, here };
-            let took = hub.me().is_some_and(|hub| thread_reply::answer(&hub, asker, &answer));
-            if took {
-                heard(hub, &question.id);
-            } else {
-                to_bot(hub, &asker.bot_id, question, with_thread(hub, asker), stopped);
-            }
-        }
-        Back::Own { bot, task, .. } => {
-            work::ask_chat::told(hub, bot, task, question);
-            heard(hub, &question.id);
-        }
         // Heard once its computer has the letter.
         Back::Computer { .. } => team::remote::answered(hub, question),
         Back::Mailbox { .. } => {
@@ -508,25 +567,31 @@ fn tell_of(hub: &Hub, question: &Question, stopped: bool) {
     }
 }
 
-/// `bot` asked `question`, itself or in a thread that can't take the answer: one of its forks reads how that ended, and
-/// decides what its chat hears of it. That is the one where it asked, else the one on the question's own page, else the
-/// one with that thread (`with_thread`). Its chat has the outcome as it came only where none of them is there, or where
-/// the user just `stopped` the question's page.
-fn to_bot(hub: &Hub, bot: &str, question: &Question, with_thread: Option<String>, stopped: bool) {
-    // A deleted bot has nobody to hear it; the page shows it.
-    if hub.store.bot(bot).ok().flatten().is_none_or(|row| row.deleted) {
-        return heard(hub, &question.id);
+/// `home`, a bot's chat or a thread, asked `question`, itself or in a fork of its: one of its forks reads how that ended,
+/// and decides what its home hears of it. That is the one where it asked, else the one on the question's own page. The
+/// home has the outcome as it came only where neither is there, or where the user just `stopped` the question's page.
+fn to_home(hub: &Hub, home: &str, question: &Question, stopped: bool) {
+    // A deleted one has nobody to hear it; the page shows it.
+    if hub.store.bot(home).ok().flatten().is_none_or(|row| row.deleted) {
+        return unheard(hub, &question.id);
     }
     if question.from.is_none() && question.waits() {
         return;
     }
-    let pages =
-        [question.from.as_ref().map(|from| from.page.clone()), (!stopped).then(|| question.page.clone()), with_thread];
-    let page = pages.into_iter().flatten().find(|page| chats::member_of(hub, page, bot));
+    let pages = [question.from.as_ref().map(|from| from.page.clone()), (!stopped).then(|| question.page.clone())];
+    let page = pages.into_iter().flatten().find(|page| chats::member_of(hub, page, home));
     match page {
-        Some(page) => to_fork(hub, bot, &page, question, &BotReply::of(hub, question, bot)),
+        Some(page) => to_fork(hub, home, &page, question, &BotReply::of(hub, question, home)),
         None if question.waits() => {}
-        None => team::conclusion::answer_home(hub, bot, question),
+        None => team::conclusion::answer_home(hub, home, question),
+    }
+}
+
+/// Question `id` ended with nobody left to hear it, nor to wait for it.
+fn unheard(hub: &Hub, id: &str) {
+    heard(hub, id);
+    if let Err(error) = wait_over(hub, id) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't end what a thread that is gone waited for");
     }
 }
 
@@ -535,15 +600,9 @@ pub(in crate::chat) fn told_at(question: &Question, reply: &BotReply) -> Access 
     stricter(question.level(), reply.hold().access())
 }
 
-/// The conversation of the bot of `asker`'s thread with that thread.
-fn with_thread(hub: &Hub, asker: &thread_reply::Asker) -> Option<String> {
-    let thread = work::thread_of_task(&hub.store, &asker.bot_id, &asker.task_id)?;
-    conversation::handed(hub, &asker.bot_id, &thread, &asker.task_id).ok().map(|page| page.id)
-}
-
-/// `bot`'s fork on `page` gets a turn on what it asked there for the same thing as `question`, once none of that still
+/// `home`'s fork on `page` gets a turn on what it asked there for the same thing as `question`, once none of that still
 /// has somebody at work on it: `reply` came.
-fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, reply: &BotReply) {
+fn to_fork(hub: &Hub, home: &str, page: &str, question: &Question, reply: &BotReply) {
     let brings = brings(question, reply, page);
     let mut pages = hub.rounds.locked();
     let asked = hub.change_rounds(|c| {
@@ -554,7 +613,7 @@ fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, reply: &BotRep
         if question.page == page {
             says(c, question, &question.others())?;
         }
-        // Asked by the chat or a thread, which don't read it: from here on it was asked here, for that chat.
+        // Asked by the chat or a thread, which don't read it: from here on it was asked here, for that home.
         if question.from.as_ref().is_none_or(|from| from.page != page)
             && let Some(mut kept) = c.question(&question.id)?
         {
@@ -572,8 +631,11 @@ fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, reply: &BotRep
             return;
         }
     };
-    if !asked_with(&open, bot, page, question.serves.as_deref()).any(|q| pages.live(&open, q)) {
-        pages.page(page).add(Due::new(bot, Cause::Answers, question.serves.clone()));
+    // Those asked in the same message by a home, too: only what ended was put to its fork yet.
+    let with_it = open.iter().filter(|q| q.entry == question.entry && q.back.home() == Some(home));
+    let mut asked = asked_with(&open, home, page, question.serves.as_deref()).chain(with_it);
+    if !asked.any(|q| pages.live(&open, q)) {
+        pages.page(page).add(Due::new(home, Cause::Answers, question.serves.clone()));
         go(hub, &mut pages, page);
     }
     drop(pages);
@@ -582,36 +644,43 @@ fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, reply: &BotRep
     }
 }
 
-/// What `bot`'s fork on `page` asked from there for `question`, and hasn't heard the end of. A thread's question is one
-/// of them once its own task couldn't take the answer ([`to_fork`]).
+/// What `home`'s fork on `page` asked from there for `question`, and hasn't heard the end of. What the home asked itself is
+/// one of them once it ended ([`to_fork`]).
 fn asked_with<'a>(
     open: &'a [Question],
-    bot: &'a str,
+    home: &'a str,
     page: &'a str,
     question: Option<&'a str>,
 ) -> impl Iterator<Item = &'a Question> {
     open.iter().filter(move |q| {
-        q.back.bot() == Some(bot)
+        q.back.home() == Some(home)
             && q.from.as_ref().is_some_and(|from| from.page == page)
             && q.serves.as_deref() == question
             && !q.heard
     })
 }
 
-/// What `bot`'s fork on `page` asked for `question` that its next turn there reads: what ended, and what is under way
+/// What `home`'s fork on `page` asked for `question` that its next turn there reads: what ended, and what is under way
 /// and it wasn't told of. None while somebody still has a turn to take for any of it.
 pub(super) fn to_read(
     pages: &Pages,
     open: &[Question],
-    bot: &str,
+    home: &str,
     page: &str,
     question: Option<&str>,
 ) -> Vec<Question> {
-    if asked_with(open, bot, page, question).any(|q| pages.live(open, q)) {
+    if asked_with(open, home, page, question).any(|q| pages.live(open, q)) {
         return Vec::new();
     }
     let news = |q: &&Question| !q.waits() || q.under_way.as_ref().is_some_and(|so_far| !so_far.told);
-    asked_with(open, bot, page, question).filter(news).cloned().collect()
+    asked_with(open, home, page, question).filter(news).cloned().collect()
+}
+
+/// What [`to_read`] says of `side`'s fork on `page`: only what ended.
+pub(super) fn unread(hub: &Hub, page: &str, side: &str, question: Option<&str>) -> Vec<Question> {
+    let open = open_questions(hub);
+    let unread = to_read(&hub.rounds.locked(), &open, side, page, question);
+    unread.into_iter().filter(|q| !q.waits()).collect()
 }
 
 /// Whoever asked question `id` has its answer.
@@ -643,6 +712,15 @@ pub(crate) struct Answering {
     question: Question,
     /// The message names it: it is answered now, whatever still runs for it.
     named: bool,
+    /// The page has the words already: the same message asked others there.
+    said: bool,
+}
+
+impl Answering {
+    /// As a message answers it that its page has already.
+    pub fn said(self) -> Self {
+        Self { said: true, ..self }
+    }
 }
 
 /// What a message from the running turn of `chat` to `to` answers: the question `reply_to` names, else, when `to` asked
@@ -659,28 +737,27 @@ pub(crate) fn answering(hub: &Hub, chat: &str, to: &str, reply_to: Option<&str>)
     };
     let peer = page.conversation.as_ref().and_then(|c| c.peer.as_ref());
     let asked_by = |q: &Question| match (&q.back, peer) {
-        (Back::Computer { .. } | Back::Mailbox { .. } | Back::Thread(_), Some(peer)) => {
-            [to, named.as_str()].iter().any(|n| *n == peer.id || *n == peer.name)
-        }
-        // A thread asks under its bot's address.
-        (Back::Thread(asker), None) if q.via == Via::ToBot => named == asker.bot_id || named == q.asker,
+        // Its thread asks in an app's name.
+        (_, Some(peer)) if q.asker == peer.id => [to, named.as_str()].iter().any(|n| *n == peer.id || *n == peer.name),
+        // A thread asks another bot under its own bot's address.
+        (Back::Home { bot, .. }, _) if q.via == Via::ToBot && *bot != q.recipient => named == *bot || named == q.asker,
         _ => named == q.asker,
     };
     let mut open: Vec<Question> = hub
         .store
         .open_questions()?
         .into_iter()
-        .filter(|q| q.waits() && q.page == page.id && q.recipient == side && q.via != Via::AskChat && asked_by(q))
+        .filter(|q| q.waits() && q.page == page.id && q.recipient == side && asked_by(q))
         .collect();
     if let Some(id) = reply_to {
         let at = open.iter().position(|q| q.id == id);
         let at = at.ok_or_else(|| anyhow!("no open request {id} from that recipient in this conversation"))?;
-        return Ok(Some(Answering { question: open.swap_remove(at), named: true }));
+        return Ok(Some(Answering { question: open.swap_remove(at), named: true, said: false }));
     }
     let on = hub.rounds.question_of(chat);
     let at = open.iter().position(|q| Some(&q.id) == on.as_ref()).or((open.len() == 1).then_some(0));
     match at {
-        Some(at) => Ok(Some(Answering { question: open.swap_remove(at), named: false })),
+        Some(at) => Ok(Some(Answering { question: open.swap_remove(at), named: false, said: false })),
         None if open.is_empty() => Ok(None),
         None => bail!("several requests are open: specify replyTo"),
     }
@@ -689,7 +766,7 @@ pub(crate) fn answering(hub: &Hub, chat: &str, to: &str, reply_to: Option<&str>)
 /// `text`, from the running turn that has `answering`, answers it: now when it names the question or nothing started for
 /// it still runs, else as what it has to say so far.
 pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Value> {
-    let Answering { question, named } = answering;
+    let Answering { question, named, said } = answering;
     let id = &question.id;
     let gone = || anyhow!("request {id} already ended");
     // Its turn has the reports it reads in hand.
@@ -708,7 +785,9 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
         let _pages = hub.rounds.locked();
         hub.change_rounds(|c| {
             let mut kept = c.question(id)?.filter(Question::waits).ok_or_else(gone)?;
-            c.add(&Lane::main(&kept.page), line.0, c.max_turn(&kept.page)?, &line.1)?;
+            if !said {
+                c.add(&Lane::main(&kept.page), line.0, c.max_turn(&kept.page)?, &line.1)?;
+            }
             says(c, &kept, &held)?;
             kept.under_way.get_or_insert_default().say(text.to_owned(), held);
             c.save(&kept)
@@ -725,7 +804,7 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
     let answer = End::Answered { text, held, shown: true };
     let ended = {
         let _pages = hub.rounds.locked();
-        close(hub, id, &answer, Some(line), |_| {})
+        close(hub, id, &answer, (!said).then_some(line), |_| {})
     };
     ensure!(ended_as(hub, ended), gone());
     // interface-text-ok: the bot that answered reads it
@@ -734,11 +813,12 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
 
 /// Whether something started for `question` still stands between it and its answer: something asked for it in turn that
 /// is open or on its way back (`open`: every open question), a task its recipient handed out for it (or its report on
-/// the way, unless its turn has it in hand: `read`), or a follow-up it set.
+/// the way, unless its turn has it in hand: `read`), a follow-up it set, or a card it put up.
 pub(super) fn left_for(hub: &Hub, open: &[Question], question: &Question, read: &[work::Report]) -> bool {
     open.iter().any(|q| q.serves.as_deref() == Some(&question.id))
         || work::works_for(&hub.store, &question.recipient, &question.id, read)
         || hub.routines.follow_up_for(&question.id)
+        || super::cards::waits_for(hub, question)
 }
 
 /// The recipient's computer, or the session it went to, has the letter that carries question `id`; `away`: it waits
@@ -792,63 +872,82 @@ pub(crate) fn takes_long(hub: &Hub, question: &Question) {
     }
 }
 
-/// The thread that asked question `id` is about to have its answer, under its box's lock: its task doesn't wait for it
-/// any more. Whether it did: it may have asked again since.
-pub(crate) fn wait_over(hub: &Hub, id: &str) -> Result<bool> {
+/// The thread that asked question `id` waits for its answer no more.
+fn wait_over(hub: &Hub, id: &str) -> Result<()> {
     hub.change_rounds(|c| {
-        let Some(mut question) = c.question(id)?.filter(|q| q.waiter.is_some()) else { return Ok(false) };
+        let Some(mut question) = c.question(id)?.filter(|q| q.waiter.is_some()) else { return Ok(()) };
         question.waiter = None;
-        c.save(&question)?;
-        Ok(true)
+        c.save(&question)
     })
 }
 
-/// What each thread's task waits for: how each thing it asked was asked, until its answer reaches it.
-pub fn waiting(hub: &Hub) -> HashMap<String, Vec<Via>> {
-    let mut all: HashMap<String, Vec<Via>> = HashMap::new();
+/// Whom a thread's task waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitsFor {
+    ItsBot,
+    Another,
+}
+
+/// What each thread's task waits for: whose answer to something it asked, until that is on its way to it.
+pub fn waiting(hub: &Hub) -> HashMap<String, Vec<WaitsFor>> {
+    let mut all: HashMap<String, Vec<WaitsFor>> = HashMap::new();
     for question in open_questions(hub) {
+        let own = question.back.bot() == Some(&question.recipient);
         if let Some(thread) = question.waiter {
-            all.entry(thread).or_default().push(question.via);
+            all.entry(thread).or_default().push(if own { WaitsFor::ItsBot } else { WaitsFor::Another });
         }
     }
     all
 }
 
-/// Whether `thread`'s task waits for the answer to something it asked.
+/// Whether `thread`'s task waits for the answer to something it asked, or has it coming: one that is on its way to the
+/// thread, which it reads as its next message, isn't there yet.
 pub fn waits(hub: &Hub, thread: &str) -> bool {
-    waiting(hub).contains_key(thread)
+    let waits = hub.store.has_waiter(thread).unwrap_or_else(|error| {
+        tracing::warn!(thread, error = format!("{error:#}"), "couldn't look at what a thread waits for");
+        false
+    });
+    waits || team::conclusion::brings(hub, thread)
 }
 
-/// `thread`'s task is over, so it waits for nothing: an answer to what it asked another reopens it as it comes; what it
-/// asked its own bot goes unanswered. True when that was so. Called under the box's lock.
-pub fn task_over(hub: &Hub, thread: &str) -> bool {
+/// `thread`'s task is over, so it waits for nothing: an answer still to come stays in its records. Called under the box's
+/// lock; [`asked_for_nothing`] has the rest.
+pub fn task_over(hub: &Hub, thread: &str) {
     let _pages = hub.rounds.locked();
     let over = hub.change_rounds(|c| {
-        let mut unanswered = false;
         for mut question in c.open_questions()? {
-            if question.waiter.as_deref() != Some(thread) {
-                continue;
+            if question.waiter.as_deref() == Some(thread) {
+                question.waiter = None;
+                c.save(&question)?;
             }
-            question.waiter = None;
-            if question.via == Via::AskChat && question.waits() {
-                finish(c, &mut question, &End::failed(Reason::Over, "Its task ended first."), None)?;
-                question.heard = true;
-                unanswered = true;
-            }
-            c.save(&question)?;
         }
-        Ok(unanswered)
+        Ok(())
     });
-    over.unwrap_or_else(|error| {
+    if let Err(error) = over {
         tracing::warn!(thread, error = format!("{error:#}"), "couldn't end what a thread waited for");
-        false
-    })
+    }
 }
 
-/// What others asked `thread` up to `until` (ms) and it hasn't answered: its task is over. Its own bot's questions about
-/// finished work stand, whatever becomes of a later task.
+/// What `thread` itself asked up to `until` (ms) and nobody took up goes unanswered: its task is over.
+pub fn asked_for_nothing(hub: &Hub, thread: &str, until: i64) {
+    let its_own = |q: &Question| q.from.is_none() && q.back.home() == Some(thread) && q.asked_at <= until;
+    for question in open_questions(hub).iter().filter(|q| q.waits() && !q.begun && its_own(q)) {
+        let end = End::cut(question, Reason::Over);
+        let ended = {
+            let _pages = hub.rounds.locked();
+            close(hub, &question.id, &end, None, |question| question.heard = true)
+        };
+        if let Some(question) = ended {
+            self::ended(hub, &question);
+            settle::settle(hub, &question.page);
+        }
+    }
+}
+
+/// What others asked `thread` up to `until` (ms) and it hasn't answered: its task is over. Its own bot's
+/// questions stand: its fork answers those after the work ended too.
 pub fn asked_of(hub: &Hub, thread: &str, until: i64) -> Vec<Question> {
-    let asked = |q: &Question| q.waits() && q.recipient == thread && q.via != Via::Finished && q.asked_at <= until;
+    let asked = |q: &Question| q.waits() && q.recipient == thread && q.via != Via::OwnThread && q.asked_at <= until;
     open_questions(hub).into_iter().filter(asked).collect()
 }
 

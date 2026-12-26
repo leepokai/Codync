@@ -17,12 +17,12 @@ import { useStore } from '../../store/context'
 import { UpdateNeededCard } from '../UpdateNeededCard'
 import { buildChat, showingRoutineRuns, type ChatItem } from './chat-items'
 import { ChatLog } from './ChatLog'
-import { pairName } from './conversation-state'
+import { talkName } from './conversation-state'
 import { ConversationCapsule, ConversationHeader, HeldCaption, MoreTalks } from './ConversationCapsule'
 import { CallConversationView, CallLineRow } from '../call/CallRows'
 import { hidingCalls } from '@shared/calls'
 import { devServerSummary } from '@shared/dev-servers'
-import { ChatRow, TimeSeparator } from './ChatRows'
+import { ChatRow, StepsLine, TimeSeparator } from './ChatRows'
 import { RequestRun } from './PermissionCard'
 import { DevServerTitle } from './DevServersSection'
 import { WorkingTransition } from './WorkingTransition'
@@ -39,7 +39,6 @@ import { browserBesideMember, OpenBeside, panelOpener } from './panel-opener'
 import { panelKind } from './panel-views'
 import { isOwnTab } from '@shared/panel-layout'
 import { PanelBarButtons } from './PanelBarButtons'
-import { workingSteps } from './steps'
 import { useReading } from './reading'
 import { GroupEditorView } from '../bots/GroupEditorView'
 import { BotTemplateView } from '../bots/BotTemplateView'
@@ -161,7 +160,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
               while another page covers the conversation. */}
           {bar.end ? createPortal(<PanelBarButtons open={panel.open && !!bot && (!group || panel.layout.some((p) => p.tabs.some(isOwnTab)))} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} split={panel.tabs.split} toggle={toggleDetails} />, bar.end) : null}
           {bar.title ? createPortal(<>
-          <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => (bot ? pairName(bot, store.bots) : tr('Conversation')))} title={tr('View conversation details')}>
+          <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => (bot ? talkName(bot, store.bots) : tr('Conversation')))} title={tr('View conversation details')}>
             {bot && !bot.conversation ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
             {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>}
             <DevServerTitle summary={devServers} />
@@ -312,9 +311,11 @@ const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, 
   const working = !!bot && isWorking(bot)
   // Routines' run lines unless Show routine runs is off.
   const [routineRuns] = usePref(prefs.routineRuns)
-  const chatOf = useCallback((list: Entry[]) => buildChat(showingRoutineRuns(outsideQueue(hidingCalls(list), working), routineRuns)), [working, routineRuns])
+  // What led to each answer, where several bots answer, with Show thinking details on.
+  const [details] = usePref(prefs.thinkingDetails)
+  const steps = details && !!bot && isGroup(bot)
+  const chatOf = useCallback((list: Entry[]) => buildChat(showingRoutineRuns(outsideQueue(hidingCalls(list), working), routineRuns), { steps }), [working, routineRuns, steps])
   const all = useMemo(() => chatOf(entries), [chatOf, entries])
-  const steps = useMemo(() => workingSteps(entries), [entries])
   const jump = store.conversationJump
   // `reveal`: a task's card loads older pages until the chat has it.
   const [revealed, setRevealed] = useState<{ entryId: string } | null>(null)
@@ -352,7 +353,7 @@ const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, 
         revealed={revealed}
         intro={!bot || bot.conversation ? null : isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} />}
         row={(item) => <Row item={item} chat={bot} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
-        working={bot ? <WorkingTransition bot={bot} visible={live} steps={steps} /> : null}
+        working={bot ? <WorkingTransition bot={bot} visible={live} entries={entries} /> : null}
       />
   )
 })
@@ -363,6 +364,7 @@ function Row({ item, chat, onReply, onRewind, openRoutine, openAgent, openArtifa
   }
   if (item.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
   if (item.kind === 'conversation') return <div className="chat-row notice"><ConversationCapsule owner={item.entry.botId} entry={item.entry} /></div>
+  if (item.kind === 'steps') return <div className="chat-row"><StepsLine steps={item.entries} /></div>
   if (item.kind === 'talks') return <div className="chat-row notice"><MoreTalks owner={item.entry.botId} entries={item.entries} /></div>
   const e = item.entry
   if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.entries.length : 1} open={() => openRoutine(e.data.routineId!)} />
@@ -383,7 +385,7 @@ function GroupIntroCard({ group }: { group: Bot }) {
       <Text as="div" size="title2" weight="semibold" tone="text">{group.name}</Text>
       {group.name !== names.join(', ') ? <Text as="div" size="subheadline" tone="secondary">{names.join(' · ')}</Text> : null}
       {group.description ? <Text as="div" size="subheadline" tone="secondary">{group.description}</Text> : null}
-      <Text as="div" size="callout" tone="secondary" className="intro-card-hint balanced">{tr(`Everyone answers in turn. @mention a bot to ask just that one.`)}</Text>
+      <Text as="div" size="callout" tone="secondary" className="intro-card-hint balanced">{tr(`The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.`)}</Text>
     </div>
   )
 }

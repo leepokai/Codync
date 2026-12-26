@@ -72,6 +72,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var recommended: Int?
     /// decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too.
     public var ownWords: Bool?
+    /// decision: a bot's side put it up in a conversation. In the bot's own chat it is the copy of that card.
+    public var page: CardPage?
     /// decision: the computer asks it itself (a plan's card): its choices, and its question up to the first blank line, are
     /// Codync's words, not a bot's. user: the computer wrote its text (a connection's setup is done).
     public var ours: Bool?
@@ -97,6 +99,10 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var conversation: ConversationLink?
     /// The entry of its page a capsule opens at: its round's divider.
     public var conversationAnchor: String?
+    /// agent in a group or a conversation: whom it asks there, each with how it stands.
+    public var request: AskRequest?
+    /// agent in a group: written in the bot's own chat, not in a turn there.
+    public var fromChat: Bool?
     /// notice in a conversation: where a round of it begins.
     public var round: RoundInfo?
     /// notice in a conversation: what a side of it handed on.
@@ -127,10 +133,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var from: String?
     /// user, in a thread: the thread that sent it.
     public var fromThread: ThreadSender?
-    /// user, in a thread: the chat passed it on.
+    /// user, in a thread: the chat passed it on, or an answer to what the thread asked came back.
     public var relay: Bool?
-    /// user, in a thread: another bot's answer to what the thread asked it.
-    public var botReply: Bool?
     /// user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); nil when it wasn't.
     public var held: String?
     /// agent in a conversation: long enough to fold.
@@ -369,6 +373,12 @@ public extension EntryData {
 
     /// A choice card's status; nil for a value this app doesn't know.
     var decisionStatus: DecisionStatus? { status.flatMap(DecisionStatus.init(rawValue:)) }
+}
+
+/// The conversation a choice card is of: `name` is whom it is with, on the copy in the bot's own chat alone.
+public struct CardPage: Codable, Hashable, Sendable {
+    public var id: String
+    public var name: String?
 }
 
 /// The thread that sent a message to another thread of its bot: its task's id and title.

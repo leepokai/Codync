@@ -7,7 +7,8 @@ import { menuCommand, settled, textMenu, visit } from './demo.ts'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const menuItem = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true })
-const botRow = (page: Page, name: string) => page.locator('.bot-row', { hasText: name }).first()
+/** By how its text starts, its name: another row's last message may say it too. */
+const botRow = (page: Page, name: string) => page.locator('.bot-row').filter({ has: page.locator('.bot-row-text', { hasText: new RegExp(`^\\s*${name}`) }) }).first()
 /** A page of the rail, once it is full: while answers still come in, a click on it can miss, or scroll to where things no longer are. */
 const rail = (id: string) => async (page: Page) => {
   await page.locator(`.nav-rail-entry[data-page="${id}"]`).click()
@@ -82,6 +83,12 @@ const tall = (open: (page: Page) => Promise<void>, height: number, width = 1280)
 
 export const screens: Record<string, (page: Page) => Promise<void>> = {
   'chat-group': async () => {},
+  'chat-group-answering': chat('Release room'),
+  'chat-asked-several': async (page) => {
+    await chat('Relay')(page)
+    await page.locator('.conversation-capsule', { hasText: 'What goes into 1.4' }).click()
+    await expect(page.locator('.party-marks')).toBeVisible()
+  },
   'chat-approval': chat('Pacer'),
   'chat-work': chat('Scout'),
   'chat-quote': chat('Relay'),
@@ -122,7 +129,7 @@ export const screens: Record<string, (page: Page) => Promise<void>> = {
     await expect(page.locator('.dialog-field')).toBeVisible()
   },
   'chat-message-menu': async (page) => {
-    await page.locator('.message.agent').first().click({ button: 'right' })
+    await page.locator('.message.agent').last().click({ button: 'right' })
     await expect(page.getByRole('menu')).toBeVisible()
   },
   'chat-text-menu': async (page) => {
@@ -207,6 +214,12 @@ export const screens: Record<string, (page: Page) => Promise<void>> = {
     await rail('threads')(page)
     await page.locator('[data-thread-row^="Add a weekly pace chart"]').first().click()
     await expect(page.locator('.thread-chat')).toBeVisible()
+  },
+  'task-words': async (page) => {
+    await rail('threads')(page)
+    await page.locator('[data-thread-row^="Draft the 1.4 release notes"]').first().click()
+    await page.locator('.title-pill').click()
+    await expect(page.getByTestId('task-later')).toBeVisible()
   },
   'thread-plan': async (page) => {
     await rail('threads')(page)

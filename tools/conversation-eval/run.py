@@ -185,7 +185,42 @@ def asks_a_working_thread(stage):
     stage.expect(len(stage.tasks("Lead")) == 1, "another task was made for it")
 
 
-SCENES = [right_one, on_their_page, longer_work, change_midway, asks_a_working_thread]
+def more_once_it_ended(stage):
+    """The user wants more of work that ended: its thread takes it up again as the same task, under a title that fits."""
+    colors, shapes = stage.folder / "colors.txt", stage.folder / "shapes.txt"
+    stage.bot("Lead")
+    stage.begins()
+    stage.tells("Lead", f"Hand this to a thread with add_task, titled \"List colors\": write five colors into {colors}, "
+                        "one a line, and report the third.")
+    stage.expect(colors.exists(), "the work was never done")
+    stage.tells("Lead", f"Have the thread that did that also write five shapes into {shapes}, and tell me the third.")
+    tasks = stage.tasks("Lead")
+    stage.expect(len(tasks) == 1, f"{len(tasks)} tasks did it")
+    stage.expect(shapes.exists(), "the new words were never done")
+    if shapes.exists():
+        stage.expect(shapes.read_text().split("\n")[2].lower() in stage.said("Lead").lower(), "the user never heard")
+    stage.notes["title"] = tasks[0]["title"] if tasks else ""
+
+
+def thread_asks_its_bot(stage):
+    """A thread needs what only its bot heard, since the user said it after the work began: it asks its bot and goes on
+    with the answer, also where the bot runs one thread at a time."""
+    color = stage.word()
+    note = stage.folder / "color.txt"
+    stage.bot("Lead")
+    stage.host.call("updateBot", {"id": stage.bots["Lead"], "maxThreads": 1})
+    stage.begins()
+    stage.host.send(stage.bots["Lead"], (
+        "Hand this to a thread with add_task: run `sleep 60`, then ask you, its bot, which name I gave the new color "
+        f"meanwhile, write that name alone into {note}, and report it. It can't know the name before it asks."))
+    until(lambda: any(t["status"] == "working" for t in stage.tasks("Lead")), 300, "the work never began")
+    stage.tells("Lead", f"The new color's name is {color}. Do nothing with it now: the thread asks you for it.")
+    stage.expect(note.exists() and color in note.read_text(), "the thread never got the answer")
+    stage.expect(len(stage.tasks("Lead")) == 1, "another task was made for it")
+
+
+SCENES = [right_one, on_their_page, longer_work, change_midway, asks_a_working_thread, more_once_it_ended,
+          thread_asks_its_bot]
 
 
 def run(args, host, scene, number):

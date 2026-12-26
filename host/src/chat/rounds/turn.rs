@@ -4,18 +4,19 @@
 //! what came of it ([`rested`]).
 
 use super::ask::{self, End, Heard};
-use super::{Busy, Coming, Due, Handled, Left, Page, Pages, Speaking, Turn, go, opening, settle};
+use super::{Busy, Coming, Due, Handled, Left, Page, Pages, Speaking, Turn, cards, go, opening, panel, settle, watch};
 use crate::access::stricter;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
-use crate::chat::group::{self, Asked, GroupTurn, TurnKind, chats, speak};
+use crate::chat::group::{self, Asked, GroupTurn, TurnKind, chats};
 use crate::chat::team::{self, BotReply, Hold, conclusion, conversation};
 use crate::chat::work::{self, Report};
 use crate::hub::Hub;
 use crate::prompt::{NoteKind, note};
+use crate::remote::push::AlertSource;
 use crate::store::rounds::records::{of_round, of_work};
 use crate::store::rounds::{
-    Back, Cause, ForHome, Levels, Question, Reason, Reported, Round, RoundState, Running, Said, State, Via,
+    Cause, ForHome, Levels, Question, Reason, Reported, Round, RoundState, Running, Said, Seated, Stands, State, Via,
 };
 use crate::store::{BotConfig, INTERRUPTED, Lane};
 use anyhow::{Result, anyhow};
@@ -32,6 +33,10 @@ impl Turn {
             why,
             question,
             token,
+            words: vec![],
+            apart: None,
+            depth: 1,
+            told: std::collections::BTreeMap::new(),
             cut_off: false,
             round: 0,
             reads: vec![],
@@ -41,15 +46,28 @@ impl Turn {
             brings: Levels::default(),
             left_out: false,
             own_row: false,
+            passed: false,
+            reacted: false,
             begun: false,
             late: false,
         }
     }
 
+    /// The turn `token` that `due` stood for. `cut_off`: a restart cut it off.
+    pub(super) fn of(due: &Due, token: u64, cut_off: bool) -> Self {
+        let (words, apart) = (due.words.clone(), due.apart.clone());
+        Self { words, apart, cut_off, ..Self::new(due.why.clone(), due.question.clone(), token) }
+    }
+
+    /// The place on the page of the message that others answer at the same time, past which it reads nothing.
+    fn reads_to(&self, hub: &Hub) -> Option<i64> {
+        Some(hub.store.entry(self.apart.as_deref()?)?.seq)
+    }
+
     /// Its prompt, made for `told`, brings `brings` beside what its round has: it handles all of that. `left_out`: some
     /// of what was said there is only said to be there.
     fn reads(&mut self, hub: &Hub, told: &opening::Told<'_>, brings: Levels, left_out: bool) {
-        let handled = Handled::of(hub, told.talk, &told.me.id, told.round, &brings);
+        let handled = Handled::of(hub, told.talk, &told.me.id, told.round, &brings, self.depth);
         self.brings = brings;
         self.left_out = left_out;
         hub.rounds.handles(&told.talk.id, self.token, handled);
@@ -59,21 +77,22 @@ impl Turn {
     pub(super) fn on(self, page: &str, hops: u8) -> (GroupTurn, Ends) {
         let kind = match self.why {
             Cause::User => TurnKind::Room,
-            Cause::Question | Cause::Answers => TurnKind::Exchange,
+            Cause::Choice(_) if self.question.is_none() => TurnKind::Room,
+            Cause::Question | Cause::Answers | Cause::Choice(_) => TurnKind::Exchange,
             Cause::Report(_) | Cause::Background => TurnKind::Report,
             Cause::FollowUp(_) => TurnKind::FollowUp,
+            Cause::Watchdog(_) => TurnKind::Watchdog,
         };
         let (reply, ends) = oneshot::channel();
         let turn = GroupTurn {
             lane: Lane::main(page),
-            asked: Asked::of(kind, None, hops),
+            asked: Asked::of(kind, hops),
             prompt: String::new(),
             shown: 0,
-            epoch: 0,
             fresh: false,
             reply,
             answers: vec![],
-            page: Some(self),
+            page: self,
         };
         (turn, ends)
     }
@@ -110,12 +129,22 @@ pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) 
 /// Turn `token` on `page`, which `due` stood for, is over, or never ran here. `begun`: the last host had begun it.
 pub(super) fn over(hub: &Hub, page: &str, token: u64, due: &Due, begun: bool, ran: Result<()>) {
     let unsaid = hub.rounds.done(page, token);
+    // One that ran says so as it ends ([`ended`]).
+    let looks = unsaid || ran.is_err();
+    // The next host takes up what this one cuts off as it goes down.
+    let left = ran.is_err() && hub.routines.stopping();
     match (ran, &due.question) {
-        (Err(_), _) if hub.routines.stopping() => {}
+        (Err(_), _) if left => {}
         (Err(error), _) => never_ran(hub, page, due, begun, &error),
         // Nothing was left of what it was for ([`Ready::Over`]): its question doesn't wait for it.
         (Ok(()), Some(question)) if unsaid => ask::work_over(hub, question, None),
         (Ok(()), _) => {}
+    }
+    if unsaid && !left {
+        panel::never_went(hub, page, &due.side, &due.words, Stands::Passed);
+    }
+    if looks {
+        watch::over(hub, page, &due.side);
     }
     settle::settle(hub, page);
 }
@@ -124,9 +153,8 @@ pub(super) fn over(hub: &Hub, page: &str, token: u64, due: &Due, begun: bool, ra
 fn hand_over(hub: &Arc<Hub>, page: &str, token: u64, due: &Due, cut_off: bool) -> Result<Ends> {
     let talk = conversation::get(&hub.store, page).ok_or_else(|| anyhow!("the conversation was deleted"))?;
     let side = side_of(hub, &talk, &due.side)?;
-    let (chat, ..) = chats::sync(hub, page, &side)?;
-    let turn = Turn { cut_off, ..Turn::new(due.why.clone(), due.question.clone(), token) };
-    let (turn, ends) = turn.on(page, due.hops);
+    let chat = chats::sync(hub, page, &side)?;
+    let (turn, ends) = Turn::of(due, token, cut_off).on(page, due.hops);
     hub.send_cmd(&chat, Cmd::Group(Box::new(turn)))?;
     Ok(ends)
 }
@@ -139,8 +167,14 @@ fn side_of(hub: &Hub, talk: &BotConfig, side: &str) -> Result<BotConfig> {
 
 /// The turn `due` stood for never ran, so nobody waits for it.
 fn never_ran(hub: &Hub, page: &str, due: &Due, begun: bool, error: &anyhow::Error) {
+    if let Cause::Watchdog(stuck) = &due.why {
+        watch::not_looked(hub, page, &due.side, &stuck.turn, Some(error));
+    } else if let Some(looks) = due.why.looks().filter(|_| due.question.is_none()) {
+        watch::went_nowhere(hub, page, &due.side, looks);
+    }
     let end = End::failed(Reason::NotStarted, team::no_reply::not_started(format!("{error:#}")));
     comes_to_nothing(hub, page, &due.side, &due.why, due.question.as_deref(), begun, &end);
+    panel::never_went(hub, page, &due.side, &due.words, Stands::Failed);
 }
 
 /// `side`'s turn on `page` for `why` says nothing more of `question`, which ends as `end` says, unless there were
@@ -172,7 +206,15 @@ pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: O
         Cause::Report(reports) => hand_home(hub, side, page, question, &work::unread(&hub.store, side, reports)),
         Cause::Answers if !begun => home_with_answers(hub, page, side, question),
         Cause::FollowUp(id) if !begun => hub.routines.drop_group_follow_up(hub, id),
-        Cause::User | Cause::Question | Cause::Answers | Cause::FollowUp(_) | Cause::Background => {}
+        Cause::Choice(answer) if !begun => cards::unread(hub, page, side, answer),
+        // What its home hears of a look goes by the round ([`watch::unsaid`]).
+        Cause::User
+        | Cause::Question
+        | Cause::Answers
+        | Cause::FollowUp(_)
+        | Cause::Choice(_)
+        | Cause::Watchdog(_)
+        | Cause::Background => {}
     }
 }
 
@@ -191,7 +233,7 @@ pub(super) fn home_with_answers(hub: &Hub, page: &str, side: &str, question: Opt
 }
 
 /// `reports` that no turn of `side`'s on `page` tells of end `question` as they came, when nothing else is left for it.
-/// Else they go to `side`'s chat ([`speak::hand_home`]). Only their own level holds them: no fork hands out work once it
+/// Else they go to `side`'s chat ([`group::work::hand_home`]). Only their own level holds them: no fork hands out work once it
 /// read held words.
 fn hand_home(hub: &Hub, side: &str, page: &str, question: Option<&str>, reports: &[Report]) {
     let came = came_to(reports).map(|came| End::of_work(&came, Levels::of_others(strictest(reports))));
@@ -202,7 +244,7 @@ fn hand_home(hub: &Hub, side: &str, page: &str, question: Option<&str>, reports:
         work::reported(hub, side, reports);
         return;
     }
-    speak::hand_home(hub, side, page, reports);
+    group::work::hand_home(hub, side, page, reports);
     if let Some(question) = question {
         ask::work_over(hub, question, None);
     }
@@ -225,7 +267,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let me = side_of(hub, &talk, side)?;
     let round = open_round(hub, &page)?;
     let state = round.side(side);
-    let of = turn.page.as_mut().ok_or_else(|| anyhow!("not a page's turn"))?;
+    let of = &mut turn.page;
     of.round = round.n;
     let rules = conversation::hold(hub, &talk, side);
     if of.cut_off {
@@ -236,29 +278,34 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
         }
         turn.prompt = note(NoteKind::Restart, &opening::cut_off(&cut.why));
         of.about.clone_from(&cut.about);
+        (of.depth, of.told) = (cut.depth, state.told.clone());
         (turn.asked.hops, turn.asked.hold, turn.shown) = (cut.hops, rules, state.read);
-        hub.rounds.handles(&page, of.token, Handled::of(hub, &talk, side, &round, &Levels::default()));
+        hub.rounds.handles(&page, of.token, Handled::of(hub, &talk, side, &round, &Levels::default(), cut.depth));
         return Ok(Ready::Runs { afresh: false });
     }
     let afresh = state.turns == 0 && session;
     let open = hub.store.open_questions()?;
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
-    let for_user = of.why == Cause::User;
+    let for_user = is_for_user(&of.why, question.is_some());
     let whole = afresh || !session || for_user && state.left_out;
-    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole };
+    let until = of.reads_to(hub);
+    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole, until };
     // What its question's words carry holds this round too: those said there are in its own levels.
     let mut brings =
         question.filter(|q| q.round != round.n || q.place() != page).map(|q| q.asked.clone()).unwrap_or_default();
     let (lead, hops, hold) = match &mut of.why {
-        Cause::User => (opening::Lead::User, 0, Hold::FREE),
+        Cause::User => {
+            // Its newest words say who else answers.
+            let panel = of.words.last().and_then(|words| round.panel(words));
+            (opening::Lead::User(panel), 0, Hold::FREE)
+        }
         Cause::Question => {
             let Some(question) = question else {
                 analytics::capture(hub, Event::BotRequestStoppedStarting, serde_json::Map::new());
                 return Ok(Ready::Over);
             };
-            of.own_row = matches!(
-                &question.back, Back::Own { thread, .. } if work::ask_chat::is_under_own_row(hub, thread)
-            );
+            of.own_row = conversation::is_group(&talk) || work::asks::is_under_own_row(hub, &question.asker, side);
+            of.depth = question.depth;
             (opening::Lead::Asked(question), question.hops, Hold::FREE)
         }
         Cause::Answers => {
@@ -267,6 +314,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
                 return Ok(Ready::Over);
             }
             of.reads = read.iter().map(|q| q.id.clone()).collect();
+            of.depth = read.iter().filter(|q| q.page == page).map(|q| q.depth).max().unwrap_or(1);
             let replies: Vec<BotReply> = read.iter().map(|q| BotReply::of(hub, q, side)).collect();
             let hops = replies.iter().map(BotReply::hops).max().unwrap_or(0);
             of.own_row = replies.iter().any(BotReply::is_under_own_row);
@@ -297,6 +345,20 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             hub.routines.resume_follow_up(&chats::id(&page, side), begun.chain);
             (opening::Lead::Work { prompt: begun.prompt, question }, begun.hops, Hold::FREE)
         }
+        Cause::Choice(answer) => {
+            let Some((prompt, card)) = cards::told(hub, &me, answer) else { return Ok(Ready::Over) };
+            of.late = question.is_none();
+            brings.join(&card);
+            (opening::Lead::Choice { answer, prompt, question }, question.map_or(0, |q| q.hops), Hold::FREE)
+        }
+        Cause::Watchdog(stuck) => {
+            let Some(prompt) = work::look_prompt(hub, side, stuck) else {
+                watch::not_looked(hub, &page, side, &stuck.turn, None);
+                return Ok(Ready::Over);
+            };
+            of.about = watch::about(hub, side, stuck);
+            (opening::Lead::Work { prompt, question: None }, stuck.hops, Hold::FREE)
+        }
         Cause::Background => {
             // What it was for is over already.
             if of.question.is_some() && question.is_none() {
@@ -311,6 +373,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let hold = rules.joined(hold).joined(Hold::FREE.with_row(row));
     let said = opening::said(hub, &told, &lead, hold, brings)?;
     of.reads(hub, &told, said.brings, said.left_out);
+    of.told = said.told;
     turn.asked.lead = Some(said.lead);
     turn.asked.hops = hops;
     turn.asked.hold = said.hold;
@@ -323,6 +386,12 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     Ok(Ready::Runs { afresh })
 }
 
+/// Whether a turn for `why`, part of answering a question or not (`answers`), is for the user alone: they wrote there, or
+/// chose on a card that was set for nobody else.
+pub(super) fn is_for_user(why: &Cause, answers: bool) -> bool {
+    *why == Cause::User || matches!(why, Cause::Choice(_)) && !answers
+}
+
 /// `page`'s open round, which a turn there is part of. None is left once a Stop overtook the turn: what it was to read
 /// goes home then ([`ended`]).
 fn open_round(hub: &Hub, page: &str) -> Result<Round> {
@@ -333,17 +402,20 @@ fn open_round(hub: &Hub, page: &str) -> Result<Round> {
 pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
     let page = turn.lane.chat.clone();
     let talk = conversation::get(&hub.store, &page).ok_or_else(|| anyhow!("the conversation was deleted"))?;
-    let of = turn.page.as_mut().filter(|of| !of.cut_off).ok_or_else(|| anyhow!(INTERRUPTED))?;
+    let of = Some(&mut turn.page).filter(|of| !of.cut_off).ok_or_else(|| anyhow!(INTERRUPTED))?;
     let me = side_of(hub, &talk, side)?;
     let round = open_round(hub, &page)?;
     let state = round.side(side);
     let question = of.question.as_ref().map(|id| hub.store.question(id)).transpose()?.flatten();
     let question = question.as_ref().filter(|q| q.waits());
-    let for_user = of.why == Cause::User;
-    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole: true };
+    let for_user = is_for_user(&of.why, question.is_some());
+    let until = of.reads_to(hub);
+    let told =
+        opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole: true, until };
     let lead = turn.asked.lead.clone().unwrap_or_default();
     let said = opening::said(hub, &told, &opening::Lead::Made(lead), turn.asked.hold, of.brings.clone())?;
     of.reads(hub, &told, said.brings, said.left_out);
+    of.told = said.told;
     turn.prompt = said.prompt;
     turn.shown = said.shown;
     turn.asked.hold = said.hold;
@@ -356,13 +428,15 @@ pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
 /// same turn on, in a new session that may have read more of the page: the round is held to that too.
 pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
     let (page, shown, hops, fresh) = (turn.lane.chat.clone(), turn.shown, turn.asked.hops, turn.fresh);
-    let Some(of) = turn.page.as_mut() else { return };
+    let of = &mut turn.page;
     let again = std::mem::replace(&mut of.begun, true);
     let chain = || hub.routines.follow_up_chain(&chats::id(&page, side));
     let running = (!again).then(|| Running {
         cut: of.cut_off,
         follow_up: matches!(of.why, Cause::FollowUp(_)).then(chain).flatten(),
         about: of.about.clone(),
+        words: of.words.clone(),
+        depth: of.depth,
         // The next host has it answer nothing that was over before.
         ..Running::of(of.why.clone(), of.question.clone().filter(|_| !of.late), hops)
     });
@@ -372,6 +446,7 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
         c.side(&page, of.round, side, |round, state| {
             round.levels.join(&of.brings);
             state.left_out = of.left_out || state.left_out && !fresh;
+            state.told.clone_from(&of.told);
         })?;
         let Some(running) = running else { return Ok(()) };
         c.side(&page, of.round, side, |round, state| {
@@ -382,12 +457,16 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
             state.turn = Some(running);
             // One that goes on after a restart is the same turn.
             state.handed_on &= of.cut_off;
+            state.looks_go_on(&of.reads);
             if let Some((answers, said)) = owed {
                 let about = of.about.clone().unwrap_or_else(|| of_round(&page, round.n));
                 state.owe(round.n, about, &answers, said);
             }
             if reported.is_some() {
                 state.reported = reported;
+            }
+            if let Cause::Choice(answer) = &of.why {
+                state.chosen.retain(|unread| unread != answer);
             }
         })?;
         let asked = of.question.as_ref().filter(|_| of.why == Cause::Question);
@@ -412,8 +491,10 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
         return;
     }
     // Once its round says so: whenever the host stops, one of the two has it still.
-    if let Cause::FollowUp(id) = &of.why {
-        hub.routines.follow_up_began(hub, id);
+    match &of.why {
+        Cause::FollowUp(id) => hub.routines.follow_up_began(hub, id),
+        Cause::Choice(answer) => cards::read(hub, side, answer),
+        _ => {}
     }
     // Its asker's list of what runs says so (none for a question of a bot or thread here).
     if let Some(question) = &of.question {
@@ -445,8 +526,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     if hub.routines.stopping() && result.is_err() {
         return;
     }
-    let Some(of) = &turn.page else { return };
-    let page = &turn.lane.chat;
+    let (of, page) = (&turn.page, &turn.lane.chat);
     // What came into its round meanwhile counts too, whether its agent read it or not.
     let heard = Heard::on(hub, page, side);
     let reports = work::unread(&hub.store, side, of.why.reports());
@@ -479,18 +559,37 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
             Some((about, said, Reported::of(report)))
         })
         .collect();
-    let mut told = result.is_ok();
+    let (mut told, mut has_looks) = (result.is_ok(), false);
+    let talk = conversation::get(&hub.store, page);
+    let in_group = talk.as_ref().is_some_and(conversation::is_group);
+    let there = talk.as_ref().map(|talk| talk.members.clone()).unwrap_or_default();
+    let stands = stands(hub, side, turn, result, &open, left);
+    let speaks = said.is_some() || of.reacted;
+    let mut seated = Seated::default();
     let saved = hub.change_rounds(|c| {
         c.side(page, of.round, side, |round, state| {
             told &= question.is_some() || answered || round.state == RoundState::Open;
             told |= question.is_none() && state.handed_on;
             state.turn = runs;
-            if told && !state.handed_on {
+            round.replies += u32::from(said.is_some());
+            if speaks {
+                round.spoke = Some(side.to_owned());
+            }
+            let looks = of.why.looks().filter(|_| of.question.is_none());
+            if let Some(looks) = looks {
+                state.looked(looks, &watch::look_of(result, of.passed, turn));
+            }
+            state.looks_rest(looks, left, result.is_ok());
+            seated = round.seat(side, &of.words, stands, &there);
+            has_looks = !state.watches.is_empty();
+            // Told in a group, a report was read by the user: no home is owed it.
+            if told && !state.handed_on && !in_group {
                 for (about, said, report) in owed {
                     state.owe_report(round.n, about, said, report);
                 }
             }
         })?;
+        panel::quiet(c, page, &seated)?;
         // What an earlier turn left running ended during this one, whose words are the last on it.
         let waited = waited.as_ref().map(|id| c.question(id)).transpose()?.flatten().filter(Question::waits);
         if let Some((mut waited, said)) = waited.zip(said.as_ref()) {
@@ -513,13 +612,21 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         }
         Ok(Some(question))
     });
-    if matches!(of.why, Cause::User | Cause::Background)
-        && of.question.is_none()
+    panel::goes_on(hub, &mut pages, page, &seated);
+    // A card it put up had its alert.
+    if (in_group || matches!(of.why, Cause::User | Cause::Choice(_) | Cause::Background) && question.is_none())
+        && !cards::is_up(hub, page, side)
         && let Some(text) = &said
     {
-        pages.page(page).reply = Some((side.to_owned(), text.clone()));
+        let state = pages.page(page);
+        // What the user hears first of a group's talk says how loud its last words arrive.
+        let source = state.reply.take().filter(|_| in_group).map_or_else(|| news_of(&of.why, in_group), |r| r.source);
+        state.reply = Some(settle::Reply { side: side.to_owned(), text: text.clone(), source });
     }
-    let alert = pages.all.get_mut(page).filter(|state| !state.due.iter().any(|due| due.why == Cause::User));
+    let alert = pages
+        .all
+        .get_mut(page)
+        .filter(|state| if in_group { !state.running } else { !state.due.iter().any(|due| due.why == Cause::User) });
     let alert = alert.and_then(|state| state.reply.take());
     go(hub, &mut pages, page);
     drop(pages);
@@ -550,11 +657,63 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     for question in waited.iter().chain(under_way) {
         ask::work_over(hub, question, None);
     }
-    if let Some((side, text)) = alert {
-        settle::alert(hub, page, &side, &text);
+    if let Some(reply) = alert {
+        settle::alert(hub, page, &reply);
+    }
+    if let Some((talk, text)) = talk.as_ref().zip(said.as_ref())
+        && asked_there(&open, page, side).next().is_none()
+        && panel::strays(hub, talk, side, text)
+    {
+        analytics::capture(hub, Event::StrayMention, serde_json::Map::new());
+    }
+    // It said nothing of its work: the group still sees how that ended.
+    if in_group && told && said.is_none() {
+        group::work::passed(hub, side, page, &reports);
+    }
+    if has_looks {
+        watch::over(hub, page, side);
     }
     // One its agent began by itself has nobody else to look whether it was the last.
     settle::settle(hub, page);
+}
+
+/// What `side` asked from `page` that is still to be answered, or read.
+fn asked_there<'a>(open: &'a [Question], page: &'a str, side: &'a str) -> impl Iterator<Item = &'a Question> {
+    let there = move |q: &&Question| q.from.as_ref().is_some_and(|from| from.page == page);
+    open.iter().filter(move |q| q.back.home() == Some(side)).filter(there)
+}
+
+/// What `side`'s `turn` made of the user's messages it was to answer: what it said, posted, started or asked from there
+/// is an answer, and so is a reaction.
+fn stands(
+    hub: &Hub,
+    side: &str,
+    turn: &GroupTurn,
+    result: &Result<Option<String>>,
+    open: &[Question],
+    left: bool,
+) -> Stands {
+    let page = &turn.lane.chat;
+    match result {
+        Err(_) => Stands::Failed,
+        Ok(Some(_)) => Stands::Answered,
+        Ok(None) => {
+            let posted = || hub.store.posted_after(page, side, turn.shown).unwrap_or(false);
+            // Not what an earlier turn asked, which says nothing of these words.
+            let since = |q: &Question| hub.store.entry(&q.entry).is_some_and(|asked| asked.seq > turn.shown);
+            let at_work = left || turn.page.reacted || asked_there(open, page, side).any(since) || posted();
+            if at_work { Stands::Answered } else { Stands::Passed }
+        }
+    }
+}
+
+/// How loud the words of a turn for `why` arrive.
+const fn news_of(why: &Cause, in_group: bool) -> AlertSource {
+    match why {
+        Cause::Report(_) if in_group => AlertSource::Report,
+        Cause::FollowUp(_) if in_group => AlertSource::Unprompted,
+        _ => AlertSource::Reply,
+    }
 }
 
 impl Page {
@@ -567,7 +726,7 @@ impl Page {
         result: &Result<Option<String>>,
         left: bool,
     ) -> (Option<Running>, Option<String>) {
-        let Some(of) = &turn.page else { return (None, None) };
+        let of = &turn.page;
         self.speaking.retain(|s| s.token != of.token);
         // One the last host left may end before the page gets to it: nothing is due of its question then.
         let its_own = |due: &&mut Due| matches!(due.left, Some(Left::Running(token, _)) if token == of.token);
@@ -607,10 +766,17 @@ pub fn own_turn(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
         let Busy { question, hops } = state.busy.remove(side).unwrap_or_default();
         // Also where nobody knew of anything left running.
         let hops = hops.max(hub.team.last_hops(&chats::id(page, side)));
-        let handles = Some(Handled::of(hub, &talk, side, &round, &Levels::default()));
-        state.speaking.push(Speaking { token, side: side.to_owned(), question: question.clone(), handles });
+        let handles = Some(Handled::of(hub, &talk, side, &round, &Levels::default(), 1));
+        state.speaking.push(Speaking {
+            token,
+            side: side.to_owned(),
+            question: question.clone(),
+            apart: false,
+            handles,
+        });
         let about = round.side(side).turn.and_then(|left| left.about);
-        let turn = Turn { round: round.n, about, ..Turn::new(Cause::Background, question, token) };
+        let told = round.side(side).told;
+        let turn = Turn { round: round.n, about, told, ..Turn::new(Cause::Background, question, token) };
         let mut turn = turn.on(page, hops).0;
         turn.shown = round.side(side).read;
         // Its agent needs no prompt for it; another that takes it over does.
@@ -649,18 +815,18 @@ fn of_report(hub: &Hub, side: &str, report: &Report, page: &str) -> Option<Strin
     if hub.store.record(side, &work).ok().flatten().is_some() {
         return Some(work);
     }
-    let question = hub.store.question(report.question.as_deref()?).ok().flatten()?;
+    let question = hub.store.question(report.question()?).ok().flatten()?;
     (question.page == page).then(|| of_round(page, question.round))
 }
 
 /// What the home asked itself, or its fork asked on for it, of `read` with `replies`, which it hears whether its fork
-/// hands it on or not: what its thread said of finished work as it came, another answer with what it answers. Before
+/// hands it on or not: what its own thread said as it came, another answer with what it answers. Before
 /// that, which questions of `read` ended.
 fn asked_at_home(read: &[Question], replies: &[BotReply], hops: u8) -> Option<(Vec<String>, Said)> {
     let (mut ended, mut answers, mut level) = (Vec::new(), Vec::new(), Access::Allow);
     for (question, reply) in read.iter().zip(replies).filter(|(question, _)| !question.waits()) {
         ended.push(question.id.clone());
-        if question.via == Via::Finished {
+        if question.via == Via::OwnThread {
             answers.push(reply.original().to_owned());
         } else if question.for_home != ForHome::No {
             answers.push(reply.words());
@@ -714,9 +880,8 @@ impl Outcome<'_> {
         };
         match pages.coming(hub, open, question, self.reports) {
             Coming::Turn => return Fate::Waits,
-            // A thread waits for its bot's word on its question, not for work that word led to.
-            Coming::Work if question.via != Via::AskChat => return Fate::UnderWay,
-            Coming::Work | Coming::Nothing => {}
+            Coming::Work => return Fate::UnderWay,
+            Coming::Nothing => {}
         }
         Fate::Over(match (text, original) {
             (Some(text), _) => End::Answered { text, held: self.held.clone(), shown: true },
@@ -751,15 +916,28 @@ pub fn taken_over(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
     let running = state.turn?;
     pages.turns += 1;
     let token = pages.turns;
-    let turn = Turn::new(running.why.clone(), running.question.clone(), token);
-    let turn = Turn { round: round.n, begun: true, about: running.about.clone(), ..turn };
+    let due = Due::again(side, &running, &round);
+    let turn = Turn {
+        round: round.n,
+        begun: true,
+        about: running.about.clone(),
+        depth: running.depth,
+        told: state.told.clone(),
+        ..Turn::of(&due, token, false)
+    };
     let (turn, ends) = turn.on(page, running.hops);
     let on = pages.page(page);
     on.has_read(side, &running.why);
-    let handles = Some(Handled::of(hub, &talk, side, &round, &Levels::default()));
-    on.speaking.push(Speaking { token, side: side.to_owned(), question: running.question.clone(), handles });
+    let handles = Some(Handled::of(hub, &talk, side, &round, &Levels::default(), running.depth));
+    on.speaking.push(Speaking {
+        token,
+        side: side.to_owned(),
+        question: running.question.clone(),
+        apart: due.apart.is_some(),
+        handles,
+    });
     // It has the floor already: whatever else is due waits for it.
-    on.due.push_front(Due { left: Some(Left::Running(token, ends)), ..Due::new(side, running.why, running.question) });
+    on.due.push_front(Due { left: Some(Left::Running(token, ends)), ..due });
     drop(pages);
     if let Some(chain) = running.follow_up {
         hub.routines.resume_follow_up(&chats::id(page, side), chain);

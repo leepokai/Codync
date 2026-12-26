@@ -39,9 +39,8 @@ tags! {
     PassedOn => "passed_on",
     /// What a thread reported when its task ended.
     TaskReport => "task_report",
-    /// A thread asking its bot's chat (`ask_chat`).
+    /// A thread asking its own bot.
     ThreadQuestion => "thread_question",
-    /// A thread answering its bot's chat.
     /// A message from another thread of the same bot.
     ThreadMessage => "thread_message",
     /// Another bot's reply to `send_message`.

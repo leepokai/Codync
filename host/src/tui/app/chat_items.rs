@@ -1,7 +1,7 @@
 //! A chat's rows: the entries it draws, a routine's runs in a row as one line, and so the talks in a row that are over
-//! and brought nothing.
+//! and brought nothing. In a group and on a conversation's page, what led to an answer is one line under it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::{Entry, Kind};
 
@@ -12,6 +12,7 @@ pub enum Item<'a> {
     /// A capsule: one round of a conversation, or work handed out.
     Conversation(&'a Entry),
     Talks(Talks<'a>),
+    Steps(Steps<'a>),
     /// Two or more runs of one routine in a row; `last` has the routine's current name.
     Runs {
         last: &'a Entry,
@@ -67,6 +68,46 @@ pub(super) fn fold_talks<'a, T>(
     out
 }
 
+/// The one line under an answer that what led to it folds into. Open, the steps show under it.
+#[derive(Debug)]
+pub struct Steps<'a> {
+    answer: &'a Entry,
+    pub rows: Vec<&'a Entry>,
+    pub open: bool,
+}
+
+impl Steps<'_> {
+    /// What a pick or a click names the line by, and `App::opened` has it under: no entry's id.
+    pub fn id(&self) -> String {
+        steps_id(self.answer)
+    }
+}
+
+fn steps_id(answer: &Entry) -> String {
+    format!("steps/{}", answer.id)
+}
+
+/// What each side did in each turn, for the line under that turn's answer. Several work at once, so the steps between two
+/// answers may be anyone's, and what a side asks on the way is in no turn of its own.
+#[derive(Default)]
+struct Led<'a>(HashMap<(&'a str, i64), Vec<&'a Entry>>);
+
+impl<'a> Led<'a> {
+    /// Takes `e` in, if it is a step of someone's.
+    fn step(&mut self, e: &'a Entry) {
+        if let Some(author) = e.data["author"].as_str().filter(|_| e.is_working_step()) {
+            self.0.entry((author, e.turn)).or_default().push(e);
+        }
+    }
+
+    /// The steps of its turn that led to `answer`; those of a turn that ended without one are left out.
+    fn to(&mut self, answer: &'a Entry, opened: &HashSet<String>) -> Option<Steps<'a>> {
+        let author = answer.data["author"].as_str().filter(|_| answer.is_final())?;
+        let rows = self.0.remove(&(author, answer.turn))?;
+        Some(Steps { answer, rows, open: opened.contains(&steps_id(answer)) })
+    }
+}
+
 /// Where a capsule leads.
 #[derive(Debug)]
 pub struct Lead {
@@ -111,7 +152,7 @@ fn joins_runs<'a>(out: &mut [Item<'a>], e: &'a Entry) -> bool {
     let (last, count) = match item {
         Item::Entry(last) => (*last, 1),
         Item::Runs { last, count } => (*last, *count),
-        Item::Conversation(_) | Item::Talks(_) => return false,
+        Item::Conversation(_) | Item::Talks(_) | Item::Steps(_) => return false,
     };
     if last.routine_run() != Some(routine) {
         return false;
@@ -120,12 +161,24 @@ fn joins_runs<'a>(out: &mut [Item<'a>], e: &'a Entry) -> bool {
     true
 }
 
-/// The chat's rows, in order; steps neither break nor appear in them, and neither do routines' run lines
-/// unless `routine_runs` (Show routine runs). `opened`: the lines of folded talks the user opened.
-pub fn group<'a>(entries: &[&'a Entry], routine_runs: bool, opened: &HashSet<String>) -> Vec<Item<'a>> {
+/// What this terminal shows of a chat beside what is said in it.
+#[derive(Clone, Copy, Default)]
+pub struct Shows {
+    /// Routines' run lines (Show routine runs).
+    pub routine_runs: bool,
+    /// The line of what led to each answer: with Show thinking details on, where more than one bot answers.
+    pub steps: bool,
+}
+
+/// The chat's rows, in order; steps don't break them. `opened`: the lines that stand for other rows the user opened.
+pub fn group<'a>(entries: &[&'a Entry], shows: Shows, opened: &HashSet<String>) -> Vec<Item<'a>> {
     let mut rows = vec![];
+    let mut led = Led::default();
     for &e in entries {
-        if !is_visible(e) || (!routine_runs && e.is_routine_status()) {
+        if shows.steps {
+            led.step(e);
+        }
+        if !is_visible(e) || (!shows.routine_runs && e.is_routine_status()) {
             continue;
         }
         if e.capsule() {
@@ -133,6 +186,7 @@ pub fn group<'a>(entries: &[&'a Entry], routine_runs: bool, opened: &HashSet<Str
         } else if !joins_runs(&mut rows, e) {
             rows.push(Item::Entry(e));
         }
+        rows.extend(led.to(e, opened).map(Item::Steps));
     }
     let talk = |row: &Item<'a>| if let Item::Conversation(e) = row { Some(*e) } else { None };
     fold_talks(rows, opened, talk, Item::Talks)
@@ -142,6 +196,8 @@ pub fn group<'a>(entries: &[&'a Entry], routine_runs: bool, opened: &HashSet<Str
 mod tests {
     use super::*;
     use serde_json::json;
+
+    const RUNS: Shows = Shows { routine_runs: true, steps: false };
 
     #[test]
     fn with_routine_runs_hidden_a_routine_leaves_only_what_the_user_needs() {
@@ -166,12 +222,13 @@ mod tests {
         ];
         let refs: Vec<&Entry> = entries.iter().collect();
         let texts = |shown| -> Vec<String> {
-            group(&refs, shown, &HashSet::new())
+            group(&refs, Shows { routine_runs: shown, steps: false }, &HashSet::new())
                 .iter()
                 .map(|item| {
                     let e = match item {
                         Item::Entry(e) | Item::Runs { last: e, .. } | Item::Conversation(e) => e,
                         Item::Talks(talks) => talks.first,
+                        Item::Steps(steps) => steps.answer,
                     };
                     e.data["text"].as_str().unwrap_or_default().to_owned()
                 })
@@ -195,7 +252,7 @@ mod tests {
         entries.push(notice(json!({"text": "Updated routine: Check in", "routineId": "c"}), 145 * HOUR));
         entries.push(run(150 * HOUR));
         let refs: Vec<&Entry> = entries.iter().collect();
-        let counts: Vec<usize> = group(&refs, true, &HashSet::new())
+        let counts: Vec<usize> = group(&refs, RUNS, &HashSet::new())
             .iter()
             .map(|item| match item {
                 Item::Runs { count, .. } => *count,
@@ -232,11 +289,51 @@ mod tests {
                 Item::Entry(_) | Item::Runs { .. } => "said".to_owned(),
                 Item::Conversation(e) => e.id.clone(),
                 Item::Talks(talks) => format!("{} more", talks.count),
+                Item::Steps(steps) => format!("{} steps", steps.rows.len()),
             };
-            group(&refs, true, opened).iter().map(name).collect()
+            group(&refs, RUNS, opened).iter().map(name).collect()
         };
         assert_eq!(rows(&HashSet::new()), ["2 more", "brought", "1 more", "said", "open", "work"]);
         let opened = HashSet::from(["talks/quiet".to_owned()]);
         assert_eq!(rows(&opened), ["2 more", "quiet", "passed", "brought", "1 more", "said", "open", "work"]);
+    }
+
+    #[test]
+    fn what_led_to_each_of_two_answers_at_once_is_one_line_under_its_own() {
+        let entry = |id: &str, turn, author: &str, kind, data: serde_json::Value| {
+            let mut data = data;
+            data["author"] = author.into();
+            Entry { id: id.into(), seq: 0, turn, kind, data, created_at: 0 }
+        };
+        let tool = |id, turn, author| entry(id, turn, author, Kind::Tool, json!({"bookkeeping": false}));
+        let says = |id, turn, author, text| entry(id, turn, author, Kind::Agent, json!({"text": text, "final": true}));
+        let entries = [
+            tool("passed", 1, "b"),
+            tool("a1", 2, "a"),
+            tool("b1", 3, "b"),
+            tool("a2", 2, "a"),
+            // Asks on the way, outside its turn: the steps stay with the answer.
+            says("a asks", 0, "a", "Which day?"),
+            says("b says", 3, "b", "Friday."),
+            says("a says", 2, "a", "Monday."),
+            says("b again", 4, "b", "Then Monday."),
+        ];
+        let refs: Vec<&Entry> = entries.iter().collect();
+        let rows = |shows, opened: &HashSet<String>| -> Vec<String> {
+            let name = |item: &Item<'_>| match item {
+                Item::Entry(e) => e.id.clone(),
+                Item::Steps(line) => {
+                    let steps: Vec<&str> = line.rows.iter().map(|e| e.id.as_str()).collect();
+                    format!("{}{}", if line.open { "open: " } else { "" }, steps.join(" "))
+                }
+                other => format!("{other:?}"),
+            };
+            group(&refs, shows, opened).iter().map(name).collect()
+        };
+        let steps = Shows { routine_runs: true, steps: true };
+        assert_eq!(rows(steps, &HashSet::new()), ["a asks", "b says", "b1", "a says", "a1 a2", "b again"]);
+        let opened = HashSet::from(["steps/a says".to_owned()]);
+        assert_eq!(rows(steps, &opened), ["a asks", "b says", "b1", "a says", "open: a1 a2", "b again"]);
+        assert_eq!(rows(RUNS, &HashSet::new()), ["a asks", "b says", "a says", "b again"], "with thinking details off");
     }
 }

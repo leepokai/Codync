@@ -184,10 +184,9 @@ pub struct Hub {
     /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
     pub control: crate::chat::team::control::Control,
     pub work: crate::chat::work::Work,
-    pub groups: crate::chat::group::Rooms,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
-    /// Whose turn it is on every page of two sides (`chat::rounds`).
+    /// Whose turn it is on every page (`chat::rounds`).
     pub rounds: crate::chat::rounds::Rounds,
     /// What the prompt of a home's turn has of its records until its agent has that, by home. Held while a thread is
     /// handed the rest, before a box's lock (`chat::team::conclusion`).
@@ -294,7 +293,6 @@ impl Hub {
             team_writes: crate::chat::manage::Writes::default(),
             control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
-            groups: crate::chat::group::Rooms::default(),
             conversations: Mutex::new(()),
             rounds: crate::chat::rounds::Rounds::default(),
             taken_home: Mutex::new(HashMap::new()),
@@ -486,6 +484,7 @@ impl Hub {
 
     // MARK: bots
 
+    // interface-text-ok: stands for a bot's name
     pub fn bot_name(&self, id: &str) -> String {
         self.store.bot(id).ok().flatten().map_or_else(|| "A deleted bot".into(), |b| b.config.name)
     }
@@ -782,6 +781,9 @@ impl Hub {
         };
         for s in news.shown.iter().filter(|s| s.added) {
             self.order_on_message(&s.entry);
+        }
+        for s in news.shown.iter().filter(|s| crate::chat::decision::is_card(&s.entry)) {
+            self.cards_changed(&s.entry.bot_id);
         }
         for page in &news.releveled {
             self.emit_bot(page);

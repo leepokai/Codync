@@ -166,6 +166,7 @@ async fn admitted(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Valu
         "thread_list" => threads::list(hub, &me, args).await,
         "thread_launch" => threads::launch(hub, &me, args).await,
         work::SEND => threads::send(hub, &me, args).await,
+        "thread_update" => threads::update(hub, &me, args).await,
         "thread_wait" => threads::wait(hub, &me, args).await,
         "thread_read" => threads::read(hub, &me, args),
         "thread_steer" => threads::steer(hub, &me, args).await,

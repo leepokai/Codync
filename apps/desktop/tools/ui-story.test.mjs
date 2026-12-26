@@ -20,3 +20,17 @@ test('the phones can verify the sample artifact before displaying it', () => {
     assert.equal(createHash('sha256').update(bytes).digest('hex'), artifact.sha256)
   }
 })
+
+test('no two entries of the story share an id, by which the phones keep them', () => {
+  const file = new URL('../../../docs/reference/fixtures/ui-story.json', import.meta.url)
+  const chats = new Map()
+  const walk = (value) => {
+    if (!value || typeof value !== 'object') return
+    const { id, botId, kind, seq } = value
+    if (id && botId && kind && seq !== undefined) chats.set(id, (chats.get(id) ?? new Set()).add(botId))
+    Object.values(value).forEach(walk)
+  }
+  walk(JSON.parse(readFileSync(file, 'utf8')))
+  assert.ok(chats.size)
+  assert.deepEqual([...chats].filter(([, bots]) => bots.size > 1).map(([id]) => id), [])
+})

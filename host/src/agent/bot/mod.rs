@@ -68,7 +68,7 @@ mod updates;
 
 pub(crate) use approval_request::card as approval_card;
 pub(crate) use cache_ttl::{KnownCache, known_cache};
-pub use cmd::{Cmd, Refresh, StartedBy};
+pub use cmd::{Cmd, Refresh};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::{
@@ -77,6 +77,7 @@ pub use commands::{
 };
 pub(crate) use compaction::compact_command;
 pub use compaction::{agents_own_size, offers_threshold};
+pub(crate) use decisions::{answer_prompt, message_answer};
 pub(crate) use fallback::{context_window, kept_step, leave_fallback, lost_step, on_fallback, owe_move, owe_switch};
 pub use handover::{Handed, Handover, hand_over};
 use inflight::Inflight;
@@ -486,7 +487,7 @@ struct Actor {
     /// The session the current turn prompts.
     #[handoff(durable)]
     turn_session: Option<String>,
-    /// A side's turn on its page survives, as `SideTurn`; a room's ends with the host, which waits for it.
+    /// It survives, as `SideTurn`.
     #[handoff(durable)]
     active_group: Option<GroupTurn>,
     /// The round this side's session is for (`chat::rounds`).
@@ -1049,7 +1050,7 @@ impl Actor {
     fn sign(&self, kind: EntryKind, data: &mut Value) {
         data["author"] = self.author().into();
         if self.cfg.is_thread_side() && matches!(kind, EntryKind::Agent | EntryKind::Permission) {
-            crate::chat::work::thread_reply::sign(&self.hub, self.side(), data);
+            crate::chat::work::names::sign(&self.hub, self.side(), data);
         }
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
@@ -1057,16 +1058,9 @@ impl Actor {
         if kind != EntryKind::Agent || !self.cfg.is_group_chat() {
             return;
         }
-        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. On a page of
-        // two sides the rules hold each turn by themselves, as they are then: it carries what was said there.
-        let page = self.two_bot_conversation();
-        if page.is_some() {
-            data["sideReply"] = true.into();
-        }
-        let held = match page {
-            Some(page) => crate::chat::rounds::Heard::on(&self.hub, &page.id, self.side()).level(),
-            None => self.hub.ceilings.access(&self.cfg.id),
-        };
+        // The rules hold each turn there by themselves, as they are then: it carries what was said there.
+        let Some(page) = self.shared_page() else { return };
+        let held = crate::chat::rounds::Heard::on(&self.hub, &page.id, self.side()).level();
         if held.is_ceiling() {
             crate::chat::work::level::stamp(data, held);
         }

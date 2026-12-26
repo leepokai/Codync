@@ -188,7 +188,7 @@ async fn at_read_and_deny_messages_are_refused_and_handed_out_work_goes_on() {
 
         host.reply(&mika, &format!("ADD {works}|HOLD:{level}")).await;
         task(&host, &mika, &works, "working", |_| true).await;
-        host.reply(&mika, &format!("TELL {works}|mind the {level} docs")).await;
+        host.reply(&mika, &format!("UPDATE {works}|mind the {level} docs")).await;
         release(&host, &mika, level);
         let heard = format!("Heard mind the {level} docs");
         task(&host, &mika, &works, "done", |t| t["result"].as_str().is_some_and(|r| r.contains(&heard))).await;
@@ -389,7 +389,11 @@ async fn a_freer_rule_never_adopts_the_held_request() {
     host.restart(|_| {}).await;
     wait("the request is answered", async || {
         let history = host.call("history", json!({"botId": side["page"]})).await;
-        history["entries"].as_array()?.iter().any(|e| e["data"]["request"]["state"] == "answered").then_some(())
+        history["entries"]
+            .as_array()?
+            .iter()
+            .any(|e| e["data"]["request"]["to"][0]["state"] == "answered")
+            .then_some(())
     })
     .await;
     let prompts = host.log(&b, "prompts.jsonl");
@@ -411,6 +415,6 @@ async fn stop_after_takeover_still_reaches_the_side_and_survives_another_crash()
     host.restart(|_| {}).await;
     release(&host, &b, "question");
     let history = host.call("history", json!({"botId": side["page"]})).await;
-    assert!(history["entries"].as_array().unwrap().iter().any(|e| e["data"]["request"]["state"] == "stopped"));
+    assert!(history["entries"].as_array().unwrap().iter().any(|e| e["data"]["request"]["to"][0]["state"] == "stopped"));
     assert_eq!(host.log(&b, "prompts.jsonl").len(), 1);
 }

@@ -98,20 +98,21 @@ fn defaults(store: &Store, p: Provider) -> Defaults {
 pub async fn refresh_loop(hub: std::sync::Arc<crate::hub::Hub>) {
     loop {
         for p in Provider::ALL {
-            if keys::configured(&hub.store, p).unwrap_or(false) {
-                match read_models(&hub.store, p).await {
-                    Ok(list) => {
-                        for model in list.unsaid {
-                            let properties = serde_json::Map::from_iter([("model".to_owned(), json!(model))]);
-                            crate::analytics::capture(&hub, crate::analytics::Event::VoiceModelLeftOut, properties);
-                        }
+            if !keys::configured(&hub.store, p).unwrap_or(false) {
+                continue;
+            }
+            match read_models(&hub.store, p).await {
+                Ok(list) => {
+                    for model in list.left_out {
+                        let properties = serde_json::Map::from_iter([("model".into(), model.into())]);
+                        crate::analytics::capture(&hub, crate::analytics::Event::VoiceModelLeftOut, properties);
                     }
-                    Err(e) => tracing::info!(
-                        provider = p.id(),
-                        error = format!("{e:#}"),
-                        "voice model refresh failed; keeping the last defaults"
-                    ),
                 }
+                Err(e) => tracing::info!(
+                    provider = p.id(),
+                    error = format!("{e:#}"),
+                    "voice model refresh failed; keeping the last defaults"
+                ),
             }
         }
         tokio::time::sleep(REFRESH_EVERY).await;
@@ -337,7 +338,7 @@ struct Listed {
     /// `voiceModels`' answer.
     answer: Value,
     /// Google's live models left out of it because the list doesn't say how they are used (`unsaid`).
-    unsaid: Vec<String>,
+    left_out: Vec<String>,
 }
 
 async fn read_models(store: &Store, p: Provider) -> Result<Listed> {
@@ -393,7 +394,7 @@ async fn read_models(store: &Store, p: Provider) -> Result<Listed> {
     };
     store.kv_set(&defaults_key(p), &serde_json::to_string(&defaults)?)?;
     let answer = json!({"models": realtime, "transcribe": transcribe, "speech": speech, "defaults": defaults});
-    Ok(Listed { answer, unsaid: left_out })
+    Ok(Listed { answer, left_out })
 }
 
 /// The provider's current model among `ids`, skipping dated snapshots and previews.
@@ -447,8 +448,9 @@ struct Model {
 }
 
 /// Models Google lists without `supportedGenerationMethods` whose docs say they hold a `BidiGenerateContent` call
-/// (#1550). Named one by one: `gemini-live-duplex-1`, listed the same way, only speaks the Live Interactions API.
+/// (#1550).
 const GEMINI_LIVE_UNSAID: [&str; 1] = ["gemini-live-1"];
+/// Models listed the same way that only speak the Live Interactions API, which calls don't use.
 const GEMINI_OTHER_API: [&str; 1] = ["gemini-live-duplex-1"];
 
 /// Gemini's live models in `entries` that Google lists without their methods and Codync doesn't know: a call may be

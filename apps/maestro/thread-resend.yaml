@@ -1,0 +1,41 @@
+# A thread whose turn failed with a provider's error waits a minute and is sent again (#1592): its working line has no
+# clock while it waits, and the new turn's starts at 0, not at the task's start. The phone must already be signed in and
+# paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
+#   node tools/maestro-run.mjs --flows thread-resend.yaml
+# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/relay_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - thread-resend
+onFlowComplete:
+  - runScript:
+      file: thread-resend.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: thread-resend.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: "Threads(, .*)?"
+# Only now, so the minute it waits isn't spent on the app's start.
+- runScript:
+    file: thread-resend.js
+    env:
+      THREAD: ${output.bot.task}
+- extendedWaitUntil:
+    visible: ".*${output.bot.task}.*"
+    timeout: 60000
+- tapOn: ".*${output.bot.task}.*"
+- extendedWaitUntil:
+    visible: "Waiting to resend"
+    timeout: 60000
+- takeScreenshot: thread-resend-waiting
+# Under the error only: the header counts the whole task. iPhone reads the line as one text, Android its clock apart.
+- assertNotVisible:
+    text: ".*\\d+:\\d\\d"
+    below: "Add a fallback"
+# The task is over a minute old by now, its new turn is not.
+- extendedWaitUntil:
+    visible:
+      text: "(.*\\D)?0:[0-5]\\d"
+      below: "Add a fallback"
+    timeout: 120000
+- takeScreenshot: thread-resend-again

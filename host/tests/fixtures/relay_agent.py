@@ -10,7 +10,8 @@ While `<name>.agy_quota` exists, every prompt streams `agy acp`'s `\n⚠ Individ
 chunk and answers `end_turn`; while `<name>.agy_quota_mid` exists, it edits `a.txt` and streams a progress note first,
 then streams `\n⚠ Individual quota reached... Resets in 3h35m26s.\n` and answers `end_turn`; while `<name>.agy_quota_prose`
 exists, it streams the same chunk in the middle of a reply discussing the bug and answers `end_turn`.
-While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.
+While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file; one in `<name>.error_once.json`
+answers the next prompt alone, before `<name>.stuck` holds the one after.
 While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34) ends a turn whose model request
 failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
 While `<name>.toolless` exists, every reply is followed by that extension's notification that pi's MCP support is off.
@@ -97,6 +98,11 @@ for line in sys.stdin:
         revoked = os.path.exists(f"{NAME}.revoked") and os.path.getmtime(f"{NAME}.revoked") > STARTED
         if busy:
             send({"id": message["id"], "error": BUSY})
+        elif os.path.exists(f"{NAME}.error_once.json"):
+            with open(f"{NAME}.error_once.json", encoding="utf-8") as f:
+                error = json.load(f)
+            os.remove(f"{NAME}.error_once.json")
+            send({"id": message["id"], "error": error})
         elif os.path.exists(f"{NAME}.stuck"):
             waiting = message["id"]
         elif os.path.exists(f"{NAME}.unreachable"):

@@ -75,6 +75,46 @@ test('a thread waiting for the reset needs you, and its row opens the thread wit
   }
 })
 
+// A provider error partway through a reply (#1592): the thread waits to send its message again with no clock, and the
+// new turn's clock starts at 0 instead of counting the minute it waited.
+test("a thread sent again after a provider's error counts the new turn, not the wait", async () => {
+  test.setTimeout(150_000) // the overloaded agent rests for a minute
+  const { browser, page } = await attach()
+  const name = `Resend clock e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    await api(page, 'setAutoResend', { enabled: true })
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      // An agent of this run's own (its last argument): one that failed within the hour rests longer than a minute.
+      name, backend: 'custom', command: `${fixtureCommand(relayAgent)} primary ${Date.now()}`, connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    const workspace = join(sandbox().home, 'bots', botId, 'workspace')
+    const failure = { code: -32603, message: 'Internal error: API Error: Server error mid-response', data: { errorKind: 'server_error' } }
+    writeFileSync(join(workspace, 'primary.error_once.json'), JSON.stringify(failure))
+    writeFileSync(join(workspace, 'primary.stuck'), '') // the turn after it goes on until it is stopped
+    await api(page, 'startThread', { botId, text: 'Tidy the docs' })
+
+    await page.locator('.roster-row', { hasText: name }).click()
+    const details = await openDetails(page, 'Details')
+    await details.locator('.work-row[data-work-status="needsYou"]', { hasText: 'Tidy the docs' }).locator('.work-row-open').click()
+    const thread = details.locator('.thread-chat')
+    await expect(thread.getByText(/^Will resend at /)).toBeVisible()
+    const line = thread.locator('.working-status')
+    await expect(line).toHaveText('Waiting to resend')
+    await page.screenshot({ path: 'test-results/fallback-resend-clock-waiting.png' })
+
+    await expect(line).toHaveText(/0:0\d$/, { timeout: 90_000 })
+    await page.screenshot({ path: 'test-results/fallback-resend-clock-again.png' })
+  } finally {
+    if (botId) {
+      await api(page, 'stopWork', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
 // Settings → Computers: "Resend when the limit resets", the computer's own switch (`setAutoResend`, `hello.autoResend`).
 test('Resend when the limit resets is a switch of the computer', async () => {
   const { browser, page } = await attach()

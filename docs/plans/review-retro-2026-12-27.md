@@ -7,8 +7,9 @@ description: Read on 2026-12-27, for the checklist that decides what the review 
 Written 2026-12-13. The review flow runs as it is for two weeks. On **2026-12-27**, go through the checklist below and
 decide what to keep, change or add. The window is pull requests into `dev` merged from 2026-12-14 to 2026-12-27.
 
-**The rules changed inside the window**: Claude has a P2 since 2026-12-22, and since 2026-12-24 it no longer reviews each
-push ([the decisions](#decisions-and-why)). Count its reviews, findings, tokens and rounds before and after 2026-12-24 apart.
+**The rules changed inside the window**: Claude has a P2 since 2026-12-22, since 2026-12-24 it no longer reviews each push,
+and since 2026-12-25 only the opening ([the decisions](#decisions-and-why)). Count its reviews, findings, tokens and rounds
+before and after 2026-12-24 apart.
 
 ## The flow under review
 
@@ -44,11 +45,12 @@ As it is on `dev` at 18a9080c5 (how it works: [after code change](../guides/afte
 | One `REVIEW.md` for all three reviewers | One place to change what counts as P1. Claude reads the base branch's copy, so a pull request can't loosen its own rules |
 | A cross-client gap is P1, unless it is a one-platform capability with the reason in the PR description | The cross-platform rule in `AGENTS.md` |
 | A missing test or PostHog event is a nit | It doesn't break anything for users |
-| Skip the review (green) when no token is usable, with a visible comment, and review those commits at the next review (the final gate's since 2026-12-24) | A dead token shouldn't block merges, but the pull request must not look reviewed |
+| Skip the review (green) when no token is usable, with a visible comment, and have the local reviewer read the change | A dead token shouldn't block merges, but the pull request must not look reviewed |
 | A failed Claude run holds no merge (#985) | Same reason. Its check still goes red |
 | Claude's nits only on a pull request's first review, as lines of its summary review, not threads; later reviews post P1s only (2026-12-15) | Each push's review added up to 3 new nit threads to answer, so a pull request never settled. Greptile's P2 threads on each push have the same shape and were left as they are |
 | Claude has a P2 between P1 and nit: wrong behavior that is no P1, on the first review only, fixed or answered before the merge (2026-12-22) | Its reviews of 31 pull requests that day found no P1 and 33 nits. About 18 of those were wrong behavior, and since a nit holds nothing, nobody had to look at them |
-| Claude reviews a pull request when it opens and once more [at the final gate](../guides/pr-loops.md#claudes-second-review-at-the-final-gate), not on each push (2026-12-24) | Of the 160 pull requests from 12-21 to 12-24 it reviewed 116, and its 168 later reviews found 2 real P1s (#1536, #1469). Greptile and Codex were left as they are |
+| Claude reviews a pull request when it opens and once more at the final gate, not on each push (2026-12-24, replaced by the next line) | Of the 160 pull requests from 12-21 to 12-24 it reviewed 116, and its 168 later reviews found 2 real P1s (#1536, #1469). Greptile and Codex were left as they are |
+| Claude reviews a pull request [once, when it opens](../guides/pr-loops.md#claude-reviews-once-when-the-pull-request-opens) (2026-12-25) | From 12-17 to 12-24 its 430 later reviews gave 10 findings that were fixed, its 266 opening ones 39. Code pushed after the opening has no cloud reviewer while Greptile is out of credits |
 | No verify stage or per-angle finders yet | Wait for these two weeks of numbers |
 
 ## Not yet verified

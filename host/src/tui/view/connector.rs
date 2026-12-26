@@ -10,7 +10,8 @@ use serde_json::Value;
 use super::super::l10n::tr;
 use super::super::manage::{Connection, ConnectorPage, connection, last_error, reconnect, setup_rows, tools_title};
 use super::super::md::wrap;
-use super::buffer::{centered, frame_box, hline, put, put_line};
+use super::buffer::{centered, frame_box, put_line};
+use super::foot::ruled_foot;
 use super::style::theme;
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -22,9 +23,7 @@ pub(super) fn connector(buf: &mut Buffer, area: Rect, p: &ConnectorPage) {
     let r = centered(area, 84, area.height.saturating_sub(4));
     let c = &p.page;
     let inner = frame_box(buf, r, t.text, t.panel, Some((s(c, "name"), t.text)));
-    if inner.height < 5 {
-        return;
-    }
+    let body = ruled_foot(buf, inner, None, &keys(c));
     let width = usize::from(inner.width);
     let mut lines: Vec<Line> = vec![];
     let text = |lines: &mut Vec<Line>, body: &str, style: Style| {
@@ -47,7 +46,8 @@ pub(super) fn connector(buf: &mut Buffer, area: Rect, p: &ConnectorPage) {
 
     heading(&mut lines, &tr("Setup"));
     for (label, value) in setup_rows(c) {
-        lines.push(Line::from(vec![Span::styled(format!(" {label}: "), t.dim), Span::styled(value, t.text)]));
+        let row = [Span::styled(format!("{label}: "), t.dim), Span::styled(value, t.text)];
+        lines.extend(wrap(&row, width, &[Span::raw(" ")], &[Span::raw("   ")]));
     }
 
     heading(&mut lines, &tools_title(c));
@@ -68,18 +68,15 @@ pub(super) fn connector(buf: &mut Buffer, area: Rect, p: &ConnectorPage) {
 
     if let Some(error) = last_error(c) {
         heading(&mut lines, &tr("Last error"));
-        text(&mut lines, error, t.red);
+        text(&mut lines, &tr(error), t.red);
     }
 
-    let body = Rect::new(inner.x, inner.y, inner.width, inner.height - 2);
     let h = usize::from(body.height);
     let max = lines.len().saturating_sub(h);
     p.max_scroll.set(max);
     for (y, l) in (body.y..).zip(lines.iter().skip(p.scroll.min(max)).take(h)) {
         put_line(buf, body.x, y, body.width, l);
     }
-    hline(buf, inner.x, inner.bottom() - 2, inner.width, t.dim.patch(t.panel));
-    put(buf, inner.x, inner.bottom() - 1, inner.width, &keys(c), t.dim.patch(t.panel));
 }
 
 /// A section's title, after a blank line.
@@ -91,12 +88,8 @@ fn heading(lines: &mut Vec<Line<'static>>, title: &str) {
 
 /// The page's keys: Reconnect when it needs one, sign-in when it can swap its token for one.
 fn keys(c: &Value) -> String {
-    let mut keys = vec![];
-    if reconnect(c).is_some() {
-        keys.push("r reconnect");
-    } else if c["canSignIn"] == true {
-        keys.push("s sign in");
-    }
-    keys.extend(["x remove", "^r check again", "↑↓ scroll", "esc back"]);
-    format!(" {}", keys.join(" · "))
+    let first =
+        if reconnect(c).is_some() { Some("r reconnect") } else { (c["canSignIn"] == true).then_some("s sign in") };
+    let line = first.into_iter().chain(["x remove", "^r check again", "↑↓ scroll", "esc back"]);
+    line.collect::<Vec<_>>().join(" · ")
 }

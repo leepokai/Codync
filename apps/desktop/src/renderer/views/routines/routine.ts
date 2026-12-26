@@ -1,3 +1,4 @@
+import { appFormat } from '../../../shared/app-format.ts'
 import { trNow } from '../../lib/tr-now.ts'
 
 // Routines (kit Routine.swift, RoutineScheduleDraft.swift). The host hydrates, compiles,
@@ -71,7 +72,7 @@ export function runLabel(run: RoutineRun, now = Date.now()) {
   switch (run.status) {
     case 'pending':
       if (run.notBefore && run.notBefore > now) {
-        const at = new Date(run.notBefore).toLocaleTimeString(undefined, { timeStyle: 'short' })
+        const at = appFormat.time(run.notBefore)
         return trNow('Retrying at {time}').replaceAll('{time}', () => at)
       }
       return run.notBefore ? trNow('Retrying') : trNow('Queued')

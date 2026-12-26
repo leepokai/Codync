@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import android.content.Context
 import androidx.compose.ui.unit.Dp
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -221,7 +220,7 @@ private class RosterBlock(private val context: Context, val key: String, private
         ScrollEdge(Edge.Top, top + 64.dp)
         // The title over how its computers are connected; the desktop list header's buttons: the computers to show, Search and New.
         val summary = connectionSummary(shown)
-        ListHeader(app, account, "Bots", summary.filled(tr(summary.template)), searching, query, { query = it }, { searching = false; query = "" },
+        ListHeader(app, account, "Bots", TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, { searching = false; query = "" },
             Modifier.statusBarsPadding(), prompt = "Search bots") {
             ComputerFilterHeader(states, hidden, setHidden, { for (state in shown) accounts.store(state.computer.id)?.reconnect() }, manage, options)
             HeaderButton("magnifyingglass", "Search") { searching = true }
@@ -564,7 +563,7 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
                         contentDescription = tr("Using the computer"))
                 }
                 Spacer(Modifier.width(Space.s8))
-                if (bot.lastAt > 0) Text(RelativeTime.day(bot.lastAt, yesterday = tr("Yesterday")), style = Type.subheadline,
+                if (bot.lastAt > 0) Text(appFormat().day(bot.lastAt), style = Type.subheadline,
                     color = if (bot.dot != null) Palette.text else Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
@@ -589,12 +588,20 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
             }
             Text(line.text, style = Type.subheadline, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        bot.status == "failed" -> Text(messagePreview(bot.lastMessage ?: tr("Something went wrong")), style = Type.subheadline, color = Palette.danger,
+        bot.status == "failed" -> Text(messagePreview(bot.lastLine() ?: tr("Something went wrong")), style = Type.subheadline, color = Palette.danger,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        else -> Text(messagePreview(bot.lastMessage ?: if (bot.kind == "group") fill(tr("{count} bots"), "count" to "${bot.members.size}")
+        else -> Text(messagePreview(bot.lastLine() ?: if (bot.kind == "group") fill(tr("{count} bots"), "count" to "${bot.members.size}")
             else "${backendName(state, bot.backend)} · ${bot.folderName ?: tr("Own folder")}"),
             style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** The bot's newest message as the list shows it: the user's own says so in the app's language. */
+@Composable private fun Bot.lastLine(): String? = lastLine(translator())
+
+internal fun Bot.lastLine(translate: (String) -> String): String? {
+    val mine = lastMessage?.takeIf { lastMine && it.startsWith("You: ") } ?: return lastMessage
+    return fill(translate("You: {text}"), "text" to mine.removePrefix("You: "))
 }
 
 /** The first non-empty line, without Markdown markers (CodyncKit `MessagePreview`). */

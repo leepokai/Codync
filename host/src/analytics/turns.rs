@@ -473,6 +473,8 @@ pub enum Retired {
     RoutineFinished,
     /// A thread's turn ended and the agent couldn't close its session, which holds MCP servers (Cursor can't close one).
     SessionNotClosed,
+    /// A round of a conversation was over, and its side's session with it (`chat::rounds`).
+    RoundOver,
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
     ServersLost,
@@ -633,6 +635,9 @@ pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent:
         && let Some(build) = codync_agent::backends::antigravity::registry_build()
     {
         p["registry_build"] = build.as_str().into();
+    }
+    if agent == "antigravity" && codync_agent::backends::antigravity::take_moved() {
+        p["cli_moved"] = true.into();
     }
     capture(hub, Event::AgentServerStarted, p.as_object().cloned().unwrap_or_default());
 }

@@ -218,6 +218,22 @@ async fn a_connection_that_goes_quiet_is_replaced_and_one_that_answers_stays() {
 }
 
 #[tokio::test]
+async fn a_computer_that_wakes_at_the_same_address_reconnects_at_once() {
+    let hub = temp_hub();
+    in_an_account(&hub);
+    let fake = Arc::new(Fake::default());
+    *fake.state.locked() = json!({"owner": test_owner(), "requests": [], "grants": []});
+    let base = fake_cloud(fake.clone(), hub.clone()).await;
+    hub.store.kv_set("test_cloud_url", &base).unwrap();
+    tokio::spawn(run(hub.clone()));
+    wait_for(&fake, |m| m.iter().any(|v| v["t"] == "ready")).await;
+    let woke = Instant::now();
+    hub.cloud.config.send_modify(|v| *v += 1);
+    wait_for(&fake, |m| m.iter().filter(|v| v["t"] == "ready").count() == 2).await;
+    assert!(woke.elapsed() < MOVE_GRACE / 2, "it waited {:?} for phones that have nothing to learn", woke.elapsed());
+}
+
+#[tokio::test]
 async fn a_connection_that_takes_no_more_data_is_replaced_and_counted() {
     let hub = temp_hub();
     in_an_account(&hub);

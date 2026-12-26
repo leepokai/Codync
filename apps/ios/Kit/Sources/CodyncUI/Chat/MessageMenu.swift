@@ -12,8 +12,8 @@ struct MessageMenu {
     /// Opens the message's text to select a part of it; nil where it has none of its own.
     var selectText: (() -> Void)?
 
-    /// The plain Copy: the message's text.
-    var textCopy: [MenuItem] { Self.copyItems(entry.data.text) }
+    /// The plain Copy: the message's text, as it is shown.
+    var textCopy: [MenuItem] { Self.copyItems(entry.data.sentText()) }
 
     /// Copy for `text`, and Select Text where it can be opened.
     static func copyItems(_ text: String?, selectText: (() -> Void)? = nil) -> [MenuItem] {
@@ -25,7 +25,7 @@ struct MessageMenu {
 
     /// A message's text: Copy, Select Text when the row offers it, then `more` and the rest.
     func textItems(more: [MenuItem] = []) -> [MenuItem] {
-        items(copy: Self.copyItems(entry.data.text, selectText: selectText) + more)
+        items(copy: Self.copyItems(entry.data.sentText(), selectText: selectText) + more)
     }
 
     /// The menu of a message's row: Reply where it takes one, then `more`; Select Text where `offersSelectText`.

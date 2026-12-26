@@ -77,7 +77,7 @@ fn status(hub: &Hub, cfg: &BotConfig) -> Value {
         }
     }
     // What it works on away from the chat, and what waits.
-    if let Some(lines) = crate::chat::work::lines(hub, cfg, "Its").filter(|_| !cfg.is_group()) {
+    if let Some(lines) = crate::chat::work::going_on(hub, cfg, "Its", None).filter(|_| !cfg.is_group()) {
         out["background"] = lines.into();
     }
     out
@@ -176,7 +176,7 @@ fn pick<'a>(options: &'a [Value], wanted: &str) -> Option<&'a Value> {
 
 fn stop(hub: &Arc<Hub>, cfg: &BotConfig) -> Result<Value> {
     if cfg.is_group() {
-        crate::chat::group::stop(hub, &cfg.id);
+        crate::chat::rounds::stop(hub, &cfg.id);
     } else {
         hub.stop_bot(&cfg.id)?;
         // Its work in the background too: "stop" on a call means all of it.

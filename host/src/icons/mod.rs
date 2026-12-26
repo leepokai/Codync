@@ -9,7 +9,7 @@ mod storage;
 mod tests;
 
 use crate::{hub::Hub, store::Store};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -62,10 +62,11 @@ fn commit(hub: &Hub, icons: BTreeMap<String, Icon>) -> Result<Snapshot> {
 }
 
 pub(crate) async fn set(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
-    let target = b["target"].as_str().context("Icon target is required")?;
+    let target = b["target"].as_str().context("icon target is required")?;
     validate_target(&hub.store, target)?;
     // Bound concurrent decoding and serialize R2 replacements with local commits.
-    let _guard = hub.store.icon_lock.try_lock().context("Another icon is being saved; try again shortly")?;
+    let _guard =
+        hub.store.icon_lock.try_lock().map_err(|_| anyhow!("Another icon is being saved. Try again shortly."))?;
     let mut icons = list(&hub.store)?;
     if b["remove"] == true {
         if let Some(old) = icons.get(target) {
@@ -73,16 +74,16 @@ pub(crate) async fn set(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
             icons.remove(target);
         }
     } else if b["data"].is_null() && b["url"].is_null() {
-        let icon = icons.get_mut(target).context("Choose an image first")?;
-        icon.tinted = b["tinted"].as_bool().context("Icon color mode is required")?;
+        let icon = icons.get_mut(target).context("choose an image first")?;
+        icon.tinted = b["tinted"].as_bool().context("icon color mode is required")?;
     } else {
-        ensure!(b["data"].is_null() || b["url"].is_null(), "Choose a file or an image URL, not both");
+        ensure!(b["data"].is_null() || b["url"].is_null(), "choose a file or an image URL, not both");
         let bytes = if let Some(url) = b["url"].as_str() {
             source::download(url).await?
         } else {
-            let data = b["data"].as_str().context("Image data is required")?;
-            ensure!(data.len() <= image::MAX_INPUT.div_ceil(3) * 4, "Choose an image up to 5 MiB");
-            STANDARD.decode(data).context("Invalid image encoding")?
+            let data = b["data"].as_str().context("image data is required")?;
+            ensure!(data.len() <= image::MAX_INPUT.div_ceil(3) * 4, "Choose an image up to 5 MiB.");
+            STANDARD.decode(data).context("invalid image encoding")?
         };
         let png = tokio::task::spawn_blocking(move || image::normalize(&bytes)).await??;
         // Two slots per update are unnecessary: a failed local commit leaves the old local
@@ -91,7 +92,7 @@ pub(crate) async fn set(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
             .get(target)
             .map(|i| i.slot)
             .or_else(|| (0..SLOTS).find(|slot| !icons.values().any(|i| i.slot == *slot)))
-            .context("This computer has 128 custom icons; remove one before adding another")?;
+            .context("This computer has 128 custom icons. Remove one before adding another.")?;
         storage::put(hub, slot, &png).await?;
         icons.insert(
             target.to_owned(),
@@ -106,9 +107,9 @@ pub(crate) async fn set(hub: &Arc<Hub>, b: &Value) -> Result<Value> {
 }
 
 fn validate_target(store: &Store, target: &str) -> Result<()> {
-    ensure!(target.len() <= 256, "Invalid icon target");
-    ensure!(target.starts_with("bot:"), "Only bots have custom icons");
-    ensure!(live_bot(store, target)?, "Unknown bot");
+    ensure!(target.len() <= 256, "invalid icon target");
+    ensure!(target.starts_with("bot:"), "only bots have custom icons");
+    ensure!(live_bot(store, target)?, "unknown bot");
     Ok(())
 }
 

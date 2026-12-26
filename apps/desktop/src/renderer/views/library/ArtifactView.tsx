@@ -129,7 +129,7 @@ function ArtifactTitle({ artifact, onError, onDone }: { artifact: Artifact; onEr
   return (
     <Action className="title-pill" title={tr('Rename artifact')} onClick={() => setEditing(true)}>
       <Icon name="chart.bar.doc.horizontal" size={16} color="var(--secondary)" />
-      <Text size="body" weight="medium" tone="text" truncate title={artifact.title}>{artifact.title}</Text>
+      <Text size="body" weight="medium" tone="text" truncate>{artifact.title}</Text>
     </Action>
   )
 }

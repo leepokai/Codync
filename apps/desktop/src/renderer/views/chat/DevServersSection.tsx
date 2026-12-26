@@ -16,16 +16,16 @@ import './dev-servers.css'
 /** A bot's dev servers in the title: the port (a server without one: its name) in quiet text, or nothing. */
 export function DevServerTitle({ summary }: { summary: DevServerSummary }) {
   const tr = useTr()
-  const line = (text: string, tone: Tone = 'secondary') => <Text size="body" tone={tone} tabular truncate title={text} className="title-detail">{text}</Text>
+  const state = (text: string, tone: Tone = 'secondary') => <Text size="body" tone={tone} truncate="whole">{tr(text)}</Text>
   switch (summary.kind) {
     case 'none':
       return null
     case 'running':
-      return line(summary.text)
+      return <Text size="body" tone="secondary" tabular truncate="first">{summary.text}</Text>
     case 'starting':
-      return <><Spinner size={11} />{line(tr(`Starting`))}</>
+      return <><Spinner size={11} />{state('Starting')}</>
     case 'failed':
-      return line(tr(`Failed to start`), 'danger')
+      return state('Failed to start', 'danger')
   }
 }
 

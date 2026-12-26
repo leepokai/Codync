@@ -164,6 +164,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
     const list = remote ? remoteFolders(remote) : localFolders()
     return rows.length ? [...rows, { ...list[0], divider: true }, ...list.slice(1)] : list
   }
+  const workspace = remote ? `${remote.computer}:${lastPathComponent(remote.path)}` : setup.cwd ? (setup.cwd === bot?.cwd ? tr('Own folder') : lastPathComponent(setup.cwd)) : ownFolder
   const localFolders = (): MenuItem[] => listsProjects && bot ? projectFolders(bot) : [
     { title: ownFolder, verbatim: true, detail: folder || bot?.managedWorkspace || ownFolders ? undefined : (bot?.cwd ?? home), selected: !setup.cwd, action: () => change({ cwd: undefined }) },
     ...(setup.cwd ? [{ title: lastPathComponent(setup.cwd), verbatim: true, detail: setup.cwd, selected: true, action: () => {} }] : []),
@@ -205,10 +206,10 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
           {/* What it runs on, in the box's row as in a bot's chat: who it is with first (with one bot and no other way
               there is nothing to choose). */}
           <Composer key={refKey(of.ref) + (bot ? '' : '/plain')} botId={bot?.id ?? ''} thread={{ draftKey, placeholder: placeholder ?? tr('What should it work on?'), working: false, files: store.startsThreadsWithFiles, keepFiles: `thread/new/${base?.workflow ?? ''}`, send, controls: <>
-            <Option title="Choose a bot" items={others} search={bots.length > 8 ? 'Search bots' : undefined} disabled={bots.length + (plainOn ? 1 : 0) < 2} leading={bot ? <BotAvatar bot={bot} size={16} animated={false} /> : <NoBotAvatar size={16} />} label={bot ? bot.name : tr('No bot')} strong />
+            <Option title="Choose a bot" items={others} search={bots.length > 8 ? 'Search bots' : undefined} disabled={bots.length + (plainOn ? 1 : 0) < 2} leading={bot ? <BotAvatar bot={bot} size={16} animated={false} /> : <NoBotAvatar size={16} />} label={bot ? bot.name : tr('No bot')} own={!bot} strong />
             {bot ? null : <Option title="Computer" items={computerItems} disabled={computers.length < 2} leading={<Icon name="desktopcomputer" size={11} />} label={store.hostName} />}
-            <Option title="Workspace" items={folders} leading={<Icon name={remote ? 'desktopcomputer' : 'folder'} size={11} />} label={remote ? `${remote.computer}:${lastPathComponent(remote.path)}` : setup.cwd ? (setup.cwd === bot?.cwd ? tr('Own folder') : lastPathComponent(setup.cwd)) : ownFolder} />
-            {placeOn ? <Option title="Worktree mode" items={places} leading={<Icon name="arrow.triangle.branch" size={11} />} label={tr(PLACES.find((p) => p.id === place)?.label ?? 'Side by side')} /> : null}
+            <Option title="Workspace" items={folders} leading={<Icon name={remote ? 'desktopcomputer' : 'folder'} size={11} />} label={workspace} own={workspace === tr('Own folder')} />
+            {placeOn ? <Option title="Worktree mode" items={places} leading={<Icon name="arrow.triangle.branch" size={11} />} label={tr(PLACES.find((p) => p.id === place)?.label ?? 'Side by side')} own /> : null}
             {/* The agent and its login are in the panel's rail; another agent starts from its own defaults. */}
             <ModelPicker
               backend={backend} model={model} models={models} set={(m) => change({ model: m })} modes={ways} seats={seats}

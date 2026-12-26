@@ -129,7 +129,8 @@ policy:
 - readable: everything else, the agent's global settings, hooks and MCP config included (it loads them as it always
   does), except the hidden paths;
 - hidden: Codync's data folder, with what the agent needs revealed (the host binary, Codync's Node and installed
-  agents, the bot's own folder, the thread's worktree, shared memory); `~/.ssh` (but `known_hosts` and `config`),
+  agents, the bot's own folder, the thread's worktree, shared memory, and for Claude Code the folder of its own that it
+  writes its [launch files](../architecture/native-adapters.md#launch-files) in); `~/.ssh` (but `known_hosts` and `config`),
   `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.netrc`,
   `~/.git-credentials`, `~/.gnupg`, `~/.npmrc`, `~/.pypirc`, browser profiles, container daemons' sockets, the
   user's runtime folder (`XDG_RUNTIME_DIR`, `/run/user/<uid>`: the session bus, the service manager, keyrings and

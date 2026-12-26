@@ -257,7 +257,8 @@ impl App {
             return Some(on(None));
         }
         let listed = self.models_for(backend, login_profile).and_then(Option::as_ref).into_iter().flatten();
-        let models = listed.filter(|m| !m.name.to_lowercase().starts_with("default")).map(|m| Some(m.id.clone()));
+        let named = listed.filter(|m| !m.id.is_empty() && !m.name.to_lowercase().starts_with("default"));
+        let models = named.map(|m| Some(m.id.clone()));
         models.chain([None]).map(on).find(|step| !taken.iter().any(|t| same_step(t, step)))
     }
 }
@@ -363,7 +364,7 @@ mod tests {
         let suggested = app.suggested_step(&f).expect("its own agent has another login");
         assert_eq!(
             crate::tui::view::step_label(&app, &suggested),
-            "Codex (Home) · default",
+            "Codex (Home) · Default",
             "before Claude Code, though the pickers list it first"
         );
         app.fallback_key(&mut f, KeyEvent::from(KeyCode::Char(' ')));
@@ -479,8 +480,8 @@ mod tests {
 
         let bot = app.bots.get("b");
         let shown = |i: usize| crate::tui::view::step_item(&app, bot, i, &f.fallbacks[i], true);
-        assert_eq!(shown(0), "1 Claude Code (New login profile) · default");
-        assert_eq!(shown(1), "2 Claude Code (New login profile) · haiku (in use)", "in use by its place, not by login");
+        assert_eq!(shown(0), "1 Claude Code (New login profile) · Default");
+        assert_eq!(shown(1), "2 Claude Code (New login profile) · haiku (In use)", "in use by its place, not by login");
         assert!(crate::tui::view::rest_note(bot.expect("the bot"), "claude", Some("a1")).is_some());
         assert!(crate::tui::view::rest_note(bot.expect("the bot"), "claude", None).is_none(), "resting by login");
     }

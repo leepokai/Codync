@@ -19,6 +19,6 @@ public extension Bot {
     /// Why it isn't in effect, when the agent turned it off itself.
     var fastModeRefusal: String? {
         guard fastModeState == .refused else { return nil }
-        return L10n.fill(L10n.tr("The agent turned it off: {reason}. Switch it off and on to try again."), ["reason": fastModeIssue ?? L10n.tr("not available")])
+        return L10n.tr(L10n.fill("The agent turned it off: {reason}. Switch it off and on to try again.", ["reason": fastModeIssue ?? "not available"]))
     }
 }

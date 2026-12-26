@@ -15,7 +15,7 @@ the first sound, then `heard` (the words so far, whose last ones may still chang
   can't tell when someone stops: `SpeechDetector` gave nothing, and a report a second is too coarse. So
   `PauseDetector` goes by the microphone's level against the quiet around it, and where the voice doesn't stand out
   (constant noise), by no new words for the pause plus a second. No sound is lost between two messages.
-- **The end** (the pill's stop, a send) closes the microphone and waits for the last words: 26 to 135 ms.
+- **The end** (the bar's stop, a send) closes the microphone and waits for the last words: 26 to 135 ms.
 - **Last words that don't come** (the network goes while Apple's servers hear) are given up once the recognizer has said
   nothing for 3 s after the sound's end, and what was heard is said: at the end, and after each pause of a call. It's
   logged, and counted as `last_words_missing` on [`on_device_speech`](../../reference/analytics-events.md).

@@ -88,7 +88,7 @@ export function PanelPane({ pane, reorder, views, show, close, choose, flush, fi
             <span key={v.id} {...drag(v.id)} className={v.id === pane.shown ? 'panel-tab on' : 'panel-tab'}>
               <Tab value={v.id} className="panel-tab-pick" title={v.verbatim ? name(v) : undefined}>
                 {v.bot ? <PartyMark bot={v.bot} agent={v.agent} size={16} className="panel-tab-icon" /> : v.verbatim ? <Icon name={v.icon} size={11} color="var(--secondary)" className="panel-tab-icon" /> : null}
-                <span className="panel-tab-name">{name(v)}</span>
+                <Text truncate={v.verbatim} className="panel-tab-name">{name(v)}</Text>
               </Tab>
               <Action className="panel-tab-close" title={fill(tr('Close {name}'), { name: name(v) })} aria-label={fill(tr('Close {name}'), { name: name(v) })} onClick={() => close(v.id)}>
                 <Icon name="xmark" size={8} weight="bold" />

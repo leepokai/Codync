@@ -22,7 +22,7 @@ export function FolderTrustCard({ entry, request }: { entry: Entry; request: Con
         <AgentTile registry={backend?.registry ?? request.backend} icon={26} tile={46} />
         <VStack gap={2} grow>
           <Text size="body" weight="semibold" tone="text" truncate>{request.title}</Text>
-          {entry.data.text ? <Text size="subheadline" tone="secondary">{entry.data.text}</Text> : null}
+          {entry.data.text ? <Text size="subheadline" tone="secondary">{tr(entry.data.text)}</Text> : null}
         </VStack>
         {request.status === 'pending' ? null : (
           <HStack as="span" gap={6} className="request-card-trailing request-card-status">

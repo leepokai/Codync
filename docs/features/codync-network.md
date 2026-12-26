@@ -279,18 +279,17 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   session answers with `send_message` and `replyTo` = that id: an answer letter (`meta` completed) that ends the
   sender's request, which that computer takes since it asked; `send_message` says `delivered`, or `queued` when the
   other computer is away or slow. A session may never answer, so a request to one (an agent that computer doesn't
-  offer as a Codync bot) doesn't hold one of the asker's 16 slots for requests waiting to start. Such a request (from a bot or a session) stops waiting after a week, as failed. An answer to a session's own request
+  offer as a Codync bot) doesn't hold one of the asker's 16 slots for requests waiting to start. A request to one, or to another computer, stops waiting after a week, as failed. An answer to a session's own request
   always gets in.
 - **Bots**: a bot's `list_bots` lists the sessions here too, and its `send_message` to a session's address leaves a
-  letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_local_session`); the request
-  waits in the bot's conversation with that session. When the session answers with `replyTo` = that id, the answer ends it and comes back as the bot's
-  reply turn, as from another computer, read at the session's row (`auto` by default) and carrying the chain's hops; only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
+  letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_mailbox`); the request
+  waits in the bot's conversation with that session. When the session answers with `replyTo` = that id, the answer ends it and comes back
+  as from another computer: read at the session's row (`auto` by default), carrying the chain's hops. Only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
   (100) drops unread ends its request as failed. A bot's id or address name wins over a session's saved address that
   happens to equal it (such a session isn't listed to bots). The
   request is checked like any other (the bot's turn, the usage brake) but holds no slot. A bot's request to a
   session on another computer goes as a letter like any other, and the session's answer comes back the same way.
-  Kept in memory: after a host restart the session's answer reaches the bot as a new request, and an answer the bot
-  hadn't taken yet (it was busy) is lost, its notice already completed.
+  The question is kept, so an answer finds it after a host restart too.
 - **Push tier** (Claude Code on macOS and Linux): the session's own `codync-host mcp network` (`mcp::push`) waits on
   `networkHook` (`push`, `waitSecs` up to 50, woken by `arrived`) and, once the session is idle (its registry's
   `status`), asks again (the session may have read its mail meanwhile) and writes the same count-only notice, marked as an automated notice and not the user's words, to the
@@ -474,23 +473,23 @@ fork of its chat (at every level, the user's decision: the shared prefix keeps t
 computer may hear of the chat). **Every turn of that side session is held** to the level this computer's rules give
 the sender, read again at each turn (`team::conversation::level`, `Actor::side_hold`): requests, answers, the user's own
 words there and the turns its agent starts by itself after background work alike. A rule raised or lowered applies from
-the side session's next turn; nothing about the level is stored, so a restart reads the rules again. A rule that can't
+the side session's next turn; the rule's level is never stored, so a restart reads the rules again. A rule that can't
 be read (a network left, a row an older host kept without the sender's name) holds as `ask`, and so does `deny` for an
 answer that gets past it. The bot's private chat is never held: an answer below `allow` to what the chat asked goes to
-the bot's side session in that conversation (`team::send_reply`), and the chat gets that session's conclusion, or, when
-it submitted none, the answer framed as one. The line the chat gets about
-a held request doesn't quote it. A held side session may message this computer's bots and threads: the conversation it
-opens keeps its level as a floor (`Conversation::floor`), so the words never reach a freer session. A letter to another
-computer carries the level too (`Letter::level`, `ceilings.carried`): the receiving computer opens its conversation at
-that floor (`Message::level`, `remote::requested`), so its side session is held to the stricter of its own rule for
-the sender and the level the letter carries, which can only make it stricter. Such a letter goes as its own request
+the bot's side session in that conversation (`rounds::ask`), never into the chat: the chat gets what that session hands
+on, or, when it hands on nothing, the answer framed as a conclusion. The line the chat gets about
+a held request doesn't quote it. A held side session may message this computer's bots and threads: the
+[round](conversations.md#the-one-rule) its words join or open is held to its level, so they never reach a freer session.
+A letter to another computer carries the level too (`Letter::level`, `ceilings.carried`): the receiving computer holds
+the round the letter joins to it (`Message::level`, `remote::requested`), so its side session is held to the stricter of
+its own rule for the sender and the level the letter carries, which can only make it stricter. Such a letter goes as its own request
 (`deliverHeld`, codync-network 0.6), which one from before 2.65.0 can't read: it waits in the outbox, as for one that is
 away, until that one updates, never unheld. [An answer](../architecture/permissions/answers-between-computers.md)
-carries only others' levels, or says why none comes. A held turn's message to a
-coding agent's session or a cloud assistant is refused, here and on another computer: neither can be held to a level.
-When the conversation settles,
-the side session's conclusion wakes the chat at the chat's own mode, marked as the sender's words
-([conclusions](bot-collaboration.md#how-a-message-runs)).
+carries only others' levels, or says why none comes. Nothing can
+hold a coding agent's session or a cloud assistant: a held turn's message to one is refused, unless it is held by [that
+agent's own words](../architecture/permissions/agents-nothing-can-hold.md).
+When the round is over, what the side session handed on wakes the chat at the chat's own mode, marked as the sender's
+words ([conclusions](conversations.md#conclusions)).
 
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|

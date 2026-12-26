@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -101,7 +100,7 @@ private enum class AccessPhase { Renew, Asking, Code, Approved, Failed, Ended }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                                 Spinner()
-                                Text(tr("Waiting for approval…"), style = Type.subheadline, color = Palette.secondary)
+                                Text(tr("Waiting for approval…"), Modifier.weight(1f, fill = false), style = Type.subheadline, color = Palette.secondary)
                                 IconButton("Cancel request", "xmark.circle.fill") { store.cancelAccess(computer.computerId); dismiss() }
                             }
                         }

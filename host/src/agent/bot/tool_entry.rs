@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 /// [`tool_input::MAX_CARD`]: the user answers on what it shows.
 pub(super) const STEP_TEXT: usize = 6000;
 
-/// `text` up to the last line that ends within `max` bytes, then how many more lines it has. When a long line would leave
-/// more than half of `max` empty, it is cut inside, and says how many characters are missing. `None` when it all fits.
+/// `text` up to the last line that ends within `max` bytes, then how many more lines it has (`… +12`). When a long line
+/// would leave more than half of `max` empty, it is cut inside, with how many characters are missing. `None` when it all
+/// fits.
 fn cut_lines(text: &str, max: usize) -> Option<String> {
     if text.len() <= max {
         return None;
@@ -25,9 +26,9 @@ fn cut_lines(text: &str, max: usize) -> Option<String> {
     let start = &text[..text.floor_char_boundary(max)];
     Some(match start.rfind('\n') {
         Some(end) if end >= max / 2 => {
-            format!("{}\n… {} more lines", &text[..end], text[end + 1..].lines().count())
+            format!("{}\n… +{}", &text[..end], text[end + 1..].lines().count())
         }
-        _ => format!("{start}… {} more characters", text[start.len()..].chars().count()),
+        _ => format!("{start}… +{}", text[start.len()..].chars().count()),
     })
 }
 
@@ -451,7 +452,7 @@ mod tests {
         assert!(merge_tool_content(&mut data, Some(&[ToolContent::Text(format!("ok\n{long}"))]), STEP_TEXT));
         let (shown, left) = data["output"].as_str().expect("text").split_once('…').expect("a cut");
         assert_eq!(shown.len(), STEP_TEXT);
-        assert_eq!(left, format!(" {} more characters", 10_003 - STEP_TEXT));
+        assert_eq!(left, format!(" +{}", 10_003 - STEP_TEXT));
         let (diff, cut) = diff_summary("f", "old\n", &long, STEP_TEXT);
         assert!(cut);
         assert!(diff["patch"].as_str().expect("a patch").starts_with("-old\n+xxxx"));

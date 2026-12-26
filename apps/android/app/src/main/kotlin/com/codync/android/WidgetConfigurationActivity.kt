@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,8 +65,7 @@ class WidgetConfigurationActivity : ComponentActivity() {
                     var provider by rememberSaveable { mutableStateOf(WidgetStore.provider(this, id)) }
                     var team by rememberSaveable { mutableStateOf(WidgetStore.team(this, id)) }
                     Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding()) {
-                        ScreenHeader({ IconButton("Cancel", "xmark") { finish() } },
-                            { Text(tr(if (kind == WidgetKind.Team) "Team" else "Provider usage"), style = Type.body.semibold, color = Palette.text) })
+                        ScreenHeader(if (kind == WidgetKind.Team) "Team" else "Provider usage", { IconButton("Cancel", "xmark") { finish() } })
                         CardForm(Modifier.weight(1f)) {
                             Preview(feed, kind, provider, team)
                             CardSection(footer = if (kind == WidgetKind.Team) "Empty spots show the bots that need you first." else "Follows the account selected in Codync.") {

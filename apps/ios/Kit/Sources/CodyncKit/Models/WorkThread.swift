@@ -103,7 +103,7 @@ public extension Entry {
     var isToldToThread: Bool { kind == "user" && (data.from == "host" || data.mcp != nil) }
 
     /// Told by another thread, another bot, an outside app or the chat, rather than by the host itself.
-    internal var isPassedOn: Bool { data.fromThread != nil || data.mcp != nil || data.relay == true || data.botReply == true }
+    internal var isPassedOn: Bool { data.fromThread != nil || data.mcp != nil || data.relay == true }
 
     /// The id of a message shown before the computer has it, by the nonce it was sent with.
     static func localId(_ nonce: String) -> String { "local-\(nonce)" }

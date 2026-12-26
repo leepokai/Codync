@@ -67,7 +67,7 @@ function Start({ model }: { model: BotImport }) {
 
 function Review({ model, plan, skipped }: { model: BotImport; plan: ImportPlan; skipped: string[] }) {
   const tr = useTr()
-  const notes = [...plan.warnings, ...skipped.map((path) => `${tr(`Left out`)} ${path}`)]
+  const notes = [...plan.warnings.map((warning) => tr(warning)), ...skipped.map((path) => `${tr(`Left out`)} ${path}`)]
   return (
     <CardForm>
       <CardSection title="Bots">
@@ -105,7 +105,7 @@ function Done({ result }: { result: ImportResult }) {
       </CardSection>
       {result.warnings.length ? (
         <CardSection title="Notes">
-          {result.warnings.map((note) => <Text key={note} size="caption" tone="secondary">{note}</Text>)}
+          {result.warnings.map((note) => <Text key={note} size="caption" tone="secondary">{tr(note)}</Text>)}
         </CardSection>
       ) : null}
     </CardForm>

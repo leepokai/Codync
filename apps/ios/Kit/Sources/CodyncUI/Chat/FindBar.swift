@@ -20,8 +20,8 @@ struct FindBar: View {
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(matches.isEmpty ? Palette.attention : Palette.secondary)
                     .lineLimit(1)
-                    .fixedSize()
                     .padding(.horizontal, Space.s4)
+                    .layoutPriority(1)
             }
             IconButton("Previous match", systemImage: "chevron.up") { step(false) }
                 .disabled(matches.isEmpty)

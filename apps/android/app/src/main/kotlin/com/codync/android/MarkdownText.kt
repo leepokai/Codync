@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -95,6 +94,7 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
         }
         is Block.Code -> Box(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.s)).background(Palette.codeBackground)
             .horizontalScroll(rememberScrollState())) {
+            // text-fit-ok: it scrolls sideways
             Text(block.text, Modifier.padding(Space.s10), style = Type.footnote.monospaced, color = Palette.text, softWrap = false)
         }
     }
@@ -111,6 +111,7 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
                 for ((index, row) in rows.withIndex()) {
                     if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.border))
                     Text(inline(row.getOrElse(column) { "" }, code, links), Modifier.heightIn(min = 22.dp),
+                        // text-fit-ok: the table scrolls sideways
                         style = if (index == 0) Type.body.semibold else Type.body, color = ink, softWrap = false)
                 }
             }

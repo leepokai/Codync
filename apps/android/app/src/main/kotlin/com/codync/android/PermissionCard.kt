@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,16 +39,18 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Under what a thread put in the chat (its approval or choice card, a file, a voice note, an artifact): that it comes
- * from the bot's work, and which task. Nothing for the chat's own.
+ * Under what came to the chat from elsewhere: a thread's approval or choice card, file, voice note or artifact says it is
+ * the bot's work, and which task; a choice card from a conversation says whom that is with. Nothing for the chat's own.
  */
 @Composable internal fun WorkThreadLine(entry: Entry, modifier: Modifier = Modifier) {
     if (LocalInThread.current != null) return
-    val title = (entry.data["thread"] as? JsonObject)?.let { (it["title"] as? JsonPrimitive)?.contentOrNull }?.takeIf(String::isNotEmpty) ?: return
+    fun named(of: String, by: String) = ((entry.data[of] as? JsonObject)?.get(by) as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotEmpty)
+    val task = named("thread", "title")
+    val name = task ?: named("page", "name") ?: return
     // A clock leads it, as the computer leads "Runs on" (iOS `Label(…, systemImage: "clock")`).
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-        Symbol("clock", size = 14.dp, tint = Palette.tertiary)
-        Text(tr("Work") + " · " + title, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Symbol(if (task != null) "clock" else "bubble.left.and.bubble.right", size = 14.dp, tint = Palette.tertiary)
+        Text(tr(if (task != null) "Work" else "Conversation") + " · " + name, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -112,7 +113,8 @@ internal val Entry.takesOwnWords: Boolean
             d.text("command")?.takeIf(String::isNotEmpty)?.let { CodeBox(it) }
             for (diff in diffs) DiffView(diff)
             d.toolParams?.let { ParamRows(it) }
-            requestDetail(d.text("detail"))?.let { CodeBox(it) }
+            // One of Codync's own cards (`actionKind`) says it in the app's language, an agent's request as it came.
+            requestDetail(d.text("detail"))?.let { CodeBox(if (d.text("actionKind") == null) it else tr(it)) }
         }
         WorkThreadLine(entry, Modifier.padding(horizontal = Space.s8))
         if (pending) {

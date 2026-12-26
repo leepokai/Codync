@@ -118,7 +118,7 @@ private struct MarkdownTable: View {
             }
             .font(.body)
             .foregroundStyle(Palette.text)
-            .fixedSize()
+            .fixedSize() // text-fit-ok: it scrolls sideways
             .padding(.vertical, Space.s2)
         }
     }

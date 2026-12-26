@@ -61,10 +61,10 @@ impl Refused {
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::NotFound => "that message isn't in this chat",
-            Self::Removed => "that message was taken back already",
-            Self::NotUsers => "only a message of the user's own can be rewound to",
-            Self::Superseded => "another rewind came after it",
+            Self::NotFound => "That message isn't in this chat.",
+            Self::Removed => "That message was already taken back.",
+            Self::NotUsers => "Only your own messages can be rewound to",
+            Self::Superseded => "Another rewind came after it.",
         })
     }
 }
@@ -210,6 +210,7 @@ impl Actor {
             // The task's next report and a session that picks it up again no longer quote what was taken back.
             let user = removed.iter().filter(|e| e.kind == EntryKind::User.as_str() && work::users_words(&e.data));
             work::unhear(&self.hub, &self.cfg, &user.map(|e| work::written(&e.data)).collect::<Vec<_>>());
+            work::taken_out(&self.hub, &self.cfg, |id| gone.contains(id));
         }
         self.drop_open_card_if(|card| gone.contains(&card));
         for waited in removed.iter().filter(|e| e.data["status"] == "queued") {
@@ -235,7 +236,8 @@ impl Actor {
         let mut taken: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for card in removed {
             let actor = work::card_actor(card);
-            if actor == self.cfg.id {
+            // The copy of a page's card goes alone: the page still has it.
+            if actor == self.cfg.id || decision::is_on_page(card) {
                 continue;
             }
             let pending = Status::of(&card.data) == Some(Status::Pending);

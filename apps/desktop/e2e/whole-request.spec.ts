@@ -2,6 +2,7 @@ import { test, expect, type Locator } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, rosterRow, setViewport } from './sandbox.ts'
+import { textProblems } from './screenshots/text-fit.ts'
 
 // A scripted agent that asks to run a command of 60 lines that changes a file by 120
 // (host/tests/fixtures/long_request_agent.py).
@@ -46,7 +47,10 @@ test('a waiting approval card shows the whole command and the whole change, and 
 
     await card.getByRole('button', { name: 'Allow' }).click()
     await expect(page.locator('.chat-row', { hasText: 'Answered: allow' })).toBeVisible()
-    // Answered, the line opens to the same.
+    // Answered, the short answer stands whole beside the long command where the window is narrowest, and the line opens
+    // to the same.
+    await setViewport(cdp, 688, 900)
+    await expect.poll(() => textProblems(page, '.request-line')).toEqual([])
     await page.locator('.request-line').last().click()
     await expect(page.locator('.request-detail .diff-line')).toHaveCount(120)
   } finally {

@@ -63,6 +63,7 @@ impl Actor {
             if weekly { "reached its weekly limit" } else { reason.map_or("can't answer right now", Reason::phrase) };
         let resets = rested.filter(|r| r.reason == Reason::UsageLimit).map(|r| r.until);
         let when = resets.map(|t| format!(" (resets {})", carry::in_words(t - now))).unwrap_or_default();
+        // interface-text-ok: only an app from before `agentSwitch` shows it, the others word the switch themselves
         let text = format!("{from_name} {why}; {to_name} carries on{when}.");
         let agent = self.named(backend, self.cfg.login_profile.as_deref());
         let label = if weekly { "Weekly limit" } else { reason.map_or("Can't answer", Reason::switch_label) };

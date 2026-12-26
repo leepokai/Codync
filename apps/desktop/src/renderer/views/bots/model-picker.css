@@ -23,8 +23,7 @@
 }
 /* What it runs: shares a narrow row with the login's name, each giving way in part, so neither is gone. */
 .model-picker-field-running {
-  flex: 1 1 auto;
-  min-width: 36px;
+  flex-grow: 1;
 }
 /* The row's permission mode: its icon and name, kept whole while the other two give way, up to part of the row. */
 .model-picker-field-mode {
@@ -162,11 +161,8 @@
   text-align: left;
   transition: background-color var(--hover);
 }
-.model-picker-row > * {
+.model-picker-row > :not(.truncate) {
   flex: none;
-}
-.model-picker-row > .truncate {
-  flex: 0 1 auto;
 }
 .model-picker-row[data-disabled] {
   opacity: 0.45;
@@ -385,7 +381,6 @@
   min-height: calc(24px * var(--scale));
   padding: 0 var(--space-10);
   font-size: var(--text-caption);
-  white-space: nowrap;
 }
 /* The chip's marks: ↪ on a fallback, and a small dot once the agent it stands in for is back. */
 .model-picker-mark {

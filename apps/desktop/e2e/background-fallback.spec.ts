@@ -66,7 +66,7 @@ test('a side question goes on with the next agent, and a line above the answer s
     await typeMessage(page, '/side What did I ask you?')
     const notices = page.locator('.transcript .chat-notice')
     await expect(notices).toHaveText([
-      /^Kimi Code reached its usage limit \(.+\)\. Codex answered this side question\.$/,
+      /^Answered by Codex instead of Kimi Code: Usage limit \(resets .+\)$/,
       'I will keep my explanations short.',
     ], { timeout: 30_000 })
   })

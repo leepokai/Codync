@@ -1,7 +1,7 @@
 import { TextInput } from '../../components/Primitives'
 import { useCallback, useEffect, useState } from 'react'
 import { Button, CardSection, ChoiceList, IconButton, Reveal, Spinner } from '../../components/Controls'
-import { ModalHeader, useDismiss } from '../../components/Overlay'
+import { ModalHeader, SheetBody, useDismiss } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { connectorChoices, connectorFor, expiryTime, type ConnectorChoice } from '../../lib/network-copy'
@@ -68,7 +68,7 @@ export function NetworkSetupSheet({ store, joining }: { store: BotStore; joining
         title={tr(joining ? 'Join with invite' : 'Create network')}
         trailing={busy ? <Spinner /> : <IconButton title={joining ? 'Join' : 'Create'} icon="checkmark" onClick={() => void save()} />}
       />
-      <VStack gap={16} className="network-sheet-body">
+      <SheetBody gap={16}>
         <CardSection footer={joining ? null : 'This computer becomes the owner: it invites the others.'}>
           {[
             // eslint-disable-next-line interface/text -- how an invite starts
@@ -85,7 +85,7 @@ export function NetworkSetupSheet({ store, joining }: { store: BotStore; joining
         <Reveal show={problem !== null}>
           <Text size="caption" tone="danger">{problem && tr(problem)}</Text>
         </Reveal>
-      </VStack>
+      </SheetBody>
     </VStack>
   )
 }
@@ -96,7 +96,7 @@ export function RecoveryCodeSheet({ recovery: { code, network: networkName, comp
   return (
     <VStack className="network-sheet">
       <ModalHeader icon="key" title={tr('Save your recovery code')} onClose={null} />
-      <VStack gap={14} className="network-sheet-body">
+      <SheetBody gap={14}>
         <HStack gap={8}>
           <Text as="div" className="settings-code network-code" mono>{code}</Text>
           <IconButton title="Copy recovery code" icon="doc.on.doc" onClick={() => window.codync.app.copy(code)} />
@@ -107,7 +107,7 @@ export function RecoveryCodeSheet({ recovery: { code, network: networkName, comp
         <HStack justify="end">
           <Button onClick={done}>I saved it</Button>
         </HStack>
-      </VStack>
+      </SheetBody>
     </VStack>
   )
 }
@@ -129,7 +129,7 @@ export function InviteSheet({ store, net }: { store: BotStore; net: Network }) {
   return (
     <VStack className="network-sheet">
       <ModalHeader icon="person.crop.circle.badge.plus" title={tr('Invite a computer')} subtitle={net.name} trailing={<IconButton title="New invite" icon="arrow.clockwise" onClick={() => void make()} />} />
-      <VStack gap={14} className="network-sheet-body">
+      <SheetBody gap={14}>
         {invite === null ? (
           <Spinner />
         ) : 'error' in invite ? (
@@ -146,7 +146,7 @@ export function InviteSheet({ store, net }: { store: BotStore; net: Network }) {
             <Text size="callout" tone="secondary">{tr('On the other computer, choose Join with invite under Network.')}</Text>
           </>
         )}
-      </VStack>
+      </SheetBody>
     </VStack>
   )
 }
@@ -164,7 +164,7 @@ export function RecoverSheet({ store, net }: { store: BotStore; net: Network }) 
       await network.recover(store, net.id, code)
       setResult({ ok: true, text: tr('{name} is the owner now. Remove the lost computer from the list; if it was stolen, also remove the computers it invited.').replaceAll('{name}', net.computer) })
     } catch (e) {
-      setResult({ ok: false, text: errorText(e) })
+      setResult({ ok: false, text: tr(errorText(e)) })
     } finally {
       setBusy(false)
     }
@@ -178,14 +178,14 @@ export function RecoverSheet({ store, net }: { store: BotStore; net: Network }) 
         subtitle={net.name}
         trailing={busy ? <Spinner /> : result?.ok ? null : <IconButton title="Recover" icon="checkmark" onClick={() => void recover()} />}
       />
-      <VStack gap={16} className="network-sheet-body">
+      <SheetBody gap={16}>
         <CardSection footer="For when the owner is lost: this computer becomes the owner.">
           <Field label="Recovery code" value={code} set={setCode} placeholder="00000000-…" mono />
         </CardSection>
         <Reveal show={result !== null}>
           <Text size="caption" tone={result?.ok ? 'secondary' : 'danger'}>{result?.text}</Text>
         </Reveal>
-      </VStack>
+      </SheetBody>
     </VStack>
   )
 }

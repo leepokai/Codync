@@ -26,6 +26,7 @@ mod notify_level;
 mod on_fallback;
 mod overlay_keys;
 mod pair;
+mod parties;
 mod permissions;
 mod project_files;
 mod project_groups;
@@ -49,7 +50,7 @@ mod whats_new;
 mod work;
 
 pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, pressed};
-pub use chat_items::{Item, Lead, group};
+pub use chat_items::{Item, Lead, Shows, Steps, Talks, group};
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
 pub use idle::{IdleChoices, IdlePart};
@@ -57,6 +58,7 @@ pub use kofi::KofiSheet;
 pub(in crate::tui) use kofi::URL as KOFI_URL;
 pub use model::{After, Entry, Kind, Mark, Msg, Status};
 pub(super) use notify_level::bot_level_name;
+pub use parties::{Answering, Asked, Party};
 pub use permissions::parse_modes;
 pub use project_files::{ProjectFilesSheet, Row as ProjectFilesRow};
 pub use project_groups::{Group, agent_summary};
@@ -67,12 +69,12 @@ pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
 pub use sandbox::{Folder as SandboxFolder, network_label};
 pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
-pub use thread_items::{ThreadItem, picks};
+pub use thread_items::ThreadItem;
 pub use thread_keep::palette_label;
 pub use ui::{
-    ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,
-    FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, Runs,
-    SHAPES, Scope, Toast, Toggle, Width,
+    ACTIONS, Action, BothOn, COLOR_NAMES, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus,
+    FolderMode, FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, HelpSheet, Hits, NewBot, NewBotField,
+    Overlay, PairCode, Runs, SHAPES, Scope, Toast, Toggle, Width,
 };
 pub use whats_new::WhatsNew;
 pub use work::{
@@ -80,7 +82,7 @@ pub use work::{
     Threads, WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once, waiting_card, word,
 };
 
-use crate::tui::l10n::tr;
+use crate::tui::l10n::{fill, tr};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write as _;
@@ -206,9 +208,9 @@ pub struct App {
     pub find: Option<Find>,
     /// Chat lines showing their full text: a handoff (`o` on the picked line).
     pub unfolded: HashSet<String>,
-    /// Messages whose conclusions show whole, and the capsules that show theirs under them.
-    pub open_cards: HashSet<String>,
-    /// The capsule whose conversation was just opened, until the message it leads to is loaded and picked.
+    /// Lines opened in place: folded talks (`Talks::id`), a round's records, and what came of a talk with no page.
+    pub opened: HashSet<String>,
+    /// The capsule whose conversation was just opened, until the round it leads to is loaded and picked.
     pub led_to: Option<Lead>,
     /// Roster sections showing their label alone (`z`); this run only.
     pub folded: HashSet<String>,
@@ -354,7 +356,7 @@ impl App {
             came_from: None,
             find: None,
             unfolded: HashSet::new(),
-            open_cards: HashSet::new(),
+            opened: HashSet::new(),
             led_to: None,
             folded: HashSet::new(),
             hidden_open: false,
@@ -496,7 +498,7 @@ impl App {
             let peer = || self.bots.values().filter_map(|b| b.peer.as_ref()).find(|(p, _)| p == id);
             self.bots.get(id).map(|b| b.name.clone()).or_else(|| peer().map(|(_, name)| name.clone()))
         })
-        .unwrap_or_else(|| "A deleted bot".into())
+        .unwrap_or_else(|| tr("A deleted bot").into_owned())
     }
 
     /// Whether every older entry of this bot is loaded.
@@ -554,7 +556,7 @@ impl App {
             None => self.flash(match want {
                 Mark::Need => "No bot needs you",
                 Mark::Unread => "Nothing unread",
-                _ => "No match",
+                _ => "No matches",
             }),
         }
     }
@@ -652,13 +654,25 @@ impl App {
 
 /// What to update, in the words every client uses (docs/reference/compatibility.md).
 pub fn mismatch_text(m: &crate::compat::Mismatch, host: &str) -> String {
-    let host = if host.is_empty() { "the computer" } else { host };
+    let unnamed = tr("Your computer");
+    let host = if host.is_empty() { &unnamed } else { host };
     match m {
-        crate::compat::Mismatch::UpdateApp { minimum } => {
-            format!("Update this app: the app on this computer needs Codync {minimum} or newer ({host} requires it).")
-        }
+        crate::compat::Mismatch::UpdateApp { minimum } => format!(
+            "{}: {}",
+            tr("Update this app"),
+            fill(
+                &tr("The app on this computer needs to be {minimum} or newer ({host} requires it)."),
+                &[("minimum", minimum), ("host", host)],
+            )
+        ),
         crate::compat::Mismatch::UpdateHost { version, minimum } => format!(
-            "Update Codync on {host}: it runs {version}; that computer needs Codync {minimum} or newer. ^k → Check for updates."
+            "{}: {} ^k → {}",
+            tr("Update Codync"),
+            fill(
+                &tr("Codync on {host} is {version}; that computer needs Codync {minimum} or newer."),
+                &[("host", host), ("version", version), ("minimum", minimum)],
+            ),
+            tr("Check for updates")
         ),
     }
 }

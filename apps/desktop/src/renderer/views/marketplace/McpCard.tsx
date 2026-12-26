@@ -25,7 +25,7 @@ function McpRow({ server }: { server: AgentMcpServer }) {
   const { label, tone } = stateMeta(server.state)
   const body = (
     <HStack gap={10} align="center">
-      <VStack gap={2} grow shrink>
+      <VStack gap={2} grow>
         <Text size="subheadline" truncate>{server.name}</Text>
         {server.detail ? <Text size="caption" tone="tertiary" truncate>{server.detail}</Text> : null}
       </VStack>
@@ -37,7 +37,7 @@ function McpRow({ server }: { server: AgentMcpServer }) {
   return (
     <div className="mcp-row">
       <Action className="mcp-row-button" aria-expanded={open} onClick={() => setOpen(!open)}>{body}</Action>
-      {open ? <Text size="caption" tone="secondary" className="mcp-reason fade-in">{server.reason}</Text> : null}
+      {open ? <Text size="caption" tone="secondary" className="mcp-reason fade-in">{tr(server.reason)}</Text> : null}
     </div>
   )
 }

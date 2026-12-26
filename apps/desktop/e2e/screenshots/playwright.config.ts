@@ -5,8 +5,9 @@ import { defineConfig } from '@playwright/test'
 const out = process.env.CODYNC_SCREENSHOTS_DIR ?? join(__dirname, '../../test-results/screenshots')
 
 // The app's main screens as pictures (docs/guides/ui-screenshots.md), to compare a change with its base. Not a check of
-// its own: every run writes the pictures anew, and tools/ui-screenshots compares two runs. No Electron and no host: the
-// website demo's build (vite.demo.config.ts, `--mode screenshots`), the real renderer on made-up data, in a browser.
+// its own: every run writes the pictures anew, and tools/ui-screenshots compares two runs. What does fail is a text that
+// doesn't fit its box on one of them. No Electron and no host: the website demo's build (vite.demo.config.ts, `--mode
+// screenshots`), the real renderer on made-up data, in a browser.
 export default defineConfig({
   testDir: '.',
   outputDir: '../../test-results/screenshots-run',
@@ -32,7 +33,10 @@ export default defineConfig({
     launchOptions: { args: ['--disable-partial-raster', '--num-raster-threads=1', '--disable-lcd-text', '--font-render-hinting=none', '--force-color-profile=srgb'] },
   },
   projects: [
-    { name: 'light', use: { colorScheme: 'light' } },
-    { name: 'dark', use: { colorScheme: 'dark' } },
+    { name: 'light', testMatch: 'screens.spec.ts', use: { colorScheme: 'light' } },
+    { name: 'dark', testMatch: 'screens.spec.ts', use: { colorScheme: 'dark' } },
+    // A check, of the change alone: `npm run text-fit`.
+    { name: 'text', testMatch: ['text-fit.spec.ts', 'ruler.spec.ts'] },
+    { name: 'long-text', testMatch: ['text-fit.spec.ts', 'cut-text.spec.ts'], metadata: { words: 'long' } },
   ],
 })

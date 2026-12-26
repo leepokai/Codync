@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -99,7 +98,7 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
             // The iPhone's sheet bar: Close and share as glass buttons at the corners, the title (tap to rename) between them.
             Box(Modifier.padding(top = top)) {
                 FloatingScreenHeader({ HeaderButton("xmark", "Close artifact", action = close) }, {
-                    Text(title, Modifier.padding(horizontal = HEADER_BUTTON + Space.s12).plainButton {
+                    Text(title, Modifier.plainButton {
                         naming = Naming("Rename artifact", title) { store.renameArtifact(bot.id, open.id, it) }
                     }, style = Type.body.semibold,
                         color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

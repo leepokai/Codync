@@ -17,7 +17,7 @@ mod retry;
 mod runner;
 mod schedule;
 pub mod setup;
-pub use runner::{Ran, STOPPED_BY_USER, TIMED_OUT, could_not_start, did_not_finish, start};
+pub use runner::{Ran, STOPPED_BY_USER, TIMED_OUT, could_not_start, start};
 pub use schedule::{Trigger, local_zone};
 
 use crate::{
@@ -245,7 +245,7 @@ fn pause_unreadable(routines: &mut [Routine], now: i64) -> Vec<(Routine, &'stati
 /// Tells each paused routine's bot chat why it stopped (`restore`), and counts it (`routine_schedule_unreadable`).
 pub fn report_paused(hub: &Hub, paused: Vec<(Routine, &'static str)>) {
     for (routine, category) in paused {
-        let text = format!("Paused routine: {} · {UNREADABLE_SCHEDULE}", routine.name);
+        let text = format!("Paused routine: {}\n{UNREADABLE_SCHEDULE}", routine.name);
         let notice = json!({"text": text, "routineId": routine.id, "style": crate::agent::bot::NoticeStyle::Error});
         hub.add_entry(&Lane::main(&routine.bot_id), EntryKind::Notice, 0, &notice);
         let p = json!({"error": category});

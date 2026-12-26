@@ -16,14 +16,13 @@ struct FallbackBanner: View {
         HStack(spacing: Space.s10) {
             AgentIcon(registry: model.agentRegistry(step.agent), size: 18)
             // The phrase is translated before its names go in: a login profile named "Work while traveling" stays whole.
-            Text(bot.stepBannerPhrase(name: model.loginName).map(model.filled) ?? "")
-                .font(.subheadline)
-                .foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Space.s8)
-            Button(L10n.tr("Switch back")) { model.switchBack(bot.id) }
-                .buttonStyle(.secondary)
-                .disabled(model.isOffline)
+            WordsRow(spacing: Space.s10) {
+                Text(bot.stepBannerPhrase(name: model.loginName).map(model.filled) ?? "").font(.subheadline).foregroundStyle(Palette.text)
+            } beside: {
+                Button(L10n.tr("Switch back")) { model.switchBack(bot.id) }
+                    .buttonStyle(.secondary)
+                    .disabled(model.isOffline)
+            }
         }
     }
 }
@@ -295,15 +294,8 @@ private struct FallbackRow: View {
                                  },
                                  expanded: expanded,
                                  unavailable: Set(agents.map(\.login).filter { $0 != fallback.login && landing($0) == .unknown }),
-                                 taken: Set(taken.filter { $0.login == fallback.login }.map { BotFallback.chainModel($0.model) ?? "" }))
-                if inUse {
-                    Text(L10n.tr("In use"))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Palette.text)
-                        .padding(.horizontal, Space.s8)
-                        .padding(.vertical, Space.s2)
-                        .background(Palette.bubbleUser, in: Capsule())
-                }
+                                 taken: Set(taken.filter { $0.login == fallback.login }.map { BotFallback.chainModel($0.model) ?? "" }),
+                                 inUse: inUse)
                 // The 36pt target centered on the summary's first line.
                 IconButton("Remove", systemImage: "trash", action: remove)
                     .padding(.vertical, -Space.s8)

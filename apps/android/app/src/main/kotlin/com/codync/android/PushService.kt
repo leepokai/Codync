@@ -206,7 +206,7 @@ class PushService : FirebaseMessagingService() {
                 try {
                     if (local.hasIdentity()) {
                         val sealed = requireNotNull(data["sealed"]).takeIf { it.length <= 8192 } ?: return
-                        alert = PushAlert.decode(local.identity().openPush(sealed, computerId).toString(Charsets.UTF_8))
+                        alert = PushAlert.decode(local.identity().openPush(sealed, computerId).toString(Charsets.UTF_8)).shown(context::translated)
                     }
                 } catch (_: Exception) { /* Locked/unavailable key: show only a generic fallback. */ }
                 NotificationDisplay.alert(context, scope, computerId, botId, alert, data["category"], token(data["workflowId"]), token(data["runId"]),

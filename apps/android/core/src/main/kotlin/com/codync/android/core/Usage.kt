@@ -99,6 +99,7 @@ fun windowTitle(label: String): String = when {
             val zone = zoneId.takeIf(String::isNotEmpty)?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
             val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
             val date = if (day.isEmpty()) today else runCatching {
+                // app-format-ok: reads Claude Code's English
                 MonthDay.parse(day, DateTimeFormatter.ofPattern("MMM d", Locale.US)).atYear(today.year)
             }.getOrNull() ?: return null
             val hour = (hour12.toIntOrNull() ?: return null) % 12 + if (half == "pm") 12 else 0

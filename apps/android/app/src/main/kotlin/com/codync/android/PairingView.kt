@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -34,7 +33,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -254,10 +252,10 @@ private enum class ComputerOS { Mac, Linux }
             if (os == ComputerOS.Linux) CommandBlock("codync-host pair") // interface-text-ok: a command to copy
         }
         // The camera, right on the page: no extra sheet between the instruction and the scan.
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedRectangle(Radius.xl))) {
-            key(attempt) { QrViewfinder({ pair(it) }, Modifier.fillMaxSize()) { message -> if (message != null) error = message } }
+        Box(Modifier.clip(RoundedRectangle(Radius.xl))) {
+            key(attempt) { QrViewfinder({ pair(it) }, Modifier.fillMaxWidth()) { message -> if (message != null) error = message } }
             val dim by animateFloatAsState(if (state.pairing) 1f else 0f, Motion.fade(), label = "Pairing")
-            if (dim > 0f) Column(Modifier.fillMaxSize().graphicsLayer { alpha = dim }.background(Palette.background)
+            if (dim > 0f) Column(Modifier.matchParentSize().graphicsLayer { alpha = dim }.background(Palette.background)
                 .padding(Space.s24), Arrangement.spacedBy(Space.s16, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                 Spinner(28.dp)
                 // A computer in no account asks its user first: the same code on both says it's this phone.

@@ -14,6 +14,8 @@ class ConnectionPresentationTest {
     private fun cloud(id: String, online: Boolean, name: String = "Studio") = CloudComputer(id, name, "key", online = online)
     private fun stale(link: LinkState, cloud: List<CloudComputer> = emptyList(), others: List<AppState> = emptyList()) =
         context(cloud).isStale(state(link), others)
+    private fun statusText(state: AppState) = statusText(state) { "Yesterday" }
+    private fun computerStatusText(state: AppState, stale: Boolean) = computerStatusText(state, stale) { "Yesterday" }
 
     @Test fun eachConnectionReadsAsOnIPhone() {
         val revoked = LinkState.Failed("This device isn't allowed on Studio anymore.", 403)
@@ -45,8 +47,7 @@ class ConnectionPresentationTest {
     }
 
     @Test fun anOfflineComputerSaysWhenItWasLastSeen() {
-        val seen = System.currentTimeMillis() - 60_000
-        assertEquals("Offline · seen ${RelativeTime.day(seen)}", statusText(state(LinkState.ComputerOffline(seen))))
+        assertEquals("Offline · seen 5", statusText(state(LinkState.ComputerOffline(5))) { "$it" })
     }
 
     @Test fun aComputerRestartingForAnUpdateAskedHereReadsAsUpdating() {

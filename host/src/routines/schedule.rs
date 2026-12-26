@@ -1,5 +1,5 @@
 //! Validated schedules. Calendar schedules retain their IANA time zone across restarts.
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use croner::parser::{CronParser, FixedTimeRule};
@@ -50,16 +50,16 @@ impl Trigger {
     pub fn validate(&self, now: i64) -> Result<()> {
         match self {
             Self::Interval { seconds } if !(1..=31_536_000).contains(seconds) => {
-                bail!("interval must be between 1 second and 365 days")
+                bail!("An interval is from 1 second to 365 days.")
             }
-            Self::Once { at } if *at <= now => bail!("one-time trigger must be in the future"),
+            Self::Once { at } if *at <= now => bail!("Choose a time in the future."),
             Self::Cron { expression, time_zone } => {
                 if expression.split_whitespace().count() != 5 {
-                    bail!("use a five-field cron expression");
+                    bail!("A cron expression has five fields.");
                 }
-                parse_cron(expression).context("invalid cron expression")?;
-                time_zone.parse::<Tz>().context("invalid IANA time zone")?;
-                self.next(now)?.context("schedule has no future occurrence")?;
+                parse_cron(expression).map_err(|e| anyhow!("This isn't a valid cron expression: {e:#}"))?;
+                time_zone.parse::<Tz>().map_err(|_| anyhow!("No time zone matches “{time_zone}”."))?;
+                self.next(now)?.context("This schedule never runs.")?;
             }
             Self::Event { source, event, filters } => {
                 if !["slack", "github", "origin", "microsoftTeams", "linear", "sentry", "pagerduty", "email"]

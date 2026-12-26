@@ -33,9 +33,10 @@ class DictationTest {
 
     /** Dictation with OpenAI picked, on a scope the test cancels when it's done. */
     private fun dictating(key: Pending<Boolean>? = null, transcript: Pending<String> = Pending(), mic: Mic = Mic(),
+        ended: MutableList<AnalyticsEvent.DictationEnded> = mutableListOf(),
         body: suspend (Dictation, DictationService, CoroutineScope) -> Unit) = runBlocking {
         val scope = CoroutineScope(coroutineContext + Job(coroutineContext[Job]))
-        val service = DictationService(VoiceProvider.OpenAI, { key?.call() ?: true }, { mic }, { _, _ -> transcript.call() })
+        val service = DictationService(VoiceProvider.OpenAI, { key?.call() ?: true }, { mic }, { _, _ -> transcript.call() }, ended = { ended += it })
         try { body(Dictation(object : ContextWrapper(null) {}, scope, clock = { 0L }), service, scope) } finally { scope.cancel() }
     }
 
@@ -44,7 +45,7 @@ class DictationTest {
         return check()
     }
 
-    /** Records [bytes] of what [mic] hears and taps the pill's stop; the transcript changes the box through [edit]. */
+    /** Records [bytes] of what [mic] hears and taps the bar's stop; the transcript changes the box through [edit]. */
     private suspend fun Dictation.dictate(bytes: Int, mic: Mic, service: DictationService, edit: ((String) -> String) -> Unit) {
         start("", service, edit)
         assertTrue(until { listening })
@@ -58,7 +59,7 @@ class DictationTest {
             val reported = mutableListOf<Long>(); val mic = Mic(); var now = 0L
             runBlocking {
                 val scope = CoroutineScope(coroutineContext + Job(coroutineContext[Job]))
-                val service = DictationService(VoiceProvider.OpenAI, { true }, { mic }, { _, _ -> "" }, { reported += it })
+                val service = DictationService(VoiceProvider.OpenAI, { true }, { mic }, { _, _ -> "" }, { reported += it }, { })
                 val dictation = Dictation(object : ContextWrapper(null) {}, scope, clock = { now })
                 dictation.start("", service) { }
                 assertTrue(until { dictation.listening })
@@ -101,8 +102,8 @@ class DictationTest {
             assertTrue(until { dictation.listening })
             mic.heard?.invoke(ByteArray(DictationText.MIN_BYTES), 0.5f)
             assertTrue(until { dictation.level > 0 })
-            dictation.finish { sent += box }
-            dictation.finish { sent += box }
+            dictation.finishToSend { sent += box }
+            dictation.finishToSend { sent += box }
             assertTrue(until { transcript.calls == 1 })
             assertTrue(sent.isEmpty())
             transcript.answer.complete("and the follow-up")
@@ -120,7 +121,7 @@ class DictationTest {
                 assertTrue(until { dictation.listening })
                 mic.heard?.invoke(ByteArray(DictationText.MIN_BYTES), 0.5f)
                 assertTrue(until { dictation.level > 0 })
-                val send = { dictation.finish { done += "sent: $box" } }
+                val send = { dictation.finishToSend { done += "sent: $box" } }
                 val fold = { dictation.finishToFold { done += "folded" } }
                 for (press in if (sendFirst) listOf(send, fold) else listOf(fold, send)) press()
                 assertTrue(until { transcript.calls == 1 })
@@ -156,7 +157,7 @@ class DictationTest {
             assertTrue(until { dictation.listening })
             mic.heard?.invoke(ByteArray(DictationText.MIN_BYTES), 0.5f)
             assertTrue(until { dictation.level > 0 })
-            dictation.finish { sent = true }
+            dictation.finishToSend { sent = true }
             assertTrue(until { transcript.calls == 1 })
             transcript.answer.completeExceptionally(IOException("The computer is offline."))
             assertTrue(until { !dictation.transcribing })
@@ -173,7 +174,7 @@ class DictationTest {
             assertTrue(until { dictation.listening })
             mic.heard?.invoke(ByteArray(DictationText.MIN_BYTES), 0.5f)
             assertTrue(until { dictation.level > 0 })
-            dictation.finish { sent = true }
+            dictation.finishToSend { sent = true }
             assertTrue(until { transcript.calls == 1 })
             dictation.stop()
             assertFalse(dictation.transcribing)
@@ -182,6 +183,50 @@ class DictationTest {
             assertEquals("Fix the bug", box)
             assertFalse(sent)
             assertTrue(dictation.failure == null && !dictation.transcribing)
+        }
+    }
+
+    @Test fun `a discarded recording leaves the box to the user, and its transcript and the send waiting for it never come`() {
+        for (whileTranscribing in listOf(true, false)) {
+            val transcript = Pending<String>(); val mic = Mic(); val ended = mutableListOf<AnalyticsEvent.DictationEnded>()
+            dictating(transcript = transcript, mic = mic, ended = ended) { dictation, service, _ ->
+                var box = "Fix the bug"; var sent = false
+                dictation.start(box, service) { box = it(box) }
+                assertTrue(until { dictation.listening })
+                mic.heard?.invoke(ByteArray(DictationText.MIN_BYTES), 0.5f)
+                assertTrue(until { dictation.level > 0 })
+                box += " today"
+                if (whileTranscribing) {
+                    dictation.finishToSend { sent = true }
+                    assertTrue(until { transcript.calls == 1 })
+                }
+                dictation.discard()
+                assertTrue(!dictation.busy && mic.stopped)
+                transcript.answer.complete("too late")
+                repeat(10) { yield() }
+                assertEquals(if (whileTranscribing) 1 else 0, transcript.calls)
+                assertEquals("Fix the bug today", box)
+                assertTrue(!sent && dictation.failure == null)
+                val during = if (whileTranscribing) DictationPhase.Transcribing else DictationPhase.Listening
+                assertEquals(listOf(AnalyticsEvent.DictationEnded(DictationOutcome.Discarded, during, VoiceProvider.OpenAI)), ended)
+            }
+        }
+    }
+
+    @Test fun `a dictation reports once how it ended, a send asked for while a stop waits included`() {
+        val transcript = Pending<String>(); val mic = Mic(); val ended = mutableListOf<AnalyticsEvent.DictationEnded>()
+        dictating(transcript = transcript, mic = mic, ended = ended) { dictation, service, _ ->
+            dictation.dictate(DictationText.MIN_BYTES, mic, service) { }
+            dictation.finishToSend { }
+            assertTrue(ended.isEmpty())
+            transcript.answer.complete("words")
+            assertTrue(until { !dictation.busy })
+            dictation.dictate(2, mic, service) { }
+            dictation.start("", service) { }
+            assertTrue(until { dictation.listening })
+            dictation.stop()
+            dictation.stop()
+            assertEquals(listOf(DictationOutcome.Sent, DictationOutcome.Stopped, DictationOutcome.Interrupted), ended.map { it.outcome })
         }
     }
 
@@ -206,7 +251,7 @@ class DictationTest {
             assertTrue(until { dictation.listening })
             mic.heard?.invoke(ByteArray(DictationText.MIN_BYTES - 1), 0.5f)
             assertTrue(until { dictation.level > 0 })
-            dictation.finish { sent = true }
+            dictation.finishToSend { sent = true }
             repeat(10) { yield() }
             assertTrue(sent && !dictation.transcribing)
             assertEquals(0, transcript.calls)

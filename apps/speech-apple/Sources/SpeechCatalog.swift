@@ -89,8 +89,8 @@ public struct SpeechCatalog: Sendable {
     }
 
     /// The language to hear: the one picked in the call settings (`setting`, empty for the system's), else the first of
-    /// the system's that a recognizer has. `Locale.current` comes last: an app whose only bundle localization is English
-    /// has it English on any device (#321). Nil when it's one that takes a newer device.
+    /// the system's that a recognizer has. `Locale.current` comes last: it's in a language the app's package has, so in
+    /// English on a device in any other (#321). Nil when it's one that takes a newer device.
     public func language(setting: String?, preferred: [String] = Locale.preferredLanguages) async -> SpeechLanguage? {
         let picked = [setting].compactMap(\.self).filter { !$0.isEmpty }
         for id in picked + preferred + [Locale.current.identifier] {

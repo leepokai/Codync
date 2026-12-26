@@ -72,20 +72,19 @@ async fn bound(
             let names = named_bots(hub, script)?;
             let base = args["baseRevision"].as_i64().context("`baseRevision` is required")?;
             // Everything is checked before the card: the user is never asked for a save that then fails.
-            let title = args["title"].as_str().unwrap_or("Workflow");
-            let triggers = asked_triggers(hub, args)?.unwrap_or_default();
+            let triggers = asked_triggers(hub, args)?;
+            let steps = if names.is_empty() {
+                "Its steps message no bot.".to_owned()
+            } else {
+                format!("Its steps message {}.", names.join(", "))
+            };
             confirm(
                 hub,
                 thread,
                 Kind::SaveWorkflow,
                 json!({"workflow": workflow, "base": base, "script": script, "triggers": args["triggers"]}),
-                format!("Save workflow {title}"),
-                format!(
-                    "Replace this workflow's script ({len} characters). Its steps message {names}.{triggers}\n\n{script}",
-                    len = script.chars().count(),
-                    names = if names.is_empty() { "no bot".to_owned() } else { names.join(", ") },
-                    script = clip(script)
-                ),
+                save_title(args),
+                script_detail(REPLACES, &steps, triggers, script),
             )
             .await
         }
@@ -95,7 +94,7 @@ async fn bound(
                 thread,
                 Kind::RunWorkflow,
                 run_payload(workflow, args),
-                "Run this workflow".to_owned(),
+                "Run workflow".to_owned(),
                 RUN_DETAIL.to_owned(),
             )
             .await
@@ -150,18 +149,14 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
             if let Some(id) = args["id"].as_str() {
                 require_owner(hub, bot, id)?;
                 let base = args["baseRevision"].as_i64().context("`baseRevision` is required")?;
-                let triggers = asked_triggers(hub, args)?.unwrap_or_default();
+                let triggers = asked_triggers(hub, args)?;
                 confirm(
                     hub,
                     bot,
                     Kind::SaveWorkflow,
                     json!({"workflow": id, "base": base, "script": script, "triggers": args["triggers"]}),
-                    format!("Save workflow {title}"),
-                    format!(
-                        "Replace this workflow's script ({len} characters). It stays available to you.{triggers}\n\n{script}",
-                        len = script.chars().count(),
-                        script = clip(script)
-                    ),
+                    save_title(args),
+                    script_detail(REPLACES, "It stays this bot's.", triggers, script),
                 )
                 .await
             } else {
@@ -171,12 +166,8 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
                     bot,
                     Kind::CreateWorkflow,
                     json!({"title": title, "script": script, "triggers": args["triggers"], "owner": bot}),
-                    format!("Save workflow {title}"),
-                    format!(
-                        "Create this workflow ({len} characters). It starts enabled.{triggers}\n\n{script}",
-                        len = script.chars().count(),
-                        script = clip(script)
-                    ),
+                    save_title(args),
+                    script_detail("Creates this workflow.", "It starts enabled.", Some(triggers), script),
                 )
                 .await
             }
@@ -192,7 +183,7 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
                 bot,
                 Kind::RunWorkflow,
                 run_payload(id, args),
-                format!("Run workflow {title}"),
+                format!("Run workflow: {title}"),
                 RUN_DETAIL.to_owned(),
             )
             .await
@@ -218,8 +209,27 @@ fn own_agents(script: &str, bot: &str) -> Result<()> {
     Ok(())
 }
 
-const RUN_DETAIL: &str =
-    "Start this workflow. It can message the bots in its steps, including their tools and computer use.";
+const RUN_DETAIL: &str = "It can message the bots in its steps, including their tools and computer use.";
+const REPLACES: &str = "Replaces this workflow's script.";
+
+/// The title of a save's card, with the name the bot gave the workflow.
+fn save_title(args: &Value) -> String {
+    match args["title"].as_str() {
+        Some(title) => format!("Save workflow: {title}"),
+        None => "Save workflow".to_owned(),
+    }
+}
+
+/// What a card says of a save, each line a phrase of the apps': what it does, what holds after it, what starts the
+/// workflow when that is set, and last the script as written.
+fn script_detail(does: &str, then: &str, triggers: Option<String>, script: &str) -> String {
+    let script = format!("Script ({} characters):\n{}", script.chars().count(), clip(script));
+    [Some(does.to_owned()), Some(then.to_owned()), triggers, Some(script)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 /// A run's payload, its request key made before the card: a run started again with it is the same run.
 fn run_payload(workflow: &str, args: &Value) -> Value {
@@ -297,14 +307,14 @@ fn triggers_of(args: &Value) -> Result<Option<Graph>> {
     Ok((!given.nodes.is_empty()).then_some(given))
 }
 
-/// What starts the workflow, as a line of its card.
+/// What starts the workflow, a line of its card for each: the apps translate a line whole.
 fn triggers_line(given: &Graph) -> String {
     let words = |node: &Node| match &node.schedule {
         Some(schedule) => schedule.description(),
         None if field_str(&node.fields, "trigger") == Some(TriggerKind::Webhook.as_str()) => "Webhook".to_owned(),
         None => "Manual".to_owned(),
     };
-    format!("\nTriggers: {}", given.nodes.iter().map(words).collect::<Vec<_>>().join("; "))
+    given.nodes.iter().map(|node| format!("Triggers: {}", words(node))).collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]
@@ -388,7 +398,11 @@ mod tests {
         bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/tmp"}));
         let hook = trigger("t2", &json!({"trigger": "webhook"}));
         for (triggers, kinds, said) in [
-            (json!([daily(), hook]), vec!["schedule", "webhook"], "Triggers: Every day at 09:00 · UTC; Webhook\n"),
+            (
+                json!([daily(), hook]),
+                vec!["schedule", "webhook"],
+                "Triggers: Every day at 09:00 · UTC\nTriggers: Webhook\n",
+            ),
             (Value::Null, vec!["manual"], "Triggers: Manual\n"),
         ] {
             let args = json!({"title": "News", "script": news(), "triggers": triggers});

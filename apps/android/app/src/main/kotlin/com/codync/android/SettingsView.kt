@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +25,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.*
@@ -72,9 +70,7 @@ import com.codync.android.design.*
             row {
                 val analyticsLabel = tr("Share usage analytics")
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
-                    Text(analyticsLabel, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton("About usage analytics", "info.circle") { aboutAnalytics = true }
-                    Box(Modifier.weight(1f))
+                    LabelWithInfo(analyticsLabel, "About usage analytics") { aboutAnalytics = true }
                     CodyncSwitch(Analytics.enabled, Analytics::setEnabled, Modifier.width(34.dp)
                         .semantics { contentDescription = analyticsLabel }) {}
                 }

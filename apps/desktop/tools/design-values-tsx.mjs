@@ -41,14 +41,16 @@ function paints(node) {
   return []
 }
 
+/** Whether a node is part of an inline style. */
+export function inStyle(node) {
+  for (let at = node.parent; at; at = at.parent) if (at.type === 'JSXAttribute') return at.name.name === 'style'
+  return false
+}
+
 export const designValues = {
   meta: { type: 'problem', schema: [] },
   create(context) {
     const report = (node, message) => context.report({ node, message })
-    const inStyle = (node) => {
-      for (let at = node.parent; at; at = at.parent) if (at.type === 'JSXAttribute') return at.name.name === 'style'
-      return false
-    }
     /** A number a prop takes (`gap={8}`, `size={13}`) that isn't a step: `write` says how the prop names one. */
     function steps(kind, node, write) {
       for (const { node: at, px } of numbers(node)) {

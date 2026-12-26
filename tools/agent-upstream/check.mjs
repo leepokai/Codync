@@ -153,7 +153,7 @@ async function runAgent(backend, mode, scenarios, server, real) {
   try {
     for (const dir of [home, data]) mkdirSync(dir, { recursive: true });
     // Agents start here as a user's do, so with the MCP servers of their own config too, which is the check's own.
-    const own = { ...withoutLogins(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off", CODYNC_USER_MCP_SERVERS: "on" };
+    const own = { ...withoutLogins(process.env), HOME: home, USERPROFILE: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off", CODYNC_USER_MCP_SERVERS: "on" };
     const base = server === "registry" ? withOldCli(backend, own, path.join(root, "old-cli")) : own;
     env = real
       ? { ...base, [real.key]: process.env[real.key] }

@@ -8,22 +8,21 @@ type StackProps = {
   align?: CSSProperties['alignItems']
   justify?: CSSProperties['justifyContent']
   wrap?: boolean
-  /** Takes the free space along the parent stack (and may shrink below its content). */
-  grow?: boolean
-  /** May shrink below its content inside the parent stack, so long text inside can truncate. */
-  shrink?: boolean
+  /** Takes the free space along the parent stack (and may shrink below its content); `words`, in one that wraps: what
+   * stands after it goes to the next line rather than leave it less than a few words' room. */
+  grow?: boolean | 'words'
   className?: string
   style?: CSSProperties
   children?: ReactNode
 } & Omit<ComponentPropsWithoutRef<'div'>, 'className' | 'style' | 'children'>
 
-function Stack({ direction, as = 'div', gap, align, justify, wrap = false, grow = false, shrink = false, className, style, children, ...rest }: StackProps & { direction: 'row' | 'column' }) {
+function Stack({ direction, as = 'div', gap, align, justify, wrap = false, grow = false, className, style, children, ...rest }: StackProps & { direction: 'row' | 'column' }) {
   // The element only changes the tag; the props are a div's either way.
   const Tag = as as 'div'
   return (
     <Tag
-      className={`${direction === 'row' ? 'hstack' : 'vstack'}${className ? ` ${className}` : ''}`}
-      style={{ gap: gap && space(gap), alignItems: align, justifyContent: justify, flexWrap: wrap ? 'wrap' : undefined, flex: grow ? 1 : undefined, minWidth: grow || shrink ? 0 : undefined, ...style }}
+      className={[direction === 'row' ? 'hstack' : 'vstack', grow === 'words' ? 'grow-words' : '', className ?? ''].filter(Boolean).join(' ')}
+      style={{ gap: gap && space(gap), alignItems: align, justifyContent: justify, flexWrap: wrap ? 'wrap' : undefined, flex: grow === true ? 1 : undefined, minWidth: grow === true ? 0 : undefined, ...style }}
       {...rest}
     >
       {children}

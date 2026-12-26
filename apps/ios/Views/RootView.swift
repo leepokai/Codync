@@ -452,7 +452,7 @@ private extension PageHeader {
             if let icon {
                 Image(systemName: icon).font(.title2).accessibilityHidden(true)
             }
-            Text(L10n.tr(title)).font(.body.weight(.semibold)).lineLimit(1)
+            Text(L10n.tr(title)).font(.body.weight(.semibold))
         }
         .foregroundStyle(Palette.text)
     }

@@ -25,7 +25,7 @@
     "sandbox": {
      "support": "full"
     },
-    "rev": 97,
+    "rev": 110,
     "analytics": true,
     "threadKeepDays": 30,
     "botThreadStatus": false,
@@ -153,7 +153,7 @@
      "type": "hello",
      "hostId": "demo-mac-host",
      "computerId": "demo-mac",
-     "rev": 97,
+     "rev": 110,
      "usage": {
       "providers": [
        {
@@ -437,7 +437,7 @@
      "credentialsReset": true,
      "mcpAccess": true,
      "minApp": "0.0.0",
-     "catchUp": 83
+     "catchUp": 97
     },
     {
      "type": "entry",
@@ -610,42 +610,45 @@
        "conversation": {
         "id": "scout-pacer",
         "name": "Pacer",
-        "status": "completed"
-       }
+        "bot": "pacer",
+        "topic": "Pace math in weeklyTotals",
+        "state": "answered",
+        "level": "allow",
+        "brought": true
+       },
+       "conversationAnchor": "c0"
       },
-      "id": "s5c",
+      "id": "s5d",
       "seq": 8,
       "rev": 8,
       "turn": 1,
-      "createdAt": 1781685900000,
-      "updatedAt": 1781685900000
+      "createdAt": 1781685960000,
+      "updatedAt": 1781685960000
      }
     },
     {
      "type": "entry",
      "rev": 9,
      "entry": {
-      "botId": "scout",
+      "botId": "scout-pacer",
       "kind": "notice",
       "data": {
-       "style": "info",
+       "style": "round",
        "text": "",
-       "conclusion": {
-        "conversation": "scout-pacer",
-        "from": "Pacer",
-        "to": "Scout",
+       "round": {
+        "n": 1,
+        "carries": [],
         "topic": "Pace math in weeklyTotals",
-        "text": "The pace math matches, and the New Year fix covers weeklyTotals too.",
+        "state": "answered",
         "level": "allow"
-       },
-       "conversationAnchor": "c2"
+       }
       },
-      "id": "s5d",
+      "id": "c0",
       "seq": 9,
       "rev": 9,
       "turn": 1,
-      "createdAt": 1781685960000,
-      "updatedAt": 1781685960000
+      "createdAt": 1781685900000,
+      "updatedAt": 1781685900000
      }
     },
     {
@@ -676,29 +679,7 @@
       "data": {
        "text": "Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.",
        "final": true,
-       "author": "pacer",
-       "reports": [
-        {
-         "home": "scout",
-         "through": 2,
-         "to": "Scout",
-         "from": "Pacer",
-         "topic": "Pace math in weeklyTotals",
-         "level": "allow",
-         "delivery": "home",
-         "text": "The pace math **matches**, and the New Year fix covers `weeklyTotals` too."
-        },
-        {
-         "home": "pacer",
-         "through": 2,
-         "to": "Pacer",
-         "from": "Scout",
-         "topic": "Pace math in weeklyTotals",
-         "level": "allow",
-         "delivery": "home",
-         "text": "Keep the year boundary covered in the `weeklyTotals` tests."
-        }
-       ]
+       "author": "pacer"
       },
       "id": "c2",
       "seq": 11,
@@ -712,14 +693,19 @@
      "type": "entry",
      "rev": 12,
      "entry": {
-      "botId": "scout",
-      "kind": "agent",
+      "botId": "scout-pacer",
+      "kind": "notice",
       "data": {
-       "text": "I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `\"2026-W53\"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.",
-       "final": true,
-       "author": "scout"
+       "style": "info",
+       "text": "",
+       "conclusion": {
+        "level": "allow",
+        "home": "scout",
+        "to": "Scout",
+        "text": "The pace math **matches**, and the New Year fix covers `weeklyTotals` too."
+       }
       },
-      "id": "s6",
+      "id": "c3",
       "seq": 12,
       "rev": 12,
       "turn": 1,
@@ -731,6 +717,25 @@
      "type": "entry",
      "rev": 13,
      "entry": {
+      "botId": "scout",
+      "kind": "agent",
+      "data": {
+       "text": "I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `\"2026-W53\"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.",
+       "final": true,
+       "author": "scout"
+      },
+      "id": "s6",
+      "seq": 13,
+      "rev": 13,
+      "turn": 1,
+      "createdAt": 1781685960000,
+      "updatedAt": 1781685960000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 14,
+     "entry": {
       "botId": "reviewer",
       "kind": "user",
       "data": {
@@ -738,8 +743,8 @@
        "status": "sent"
       },
       "id": "r1",
-      "seq": 13,
-      "rev": 13,
+      "seq": 14,
+      "rev": 14,
       "turn": 1,
       "createdAt": 1781686260000,
       "updatedAt": 1781686260000
@@ -747,7 +752,7 @@
     },
     {
      "type": "entry",
-     "rev": 14,
+     "rev": 15,
      "entry": {
       "botId": "reviewer",
       "kind": "tool",
@@ -759,27 +764,6 @@
        "author": "reviewer"
       },
       "id": "r2",
-      "seq": 14,
-      "rev": 14,
-      "turn": 1,
-      "createdAt": 1781686320000,
-      "updatedAt": 1781686320000
-     }
-    },
-    {
-     "type": "entry",
-     "rev": 15,
-     "entry": {
-      "botId": "reviewer",
-      "kind": "tool",
-      "data": {
-       "title": "Read test/pace.test.js",
-       "toolKind": "read",
-       "status": "completed",
-       "output": "",
-       "author": "reviewer"
-      },
-      "id": "r3",
       "seq": 15,
       "rev": 15,
       "turn": 1,
@@ -792,6 +776,27 @@
      "rev": 16,
      "entry": {
       "botId": "reviewer",
+      "kind": "tool",
+      "data": {
+       "title": "Read test/pace.test.js",
+       "toolKind": "read",
+       "status": "completed",
+       "output": "",
+       "author": "reviewer"
+      },
+      "id": "r3",
+      "seq": 16,
+      "rev": 16,
+      "turn": 1,
+      "createdAt": 1781686320000,
+      "updatedAt": 1781686320000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 17,
+     "entry": {
+      "botId": "reviewer",
       "kind": "agent",
       "data": {
        "text": "I found no blockers. The ISO week math is right, including the New Year edge.\n\nTwo small things:\n- A bad date becomes a `\"NaN-WNaN\"` bucket instead of an error.\n- Weeks are grouped in UTC, so a late evening run west of UTC can land in the next week.",
@@ -799,8 +804,8 @@
        "author": "reviewer"
       },
       "id": "r4",
-      "seq": 16,
-      "rev": 16,
+      "seq": 17,
+      "rev": 17,
       "turn": 1,
       "createdAt": 1781686380000,
       "updatedAt": 1781686380000
@@ -808,7 +813,7 @@
     },
     {
      "type": "entry",
-     "rev": 17,
+     "rev": 18,
      "entry": {
       "botId": "relay",
       "kind": "user",
@@ -817,8 +822,8 @@
        "status": "sent"
       },
       "id": "l1",
-      "seq": 17,
-      "rev": 17,
+      "seq": 18,
+      "rev": 18,
       "turn": 1,
       "createdAt": 1781686800000,
       "updatedAt": 1781686800000
@@ -826,7 +831,7 @@
     },
     {
      "type": "entry",
-     "rev": 18,
+     "rev": 19,
      "entry": {
       "botId": "relay",
       "kind": "agent",
@@ -836,8 +841,8 @@
        "author": "relay"
       },
       "id": "l2",
-      "seq": 18,
-      "rev": 18,
+      "seq": 19,
+      "rev": 19,
       "turn": 1,
       "createdAt": 1781686860000,
       "updatedAt": 1781686860000
@@ -845,7 +850,7 @@
     },
     {
      "type": "entry",
-     "rev": 19,
+     "rev": 20,
      "entry": {
       "botId": "relay",
       "kind": "user",
@@ -859,25 +864,6 @@
        }
       },
       "id": "l3",
-      "seq": 19,
-      "rev": 19,
-      "turn": 1,
-      "createdAt": 1781686980000,
-      "updatedAt": 1781686980000
-     }
-    },
-    {
-     "type": "entry",
-     "rev": 20,
-     "entry": {
-      "botId": "relay",
-      "kind": "agent",
-      "data": {
-       "text": "Pace now shows your weekly distance and time totals.",
-       "final": true,
-       "author": "relay"
-      },
-      "id": "l4",
       "seq": 20,
       "rev": 20,
       "turn": 1,
@@ -890,17 +876,18 @@
      "rev": 21,
      "entry": {
       "botId": "relay",
-      "kind": "user",
+      "kind": "agent",
       "data": {
-       "text": "Draft the release notes for 1.4 too.",
-       "status": "sent"
+       "text": "Pace now shows your weekly distance and time totals.",
+       "final": true,
+       "author": "relay"
       },
-      "id": "l5",
+      "id": "l4",
       "seq": 21,
       "rev": 21,
       "turn": 1,
-      "createdAt": 1781687220000,
-      "updatedAt": 1781687220000
+      "createdAt": 1781686980000,
+      "updatedAt": 1781686980000
      }
     },
     {
@@ -908,18 +895,12 @@
      "rev": 22,
      "entry": {
       "botId": "relay",
-      "kind": "notice",
+      "kind": "user",
       "data": {
-       "style": "info",
-       "text": "",
-       "conversation": {
-        "id": "relay-notes",
-        "name": "Draft the 1.4 release notes",
-        "status": "completed",
-        "lead": "handedOut"
-       }
+       "text": "Draft the release notes for 1.4 too.",
+       "status": "sent"
       },
-      "id": "l6",
+      "id": "l5",
       "seq": 22,
       "rev": 22,
       "turn": 1,
@@ -936,19 +917,183 @@
       "data": {
        "style": "info",
        "text": "",
-       "conclusion": {
-        "conversation": "relay-notes",
-        "from": "Draft the 1.4 release notes",
-        "to": "Relay",
-        "topic": "Release 1.4",
-        "text": "The 1.4 draft is ready for review.",
-        "level": "allow"
+       "conversation": {
+        "id": "release-scope",
+        "name": "Scout, Pacer",
+        "with": [
+         {
+          "id": "scout",
+          "name": "Scout",
+          "bot": "scout",
+          "state": "answered"
+         },
+         {
+          "id": "pacer",
+          "name": "Pacer",
+          "bot": "pacer",
+          "state": "answered"
+         }
+        ],
+        "topic": "What goes into 1.4",
+        "state": "answered",
+        "level": "allow",
+        "brought": true
        },
-       "conversationAnchor": "n2"
+       "conversationAnchor": "rs0"
       },
-      "id": "l7",
+      "id": "l6",
       "seq": 23,
       "rev": 23,
+      "turn": 1,
+      "createdAt": 1781687280000,
+      "updatedAt": 1781687280000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 24,
+     "entry": {
+      "botId": "release-scope",
+      "kind": "notice",
+      "data": {
+       "style": "round",
+       "text": "",
+       "round": {
+        "n": 1,
+        "carries": [],
+        "topic": "What goes into 1.4",
+        "state": "answered",
+        "level": "allow"
+       }
+      },
+      "id": "rs0",
+      "seq": 24,
+      "rev": 24,
+      "turn": 1,
+      "createdAt": 1781687280000,
+      "updatedAt": 1781687280000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 25,
+     "entry": {
+      "botId": "release-scope",
+      "kind": "agent",
+      "data": {
+       "text": "What goes into 1.4 from your side? One line each.",
+       "final": true,
+       "author": "relay",
+       "request": {
+        "to": [
+         {
+          "id": "scout",
+          "name": "Scout",
+          "bot": "scout",
+          "state": "answered"
+         },
+         {
+          "id": "pacer",
+          "name": "Pacer",
+          "bot": "pacer",
+          "state": "answered"
+         }
+        ]
+       }
+      },
+      "id": "rs1",
+      "seq": 25,
+      "rev": 25,
+      "turn": 1,
+      "createdAt": 1781687280000,
+      "updatedAt": 1781687280000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 26,
+     "entry": {
+      "botId": "release-scope",
+      "kind": "agent",
+      "data": {
+       "text": "Weekly totals: distance and time per ISO week.",
+       "final": true,
+       "author": "scout"
+      },
+      "id": "rs2",
+      "seq": 26,
+      "rev": 26,
+      "turn": 1,
+      "createdAt": 1781687280000,
+      "updatedAt": 1781687280000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 27,
+     "entry": {
+      "botId": "release-scope",
+      "kind": "agent",
+      "data": {
+       "text": "The New Year week fix. It waits for one approval.",
+       "final": true,
+       "author": "pacer"
+      },
+      "id": "rs3",
+      "seq": 27,
+      "rev": 27,
+      "turn": 1,
+      "createdAt": 1781687280000,
+      "updatedAt": 1781687280000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 28,
+     "entry": {
+      "botId": "release-scope",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "",
+       "conclusion": {
+        "level": "allow",
+        "home": "relay",
+        "to": "Relay",
+        "text": "1.4 has **weekly totals** and the New Year week fix."
+       }
+      },
+      "id": "rs4",
+      "seq": 28,
+      "rev": 28,
+      "turn": 1,
+      "createdAt": 1781687340000,
+      "updatedAt": 1781687340000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 29,
+     "entry": {
+      "botId": "relay",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "",
+       "conversation": {
+        "id": "relay-notes",
+        "name": "Draft the 1.4 release notes",
+        "bot": "relay",
+        "state": "done",
+        "level": "allow",
+        "work": true,
+        "brought": true
+       },
+       "conversationAnchor": "n0"
+      },
+      "id": "l7",
+      "seq": 29,
+      "rev": 29,
       "turn": 1,
       "createdAt": 1781687400000,
       "updatedAt": 1781687400000
@@ -956,26 +1101,33 @@
     },
     {
      "type": "entry",
-     "rev": 24,
+     "rev": 30,
      "entry": {
       "botId": "relay-notes",
-      "kind": "agent",
+      "kind": "notice",
       "data": {
-       "text": "Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.",
-       "final": true,
-       "author": "relay"
+       "style": "round",
+       "text": "",
+       "round": {
+        "n": 1,
+        "carries": [],
+        "topic": "Draft the 1.4 release notes",
+        "state": "done",
+        "level": "allow",
+        "work": true
+       }
       },
-      "id": "n1",
-      "seq": 24,
-      "rev": 24,
+      "id": "n0",
+      "seq": 30,
+      "rev": 30,
       "turn": 1,
-      "createdAt": 1781687220000,
-      "updatedAt": 1781687220000
+      "createdAt": 1781687400000,
+      "updatedAt": 1781687400000
      }
     },
     {
      "type": "entry",
-     "rev": 25,
+     "rev": 31,
      "entry": {
       "botId": "relay-notes",
       "kind": "agent",
@@ -983,18 +1135,6 @@
        "text": "The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.",
        "final": true,
        "author": "thread-notes",
-       "reports": [
-        {
-         "home": "relay",
-         "to": "Relay",
-         "from": "Draft the 1.4 release notes",
-         "topic": "Release 1.4",
-         "level": "allow",
-         "through": 2,
-         "delivery": "home",
-         "text": "The 1.4 draft is ready for review."
-        }
-       ],
        "fromThread": {
         "id": "thread-notes",
         "taskId": "task-thread-notes",
@@ -1003,8 +1143,8 @@
        }
       },
       "id": "n2",
-      "seq": 25,
-      "rev": 25,
+      "seq": 31,
+      "rev": 31,
       "turn": 1,
       "createdAt": 1781687400000,
       "updatedAt": 1781687400000
@@ -1012,7 +1152,31 @@
     },
     {
      "type": "entry",
-     "rev": 26,
+     "rev": 32,
+     "entry": {
+      "botId": "relay-notes",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "",
+       "conclusion": {
+        "level": "allow",
+        "home": "relay",
+        "to": "Relay",
+        "text": "The 1.4 draft is ready for review."
+       }
+      },
+      "id": "n3",
+      "seq": 32,
+      "rev": 32,
+      "turn": 1,
+      "createdAt": 1781687400000,
+      "updatedAt": 1781687400000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 33,
      "entry": {
       "botId": "relay",
       "kind": "agent",
@@ -1022,8 +1186,8 @@
        "author": "relay"
       },
       "id": "l8",
-      "seq": 26,
-      "rev": 26,
+      "seq": 33,
+      "rev": 33,
       "turn": 1,
       "createdAt": 1781687400000,
       "updatedAt": 1781687400000
@@ -1031,7 +1195,32 @@
     },
     {
      "type": "entry",
-     "rev": 27,
+     "rev": 34,
+     "entry": {
+      "botId": "chart-sync",
+      "kind": "notice",
+      "data": {
+       "style": "round",
+       "text": "",
+       "round": {
+        "n": 1,
+        "carries": [],
+        "topic": "Sync and chart units",
+        "state": "answered",
+        "level": "allow"
+       }
+      },
+      "id": "k0",
+      "seq": 34,
+      "rev": 34,
+      "turn": 1,
+      "createdAt": 1781687040000,
+      "updatedAt": 1781687040000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 35,
      "entry": {
       "botId": "chart-sync",
       "kind": "agent",
@@ -1047,8 +1236,8 @@
        }
       },
       "id": "k1",
-      "seq": 27,
-      "rev": 27,
+      "seq": 35,
+      "rev": 35,
       "turn": 1,
       "createdAt": 1781687040000,
       "updatedAt": 1781687040000
@@ -1056,7 +1245,7 @@
     },
     {
      "type": "entry",
-     "rev": 28,
+     "rev": 36,
      "entry": {
       "botId": "chart-sync",
       "kind": "agent",
@@ -1064,28 +1253,6 @@
        "text": "No, sync only sends raw runs. Go ahead.",
        "final": true,
        "author": "thread-plan-sync",
-       "reports": [
-        {
-         "home": "thread-chart",
-         "to": "Add a weekly pace chart",
-         "from": "Offline sync",
-         "topic": "Sync and chart units",
-         "level": "allow",
-         "through": 2,
-         "delivery": "home",
-         "text": "Use `seconds` in the chart. No sync changes needed."
-        },
-        {
-         "home": "thread-plan-sync",
-         "to": "Offline sync",
-         "from": "Add a weekly pace chart",
-         "topic": "Sync and chart units",
-         "level": "allow",
-         "through": 2,
-         "delivery": "home",
-         "text": "Sync still sends raw runs."
-        }
-       ],
        "fromThread": {
         "id": "thread-plan-sync",
         "taskId": "task-thread-plan-sync",
@@ -1094,8 +1261,8 @@
        }
       },
       "id": "k2",
-      "seq": 28,
-      "rev": 28,
+      "seq": 36,
+      "rev": 36,
       "turn": 1,
       "createdAt": 1781687100000,
       "updatedAt": 1781687100000
@@ -1103,17 +1270,41 @@
     },
     {
      "type": "entry",
-     "rev": 29,
+     "rev": 37,
+     "entry": {
+      "botId": "chart-sync",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "",
+       "conclusion": {
+        "level": "allow",
+        "home": "thread-chart",
+        "to": "Add a weekly pace chart",
+        "text": "Use `seconds` in the chart. No sync changes needed."
+       }
+      },
+      "id": "k3",
+      "seq": 37,
+      "rev": 37,
+      "turn": 1,
+      "createdAt": 1781687100000,
+      "updatedAt": 1781687100000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 38,
      "entry": {
       "botId": "ship",
       "kind": "user",
       "data": {
-       "text": "Is weeklyTotals ready to ship? One short sentence each.",
+       "text": "@Scout @Pacer @Reviewer Is weeklyTotals ready to ship? One short sentence each.",
        "status": "sent"
       },
       "id": "g1",
-      "seq": 29,
-      "rev": 29,
+      "seq": 38,
+      "rev": 38,
       "turn": 1,
       "createdAt": 1781687940000,
       "updatedAt": 1781687940000
@@ -1121,18 +1312,56 @@
     },
     {
      "type": "entry",
-     "rev": 30,
+     "rev": 39,
      "entry": {
       "botId": "ship",
       "kind": "agent",
       "data": {
-       "text": "Almost: the week math is right and all 4 tests pass, but a bad date gets bucketed as `\"NaN-WNaN\"` instead of raising an error. @Scout, can you add an invalid-date guard?",
+       "text": "Yes: all 4 tests pass.",
+       "final": true,
+       "author": "scout"
+      },
+      "id": "g1a",
+      "seq": 39,
+      "rev": 39,
+      "turn": 1,
+      "createdAt": 1781687940000,
+      "updatedAt": 1781687940000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 40,
+     "entry": {
+      "botId": "ship",
+      "kind": "agent",
+      "data": {
+       "text": "Ship it once my `isoWeek` New Year fix lands. Dec 30, 2024 still comes out as 2024-W01 instead of 2025-W01.",
+       "final": true,
+       "author": "pacer"
+      },
+      "id": "g1b",
+      "seq": 40,
+      "rev": 40,
+      "turn": 1,
+      "createdAt": 1781687940000,
+      "updatedAt": 1781687940000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 41,
+     "entry": {
+      "botId": "ship",
+      "kind": "agent",
+      "data": {
+       "text": "Almost. You both trust the totals, and Pacer is right to wait for the fix. One thing is missing: a bad date gets bucketed as `\"NaN-WNaN\"` instead of raising an error.",
        "final": true,
        "author": "reviewer"
       },
       "id": "g2",
-      "seq": 30,
-      "rev": 30,
+      "seq": 41,
+      "rev": 41,
       "turn": 1,
       "createdAt": 1781688000000,
       "updatedAt": 1781688000000
@@ -1140,7 +1369,36 @@
     },
     {
      "type": "entry",
-     "rev": 31,
+     "rev": 42,
+     "entry": {
+      "botId": "ship",
+      "kind": "agent",
+      "data": {
+       "text": "Can you add an invalid-date guard?",
+       "final": true,
+       "author": "reviewer",
+       "request": {
+        "to": [
+         {
+          "id": "scout",
+          "name": "Scout",
+          "bot": "scout",
+          "state": "answered"
+         }
+        ]
+       }
+      },
+      "id": "g2a",
+      "seq": 42,
+      "rev": 42,
+      "turn": 1,
+      "createdAt": 1781688000000,
+      "updatedAt": 1781688000000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 43,
      "entry": {
       "botId": "ship",
       "kind": "agent",
@@ -1150,8 +1408,8 @@
        "author": "scout"
       },
       "id": "g3",
-      "seq": 31,
-      "rev": 31,
+      "seq": 43,
+      "rev": 43,
       "turn": 1,
       "createdAt": 1781688120000,
       "updatedAt": 1781688120000
@@ -1159,7 +1417,7 @@
     },
     {
      "type": "entry",
-     "rev": 32,
+     "rev": 44,
      "entry": {
       "botId": "ship",
       "kind": "user",
@@ -1173,8 +1431,8 @@
        }
       },
       "id": "g4",
-      "seq": 32,
-      "rev": 32,
+      "seq": 44,
+      "rev": 44,
       "turn": 1,
       "createdAt": 1781688240000,
       "updatedAt": 1781688240000
@@ -1182,7 +1440,7 @@
     },
     {
      "type": "entry",
-     "rev": 33,
+     "rev": 45,
      "entry": {
       "botId": "ship",
       "kind": "agent",
@@ -1192,8 +1450,8 @@
        "author": "scout"
       },
       "id": "g5",
-      "seq": 33,
-      "rev": 33,
+      "seq": 45,
+      "rev": 45,
       "turn": 1,
       "createdAt": 1781688240000,
       "updatedAt": 1781688240000
@@ -1201,26 +1459,7 @@
     },
     {
      "type": "entry",
-     "rev": 34,
-     "entry": {
-      "botId": "ship",
-      "kind": "agent",
-      "data": {
-       "text": "Ship it once my `isoWeek` New Year fix lands. Dec 30, 2024 still comes out as 2024-W01 instead of 2025-W01.",
-       "final": true,
-       "author": "pacer"
-      },
-      "id": "g6",
-      "seq": 34,
-      "rev": 34,
-      "turn": 1,
-      "createdAt": 1781688360000,
-      "updatedAt": 1781688360000
-     }
-    },
-    {
-     "type": "entry",
-     "rev": 35,
+     "rev": 46,
      "entry": {
       "botId": "pacer",
       "kind": "user",
@@ -1229,8 +1468,8 @@
        "status": "sent"
       },
       "id": "p1",
-      "seq": 35,
-      "rev": 35,
+      "seq": 46,
+      "rev": 46,
       "turn": 1,
       "createdAt": 1781688720000,
       "updatedAt": 1781688720000
@@ -1238,7 +1477,7 @@
     },
     {
      "type": "entry",
-     "rev": 36,
+     "rev": 47,
      "entry": {
       "botId": "pacer",
       "kind": "thought",
@@ -1247,8 +1486,8 @@
        "author": "pacer"
       },
       "id": "p2",
-      "seq": 36,
-      "rev": 36,
+      "seq": 47,
+      "rev": 47,
       "turn": 1,
       "createdAt": 1781688720000,
       "updatedAt": 1781688720000
@@ -1256,7 +1495,7 @@
     },
     {
      "type": "entry",
-     "rev": 37,
+     "rev": 48,
      "entry": {
       "botId": "pacer",
       "kind": "tool",
@@ -1268,8 +1507,8 @@
        "author": "pacer"
       },
       "id": "p3",
-      "seq": 37,
-      "rev": 37,
+      "seq": 48,
+      "rev": 48,
       "turn": 1,
       "createdAt": 1781688780000,
       "updatedAt": 1781688780000
@@ -1277,7 +1516,7 @@
     },
     {
      "type": "entry",
-     "rev": 38,
+     "rev": 49,
      "entry": {
       "botId": "pacer",
       "kind": "agent",
@@ -1287,8 +1526,8 @@
        "author": "pacer"
       },
       "id": "p4",
-      "seq": 38,
-      "rev": 38,
+      "seq": 49,
+      "rev": 49,
       "turn": 1,
       "createdAt": 1781688840000,
       "updatedAt": 1781688840000
@@ -1296,7 +1535,7 @@
     },
     {
      "type": "entry",
-     "rev": 39,
+     "rev": 50,
      "entry": {
       "botId": "pacer",
       "kind": "permission",
@@ -1335,8 +1574,8 @@
        ]
       },
       "id": "p5",
-      "seq": 39,
-      "rev": 39,
+      "seq": 50,
+      "rev": 50,
       "turn": 1,
       "createdAt": 1781688900000,
       "updatedAt": 1781688900000
@@ -1344,7 +1583,7 @@
     },
     {
      "type": "entry",
-     "rev": 40,
+     "rev": 51,
      "entry": {
       "botId": "atlas",
       "kind": "user",
@@ -1366,8 +1605,8 @@
        ]
       },
       "id": "a1",
-      "seq": 40,
-      "rev": 40,
+      "seq": 51,
+      "rev": 51,
       "turn": 1,
       "createdAt": 1781686260000,
       "updatedAt": 1781686260000
@@ -1375,7 +1614,7 @@
     },
     {
      "type": "entry",
-     "rev": 41,
+     "rev": 52,
      "entry": {
       "botId": "atlas",
       "kind": "agent",
@@ -1398,8 +1637,8 @@
        ]
       },
       "id": "a2",
-      "seq": 41,
-      "rev": 41,
+      "seq": 52,
+      "rev": 52,
       "turn": 1,
       "createdAt": 1781686320000,
       "updatedAt": 1781686320000
@@ -1407,7 +1646,7 @@
     },
     {
      "type": "entry",
-     "rev": 42,
+     "rev": 53,
      "entry": {
       "botId": "atlas",
       "kind": "agent",
@@ -1446,8 +1685,8 @@
        ]
       },
       "id": "a3",
-      "seq": 42,
-      "rev": 42,
+      "seq": 53,
+      "rev": 53,
       "turn": 1,
       "createdAt": 1781686440000,
       "updatedAt": 1781686440000
@@ -1455,7 +1694,7 @@
     },
     {
      "type": "entry",
-     "rev": 43,
+     "rev": 54,
      "entry": {
       "botId": "atlas",
       "kind": "agent",
@@ -1470,8 +1709,8 @@
        }
       },
       "id": "a4",
-      "seq": 43,
-      "rev": 43,
+      "seq": 54,
+      "rev": 54,
       "turn": 1,
       "createdAt": 1781686560000,
       "updatedAt": 1781686560000
@@ -1479,7 +1718,7 @@
     },
     {
      "type": "entry",
-     "rev": 44,
+     "rev": 55,
      "entry": {
       "botId": "atlas",
       "kind": "user",
@@ -1494,8 +1733,8 @@
        }
       },
       "id": "a5",
-      "seq": 44,
-      "rev": 44,
+      "seq": 55,
+      "rev": 55,
       "turn": 1,
       "createdAt": 1781688540000,
       "updatedAt": 1781688540000
@@ -1503,7 +1742,7 @@
     },
     {
      "type": "entry",
-     "rev": 45,
+     "rev": 56,
      "entry": {
       "botId": "atlas",
       "kind": "agent",
@@ -1513,8 +1752,8 @@
        "author": "atlas"
       },
       "id": "a6",
-      "seq": 45,
-      "rev": 45,
+      "seq": 56,
+      "rev": 56,
       "turn": 1,
       "createdAt": 1781688600000,
       "updatedAt": 1781688600000
@@ -1522,7 +1761,7 @@
     },
     {
      "type": "entry",
-     "rev": 46,
+     "rev": 57,
      "entry": {
       "botId": "atlas",
       "kind": "user",
@@ -1531,8 +1770,8 @@
        "status": "failed"
       },
       "id": "a7",
-      "seq": 46,
-      "rev": 46,
+      "seq": 57,
+      "rev": 57,
       "turn": 1,
       "createdAt": 1781689080000,
       "updatedAt": 1781689080000
@@ -1540,7 +1779,7 @@
     },
     {
      "type": "entry",
-     "rev": 47,
+     "rev": 58,
      "entry": {
       "botId": "quill",
       "kind": "user",
@@ -1549,8 +1788,8 @@
        "status": "sent"
       },
       "id": "q1",
-      "seq": 47,
-      "rev": 47,
+      "seq": 58,
+      "rev": 58,
       "turn": 1,
       "createdAt": 1781685720000,
       "updatedAt": 1781685720000
@@ -1558,7 +1797,7 @@
     },
     {
      "type": "entry",
-     "rev": 48,
+     "rev": 59,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1577,8 +1816,8 @@
        "recommended": 2
       },
       "id": "q2",
-      "seq": 48,
-      "rev": 48,
+      "seq": 59,
+      "rev": 59,
       "turn": 1,
       "createdAt": 1781685780000,
       "updatedAt": 1781685780000
@@ -1586,7 +1825,7 @@
     },
     {
      "type": "entry",
-     "rev": 49,
+     "rev": 60,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1604,8 +1843,8 @@
        "selected": "Kilometers"
       },
       "id": "q3",
-      "seq": 49,
-      "rev": 49,
+      "seq": 60,
+      "rev": 60,
       "turn": 1,
       "createdAt": 1781685840000,
       "updatedAt": 1781685840000
@@ -1613,7 +1852,7 @@
     },
     {
      "type": "entry",
-     "rev": 50,
+     "rev": 61,
      "entry": {
       "botId": "quill",
       "kind": "permission",
@@ -1644,8 +1883,8 @@
        "detail": "Adds the chart library the page needs."
       },
       "id": "q4",
-      "seq": 50,
-      "rev": 50,
+      "seq": 61,
+      "rev": 61,
       "turn": 1,
       "createdAt": 1781685900000,
       "updatedAt": 1781685900000
@@ -1653,7 +1892,7 @@
     },
     {
      "type": "entry",
-     "rev": 51,
+     "rev": 62,
      "entry": {
       "botId": "quill",
       "kind": "permission",
@@ -1696,8 +1935,8 @@
        }
       },
       "id": "q5",
-      "seq": 51,
-      "rev": 51,
+      "seq": 62,
+      "rev": 62,
       "turn": 1,
       "createdAt": 1781685960000,
       "updatedAt": 1781685960000
@@ -1705,7 +1944,7 @@
     },
     {
      "type": "entry",
-     "rev": 52,
+     "rev": 63,
      "entry": {
       "botId": "quill",
       "kind": "permission",
@@ -1735,8 +1974,8 @@
        "selected": "allow"
       },
       "id": "q6",
-      "seq": 52,
-      "rev": 52,
+      "seq": 63,
+      "rev": 63,
       "turn": 1,
       "createdAt": 1781686020000,
       "updatedAt": 1781686020000
@@ -1744,7 +1983,7 @@
     },
     {
      "type": "entry",
-     "rev": 53,
+     "rev": 64,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1761,8 +2000,8 @@
        }
       },
       "id": "q7",
-      "seq": 53,
-      "rev": 53,
+      "seq": 64,
+      "rev": 64,
       "turn": 1,
       "createdAt": 1781686080000,
       "updatedAt": 1781686080000
@@ -1770,7 +2009,7 @@
     },
     {
      "type": "entry",
-     "rev": 54,
+     "rev": 65,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1787,8 +2026,8 @@
        }
       },
       "id": "q8",
-      "seq": 54,
-      "rev": 54,
+      "seq": 65,
+      "rev": 65,
       "turn": 1,
       "createdAt": 1781686140000,
       "updatedAt": 1781686140000
@@ -1796,7 +2035,7 @@
     },
     {
      "type": "entry",
-     "rev": 55,
+     "rev": 66,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1814,8 +2053,8 @@
        }
       },
       "id": "q9",
-      "seq": 55,
-      "rev": 55,
+      "seq": 66,
+      "rev": 66,
       "turn": 1,
       "createdAt": 1781686200000,
       "updatedAt": 1781686200000
@@ -1823,7 +2062,7 @@
     },
     {
      "type": "entry",
-     "rev": 56,
+     "rev": 67,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1844,8 +2083,8 @@
        }
       },
       "id": "q10",
-      "seq": 56,
-      "rev": 56,
+      "seq": 67,
+      "rev": 67,
       "turn": 1,
       "createdAt": 1781686260000,
       "updatedAt": 1781686260000
@@ -1853,7 +2092,7 @@
     },
     {
      "type": "entry",
-     "rev": 57,
+     "rev": 68,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1875,8 +2114,8 @@
        }
       },
       "id": "q11",
-      "seq": 57,
-      "rev": 57,
+      "seq": 68,
+      "rev": 68,
       "turn": 1,
       "createdAt": 1781686320000,
       "updatedAt": 1781686320000
@@ -1884,7 +2123,7 @@
     },
     {
      "type": "entry",
-     "rev": 58,
+     "rev": 69,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1899,8 +2138,8 @@
        }
       },
       "id": "q12",
-      "seq": 58,
-      "rev": 58,
+      "seq": 69,
+      "rev": 69,
       "turn": 1,
       "createdAt": 1781686380000,
       "updatedAt": 1781686380000
@@ -1908,7 +2147,7 @@
     },
     {
      "type": "entry",
-     "rev": 59,
+     "rev": 70,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1919,8 +2158,8 @@
        "addFallback": true
       },
       "id": "q13",
-      "seq": 59,
-      "rev": 59,
+      "seq": 70,
+      "rev": 70,
       "turn": 1,
       "createdAt": 1781686440000,
       "updatedAt": 1781686440000
@@ -1928,7 +2167,7 @@
     },
     {
      "type": "entry",
-     "rev": 60,
+     "rev": 71,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1939,8 +2178,8 @@
        "continueChain": true
       },
       "id": "q14",
-      "seq": 60,
-      "rev": 60,
+      "seq": 71,
+      "rev": 71,
       "turn": 1,
       "createdAt": 1781686500000,
       "updatedAt": 1781686500000
@@ -1948,7 +2187,7 @@
     },
     {
      "type": "entry",
-     "rev": 61,
+     "rev": 72,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1960,8 +2199,8 @@
        "runId": "run-3"
       },
       "id": "q15",
-      "seq": 61,
-      "rev": 61,
+      "seq": 72,
+      "rev": 72,
       "turn": 1,
       "createdAt": 1781686560000,
       "updatedAt": 1781686560000
@@ -1969,7 +2208,7 @@
     },
     {
      "type": "entry",
-     "rev": 62,
+     "rev": 73,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -1983,8 +2222,8 @@
        }
       },
       "id": "q16",
-      "seq": 62,
-      "rev": 62,
+      "seq": 73,
+      "rev": 73,
       "turn": 1,
       "createdAt": 1781686620000,
       "updatedAt": 1781686620000
@@ -1992,7 +2231,7 @@
     },
     {
      "type": "entry",
-     "rev": 63,
+     "rev": 74,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -2005,8 +2244,8 @@
        "transcript": []
       },
       "id": "q17",
-      "seq": 63,
-      "rev": 63,
+      "seq": 74,
+      "rev": 74,
       "turn": 1,
       "createdAt": 1781686680000,
       "updatedAt": 1781686680000
@@ -2014,7 +2253,7 @@
     },
     {
      "type": "entry",
-     "rev": 64,
+     "rev": 75,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -2025,8 +2264,8 @@
        "newSession": true
       },
       "id": "q18",
-      "seq": 64,
-      "rev": 64,
+      "seq": 75,
+      "rev": 75,
       "turn": 1,
       "createdAt": 1781686740000,
       "updatedAt": 1781686740000
@@ -2034,7 +2273,7 @@
     },
     {
      "type": "entry",
-     "rev": 65,
+     "rev": 76,
      "entry": {
       "botId": "quill",
       "kind": "notice",
@@ -2049,8 +2288,8 @@
        }
       },
       "id": "q19",
-      "seq": 65,
-      "rev": 65,
+      "seq": 76,
+      "rev": 76,
       "turn": 1,
       "createdAt": 1781686800000,
       "updatedAt": 1781686800000
@@ -2058,7 +2297,7 @@
     },
     {
      "type": "entry",
-     "rev": 66,
+     "rev": 77,
      "entry": {
       "botId": "pilot",
       "kind": "user",
@@ -2067,8 +2306,8 @@
        "status": "sent"
       },
       "id": "w1",
-      "seq": 66,
-      "rev": 66,
+      "seq": 77,
+      "rev": 77,
       "turn": 1,
       "createdAt": 1781688900000,
       "updatedAt": 1781688900000
@@ -2076,7 +2315,7 @@
     },
     {
      "type": "entry",
-     "rev": 67,
+     "rev": 78,
      "entry": {
       "botId": "pilot",
       "kind": "thought",
@@ -2085,8 +2324,8 @@
        "author": "pilot"
       },
       "id": "w2",
-      "seq": 67,
-      "rev": 67,
+      "seq": 78,
+      "rev": 78,
       "turn": 1,
       "createdAt": 1781688900000,
       "updatedAt": 1781688900000
@@ -2094,7 +2333,7 @@
     },
     {
      "type": "entry",
-     "rev": 68,
+     "rev": 79,
      "entry": {
       "botId": "pilot",
       "kind": "tool",
@@ -2105,8 +2344,8 @@
        "toolKind": "read"
       },
       "id": "w3",
-      "seq": 68,
-      "rev": 68,
+      "seq": 79,
+      "rev": 79,
       "turn": 1,
       "createdAt": 1781688960000,
       "updatedAt": 1781688960000
@@ -2114,7 +2353,7 @@
     },
     {
      "type": "entry",
-     "rev": 69,
+     "rev": 80,
      "entry": {
       "botId": "pilot",
       "kind": "plan",
@@ -2139,8 +2378,8 @@
        ]
       },
       "id": "w4",
-      "seq": 69,
-      "rev": 69,
+      "seq": 80,
+      "rev": 80,
       "turn": 1,
       "createdAt": 1781688960000,
       "updatedAt": 1781688960000
@@ -2148,7 +2387,7 @@
     },
     {
      "type": "entry",
-     "rev": 70,
+     "rev": 81,
      "entry": {
       "botId": "pilot",
       "kind": "tool",
@@ -2160,8 +2399,8 @@
        "command": "npm test"
       },
       "id": "w5",
-      "seq": 70,
-      "rev": 70,
+      "seq": 81,
+      "rev": 81,
       "turn": 1,
       "createdAt": 1781689020000,
       "updatedAt": 1781689020000
@@ -2169,7 +2408,7 @@
     },
     {
      "type": "entry",
-     "rev": 71,
+     "rev": 82,
      "entry": {
       "botId": "pilot",
       "kind": "user",
@@ -2178,8 +2417,8 @@
        "status": "queued"
       },
       "id": "w6",
-      "seq": 71,
-      "rev": 71,
+      "seq": 82,
+      "rev": 82,
       "turn": 1,
       "createdAt": 1781689140000,
       "updatedAt": 1781689140000
@@ -2187,7 +2426,7 @@
     },
     {
      "type": "entry",
-     "rev": 72,
+     "rev": 83,
      "entry": {
       "botId": "pilot",
       "kind": "user",
@@ -2196,8 +2435,26 @@
        "status": "queued"
       },
       "id": "w7",
-      "seq": 72,
-      "rev": 72,
+      "seq": 83,
+      "rev": 83,
+      "turn": 1,
+      "createdAt": 1781689200000,
+      "updatedAt": 1781689200000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 84,
+     "entry": {
+      "botId": "release",
+      "kind": "user",
+      "data": {
+       "text": "@Scout @Pacer @Reviewer What is left before 1.4?",
+       "status": "sent"
+      },
+      "id": "rr1",
+      "seq": 84,
+      "rev": 84,
       "turn": 1,
       "createdAt": 1781689200000,
       "updatedAt": 1781689200000
@@ -2205,7 +2462,7 @@
     },
     {
      "type": "bot",
-     "rev": 87,
+     "rev": 98,
      "bot": {
       "id": "pacer",
       "kind": "agent",
@@ -2320,10 +2577,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 87,
+      "rev": 98,
       "status": "needsYou",
       "activity": "Needs approval: Edit src/pace.js",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [],
       "maxThreads": null,
@@ -2425,12 +2683,13 @@
       "waiting": 1,
       "dot": "needsYou",
       "lastMessage": "You: Fix the isoWeek New Year bug you mentioned.",
+      "lastMine": true,
       "lastAt": 1781688720000
      }
     },
     {
      "type": "bot",
-     "rev": 88,
+     "rev": 99,
      "bot": {
       "id": "scout",
       "kind": "agent",
@@ -2503,10 +2762,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 88,
+      "rev": 99,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [
        {
@@ -2533,6 +2793,7 @@
         "runsOn": null,
         "background": [],
         "pr": null,
+        "later": 0,
         "origin": "user",
         "dot": "unread"
        },
@@ -2563,6 +2824,7 @@
         "runsOn": null,
         "background": [],
         "pr": null,
+        "later": 0,
         "origin": "bot",
         "dot": null
        },
@@ -2598,6 +2860,7 @@
         },
         "hold": "sandbox",
         "planOpen": true,
+        "later": 0,
         "origin": "user",
         "dot": null
        }
@@ -2702,12 +2965,13 @@
       "waiting": 0,
       "dot": "unread",
       "lastMessage": "I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `\"2026-W53\"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.",
+      "lastMine": false,
       "lastAt": 1781685960000
      }
     },
     {
      "type": "bot",
-     "rev": 89,
+     "rev": 100,
      "bot": {
       "id": "reviewer",
       "kind": "agent",
@@ -2780,10 +3044,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 89,
+      "rev": 100,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [],
       "maxThreads": null,
@@ -2921,12 +3186,13 @@
       "waiting": 0,
       "dot": "unread",
       "lastMessage": "I found no blockers. The ISO week math is right, including the New Year edge.\n\nTwo small things:\n- A bad date becomes a `\"NaN-WNaN\"` bucket instead of an error.\n- Weeks are grouped in UTC, so a late evening run west of UTC can land in the next week.",
+      "lastMine": false,
       "lastAt": 1781686380000
      }
     },
     {
      "type": "bot",
-     "rev": 90,
+     "rev": 101,
      "bot": {
       "id": "relay",
       "kind": "agent",
@@ -2999,10 +3265,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 90,
+      "rev": 101,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [
        {
@@ -3029,6 +3296,7 @@
         "runsOn": null,
         "background": [],
         "pr": null,
+        "later": 2,
         "origin": "bot",
         "dot": null
        },
@@ -3056,6 +3324,7 @@
         "runsOn": null,
         "background": [],
         "pr": null,
+        "later": 0,
         "origin": "user",
         "dot": null
        }
@@ -3160,12 +3429,13 @@
       "waiting": 0,
       "dot": "unread",
       "lastMessage": "The 1.4 notes are drafted in `docs/release-1.4.md`: weekly totals first, then the New Year week fix.",
+      "lastMine": false,
       "lastAt": 1781687400000
      }
     },
     {
      "type": "bot",
-     "rev": 91,
+     "rev": 102,
      "bot": {
       "id": "ship",
       "kind": "group",
@@ -3242,10 +3512,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 91,
+      "rev": 102,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [],
       "groupChats": [],
@@ -3318,13 +3589,14 @@
       "unread": 0,
       "waiting": 0,
       "dot": null,
-      "lastMessage": "Pacer: Ship it once my `isoWeek` New Year fix lands. Dec 30, 2024 still comes out as 2024-W01 instead of 2025-W01.",
-      "lastAt": 1781688360000
+      "lastMessage": "Scout: Got it, UTC stays. I left a comment above `weeklyTotals` so nobody flips it later.",
+      "lastMine": false,
+      "lastAt": 1781688240000
      }
     },
     {
      "type": "bot",
-     "rev": 92,
+     "rev": 103,
      "bot": {
       "id": "scout-pacer",
       "kind": "group",
@@ -3333,10 +3605,18 @@
        "pacer"
       ],
       "conversation": {
-       "counterparts": {
-        "scout": "Pacer",
-        "pacer": "Scout"
-       },
+       "sides": [
+        {
+         "id": "scout",
+         "name": "Scout",
+         "bot": "scout"
+        },
+        {
+         "id": "pacer",
+         "name": "Pacer",
+         "bot": "pacer"
+        }
+       ],
        "peer": null,
        "level": "allow",
        "threads": []
@@ -3408,10 +3688,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 92,
+      "rev": 103,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [],
       "groupChats": [],
@@ -3485,12 +3766,13 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "Pacer: Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.",
+      "lastMine": false,
       "lastAt": 1781685960000
      }
     },
     {
      "type": "bot",
-     "rev": 93,
+     "rev": 104,
      "bot": {
       "id": "relay-notes",
       "kind": "group",
@@ -3500,10 +3782,18 @@
       ],
       "conversation": {
        "topic": "Release 1.4",
-       "counterparts": {
-        "relay": "Draft the 1.4 release notes",
-        "thread-notes": "Relay"
-       },
+       "sides": [
+        {
+         "id": "relay",
+         "name": "Relay",
+         "bot": "relay"
+        },
+        {
+         "id": "thread-notes",
+         "name": "Draft the 1.4 release notes",
+         "bot": "relay"
+        }
+       ],
        "peer": null,
        "level": "allow",
        "threads": [
@@ -3582,10 +3872,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 93,
+      "rev": 104,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [],
       "groupChats": [],
@@ -3659,12 +3950,13 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "A bot: The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.",
+      "lastMine": false,
       "lastAt": 1781687400000
      }
     },
     {
      "type": "bot",
-     "rev": 94,
+     "rev": 105,
      "bot": {
       "id": "chart-sync",
       "kind": "group",
@@ -3674,10 +3966,18 @@
       ],
       "conversation": {
        "topic": "Sync and chart units",
-       "counterparts": {
-        "thread-chart": "Offline sync",
-        "thread-plan-sync": "Add a weekly pace chart"
-       },
+       "sides": [
+        {
+         "id": "thread-chart",
+         "name": "Add a weekly pace chart",
+         "bot": "scout"
+        },
+        {
+         "id": "thread-plan-sync",
+         "name": "Offline sync",
+         "bot": "scout"
+        }
+       ],
        "peer": null,
        "level": "allow",
        "threads": [
@@ -3762,10 +4062,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 94,
+      "rev": 105,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [],
       "groupChats": [],
@@ -3839,12 +4140,198 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "A bot: No, sync only sends raw runs. Go ahead.",
+      "lastMine": false,
       "lastAt": 1781687100000
      }
     },
     {
      "type": "bot",
-     "rev": 95,
+     "rev": 106,
+     "bot": {
+      "id": "release-scope",
+      "kind": "group",
+      "members": [
+       "relay",
+       "scout",
+       "pacer"
+      ],
+      "conversation": {
+       "topic": "What goes into 1.4",
+       "sides": [
+        {
+         "id": "relay",
+         "name": "Relay",
+         "bot": "relay"
+        },
+        {
+         "id": "scout",
+         "name": "Scout",
+         "bot": "scout",
+         "state": "answered"
+        },
+        {
+         "id": "pacer",
+         "name": "Pacer",
+         "bot": "pacer",
+         "state": "answered"
+        }
+       ],
+       "peer": null,
+       "level": "allow",
+       "threads": []
+      },
+      "name": "Relay ⇄ Scout ⇄ Pacer",
+      "description": "",
+      "avatarColor": "gray",
+      "avatarShape": "blob",
+      "backend": "",
+      "command": null,
+      "loginProfile": null,
+      "cwd": "",
+      "managedWorkspace": false,
+      "mode": "auto",
+      "model": null,
+      "modelOptions": {},
+      "fastMode": false,
+      "fastModeSupport": "unknown",
+      "fastModeIssue": null,
+      "fallbacks": [],
+      "selfFallbacks": null,
+      "threadAgent": null,
+      "threadFallbacks": null,
+      "threadMode": null,
+      "threadFastMode": null,
+      "threadCompaction": null,
+      "runningMode": null,
+      "agentStep": null,
+      "agentCommands": [],
+      "sideUnavailable": null,
+      "resting": [],
+      "devServers": [],
+      "pinned": false,
+      "lead": false,
+      "position": 0,
+      "hidden": false,
+      "plain": false,
+      "notify": null,
+      "notificationLevel": null,
+      "connectors": [],
+      "skills": [],
+      "computer": false,
+      "manageTeam": null,
+      "offeredToNetwork": null,
+      "reachableByAssistants": null,
+      "createdBy": null,
+      "sharedMemory": true,
+      "harnessMemory": null,
+      "harnessMemoryShared": false,
+      "codyncMemory": true,
+      "rememberPerson": true,
+      "rememberingPerson": true,
+      "dreamAgent": null,
+      "dreamModelRule": "cheapest",
+      "dreamModels": {},
+      "dreamIdleMinutes": null,
+      "dreamBatch": null,
+      "compaction": null,
+      "compactionTokens": null,
+      "agentCompactSize": null,
+      "idleCompaction": null,
+      "idleCompactionFrom": null,
+      "idleCompactionVia": null,
+      "idleCompactionAfter": null,
+      "idleCompactionSize": null,
+      "idleCompactionAdvice": null,
+      "cacheWarming": null,
+      "cacheWarmingFrom": null,
+      "memoryRev": 0,
+      "autoName": false,
+      "createdAt": 1781602860000,
+      "rev": 106,
+      "status": "idle",
+      "activity": "",
+      "startedAt": null,
+      "answering": [],
+      "workingChat": null,
+      "work": [],
+      "groupChats": [],
+      "threadWorktrees": null,
+      "slowNearLimit": null,
+      "slowNearLimitPercent": null,
+      "pauseNearLimit": null,
+      "pauseNearLimitPercent": null,
+      "agentMessaging": null,
+      "limits": {
+       "backgroundNearLimit": {
+        "on": false,
+        "at": 75
+       },
+       "waitingRequests": {
+        "on": false,
+        "at": 16
+       },
+       "waitingTasks": {
+        "on": false,
+        "at": 20
+       },
+       "conversationRounds": {
+        "on": false,
+        "at": 8
+       },
+       "followUpChain": {
+        "on": false,
+        "at": 24
+       },
+       "waitingFollowUps": {
+        "on": false,
+        "at": 10
+       },
+       "routineQueue": {
+        "on": false,
+        "at": 16
+       },
+       "createdBots": {
+        "on": false,
+        "at": 20
+       },
+       "createdRoutines": {
+        "on": false,
+        "at": 20
+       },
+       "watchdogWakes": {
+        "on": false,
+        "at": 60
+       },
+       "groupRounds": {
+        "on": false,
+        "at": 3
+       },
+       "groupReplies": {
+        "on": false,
+        "at": 10
+       }
+      },
+      "gitRepo": false,
+      "projects": [],
+      "projectGitRepos": [],
+      "projectSettings": null,
+      "sandbox": null,
+      "worktreeMode": null,
+      "sharedFolders": null,
+      "gitInstalled": true,
+      "planUnavailable": null,
+      "outside": null,
+      "unread": 0,
+      "waiting": 0,
+      "dot": null,
+      "lastMessage": "Pacer: The New Year week fix. It waits for one approval.",
+      "lastMine": false,
+      "lastAt": 1781687280000
+     }
+    },
+    {
+     "type": "bot",
+     "rev": 107,
      "bot": {
       "id": "atlas",
       "kind": "agent",
@@ -3917,10 +4404,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 95,
+      "rev": 107,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [],
       "maxThreads": null,
@@ -4022,12 +4510,13 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "You: Add that to the page.",
+      "lastMine": true,
       "lastAt": 1781689080000
      }
     },
     {
      "type": "bot",
-     "rev": 96,
+     "rev": 108,
      "bot": {
       "id": "quill",
       "kind": "agent",
@@ -4111,10 +4600,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 96,
+      "rev": 108,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [],
       "maxThreads": null,
@@ -4216,12 +4706,13 @@
       "waiting": 6,
       "dot": "needsYou",
       "lastMessage": "You: Show me every card you have.",
+      "lastMine": true,
       "lastAt": 1781685720000
      }
     },
     {
      "type": "bot",
-     "rev": 97,
+     "rev": 109,
      "bot": {
       "id": "pilot",
       "kind": "agent",
@@ -4294,10 +4785,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 97,
+      "rev": 109,
       "status": "working",
       "activity": "Running npm test",
       "startedAt": 1781688900000,
+      "answering": [],
       "workingChat": null,
       "work": [
        {
@@ -4337,6 +4829,7 @@
          "used": 84000,
          "size": 200000
         },
+        "later": 0,
         "origin": "user",
         "dot": null,
         "phase": "turn"
@@ -4365,6 +4858,7 @@
         "runsOn": "claude",
         "background": [],
         "pr": null,
+        "later": 0,
         "origin": "user",
         "dot": "needsYou",
         "phase": "awaiting",
@@ -4401,6 +4895,7 @@
          }
         ],
         "pr": null,
+        "later": 0,
         "origin": "user",
         "dot": null,
         "phase": "background"
@@ -4506,6 +5001,194 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "You: And tell Relay.",
+      "lastMine": true,
+      "lastAt": 1781689200000
+     }
+    },
+    {
+     "type": "bot",
+     "rev": 110,
+     "bot": {
+      "id": "release",
+      "kind": "group",
+      "members": [
+       "scout",
+       "pacer",
+       "reviewer"
+      ],
+      "conversation": null,
+      "name": "Release room",
+      "description": "What is left before 1.4",
+      "avatarColor": "gray",
+      "avatarShape": "blob",
+      "backend": "",
+      "command": null,
+      "loginProfile": null,
+      "cwd": "",
+      "managedWorkspace": false,
+      "mode": "auto",
+      "model": null,
+      "modelOptions": {},
+      "fastMode": false,
+      "fastModeSupport": "unknown",
+      "fastModeIssue": null,
+      "fallbacks": [],
+      "selfFallbacks": null,
+      "threadAgent": null,
+      "threadFallbacks": null,
+      "threadMode": null,
+      "threadFastMode": null,
+      "threadCompaction": null,
+      "runningMode": null,
+      "agentStep": null,
+      "agentCommands": [],
+      "sideUnavailable": null,
+      "resting": [],
+      "devServers": [],
+      "pinned": false,
+      "lead": false,
+      "position": 0,
+      "hidden": false,
+      "plain": false,
+      "notify": null,
+      "notificationLevel": null,
+      "connectors": [],
+      "skills": [],
+      "computer": false,
+      "manageTeam": null,
+      "offeredToNetwork": null,
+      "reachableByAssistants": null,
+      "createdBy": null,
+      "sharedMemory": true,
+      "harnessMemory": null,
+      "harnessMemoryShared": false,
+      "codyncMemory": true,
+      "rememberPerson": true,
+      "rememberingPerson": true,
+      "dreamAgent": null,
+      "dreamModelRule": "cheapest",
+      "dreamModels": {},
+      "dreamIdleMinutes": null,
+      "dreamBatch": null,
+      "compaction": null,
+      "compactionTokens": null,
+      "agentCompactSize": null,
+      "idleCompaction": null,
+      "idleCompactionFrom": null,
+      "idleCompactionVia": null,
+      "idleCompactionAfter": null,
+      "idleCompactionSize": null,
+      "idleCompactionAdvice": null,
+      "cacheWarming": null,
+      "cacheWarmingFrom": null,
+      "memoryRev": 0,
+      "autoName": false,
+      "createdAt": 1781602860000,
+      "rev": 110,
+      "status": "working",
+      "activity": "Searching files…",
+      "startedAt": 1781689220000,
+      "answering": [
+       {
+        "id": "scout",
+        "name": "Scout",
+        "bot": "scout",
+        "working": true,
+        "sumsUp": false,
+        "activity": "Searching files…",
+        "startedAt": 1781689220000
+       },
+       {
+        "id": "pacer",
+        "name": "Pacer",
+        "bot": "pacer",
+        "working": true,
+        "sumsUp": false,
+        "activity": "Running npm test",
+        "startedAt": 1781689222000
+       },
+       {
+        "id": "reviewer",
+        "name": "Reviewer",
+        "bot": "reviewer",
+        "working": false,
+        "sumsUp": true
+       }
+      ],
+      "workingChat": null,
+      "work": [],
+      "groupChats": [],
+      "threadWorktrees": null,
+      "slowNearLimit": null,
+      "slowNearLimitPercent": null,
+      "pauseNearLimit": null,
+      "pauseNearLimitPercent": null,
+      "agentMessaging": null,
+      "limits": {
+       "backgroundNearLimit": {
+        "on": false,
+        "at": 75
+       },
+       "waitingRequests": {
+        "on": false,
+        "at": 16
+       },
+       "waitingTasks": {
+        "on": false,
+        "at": 20
+       },
+       "conversationRounds": {
+        "on": false,
+        "at": 8
+       },
+       "followUpChain": {
+        "on": false,
+        "at": 24
+       },
+       "waitingFollowUps": {
+        "on": false,
+        "at": 10
+       },
+       "routineQueue": {
+        "on": false,
+        "at": 16
+       },
+       "createdBots": {
+        "on": false,
+        "at": 20
+       },
+       "createdRoutines": {
+        "on": false,
+        "at": 20
+       },
+       "watchdogWakes": {
+        "on": false,
+        "at": 60
+       },
+       "groupRounds": {
+        "on": false,
+        "at": 3
+       },
+       "groupReplies": {
+        "on": false,
+        "at": 10
+       }
+      },
+      "gitRepo": false,
+      "projects": [],
+      "projectGitRepos": [],
+      "projectSettings": null,
+      "sandbox": null,
+      "worktreeMode": null,
+      "sharedFolders": null,
+      "gitInstalled": true,
+      "planUnavailable": null,
+      "outside": null,
+      "unread": 0,
+      "waiting": 0,
+      "dot": null,
+      "lastMessage": "You: @Scout @Pacer @Reviewer What is left before 1.4?",
+      "lastMine": true,
       "lastAt": 1781689200000
      }
     }
@@ -5582,10 +6265,11 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 87,
+       "rev": 98,
        "status": "needsYou",
        "activity": "Needs approval: Edit src/pace.js",
        "startedAt": null,
+       "answering": [],
        "workingChat": null,
        "work": [],
        "maxThreads": null,
@@ -5687,6 +6371,7 @@
        "waiting": 1,
        "dot": "needsYou",
        "lastMessage": "You: Fix the isoWeek New Year bug you mentioned.",
+       "lastMine": true,
        "lastAt": 1781688720000
       }
      }
@@ -5838,10 +6523,11 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 88,
+       "rev": 99,
        "status": "idle",
        "activity": "",
        "startedAt": null,
+       "answering": [],
        "workingChat": null,
        "work": [
         {
@@ -5868,6 +6554,7 @@
          "runsOn": null,
          "background": [],
          "pr": null,
+         "later": 0,
          "origin": "user",
          "dot": "unread"
         },
@@ -5898,6 +6585,7 @@
          "runsOn": null,
          "background": [],
          "pr": null,
+         "later": 0,
          "origin": "bot",
          "dot": null
         },
@@ -5933,6 +6621,7 @@
          },
          "hold": "sandbox",
          "planOpen": true,
+         "later": 0,
          "origin": "user",
          "dot": null
         }
@@ -6037,6 +6726,7 @@
        "waiting": 0,
        "dot": "unread",
        "lastMessage": "I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `\"2026-W53\"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.",
+       "lastMine": false,
        "lastAt": 1781685960000
       }
      }
@@ -6281,10 +6971,11 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 89,
+       "rev": 100,
        "status": "idle",
        "activity": "",
        "startedAt": null,
+       "answering": [],
        "workingChat": null,
        "work": [],
        "maxThreads": null,
@@ -6422,6 +7113,7 @@
        "waiting": 0,
        "dot": "unread",
        "lastMessage": "I found no blockers. The ISO week math is right, including the New Year edge.\n\nTwo small things:\n- A bad date becomes a `\"NaN-WNaN\"` bucket instead of an error.\n- Weeks are grouped in UTC, so a late evening run west of UTC can land in the next week.",
+       "lastMine": false,
        "lastAt": 1781686380000
       }
      }
@@ -6573,10 +7265,11 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 90,
+       "rev": 101,
        "status": "idle",
        "activity": "",
        "startedAt": null,
+       "answering": [],
        "workingChat": null,
        "work": [
         {
@@ -6603,6 +7296,7 @@
          "runsOn": null,
          "background": [],
          "pr": null,
+         "later": 2,
          "origin": "bot",
          "dot": null
         },
@@ -6630,6 +7324,7 @@
          "runsOn": null,
          "background": [],
          "pr": null,
+         "later": 0,
          "origin": "user",
          "dot": null
         }
@@ -6734,6 +7429,7 @@
        "waiting": 0,
        "dot": "unread",
        "lastMessage": "The 1.4 notes are drafted in `docs/release-1.4.md`: weekly totals first, then the New Year week fix.",
+       "lastMine": false,
        "lastAt": 1781687400000
       }
      }
@@ -6885,10 +7581,11 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 95,
+       "rev": 107,
        "status": "idle",
        "activity": "",
        "startedAt": null,
+       "answering": [],
        "workingChat": null,
        "work": [],
        "maxThreads": null,
@@ -6990,6 +7687,7 @@
        "waiting": 0,
        "dot": null,
        "lastMessage": "You: Add that to the page.",
+       "lastMine": true,
        "lastAt": 1781689080000
       }
      }
@@ -7152,10 +7850,11 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 96,
+       "rev": 108,
        "status": "idle",
        "activity": "",
        "startedAt": null,
+       "answering": [],
        "workingChat": null,
        "work": [],
        "maxThreads": null,
@@ -7257,6 +7956,7 @@
        "waiting": 6,
        "dot": "needsYou",
        "lastMessage": "You: Show me every card you have.",
+       "lastMine": true,
        "lastAt": 1781685720000
       }
      }
@@ -7460,10 +8160,11 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 97,
+       "rev": 109,
        "status": "working",
        "activity": "Running npm test",
        "startedAt": 1781688900000,
+       "answering": [],
        "workingChat": null,
        "work": [
         {
@@ -7503,6 +8204,7 @@
           "used": 84000,
           "size": 200000
          },
+         "later": 0,
          "origin": "user",
          "dot": null,
          "phase": "turn"
@@ -7531,6 +8233,7 @@
          "runsOn": "claude",
          "background": [],
          "pr": null,
+         "later": 0,
          "origin": "user",
          "dot": "needsYou",
          "phase": "awaiting",
@@ -7567,6 +8270,7 @@
           }
          ],
          "pr": null,
+         "later": 0,
          "origin": "user",
          "dot": null,
          "phase": "background"
@@ -7672,6 +8376,7 @@
        "waiting": 0,
        "dot": null,
        "lastMessage": "You: And tell Relay.",
+       "lastMine": true,
        "lastAt": 1781689200000
       }
      }
@@ -7820,6 +8525,15 @@
     {
      "method": "history",
      "body": {
+      "botId": "release-scope"
+     },
+     "result": {
+      "entries": []
+     }
+    },
+    {
+     "method": "history",
+     "body": {
       "botId": "atlas"
      },
      "result": {
@@ -7839,6 +8553,15 @@
      "method": "history",
      "body": {
       "botId": "pilot"
+     },
+     "result": {
+      "entries": []
+     }
+    },
+    {
+     "method": "history",
+     "body": {
+      "botId": "release"
      },
      "result": {
       "entries": []
@@ -7939,8 +8662,8 @@
          "text": "Add a small chart of the weekly pace under the totals.",
          "from": "host"
         },
-        "seq": 73,
-        "rev": 73,
+        "seq": 85,
+        "rev": 85,
         "turn": 1,
         "createdAt": 1781686860000,
         "updatedAt": 1781686860000
@@ -7952,14 +8675,19 @@
         "data": {
          "style": "info",
          "text": "",
+         "conversationAnchor": "k0",
          "conversation": {
           "id": "chart-sync",
           "name": "Offline sync",
-          "status": "completed"
+          "bot": "scout",
+          "topic": "Sync and chart units",
+          "state": "answered",
+          "level": "allow",
+          "brought": true
          }
         },
-        "seq": 74,
-        "rev": 74,
+        "seq": 86,
+        "rev": 86,
         "turn": 1,
         "createdAt": 1781686920000,
         "updatedAt": 1781686920000
@@ -7967,39 +8695,16 @@
        {
         "id": "thread-chart-2",
         "botId": "thread-chart",
-        "kind": "notice",
-        "data": {
-         "style": "info",
-         "text": "",
-         "conversationAnchor": "k2",
-         "conclusion": {
-          "conversation": "chart-sync",
-          "from": "Offline sync",
-          "to": "Add a weekly pace chart",
-          "topic": "Sync and chart units",
-          "text": "Use seconds in the chart. No sync changes needed.",
-          "level": "allow"
-         }
-        },
-        "seq": 75,
-        "rev": 75,
-        "turn": 1,
-        "createdAt": 1781686980000,
-        "updatedAt": 1781686980000
-       },
-       {
-        "id": "thread-chart-3",
-        "botId": "thread-chart",
         "kind": "agent",
         "data": {
          "text": "Done: `WeeklyChart` draws the last 12 weeks from `weeklyTotals`, under the totals card. Tests pass.",
          "final": true
         },
-        "seq": 76,
-        "rev": 76,
+        "seq": 87,
+        "rev": 87,
         "turn": 1,
-        "createdAt": 1781687040000,
-        "updatedAt": 1781687040000
+        "createdAt": 1781686980000,
+        "updatedAt": 1781686980000
        }
       ]
      }
@@ -8026,8 +8731,8 @@
          "text": "212 of 213 tests pass. `sync › uploads a run recorded offline` timed out.",
          "final": true
         },
-        "seq": 77,
-        "rev": 77,
+        "seq": 88,
+        "rev": 88,
         "turn": 1,
         "createdAt": 1781671260000,
         "updatedAt": 1781671260000
@@ -8056,8 +8761,8 @@
         "data": {
          "text": "Plan how runs recorded offline should sync once the phone is back online."
         },
-        "seq": 78,
-        "rev": 78,
+        "seq": 89,
+        "rev": 89,
         "turn": 1,
         "createdAt": 1781688180000,
         "updatedAt": 1781688180000
@@ -8070,8 +8775,8 @@
          "text": "I read `sync/queue.js` and the upload tests and saved a first plan beside this thread. One question: should a run edited on two devices keep the newer edit, or ask?",
          "final": true
         },
-        "seq": 79,
-        "rev": 79,
+        "seq": 90,
+        "rev": 90,
         "turn": 1,
         "createdAt": 1781688240000,
         "updatedAt": 1781688240000
@@ -8101,8 +8806,8 @@
          "text": "Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.",
          "from": "host"
         },
-        "seq": 80,
-        "rev": 80,
+        "seq": 91,
+        "rev": 91,
         "turn": 1,
         "createdAt": 1781687220000,
         "updatedAt": 1781687220000
@@ -8115,8 +8820,8 @@
          "text": "The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.",
          "final": true
         },
-        "seq": 81,
-        "rev": 81,
+        "seq": 92,
+        "rev": 92,
         "turn": 1,
         "createdAt": 1781687280000,
         "updatedAt": 1781687280000
@@ -8146,8 +8851,8 @@
          "text": "Mention weekly totals in the README.",
          "from": "host"
         },
-        "seq": 82,
-        "rev": 82,
+        "seq": 93,
+        "rev": 93,
         "turn": 1,
         "createdAt": 1781682060000,
         "updatedAt": 1781682060000
@@ -8160,8 +8865,8 @@
          "text": "Added a \"Weekly totals\" section with a screenshot placeholder.",
          "final": true
         },
-        "seq": 83,
-        "rev": 83,
+        "seq": 94,
+        "rev": 94,
         "turn": 1,
         "createdAt": 1781682120000,
         "updatedAt": 1781682120000
@@ -8191,8 +8896,8 @@
          "text": "Fix the flaky sync test",
          "from": "host"
         },
-        "seq": 84,
-        "rev": 84,
+        "seq": 95,
+        "rev": 95,
         "turn": 1,
         "createdAt": 1781688540000,
         "updatedAt": 1781688540000
@@ -8222,8 +8927,8 @@
          "text": "Deploy the staging build",
          "from": "host"
         },
-        "seq": 85,
-        "rev": 85,
+        "seq": 96,
+        "rev": 96,
         "turn": 1,
         "createdAt": 1781688720000,
         "updatedAt": 1781688720000
@@ -8253,8 +8958,8 @@
          "text": "Watch the error rate",
          "from": "host"
         },
-        "seq": 86,
-        "rev": 86,
+        "seq": 97,
+        "rev": 97,
         "turn": 1,
         "createdAt": 1781687460000,
         "updatedAt": 1781687460000
@@ -8268,6 +8973,131 @@
       "threadId": "thread-watch"
      },
      "result": {}
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-chart"
+     },
+     "result": {
+      "title": "Add a weekly pace chart",
+      "by": "user",
+      "name": null,
+      "at": 1781686860000,
+      "brief": "Add a small chart of the weekly pace under the totals.",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-nightly"
+     },
+     "result": {
+      "title": "Nightly test run",
+      "by": "routine",
+      "name": null,
+      "at": 1781671260000,
+      "brief": "Nightly test run",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-plan-sync"
+     },
+     "result": {
+      "title": "Offline sync",
+      "by": "user",
+      "name": null,
+      "at": 1781688180000,
+      "brief": "Plan how runs recorded offline should sync once the phone is back online.",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-notes"
+     },
+     "result": {
+      "title": "Draft the 1.4 release notes",
+      "by": "bot",
+      "name": null,
+      "at": 1781687220000,
+      "brief": "Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.",
+      "later": [
+       {
+        "by": "bot",
+        "name": null,
+        "at": 1781687280000,
+        "text": "Weekly totals come first."
+       },
+       {
+        "by": "user",
+        "name": null,
+        "at": 1781687340000,
+        "text": "Keep it under 200 words."
+       }
+      ]
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-readme"
+     },
+     "result": {
+      "title": "Update the README for weekly totals",
+      "by": "user",
+      "name": null,
+      "at": 1781682060000,
+      "brief": "Mention weekly totals in the README.",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-flaky"
+     },
+     "result": {
+      "title": "Fix the flaky sync test",
+      "by": "user",
+      "name": null,
+      "at": 1781688540000,
+      "brief": "Fix the flaky sync test",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-deploy"
+     },
+     "result": {
+      "title": "Deploy the staging build",
+      "by": "user",
+      "name": null,
+      "at": 1781688720000,
+      "brief": "Deploy the staging build",
+      "later": []
+     }
+    },
+    {
+     "method": "taskWords",
+     "body": {
+      "taskId": "task-thread-watch"
+     },
+     "result": {
+      "title": "Watch the error rate",
+      "by": "user",
+      "name": null,
+      "at": 1781687460000,
+      "brief": "Watch the error rate",
+      "later": []
+     }
     },
     {
      "method": "readPlan",
@@ -9446,7 +10276,7 @@
     "sandbox": {
      "support": "full"
     },
-    "rev": 13,
+    "rev": 14,
     "analytics": true,
     "threadKeepDays": 30,
     "botThreadStatus": false,
@@ -9574,7 +10404,7 @@
      "type": "hello",
      "hostId": "demo-mini-host",
      "computerId": "demo-mini",
-     "rev": 13,
+     "rev": 14,
      "usage": {
       "providers": [
        {
@@ -9858,7 +10688,7 @@
      "credentialsReset": true,
      "mcpAccess": true,
      "minApp": "0.0.0",
-     "catchUp": 13
+     "catchUp": 14
     },
     {
      "type": "entry",
@@ -9953,43 +10783,44 @@
        "conversation": {
         "id": "tester-scout",
         "name": "Scout on macbook-pro",
-        "status": "completed",
-        "incoming": true
-       }
+        "topic": "weeklyTotals in the e2e suite",
+        "state": "answered",
+        "level": "auto",
+        "brought": true
+       },
+       "conversationAnchor": "x0"
       },
-      "id": "t5",
+      "id": "t6",
       "seq": 5,
       "rev": 5,
       "turn": 1,
-      "createdAt": 1781686140000,
-      "updatedAt": 1781686140000
+      "createdAt": 1781686260000,
+      "updatedAt": 1781686260000
      }
     },
     {
      "type": "entry",
      "rev": 6,
      "entry": {
-      "botId": "tester",
+      "botId": "tester-scout",
       "kind": "notice",
       "data": {
-       "style": "info",
+       "style": "round",
        "text": "",
-       "conclusion": {
-        "conversation": "tester-scout",
-        "from": "Scout on macbook-pro",
-        "to": "Tester",
+       "round": {
+        "n": 1,
+        "carries": [],
         "topic": "weeklyTotals in the e2e suite",
-        "text": "The e2e suite passes with weeklyTotals in.",
+        "state": "answered",
         "level": "auto"
-       },
-       "conversationAnchor": "x2"
+       }
       },
-      "id": "t6",
+      "id": "x0",
       "seq": 6,
       "rev": 6,
       "turn": 1,
-      "createdAt": 1781686260000,
-      "updatedAt": 1781686260000
+      "createdAt": 1781686140000,
+      "updatedAt": 1781686140000
      }
     },
     {
@@ -10020,19 +10851,7 @@
       "data": {
        "text": "All 213 pass with it in.",
        "final": true,
-       "author": "tester",
-       "reports": [
-        {
-         "home": "tester",
-         "to": "Tester",
-         "from": "Scout on macbook-pro",
-         "topic": "weeklyTotals in the e2e suite",
-         "level": "auto",
-         "through": 2,
-         "delivery": "home",
-         "text": "The e2e suite passes with `weeklyTotals` in."
-        }
-       ]
+       "author": "tester"
       },
       "id": "x2",
       "seq": 8,
@@ -10046,6 +10865,30 @@
      "type": "entry",
      "rev": 9,
      "entry": {
+      "botId": "tester-scout",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "",
+       "conclusion": {
+        "level": "auto",
+        "home": "tester",
+        "to": "Tester",
+        "text": "The e2e suite passes with `weeklyTotals` in."
+       }
+      },
+      "id": "x3",
+      "seq": 9,
+      "rev": 9,
+      "turn": 1,
+      "createdAt": 1781686260000,
+      "updatedAt": 1781686260000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 10,
+     "entry": {
       "botId": "harbor",
       "kind": "user",
       "data": {
@@ -10053,8 +10896,8 @@
        "status": "sent"
       },
       "id": "h1",
-      "seq": 9,
-      "rev": 9,
+      "seq": 10,
+      "rev": 10,
       "turn": 1,
       "createdAt": 1781687460000,
       "updatedAt": 1781687460000
@@ -10062,7 +10905,7 @@
     },
     {
      "type": "entry",
-     "rev": 10,
+     "rev": 11,
      "entry": {
       "botId": "harbor",
       "kind": "agent",
@@ -10072,8 +10915,8 @@
        "author": "harbor"
       },
       "id": "h2",
-      "seq": 10,
-      "rev": 10,
+      "seq": 11,
+      "rev": 11,
       "turn": 1,
       "createdAt": 1781687520000,
       "updatedAt": 1781687520000
@@ -10081,7 +10924,7 @@
     },
     {
      "type": "bot",
-     "rev": 11,
+     "rev": 12,
      "bot": {
       "id": "tester",
       "kind": "agent",
@@ -10154,10 +10997,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 11,
+      "rev": 12,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [],
       "maxThreads": null,
@@ -10259,12 +11103,13 @@
       "waiting": 0,
       "dot": "unread",
       "lastMessage": "212 of 213 pass. `sync › uploads a run recorded offline` timed out after 30 s, then passed when I ran it alone, so it looks flaky rather than broken. Nothing else failed.",
+      "lastMine": false,
       "lastAt": 1781684100000
      }
     },
     {
      "type": "bot",
-     "rev": 12,
+     "rev": 13,
      "bot": {
       "id": "tester-scout",
       "kind": "group",
@@ -10272,6 +11117,17 @@
        "tester"
       ],
       "conversation": {
+       "sides": [
+        {
+         "id": "tester",
+         "name": "Tester",
+         "bot": "tester"
+        },
+        {
+         "id": "scout@macbook-pro",
+         "name": "Scout on macbook-pro"
+        }
+       ],
        "peer": {
         "id": "scout@macbook-pro",
         "name": "Scout on macbook-pro",
@@ -10348,10 +11204,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 12,
+      "rev": 13,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [],
       "groupChats": [],
@@ -10425,12 +11282,13 @@
       "waiting": 0,
       "dot": null,
       "lastMessage": "Tester: All 213 pass with it in.",
+      "lastMine": false,
       "lastAt": 1781686260000
      }
     },
     {
      "type": "bot",
-     "rev": 13,
+     "rev": 14,
      "bot": {
       "id": "harbor",
       "kind": "agent",
@@ -10503,10 +11361,11 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 13,
+      "rev": 14,
       "status": "idle",
       "activity": "",
       "startedAt": null,
+      "answering": [],
       "workingChat": null,
       "work": [],
       "maxThreads": null,
@@ -10609,6 +11468,7 @@
       "waiting": 0,
       "dot": "unread",
       "lastMessage": "Will do. I'm watching main: when the fix lands I'll build, deploy to staging and check `/health` before I tell you.",
+      "lastMine": false,
       "lastAt": 1781687520000
      }
     }
@@ -11616,10 +12476,11 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 11,
+       "rev": 12,
        "status": "idle",
        "activity": "",
        "startedAt": null,
+       "answering": [],
        "workingChat": null,
        "work": [],
        "maxThreads": null,
@@ -11721,6 +12582,7 @@
        "waiting": 0,
        "dot": "unread",
        "lastMessage": "212 of 213 pass. `sync › uploads a run recorded offline` timed out after 30 s, then passed when I ran it alone, so it looks flaky rather than broken. Nothing else failed.",
+       "lastMine": false,
        "lastAt": 1781684100000
       }
      }
@@ -11872,10 +12734,11 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 13,
+       "rev": 14,
        "status": "idle",
        "activity": "",
        "startedAt": null,
+       "answering": [],
        "workingChat": null,
        "work": [],
        "maxThreads": null,
@@ -11978,6 +12841,7 @@
        "waiting": 0,
        "dot": "unread",
        "lastMessage": "Will do. I'm watching main: when the fix lands I'll build, deploy to staging and check `/health` before I tell you.",
+       "lastMine": false,
        "lastAt": 1781687520000
       }
      }

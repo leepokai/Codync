@@ -15,7 +15,7 @@ const GIVEN = `
 declare namespace JSX { interface Element { is: 'element' } interface IntrinsicElements { [tag: string]: any } }
 declare function tr(text: string): string
 declare function fill(template: string, values: Record<string, string>): string
-declare function useState<T>(first: T | (() => T)): [T, (next: T) => void]
+declare function useState<T>(first: T | (() => T)): [T, (next: T | ((last: T) => T)) => void]
 declare function save(): Promise<void>
 interface MenuItemConstructorOptions { label?: string; click?: () => void }
 declare function popup(items: MenuItemConstructorOptions[]): void
@@ -114,13 +114,50 @@ test('what a state, a class, a map and a ref are set to counts', () => {
 })
 
 test('what a failure says is told where it is shown, however it got there', () => {
-  const FAILURE = 'What a failure says is shown untranslated'
+  const FAILURE = 'What a failure or the computer says is shown untranslated'
   fails("export const View = ({ error }: { error: string | null }) => <p>{error}</p>", `View.tsx:1: ${FAILURE}`)
   fails("export const View = () => {\n  const [problem, setProblem] = useState<string | null>(null)\n  save().catch((cause: Error) => setProblem(cause.message))\n  return <p>{problem}</p>\n}", `View.tsx:4: ${FAILURE}`)
   fails("const failed = new Map<string, string>()\nsave().catch((cause: Error) => failed.set('a', cause.message))\nexport const View = () => <p>{failed.get('a')}</p>", `View.tsx:3: ${FAILURE}`)
+  const result = (text) => `export const View = () => {\n  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)\n  save().catch((cause: Error) => setResult({ ok: false, text: ${text} }))\n  return <p>{result?.text}</p>\n}`
+  fails(result('cause.message'), `View.tsx:4: ${FAILURE}`)
+  passes(result('tr(cause.message)'))
   passes("export const View = ({ error }: { error: string | null }) => <p hidden={!error}>{tr(error ?? '')}</p>")
   // A switch of that name says nothing.
   passes('export const View = ({ error }: { error: boolean }) => <p>{error}</p>')
+})
+
+test('a reason the computer gives is translated with the sentence it fills in', () => {
+  const row = (shown) => `export const View = ({ box }: { box: { reason?: string; name: string } }) => {\n  const reason = box.reason ?? ''\n  return <p>{${shown}}</p>\n}`
+  const RAW_REASON = 'What fills {reason} is shown untranslated'
+  fails(row("fill(tr('Not available here: {reason}'), { reason: box.reason ?? '' })"), `View.tsx:3: ${RAW_REASON}`)
+  fails(row("fill(tr('Not available here: {reason}'), { reason })"), `View.tsx:3: ${RAW_REASON}`)
+  passes(row("tr(fill('Not available here: {reason}', { reason }))"))
+  passes(row("fill(tr('Not available here: {reason}'), { reason: tr(reason) })"))
+  passes(row("fill(tr('Delete {name}?'), { name: box.name })"))
+  // What is translated by the time it gets its name is no message any more.
+  passes("export const View = ({ box }: { box: { reason?: string } }) => {\n  const reason = box.reason ? tr(box.reason) : ''\n  return <p>{reason}</p>\n}")
+})
+
+test('what a value is called tells that the computer says it, in a list too', () => {
+  const MESSAGE = 'What a failure or the computer says is shown untranslated'
+  for (const name of ['reason', 'activity', 'saveWarning', 'fastModeIssue', 'installHint']) {
+    fails(`export const View = ({ ${name} }: { ${name}?: string }) => <p>{${name}}</p>`, `View.tsx:1: ${MESSAGE}`)
+    passes(`export const View = ({ ${name} }: { ${name}?: string }) => <p>{tr(${name} ?? '')}</p>`)
+  }
+  fails('export const View = ({ gaps }: { gaps: string[] }) => <>{gaps.map((gap) => <p>{gap}</p>)}</>', `View.tsx:1: ${MESSAGE}`)
+  fails('export const View = ({ reason }: { reason: string | null }) => <p>{String(reason)}</p>', `View.tsx:1: ${MESSAGE}`)
+  passes('export const View = ({ gaps }: { gaps: string[] }) => <>{gaps.map((gap) => <p>{tr(gap)}</p>)}</>')
+})
+
+test('a status or kind the computer sends is shown by its phrase', () => {
+  const run = (shown) => `export const View = ({ run }: { run: { status: string } }) => {\n  const status = run.status === 'done' ? tr('Done') : tr('Save')\n  return <p>{${shown}}</p>\n}`
+  fails(run('run.status'), "View.tsx:3: The computer's own word for a status or kind is shown untranslated")
+  passes(run('status'))
+})
+
+test('a list keeps its texts through a spread, `String()` and a function each is handed to', () => {
+  fails("const FIRST = ['Made up']\nexport const View = () => <>{[...FIRST, tr('Save')].map((line) => <p>{line}</p>)}</>", `View.tsx:1: ${RAW} (View.tsx:2)`)
+  fails("export const View = () => <p>{String('Made up')}</p>", `View.tsx:1: ${RAW}`)
 })
 
 test('what the fields of an object say is followed to where they are shown, but a name is not', () => {

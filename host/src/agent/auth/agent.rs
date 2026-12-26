@@ -31,7 +31,7 @@ pub(super) struct NotDownloaded(String);
 
 impl std::fmt::Display for NotDownloaded {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} isn't installed yet: Codync downloads it the first time a bot starts on it", self.0)
+        write!(f, "{} isn't installed yet. Codync downloads it the first time a bot starts on it.", self.0)
     }
 }
 

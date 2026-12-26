@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::super::app::Editor;
+use super::super::l10n::{fill, tr};
 use crate::remote_work::computers::{Allowed, Reach, Row, SandboxSupport};
 use crate::remote_work::grants::Sandbox;
 
@@ -83,8 +84,8 @@ impl Other {
     pub fn read_only(&self) -> Option<String> {
         let name = self.name();
         match self.state() {
-            State::TooOld => Some(format!("Codync on {name} is too old for this")),
-            State::Away => Some(format!("{name} is away: it changes once it is back")),
+            State::TooOld => Some(fill(&tr("Codync on {computer} is too old for this"), &[("computer", name)])),
+            State::Away => Some(fill(&tr("{name} is offline. Turn it on to continue."), &[("name", name)])),
             State::Ready | State::Waiting => None,
         }
     }

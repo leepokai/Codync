@@ -116,6 +116,7 @@ struct ConnectorDetailSheet: View {
                     ChoiceList(selection: Binding(get: { optionId }, set: { optionId = $0; values.removeAll() }), options: item.options.map { o in
                         (id: o.id, label: o.kind == "remote"
                             ? L10n.fill(L10n.tr("Hosted by {name}"), ["name": item.title])
+                            // interface-text-ok: a package registry's name (npm)
                             : L10n.fill(L10n.tr("On {name} ({kind})"), ["name": model.hostName, "kind": o.kind]),
                          detail: o.missing.map { L10n.fill(L10n.tr("Needs {runtime}"), ["runtime": $0]) })
                     })

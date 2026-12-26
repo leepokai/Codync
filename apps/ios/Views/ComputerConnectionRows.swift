@@ -36,13 +36,13 @@ private struct ConnectionRowLabel: View {
     var body: some View {
         HStack(spacing: Space.s12) {
             Image(systemName: route.icon).font(.system(size: 17)).frame(width: 26)
-            Text(L10n.tr("Connection"))
-            Spacer(minLength: Space.s8)
-            Text(L10n.tr(RelayCopy.routeShortTitle(route, cloud: cloud)))
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-            if showsChevron {
-                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
+            WordsRow {
+                Text(L10n.tr("Connection"))
+            } beside: {
+                Text(L10n.tr(RelayCopy.routeShortTitle(route, cloud: cloud))).foregroundStyle(Palette.secondary)
+                if showsChevron {
+                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
+                }
             }
         }
         .foregroundStyle(Palette.text)

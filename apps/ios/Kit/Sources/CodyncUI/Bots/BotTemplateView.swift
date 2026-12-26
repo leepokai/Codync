@@ -46,10 +46,10 @@ struct BotTemplateView: View {
                     .padding(Space.s16)
             }
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.m))
-            HStack {
+            WordsRow {
                 Text(L10n.tr("Includes workspace preferences and agent configuration."))
                     .font(.caption).foregroundStyle(Palette.secondary)
-                Spacer()
+            } beside: {
                 Button {
                     Pasteboard.copy(encoded)
                     withAnimation(Motion.reduced(Motion.morph, reduceMotion)) { copied = true }

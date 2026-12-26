@@ -205,7 +205,7 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
     }
   }
 
-  const signInDetail = signedIn !== true && auth?.detail ? <Text size="footnote" tone="secondary" className="selectable agent-auth-detail">{auth.detail}</Text> : null
+  const signInDetail = signedIn !== true && auth?.detail ? <Text size="footnote" tone="secondary" className="selectable agent-auth-detail">{tr(auth.detail)}</Text> : null
   const browserNote = signedIn !== true && auth?.methods.some((m) => m.kind === 'agent')
     ? named('Browser sign-ins open on {name} itself. Away from it? Use Remote screen to finish there.')
     : null

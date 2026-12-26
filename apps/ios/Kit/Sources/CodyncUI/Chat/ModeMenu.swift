@@ -53,7 +53,7 @@ struct PanelChipLabel: View {
     var body: some View {
         HStack(spacing: Space.s6) {
             Image(systemName: icon).font(.caption)
-            Text(verbatim: value).lineLimit(1)
+            Text(verbatim: value).multilineTextAlignment(.leading)
             if chevron { Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(Palette.tertiary) }
         }
         .font(.subheadline)

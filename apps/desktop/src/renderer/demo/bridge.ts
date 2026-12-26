@@ -1,4 +1,5 @@
 import type { AccountState, CallError, CodyncBridge, HostSnapshot, TextMenuTarget, UpdateState, WindowCommand } from '@shared/ipc'
+import type { IslandSummary } from '@shared/island'
 import type { SpeechEvent } from '@shared/speech'
 import type { SSHState } from '@shared/ssh'
 import { FakeHost } from './fake-host'
@@ -13,18 +14,27 @@ import { version as released } from '../../../package.json'
 // Imported before the renderer so module-level reads see it.
 
 const LOCAL_URL = 'http://demo.invalid'
+/** A MacBook Pro's. */
+const NOTCH = { width: 185, height: 32 }
 const MINI_URL = 'http://mini.demo.invalid'
 /** Built for the UI screenshots (vite.demo.config.ts), not for the website. */
 const screenshots = import.meta.env.MODE === 'screenshots'
 // Written out, so the website's build leaves the file out.
 const more = import.meta.env.MODE === 'screenshots' ? await import('./screens') : null
 const version = more?.VERSION ?? released
-/** Where a screenshot starts when not in the chats (`?start=`): the first run's pages, or a computer without a host. */
+/** Where a screenshot starts when not in the chats (`?start=`): the first run's pages, a computer without a host, or with
+ * its other computer gone offline. */
 const start = screenshots ? new URLSearchParams(location.search).get('start') : null
 const [local, mini] = more?.computers ?? [macBook, macMini]
 const hosts = new Map([[LOCAL_URL, new FakeHost(version, local, more)], [MINI_URL, new FakeHost(version, mini, more)]])
 const hostAt = (url: string) => hosts.get(new URL(url).origin)!
+/** The story in long words (`?words=long`), for the check that text stays in its box (e2e/screenshots). */
+const long = import.meta.env.MODE === 'screenshots' && new URLSearchParams(location.search).get('words') === 'long' ? await import('./long-words') : null
 const none = () => () => {}
+/** What the notch island shows in its pictures, once island.ts has it: that needs this bridge first. */
+export interface IslandStory { summary(): IslandSummary; onSummary(listener: (summary: IslandSummary) => void): () => void }
+export let showIsland: (story: IslandStory) => void
+const island = new Promise<IslandStory>((shown) => { showIsland = shown })
 /** What only the installed app does: the demo notice, and the call does nothing. */
 const notice = async <T>(value: T) => demoOnly(value)
 /** For calls no demo screen makes without an account or another computer (relay, cloud): never reached in the story. */
@@ -88,7 +98,7 @@ const bridge: CodyncBridge = {
   computerName: macBook.name,
   openedAtLogin: false,
   // Opens the group at launch, like the website's screenshot.
-  debugOpen: 'Ship room',
+  debugOpen: long ? long.inLongWords('Ship room', 'name') : 'Ship room',
   host: {
     snapshot: async () => snapshot,
     onChange: none,
@@ -98,14 +108,21 @@ const bridge: CodyncBridge = {
       // As long as a real host takes; a screenshot has no answer to wait for once the page is still.
       await new Promise((r) => setTimeout(r, screenshots ? 0 : 30))
       try {
-        return await hostAt(baseURL).call(method, (body ?? {}) as Record<string, unknown>)
+        const asked = (body ?? {}) as Record<string, unknown>
+        if (long) return long.inLongWords(await hostAt(baseURL).call(method, long.inShortWords(asked)))
+        return await hostAt(baseURL).call(method, asked)
       } catch (e) {
         throw (e as CallError).status ? e : ({ status: 500, message: String(e) } satisfies CallError)
       }
     },
-    stream(url, _token, onData) {
+    stream(url, _token, onData, onEnd) {
       const since = Number(new URL(url).searchParams.get('since') ?? 0)
-      return hostAt(url).subscribe(since, onData)
+      const listen = () => hostAt(url).subscribe(since, long ? (line) => onData(JSON.stringify(long.inLongWords(JSON.parse(line)))) : onData)
+      if (start !== 'offline' || !url.startsWith(MINI_URL)) return listen()
+      // Reached once, and never again.
+      const stop = since ? () => {} : listen()
+      setTimeout(() => { stop(); onEnd({ status: 503, message: UNREACHABLE }) }, 0)
+      return stop
     },
   },
   channel: {
@@ -151,10 +168,17 @@ const bridge: CodyncBridge = {
     enabled: async () => false,
     setEnabled: async () => false,
     setSummary() {},
-    state: async () => ({ screen: { notch: null }, summary: { bots: [], permissions: [], usage: [] } }),
-    onSummary: none,
+    state: async () => ({ screen: { notch: NOTCH }, summary: (await island).summary() }),
+    onSummary(listener) {
+      const listening = island.then((story) => story.onSummary(listener))
+      return () => void listening.then((stop) => stop())
+    },
     onScreen: none,
-    onHover: none,
+    // The pointer rests on it, so it stays open.
+    onHover(listener) {
+      void island.then(() => listener(true))
+      return () => {}
+    },
     setShape() {},
     setFocusable() {},
     setKeys() {},

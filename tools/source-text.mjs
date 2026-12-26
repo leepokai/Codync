@@ -10,6 +10,13 @@ export function code(text, language) {
   return (out + bare.slice(out.length)).replaceAll("'", ' ')
 }
 
+/** The `findings`, each with its `line`, that no `// <rule>-ok: <reason>` on that line of `text` or the one above lets stand. */
+export function unexcused(findings, text, rule) {
+  const excuse = new RegExp(`//.*${rule}-ok: \\S`)
+  const lines = text.split('\n')
+  return findings.filter(({ line }) => !excuse.test(lines[line - 1]) && !excuse.test(lines[line - 2] ?? ''))
+}
+
 /** The index of the bracket that closes the one at `open`. */
 export function closing(source, open) {
   let depth = 0

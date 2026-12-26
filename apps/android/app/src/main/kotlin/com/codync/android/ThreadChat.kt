@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -174,6 +173,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     var question by remember { mutableStateOf<WorkQuestion?>(null) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     var showingUsage by remember { mutableStateOf(false) }
+    // Its brief and what was added to it, from a tap on its title.
+    var showingWords by remember { mutableStateOf(false) }
     // The plan sheet, on a version (null: the latest).
     var planShown by remember { mutableStateOf<PlanOpen?>(null) }
     var headerHeight by remember { mutableIntStateOf(0) }
@@ -217,7 +218,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             }, home = state.home) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }
-        ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true },
+        ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true }, showWords = { showingWords = true },
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
@@ -248,7 +249,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                             }
                             is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, around, store, retry = { store.deliverToThread(taskId, item.send) },
                                 discard = { store.discardThreadSend(taskId, item.send.nonce) })
-                            is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entries, around, store)
+                            is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entry, item.link, around, store)
+                            is ChatItem.Talks -> MoreTalks(bot.id, item.entries, around, store)
+                            is ChatItem.Steps -> StepsLine(item.entries)
                         }
                     }
                 }
@@ -262,11 +265,12 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             }
     }
     StopWorkDialog(confirming, { confirming = false }) { store.stopWork(bot.id, taskId) }
-    CodyncSheet(selecting, { selecting = null }) { SelectTextSheet(it.text, onReply = null) }
+    CodyncSheet(selecting, { selecting = null }) { SelectTextSheet(it.sentText(translator()), onReply = null) }
     RewindDialog(rewinding, store) { rewinding = null }
     WorkQuestionDialogs(question) { question = null }
     NameDialog(naming, "Thread name", { naming = null })
     CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state) }
+    CodyncSheet(showingWords, { showingWords = false }) { TaskWordsSheet(bot, task, store) }
     CodyncSheet(planShown, { planShown = null }) { PlanSheet(bot.id, task.id, it.version, task.planDoc?.version, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
@@ -359,27 +363,28 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 }
 
 /**
- * Back, the bot (a thread without a bot: the agent it runs on) and the task's title over one quiet line (its status and
+ * Back, the bot (a thread without a bot: the agent it runs on) and the task's title (a tap opens [showWords]) over one quiet line (its status and
  * how long its thread has run, then where it works when the composer's row doesn't say: [showsWhere]), its pull request
  * (a tap opens it), and one glass capsule (Claude's header): Try again once it failed or was stopped, the ring of its
  * plan's usage (when the computer reads that plan; a tap opens [showUsage]), and ⋯ with the rest ([threadMenuItems] on [actions]).
  */
 @Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, back: () -> Unit,
-    actions: ThreadMenuActions, showUsage: () -> Unit, modifier: Modifier, showPlan: () -> Unit, openThread: (String) -> Unit) {
+    actions: ThreadMenuActions, showUsage: () -> Unit, showWords: () -> Unit, modifier: Modifier, showPlan: () -> Unit, openThread: (String) -> Unit) {
     Row(modifier.fillMaxWidth().padding(top = Space.s6).padding(horizontal = Space.s16).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         GlassBackButton(back)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+            Row(Modifier.testTag("thread-title").plainButton(action = showWords), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 if (bot.plain) AgentIcon(agentRegistry(state, task.agentOf(bot) ?: bot.backend), 18.dp) else BotAvatar(bot, state.bots, 22.dp, animated = false)
                 Text(task.title, Modifier.semantics { heading() }, style = Type.footnote.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s12, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.testTag("thread-status").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     // The word beside it says the same.
                     Box(Modifier.clearAndSetSemantics {}) { WorkMark(task.status) }
                     Text(tr(task.status.title), style = Type.footnote, color = Palette.secondary, maxLines = 1)
-                    WorkElapsed(task)
+                    Box(Modifier.goneWithoutRoom(whole = true)) { WorkElapsed(task) }
                 }
                 startedByLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
                 groupLine(task, translator(), state.bots)?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }

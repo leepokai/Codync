@@ -311,10 +311,8 @@ struct BotListView: View {
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
         .background(Palette.background)
-        .navigationTitle(L10n.tr("Bots"))
-        .navigationBarTitleDisplayMode(.inline)
+        .listTitle(L10n.tr("Bots"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
         .toolbar(.visible, for: .navigationBar)
-        .navigationSubtitle(accounts.connectionSummary(hidden: hiddenComputers))
         .toolbar { bar }
         .modifier(ListSearch(searching: $searching, query: $query, prompt: "Search bots"))
         .refreshable {

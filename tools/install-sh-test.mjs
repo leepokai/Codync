@@ -74,7 +74,8 @@ function installLinuxApp(old = []) {
     const appImage = join(release, `codync-linux-${arch}.AppImage`)
     writeFileSync(
       appImage,
-      '#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 1\nmkdir -p squashfs-root/usr/share/icons/hicolor/256x256/apps\necho png > squashfs-root/usr/share/icons/hicolor/256x256/apps/codync.png\n',
+      '#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 1\nmkdir -p squashfs-root/usr/share/icons/hicolor/256x256/apps\necho png > squashfs-root/usr/share/icons/hicolor/256x256/apps/codync.png\n' +
+        'printf "[Desktop Entry]\\nComment=Codync\\nComment[zh_TW]=隊友\\n" > squashfs-root/codync.desktop\n',
       { mode: 0o755 },
     )
     for (const file of [tarball, appImage]) {
@@ -104,4 +105,5 @@ test('the Linux launcher is named after the app ID Electron gives its windows, w
   assert.deepEqual(entries, ['codync.desktop'], 'an entry under another name is a second app in the Dock')
   assert.match(entry, /^Icon=codync$/m)
   assert.ok(icon, 'the icon the entry names is installed from the AppImage')
+  assert.deepEqual(entry.match(/^Comment.*$/gm), ['Comment=Your coding agents as teammates', 'Comment[zh_TW]=隊友'], 'the line under the name in every language the AppImage has')
 })

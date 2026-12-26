@@ -186,6 +186,9 @@ pass on both instances. A local check of a deployment:
   getting its answers, a bot that keeps its name; `host/src/network/sessions/inbox.rs`: cursors, redelivery, limits;
   `host/src/remote/assistants.rs`: the pulled list and its mailboxes; `host/tests/network_e2e.rs`: a computer
   called `cloud`.
+- `apps/maestro/cloud-assistants.yaml` on both phones, in CI too: the Network sheet's rows and waiting letters, Rename and
+  Forget, over a stand-in cloud (`cloud-assistants-setup.mjs`). `apps/desktop/e2e/cloud-assistants.spec.ts` walks the same
+  on a sandbox's own local cloud (`--local-cloud`), which CI doesn't start, so no CI job runs it.
 - `cloud/test/assistant.test.ts` (tasks): ids named for their computer, `tasks/get`/`update`/`cancel`, `-32021`, a
   listen stream ended by a pushed completion.
 - End to end (dev, 2026-10-26): a scratch host claimed by the Clerk test user `cloud-e2e+clerk_test@example.com`

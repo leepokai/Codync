@@ -63,7 +63,9 @@ public enum VoiceProvider: String, CaseIterable, Codable, Sendable {
 
     public var voices: [String] {
         switch self {
+        // interface-text-ok: the provider's names for its voices
         case .openAI: ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]
+        // interface-text-ok: the provider's names for its voices
         case .gemini: ["Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"]
         }
     }

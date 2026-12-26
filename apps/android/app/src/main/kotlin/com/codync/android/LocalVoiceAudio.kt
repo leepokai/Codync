@@ -53,7 +53,7 @@ internal class LocalVoiceAudio(private val context: Context, private val picked:
         if (recognition == Recognition.Platform && Build.VERSION.SDK_INT >= 33) {
             if (language !in support.installed) {
                 PlatformSpeech.download(context, language)
-                throw VoiceUnavailable("Android is getting ${PlatformSpeech.name(language)} speech ready on this phone. Try the call again in a few minutes.")
+                throw VoiceUnavailable("Android is getting ${PlatformSpeech.name(language, context.appLocale)} speech ready on this phone. Try the call again in a few minutes.")
             }
             platform = PlatformSpeechInput(context, language, mic)
         } else withContext(Dispatchers.IO) {
@@ -90,7 +90,7 @@ internal class LocalVoiceAudio(private val context: Context, private val picked:
                 callback?.invoke(id, "Couldn't read the reply. Check the installed offline voice.")
             } }
         })
-        return if (platform != null) "${PlatformSpeech.name(language)} · Android speech" else "Offline English · Vosk"
+        return if (platform != null) "${PlatformSpeech.name(language, context.appLocale)} · Android speech" else "Offline English · Vosk"
     }
     override suspend fun listen(generation: Long, events: (VoiceInput) -> Unit) {
         val platform = platform
@@ -126,7 +126,7 @@ internal class LocalVoiceAudio(private val context: Context, private val picked:
         speakingId = id; completion = completed; lastChunk = "codync-$id-${chunks.lastIndex}"
         val written = VoiceLanguages.spoken(text, language)
         // A reply in a language with no installed voice would come out as noise: say what to install instead.
-        val voice = voice(written) ?: throw VoiceUnavailable("Install an offline ${PlatformSpeech.name(written)} voice in Android's text-to-speech settings to hear this reply.")
+        val voice = voice(written) ?: throw VoiceUnavailable("Install an offline ${PlatformSpeech.name(written, context.appLocale)} voice in Android's text-to-speech settings to hear this reply.")
         check(engine.setVoice(voice) == TextToSpeech.SUCCESS)
         check(engine.setSpeechRate(rate) == TextToSpeech.SUCCESS)
         for ((index, chunk) in chunks.withIndex()) {

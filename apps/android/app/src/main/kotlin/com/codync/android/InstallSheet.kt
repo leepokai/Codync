@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -110,9 +109,7 @@ import kotlinx.coroutines.delay
         copied = true
     }
     Column(Modifier.fillMaxSize().background(Palette.background).imePadding()) {
-        ScreenHeader({ BackButton(leave) }, {
-            Text(tr(if (step == "node") "Add Node.js" else "Install"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        })
+        ScreenHeader(if (step == "node") "Add Node.js" else "Install", { BackButton(leave) })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s16), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                 Box(Modifier.size(48.dp).clip(RoundedRectangle(Radius.tile(48.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {

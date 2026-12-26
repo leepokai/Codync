@@ -340,7 +340,6 @@
   padding: 0 var(--space-2) 0 var(--space-10);
   border-radius: var(--radius-pill);
   background: var(--bubble-user);
-  white-space: nowrap;
   font-weight: 600;
 }
 
@@ -357,7 +356,6 @@
 .workflow-history,
 .workflow-run-now {
   flex: none;
-  white-space: nowrap;
 }
 
 .workflow-history {
@@ -407,10 +405,6 @@
 .workflow-title:hover,
 .workflow-title[aria-expanded="true"] {
   background: var(--field);
-}
-
-.workflow-title .truncate {
-  min-width: 0;
 }
 
 .workflow-tools {
@@ -468,7 +462,6 @@
   border-radius: var(--radius-s);
   background: var(--accent-fill);
   color: var(--on-accent);
-  white-space: nowrap;
   transition: opacity var(--hover);
 }
 .workflow-tip-bubble[data-starting-style],
@@ -623,37 +616,28 @@
   flex: 1;
   min-height: 0;
 }
-/* The chat's box is narrow here: each choice gives way (its name cut short) before the mic and send do. */
-.workflow-chat .composer-toolbar-space {
-  display: none;
-}
-.workflow-chat .thread-option {
-  flex: 0 1 auto;
-  min-width: 44px;
-}
-.workflow-chat .thread-option:last-of-type {
-  margin-right: auto;
-}
-.workflow-chat .composer-mic-group,
-.workflow-chat .composer-send {
-  flex-shrink: 0;
-}
-/* Too narrow for their names: each choice shows its picture alone (its name is its tooltip). */
-.workflow-chat {
-  container-type: inline-size;
-}
-@container (max-width: 440px) {
-  .workflow-chat .thread-option > .truncate {
-    display: none;
-  }
-}
-/* A canvas narrowed by the chat: the tools leave the middle for the trailing edge, clear of the zoom, and the add
-   button keeps to one line. */
+/* A canvas narrowed by the chat: the tools leave the middle for the trailing edge, clear of the zoom. */
 .workflows {
   container-type: inline-size;
 }
-.workflow-add {
-  white-space: nowrap;
+/* Too narrow for one line, by the text's size: the title and its switch have a line of their own over the rest. */
+@container (max-width: 38em) {
+  .workflow-hud > .workflow-hud-line {
+    flex-wrap: wrap;
+  }
+  .workflow-title-wrap {
+    order: -2;
+    flex: 1 0 calc(100% - 34px - 2 * var(--space-8));
+  }
+  .workflow-enabled {
+    order: -1;
+  }
+}
+/* History and Run show only their icons. */
+@container (max-width: 46em) {
+  .workflow-hud-label {
+    display: none;
+  }
 }
 @container (max-width: 760px) {
   .workflow-tools {
@@ -668,7 +652,7 @@
   }
 }
 /* Too narrow for the two bars side by side: the tools stand over the zoom, the minimap over the tools
-   (and the pen's row), and History and Run show only their icons. */
+   (and the pen's row). */
 @container (max-width: 640px) {
   .workflow-tools {
     left: 16px;
@@ -680,9 +664,6 @@
   }
   .workflow-minimap {
     bottom: 148px;
-  }
-  .workflow-hud-label {
-    display: none;
   }
 }
 

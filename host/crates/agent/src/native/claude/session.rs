@@ -4,6 +4,7 @@
 
 use super::config::{self, Config};
 use super::launch::{self, Start};
+use super::launch_files::{self, Files};
 use super::process::{Out, Process, Refused};
 use super::{Reader, tool_call};
 use crate::acp::{AUTH_REQUIRED, NO_ANSWER};
@@ -178,7 +179,11 @@ impl Session {
         let cwd = params["cwd"].as_str().map(PathBuf::from).ok_or_else(|| RpcError::new(INVALID_PARAMS, "no cwd"))?;
         let env = launch::env(params);
         let bypass = bypass_allowed(&env);
-        let (process, mut rx) = Process::spawn(bin, &launch::args(id, start, params, bypass), &env, &cwd)?;
+        let mut args = launch::args(id, start, params, bypass);
+        let (files, named) = Files::write(&launch_files::dir(), id, &launch::files(params, bypass))
+            .map_err(|e| RpcError::kind("launch_files", format!("Claude Code didn't start: {e:#}")))?;
+        args.extend(named);
+        let (process, mut rx) = Process::spawn(bin, &args, files, &env, &cwd).map_err(not_started)?;
         let init = match process.control(json!({"subtype": "initialize"})).await {
             Ok(init) => init,
             Err(e) => {
@@ -229,7 +234,7 @@ impl Session {
     /// Runs one turn on `prompt` (ACP content blocks) and answers as `session/prompt` does.
     pub async fn prompt(&self, prompt: &Value) -> Result<Value, RpcError> {
         if self.ended.load(Ordering::Acquire) {
-            return Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended"));
+            return Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended."));
         }
         let uuid = uuid::Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
@@ -255,7 +260,7 @@ impl Session {
             Ok(Ended::Exited(why)) => {
                 Err(RpcError::new(INTERNAL_ERROR, format!("The Claude Code session has ended: {why}")))
             }
-            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended")),
+            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended.")),
         }
     }
 
@@ -568,6 +573,7 @@ impl Session {
         let answer = match request["subtype"].as_str() {
             Some("can_use_tool") => self.permission(request).await,
             Some("elicitation") => self.elicitation(request).await,
+            // interface-text-ok: Claude Code reads it
             other => Err(format!("{} is not supported", other.unwrap_or("this request"))),
         };
         if let Err(e) = self.process.answer(request_id, answer).await {
@@ -746,6 +752,19 @@ async fn start_error(start: Start<'_>, id: &str, e: &anyhow::Error, rx: &mut mps
     RpcError::new(INTERNAL_ERROR, format!("Claude Code didn't start: {e:#}"))
 }
 
+/// The answer to a session whose Claude Code the system didn't start: its own category when the command line is what it
+/// refused (a line break in an argument to a `.cmd`, or more than it takes), which no user can fix.
+fn not_started(e: anyhow::Error) -> RpcError {
+    use std::io::ErrorKind::{ArgumentListTooLong, InvalidFilename, InvalidInput};
+    match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
+        // `InvalidFilename` is what Windows answers to a command line past its limit.
+        Some(ArgumentListTooLong | InvalidFilename | InvalidInput) => {
+            RpcError::kind("launch_arguments", format!("Claude Code didn't start: {e:#}"))
+        }
+        _ => e.into(),
+    }
+}
+
 /// The `/` commands Claude Code's `initialize` answer lists, as `available_commands_update`.
 fn commands(init: &Value) -> Value {
     let listed: Vec<Value> = init["commands"]
@@ -786,6 +805,7 @@ fn permission_options(tool: &str, request: &Value) -> Vec<Value> {
 }
 
 /// Claude Code's answer to `can_use_tool` for the option picked (`None`: the request was cancelled).
+// interface-text-ok: Claude Code reads it
 fn permission_answer(picked: Option<&str>, input: &Value, request: &Value) -> Value {
     let allow = |updates: Option<Value>| {
         let mut answer = json!({"behavior": "allow", "updatedInput": input});
@@ -809,6 +829,20 @@ fn permission_answer(picked: Option<&str>, input: &Value, request: &Value) -> Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_line_the_system_refused_has_a_category_of_its_own() {
+        let kind = |error: std::io::Error| {
+            not_started(anyhow::Error::from(error).context("starting claude.cmd")).data.map(|d| d["errorKind"].clone())
+        };
+        let batch = std::io::Error::new(std::io::ErrorKind::InvalidInput, "batch file arguments are invalid");
+        assert_eq!(kind(batch), Some(json!("launch_arguments")));
+        assert_eq!(kind(std::io::ErrorKind::ArgumentListTooLong.into()), Some(json!("launch_arguments")));
+        // What Windows answers to a command line past its limit (ERROR_FILENAME_EXCED_RANGE).
+        #[cfg(windows)]
+        assert_eq!(kind(std::io::Error::from_raw_os_error(206)), Some(json!("launch_arguments")));
+        assert_eq!(kind(std::io::ErrorKind::NotFound.into()), None);
+    }
 
     #[test]
     fn a_cancelled_turn_ends_at_its_result_with_messages_claude_code_never_read() {

@@ -36,7 +36,7 @@ impl Screen {
             // Started/failed viewers stay registered until their watcher closes the helper.
             self.end_viewers(&mut sessions, |_, v| v.state == ViewerState::Prepared && v.pending_until <= now);
             if sessions.len() >= 32 || sessions.values().filter(|v| v.owner == owner).count() >= 4 {
-                bail!("too many screen sessions; close another screen and try again");
+                bail!("Too many screens are open. Close one and try again.");
             }
             let session = uuid::Uuid::new_v4().to_string();
             let result = json!({"session": session, "iceServers": ice.ice_servers, "expiresAt": ice.expires_at, "trickle": trickle});
@@ -76,10 +76,10 @@ impl Screen {
             let viewer = sessions.get_mut(session).filter(|v| v.owner == owner).context("unknown screen session")?;
             let now = crate::store::now_ms();
             if viewer.expired(now) {
-                bail!("screen connection expired; reconnect to continue");
+                bail!("The screen connection expired. Connect again.");
             }
             if viewer.link_id != link.id {
-                bail!("screen helper changed; reconnect");
+                bail!("The screen helper restarted. Connect again.");
             }
             let trickle = viewer.signaling.is_some();
             if let Some(signaling) = &mut viewer.signaling {
@@ -125,7 +125,7 @@ impl Screen {
         };
         if !accepted || !self.enabled() {
             self.close(session).await?;
-            bail!("screen session closed while connecting");
+            bail!("The screen closed while it was connecting.");
         }
         self.emit();
         Ok(json!({"session": session, "sdp": answered.sdp}))

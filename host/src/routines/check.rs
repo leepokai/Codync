@@ -19,8 +19,11 @@ impl Checked {
     pub(super) fn parse(body: &Value) -> Result<Self> {
         let name = required(body, "name")?.trim();
         let instruction = required(body, "instruction")?.trim();
-        if name.is_empty() || name.len() > 200 || instruction.is_empty() || instruction.len() > 32_000 {
-            bail!("routine name or instruction is empty or too long");
+        if name.is_empty() || instruction.is_empty() {
+            bail!("A routine needs a name and instructions.");
+        }
+        if name.len() > 200 || instruction.len() > 32_000 {
+            bail!("The routine's name or instructions are too long.");
         }
         let triggers: Vec<Trigger> = if let Some(draft) = body.get("schedule") {
             serde_json::from_value::<ScheduleDraft>(draft.clone()).context("invalid schedule")?.triggers()?
@@ -28,7 +31,7 @@ impl Checked {
             serde_json::from_value(body["triggers"].clone()).context("invalid triggers")?
         };
         if triggers.is_empty() || triggers.len() > 20 {
-            bail!("a routine requires 1 to 20 triggers");
+            bail!("A routine takes 1 to 20 triggers.");
         }
         let timeout = body
             .get("timeoutSeconds")
@@ -63,7 +66,7 @@ impl Folder {
             Self::Keep => Ok(old),
             Self::Bots => Ok(None),
             Self::Path(path) if old.as_ref() == Some(&path) || std::path::Path::new(&path).is_dir() => Ok(Some(path)),
-            Self::Path(_) => bail!("folder must be the full path of an existing folder"),
+            Self::Path(path) => bail!("There's no folder {path} on this computer."),
         }
     }
 }
@@ -73,7 +76,7 @@ fn folder(body: &Value) -> Result<Folder> {
     let Some(value) = body.get("folder") else { return Ok(Folder::Keep) };
     let Some(path) = value.as_str().filter(|p| !p.trim().is_empty()) else { return Ok(Folder::Bots) };
     if !std::path::Path::new(path).is_absolute() {
-        bail!("folder must be the full path of an existing folder");
+        bail!("Enter the full path of a folder.");
     }
     Ok(Folder::Path(path.to_owned()))
 }

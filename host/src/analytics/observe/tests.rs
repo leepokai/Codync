@@ -771,7 +771,7 @@ fn a_thread_rename_reports_the_names_length_never_the_name() {
     let (event, p) = observe(&Caller::Local, "renameWork", &b).expect("tracked");
     assert_eq!(event, Event::ThreadRenamed);
     let renamed = Value::Object(answered(event, p.clone(), &json!({})).expect("reported"));
-    assert_eq!(renamed, json!({"client": "local", "length": 11, "outcome": "renamed"}));
+    assert_eq!(renamed, json!({"client": "local", "length": 11, "by": "user", "outcome": "renamed"}));
     let refused = crate::chat::work::ThreadRefused::error("empty", "a thread's name can't be empty");
     let (_, p) = failed(event, p, &refused).expect("reported");
     assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("empty")));

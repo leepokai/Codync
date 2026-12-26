@@ -20,40 +20,50 @@ struct PanelMenus: View {
     var locked: String?
 
     var body: some View {
-        if let locked, compaction != nil || mode != nil {
+        if summarizes || mode != nil || readOnly {
             VStack(alignment: .leading, spacing: Space.s4) {
-                HStack(spacing: Space.s8) {
-                    Spacer(minLength: 0)
-                    if let compaction {
-                        CompactionValue(selection: compaction.wrappedValue, own: bot?.agentCompactSize).fixedSize()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.s8) {
                         Spacer(minLength: 0)
+                        if summarizes {
+                            summarizing
+                            Spacer(minLength: 0)
+                        }
+                        permissions
                     }
-                    if let mode { ModeValue(mode: mode.wrappedValue, catalog: catalog) }
+                    VStack(alignment: .trailing, spacing: 0) {
+                        summarizing
+                        permissions
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                Text(L10n.tr(locked)).font(.caption).foregroundStyle(Palette.secondary)
+                if let locked { Text(L10n.tr(locked)).font(.caption).foregroundStyle(Palette.secondary) }
             }
-        } else if compaction != nil || switches || mode != nil || readOnly {
-            HStack(spacing: Space.s8) {
-                Spacer(minLength: 0)
-                if compaction != nil || switches {
-                    CompactionPicker(selection: compaction, range: bot?.compactionTokens, own: bot?.agentCompactSize,
-                                     settings: botSettings, bot: bot)
-                        .fixedSize()
-                    Spacer(minLength: 0)
-                }
-                if readOnly {
-                    Label(L10n.tr("Read only"), systemImage: "lock")
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.secondary)
-                        .frame(minHeight: 32)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(L10n.tr("Permissions"))
-                        .accessibilityValue(L10n.tr("Read only"))
-                        .accessibilityIdentifier("plan-permissions")
-                } else if let mode {
-                    ModeMenu(mode: mode, catalog: catalog)
-                }
-            }
+        }
+    }
+
+    private var summarizes: Bool { compaction != nil || switches }
+
+    @ViewBuilder private var summarizing: some View {
+        if locked == nil, summarizes {
+            CompactionPicker(selection: compaction, range: bot?.compactionTokens, own: bot?.agentCompactSize, settings: botSettings, bot: bot)
+        } else if let compaction {
+            CompactionValue(selection: compaction.wrappedValue, own: bot?.agentCompactSize)
+        }
+    }
+
+    @ViewBuilder private var permissions: some View {
+        if readOnly {
+            Label(L10n.tr("Read only"), systemImage: "lock")
+                .font(.subheadline)
+                .foregroundStyle(Palette.secondary)
+                .frame(minHeight: 32)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(L10n.tr("Permissions"))
+                .accessibilityValue(L10n.tr("Read only"))
+                .accessibilityIdentifier("plan-permissions")
+        } else if let mode {
+            if locked == nil { ModeMenu(mode: mode, catalog: catalog) } else { ModeValue(mode: mode.wrappedValue, catalog: catalog) }
         }
     }
 

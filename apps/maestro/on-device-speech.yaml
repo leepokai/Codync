@@ -52,6 +52,30 @@ onFlowComplete:
           visible: "Dictate"
           timeout: 10000
       - assertVisible: "First: Run the tests again\\."
+      # X takes the words back out, and leaves what was typed.
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+            "-liveActivitiesEnabled": "<false/>"
+            "-speechStandIn": "words"
+      - extendedWaitUntil:
+          visible: ${output.bot.name}
+          timeout: 60000
+      - tapOn: ${output.bot.name}
+      - tapOn: "Ask ${output.bot.name}"
+      - inputText: "Second:"
+      - tapOn: "Dictate"
+      - extendedWaitUntil:
+          visible: "Second: Run the tests again\\."
+          timeout: 20000
+      - tapOn: "Discard dictation"
+      - assertVisible: "Second:"
+      - assertVisible: "Dictate"
+      - takeScreenshot: on-device-speech-discarded
+      # An empty box again, whose button calls.
+      - eraseText: 10
+      - assertVisible: "Ask ${output.bot.name}"
       # A call sends what's said: the reply is read aloud, and the call's conversation has the words.
       - launchApp:
           appId: com.pokai.Codync.ios.dev
@@ -86,10 +110,9 @@ onFlowComplete:
           timeout: 60000
       - tapOn: ${output.bot.name}
       - tapOn: "Dictate"
-      - assertVisible: "Getting ready…"
       - assertVisible: "Getting ready… 42%"
       - takeScreenshot: on-device-speech-download
-      - tapOn: "Cancel"
+      - tapOn: "Discard dictation"
       - assertVisible: "Dictate"
       - assertNotVisible: "Getting ready….*"
       - tapOn: "Call"

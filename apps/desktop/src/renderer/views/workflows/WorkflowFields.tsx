@@ -62,10 +62,11 @@ function Area({ label, value, placeholder, rows = 3, readOnly, onChange }: { lab
 }
 
 function Tones({ value, readOnly, onChange }: { value: string; readOnly: boolean; onChange: (tone: string) => void }) {
+  const tr = useTr()
   return (
     <HStack gap={6}>
       {NOTE_TONES.map((tone) => (
-        <ToggleAction key={tone} type="button" className={`workflow-swatch tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tone} pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
+        <ToggleAction key={tone} type="button" className={`workflow-swatch tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tr(tone[0].toUpperCase() + tone.slice(1))} pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
       ))}
     </HStack>
   )
@@ -232,13 +233,13 @@ function AgentFields({ node, readOnly, patch }: { node: Node; readOnly: boolean;
   return (
     <VStack gap={8}>
       <Area label="Task" rows={2} placeholder="Tell the assistant what to do" value={fieldString(node.fields, 'task')} readOnly={readOnly} onChange={(task) => patch({ task })} />
-      <HStack className="workflow-agent-row" gap={6} shrink>
+      <HStack className="workflow-agent-row" gap={6}>
         <ChoicePicker
           selection={botId}
           options={bots.map((item) => ({ id: item.id, label: item.name, leading: <BotAvatar bot={item} size={16} animated={false} /> }))}
           onChange={(id) => patch({ botId: id })}
         />
-        {model ? <Text className="workflow-model" size="caption" truncate title={model}>{model}</Text> : null}
+        {model ? <Text className="workflow-model" size="caption" truncate>{model}</Text> : null}
       </HStack>
       {!bot ? <Text size="caption" tone="secondary">{tr('Choose a bot')}</Text> : null}
     </VStack>

@@ -1,19 +1,24 @@
 //! What an approval card shows of the request it asks about: all of it, each thing once. The user answers on what the
 //! card says, so nothing is left out unless it is past [`tool_input::MAX_CARD`], and then the card says how much.
 
+use super::script_call;
 use super::tool_entry::{calls, merge_tool_content};
 use super::tool_input;
 use super::updates::permission_card;
 use codync_agent::acp::Permission;
 use codync_agent::events::{ToolCall, ToolContent};
+use codync_agent::mcp_names::Renamed;
 use codync_network::Access;
 use serde_json::{Map, Value, json};
 
 /// The approval card of a request that is on no entry of the bot's own (a side agent's, `chat::side`): its data, and
 /// whether some of the request didn't fit.
 pub(crate) fn card(permission: &Permission, title: &str, cwd: &str, held: Access) -> (Value, bool) {
-    let mut card = permission_card(permission, title, cwd, held);
-    let cut = complete(&mut card, &permission.tool, None);
+    let action = permission.script.as_ref().and_then(|call| call.action.as_deref());
+    let asked = script_call::asked(permission.clone(), &Renamed::new());
+    let mut card = permission_card(&asked, action.unwrap_or(title), cwd, held);
+    let cut = complete(&mut card, &asked.tool, None);
+    script_call::complete(&mut card, &asked, None);
     (card, cut)
 }
 

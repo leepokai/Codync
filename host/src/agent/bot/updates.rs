@@ -7,7 +7,7 @@ use super::tool_entry::{
 };
 use super::tool_label::ToolLabel;
 use super::turn::tool_open;
-use super::{Actor, Adapter, NETWORK, Reacted, Seg, SegKind, approval_request};
+use super::{Actor, Adapter, NETWORK, Reacted, Seg, SegKind, approval_request, script_call};
 use crate::agent::elicitation::Declined;
 use crate::agent::project_settings;
 use crate::analytics::{Citations, CitedVia};
@@ -323,6 +323,7 @@ impl Actor {
             let _ = request.choose(Some(option)).await;
             return;
         }
+        let permission = script_call::asked(permission, self.renamed());
         let tool = &permission.tool;
         let title = tool.title.clone().filter(|t| !t.is_empty()).or_else(|| {
             let eid = self.tools.get(&tool.id)?;
@@ -332,12 +333,20 @@ impl Actor {
         let title = title.unwrap_or_else(|| ToolLabel::UNNAMED.into());
         let held = self.hub.ceilings.access(&self.cfg.id);
         let mut data = permission_card(&permission, &title, &self.cfg.cwd, held);
+        // What a request sent again after a host restart is known by (`kept_cards`).
+        data["request"] = request.id().to_string().into();
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);
-        let running = self.tools.get(&tool.id).and_then(|id| self.hub.store.entry(id)).map(|e| e.data);
-        if approval_request::complete(&mut data, tool, running.as_ref()) {
+        let script = permission.script.as_ref();
+        let running = script.and_then(|call| call.script.as_ref()).unwrap_or(&tool.id);
+        let running = self.tools.get(running).and_then(|id| self.hub.store.entry(id)).map(|e| e.data);
+        // A script's own entry holds the changes its earlier calls made, which this request isn't about.
+        if approval_request::complete(&mut data, tool, running.as_ref().filter(|_| script.is_none())) {
             crate::analytics::approval_cut(&self.hub, &self.cfg.backend);
+        }
+        if let Some(told) = script_call::complete(&mut data, &permission, running.as_ref().map(|e| &e["input"])) {
+            crate::analytics::approval_in_script(&self.hub, &self.cfg.backend, told);
         }
         if unnamed && data["tool"].is_null() {
             data["tool"] = json!(ToolLabel::unnamed());
@@ -837,6 +846,50 @@ mod tests {
         assert_eq!(told.len(), 1, "{told:?}");
         assert_eq!(told[0]["properties"]["agent"], actor.cfg.backend);
         assert_eq!(told[0]["properties"]["reason"], "ambiguous");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Several requests can wait on one tool call (a script's calls each ask on the script's): sent again to the next
+    /// host, each comes back to its own card, and one no card was shown for gets a new one.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn requests_on_the_same_call_come_back_to_their_own_cards() {
+        use crate::agent::bot::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use crate::store::EntryKind;
+        use codync_agent::acp::Acp;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-same-call-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("same-call", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        let mut kept = vec![];
+        for id in ["2", "1"] {
+            let card = json!({"status": "pending", "toolCallId": "script", "request": id, "options": []});
+            kept.push(actor.hub.add_entry(&actor.lane.clone(), EntryKind::Permission, 1, &card).expect("a card").id);
+        }
+        actor.keep_cards(&kept);
+        let asks: String = [1, 2, 3]
+            .map(|id| {
+                let params = json!({"sessionId": SID, "toolCall": {"toolCallId": "script"}, "options": []});
+                let ask = json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": params});
+                format!("{ask}\n")
+            })
+            .concat();
+        let file = dir.join("asks.jsonl");
+        std::fs::write(&file, asks).expect("written");
+        let (_agent, mut asked) =
+            Acp::spawn(&format!("cat '{}' -", file.display()), &actor.cfg.cwd, &[]).expect("it starts");
+        for _ in 0..3 {
+            actor.on_incoming(asked.recv().await).await;
+        }
+
+        let on = |card: &String| actor.perms.get(card).map(|request| request.id().to_string());
+        assert_eq!(kept.iter().map(on).collect::<Vec<_>>(), [Some("2".into()), Some("1".into())]);
+        assert_eq!(actor.perms.len(), 3, "the third has a card of its own");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

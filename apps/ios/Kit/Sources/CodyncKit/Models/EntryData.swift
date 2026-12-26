@@ -49,6 +49,9 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var input: JSONValue?
     /// permission: the whole arguments, without what the card's command and changes already say (host 2.65.0+).
     public var arguments: JSONValue?
+    /// permission: what the host says about the request, a line each, in English for the app to translate: that the
+    /// agent didn't say which action of its script asks (host 2.66.0+).
+    public var note: String?
     /// tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the
     /// working steps; `nil` from a host older than 2.25.0.
     public var bookkeeping: Bool?

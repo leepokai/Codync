@@ -1,0 +1,41 @@
+# Two approval cards of one script: the first says only the script, so it shows it whole and that the agent doesn't say
+# which action asks; the second says its command and nothing of the script. Both phones, already paired to the isolated
+# dev host, in English.
+# Env: HOST_PORT, HOST_TOKEN and FAKE_AGENT (absolute path to host/tests/fixtures/script_call_agent.py). No production
+# endpoint or clearState.
+#   node tools/maestro-run.mjs --tags script-approval   (passes -e FAKE_AGENT="$PWD/host/tests/fixtures/script_call_agent.py")
+appId: com.pokai.Codync.ios.dev
+tags:
+  - script-approval
+onFlowComplete:
+  - runScript:
+      file: waiting-approval.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: waiting-approval.js
+- runFlow: subflows/bot-list.yaml
+- runScript:
+    file: waiting-approval.js
+    env:
+      SEND: "true"
+- extendedWaitUntil:
+    visible: ".*Needs approval.*"
+    timeout: 60000
+- tapOn: "${output.bot.name}.*"
+- extendedWaitUntil:
+    visible: "The agent doesn't say which action in this script(.|\n)*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: script-untold
+- tapOn: "Allow once"
+- extendedWaitUntil:
+    visible: "rm old-notes.txt"
+    timeout: 20000
+- assertNotVisible: "The agent doesn't say which action in this script(.|\n)*"
+- waitForAnimationToEnd
+- takeScreenshot: script-told
+- tapOn: "Reject"
+- extendedWaitUntil:
+    visible: "Answered: once, reject"
+    timeout: 20000

@@ -113,6 +113,8 @@ internal val Entry.takesOwnWords: Boolean
             d.toolParams?.let { ParamRows(it) }
             // One of Codync's own cards (`actionKind`) says it in the app's language, an agent's request as it came.
             requestDetail(d.text("detail"))?.let { CodeBox(if (d.text("actionKind") == null) it else tr(it)) }
+            // What the host says about it: that the agent didn't say which action of its script asks (host 2.66.0+).
+            d.text("note")?.let { Text(tr(it), style = Type.subheadline, color = Palette.text) }
         }
         WorkThreadLine(entry, Modifier.padding(horizontal = Space.s8))
         if (pending) {

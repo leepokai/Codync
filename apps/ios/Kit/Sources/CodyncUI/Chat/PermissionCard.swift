@@ -101,6 +101,9 @@ struct PermissionCard: View {
             ForEach(d.diffs ?? [], id: \.self) { DiffView(diff: $0) }
             if let params = d.toolParams { ToolParams(params: params) }
             if let detail = Request.detail(d) { CodeBox(text: detail) }
+            if let note = d.note {
+                Text(L10n.tr(note)).font(.subheadline).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

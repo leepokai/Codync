@@ -13,6 +13,17 @@ The card shows the command, each file's patch and the arguments, with [credentia
 - **The one limit** is 64 KB a part (`MAX_CARD`). Past it the part ends in how many lines or characters are left out, and `approval_cut` is sent. A step's own output and patches stay cut at 6,000 bytes, and say so.
 - **Clients cut nothing.** Each part is as tall as its words, wrapped, up to 320 points, then scrolls inside the card with **Scroll to see all of it** under it (`WholeBox` on the desktop, iOS and Android). The terminal draws the card in full, with a line over the answers that counts what is above.
 
+## A call a script made
+
+OpenCode's Code Mode runs a script in one tool call (`execute`), and each call the script makes asks by itself, on the script's call. The host shows what the agent says of the call and never works it out from the script (`host/src/agent/bot/script_call.rs`):
+
+- **The agent says the call** (what it does and with what): the card is that call's, with its title, command and arguments, and not the script's.
+- **It sends the change to a file**: the card shows the change, with the script among its arguments.
+- **It says less**: the card shows the whole script, the files the request names, and a `note` that the agent doesn't say which action it is asking about; where the agent offers to always allow it, also that this covers later calls of that action. The agent's own answers stay as it offers them.
+- **A script that is only one call of a tool of Codync's** reads as that tool.
+
+Each request has a card of its own, answered by itself. The card keeps the request's JSON-RPC id (`request`), so after a host restart each request comes back to its own card though several share a `toolCallId` (`kept_cards.rs`). What OpenCode sends, and the two formats proposed upstream: [OpenCode](../../upstream-agents/opencode.md#code-mode-approvals).
+
 ## The call's output
 
 A card carries the id of the call it asks about (`toolCallId`), whose tool entry holds what the call returned.

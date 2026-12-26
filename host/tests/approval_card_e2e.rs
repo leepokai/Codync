@@ -25,3 +25,38 @@ async fn a_waiting_card_holds_the_whole_command_and_change() {
     assert_eq!((patch.lines().count(), patch.lines().last()), (1000, Some("+last-changed-line")));
     assert_eq!(card["arguments"], json!({"description": "Rebuild the sample notes", "timeout": 90}));
 }
+
+/// Two calls of one script ask on the script's own tool call: the first request says only the script, the second which
+/// call it is. Each has a card of its own, answered by itself.
+#[tokio::test]
+async fn each_call_of_a_script_has_a_card_that_says_it_or_that_it_isnt_said() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Scripts", "script_call_agent.py", "").await;
+    host.call("send", json!({"botId": bot, "text": "run it", "clientNonce": "n-1"})).await;
+    let mut cards = vec![];
+    for answer in ["once", "reject"] {
+        common::eventually("the next card waits", Duration::from_secs(30), async || {
+            let history = host.call("history", json!({"botId": bot})).await;
+            let entries = history["entries"].as_array().expect("history lists entries");
+            let card = entries.iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending");
+            cards.extend(card.cloned());
+            card.is_some()
+        })
+        .await;
+        let card = cards.last().expect("a card");
+        host.call("respondPermission", json!({"entryId": card["id"], "optionId": answer})).await;
+    }
+    common::eventually("each answer went to its own call", Duration::from_secs(30), async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        history["entries"].to_string().contains("Answered: once, reject")
+    })
+    .await;
+    let (untold, told) = (&cards[0]["data"], &cards[1]["data"]);
+    assert!(untold["note"].as_str().expect("a note").contains("doesn't say which action"));
+    assert!(untold["arguments"]["code"].as_str().expect("the script").ends_with("return notes;"));
+    assert_eq!((&told["command"], &told["note"]), (&json!("rm old-notes.txt"), &Value::Null));
+    assert_eq!(told["arguments"], json!({}), "the script isn't what it asks about");
+}

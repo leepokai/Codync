@@ -22,10 +22,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotComputerChange
+import com.codync.android.core.BotComputers
 import com.codync.android.core.LinkState
 import com.codync.android.core.OtherComputer
 import com.codync.android.core.OtherComputersState
 import com.codync.android.core.RemoteJob
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -90,7 +92,7 @@ import kotlinx.coroutines.launch
                         else -> Column(verticalArrangement = Arrangement.spacedBy(Space.s16)) {
                             // Keyed by name: a row's prompt and its typed folder stay with its computer when the list changes.
                             for (computer in now.computers.computers) key(computer.computer) {
-                                OtherComputerRow(computer, change = { change(it, computer.computer) }, stop = { stop(it, computer.computer) })
+                                OtherComputerRow(computer, cloudWarning(now.computers, state), change = { change(it, computer.computer) }, stop = { stop(it, computer.computer) })
                             }
                         }
                     }
@@ -99,4 +101,16 @@ import kotlinx.coroutines.launch
         }
     }
     state.network?.let { view -> CodyncSheet(showingNetwork, { showingNetwork = false }) { NetworkSheet(view, store) } }
+}
+
+/** What to know before a bot of a cloud computer gets access to another one, in the words of that computer's own Allow
+ *  card; null on the user's own computer. */
+@Composable private fun cloudWarning(computers: BotComputers, state: AppState): String? {
+    val hosting = state.cloudHosting
+    if (!computers.cloud && hosting == null) return null
+    val provider = hosting?.providerName
+        ?: return fill(tr("{computer} is a cloud computer. Its provider could use this access too, not only your bot: allow it only if you trust them."),
+            "computer" to state.hostName)
+    return fill(tr("{computer} is a cloud computer at {provider}. {provider} could use this access too, not only your bot: allow it only if you trust them."),
+        "computer" to state.hostName, "provider" to provider)
 }

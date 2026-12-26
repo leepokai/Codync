@@ -96,13 +96,15 @@ impl Other {
 pub struct Others {
     /// This computer is in a network: without one there is nothing to list.
     pub in_network: bool,
+    /// This computer is a cloud computer: its provider could use what its bots get elsewhere.
+    pub cloud: bool,
     pub computers: Vec<Other>,
 }
 
 impl Others {
     pub fn parse(v: &Value) -> Self {
         let computers = v["computers"].as_array().into_iter().flatten().filter_map(Other::parse).collect();
-        Self { in_network: v["inNetwork"] == true, computers }
+        Self { in_network: v["inNetwork"] == true, cloud: v["cloud"] == true, computers }
     }
 }
 
@@ -216,6 +218,12 @@ impl Grant {
             Self::Screen => a.screen,
         }
     }
+}
+
+/// Whether the `setBotComputer` change `body` asks that computer for more: a toggle turned on or its sandbox off.
+/// (Folders are added in Add folder, which warns itself.)
+pub fn asks_more(body: &Value) -> bool {
+    [Grant::Files, Grant::Shell, Grant::Screen].iter().any(|g| body[g.key()] == true) || body["sandbox"] == "off"
 }
 
 /// `setBotComputer` for one toggle flipped: only the key that changes (the host keeps the rest).

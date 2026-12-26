@@ -68,6 +68,8 @@ you put there (code, agent sign-ins, keys). A cloud computer's provider and anyo
 
 - Give a cloud computer, or any computer other people can run code on, **Ask** or **Deny**. Prefer Deny when you
   don't need its bots to ask yours anything.
+- Give a cloud computer's bots files, shell or the screen of another computer only when you trust its provider with it;
+  Codync [reminds you](../features/remote-computers/cloud-computers.md).
 - Keep secrets out of the folders of bots other computers can reach, or turn **Offered to the network** off in those
   bots' settings.
 - Keep Allow for computers only you use.
@@ -75,5 +77,5 @@ you put there (code, agent sign-ins, keys). A cloud computer's provider and anyo
   expect.
 - Keep every computer in the network on the current Codync.
 
-What's planned next (a session of its own per sender, cloud computers capped at Ask, a level per cloud assistant):
+What's planned next (a session of its own per sender, a level per cloud assistant):
 [requests from other computers](../plans/network-request-trust.md).

@@ -176,14 +176,17 @@ sealed interface OtherComputersState {
 }
 
 /** `botComputers`'s answer: whether this computer is in a network at all, and the bot's other computers. */
-data class BotComputers(val inNetwork: Boolean = false, val computers: List<OtherComputer> = emptyList()) {
+data class BotComputers(val inNetwork: Boolean = false, val computers: List<OtherComputer> = emptyList(),
+    /** This computer is a cloud computer, as it says; the account's own list says it too. */
+    val cloud: Boolean = false) {
     /** The computers a new thread's folder may be on, in the order listed. */
     val folderComputers: List<OtherComputer> get() = computers.filter { it.holdsFolders }
 
     companion object {
         fun decode(value: JsonElement?): BotComputers {
             val fields = value as? JsonObject ?: return BotComputers()
-            return BotComputers(fields.flag("inNetwork"), (fields["computers"] as? JsonArray).orEmpty().mapNotNull(OtherComputer::decode))
+            return BotComputers(fields.flag("inNetwork"), (fields["computers"] as? JsonArray).orEmpty().mapNotNull(OtherComputer::decode),
+                fields.flag("cloud"))
         }
     }
 }
@@ -194,6 +197,10 @@ data class BotComputers(val inNetwork: Boolean = false, val computers: List<Othe
  */
 data class BotComputerChange(val on: Boolean, val files: Boolean? = null, val shell: Boolean? = null, val screen: Boolean? = null,
     val folders: List<String>? = null, val sandbox: RemoteSandbox? = null) {
+    /** Whether it asks that computer for more: a toggle turned on, or its sandbox off. (Adding a folder asks in its own
+     * prompt, which carries the warning.) */
+    val asksMore: Boolean get() = files == true || shell == true || screen == true || sandbox == RemoteSandbox.Off
+
     fun body(botId: String, computer: String): JsonObject = buildJsonObject {
         put("botId", botId)
         put("computer", computer)

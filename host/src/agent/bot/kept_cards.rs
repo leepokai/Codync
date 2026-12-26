@@ -1,8 +1,8 @@
 //! The cards an agent's own requests left waiting as the last host stopped (`Kept::cards`): the next host keeps them
-//! open, and when the shim sends a request again it comes back to its card (a permission by its `toolCallId`, a
-//! question by its parameters) before the bot's mode or a ceiling could answer it, so no second card shows and nothing
-//! is approved by itself. A card no request comes back for soon after the take-over expires, and so does every one
-//! when the take-over fails.
+//! open, and when the shim sends a request again it comes back to its card (a permission by its JSON-RPC id, as several
+//! can wait on one tool call, a question by its parameters) before the bot's mode or a ceiling could answer it, so no
+//! second card shows and nothing is approved by itself. A card no request comes back for soon after the take-over
+//! expires, and so does every one when the take-over fails.
 
 use super::Actor;
 use crate::analytics::{CardKind, KeptCard};
@@ -43,6 +43,14 @@ pub(super) fn request_key(params: &Value) -> String {
         let _ = write!(s, "{b:02x}");
         s
     })
+}
+
+/// Whether `request`, for the tool call `tool`, is the one the permission `card` was shown for. A card from before
+/// 2.66.0 kept only the call.
+fn asked_on(card: &Entry, request: &Request, tool: &str) -> bool {
+    card.kind == EntryKind::Permission.as_str()
+        && card.data["toolCallId"] == tool
+        && (card.data["request"].is_null() || card.data["request"].as_str() == Some(&request.id().to_string()))
 }
 
 impl Actor {
@@ -109,10 +117,7 @@ impl Actor {
     /// it is handed back when it has none.
     pub(super) async fn bind_kept_permission(&mut self, request: Request, permission: &Permission) -> Option<Request> {
         let tool = permission.tool.id.as_str();
-        let Some(card) = self.take_kept(|e| e.kind == EntryKind::Permission.as_str() && e.data["toolCallId"] == tool)
-        else {
-            return Some(request);
-        };
+        let Some(card) = self.take_kept(|e| asked_on(e, &request, tool)) else { return Some(request) };
         let title = card.data["tool"]["title"].as_str().or_else(|| card.data["title"].as_str()).unwrap_or_default();
         let activity = format!("Needs approval: {title}");
         self.hub.set_runtime(&self.cfg.id, |r| {

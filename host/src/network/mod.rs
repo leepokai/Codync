@@ -11,6 +11,7 @@
 pub mod addresses;
 mod api;
 pub mod calls;
+pub mod cloud;
 mod handles;
 pub(crate) mod saved;
 pub mod sessions;
@@ -18,7 +19,7 @@ pub mod sessions;
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, anyhow, bail};
-use codync_network::{Address, Agent, AgentKind, Connector, Node, Peer, Reach};
+use codync_network::{Address, Agent, AgentKind, CloudMember, Connector, Node, Peer, Reach};
 use serde_json::json;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -378,12 +379,20 @@ async fn keep_members(hub: &Hub, slot: &Slot) {
 
 /// Starts one network's node and takes it in.
 async fn boot(hub: &Arc<Hub>, saved: &saved::Saved) -> Result<Slot> {
-    let (node, inbox) = start_node(saved).await?;
+    let (node, inbox) = start_node(hub, saved).await?;
     Ok(take_in(hub, saved, node, inbox))
 }
 
-async fn start_node(saved: &saved::Saved) -> Result<(Node, tokio::sync::mpsc::Receiver<codync_network::Message>)> {
-    Node::start(&saved::dir(&saved.id), &saved.connector).await.context("couldn't start the network")
+async fn start_node(
+    hub: &Hub,
+    saved: &saved::Saved,
+) -> Result<(Node, tokio::sync::mpsc::Receiver<codync_network::Message>)> {
+    let (node, inbox) =
+        Node::start(&saved::dir(&saved.id), &saved.connector).await.context("couldn't start the network")?;
+    // Before its first hello, which tells the others.
+    let own = crate::remote::managed::is_managed(&hub.store).then(|| CloudMember { id: node.id(), provider: None });
+    node.set_clouds(saved.clouds.iter().cloned().chain(own).collect());
+    Ok((node, inbox))
 }
 
 /// A started node becomes one of this computer's networks: its rules and name, what this computer
@@ -422,6 +431,9 @@ async fn watch(hub: Arc<Hub>, network: String, mut changes: tokio::sync::watch::
         // Its slot, looked up each time: holding it would keep the node, and this loop, alive after leaving.
         if let Ok(slot) = hub.network.slot(Some(&network)) {
             crate::remote_work::prune(&hub, &network, Some(&slot));
+            // The saved networks have one writer at a time.
+            let _one = hub.network.changing.lock().await;
+            cloud::keep(&hub, &slot);
         }
         emit(&hub);
     }

@@ -4,7 +4,7 @@ import type { TextMenuTarget } from '@shared/ipc'
 import { AnchoredMenu } from '../components/Menu'
 import { borrowFocus } from '../lib/borrow-focus'
 import { analytics } from '../store/analytics'
-import { textMenuItems } from './text-menu'
+import { terminalMenuItems, textMenuItems } from './text-menu'
 
 /** Puts `word` in the misspelled one's place, which the right-click selected: one typed edit, so Undo takes it back. */
 function replaceSelected(misspelled: string, word: string) {
@@ -16,15 +16,15 @@ function replaceSelected(misspelled: string, word: string) {
 
 /**
  * The right-click menu of every text field in the window. The main process tells what the click found
- * (`main/text-menu.ts`); what is picked acts on the field once it has the focus back. Not over a terminal, whose field
- * only takes its keys.
+ * (`main/text-menu.ts`); what is picked acts on the field once it has the focus back. A terminal's offers Copy (what is
+ * selected in it) and Paste.
  */
 export function TextMenu() {
   const [at, setAt] = useState<{ target: TextMenuTarget; field: HTMLElement } | null>(null)
   const [open, setOpen] = useState(false)
   useEffect(() => window.codync.textMenu.onOpen((target) => {
     const field = document.activeElement
-    if (!(field instanceof HTMLElement) || field.closest('.xterm')) return
+    if (!(field instanceof HTMLElement)) return
     borrowFocus(field, '.text-menu')
     setAt({ target, field })
     setOpen(true)
@@ -51,7 +51,7 @@ export function TextMenu() {
       point={target}
       over={field}
       className="text-menu"
-      items={() => textMenuItems(target, {
+      items={() => (field.closest('.xterm') ? terminalMenuItems : textMenuItems)(target, {
         replace: (word) => void pick('suggestion', () => replaceSelected(target.misspelled, word)),
         learn: () => void pick('learn', () => window.codync.textMenu.learn(target.misspelled)),
         edit: (command) => void pick(command, () => {

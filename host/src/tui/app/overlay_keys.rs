@@ -160,6 +160,7 @@ impl App {
                                 After::Sheet(Reply::Workflow(super::super::manage::WorkflowReply::Deleted)),
                             );
                         }
+                        ConfirmAct::CloudAccess(body) => self.cloud_access_confirmed(body),
                         ConfirmAct::AppsBare(id) => self.set_sandbox(id, &json!({"isolateApps": false})),
                         ConfirmAct::RejectWorkflowStep(id) => {
                             self.call("decideWorkflowStep", json!({"stepId": id, "approved": false}), changed);

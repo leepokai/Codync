@@ -180,4 +180,10 @@ class BotComputersTest {
         assertEquals("lead on laptop", ScreenState.decode(Json.parseToJsonElement(
             """{"agentBot": "lead@k9", "agentName": "lead on laptop"}""").jsonObject).agentShown(bots))
     }
+
+    @Test fun `a cloud computer's bot gets more only after its warning`() {
+        assertTrue(BotComputers.decode(Json.parseToJsonElement("""{"inNetwork": true, "cloud": true}""")).cloud)
+        assertTrue(BotComputerChange(on = true, shell = true).asksMore && BotComputerChange.sandbox(false).asksMore)
+        assertFalse(BotComputerChange(on = true, files = false).asksMore || BotComputerChange.sandbox(true).asksMore || BotComputerChange(on = false).asksMore)
+    }
 }

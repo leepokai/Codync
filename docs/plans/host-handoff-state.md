@@ -227,8 +227,8 @@ actions(id TEXT PRIMARY KEY, bot TEXT, call TEXT UNIQUE, kind TEXT, version INTE
 - **The agent's own permission requests and questions** stay with the shim, which sends them again to the next host
   (they are not rows: the shim already holds the request, and storing it would be a second copy). The cards the leaving
   host records (`Kept::cards`) stay `pending` at start; when the shim sends a request again, the new host matches it to
-  its card by `toolCallId` (a question: by its JSON-RPC params) and binds it, **before** the bot's mode or ceiling may
-  answer it, so no new card appears and no request is approved by itself. A card no request comes back for once the
+  its card by its JSON-RPC id and `toolCallId` (a question: by its params) and binds it, **before** the bot's mode
+  or ceiling may answer it, so no new card appears and no request is approved by itself. A card no request comes back for once the
   take-over is done, or a take-over that fails, expires with the reason.
 - **`request_decision` cards** have no live caller (the call returns at once), so they stop being expired at start:
   the bot's actor takes back its open card from the chat when it starts (`open_card`), and a press answers it as its
@@ -354,9 +354,9 @@ Each phase is its own PR into `dev`, through after-code-change.
    share its tests.
    - The agent's own cards stay open at start when their agent is kept (`Adoptions::cards`); the re-sent request
      binds to its card in `agent/bot/kept_cards.rs` before `approves_agent_requests` or a ceiling may answer it (a
-     permission by `toolCallId`, a question by a hash of its parameters kept on the card as `request`). A card no
-     request comes back to within 10 s of the take-over expires, and so do all of them on a failed or unclaimed
-     take-over (`card_kept` replaces `card_asked_again`). A kept actor that stops again leaves its cards open
+     permission by `toolCallId` and its JSON-RPC id, a question by a hash of its parameters, each kept on the card as
+     `request`). A card no request comes back to within 10 s of the take-over expires, and so do all of them on a
+     failed or unclaimed take-over (`card_kept` replaces `card_asked_again`). A kept actor that stops again leaves its cards open
      instead of expiring them.
    - `request_decision` cards carry `asker: tool` and stay open; the actor takes its open card back as it starts
      (`Actor::reopen_card`), outside any turn of its own, so the next question replaces it. A card from a host before

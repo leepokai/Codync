@@ -117,6 +117,8 @@ internal val Entry.takesOwnWords: Boolean
             d.requestSummary?.takeIf { it.kind == "note" }?.let {
                 Text(fill(tr("Agent’s note: {note}"), "note" to it.text), style = Type.footnote, color = Palette.secondary)
             }
+            // What the host says about it: that the agent didn't say which action of its script asks (host 2.66.0+).
+            d.text("note")?.let { Text(tr(it), style = Type.subheadline, color = Palette.text) }
         }
         WorkThreadLine(entry, Modifier.padding(horizontal = Space.s8))
         val rank = mapOf("allow_once" to 0, "allow_conversation" to 1, "allow_always" to 2, "reject_once" to 3, "reject_always" to 4)

@@ -1,6 +1,6 @@
 //! Computers on this machine, connected directly (no relay, no internet).
 
-use codync_network::{Address, Agent, AgentKind, Connector, Letter, Message, Node, Reach, Role, Sent};
+use codync_network::{Address, Agent, AgentKind, CloudMember, Connector, Letter, Message, Node, Reach, Role, Sent};
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc::Receiver;
@@ -440,4 +440,36 @@ async fn a_session_the_network_knocks_on_is_offered_as_its_kind() {
     for dir in [desk_dir, laptop_dir] {
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+#[tokio::test]
+async fn every_member_learns_which_computer_is_a_cloud_one_from_the_one_that_let_it_in() {
+    let start = async |name: &str| Node::start(&temp_dir(name), &Connector::Private).await.unwrap().0;
+    let (desk, laptop, cloud) = (start("cloud-desk").await, start("cloud-laptop").await, start("cloud-box").await);
+    desk.create("desk").unwrap();
+    laptop.join(&desk.invite().unwrap(), "laptop").await.unwrap();
+    // It never says so itself.
+    cloud.join(&desk.invite_cloud(Some("Boat".into())).unwrap(), "box").await.unwrap();
+    let known = async |node: &Node, name: &str| {
+        node.peers().await.unwrap().into_iter().find(|p| p.name == name).and_then(|p| p.cloud).map(|c| c.provider)
+    };
+    assert_eq!(known(&desk, "box").await, Some(Some("Boat".into())));
+    assert_eq!(known(&laptop, "box").await, Some(Some("Boat".into())), "told by the desk");
+    assert_eq!(known(&laptop, "desk").await, None);
+
+    // What a cloud computer says of the others isn't taken.
+    cloud.set_clouds(vec![CloudMember { id: laptop.id(), provider: Some("Elsewhere".into()) }]);
+    assert_eq!(known(&desk, "laptop").await, None);
+}
+
+#[tokio::test]
+async fn a_cloud_computer_that_says_it_is_one_is_known_without_a_provider() {
+    let start = async |name: &str| Node::start(&temp_dir(name), &Connector::Private).await.unwrap().0;
+    let (desk, cloud) = (start("said-desk").await, start("said-box").await);
+    desk.create("desk").unwrap();
+    cloud.set_clouds(vec![CloudMember { id: cloud.id(), provider: Some("Trust me".into()) }]);
+    cloud.join(&desk.invite().unwrap(), "box").await.unwrap();
+    let peers = desk.peers().await.unwrap();
+    assert_eq!(peers[1].cloud, Some(CloudMember { id: cloud.id(), provider: None }));
+    assert_eq!(desk.clouds(), [CloudMember { id: cloud.id(), provider: None }], "kept for the next start");
 }

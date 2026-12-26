@@ -1,7 +1,7 @@
 //! `turn_finished`: how each agent turn ended, never its text or the error's.
 
 use super::{Event, capture};
-use crate::agent::bot::SegKind;
+use crate::agent::bot::{SegKind, Told};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use codync_agent::acp::UnmatchedApproval;
@@ -209,6 +209,11 @@ pub fn approval_cut(hub: &Hub, agent: &str) {
 /// `approval_unmatched`: an approval card stands alone, away from the tool call it is about, and why. Never which tool.
 pub fn approval_unmatched(hub: &Hub, agent: &str, why: UnmatchedApproval) {
     capture(hub, Event::ApprovalUnmatched, obj(json!({"agent": agent, "reason": why.as_str()})));
+}
+
+/// `approval_in_script`: a call a script made asked for approval, and how much of it the agent said. Never what it was.
+pub fn approval_in_script(hub: &Hub, agent: &str, told: Told) {
+    capture(hub, Event::ApprovalInScript, obj(json!({"agent": agent, "told": told.as_str()})));
 }
 
 /// When the host ended the calls of a subagent that its agent never ends itself (Devin).

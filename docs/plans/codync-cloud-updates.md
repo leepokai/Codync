@@ -67,7 +67,7 @@ section).
 
 ## Cloud soft update (雲端弱更新, the default)
 
-The existing updater (`host/src/update/`: signed manifest, health check, rollback within 30 s) with a schedule for
+The existing updater (`host/src/update/`: signed manifest, health check, [rollback](../guides/updates/standalone-hosts.md) when the new host doesn't come up) with a schedule for
 cloud computers:
 
 - **Check** about a minute after each wake and then hourly while awake, timed with the wall clock. tokio's monotonic

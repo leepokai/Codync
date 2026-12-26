@@ -67,13 +67,13 @@ pub use turns::{
     SessionStart, Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, WorkBeside,
     agent_build_installed, agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired,
     agent_returned, agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user,
-    agent_tools_missing, approval_cut, approval_unmatched, cache_warming_applied, chat_model_picked,
-    compact_size_raised, context_compacted, context_compaction_failed, context_rolled_over, decision_answer_waited,
-    fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, job_fell_back, memory_notice,
-    message_steered, model_fell_back, network_wait, opencode_logins_imported, parting_pass_cut, plugin_skills_checked,
-    project_folder_withheld, queued_message_recalled, rebase, resend, session_started, skill_command_sent,
-    stop_crossed_message, stop_forced, subagent_steps_closed, thread_fallbacks_stale, thread_phase_invalid,
-    turn_finished, warm_patch, work_started_late,
+    agent_tools_missing, approval_cut, approval_in_script, approval_unmatched, cache_warming_applied,
+    chat_model_picked, compact_size_raised, context_compacted, context_compaction_failed, context_rolled_over,
+    decision_answer_waited, fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, job_fell_back,
+    memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported, parting_pass_cut,
+    plugin_skills_checked, project_folder_withheld, queued_message_recalled, rebase, resend, session_started,
+    skill_command_sent, stop_crossed_message, stop_forced, subagent_steps_closed, thread_fallbacks_stale,
+    thread_phase_invalid, turn_finished, warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -115,6 +115,8 @@ pub enum NetworkStage {
     /// *Add to the network* for a cloud computer: the sealed invite didn't go, or the cloud computer couldn't open
     /// or use it (`remote::network_invites`).
     CloudInvite,
+    /// Which members are cloud computers couldn't be kept for the next start (`network::cloud`).
+    KeepClouds,
 }
 
 /// A cloud computer joined a network with the sealed invite another computer of the account sent it.
@@ -134,6 +136,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
         NetworkStage::CloudInvite => "cloud_invite",
+        NetworkStage::KeepClouds => "keep_clouds",
     };
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
 }
@@ -226,6 +229,18 @@ pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool, alias: bool) {
         ("alias".to_owned(), alias.into()),
     ]);
     capture(hub, Event::BotModelDropped, p);
+}
+
+/// Reports that this host brought an older one's database up to date as it started: from which schema, how long it took
+/// and how large the database is.
+pub(crate) fn database_upgraded(hub: &Hub, from: i64, took: Duration) {
+    let bytes = std::fs::metadata(crate::service::data_dir().join("codync.db")).map_or(0, |file| file.len());
+    let p = Map::from_iter([
+        ("from".to_owned(), from.into()),
+        ("seconds".to_owned(), took.as_secs().into()),
+        ("megabytes".to_owned(), (bytes / 1_000_000).into()),
+    ]);
+    capture(hub, Event::DatabaseUpgraded, p);
 }
 
 /// Reports handoff state that didn't read at start; never its key or value.

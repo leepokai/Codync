@@ -46,6 +46,15 @@ private func keys(_ change: BotComputerChange) throws -> [String: Any] {
     #expect(!empty.inNetwork && empty.computers.isEmpty)
 }
 
+@Test func aCloudComputersBotGetsMoreOnlyAfterItsWarning() throws {
+    #expect(try decode(BotComputers.self, #"{"inNetwork":true,"cloud":true}"#).cloud)
+    let row = try decode(BotComputer.self, vps)
+    #expect(BotComputerChange.toggle(.shell, to: true, on: row, botId: "lead").asksMore)
+    #expect(BotComputerChange.sandbox(false, on: row, botId: "lead").asksMore)
+    #expect(!BotComputerChange.toggle(.files, to: false, on: row, botId: "lead").asksMore)
+    #expect(!BotComputerChange.sandbox(true, on: row, botId: "lead").asksMore && !BotComputerChange.switchOff(row, botId: "lead").asksMore)
+}
+
 @Test func aChangeSendsOnlyWhatMoves() throws {
     let list = try decode(BotComputers.self, #"{"inNetwork":true,"computers":[\#(vps),\#(studio)]}"#)
     let vps = list.computers[0]

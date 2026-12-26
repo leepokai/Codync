@@ -247,12 +247,12 @@ fn chains(cfg: &BotConfig) -> impl Iterator<Item = Cow<'_, BotConfig>> {
 
 /// Whether a login `is` picks out is a step of one of `cfg`'s chains.
 fn uses(cfg: &BotConfig, is: impl Fn(&str) -> bool) -> bool {
-    logins(cfg).iter().any(|on| is(on))
+    logins(cfg).any(|on| is(&on))
 }
 
 /// The login of every step of `cfg`'s chains.
-fn logins(cfg: &BotConfig) -> Vec<String> {
-    chains(cfg).flat_map(|c| (0..steps(&c)).map(|s| login(&c, s)).collect::<Vec<_>>()).collect()
+fn logins(cfg: &BotConfig) -> impl Iterator<Item = String> {
+    chains(cfg).flat_map(|c| (0..steps(&c)).map(|s| login(&c, s)).collect::<Vec<_>>())
 }
 
 /// Login `rested` started or stopped resting: every bot that uses it shows it.

@@ -21,7 +21,7 @@
 
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Lane, Store, now_ms};
+use crate::store::{Lane, Store, now_ms};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -104,6 +104,11 @@ struct Pending {
 }
 
 impl Pending {
+    /// Nothing to send yet, waiting `until`.
+    fn new(until: Until) -> Self {
+        Self { until, turn: Turn::default(), notices: Vec::new(), sign_ins: BTreeMap::new() }
+    }
+
     /// `self`, saved now, is the wait `armed` was armed for: a sign-in it learned of since changes nothing about that.
     fn is_wait(&self, armed: &Self) -> bool {
         (self.until, &self.turn, &self.notices) == (armed.until, &armed.turn, &armed.notices)
@@ -154,8 +159,7 @@ pub fn told(hub: &Arc<Hub>, bot: &str, at: i64, notice: Option<String>) -> Resul
             return Ok(());
         }
     }
-    let notices = notice.into_iter().collect();
-    let gone = Pending { until: Until::Time { at }, turn: Turn::default(), notices, sign_ins: BTreeMap::new() };
+    let gone = Pending { notices: notice.into_iter().collect(), ..Pending::new(Until::Time { at }) };
     mark(hub, &gone, State::Sent);
     Ok(())
 }
@@ -184,8 +188,7 @@ fn keep(
     refused: impl IntoIterator<Item = String>,
     over: crate::store::Put,
 ) -> Result<Pending> {
-    let first = || Pending { until, turn: Turn::default(), notices: Vec::new(), sign_ins: BTreeMap::new() };
-    let mut pending = saved(&hub.store, bot).unwrap_or_else(first);
+    let mut pending = saved(&hub.store, bot).unwrap_or_else(|| Pending::new(until));
     pending.sign_ins.extend(refused.into_iter().map(|login| (login, SignIn::Refused)));
     // Still waiting for the network: the outage began when it was first found.
     if !matches!((pending.until, until), (Until::Network { .. }, Until::Network { .. })) {
@@ -214,7 +217,7 @@ fn waiting(store: &Store) -> impl Iterator<Item = (String, Pending)> + '_ {
 /// check may say signed in all the same (`backends::note_prompt_refused`), which would send the turn to fail again.
 pub fn arm_all(hub: &Arc<Hub>) {
     for (bot, pending) in waiting(&hub.store) {
-        for login in pending.sign_ins.iter().filter(|(_, why)| **why == SignIn::Refused).map(|(login, _)| login) {
+        for (login, _) in pending.sign_ins.iter().filter(|(_, why)| **why == SignIn::Refused) {
             let id = super::login::login_profile(login).unwrap_or_else(|| super::login::backend_of(login));
             codync_agent::backends::note_prompt_refused(id);
         }
@@ -275,31 +278,30 @@ fn take(store: &Store, bot: &str, goes: impl Fn(&Pending) -> bool) -> Option<Pen
     }
 }
 
-/// Bot (or thread) `bot`'s config, when a login `is` picks out is still in one of its chains.
-fn on_chain(hub: &Hub, bot: &str, is: impl Fn(&str) -> bool) -> Option<BotConfig> {
-    hub.store.bot(bot).ok().flatten().map(|row| row.config).filter(|cfg| super::uses(cfg, is))
-}
-
 /// A login (those `is` picks out) is signed in: every turn that needed that (`Pending::sign_ins`) goes out now, since
 /// that agent can answer it.
 pub fn signed_in(hub: &Hub, is: impl Fn(&str) -> bool + Copy) {
     for (bot, _) in waiting(&hub.store) {
-        let Some(cfg) = on_chain(hub, &bot, is) else { continue };
+        // Its chain may have changed since a login refused it.
+        let Some(row) = hub.store.bot(&bot).ok().flatten().filter(|row| super::uses(&row.config, is)) else { continue };
         let needed = |pending: &Pending| pending.sign_ins.keys().any(|login| is(login));
         let Some(pending) = take(&hub.store, &bot, needed) else { continue };
         let given = pending.sign_ins.iter().any(|(login, why)| is(login) && *why == SignIn::Given);
         // Another account may answer though the last one's limit still rests its login.
-        let still_resting = !given && super::first_step(&hub.store, &cfg, now_ms(), |_| false).is_none();
+        let still_resting = !given && super::first_step(&hub.store, &row.config, now_ms(), |_| false).is_none();
         send_again(hub, &bot, &pending, crate::analytics::Resend::SentOnSignIn { still_resting });
     }
 }
 
 /// The user signed in to a login (those `is` picks out) again, or gave it a key: a turn waiting on a chain with it goes
 /// out once it's found signed in (`signed_in`), whatever it waits for.
-pub fn given_keys(hub: &Hub, is: impl Fn(&str) -> bool + Copy) {
+pub fn given_keys(hub: &Hub, is: impl Fn(&str) -> bool) {
     for (bot, _) in waiting(&hub.store) {
-        let Some(cfg) = on_chain(hub, &bot, is) else { continue };
-        let logins: Vec<String> = super::logins(&cfg).into_iter().filter(|login| is(login)).collect();
+        let Some(row) = hub.store.bot(&bot).ok().flatten() else { continue };
+        let logins: Vec<String> = super::logins(&row.config).filter(|login| is(login)).collect();
+        if logins.is_empty() {
+            continue;
+        }
         if let Err(error) = note_given(&hub.store, &bot, &logins) {
             tracing::warn!(bot, error = format!("{error:#}"), "couldn't note a sign-in for a waiting turn");
         }
@@ -421,7 +423,7 @@ mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
         assert_eq!(pending(&store, "b"), None);
         let turn = Turn { entries: vec!["e1".into()], own_turn: None };
-        let p = Pending { until: Until::Time { at: 42 }, turn, notices: vec!["n".into()], sign_ins: BTreeMap::new() };
+        let p = Pending { turn, notices: vec!["n".into()], ..Pending::new(Until::Time { at: 42 }) };
         store.kv_set_json(&key("b"), &p).expect("saved");
         assert_eq!(pending(&store, "b"), Some(42));
         assert_eq!(saved(&store, "b").as_ref(), Some(&p));
@@ -445,7 +447,7 @@ mod tests {
         hub.store.save_bot(&cfg).expect("saved");
         let sign_ins = refused.then(|| ("codex".to_owned(), SignIn::Refused)).into_iter().collect();
         let turn = Turn { entries: vec!["e1".into()], own_turn: None };
-        let pending = Pending { until: Until::Time { at: now_ms() + 3_600_000 }, turn, notices: Vec::new(), sign_ins };
+        let pending = Pending { turn, sign_ins, ..Pending::new(Until::Time { at: now_ms() + 3_600_000 }) };
         hub.store.kv_set_json(&key("b"), &pending).expect("saved");
         hub
     }

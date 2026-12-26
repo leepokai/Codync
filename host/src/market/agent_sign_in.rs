@@ -278,8 +278,11 @@ pub fn answered(hub: &Hub, cfg: &BotConfig) {
     let news = if let Some(id) = profile {
         login_profiles::note_signed_in(&hub.store, id, true)
     } else {
-        // A prompt got through, so an earlier auth refusal is over.
-        backends::clear_prompt_refused(backend);
+        // A prompt got through, so an earlier auth refusal is over. A check that had said signed in was right then.
+        if backends::clear_prompt_refused(backend) {
+            let props = serde_json::Map::from_iter([("agent".to_owned(), json!(backend))]);
+            analytics::capture(hub, Event::SignInOverruled, props);
+        }
         let known = backends::signed_in(backend) == Some(true);
         backends::set_signed_in(backend, Some(true));
         !known

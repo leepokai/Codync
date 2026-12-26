@@ -18,6 +18,7 @@ mod catalog;
 mod codex_login;
 mod install_info;
 mod kimi;
+mod login_stamp;
 mod search_path;
 mod sign_in;
 mod workbuddy;

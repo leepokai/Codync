@@ -503,6 +503,9 @@ pub enum Event {
     /// card's; `stage`: `switched` when the bot moved to another agent or login, `answered` when its own agent answered
     /// with the card still there, which is bug #1118, fixed in 2.64.3).
     StaleSignInCard,
+    /// A turn worked on a login Codync showed as signed out although its check said signed in, because a prompt was refused
+    /// before (`agent`). Bug: every sign-in done in a terminal outside Codync read signed out until then (#1635).
+    SignInOverruled,
     /// A new bot's sign-in check before its first message didn't run its agent (`agent`; `reason`: `own_command`, the
     /// bot runs a command of its own, not the agent's CLI or build; `not_downloaded`, the agent's registry build isn't
     /// on the computer yet). Until 2.65.0 both ran the agent's CLI or build, downloading a missing build.
@@ -1115,6 +1118,7 @@ impl Event {
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
             Self::StaleSignInCard => "stale_sign_in_card",
+            Self::SignInOverruled => "sign_in_overruled",
             Self::SignInCheckSkipped => "sign_in_check_skipped",
             Self::FolderTrustAsked => "folder_trust_asked",
             Self::FolderTrustGranted => "folder_trust_granted",

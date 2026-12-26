@@ -1,6 +1,7 @@
 //! Whether each harness is signed in, as its own CLI tells it.
 
 use super::codex_login::{CodexLogin, codex_login};
+use super::login_stamp::LoginStamp;
 use super::{HARNESSES, Harness, on_path, which};
 use crate::LockExt;
 use serde_json::Value;
@@ -56,24 +57,59 @@ pub fn signed_in(id: &str) -> Option<bool> {
 /// Logins (an agent's own, by the agent's id, or a login profile's, by its id) whose prompt was refused because
 /// the agent asked for auth. Their own account check can still say signed in after that (`claude auth status`
 /// with a revoked token, `WorkBuddy`'s account).
-static PROMPT_REFUSED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static PROMPT_REFUSED: Mutex<Vec<Refusal>> = Mutex::new(Vec::new());
 
-/// The latest prompt for `id` was refused for auth. Stands until a prompt succeeds or a sign-in
-/// finishes in Codync (a setup terminal, the browser, saved keys).
-pub fn note_prompt_refused(id: &str) {
-    let mut refused = PROMPT_REFUSED.locked();
-    if !refused.iter().any(|known| known == id) {
-        refused.push(id.to_owned());
+struct Refusal {
+    id: String,
+    /// The login the prompt was refused on.
+    login: LoginStamp,
+    /// A check said signed in since, and was shown as signed out.
+    overruled: bool,
+}
+
+impl Refusal {
+    /// Whether it still overrules `probe`, with the login saved as `now`. A check that says signed
+    /// out settles it, so a later "signed in" is a new login; so does another login saved since, one done in a terminal
+    /// outside Codync (#1635).
+    fn stands(&mut self, probe: Option<bool>, now: &LoginStamp) -> bool {
+        if probe == Some(false) || self.login != *now {
+            return false;
+        }
+        self.overruled |= probe == Some(true);
+        true
     }
 }
 
-pub fn clear_prompt_refused(id: &str) {
-    PROMPT_REFUSED.locked().retain(|known| known != id);
+/// The latest prompt for `id` was refused for auth. Stands until a prompt succeeds, a sign-in finishes in Codync (a
+/// setup terminal, the browser, saved keys), or one done outside shows ([`apply_prompt_refusal`]).
+pub fn note_prompt_refused(id: &str) {
+    let login = LoginStamp::of(id);
+    let mut refused = PROMPT_REFUSED.locked();
+    refused.retain(|known| known.id != id);
+    refused.push(Refusal { id: id.to_owned(), login, overruled: false });
 }
 
-/// An account check that says signed in loses to a prompt that was just refused for auth.
+/// `id`'s refusal is over. Whether a check had said signed in meanwhile and was shown as signed out.
+pub fn clear_prompt_refused(id: &str) -> bool {
+    let mut refused = PROMPT_REFUSED.locked();
+    let overruled = refused.iter().any(|known| known.id == id && known.overruled);
+    refused.retain(|known| known.id != id);
+    overruled
+}
+
+/// An account check that says signed in loses to a prompt refused for auth on that same login.
 pub fn apply_prompt_refusal(id: &str, probe: Option<bool>) -> Option<bool> {
-    if probe == Some(true) && PROMPT_REFUSED.locked().iter().any(|known| known == id) { Some(false) } else { probe }
+    if !PROMPT_REFUSED.locked().iter().any(|known| known.id == id) {
+        return probe;
+    }
+    let now = LoginStamp::of(id);
+    let mut refused = PROMPT_REFUSED.locked();
+    let Some(at) = refused.iter().position(|known| known.id == id) else { return probe };
+    if refused[at].stands(probe, &now) {
+        return probe.map(|_| false);
+    }
+    refused.remove(at);
+    probe
 }
 
 /// Records what a check found (`None`: can't tell).
@@ -198,9 +234,8 @@ mod tests {
         assert_eq!(apply_prompt_refusal(id, Some(true)), Some(true));
         note_prompt_refused(id);
         assert_eq!(apply_prompt_refusal(id, Some(true)), Some(false), "an account object is not a working login");
-        assert_eq!(apply_prompt_refusal(id, Some(false)), Some(false));
         assert_eq!(apply_prompt_refusal(id, None), None);
-        clear_prompt_refused(id);
+        assert!(clear_prompt_refused(id), "the check it overruled is told");
         assert_eq!(apply_prompt_refusal(id, Some(true)), Some(true));
     }
 
@@ -217,5 +252,34 @@ mod tests {
         assert_eq!(apply_prompt_refusal(id, None), None);
         clear_prompt_refused(id);
         assert_eq!(apply_prompt_refusal(id, Some(true)), Some(true), "a finished sign-in counts again");
+    }
+
+    #[test]
+    fn a_sign_in_outside_codync_after_the_agent_read_signed_out_counts() {
+        let id = "a login profile";
+        note_prompt_refused(id);
+        assert_eq!(apply_prompt_refusal(id, Some(false)), Some(false));
+        assert_eq!(apply_prompt_refusal(id, Some(true)), Some(true));
+        assert!(!clear_prompt_refused(id));
+    }
+
+    #[test]
+    fn a_login_saved_after_the_refusal_counts_and_the_refused_one_does_not() {
+        let dir = std::env::temp_dir().join(format!("codync-login-stamp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = [dir.join("credentials.json")];
+        let refused = |login| Refusal { id: "claude".into(), login, overruled: false };
+
+        // Signed out when the prompt was refused, then `claude auth login` in a terminal.
+        let mut signed_out = refused(LoginStamp::of_files(&file));
+        std::fs::write(&file[0], "a login").unwrap();
+        assert!(!signed_out.stands(Some(true), &LoginStamp::of_files(&file)));
+
+        // A revoked token: the same login still reads signed out, another one counts.
+        let mut revoked = refused(LoginStamp::of_files(&file));
+        assert!(revoked.stands(Some(true), &LoginStamp::of_files(&file)));
+        std::fs::write(&file[0], "another login").unwrap();
+        assert!(!revoked.stands(Some(true), &LoginStamp::of_files(&file)));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

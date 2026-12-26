@@ -110,6 +110,12 @@ const CREDENTIALS: &[(&str, &[&str])] = &[
     (".grok/user-settings.json", &["grok"]),
 ];
 
+/// Agent `backend`'s own sign-in files, there or not.
+pub(crate) fn credentials_of(backend: &str) -> Vec<PathBuf> {
+    let Some(home) = dirs::home_dir() else { return Vec::new() };
+    CREDENTIALS.iter().filter(|(_, agents)| agents.contains(&backend)).map(|(path, _)| home.join(path)).collect()
+}
+
 /// The other agents' sign-in files, for agent `backend` writing `state` (its footprint's): to hide from it. One inside
 /// its own state is left alone (it writes there).
 pub fn others_credentials(backend: &str, state: &[PathBuf]) -> Vec<PathBuf> {

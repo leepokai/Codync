@@ -474,8 +474,11 @@ def run_shell(session, name, title, brief):
     instead, and no such turn follows."""
     # Gives up after a few minutes, so a test that never releases it leaves no loop behind.
     wait = f'i=0; while [ ! -e release-{name} ] && [ $i -lt 2400 ]; do sleep 0.05; i=$((i+1)); done'
-    subprocess.Popen(["/bin/sh", "-c", wait], start_new_session=True, stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
+    if os.name == "nt":  # It has no `/bin/sh`, and no test there looks at the command's process.
+        after_release(name, lambda: None)
+    else:
+        subprocess.Popen(["/bin/sh", "-c", wait], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
     if "STOP" in brief:
         send_updates(session, [{"sessionUpdate": "async_task_state_update", "asyncTaskId": "shell", "state": "stopped"}])
         return

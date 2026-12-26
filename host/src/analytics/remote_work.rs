@@ -44,9 +44,22 @@ pub fn remote_grant_changed(hub: &Hub, changed: &Changed) {
     capture(hub, Event::RemoteGrantChanged, p.as_object().cloned().unwrap_or_default());
 }
 
-/// The user allowed a grant request whose folder leads elsewhere by then, so nothing was given.
-pub fn remote_grant_moved(hub: &Hub) {
-    let p = json!({"reason": "folder_moved"});
+/// Why an allowed grant request gave nothing.
+#[derive(Clone, Copy)]
+pub enum GrantRefused {
+    /// A folder on its card leads elsewhere by then.
+    FolderMoved,
+    /// Its card is from before an update, and doesn't say where the folders really are.
+    OldCard,
+}
+
+/// The user allowed a grant request and nothing was given.
+pub fn remote_grant_refused(hub: &Hub, why: GrantRefused) {
+    let reason = match why {
+        GrantRefused::FolderMoved => "folder_moved",
+        GrantRefused::OldCard => "old_card",
+    };
+    let p = json!({"reason": reason});
     capture(hub, Event::RemoteGrantRefused, p.as_object().cloned().unwrap_or_default());
 }
 

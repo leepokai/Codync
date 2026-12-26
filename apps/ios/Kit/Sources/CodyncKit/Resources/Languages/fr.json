@@ -21,6 +21,7 @@
   "Applies to Usage in the app and in widgets.": "S'applique à l'utilisation dans l'application et dans les widgets.",
   "Approved for an earlier install of Codync. Revoke it, then ask again.": "Approuvé pour une installation antérieure de Codync. Révoquez-le, puis demandez à nouveau.",
   "A folder in this request leads somewhere else now than the card said, so nothing was given. The bot has to ask again.": "Un dossier de cette demande mène maintenant ailleurs que ce qu’indiquait la carte, donc rien n’a été accordé. Le bot doit refaire sa demande.",
+  "Codync was updated after this request was made, so nothing was given. The bot has to ask again.": "Codync a été mis à jour après cette demande, donc rien n’a été accordé. Le bot doit refaire sa demande.",
   "Ask again": "Demander à nouveau",
   "Ask for access": "Demander l'accès",
   "Ask one of your account's computers for access, or pair one with its code.": "Demandez l'accès à l'un des ordinateurs de votre compte ou associez-en un à son code.",

@@ -7,6 +7,7 @@ use super::computers::Allowed;
 use super::grants::{self, Grant};
 use crate::LockExt;
 use crate::actions::{self, Gate, Kind};
+use crate::analytics::GrantRefused;
 use crate::hub::Hub;
 use crate::store::ActionState;
 use anyhow::{Context, Result, anyhow, bail};
@@ -28,7 +29,8 @@ pub fn is_request(kind: &str) -> bool {
 /// Whether `bot` can be a bot's address name, as `network::handles` makes them: letters, digits, `-` and `_`. The calling
 /// computer says it, and the card repeats it, so nothing else gets that far; `*` (every bot) is only the user's to give.
 pub fn is_address_name(bot: &str) -> bool {
-    !bot.is_empty() && bot.len() <= 128 && bot.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+    (1..=crate::network::MAX_NUMBERED).contains(&bot.chars().count())
+        && bot.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
 }
 
 /// Where each of `folders` really is now: a full path with its links followed, anything else as it was asked for
@@ -195,10 +197,14 @@ pub fn waiting_for(hub: &Hub, computer_id: &str, bot: &str) -> Option<Allowed> {
 pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
     let text = |k: &str| payload[k].as_str().map(str::to_owned).with_context(|| format!("a request without `{k}`"));
     let wanted: Allowed = serde_json::from_value(payload.clone())?;
-    let on_card: Vec<String> = serde_json::from_value(payload["shown"].clone()).context("a request without `shown`")?;
+    // A card from before an update says nothing of where its folders really are; it waits up to a day (`WAITS`).
+    let Ok(on_card) = serde_json::from_value::<Vec<String>>(payload["shown"].clone()) else {
+        crate::analytics::remote_grant_refused(hub, GrantRefused::OldCard);
+        bail!("Codync was updated after this request was made, so nothing was given. The bot has to ask again.");
+    };
     let folders = real(&wanted.folders);
     if shown(&folders) != on_card {
-        crate::analytics::remote_grant_moved(hub);
+        crate::analytics::remote_grant_refused(hub, GrantRefused::FolderMoved);
         bail!(
             "A folder in this request leads somewhere else now than the card said, so nothing was given. The bot has to ask again."
         );
@@ -270,6 +276,30 @@ mod tests {
         for name in ["coder", "審查員-2", "my_bot"] {
             assert!(is_address_name(name), "{name}");
         }
+    }
+
+    /// The longest names a host gives: every character four bytes, and a number after it.
+    #[test]
+    fn a_long_name_in_any_script_can_ask() {
+        let longest = crate::network::handle(&"\u{10428}".repeat(60));
+        let second = crate::network::numbered(&longest, 1, |n| n != longest);
+        for name in [&longest, &second] {
+            assert!(is_address_name(name), "{name}");
+        }
+        assert!(!is_address_name(&"x".repeat(200)));
+    }
+
+    /// Its card names no real folders to hold the grant to.
+    #[tokio::test]
+    async fn a_request_from_before_an_update_says_to_ask_again() {
+        let hub = hub_with_a_lead();
+        let args = json!({"files": true, "shell": false, "screen": false, "folders": [std::env::temp_dir()]});
+        request(&hub, "n", "k1", "laptop", "coder", &args).expect("asked");
+        let mut payload = waiting(&hub).remove(0).payload;
+        payload.as_object_mut().expect("an object").remove("shown");
+        let error = execute(&hub, &payload).expect_err("nothing to compare the folders with");
+        assert!(format!("{error:#}").ends_with("The bot has to ask again."), "{error:#}");
+        assert!(grants::of(&hub, "k1", "coder").is_none());
     }
 
     /// The card names where a link leads, and the grant is for that place or none.

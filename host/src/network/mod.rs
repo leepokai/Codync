@@ -28,7 +28,7 @@ pub use api::{
     create, emit, invite, invite_for_cloud, is_in, join, leave, peers, promote, recover, remove, set_rules, status,
     view,
 };
-pub use handles::{MAX_LEN, handle, numbered};
+pub use handles::{MAX_LEN, MAX_NUMBERED, handle, numbered};
 
 /// Every address name ever given here (name → whom it was given to: [`addresses::Addresses::holder`]).
 const KV_HANDLES: &str = "network_handles";

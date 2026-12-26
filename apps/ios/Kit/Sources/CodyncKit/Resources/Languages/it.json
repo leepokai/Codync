@@ -130,6 +130,7 @@
   "Approve only if the computer shows exactly this code. If it doesn't, deny it there: someone may be trying to get in.": "Approva solo se il computer mostra esattamente questo codice. Se non lo fa, negalo lì: qualcuno potrebbe cercare di entrare.",
   "Approved for an earlier install of Codync. Revoke it, then ask again.": "Approvato per un'installazione precedente di Codync. Revocalo, poi chiedi di nuovo.",
   "A folder in this request leads somewhere else now than the card said, so nothing was given. The bot has to ask again.": "Una cartella di questa richiesta ora porta in un posto diverso da quello indicato nella scheda, quindi non è stato concesso nulla. Il bot deve chiedere di nuovo.",
+  "Codync was updated after this request was made, so nothing was given. The bot has to ask again.": "Codync è stato aggiornato dopo questa richiesta, quindi non è stato concesso nulla. Il bot deve chiedere di nuovo.",
   "Approved through the account": "Approvato tramite l'account",
   "Approved through the account · connected": "Approvato tramite l'account · connesso",
   "Approved through the account · seen {when}": "Approvato tramite l'account · visto {when}",

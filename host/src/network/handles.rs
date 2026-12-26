@@ -6,6 +6,8 @@ use std::collections::HashMap;
 
 /// An address name's longest, in characters.
 pub const MAX_LEN: usize = 40;
+/// The longest with the number a taken name gets (`numbered`): a dash and at most 20 digits more.
+pub const MAX_NUMBERED: usize = MAX_LEN + 21;
 
 /// A bot or computer name as an address holds it: lowercase letters and digits (any script),
 /// `_`, and dashes for everything else.

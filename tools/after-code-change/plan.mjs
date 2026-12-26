@@ -14,6 +14,8 @@ const SUBAGENTS = { light: 0, standard: 2, full: 4 }
 // A light code change: at most this many changed lines over at most this many files, in one area.
 export const LIGHT_LINES = 40
 export const LIGHT_FILES = 3
+// The most changed lines of code (added + deleted) one pull request holds: docs/guides/after-code-change/splitting.md.
+export const SIZE_LIMIT = 1500
 
 // What a path is, first match wins. `full` names why it needs the full tier; `platforms: 'all'` adds Linux (Windows is CI's).
 // `specs: 'all'` reaches every view (the whole Playwright suite in the full tier, else the specs that name the path),
@@ -67,6 +69,10 @@ export const RULES = [
   { area: 'phones', test: /^apps\/maestro\/[^/]+\.ya?ml$/, specs: 'none', phones: 'self' },
   { area: 'phones', test: /^apps\/(ios|android|maestro|shared)\//, specs: 'none', phones: 'match' },
 ]
+// Files a tool writes or a translator fills: nobody reads their diff line by line.
+const GENERATED = /(^|\/)(package-lock\.json|Cargo\.lock|Package\.resolved|gradle\.lockfile|bun\.lock|project\.pbxproj)$|\/Languages\/|\/values[^/]*\/strings[^/]*\.xml$|^web\/public\/demo\/|(^|\/)fixtures\/|\.svg$/i
+// What the `docs` and `unit-tests` rules leave out: the user manual, the e2e suites, the Maestro flows, the tools' self-checks.
+const DOCS_AND_TESTS = /\.mdx$|^apps\/desktop\/e2e\/|^apps\/maestro\/|-test\.(mjs|py)$/
 const OTHER = { area: 'other', specs: 'all', phones: 'smoke' }
 
 // Words in a path that name no feature.
@@ -111,6 +117,17 @@ const coChanged = (history, path, pattern) =>
 export const classify = (path) => {
   const rule = RULES.find((r) => r.test.test(path)) ?? OTHER
   return { specs: 'none', phones: 'none', platforms: 'this', ...rule, test: undefined }
+}
+
+/**
+ * How much code a change makes a reviewer read, against SIZE_LIMIT. Tests and docs don't count, so leaving them out never
+ * makes a change fit; nor do generated files, translations and a version bump.
+ */
+export const sizeOf = (files) => {
+  const code = files.filter((f) => !f.versionOnly && !GENERATED.test(f.path) && !DOCS_AND_TESTS.test(f.path) && !['docs', 'unit-tests'].includes(classify(f.path).area))
+  const lines = code.reduce((n, f) => n + f.lines, 0)
+  const largest = code.toSorted((a, b) => b.lines - a.lines).slice(0, 5).map((f) => `${f.path} (${f.lines})`)
+  return { lines, limit: SIZE_LIMIT, over: lines > SIZE_LIMIT, largest }
 }
 
 /** The tier from what changed, raised or forced by the caller. `asked` is the tier the caller forced or raised to. */
@@ -215,6 +232,7 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast, os = p
     files: changed.map((f) => f.path),
     // Whether anything but docs (and a version bump) changed: if not, the workflow has nothing to walk or review.
     code: kinds.some((k) => k.area !== 'docs'),
+    size: sizeOf(files),
     subagents: SUBAGENTS[tier],
     e2e: {
       // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked.

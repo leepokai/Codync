@@ -42,8 +42,10 @@ import com.kyant.shapes.RoundedRectangle
 import com.kyant.shapes.RoundedRectangularShape
 import kotlin.math.min
 
+private val NoBackdrop = emptyBackdrop()
+
 /** What Liquid Glass above refracts: the nearest `GlassStage`'s content. */
-val LocalBackdrop = staticCompositionLocalOf<Backdrop> { emptyBackdrop() }
+val LocalBackdrop = staticCompositionLocalOf<Backdrop> { NoBackdrop }
 
 /**
  * Content with glass chrome floating over it (iOS 26 bars over scroll content). `content` is
@@ -135,6 +137,8 @@ enum class GlassStyle { Regular, Clear, Menu }
     val surface = when {
         tint.isSpecified -> tint
         style == GlassStyle.Clear -> if (dark) Color(0x33000000) else Color(0x33FFFFFF)
+        // In a sheet no stage is recorded behind a menu, so nothing blurs the text under it: it is covered instead.
+        style == GlassStyle.Menu && backdrop === NoBackdrop -> if (dark) Color(0xFF262626) else Color(0xFFFAFAFA)
         style == GlassStyle.Menu -> if (dark) Color(0xB8262626) else Color(0xC7FAFAFA)
         LocalGlassOverPage.current -> Palette.glass.copy(alpha = .93f)
         dark -> Color(0xA8222222)

@@ -17,7 +17,7 @@ Status (2026-11-09): released in 2.43.1 and open on `main` to every signed-in ac
 ## Bring your own cloud
 
 Built 2026-11-08 on `feat/cloud-boat`. The user's cloud computer is a machine on **their own account with a cloud
-provider** (Boat, InstaBox or E2B): the provider bills them, Codync bills nothing and has no provider account for users.
+provider** (Boat, InstaBox, E2B or boxd): the provider bills them, Codync bills nothing and has no provider account for users.
 Codync still runs it: creates it, claims it, puts it to sleep and wakes it.
 
 ### Where each secret lives
@@ -26,7 +26,7 @@ Rule: a secret lives in exactly one place, the one that has to use it while nobo
 
 | Secret | Lives in | Why there | Never seen by |
 |---|---|---|---|
-| The provider's API key (Boat, InstaBox, E2B) | the Cloudflare Worker, sealed in D1 (`cloud_credentials`) | wakes for routines, webhooks, mailbox messages and `wakeAt` happen with every device closed and the machine stopped | the machine, the relay, the apps once it's saved, logs |
+| The provider's API key (Boat, InstaBox, E2B, boxd) | the Cloudflare Worker, sealed in D1 (`cloud_credentials`) | wakes for routines, webhooks, mailbox messages and `wakeAt` happen with every device closed and the machine stopped | the machine, the relay, the apps once it's saved, logs |
 | Agent sign-ins and API keys (Claude Code, Codex…) | the cloud computer: the agent's own folders, or the host vault (`agent/auth.rs`) | the agent uses them; they go there over the end-to-end channel | Codync's servers |
 | Voice keys (OpenAI, Gemini) | the host vault on the cloud computer (already built) | the host mints per-call credentials | Codync's servers |
 | Device keys | each device's Keychain / Keystore (already built) | they sign the device's requests | everyone else |
@@ -135,12 +135,12 @@ Then it is sealed and replaces the earlier key. Each refusal says what to fix, i
 
 ### More than one provider
 
-Boat came first; InstaBox (InsForge) is the second (2026-11-08), E2B the third (2026-12-07, [E2B](codync-cloud-providers.md#e2b-as-the-third-byoc-provider-built-2026-12-07)). Nothing in the apps names a provider:
+Boat came first; InstaBox (InsForge) is the second (2026-11-08), E2B the third (2026-12-07, [E2B](codync-cloud-providers.md#e2b-as-the-third-byoc-provider-built-2026-12-07)), [boxd](codync-cloud-providers/boxd.md) the fourth. Nothing in the apps names a provider:
 
 - `GET /v1/cloud-computers` lists `providers`, each `{provider, name, region, plan, keyPrompt, setup: {page, steps,
   commands}, credential, offer?: {label, detail, url}}`, from `PROVIDERS` in `cloud-credentials.ts`. `plan` is what it
   costs and `setup.steps` how to make the key on the provider's site (older clouds leave both out); `offer` is the
-  provider's own free plan (InstaBox, E2B). A new provider shows up in every app with no release. The apps' *New cloud
+  provider's own free plan (InstaBox, E2B, boxd). A new provider shows up in every app with no release. The apps' *New cloud
   computer* walks three steps in one sheet: provider (where it runs, what it costs) → *Connect {provider}* (the steps,
   the provider's page, the key; the commands folded under *Use the command line instead*) → name and Create.
 - Keys are per provider (`PUT/DELETE /v1/cloud-credentials/:provider`, one `cloud_credentials` row each).
@@ -171,20 +171,21 @@ Boat came first; InstaBox (InsForge) is the second (2026-11-08), E2B the third (
   from, never from a provider's name:
   - `setup`: Boat takes the claim ticket and setup script in the create call (`setsUpAtCreate`), so its `setup` serves
     only machines added from the account ([adding machines already there](codync-cloud-providers.md#adding-machines-already-in-the-provider-account-built-2026-12-07));
-    InstaBox and E2B take nothing at create, so once the machine runs (`setUp`, on the apps' reads while it prepares and the cron's) one `exec` writes a
+    InstaBox, E2B and boxd take nothing at create, so once the machine runs (`setUp`, on the apps' reads while it prepares and the cron's) one `exec` writes a
     new ticket (the host has its whole 30 minutes to install and claim) and starts the script detached. One InstaBox
     paused before it got them is started again for it.
+  - `protect`: closes boxd's public address first.
   - `backup`: Boat drops a stopped sandbox's own snapshot after 14 days, so it gets a never-expiring backup on day 10
     (counted from its sleep request, however late the stop is seen) and comes back from it; InstaBox keeps a stopped
     or paused machine's disks until it is deleted, so it has none. Deleting a computer deletes its backup first: one
     that can't be deleted yet keeps the computer listed, so the delete can be tried again.
   - `deleteHistory`: Boat keeps automatic snapshots of earlier states (*Delete snapshots* erases them); InstaBox keeps
     none, so there is only the backup (if any) to erase.
-  - Sleep: Boat stops (the disk is kept, memory isn't); InstaBox and E2B pause (memory and processes kept, back in
+  - Sleep: Boat stops (the disk is kept, memory isn't); InstaBox, E2B and boxd pause (memory and processes kept, back in
     seconds). E2B also pauses a sandbox once its run's timeout passes, so the cron renews it while it runs (`keepAwake`).
     InstaBox also pauses a machine idle for 30 minutes on its own (a free machine can't turn that off): the next wake
     starts it, as after Codync's own sleep.
-- Adding a provider: a driver beside `boat.ts`, `instabox.ts` and `e2b.ts`, registered in `drivers`, a `PROVIDERS` entry (name,
+- Adding a provider: a driver beside `boat.ts`, `instabox.ts`, `e2b.ts` and `boxd.ts`, registered in `drivers`, a `PROVIDERS` entry (name,
   region, `plan`, key prompt, how to make the key: `setup.steps` on its page, the last one "Copy the key and paste it
   below.", and `setup.commands`; its free plan (`offer`) if any; every `plan`, step, `label` and `detail` sentence added
   to every language catalog) and its base URL override for tests in `sendWith`. No migration: no CHECK
@@ -196,7 +197,7 @@ Boat came first; InstaBox (InsForge) is the second (2026-11-08), E2B the third (
 The Cloudflare Worker, and so whoever controls Codync's Cloudflare account, can open the key and create, stop, resume and delete
 sandboxes in the user's `codync` environment on Boat, including a new one from the backup with its own setup script:
 that's how it provisions. It can't reach their other Boat sandboxes or their account. On InstaBox it can do the same
-to every machine of the key's workspace, and run commands there (`exec`). It also keeps each cloud computer's vault
+to every machine of the key's workspace, and run commands there (`exec`), as on boxd. It also keeps each cloud computer's vault
 key (sealed with `CLOUD_SECRET_KEYS`, [below](#agents-and-the-hosts-secrets)): together with that access to the
 machine (InstaBox `exec`, or a Boat sandbox made from the backup with its own setup script) it could open every secret
 that computer's keeper holds. Say so in the privacy policy. Follow-up: a refused key also means an idle computer can't

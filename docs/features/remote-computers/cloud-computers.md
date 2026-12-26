@@ -46,4 +46,4 @@ out of the account. On the bot's page the app goes by the account's list, or els
 ## Analytics
 
 `remote_grant_changed` says whether the computer is a cloud one (`cloud`); `network_failed` has the stage `keep_clouds`.
-E2e: `host/tests/cloud_computer_e2e.rs`.
+E2e: `host/tests/cloud_computer_e2e.rs`, `apps/desktop/e2e/cloud-access.spec.ts`.

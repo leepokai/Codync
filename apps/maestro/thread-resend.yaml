@@ -23,6 +23,9 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ".*${output.bot.task}.*"
     timeout: 60000
+# The row moves as the turn fails: a tap on its way lands on the thread that takes its place.
+- waitForAnimationToEnd:
+    timeout: 5000
 - tapOn: ".*${output.bot.task}.*"
 - extendedWaitUntil:
     visible: "Waiting to resend"

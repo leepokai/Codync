@@ -1095,10 +1095,12 @@ mod tests {
 
         let made = create(&repo.to_string_lossy(), BOT, &task(), "Fill").await.expect("a worktree");
         let new = Path::new(&made.path);
-        let copies = [".env", "secret", "out/key"].map(PathBuf::from);
+        // A folder on the way that became a link since `included` looked.
+        symlink(&outside, repo.join("away")).expect("linked");
+        let copies = [".env", "secret", "out/key", "away/shared.env"].map(PathBuf::from);
         let failed = fill::place(&repo, new, &copies, &[], &repo.join(".git/info/exclude"));
-        assert_eq!(failed.len(), 1, "only what would leave the worktree: {failed:?}");
-        assert!(!outside.join("key").exists());
+        assert_eq!(failed.len(), 2, "only what would leave either checkout: {failed:?}");
+        assert!(!outside.join("key").exists() && !new.join("away/shared.env").exists());
         let link = |path: &str| std::fs::read_link(new.join(path)).expect("still a link");
         assert_eq!(link(".env"), outside.join("shared.env"));
         assert_eq!(std::fs::read_to_string(new.join(".env")).expect("through the link"), "KEY=1");

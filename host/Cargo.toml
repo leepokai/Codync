@@ -19,6 +19,9 @@ exclude = ["vendor"]
 anyhow = "1.0.104"
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
+# A folder held open: what is done through it stays in it, whatever its path leads to meanwhile.
+cap-fs-ext = "4.0.3"
+cap-std = "4.0.3"
 chacha20poly1305 = "0.11.0"
 chrono = { version = "0.4.45", features = ["unstable-locales"] }
 chrono-tz = "0.10.4"
@@ -99,6 +102,7 @@ codync-network = { path = "crates/network", default-features = false, features =
 common = { package = "codync-test-support", path = "tests/common" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
 keyring = { version = "3.6.3", features = ["apple-native"] }
 # Checking the code signature of the process on screen.sock (src/screen/peer.rs).
 security-framework = "3.7"

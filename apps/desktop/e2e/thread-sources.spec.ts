@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, hostStore, openPage, sandbox, shownTalks, useEnglish, workAgent } from './sandbox.ts'
+import { api, attach, hostStore, openPage, openTalk, sandbox, useEnglish, workAgent } from './sandbox.ts'
 
 useEnglish()
 
@@ -147,7 +147,7 @@ test("a thread that asks another bot is named over its question in the bots' con
     await expect(asked).toContainText('Answered', { timeout: 60_000 })
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: reviewer }).click()
-    await (await shownTalks(page.locator('.transcript'), title)).last().click()
+    await openTalk(page.locator('.transcript'), title, 'last')
     await thread.last().click()
     await expect(page.locator('.message.user', { hasText: title })).toBeVisible()
     // Its answer came as that conversation's capsule too, not as a quote.

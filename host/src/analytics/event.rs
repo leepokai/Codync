@@ -637,6 +637,8 @@ pub enum Event {
     VoiceCallQuality,
     /// A transcription or a text to speech request failed; one that worked reports nothing.
     VoiceRequestFailed,
+    /// Google lists a live Gemini model without saying how it is used, so calls can't pick it.
+    VoiceModelLeftOut,
     /// A desktop window's crashed page loaded again, or crashed too often and stays down.
     WindowRecovery,
     /// The desktop chat window sat at its minimum with its page below the floor (the composer cut off): measured again.
@@ -1146,6 +1148,7 @@ impl Event {
             Self::VoiceCallFinished => "voice_call_finished",
             Self::VoiceCallQuality => "voice_call_quality",
             Self::VoiceRequestFailed => "voice_request_failed",
+            Self::VoiceModelLeftOut => "voice_model_left_out",
             Self::WindowRecovery => "window_recovery",
             Self::ChatWindowPageShort => "chat_window_page_short",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",

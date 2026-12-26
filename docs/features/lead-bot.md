@@ -25,8 +25,10 @@ initiative instead of waiting to be asked. Everything about it lives in the host
 - **Taken away by the user.** `removeLead {botId}` (`Hub::remove_lead`) makes the lead an ordinary bot again and leaves the
   computer without one until the user picks another, as deleting it does, but keeps the bot, its chat, memory, settings and
   routines, *Check in* included (the menus say so). It names the bot, so it takes the role only from that one: a lead
-  another app picked a moment ago stays, its star included, and the answer's `removed` is false. It hears of it on its next message like the old lead of a `setLead`. Both calls send
-  `lead_changed`.
+  another app picked a moment ago stays, its star included, and the answer's `removed` is false. The bot hears of it on
+  its next message like the old lead of a `setLead`. While there is no lead, another computer's
+  [request for a grant](remote-computers/asking-for-a-grant.md#the-allow-card) is refused, since its card has no chat to
+  go to. Both calls send `lead_changed`.
 - **Deletable, never hidden.** `deleteBot` works on the lead like on any bot; the computer then has none until the user
   picks one. A lead can't be hidden (`hub::validate`), so the bot the shortcuts call is always in the list.
   Everything else is set up as on any bot: name, avatar, agent and model, folder, connectors, skills, memory, routines.
@@ -36,7 +38,7 @@ initiative instead of waiting to be asked. Everything about it lives in the host
   lead agent role explanation. TUI shows a gold `★` in the bottom-right corner of the roster avatar (below the avatar in the compact strip); click it or press `I` on the lead to read the
   same explanation, scroll with arrow keys, and close with `Esc`. Its menus have no Hide. Every other bot's menu has
   **Make lead agent** (`star`; TUI: `*`), groups excepted; in its place the lead's has **Remove as lead agent**
-  (`star.slash`; TUI: `*` too), with a line that its routines keep running.
+  (`star.slash`; TUI: `*` too), with a line under it that its routines keep running (the TUI says so after the key).
 
 ## Initiative
 

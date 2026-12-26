@@ -18,6 +18,8 @@ the sandbox turned off included, waits on an Allow card.
 The card is in the chat of that computer's lead bot, a stored action of kind `remoteGrant`, so every client shows it
 and it survives a restart: "lead on laptop asks to use this computer: Files, Shell", with what each grant gives.
 
+- A computer with no lead (its user [deleted it or took the role away](../lead-bot.md#what-makes-it-the-lead)) refuses the
+  request and says to allow it there with `codync-host network grants set`.
 - Each folder is shown as where it really is, so a link shows the place it leads to.
 - With the sandbox off it says "No sandbox" and what that lets its commands reach.
 - The bot's name is what its computer says it is, so allow only what you'd let every bot of that computer do.

@@ -36,6 +36,12 @@ test('a bot from a host before the box has no work and no ceiling, and one with 
   ], 'a status this app does not know, or none, leaves the task out; a reason it does not know reads as none')
 })
 
+test("a thread's working clock is the host's, and none from an older host", () => {
+  const [now, old] = normalizeWork([{ id: 'a', status: 'working', startedAt: 5, activeSince: 8 }, { id: 'b', status: 'working', startedAt: 5 }])
+  assert.equal(now!.activeSince, 8)
+  assert.equal('activeSince' in old!, false)
+})
+
 test("a thread's background work reads as the host sends it, and its capsule says what runs", () => {
   const [read] = normalizeWork([{ id: 't', status: 'working', background: [
     { id: 'w1', kind: 'workflow', name: 'code-change', activity: 'Review: diff', startedAt: 7 },

@@ -76,6 +76,9 @@ export interface WorkTask extends PlanFields {
   cutIn: boolean
   createdAt: number
   startedAt: number | null
+  /** Since when it does what `activity` says (its turn's start, or its background work's), the working line's clock;
+   * absent while nothing runs, and from an older host. */
+  activeSince?: number
   endedAt: number | null
   /** What its thread reported, or why it failed. */
   result: string
@@ -375,6 +378,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           cutIn: t.cutIn ?? false,
           createdAt: t.createdAt ?? 0,
           startedAt: t.startedAt ?? null,
+          ...(typeof t.activeSince === 'number' ? { activeSince: t.activeSince } : {}),
           endedAt: t.endedAt ?? null,
           result: t.result ?? '',
           // A source this app doesn't know reads as the bot's own.

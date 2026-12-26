@@ -87,10 +87,10 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const all = useMemo(chatOf, [told, rest])
   const steps = useMemo(() => workingSteps(entries), [entries])
   const live = isLive(task) && !store.isOffline
-  // The bot as the working line reads it, with the thread's own activity and time.
+  // The bot as the working line reads it, with the thread's own activity and how long that has run.
   const working = useMemo<Bot>(
-    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsYou' : 'working', activity: phaseWords(task) ?? task.activity, startedAt: task.startedAt ?? undefined }),
-    [bot, task.status, task.activity, task.phase, task.awaiting, task.startedAt],
+    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsYou' : 'working', activity: phaseWords(task) ?? task.activity, startedAt: task.activeSince ?? task.startedAt ?? undefined }),
+    [bot, task.status, task.activity, task.phase, task.awaiting, task.activeSince, task.startedAt],
   )
   // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
   useEffect(() => {

@@ -42,11 +42,11 @@ class WorkTest {
 
     @Test fun `a bot's work decodes, and survives the mirror's copy`() {
         val bot = bot(""","maxThreads":4,"work":[
-            {"id":"w1","title":"Fix login","status":"working","activity":"Reading","thread":"thread-1","wait":null,"cutIn":false,"createdAt":3,"startedAt":5,"endedAt":null,"result":"","brief":"x"},
+            {"id":"w1","title":"Fix login","status":"working","activity":"Reading","thread":"thread-1","wait":null,"cutIn":false,"createdAt":3,"startedAt":5,"activeSince":8,"endedAt":null,"result":"","brief":"x"},
             {"id":"w2","title":"Docs","status":"waiting","thread":null,"wait":{"kind":"behind","ahead":2},"cutIn":true,"createdAt":4},
             {"id":"w3","title":"CI","status":"failed","thread":"thread-0","createdAt":1,"startedAt":2,"endedAt":9,"result":"No network"}]""")
         assertEquals(listOf(
-            WorkTask("w1", "Fix login", WorkStatus.Working, "Reading", "thread-1", createdAt = 3, startedAt = 5),
+            WorkTask("w1", "Fix login", WorkStatus.Working, "Reading", "thread-1", createdAt = 3, startedAt = 5, activeSince = 8),
             WorkTask("w2", "Docs", WorkStatus.Waiting, wait = WorkWait(WaitKind.Behind, 2), cutIn = true, createdAt = 4),
             WorkTask("w3", "CI", WorkStatus.Failed, thread = "thread-0", createdAt = 1, startedAt = 2, endedAt = 9, result = "No network")), bot.work)
         assertEquals(4, bot.maxThreads)

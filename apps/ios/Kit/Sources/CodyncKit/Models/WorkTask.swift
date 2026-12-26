@@ -234,6 +234,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var cutIn: Bool
     public var createdAt: Int64
     public var startedAt: Int64?
+    /// Since when it does what `activity` says (its turn's start, or its background work's), the working line's clock;
+    /// nil while nothing runs, and from an older host.
+    public var activeSince: Int64?
     public var endedAt: Int64?
     /// What its thread reported, or why it could not finish; empty until it ended.
     public var result: String
@@ -399,7 +402,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var wherePath: String? { [remote?.named, folder, worktree?.path].compactMap(\.self).first { !$0.isEmpty } }
 
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
-                cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
+                cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, activeSince: Int64? = nil, endedAt: Int64? = nil, result: String = "",
                 source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
                 startedBy: StartedBy? = nil, group: FromGroup? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
@@ -416,6 +419,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.cutIn = cutIn
         self.createdAt = createdAt
         self.startedAt = startedAt
+        self.activeSince = activeSince
         self.endedAt = endedAt
         self.result = result
         self.source = source
@@ -466,6 +470,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         cutIn = (try? c.decodeIfPresent(Bool.self, forKey: .cutIn)) ?? false
         createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? 0
         startedAt = try? c.decodeIfPresent(Int64.self, forKey: .startedAt)
+        activeSince = try? c.decodeIfPresent(Int64.self, forKey: .activeSince)
         endedAt = try? c.decodeIfPresent(Int64.self, forKey: .endedAt)
         result = (try? c.decodeIfPresent(String.self, forKey: .result)) ?? ""
         source = try? c.decodeIfPresent(Source.self, forKey: .source)

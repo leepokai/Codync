@@ -146,6 +146,9 @@ data class WorkTask(
     val cutIn: Boolean = false,
     val createdAt: Long = 0,
     val startedAt: Long? = null,
+    /** Since when it does what [activity] says (its turn's start, or its background work's), the working line's clock;
+     * null while nothing runs, and from an older host. */
+    val activeSince: Long? = null,
     val endedAt: Long? = null,
     /** What its thread reported, or why it failed. */
     val result: String = "",

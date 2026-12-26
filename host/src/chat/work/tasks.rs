@@ -901,6 +901,8 @@ pub(super) struct Shown {
     pub task: Task,
     pub status: Status,
     pub activity: String,
+    /// Since when it does that: its turn's start, else when the background work `activity` names began.
+    pub active_since: Option<i64>,
     pub wait: Option<Wait>,
     /// What its thread's agent runs in the background, which the task waits on.
     pub background: Vec<crate::hub::BackgroundTask>,
@@ -957,21 +959,22 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
             // A thread that reads as needing the user when nothing of its waits on them any more (`thread_asks_user`)
             // doesn't show what it asked either.
             let stale = rt.as_ref().is_some_and(|rt| rt.status == BotStatus::NeedsYou) && status != Status::NeedsYou;
-            let (activity, background) = rt.map(now_doing).unwrap_or_default();
+            let (activity, active_since, background) = rt.map(now_doing).unwrap_or_default();
             let activity = if stale { String::new() } else { activity };
             let dot = super::seen::dot(&hub.store, since, &task, status);
             let phase = phase::of(hub, &task);
-            Shown { task, status, activity, wait, background, dot, phase }
+            Shown { task, status, activity, active_since, wait, background, dot, phase }
         })
         .collect()
 }
 
 /// What a working task's thread does (`rt`: its runtime): its turn's activity, else between turns what its agent runs
-/// in the background, which then is the task's work; and that work.
-fn now_doing(rt: crate::hub::Runtime) -> (String, Vec<crate::hub::BackgroundTask>) {
+/// in the background, which then is the task's work; since when; and that work.
+fn now_doing(rt: crate::hub::Runtime) -> (String, Option<i64>, Vec<crate::hub::BackgroundTask>) {
     let between = || rt.background.first().map(|t| t.activity.clone().unwrap_or_else(|| t.name.clone()));
     let activity = Some(rt.activity.clone()).filter(|a| !a.is_empty()).or_else(between).unwrap_or_default();
-    (activity, rt.background)
+    let since = rt.started_at.or_else(|| rt.background.first().map(|t| t.started_at));
+    (activity, since, rt.background)
 }
 
 /// What the bot sees of its box: [`shown`] without the threads the user started, which are theirs
@@ -1009,7 +1012,7 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     let mut keys = Vec::new();
     let mut rows: Vec<Value> = shown
         .into_iter()
-        .map(|Shown { task, status, activity, wait, background, dot, phase }| {
+        .map(|Shown { task, status, activity, active_since, wait, background, dot, phase }| {
             let task_id = task.id.clone();
             let own_approval = keeps_own(&task, &own);
             // It takes one of the bot's seats, waiting on the user too.
@@ -1035,6 +1038,10 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
             if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
+            }
+            // Its working line's clock: `startedAt` counts every turn of the task and the time between them (#1592).
+            if let Some(since) = active_since {
+                row["activeSince"] = since.into();
             }
             if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {
                 row["wait"]["agent"] = agent.as_str().into();
@@ -1879,6 +1886,35 @@ mod tests {
             r.activity = "Thinking…".into();
         });
         assert_eq!(wire(&hub, &cfg)[0]["activity"], "Thinking…");
+    }
+
+    #[test]
+    fn a_threads_working_clock_counts_what_runs_now_not_the_whole_task() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = crate::chat::calls::context::tests::bot("b-since", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let tasks = json!([{"id": "a", "title": "a", "brief": "x", "status": "working", "order": 1, "createdAt": 1,
+            "startedAt": 1, "thread": "thread-since"}]);
+        hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
+        let clocks = || {
+            let row = wire(&hub, &cfg)[0].clone();
+            (row["startedAt"].as_i64(), row["activeSince"].as_i64())
+        };
+        assert_eq!(clocks(), (Some(1), None), "nothing runs");
+        let build = crate::hub::BackgroundTask {
+            id: "b1".into(),
+            kind: crate::hub::BackgroundKind::Shell,
+            name: "npm test".into(),
+            activity: None,
+            started_at: 50,
+        };
+        hub.set_runtime("thread-since", |r| r.background = vec![build]);
+        assert_eq!(clocks(), (Some(1), Some(50)), "between turns, the work it waits on");
+        hub.set_runtime("thread-since", |r| {
+            r.status = BotStatus::Working;
+            r.started_at = Some(90);
+        });
+        assert_eq!(clocks(), (Some(1), Some(90)), "its latest turn");
     }
 
     #[test]

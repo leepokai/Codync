@@ -32,12 +32,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.codync.android.core.LinkState
-import com.codync.android.core.Login
-import com.codync.android.core.LoginSeat
 import com.codync.android.core.NotificationLevel
-import com.codync.android.core.login
-import com.codync.android.core.restOf
-import com.codync.android.core.ScreenState
 import com.codync.android.core.computerUseImpossible
 import com.codync.android.core.computerUseNote
 import com.codync.android.design.*
@@ -62,10 +57,25 @@ import androidx.compose.ui.semantics.semantics
     LaunchedEffect(online) { if (online) store.refreshPlugins() }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s32)) {
         CardSection("Instructions", fold = "bot.instructions") { instructionsRow(draft, change) }
+        val modes = rememberModelCatalog(state, store::agentModels, draft.step.backend, draft.step.loginProfile, bot?.id)
+        // Where Codync summarizes the bot's chat (the host sends a choice) or it has a cache switch.
+        val compaction = compactionControl(draft, bot, backendName(state, bot?.backend ?: draft.backend), change)
         CardSection("Agent", fold = "bot.agent") {
-            fallbackBanner(state, store, bot)
-            agentRows(state, store, draft, change, bot)
+            agentSettingsRows(state, store, draft.step, { change(draft.copy(model = it.model, modelOptions = it.modelOptions)) }, bot,
+                { change(draft.withAgent(it)) }, AgentPanelPlace.Agent,
+                RunControls(draft.fastMode ?: false, { change(draft.copy(fastMode = it)) }, draft.mode, { change(draft.copy(mode = it)) }, modes, compaction),
+                CommandField(draft.command.orEmpty()) { change(draft.copy(command = it)) }, draft.fallbacks.orEmpty())
         }
+        // Only from a host that has fallbacks (its bots say).
+        draft.fallbacks?.let { list ->
+            FallbackList(state, store, draft.step, list, bot, { change(draft.copy(fallbacks = it)) }) {
+                row {
+                    SwitchRow("Let the bot change its fallbacks", "It can set this list itself, for example when you ask it to.", draft.selfFallbacks != false,
+                        { change(draft.copy(selfFallbacks = it)) })
+                }
+            }
+        }
+        ThreadSettings(state, store, draft, change, bot)
         CardSection("Profile", fold = "bot.profile") {
             avatarRows(state, store, draft, change, pickingAvatar) { pickingAvatar = !pickingAvatar }
             nameRow(draft, change); createdByRow(state, bot)
@@ -145,12 +155,6 @@ private fun CardRows.createdByRow(state: AppState, bot: Bot?) {
     row { ValueRow("Created by", "${state.bots.firstOrNull { it.id == creator }?.name ?: tr("A bot")} · ${appFormat().date(bot.createdAt)}") }
 }
 
-/** While the bot runs on a fallback: which, and Switch back. */
-private fun CardRows.fallbackBanner(state: AppState, store: AppStore, bot: Bot?) {
-    val step = bot?.agentStep ?: return
-    row { FallbackBanner(state, store, bot, step) }
-}
-
 private fun CardRows.computerRow(state: AppState, online: Boolean) = row {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         ValueRow("Computer", state.hostName)
@@ -158,35 +162,8 @@ private fun CardRows.computerRow(state: AppState, online: Boolean) = row {
     }
 }
 
-/** The agent, its model and permissions, the fallbacks that carry on for it and Thread settings' for its threads. */
-private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, bot: Bot?) {
-    row {
-        AgentModelPicker(state, store::agentModels, draft.backend, draft.model, draft.modelOptions, draft.fastMode ?: false, bot,
-            { model, options -> change(draft.copy(model = model, modelOptions = options)) }, { change(draft.copy(fastMode = it)) },
-            // interface-text-ok: "custom" is the agent's id
-            agents = pickerSeats(agentBackends(state), draft.login) + LoginSeat(Login("custom"), tr("Custom command")),
-            chooseAgent = { change(draft.withAgent(it)) },
-            mode = draft.mode, setMode = { change(draft.copy(mode = it)) },
-            // Where Codync summarizes the bot's chat (the host sends a choice) or it has a cache switch.
-            compaction = compactionControl(draft, bot, backendName(state, bot?.backend ?: draft.backend), change),
-            loginProfile = draft.loginProfile, store = store, botId = bot?.id) {
-                bot?.restOf(draft.login)?.let { Text(tr(it.line(appFormat().clock(it.until))), style = Type.caption, color = Palette.secondary) }
-                backends(state).firstOrNull { it.text("id") == draft.backend && !it.available }?.text("installHint")?.takeIf(String::isNotBlank)?.let {
-                    Text(tr(it), style = Type.caption, color = Palette.warning)
-                }
-                if (draft.backend == "custom") FieldBox(draft.command.orEmpty(), { change(draft.copy(command = it.ifEmpty { null })) },
-                    "ACP command, e.g. my-agent --acp", style = Type.callout.monospaced, capitalize = false)
-            }
-    }
-    // Only from a host that has fallbacks (its bots say).
-    val list = draft.fallbacks ?: return
-    row { FallbackList(state, store, Fallback(draft.backend, model = draft.model, modelOptions = draft.modelOptions, loginProfile = draft.loginProfile), list, bot, { change(draft.copy(fallbacks = it)) }) }
-    row {
-        SwitchRow("Let the bot change its fallbacks", "It can set this list itself, for example when you ask it to.", draft.selfFallbacks != false,
-            { change(draft.copy(selfFallbacks = it)) })
-    }
-    threadSettingsRow(state, store, draft, change, bot)
-}
+/** The bot's own agent as a step of its chain. */
+private val BotDraft.step: Fallback get() = Fallback(backend, model = model, modelOptions = modelOptions, loginProfile = loginProfile)
 
 /** Where the bot works. */
 private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, chooseFolder: () -> Unit) {

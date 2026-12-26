@@ -123,8 +123,8 @@ class ScreenPresentationTest {
         val close = compose.onNodeWithContentDescription("Close").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(title.right < save.left && save.right <= close.left)
         val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
-        // The agent row reads "<agent> · <model> · <permissions>"; the Workspace picker says its name and value.
-        listOf(hasText("Default", substring = true) and hasClickAction(), hasContentDescription("Workspace", substring = true)).forEach { matcher ->
+        // The agent row reads "<agent> · <model>"; the Workspace picker says its name and value.
+        listOf(hasContentDescription("· Default", substring = true), hasContentDescription("Workspace", substring = true)).forEach { matcher ->
             val row = compose.onNode(matcher).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(row.left >= screen.left && row.right <= screen.right)
         }

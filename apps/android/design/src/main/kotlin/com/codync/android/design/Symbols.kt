@@ -186,6 +186,7 @@ import androidx.annotation.DrawableRes
     "shippingbox" -> R.drawable.sf_shippingbox
     "sidebar.right" -> R.drawable.sf_sidebar_right
     "slider.horizontal.3" -> R.drawable.sf_slider_horizontal_3
+    "sparkles" -> R.drawable.sf_sparkles
     "square.and.arrow.down" -> R.drawable.sf_square_and_arrow_down
     "square.and.arrow.up" -> R.drawable.sf_square_and_arrow_up
     "square.and.pencil" -> R.drawable.sf_square_and_pencil

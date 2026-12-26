@@ -46,6 +46,9 @@ data class AgentStep(val step: Int = 0, val agent: String = "", val model: Strin
     val loginProfile: String? = null, val modelOptions: Map<String, String> = emptyMap(), val headBack: Boolean = false,
     val headRest: ThreadFallback.Rest? = null) {
     val login: Login get() = Login(agent, loginProfile)
+
+    /** The step as the chain lists it, to tell which of its rows is in use. */
+    val fallback: Fallback get() = Fallback(agent, model = model, modelOptions = modelOptions, loginProfile = loginProfile)
 }
 
 /** The login the bot is set to run on. */
@@ -57,6 +60,11 @@ val Bot.chatPick: ThreadPick get() = agentStep?.let { ThreadPick(it.login, Threa
 
 /** [login]'s rest, unless it's over: the whole login's, not one of its models'. */
 fun Bot.restOf(login: Login, now: Long = System.currentTimeMillis()): Resting? = resting.firstOrNull { it.login == login && it.model == null && it.until > now }
+
+/** The rest of [model]'s family on [login], unless it's over ("opus" for `claude-opus-4-5`); null when that model runs. */
+fun Bot.restOf(login: Login, model: String?, now: Long = System.currentTimeMillis()): Resting? = resting.firstOrNull { rest ->
+    !rest.model.isNullOrEmpty() && rest.login == login && model.orEmpty().contains(rest.model, ignoreCase = true) && rest.until > now
+}
 
 /** What a login row of a model menu says of [login]'s rest ([Resting.seatLine]): the whole login's, else one of its models'. */
 fun Bot.seatRest(login: Login, now: Long = System.currentTimeMillis()): Resting? =
@@ -148,8 +156,11 @@ fun AgentBackend.stepLogins(step: Login): List<String?> = stepLoginIds.let { if 
 fun AgentBackend.stepOn(taken: List<Login>, own: Fallback? = null): Fallback =
     if (own != null && own.backend == id) own else Fallback(id, loginProfile = freeLogins(taken).firstOrNull())
 
-/** One row of an agent picker: an agent on one of its logins, named "Claude Code · Work". */
-data class LoginSeat(val login: Login, val name: String)
+/** One row of an agent picker: an [agent] on one of its logins, whose name ([account]) shows on an agent that has several. */
+data class LoginSeat(val login: Login, val agent: String, val account: String? = null) {
+    /** "Claude Code · Work". */
+    val name: String get() = if (account != null) "$agent · $account" else agent
+}
 
 /**
  * Every login of these agents as picker rows: each agent's default login, then its login profiles. [logins]: the ones of an
@@ -165,7 +176,7 @@ fun List<AgentBackend>.loginSeats(on: Login, default: String, unnamed: String, l
         ids.map { id ->
             val login = if (id != null) backend.loginProfiles?.firstOrNull { it.id == id }?.name ?: unnamed
                 else if (backend.loginProfiles != null) backend.defaultLoginProfile?.name ?: default else null
-            LoginSeat(Login(backend.id, id), if (login != null) "${backend.name} · $login" else backend.name)
+            LoginSeat(Login(backend.id, id), backend.name, login)
         }
     }
 
@@ -190,6 +201,10 @@ data class Resting(val agent: String = "", val until: Long = 0, val reason: Stri
     /** Its note on a login row of a model menu, as a phrase to translate before [time] goes in: "Resets 3:00 PM" (for one
      *  model of it, the row puts that model's name first: "Fable · Resets 3:00 PM"). */
     fun seatLine(time: String): FallbackPhrase = FallbackPhrase("Resets {time}", mapOf("time" to time))
+
+    /** Beside an agent's name, as a phrase to translate before [time] goes in: "Resets 3:00 PM", or why it rests where no
+     *  time says it better ("Signed out"). */
+    fun shortLine(time: String): FallbackPhrase = if (reason == "usageLimit") seatLine(time) else FallbackPhrase(reasonName, emptyMap())
 
     /** Why it rests, in the banner's words: "is signed out", "is rate limited"… A usage limit says when it resets instead, and a missing model or mode never rests an agent (`rest::record`). */
     val phrase: String get() = when (reason) {

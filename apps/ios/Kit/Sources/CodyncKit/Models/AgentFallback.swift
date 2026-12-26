@@ -73,6 +73,9 @@ public struct AgentStep: Codable, Hashable, Sendable {
     public var headRest: HeadRest?
     public var hostSaysHeadRest = false
 
+    /// The step as the chain lists it, to tell which of its rows is in use.
+    public var fallback: BotFallback { BotFallback(backend: agent, loginProfile: loginProfile, model: model, modelOptions: modelOptions) }
+
     public init(step: Int, agent: String, loginProfile: String? = nil, model: String? = nil, modelOptions: [String: String] = [:],
                 since: Int64 = 0, reason: String? = nil, headBack: Bool = false) {
         self.step = step
@@ -249,6 +252,9 @@ public struct AgentRest: Codable, Hashable, Sendable {
         let time = RelativeTime.clock(Date(milliseconds: until))
         return reason == "usageLimit" ? "Usage resets \(time)" : "Resting until \(time)"
     }
+
+    /// "Resets 3:00 PM", or why it rests where no time says it better ("Signed out"): beside an agent's name.
+    public var shortLine: String { reason == "usageLimit" ? resetsLine : L10n.tr(shortReason) }
 
     /// Why it rests, in the banner's words: "is signed out", "is rate limited"…
     /// A usage limit says when it resets instead, and a missing model or mode never rests an agent (`rest::record`).

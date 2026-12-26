@@ -258,8 +258,7 @@ async fn send(mut call: IncomingCall, data: Data, answer: Result<Value, String>)
             Data::None => {}
             Data::Bytes(bytes) => call.chunk(&bytes).await?,
             Data::File(path) => {
-                let file = tokio::task::spawn_blocking(move || crate::opened::file(&path)).await??;
-                let mut file = tokio::fs::File::from_std(file);
+                let mut file = crate::opened::stream(path).await?;
                 let mut buf = vec![0; codync_network::MAX_CHUNK];
                 loop {
                     let n = file.read(&mut buf).await?;

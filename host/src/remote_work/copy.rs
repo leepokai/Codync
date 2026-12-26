@@ -218,9 +218,7 @@ impl Copier<'_> {
                 if checked.result["size"].as_u64() != Some(size) {
                     return Err(format!("{source} changed while it was copied"));
                 }
-                let file = tokio::task::spawn_blocking(move || crate::opened::file(&path)).await;
-                let file = file.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))?;
-                let mut file = tokio::fs::File::from_std(file);
+                let mut file = crate::opened::stream(path).await.map_err(|e| format!("{e:#}"))?;
                 let mut buf = vec![0; PIECE];
                 loop {
                     let n = file.read(&mut buf).await.map_err(|e| e.to_string())?;

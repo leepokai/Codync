@@ -15,16 +15,18 @@ pub(crate) fn file(path: &Path) -> Result<File> {
     Ok(file)
 }
 
+/// [`file`] off the async workers, for reading a piece at a time.
+pub(crate) async fn stream(path: PathBuf) -> Result<tokio::fs::File> {
+    let file = tokio::task::spawn_blocking(move || file(&path)).await??;
+    Ok(tokio::fs::File::from_std(file))
+}
+
 /// Opens the folder at `path`, made first where it is missing: what is done through it stays in that folder, wherever
 /// its path leads later.
 pub(crate) fn folder(path: &Path) -> Result<Dir> {
     let there = path.ancestors().find(|above| above.is_dir()).context("no folder above it")?;
-    let open = |at: &Path| -> Result<Dir> {
-        let dir = Dir::open_ambient_dir(at, ambient_authority()).context("opening the folder")?;
-        same(&dir.try_clone()?.into_std_file(), at)?;
-        Ok(dir)
-    };
-    let dir = open(there)?;
+    let dir = Dir::open_ambient_dir(there, ambient_authority()).context("opening the folder")?;
+    same(&dir.try_clone()?.into_std_file(), there)?;
     let rest = path.strip_prefix(there)?;
     if rest.as_os_str().is_empty() {
         return Ok(dir);

@@ -327,7 +327,7 @@ struct ThreadChatView: View {
         if live, !model.isOffline, let bot {
             rows.append(ConversationRow("working", isStatus: true) {
                 WorkingIndicator(now: WorkingNow(working(bot, task)), steps: steps)
-                    .id(task.workingSince)
+                    .id(task.activeSince)
                     .padding(.top, Space.s6)
             })
         }
@@ -340,7 +340,7 @@ struct ThreadChatView: View {
         var bot = bot
         bot.status = task.status == .needsYou ? "needsYou" : "working"
         bot.activity = task.phaseWords ?? task.activity
-        bot.startedAt = task.workingSince
+        bot.startedAt = task.activeSince
         return bot
     }
 

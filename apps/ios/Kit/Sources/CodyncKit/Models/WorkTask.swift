@@ -234,8 +234,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var cutIn: Bool
     public var createdAt: Int64
     public var startedAt: Int64?
-    /// Since when it does what `activity` says (its turn's start, or its background work's), the working line's clock;
-    /// nil while nothing runs, and from an older host.
+    /// Since when it does what `activity` says (its turn's start, or its background work's), the working line's clock:
+    /// not `startedAt`, which counts the task's whole time (#1592). Nil while nothing runs, and from an older host.
     public var activeSince: Int64?
     public var endedAt: Int64?
     /// What its thread reported, or why it could not finish; empty until it ended.
@@ -579,10 +579,6 @@ public extension WorkTask {
         if let phase = phaseLine(tr) { return phase }
         return activity.isEmpty ? title : tr(activity)
     }
-
-    /// Since when a thread's working line counts: what runs now, not the task's whole time (#1592). Nothing while it
-    /// waits on someone with no turn running; an older host says only when the task started.
-    var workingSince: Int64? { activeSince ?? (phase == .awaiting ? nil : startedAt) }
 
     /// What a working task's thread does between turns, as its host's `phase` says: a phrase to look up. Nil during a
     /// turn (its activity says more), and from an older host.

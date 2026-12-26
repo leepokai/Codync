@@ -4832,7 +4832,8 @@
         "later": 0,
         "origin": "user",
         "dot": null,
-        "phase": "turn"
+        "phase": "turn",
+        "activeSince": 1781688540000
        },
        {
         "id": "task-thread-deploy",
@@ -4862,7 +4863,8 @@
         "origin": "user",
         "dot": "needsYou",
         "phase": "awaiting",
-        "awaiting": "user"
+        "awaiting": "user",
+        "activeSince": 1781688720000
        },
        {
         "id": "task-thread-watch",
@@ -4898,7 +4900,8 @@
         "later": 0,
         "origin": "user",
         "dot": null,
-        "phase": "background"
+        "phase": "background",
+        "activeSince": 1781687460000
        }
       ],
       "maxThreads": null,
@@ -8207,7 +8210,8 @@
          "later": 0,
          "origin": "user",
          "dot": null,
-         "phase": "turn"
+         "phase": "turn",
+         "activeSince": 1781688540000
         },
         {
          "id": "task-thread-deploy",
@@ -8237,7 +8241,8 @@
          "origin": "user",
          "dot": "needsYou",
          "phase": "awaiting",
-         "awaiting": "user"
+         "awaiting": "user",
+         "activeSince": 1781688720000
         },
         {
          "id": "task-thread-watch",
@@ -8273,7 +8278,8 @@
          "later": 0,
          "origin": "user",
          "dot": null,
-         "phase": "background"
+         "phase": "background",
+         "activeSince": 1781687460000
         }
        ],
        "maxThreads": null,

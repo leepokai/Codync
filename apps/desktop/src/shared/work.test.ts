@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
 import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRename, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, workingSince, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRename, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -36,13 +36,10 @@ test('a bot from a host before the box has no work and no ceiling, and one with 
   ], 'a status this app does not know, or none, leaves the task out; a reason it does not know reads as none')
 })
 
-test("a thread's working clock is the host's, and none from an older host", () => {
+test("a thread's working clock is the host's, and none while nothing runs", () => {
   const [now, old] = normalizeWork([{ id: 'a', status: 'working', startedAt: 5, activeSince: 8 }, { id: 'b', status: 'working', startedAt: 5 }])
   assert.equal(now!.activeSince, 8)
   assert.equal('activeSince' in old!, false)
-  assert.equal(workingSince(now!), 8)
-  assert.equal(workingSince(old!), 5, 'an older host says only when the task started')
-  assert.equal(workingSince({ startedAt: 5, phase: 'awaiting' }), undefined, 'no clock while it waits to resend')
 })
 
 test("a thread's background work reads as the host sends it, and its capsule says what runs", () => {

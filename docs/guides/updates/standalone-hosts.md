@@ -72,9 +72,14 @@ a gigabyte takes seconds on an SSD and can take minutes on a slow disk. An updat
 - For its first 15 seconds up `/health` answers `503 {"starting": true, "process": …}`. An upgrade that
   fails ends the host, and the updater restores the old one.
 - After that it answers a success with its version, fingerprint and computer, `starting` beside them, so the
-  updater is content. An upgrade that fails later has no old host to go back to: the service starts the new one again,
-  which goes on from the last whole step.
-- To the desktop app (`/health?app=true`) it stays `503` until the API is ready.
+  updater is content.
+- To the desktop app (`/health?app=true`) it stays `503` until the API is ready. Whatever else asks `/health`
+  (`codync-host status`, the desktop's SSH connection, `npm run dev`) takes the host for running from then on, and its
+  other requests wait for the API.
+
+**Known limit**: with an updater of 2.64.3 or older, an upgrade that fails after those 15 seconds isn't rolled back. The
+service starts the new host again, which goes on from the last whole step; 2.64.3 still runs on that data. A newer
+updater still puts the old host back, since it waits until the new one no longer says `starting`.
 
 Nothing before `take_over` may read the whole database: `Store::open` creates no index an older one lacks
 (`schema::index_chats` does), or the answer comes only after it.

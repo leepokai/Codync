@@ -738,18 +738,17 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
 /// Brings an older host's database up to date, telling the updater that waits for this host. Answers the schema it had
 /// and how long it took; none when it was up to date.
 fn upgrade(store: &store::Store, startup: &api::Startup, computer: &str) -> Result<Option<(i64, Duration)>> {
-    let from = store.older()?;
+    let Some(from) = store.older()? else {
+        store.take_over()?;
+        return Ok(None);
+    };
     let started = std::time::Instant::now();
-    if let Some(from) = from {
-        startup.upgrading(computer);
-        tracing::info!(from, to = store::SCHEMA, "bringing the database up to date");
-    }
+    startup.upgrading(computer);
+    tracing::info!(from, to = store::SCHEMA, "bringing the database up to date");
     store.take_over()?;
-    Ok(from.map(|from| {
-        let took = started.elapsed();
-        tracing::info!(from, seconds = took.as_secs(), "the database is up to date");
-        (from, took)
-    }))
+    let took = started.elapsed();
+    tracing::info!(from, seconds = took.as_secs(), "the database is up to date");
+    Ok(Some((from, took)))
 }
 
 /// Makes a pending `identity.json` upgrade final once this host has run past the updater's

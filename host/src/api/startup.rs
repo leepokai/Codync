@@ -114,18 +114,18 @@ mod tests {
     /// The updater of an older host gives up after 30 s, and puts that host back.
     #[tokio::test]
     async fn an_updater_hears_from_a_host_whose_upgrade_takes_long() {
-        let startup = Startup::default();
-        let url = serve(&startup).await;
-        let health = async |query: &str| reqwest::get(format!("{url}/health{query}")).await.expect("an answer");
-        startup.upgrading("mac");
-        assert_eq!(health("").await.status(), StatusCode::SERVICE_UNAVAILABLE, "it may still fail");
-
-        let startup = Startup::default();
-        let url = serve(&startup).await;
-        let health = async |query: &str| reqwest::get(format!("{url}/health{query}")).await.expect("an answer");
-        startup.upgrading_since("mac", Instant::now().checked_sub(HELD).expect("up for longer"));
-        assert_eq!(health("?app=true").await.status(), StatusCode::SERVICE_UNAVAILABLE, "the app waits for `starting`");
-        let res = health("").await;
+        let health = async |since: Instant, query: &str| {
+            let startup = Startup::default();
+            startup.upgrading_since("mac", since);
+            let url = serve(&startup).await;
+            reqwest::get(format!("{url}/health{query}")).await.expect("an answer")
+        };
+        let short = health(Instant::now(), "").await;
+        assert_eq!(short.status(), StatusCode::SERVICE_UNAVAILABLE, "it may still fail");
+        let long = Instant::now().checked_sub(HELD).expect("up for longer");
+        let app = health(long, "?app=true").await;
+        assert_eq!(app.status(), StatusCode::SERVICE_UNAVAILABLE, "the app waits for `starting`");
+        let res = health(long, "").await;
         assert_eq!(res.status(), StatusCode::OK);
         let body: Value = res.json().await.expect("a JSON body");
         assert_eq!((&body["computerId"], &body["version"]), (&json!("mac"), &json!(env!("CARGO_PKG_VERSION"))));

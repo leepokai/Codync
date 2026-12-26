@@ -13,7 +13,7 @@ use super::{Page, Reply};
 use crate::tui::view::computer_access;
 
 /// The first host that lists other computers.
-const OTHERS_SINCE: &str = "2.65.0";
+const OTHERS_SINCE: &str = "2.66.0";
 
 impl App {
     /// A group has no computer page; the key does nothing on one.

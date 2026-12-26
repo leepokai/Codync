@@ -81,6 +81,9 @@ struct PermissionCard: View {
             if let note = d.summary, note.kind == "note" {
                 Text(L10n.fill(L10n.tr("Agent’s note: {note}"), ["note": note.text])).font(.footnote).foregroundStyle(Palette.secondary)
             }
+            if let note = d.note {
+                Text(L10n.tr(note)).font(.subheadline).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

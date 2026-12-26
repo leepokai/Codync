@@ -64,6 +64,15 @@ export const LOCKED = { provider: "locked", model: "refused" };
 const providers = (url) => Object.fromEntries([["aimock", "mock"], [LOCKED.provider, LOCKED.model]].map(([name, model]) => [name,
   { npm: "@ai-sdk/openai-compatible", name, options: { baseURL: `${url}/v1`, apiKey: name }, models: { [model]: { name: model, tool_call: true } } }]));
 
+/** OpenCode's inline config on the mock at `url`. No OpenCode mode asks before a shell command by default: `bash` asks,
+ * and what else `ask` names. `demo`: with an MCP server of the user's own, its script under that folder. */
+export const openCodeConfig = (url, { ask = [], demo } = {}) => JSON.stringify({
+  model: "aimock/mock",
+  permission: Object.fromEntries(["bash", ...ask].map((action) => [action, "ask"])),
+  provider: providers(url),
+  ...(demo ? { mcp: { demo: { type: "local", command: [process.execPath, put(demo, "echo-server.mjs", ECHO_SERVER)] } } } : {}),
+});
+
 /** Copilot's command on Anthropic's wire to the mock at `url`, for a scenario of what it says only there. The others go
  * over OpenAI's (`AGENTS.copilot`): on a Claude model Copilot hides the MCP tools they call behind a search. */
 export const copilotOnAnthropic = (url) =>
@@ -124,14 +133,9 @@ const AGENTS = {
   // oh-my-pi reads the Anthropic key and base URL from the environment, like Claude Code.
   omp: ({ url }) => ({ ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "aimock" }),
 
-  // OpenCode on a provider of its own, with its free online models off so no other model is offered. No OpenCode mode
-  // asks before a shell command by default: the config makes bash ask.
+  // OpenCode on a provider of its own, with its free online models off so no other model is offered.
   opencode: ({ url }) => ({
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({
-      model: "aimock/mock",
-      permission: { bash: "ask" },
-      provider: providers(url),
-    }),
+    OPENCODE_CONFIG_CONTENT: openCodeConfig(url),
     OPENCODE_DISABLE_FREE_MODELS: "1",
     OPENCODE_DISABLE_AUTOUPDATE: "1",
   }),

@@ -104,6 +104,8 @@ Once answered, a card folds to one line that says what the request did, such as 
 
 Click or tap a line to see the request again: the command, with a button to copy it, or the change; the error if it failed; and how, when and where it was answered. **Details** has its other arguments, and in the desktop app what it returned, except on a [thread](#work)'s card. In the terminal UI, click the line, or pick it with `v` and press `o`. When a Codex bot runs the same connector tool several times at once, Codync can't always tell which of them a card is about; that card then shows only the request.
 
+OpenCode can run several actions from one script, and each asks by itself. When OpenCode says which action it is, the card shows that action. When it doesn't, the card shows the whole script and says so: allow it only if you're fine with everything the script does. **Always allow** then covers later calls of the action it asked about, not the whole script.
+
 Each answer reads as the agent words it, since only its words say what it covers (for example **Always allow `create_issue`** or **Yes, allow all edits during this session**). Codync's own words show only when the agent gives an answer no name. Whatever their words, the answers come in this order:
 
 | Kind | Meaning |

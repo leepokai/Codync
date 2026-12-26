@@ -588,6 +588,7 @@ impl Actor {
         self.joined_failure = None;
         self.seg = Seg::None;
         self.tools.clear();
+        self.scripts.clear();
         self.allowed.clear();
         self.first_call = None;
         self.subagents.clear();

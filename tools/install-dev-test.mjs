@@ -68,6 +68,33 @@ function installDev({ fails = '' } = {}) {
   }
 }
 
+test('direct install checks the alternate SSH and SCP route before handing off the build', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'codync-direct-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const folder of ['bin', 'tools']) mkdirSync(join(dir, folder))
+  for (const name of ['install-dev-direct.sh', 'install-dev-mac-mini.sh']) copyFileSync(join(repo, 'tools', name), join(dir, 'tools', name))
+  const stub = (file, body) => writeFileSync(join(dir, file), `#!/bin/sh\n${LIB}${body}\n`, { mode: 0o755 })
+  stub('bin/ssh', 'event "ssh $7"; exit "$SSH_STATUS"')
+  stub('bin/scp', 'event "scp $7"; echo ok >"$8"')
+  stub('tools/install-dev.sh', 'event "install $*"; exit 11')
+  const events = join(dir, 'events')
+  const run = (args, sshStatus = 0) => {
+    writeFileSync(events, '')
+    const env = { PATH: `${dir}/bin:${process.env.PATH}`, EVENTS: events, SSH_STATUS: String(sshStatus), TMPDIR: dir }
+    const result = spawnSync(join(dir, 'tools/install-dev-direct.sh'), args, { env, timeout: 10_000 })
+    return [result.status, readFileSync(events, 'utf8').trim().split('\n')]
+  }
+  const check = ['ssh mac-mini-direct', 'scp mac-mini-direct:/etc/shells']
+  assert.deepEqual(run(['--check']), [0, check])
+  assert.deepEqual(run([]), [11, [...check, 'install --direct']])
+  assert.deepEqual(run([], 55), [55, [check[0]]])
+  assert.deepEqual(run(['--typo']), [2, ['']])
+  const env = { PATH: `${dir}/bin:${process.env.PATH}`, EVENTS: events, SSH_STATUS: '0', TMPDIR: dir }
+  writeFileSync(events, '')
+  assert.equal(spawnSync(join(dir, 'tools/install-dev-mac-mini.sh'), ['--check'], { env }).status, 0)
+  assert.equal(readFileSync(events, 'utf8'), 'ssh mac-mini\nscp mac-mini:/etc/shells\n')
+})
+
 const installed = installDev()
 
 test('Codync Screen builds before the iPhone app, which builds beside the packaging', () => {

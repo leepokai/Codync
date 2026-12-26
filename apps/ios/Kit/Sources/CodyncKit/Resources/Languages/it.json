@@ -4372,5 +4372,8 @@
   "From this size on, a summary costs less than reading the chat again.": "Da questa dimensione in poi, un riassunto costa meno che rileggere la chat.",
   "The cache is gone by then, so the summary costs more.": "A quel punto la cache sarà scaduta, quindi il riassunto costa di più.",
   "The cache may be gone, so the summary may cost more.": "La cache può essere scaduta e il riassunto costare di più.",
-  "Below {size}, a summary costs more than it saves.": "Sotto {size}, un riassunto costa più di quanto fa risparmiare."
+  "Below {size}, a summary costs more than it saves.": "Sotto {size}, un riassunto costa più di quanto fa risparmiare.",
+  "$5 free to start": "5 $ gratis per iniziare",
+  "Sign in, or sign up and finish the setup boxd shows.": "Accedi, oppure registrati e completa la configurazione mostrata da boxd.",
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd ti offre 5 $ di utilizzo per iniziare e altri 25 $ quando aggiungi un metodo di pagamento. Una macchina va in sospensione quando i tuoi bot sono inattivi e si riattiva quando scrivi."
 }

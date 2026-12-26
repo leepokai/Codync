@@ -4372,5 +4372,8 @@
   "From this size on, a summary costs less than reading the chat again.": "Начиная с этого размера, сжатие обходится дешевле, чем повторное чтение чата.",
   "The cache is gone by then, so the summary costs more.": "Кэш истечёт, и сжатие обойдётся дороже.",
   "The cache may be gone, so the summary may cost more.": "Кэш может истечь, и сжатие обойдётся дороже.",
-  "Below {size}, a summary costs more than it saves.": "Ниже {size} сжатие стоит больше, чем экономит."
+  "Below {size}, a summary costs more than it saves.": "Ниже {size} сжатие стоит больше, чем экономит.",
+  "$5 free to start": "$5 бесплатно для старта",
+  "Sign in, or sign up and finish the setup boxd shows.": "Войдите или зарегистрируйтесь и завершите настройку, которую показывает boxd.",
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd даёт $5 на использование для старта и ещё $25, когда вы добавите способ оплаты. Машина засыпает, пока боты бездействуют, и просыпается, когда вы пишете."
 }

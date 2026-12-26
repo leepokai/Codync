@@ -60,7 +60,8 @@ impl Actor {
             }
         } else {
             codync_agent::backends::set_signed_in(&login.backend, Some(false));
-            codync_agent::backends::note_prompt_refused(&login.backend);
+            let env = crate::agent::auth::saved_vars(&self.hub.store, &login.backend);
+            codync_agent::backends::note_prompt_refused(&login.backend, &env);
         }
     }
 

@@ -110,10 +110,32 @@ const CREDENTIALS: &[(&str, &[&str])] = &[
     (".grok/user-settings.json", &["grok"]),
 ];
 
-/// Agent `backend`'s own sign-in files, there or not.
-pub(crate) fn credentials_of(backend: &str) -> Vec<PathBuf> {
+/// The variable that moves an agent's sign-in files, and the folder under the home it stands for.
+const CREDENTIAL_FOLDERS: &[(&str, &str, &str)] = &[
+    ("claude", "CLAUDE_CONFIG_DIR", ".claude"),
+    ("codex", "CODEX_HOME", ".codex"),
+    ("antigravity", "GEMINI_HOME", ".gemini"),
+    // Stands for the home itself.
+    ("gemini", "GEMINI_CLI_HOME", ""),
+    ("opencode", "XDG_DATA_HOME", ".local/share"),
+    ("copilot", "XDG_CONFIG_HOME", ".config"),
+    ("cursor", "XDG_CONFIG_HOME", ".config"),
+];
+
+/// Agent `backend`'s own sign-in files when it starts with `env`, there or not.
+pub(crate) fn credentials_of(backend: &str, env: &[(String, String)]) -> Vec<PathBuf> {
     let Some(home) = dirs::home_dir() else { return Vec::new() };
-    CREDENTIALS.iter().filter(|(_, agents)| agents.contains(&backend)).map(|(path, _)| home.join(path)).collect()
+    let moved = CREDENTIAL_FOLDERS
+        .iter()
+        .find(|(agent, ..)| *agent == backend)
+        .and_then(|(_, name, folder)| Some((crate::user_config::var(env, name)?, *folder)));
+    let place = |path: &str| match &moved {
+        Some((to, folder)) => {
+            Path::new(path).strip_prefix(folder).map_or_else(|_| home.join(path), |rest| to.join(rest))
+        }
+        None => home.join(path),
+    };
+    CREDENTIALS.iter().filter(|(_, agents)| agents.contains(&backend)).map(|(path, _)| place(path)).collect()
 }
 
 /// The other agents' sign-in files, for agent `backend` writing `state` (its footprint's): to hide from it. One inside

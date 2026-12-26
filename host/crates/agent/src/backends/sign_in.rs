@@ -72,7 +72,7 @@ impl Refusal {
     /// later "signed in" is a new login; so does another login saved since, one done in a terminal outside Codync
     /// (#1635).
     fn stands(&mut self, probe: Option<bool>, now: &LoginStamp) -> bool {
-        if probe == Some(false) || self.login != *now {
+        if probe == Some(false) || self.login.differs_from(now) {
             return false;
         }
         self.overruled |= probe == Some(true);
@@ -82,8 +82,9 @@ impl Refusal {
 
 /// The latest prompt for `id` was refused for auth. Stands until a prompt succeeds, a sign-in finishes in Codync (a
 /// setup terminal, the browser, saved keys), or one done outside shows ([`apply_prompt_refusal`]).
-pub fn note_prompt_refused(id: &str) {
-    let login = LoginStamp::of(id);
+/// `env`: what its agent starts with, which can move its login.
+pub fn note_prompt_refused(id: &str, env: &[(String, String)]) {
+    let login = LoginStamp::start(id, env);
     let mut refused = PROMPT_REFUSED.locked();
     refused.retain(|known| known.id != id);
     refused.push(Refusal { id: id.to_owned(), login, overruled: false });
@@ -96,12 +97,13 @@ pub fn clear_prompt_refused(id: &str) -> bool {
     at.is_some_and(|at| refused.remove(at).overruled)
 }
 
-/// An account check that says signed in loses to a prompt refused for auth on that same login.
-pub fn apply_prompt_refusal(id: &str, probe: Option<bool>) -> Option<bool> {
+/// An account check that says signed in loses to a prompt refused for auth on that same login. `env` as in
+/// [`note_prompt_refused`]; `probe` is what the agent itself said, never a remembered answer.
+pub async fn apply_prompt_refusal(id: &str, probe: Option<bool>, env: &[(String, String)]) -> Option<bool> {
     if !PROMPT_REFUSED.locked().iter().any(|known| known.id == id) {
         return probe;
     }
-    let now = LoginStamp::of(id);
+    let now = LoginStamp::read(id, env).await;
     let mut refused = PROMPT_REFUSED.locked();
     let Some(at) = refused.iter().position(|known| known.id == id) else { return probe };
     if refused[at].stands(probe, &now) {
@@ -120,13 +122,15 @@ pub fn set_signed_in(id: &str, state: Option<bool>) {
     }
 }
 
-/// Re-checks every installed harness that can report its sign-in state.
-pub async fn refresh_sign_in() {
+/// Re-checks every installed harness that can report its sign-in state, each with the environment `env_of` its agent.
+pub async fn refresh_sign_in(env_of: impl Fn(&str) -> Vec<(String, String)>) {
     let installed = HARNESSES.iter().filter(|h| h.signed_in.is_some() && h.bins.iter().any(|b| on_path(b)));
-    let results =
-        futures::future::join_all(installed.map(|h| async move { (h.id, cli_signed_in(h, &[]).await) })).await;
-    for (id, ok) in results {
-        set_signed_in(id, apply_prompt_refusal(id, ok));
+    let checks = installed.map(|h| {
+        let env = env_of(h.id);
+        async move { (h.id, apply_prompt_refusal(h.id, cli_signed_in(h, &env).await, &env).await) }
+    });
+    for (id, ok) in futures::future::join_all(checks).await {
+        set_signed_in(id, ok);
     }
 }
 
@@ -226,39 +230,43 @@ impl Drop for Running {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_refused_prompt_outranks_an_account_that_still_looks_signed_in() {
+    #[tokio::test]
+    async fn a_refused_prompt_outranks_an_account_that_still_looks_signed_in() {
         let id = "workbuddy";
         clear_prompt_refused(id);
-        assert_eq!(apply_prompt_refusal(id, Some(true)), Some(true));
-        note_prompt_refused(id);
-        assert_eq!(apply_prompt_refusal(id, Some(true)), Some(false), "an account object is not a working login");
-        assert_eq!(apply_prompt_refusal(id, None), None);
+        assert_eq!(apply_prompt_refusal(id, Some(true), &[]).await, Some(true));
+        note_prompt_refused(id, &[]);
+        assert_eq!(
+            apply_prompt_refusal(id, Some(true), &[]).await,
+            Some(false),
+            "an account object is not a working login"
+        );
+        assert_eq!(apply_prompt_refusal(id, None, &[]).await, None);
         assert!(clear_prompt_refused(id), "the check it overruled is told");
-        assert_eq!(apply_prompt_refusal(id, Some(true)), Some(true));
+        assert_eq!(apply_prompt_refusal(id, Some(true), &[]).await, Some(true));
     }
 
-    #[test]
-    fn a_revoked_claude_login_is_not_signed_in() {
+    #[tokio::test]
+    async fn a_revoked_claude_login_is_not_signed_in() {
         let id = "claude";
         clear_prompt_refused(id);
-        note_prompt_refused(id);
+        note_prompt_refused(id, &[]);
         assert_eq!(
-            apply_prompt_refusal(id, Some(true)),
+            apply_prompt_refusal(id, Some(true), &[]).await,
             Some(false),
             "`claude auth status` doesn't see a revoked token"
         );
-        assert_eq!(apply_prompt_refusal(id, None), None);
+        assert_eq!(apply_prompt_refusal(id, None, &[]).await, None);
         clear_prompt_refused(id);
-        assert_eq!(apply_prompt_refusal(id, Some(true)), Some(true), "a finished sign-in counts again");
+        assert_eq!(apply_prompt_refusal(id, Some(true), &[]).await, Some(true), "a finished sign-in counts again");
     }
 
-    #[test]
-    fn a_sign_in_outside_codync_after_the_agent_read_signed_out_counts() {
+    #[tokio::test]
+    async fn a_sign_in_outside_codync_after_the_agent_read_signed_out_counts() {
         let id = "a login profile";
-        note_prompt_refused(id);
-        assert_eq!(apply_prompt_refusal(id, Some(false)), Some(false));
-        assert_eq!(apply_prompt_refusal(id, Some(true)), Some(true));
+        note_prompt_refused(id, &[]);
+        assert_eq!(apply_prompt_refusal(id, Some(false), &[]).await, Some(false));
+        assert_eq!(apply_prompt_refusal(id, Some(true), &[]).await, Some(true));
         assert!(!clear_prompt_refused(id));
     }
 

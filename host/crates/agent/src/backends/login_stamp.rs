@@ -3,70 +3,128 @@
 
 use super::sign_in::agent_checks_off;
 use std::path::PathBuf;
-use std::time::SystemTime;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, SystemTime};
 
-/// A login's saved sign-in as it was at one moment; equal while nobody signed in, out or renewed it since.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// How long the Keychain may take to answer.
+const KEYCHAIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A login's saved sign-in as it was at one moment.
+#[derive(Clone, Debug, Default)]
 pub(super) struct LoginStamp {
     files: Vec<Option<(SystemTime, u64)>>,
-    keychain: Option<String>,
+    /// The Keychain item's date (`None`: no such item). Unset: not read, or not yet.
+    keychain: Arc<OnceLock<Option<String>>>,
 }
 
 impl LoginStamp {
-    /// Agent `id`'s own login now. A login profile (any other id) has none: nobody signs one in outside Codync.
-    pub(super) fn of(id: &str) -> Self {
-        if agent_checks_off() {
-            return Self::default();
+    /// Agent `id`'s own login now, started with `env`. A login profile (any other id) has none: nobody signs one in
+    /// outside Codync.
+    pub(super) async fn read(id: &str, env: &[(String, String)]) -> Self {
+        let stamp = Self::of_files(&files_of(id, env));
+        if let Some(service) = keychain_service(id, env) {
+            date_keychain(service, stamp.keychain.clone()).await;
         }
-        Self { files: times(&crate::footprint::credentials_of(id)), keychain: keychain_date(id) }
+        stamp
     }
 
-    #[cfg(test)]
+    /// [`Self::read`] for a caller that can't wait: the Keychain's date follows.
+    pub(super) fn start(id: &str, env: &[(String, String)]) -> Self {
+        let stamp = Self::of_files(&files_of(id, env));
+        if let Some(service) = keychain_service(id, env) {
+            tokio::spawn(date_keychain(service, stamp.keychain.clone()));
+        }
+        stamp
+    }
+
     pub(super) fn of_files(files: &[PathBuf]) -> Self {
-        Self { files: times(files), keychain: None }
+        let time = |file: &PathBuf| {
+            let meta = std::fs::metadata(file).ok()?;
+            Some((meta.modified().ok()?, meta.len()))
+        };
+        Self { files: files.iter().map(time).collect(), keychain: Arc::default() }
+    }
+
+    /// Whether somebody signed in, out or renewed the login between the two. A Keychain that didn't answer tells
+    /// nothing.
+    pub(super) fn differs_from(&self, other: &Self) -> bool {
+        let dates = self.keychain.get().zip(other.keychain.get());
+        self.files != other.files || dates.is_some_and(|(a, b)| a != b)
     }
 }
 
-fn times(files: &[PathBuf]) -> Vec<Option<(SystemTime, u64)>> {
-    let time = |file: &PathBuf| {
-        let meta = std::fs::metadata(file).ok()?;
-        Some((meta.modified().ok()?, meta.len()))
-    };
-    files.iter().map(time).collect()
+fn files_of(id: &str, env: &[(String, String)]) -> Vec<PathBuf> {
+    if agent_checks_off() { Vec::new() } else { crate::footprint::credentials_of(id, env) }
 }
 
-/// Claude Code keeps its login in the Keychain on a Mac. Asking for an item's attributes alone never reads the secret,
-/// so macOS asks the user nothing.
-#[cfg(all(target_os = "macos", not(test)))]
-fn keychain_date(id: &str) -> Option<String> {
-    if id != "claude" {
-        return None;
+/// The Keychain item Claude Code keeps its login in on a Mac. Never read by this crate's tests.
+fn keychain_service(id: &str, env: &[(String, String)]) -> Option<String> {
+    let reads = cfg!(all(target_os = "macos", not(test))) && id == "claude" && !agent_checks_off();
+    reads.then(|| claude_item(crate::user_config::var(env, "CLAUDE_CONFIG_DIR")))
+}
+
+/// Its item's name: a config folder of its own has one named after the folder's path.
+fn claude_item(folder: Option<PathBuf>) -> String {
+    use sha2::{Digest, Sha256};
+    let Some(folder) = folder else { return "Claude Code-credentials".into() };
+    let hash = Sha256::digest(folder.to_string_lossy().as_bytes());
+    format!("Claude Code-credentials-{:08x}", u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]))
+}
+
+/// Fills `date` with the last change of Keychain item `service`. Asking for an item's attributes alone never reads the
+/// secret, so macOS asks the user nothing.
+async fn date_keychain(service: String, date: Arc<OnceLock<Option<String>>>) {
+    /// `security`'s exit code for an item that isn't there.
+    const NOT_FOUND: i32 = 44;
+    let mut command = tokio::process::Command::new("/usr/bin/security");
+    command.args(["find-generic-password", "-s", &service]).stdin(std::process::Stdio::null()).kill_on_drop(true);
+    match tokio::time::timeout(KEYCHAIN_TIMEOUT, command.output()).await {
+        Ok(Ok(out)) if out.status.success() || out.status.code() == Some(NOT_FOUND) => {
+            date.get_or_init(|| modified(&String::from_utf8_lossy(&out.stdout)));
+        }
+        Ok(Ok(out)) => tracing::warn!(status = %out.status, "the Keychain didn't date Claude Code's login"),
+        Ok(Err(e)) => tracing::warn!(error = format!("{e:#}"), "couldn't ask the Keychain about Claude Code's login"),
+        Err(_) => tracing::warn!("the Keychain took too long to date Claude Code's login"),
     }
-    let out = std::process::Command::new("/usr/bin/security")
-        .args(["find-generic-password", "-s", "Claude Code-credentials"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    modified(&String::from_utf8_lossy(&out.stdout))
-}
-
-#[cfg(not(all(target_os = "macos", not(test))))]
-fn keychain_date(_: &str) -> Option<String> {
-    None
 }
 
 /// The modification date in what `security find-generic-password` prints.
-#[cfg(target_os = "macos")]
 fn modified(attributes: &str) -> Option<String> {
     attributes.lines().map(str::trim).find(|line| line.starts_with("\"mdat\"")).map(str::to_owned)
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn a_keychain_item_is_dated_by_its_last_change() {
         let printed = "keychain: \"login.keychain-db\"\nattributes:\n    \"cdat\"<timedate>=0x32 \"20260101000000Z\"\n    \"mdat\"<timedate>=0x33 \"20261227000000Z\"\n";
-        assert_eq!(super::modified(printed).as_deref(), Some("\"mdat\"<timedate>=0x33 \"20261227000000Z\""));
-        assert_eq!(super::modified("security: the item could not be found"), None);
+        assert_eq!(modified(printed).as_deref(), Some("\"mdat\"<timedate>=0x33 \"20261227000000Z\""));
+        assert_eq!(modified("security: the item could not be found"), None);
+    }
+
+    #[test]
+    fn a_keychain_that_did_not_answer_is_no_new_login() {
+        let dated = |date: Option<&str>| LoginStamp {
+            files: Vec::new(),
+            keychain: Arc::new(OnceLock::from(date.map(str::to_owned))),
+        };
+        assert!(dated(None).differs_from(&dated(Some("a"))));
+        assert!(dated(Some("a")).differs_from(&dated(Some("b"))));
+        assert!(!dated(Some("a")).differs_from(&dated(Some("a"))));
+        assert!(!dated(Some("a")).differs_from(&LoginStamp::default()));
+        assert!(!LoginStamp::default().differs_from(&dated(Some("a"))));
+    }
+
+    #[test]
+    fn a_config_folder_of_its_own_has_its_own_files_and_keychain_item() {
+        let env = [("CLAUDE_CONFIG_DIR".to_owned(), "/work/claude".to_owned())];
+        assert_eq!(files_of("claude", &env), [PathBuf::from("/work/claude/.credentials.json")]);
+        assert_eq!(claude_item(None), "Claude Code-credentials");
+        // `printf /work/claude | shasum -a 256`
+        assert_eq!(claude_item(Some("/work/claude".into())), "Claude Code-credentials-f458baa8");
+        let env = [("GEMINI_CLI_HOME".to_owned(), "/work".to_owned())];
+        assert_eq!(files_of("gemini", &env)[0], PathBuf::from("/work/.gemini/oauth_creds.json"));
     }
 }

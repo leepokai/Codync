@@ -163,7 +163,7 @@ async fn check(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>, _: Fe
 /// Re-checks every installed agent's sign-in, and who each is signed in as; chats waiting on one that's signed
 /// in now go on.
 pub async fn refresh(hub: &Hub) {
-    backends::refresh_sign_in().await;
+    backends::refresh_sign_in(|agent| crate::agent::auth::saved_vars(&hub.store, agent)).await;
     login_profiles::refresh_default().await;
     // The Usage screens call each default login by who it signs in.
     crate::usage::login_profiles_changed(hub);
@@ -777,8 +777,8 @@ mod tests {
     async fn a_turn_on_a_login_shown_signed_out_over_its_check_is_reported() {
         let hub = crate::chat::calls::context::tests::hub();
         let bot: BotConfig = serde_json::from_value(json!({"id": "bot", "name": "bot", "backend": "doubao"})).unwrap();
-        backends::note_prompt_refused("doubao");
-        assert_eq!(backends::apply_prompt_refusal("doubao", Some(true)), Some(false));
+        backends::note_prompt_refused("doubao", &[]);
+        assert_eq!(backends::apply_prompt_refusal("doubao", Some(true), &[]).await, Some(false));
         answered(&hub, &bot);
         answered(&hub, &bot);
         let events = hub.analytics.take_events();

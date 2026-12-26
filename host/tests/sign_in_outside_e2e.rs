@@ -21,14 +21,16 @@ async fn host() -> (Host, PathBuf) {
         ("PATH", "/usr/bin:/bin".as_ref()),
         ("HOME", home.as_os_str()),
         ("ZDOTDIR", home.as_os_str()),
+        // The tests can run in a Claude Code whose login is in a folder of its own.
+        ("CLAUDE_CONFIG_DIR", "".as_ref()),
         ("CODYNC_AGENT_CHECKS", "on".as_ref()),
     ];
     (Host::start_in(data, &env).await, home)
 }
 
-/// Saves `login` as Claude Code's, as `claude auth login` in a terminal does.
-fn sign_in(home: &Path, login: &str) {
-    std::fs::write(home.join(".claude/.credentials.json"), login).expect("save the login");
+/// Saves `login` as Claude Code's in `folder`, as `claude auth login` in a terminal does.
+fn sign_in(folder: &Path, login: &str) {
+    std::fs::write(folder.join(".credentials.json"), login).expect("save the login");
 }
 
 /// What *Check again* reads.
@@ -67,7 +69,7 @@ async fn a_revoked_login_reads_signed_out_until_another_is_saved_in_a_terminal()
         return;
     }
     let (host, home) = host().await;
-    sign_in(&home, "a revoked login");
+    sign_in(&home.join(".claude"), "a revoked login");
     std::fs::write(home.join("revoked"), "a revoked login").unwrap();
     assert_eq!(check_again(&host).await, true, "its check can't tell the token was revoked");
     let bot = new_bot(&host).await;
@@ -76,7 +78,7 @@ async fn a_revoked_login_reads_signed_out_until_another_is_saved_in_a_terminal()
     assert_eq!(check_again(&host).await, false, "the refused login");
     assert_eq!(check_again(&host).await, false, "however often it is checked");
 
-    sign_in(&home, "a login that works");
+    sign_in(&home.join(".claude"), "a login that works");
     assert_eq!(check_again(&host).await, true, "the login saved since");
     entry(&host, &bot, "the completed card", card("ready")).await;
     entry(&host, &bot, "the held message's answer", |e| e["data"]["text"] == "claude answered").await;
@@ -92,7 +94,31 @@ async fn a_first_sign_in_in_a_terminal_counts_after_a_refused_message() {
     host.call("send", json!({"botId": bot, "text": "Hello", "clientNonce": "n1"})).await;
     entry(&host, &bot, "the sign-in card", card("pending")).await;
 
-    sign_in(&home, "a login that works");
+    sign_in(&home.join(".claude"), "a login that works");
     assert_eq!(check_again(&host).await, true);
+    entry(&host, &bot, "the completed card", card("ready")).await;
+}
+
+#[tokio::test]
+async fn a_sign_in_in_a_terminal_counts_in_the_config_folder_saved_for_the_agent() {
+    if common::python_missing() {
+        return;
+    }
+    let (host, home) = host().await;
+    let folder = home.join("work");
+    std::fs::create_dir_all(&folder).expect("create the config folder");
+    sign_in(&folder, "a revoked login");
+    std::fs::write(home.join("revoked"), "a revoked login").expect("revoke the login");
+    let vars = json!({"backend": "claude", "vars": {"CLAUDE_CONFIG_DIR": folder}});
+    assert_eq!(host.call("setAgentEnv", vars).await["signedIn"], true, "its check can't tell the token was revoked");
+    let bot = new_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "Hello", "clientNonce": "n1"})).await;
+    entry(&host, &bot, "the sign-in card", card("pending")).await;
+    // Every agent's check, which reads the same login: the computer's own `~/.claude` has none.
+    host.call("refreshBackends", json!({})).await;
+    assert_eq!(check_again(&host).await, false, "the refused login");
+
+    sign_in(&folder, "a login that works");
+    assert_eq!(check_again(&host).await, true, "the login saved since");
     entry(&host, &bot, "the completed card", card("ready")).await;
 }

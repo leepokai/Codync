@@ -68,9 +68,9 @@ struct Refusal {
 }
 
 impl Refusal {
-    /// Whether it still overrules `probe`, with the login saved as `now`. A check that says signed
-    /// out settles it, so a later "signed in" is a new login; so does another login saved since, one done in a terminal
-    /// outside Codync (#1635).
+    /// Whether it still overrules `probe`, with the login saved as `now`. A check that says signed out settles it, so a
+    /// later "signed in" is a new login; so does another login saved since, one done in a terminal outside Codync
+    /// (#1635).
     fn stands(&mut self, probe: Option<bool>, now: &LoginStamp) -> bool {
         if probe == Some(false) || self.login != *now {
             return false;
@@ -92,9 +92,8 @@ pub fn note_prompt_refused(id: &str) {
 /// `id`'s refusal is over. Whether a check had said signed in meanwhile and was shown as signed out.
 pub fn clear_prompt_refused(id: &str) -> bool {
     let mut refused = PROMPT_REFUSED.locked();
-    let overruled = refused.iter().any(|known| known.id == id && known.overruled);
-    refused.retain(|known| known.id != id);
-    overruled
+    let at = refused.iter().position(|known| known.id == id);
+    at.is_some_and(|at| refused.remove(at).overruled)
 }
 
 /// An account check that says signed in loses to a prompt refused for auth on that same login.

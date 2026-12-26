@@ -3,7 +3,9 @@
 
 use ratatui::style::Style;
 
-use super::{App, Buffer, Rect, centered, failed, frame_box, keys_foot, put, row, text_lines, theme, u, window};
+use super::{
+    App, Buffer, Rect, centered, failed, frame_box, keys_foot, put, put_text, row, text_lines, theme, u, window,
+};
 use crate::remote_work::computers::SandboxSupport;
 use crate::remote_work::grants::Sandbox;
 use crate::tui::l10n::{fill, tr};
@@ -195,8 +197,9 @@ fn status(other: &Other) -> (String, Style) {
     }
 }
 
-/// Add folder over the page: a path to type, and under it the folders listed there to pick and open.
-pub fn add_folder(buf: &mut Buffer, area: Rect, app: &App, add: &AddFolder) {
+/// Add folder over the page: a path to type, what to know first (`cloud_note`: a cloud computer's), and under it the
+/// folders listed there to pick and open.
+pub fn add_folder(buf: &mut Buffer, area: Rect, app: &App, add: &AddFolder, cloud_note: Option<&str>) {
     let t = theme();
     let r = centered(area, 72, 16);
     let title = format!("{} · {}", tr("Add folder"), add.computer);
@@ -205,7 +208,11 @@ pub fn add_folder(buf: &mut Buffer, area: Rect, app: &App, add: &AddFolder) {
     input_line(buf, field, inner.y, &add.path, "Folder path", add.cursor.is_none(), false);
     let keys = "↵ add · ↓ select · → open · esc back";
     let body = keys_foot(buf, inner, failed(add.error.as_deref()), keys);
-    let top = inner.y + 2;
+    let mut top = inner.y + 2;
+    if let Some(note) = cloud_note {
+        let room = Rect::new(inner.x, top, inner.width, body.bottom().saturating_sub(top));
+        top = put_text(buf, room, note, t.amber.patch(t.panel)) + 1;
+    }
     let h = usize::from(body.bottom().saturating_sub(top));
     match add.folders.as_deref() {
         None => {
@@ -319,5 +326,11 @@ mod tests {
         });
         let text = shown(&app, &page);
         assert!(text.contains("Add folder · vps") && text.contains("/srv") && text.contains("▸ /srv/app"), "{text}");
+        assert!(!text.contains("cloud computer"), "{text}");
+        if let Some(others) = &mut page.others {
+            others.cloud = true;
+        }
+        let text = shown(&app, &page);
+        assert!(text.contains("is a cloud computer") && text.contains("▸ /srv/app"), "{text}");
     }
 }

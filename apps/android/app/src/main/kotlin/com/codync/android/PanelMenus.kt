@@ -33,7 +33,7 @@ import com.codync.android.core.AgentModels
             if (compaction != null) if (locked == null) CompactionPicker(compaction) else CompactionValue(compaction)
         }) {
             if (readOnly) ReadOnlyPermissions()
-            else if (setMode != null) if (locked == null) ModeMenu(mode, catalog, setMode) else ModeValue(mode, catalog)
+            else if (setMode != null) if (locked == null) ModeMenu(mode, catalog, setMode = setMode) else ModeValue(mode, catalog)
         }
         if (locked != null) Text(tr(locked), style = Type.caption, color = Palette.secondary)
     }

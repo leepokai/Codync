@@ -48,7 +48,8 @@ computer's box key (`crypto::seal_invite`, bound to its computer id) and hands i
 (`POST /v1/host/network-invites`), which takes it only from the user's own computers, can't read it and only gives it to
 that computer in its `/v1/host/state` (`networkInvites`). The cloud computer opens it, joins (`remote::network_invites`), and says how it went
 (`POST /v1/host/network-invites/{id}`); the invite is dropped then (or once it expires after an hour), so the button
-works again. The invite is never logged.
+works again. The invite is never logged. Whoever joins with it is known in the network as a [cloud
+computer](remote-computers/cloud-computers.md).
 
 The iPhone and Android apps read the network from the event stream's hello and through `networkView` (allowed for
 paired devices over the encrypted channel): the computers with their roles, presence and offered bots, and whether

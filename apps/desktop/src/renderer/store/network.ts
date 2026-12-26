@@ -66,7 +66,7 @@ export const network = {
       const { invite } = await network.invite(store, net.id)
       await network.join(other, invite, '', '', net.connector)
     } else {
-      await call(store, 'networkInviteCloud', { network: net.id, computerId: other.computer.id, boxKey: other.computer.boxKey }, SLOW)
+      await call(store, 'networkInviteCloud', { network: net.id, computerId: other.computer.id, boxKey: other.computer.boxKey, providerName: other.cloudHosting?.providerName }, SLOW)
     }
     await refreshNetwork(store)
   },

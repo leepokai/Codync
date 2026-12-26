@@ -320,7 +320,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
     changes agent) or Pick one (`dreamAgent`, a step like Thread settings' agent: agent, login and model, without
     Fast mode, the bot's own chain behind it; the apps start it on the bot's agent and login and that agent's cheapest
     model (a bot on a custom command: on the first agent here with a login; with none it stays Same as this bot), and
-    show it in the same agent row as Thread settings, `AgentStepRow`).
+    show it in the same agent row as Thread settings: `AgentStepRow` on the desktop, `AgentSettingsRows` on the phones).
   - **Model**, only while it follows the bot (`dreamModelRule`): Same as the bot (its model and options), Cheapest
     (the default: `codync_agent::models_chain::cheapest_model`, an alias the agent moves to its newest release; today
     only Claude's `haiku`, so Codex, Gemini and the rest run the bot's model and the picker says so; behind a gateway,
@@ -545,9 +545,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   reads that one's.
 - **Loop guard:** after three host compactions in a day, or one that left 60% of the trigger in use, or one
   fewer than five turns ago, the host rolls over instead of compacting again (`context_rolled_over`). What a
-  compaction left is the first usage the agent reports after it: for Claude Code the one at the end of the next turn,
-  which includes that turn's own work. Limit: when that one turn alone takes the context past 60% of the trigger, the
-  conversation is rolled over, not compacted, the next time it is full.
+  compaction left is the first usage the agent reports after it: for Claude Code its next model call's.
+- [A size too small](context-and-memory/size-too-small.md) for what a summary leaves is raised.
 - **Rollover:** also due when a conversation over 100k went cold (its cache expired; not with an
   [idle time](#idle-time-and-chat-size) of the user's own, which it would come before) or after eight hours away
   with three compactions behind it. A handoff card appears in the chat (`chat/handoff.rs`): the last summary,

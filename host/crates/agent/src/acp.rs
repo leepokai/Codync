@@ -35,6 +35,7 @@ pub mod models;
 pub mod provider_auth;
 pub mod refusal;
 mod request;
+mod script_call;
 mod session;
 pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
@@ -42,6 +43,7 @@ pub use late_stop::StoppedPrompt;
 pub use request::{
     ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request, UnmatchedApproval,
 };
+pub use script_call::ScriptCall;
 pub use session::{Session, Steered, StopReason};
 
 /// A JSON string with its text trimmed, when any is left.

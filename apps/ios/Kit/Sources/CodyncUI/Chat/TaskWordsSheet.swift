@@ -14,7 +14,7 @@ struct TaskWordsSheet: View {
     @State private var attempt = 0
 
     var body: some View {
-        let bot = model.bots[botId]
+        let bot = model.bot(botId)
         let task = bot?.work.first { $0.id == self.task.id } ?? self.task
         VStack(spacing: 0) {
             ModalHeader { Text(verbatim: task.title) } trailing: { EmptyView() }

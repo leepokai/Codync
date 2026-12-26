@@ -10,6 +10,8 @@ use super::{App, Bot, Entry, Kind, nested, waiting_card};
 pub enum ThreadItem<'a> {
     /// What it put in its bot's chat (`is_shared`), which that chat draws too.
     Shared(&'a Entry, &'a Bot),
+    /// Answered requests of its own with nothing between them, in its bot's chat. Never empty, oldest first.
+    Requests(Vec<&'a Entry>, &'a Bot),
     /// A capsule, as a chat has it.
     Conversation(&'a Entry),
     Talks(Talks<'a>),
@@ -22,6 +24,7 @@ impl<'a> ThreadItem<'a> {
     pub fn pick(&self) -> Option<Cow<'a, str>> {
         match self {
             Self::Shared(e, _) | Self::Conversation(e) => Some(Cow::Borrowed(&e.id)),
+            Self::Requests(run, _) => run.first().map(|e| Cow::Borrowed(e.id.as_str())),
             Self::Talks(talks) => Some(Cow::Owned(talks.id())),
             Self::Own(..) => None,
         }
@@ -59,11 +62,13 @@ impl App {
         entries.sort_by_key(|(e, _)| (waiting.is_some_and(|w| std::ptr::eq(w, *e)), e.created_at));
         let mut items = vec![];
         for ((e, chat), depth) in nested(&entries, |(e, _)| e) {
-            items.push(match chat {
-                Some(b) => ThreadItem::Shared(e, b),
-                None if e.capsule() => ThreadItem::Conversation(e),
-                None => ThreadItem::Own(e, depth),
-            });
+            match (chat, items.last_mut()) {
+                (Some(_), Some(ThreadItem::Requests(run, _))) if e.settled_request() => run.push(e),
+                (Some(b), _) if e.settled_request() => items.push(ThreadItem::Requests(vec![e], b)),
+                (Some(b), _) => items.push(ThreadItem::Shared(e, b)),
+                (None, _) if e.capsule() => items.push(ThreadItem::Conversation(e)),
+                (None, _) => items.push(ThreadItem::Own(e, depth)),
+            }
         }
         fold_talks(items, &self.opened, ThreadItem::talk, ThreadItem::Talks)
     }
@@ -91,6 +96,7 @@ mod tests {
     fn rows(app: &App) -> Vec<String> {
         let row = |item: &ThreadItem<'_>| match item {
             ThreadItem::Shared(e, _) => format!("chat {}", e.id),
+            ThreadItem::Requests(run, _) => format!("{} requests", run.len()),
             ThreadItem::Conversation(e) => format!("talk {}", e.id),
             ThreadItem::Talks(talks) => format!("{} more", talks.count),
             ThreadItem::Own(e, _) => e.id.clone(),

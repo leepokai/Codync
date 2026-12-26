@@ -98,14 +98,21 @@ fn defaults(store: &Store, p: Provider) -> Defaults {
 pub async fn refresh_loop(hub: std::sync::Arc<crate::hub::Hub>) {
     loop {
         for p in Provider::ALL {
-            if keys::configured(&hub.store, p).unwrap_or(false)
-                && let Err(e) = models(&hub.store, p).await
-            {
-                tracing::info!(
+            if !keys::configured(&hub.store, p).unwrap_or(false) {
+                continue;
+            }
+            match read_models(&hub.store, p).await {
+                Ok(list) => {
+                    for model in list.left_out {
+                        let properties = serde_json::Map::from_iter([("model".into(), model.into())]);
+                        crate::analytics::capture(&hub, crate::analytics::Event::VoiceModelLeftOut, properties);
+                    }
+                }
+                Err(e) => tracing::info!(
                     provider = p.id(),
                     error = format!("{e:#}"),
                     "voice model refresh failed; keeping the last defaults"
-                );
+                ),
             }
         }
         tokio::time::sleep(REFRESH_EVERY).await;
@@ -323,7 +330,20 @@ pub async fn session(store: &Store, p: Provider, model: &str, voice: &str) -> Re
 /// Models the key can use, from the provider's own list: realtime (conversation),
 /// transcribe (speech to text) and speech (text to speech).
 pub async fn models(store: &Store, p: Provider) -> Result<Value> {
+    Ok(read_models(store, p).await?.answer)
+}
+
+/// What a provider's model list came to.
+struct Listed {
+    /// `voiceModels`' answer.
+    answer: Value,
+    /// Google's live models left out of it because the list doesn't say how they are used (`unsaid`).
+    left_out: Vec<String>,
+}
+
+async fn read_models(store: &Store, p: Provider) -> Result<Listed> {
     let access = keys::access(store, p)?;
+    let mut left_out = Vec::new();
     let entries: Vec<Model> = match p {
         Provider::OpenAi => {
             let v = send(access.name(p), access.request(p, Method::GET, "/v1/models")).await?;
@@ -344,20 +364,9 @@ pub async fn models(store: &Store, p: Provider) -> Result<Value> {
         }
         Provider::Gemini => {
             let v = send(access.name(p), access.request(p, Method::GET, "/v1beta/models?pageSize=1000")).await?;
-            v["models"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|m| {
-                    let methods = m["supportedGenerationMethods"].as_array()?;
-                    Some(Model {
-                        id: m["name"].as_str()?.trim_start_matches("models/").to_owned(),
-                        live: methods.iter().any(|x| x == "bidiGenerateContent"),
-                        generate: methods.iter().any(|x| x == "generateContent"),
-                        created: None,
-                    })
-                })
-                .collect()
+            let listed = v["models"].as_array().map(Vec::as_slice).unwrap_or_default();
+            left_out = unsaid(listed);
+            listed.iter().filter_map(gemini_model).collect()
         }
     };
     let (realtime, transcribe, speech) = classify(p, &entries);
@@ -384,7 +393,8 @@ pub async fn models(store: &Store, p: Provider) -> Result<Value> {
         (realtime, transcribe, speech)
     };
     store.kv_set(&defaults_key(p), &serde_json::to_string(&defaults)?)?;
-    Ok(json!({"models": realtime, "transcribe": transcribe, "speech": speech, "defaults": defaults}))
+    let answer = json!({"models": realtime, "transcribe": transcribe, "speech": speech, "defaults": defaults});
+    Ok(Listed { answer, left_out })
 }
 
 /// The provider's current model among `ids`, skipping dated snapshots and previews.
@@ -435,6 +445,32 @@ struct Model {
     generate: bool,
     /// When `OpenAI` released it (Unix seconds); Gemini's list has no date.
     created: Option<i64>,
+}
+
+/// Models Google lists without `supportedGenerationMethods` whose docs say they hold a `BidiGenerateContent` call
+/// (#1550).
+const GEMINI_LIVE_UNSAID: [&str; 1] = ["gemini-live-1"];
+/// Models listed the same way that only speak the Live Interactions API, which calls don't use.
+const GEMINI_OTHER_API: [&str; 1] = ["gemini-live-duplex-1"];
+
+/// Gemini's live models in `entries` that Google lists without their methods and Codync doesn't know: a call may be
+/// able to use them, so each belongs in one of the two lists above.
+fn unsaid(entries: &[Value]) -> Vec<String> {
+    let known = |id: &str| GEMINI_LIVE_UNSAID.contains(&id) || GEMINI_OTHER_API.contains(&id);
+    let bare = entries.iter().filter(|m| m["supportedGenerationMethods"].is_null());
+    bare.filter_map(|m| m["name"].as_str()?.strip_prefix("models/"))
+        .filter(|id| id.starts_with("gemini") && id.contains("live") && !known(id))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// One entry of Google's model list.
+fn gemini_model(entry: &Value) -> Option<Model> {
+    let id = entry["name"].as_str()?.trim_start_matches("models/").to_owned();
+    let methods = entry["supportedGenerationMethods"].as_array();
+    let can = |method: &str| methods.is_some_and(|m| m.iter().any(|x| x == method));
+    let live = can("bidiGenerateContent") || (methods.is_none() && GEMINI_LIVE_UNSAID.contains(&id.as_str()));
+    Some(Model { live, generate: can("generateContent"), id, created: None })
 }
 
 /// Sorts a provider's model list into what each voice mode can use. Translation,
@@ -886,6 +922,35 @@ mod tests {
         assert_eq!(pick(&realtime).as_deref(), Some("gpt-realtime-2.1"));
         assert_eq!(pick(&transcribe).as_deref(), Some("gpt-transcribe"));
         assert_eq!(pick(&speech).as_deref(), Some("gpt-4o-mini-tts"));
+    }
+
+    #[test]
+    fn gemini_live_1_can_be_picked_though_google_does_not_say_how_it_is_used() {
+        let listed = json!([
+            {"name": "models/gemini-4-live", "supportedGenerationMethods": ["bidiGenerateContent"]},
+            {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-live-1"},
+            {"name": "models/gemini-live-duplex-1"},
+        ]);
+        let models: Vec<Model> = listed.as_array().unwrap().iter().filter_map(gemini_model).collect();
+        let (realtime, transcribe, speech) = classify(Provider::Gemini, &models);
+        assert_eq!(realtime, ["gemini-4-live", "gemini-live-1"], "never the one on another API");
+        assert_eq!(transcribe, ["gemini-3.8-flash"]);
+        assert!(speech.is_empty(), "{speech:?}");
+        assert_eq!(newest(Provider::Gemini, &models, &realtime).as_deref(), Some("gemini-4-live"));
+    }
+
+    #[test]
+    fn a_new_gemini_live_model_listed_without_its_methods_is_reported() {
+        let named = |name: &str| json!({"name": name});
+        let listed = [
+            named("models/gemini-live-1"),
+            named("models/gemini-live-duplex-1"),
+            named("models/gemini-live-2"),
+            named("models/embedding-3"),
+            json!({"name": "models/gemini-4-live", "supportedGenerationMethods": ["bidiGenerateContent"]}),
+        ];
+        assert_eq!(unsaid(&listed), ["gemini-live-2"]);
     }
 
     #[test]

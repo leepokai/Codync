@@ -96,7 +96,7 @@ struct AttachmentViewer: View {
     /// The message's menu, its reactions as they are now (the sheet keeps the message as it was when opened).
     private var menu: MessageMenu? {
         guard let menu = viewing.menu else { return nil }
-        let entry = model.entries[menu.entry.botId]?.first { $0.id == menu.entry.id } ?? menu.entry
+        let entry = model.chat(menu.entry.botId).first { $0.id == menu.entry.id } ?? menu.entry
         return menu.inViewer(reactions: model.reactionPick(entry)) { dismiss() }
     }
 }

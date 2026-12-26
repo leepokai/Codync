@@ -9,7 +9,7 @@ struct ProjectSettingsOfferRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let prompt = entry.data.projectSettingsPrompt(bot: model.bots[entry.botId])
+        let prompt = entry.data.projectSettingsPrompt(bot: model.bot(entry.botId))
         VStack(spacing: Space.s8) {
             Text(L10n.tr(entry.data.text ?? ""))
                 .font(.footnote)

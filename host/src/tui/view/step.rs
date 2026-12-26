@@ -105,7 +105,7 @@ fn push_step(out: &mut Vec<Line<'static>>, app: &App, e: &Entry, width: usize, f
             out.push(asked_step(e, "Question", &e.question(), width));
         }
         Kind::Permission => {
-            out.push(asked_step(e, "Approval", &super::permission::shown_tool_title(&e.data, ""), width));
+            out.push(asked_step(e, "Approval", &super::requests::request_words(&e.data), width));
         }
         Kind::Notice => out.push(Line::from(vec![
             Span::styled(" · ", t.dim),

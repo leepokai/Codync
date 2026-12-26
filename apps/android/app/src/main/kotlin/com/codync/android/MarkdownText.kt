@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -19,11 +20,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
@@ -197,24 +202,35 @@ private fun children(node: Node): List<Node> = buildList {
 }
 
 /** A command, or what a call returned: wrapped, never cut (iOS `CodeBox`). */
-@Composable fun CodeBox(text: String, style: TextStyle = Type.caption.monospaced) {
-    WholeBox { SelectionContainer { Text(text, style = style, color = Palette.text) } }
+@Composable fun CodeBox(text: String, style: TextStyle = Type.caption.monospaced, copies: Boolean = false) {
+    if (!copies) return WholeBox { SelectionContainer { Text(text, style = style, color = Palette.text) } }
+    val context = LocalContext.current
+    val label = tr("Copy command")
+    Box {
+        WholeBox { SelectionContainer { Text(text, Modifier.padding(end = Space.s24), style = style, color = Palette.text) } }
+        Box(Modifier.align(Alignment.TopEnd).size(32.dp).plainButton { context.copyText(label, text) }.semantics { contentDescription = label },
+            contentAlignment = Alignment.Center) {
+            Symbol("square.on.square", size = 14.dp, tint = Palette.secondary)
+        }
+    }
 }
 
 /** The most of a [WholeBox] that shows at once, the iPhone's and the desktop's too. */
 private val WholeBoxLimit = 320.dp
 
 /** Text in a well as tall as it needs, up to a limit past which it scrolls and says so: whatever it holds can be read
- *  (iOS `WholeBox`). Settled in the layout itself, so its row doesn't grow once it is drawn. */
+ *  (iOS `WholeBox`). Settled in the layout itself, so its row doesn't grow once it is drawn; by measuring it, as a
+ *  `FlowRow`'s intrinsic height counts too few lines for a value that wraps beside its name. */
 @Composable internal fun WholeBox(fill: Color = Palette.codeBackground, content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
     Layout({
-        Box(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.s10, vertical = Space.s8)) { content() }
+        Box(Modifier.verticalScroll(scroll).padding(horizontal = Space.s10, vertical = Space.s8)) { content() }
         Text(tr("Scroll to see all of it"), Modifier.padding(horizontal = Space.s10, vertical = Space.s6), style = Type.caption, color = Palette.tertiary)
     }, Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.s)).background(fill)) { (text, note), constraints ->
-        val limit = WholeBoxLimit.roundToPx()
-        val whole = text.maxIntrinsicHeight(constraints.maxWidth)
-        val box = text.measure(Constraints.fixed(constraints.maxWidth, minOf(whole, limit)))
-        val more = if (whole > limit) note.measure(constraints.copy(minWidth = 0, minHeight = 0)) else null
+        val width = constraints.maxWidth
+        val box = text.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = WholeBoxLimit.roundToPx()))
+        // What the scroll has left to show, known once its text is measured.
+        val more = if (scroll.maxValue > 0) note.measure(constraints.copy(minWidth = 0, minHeight = 0)) else null
         layout(constraints.maxWidth, box.height + (more?.height ?: 0)) {
             box.place(0, 0)
             more?.place(0, box.height)

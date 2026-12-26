@@ -1,7 +1,7 @@
 //! `turn_finished`: how each agent turn ended, never its text or the error's.
 
 use super::{Event, capture};
-use crate::agent::bot::SegKind;
+use crate::agent::bot::{SegKind, Told};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use codync_agent::acp::UnmatchedApproval;
@@ -209,6 +209,11 @@ pub fn approval_cut(hub: &Hub, agent: &str) {
 /// `approval_unmatched`: an approval card stands alone, away from the tool call it is about, and why. Never which tool.
 pub fn approval_unmatched(hub: &Hub, agent: &str, why: UnmatchedApproval) {
     capture(hub, Event::ApprovalUnmatched, obj(json!({"agent": agent, "reason": why.as_str()})));
+}
+
+/// `approval_in_script`: a call a script made asked for approval, and how much of it the agent said. Never what it was.
+pub fn approval_in_script(hub: &Hub, agent: &str, told: Told) {
+    capture(hub, Event::ApprovalInScript, obj(json!({"agent": agent, "told": told.as_str()})));
 }
 
 /// When the host ended the calls of a subagent that its agent never ends itself (Devin).
@@ -827,11 +832,21 @@ pub enum CompactionFailure {
     Unconfirmed,
     /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.
     NoSummary,
+    /// Claude Code gave up: its context filled up again right after each compaction, at a size of the user's own.
+    SizeTooSmall,
+    /// The same with no size set.
+    Thrashing,
 }
 
 pub fn context_compaction_failed(hub: &Hub, agent: &str, reason: CompactionFailure) {
     let p = json!({"agent": agent, "reason": reason});
     capture(hub, Event::ContextCompactionFailed, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `compact_size_raised`: Claude Code's summaries left too much for the user's size, so the conversation got a larger one.
+pub fn compact_size_raised(hub: &Hub, agent: &str, chosen: u64, raised: u64) {
+    let p = json!({"agent": agent, "chosen": chosen, "raised": raised});
+    capture(hub, Event::CompactSizeRaised, p.as_object().cloned().unwrap_or_default());
 }
 
 /// What became of a queued message handled before its turn (`message_steered`).

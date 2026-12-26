@@ -318,7 +318,17 @@ class FallbacksTest {
         assertEquals(listOf("Claude · me@home", "Claude · Work", "Codex"), names(Login("codex")))
         assertEquals(listOf("Claude · me@home", "Claude · Work", "Claude · New", "Codex"), names(Login("claude", "x")))
         assertEquals(listOf("Claude · Work"), names(Login("claude"), { if (it.id == "claude") listOf("w") else emptyList() }))
-        assertEquals(Login("claude", "w"), agents.loginSeats(Login("codex"), "Default", "New")[1].login)
+        assertEquals(LoginSeat(Login("claude", "w"), "Claude", "Work"), agents.loginSeats(Login("codex"), "Default", "New")[1])
+    }
+
+    @Test fun `an agent's row says when a usage limit resets, else why it rests, and a model's own rest only on that model`() {
+        val later = System.currentTimeMillis() + 60_000
+        val bot = Bot("b", resting = listOf(Resting("claude", later, "usageLimit", model = "opus"), Resting("codex", later, "signedOut"), Resting("claude", 1, "usageLimit", model = "sonnet")))
+        assertEquals(FallbackPhrase("Resets {time}", mapOf("time" to "3:00 PM")), bot.restOf(Login("claude"), "claude-Opus-4-5")?.shortLine("3:00 PM"))
+        assertEquals(FallbackPhrase("Signed out", emptyMap()), bot.restOf(Login("codex"))?.shortLine("3:00 PM"))
+        assertNull(bot.restOf(Login("claude"), "claude-sonnet-4-5"))
+        assertNull(bot.restOf(Login("claude"), null as String?))
+        assertNull(bot.restOf(Login("claude", "w"), "claude-opus-4-5"))
     }
 
     @Test fun `a default login that isn't there is left out, unless it's in use, and an agent without a login with it`() {

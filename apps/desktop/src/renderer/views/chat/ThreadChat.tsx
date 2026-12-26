@@ -86,10 +86,10 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const chatOf = () => buildChat(told ? [told, ...rest] : rest)
   const all = useMemo(chatOf, [told, rest])
   const live = isLive(task) && !store.isOffline
-  // The bot as the working line reads it, with the thread's own activity and time.
+  // The bot as the working line reads it, with the thread's own activity and how long that has run.
   const working = useMemo<Bot>(
-    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsYou' : 'working', activity: phaseWords(task) ?? task.activity, startedAt: task.startedAt ?? undefined }),
-    [bot, task.status, task.activity, task.phase, task.awaiting, task.startedAt],
+    () => ({ ...bot, status: task.status === 'needsYou' ? 'needsYou' : 'working', activity: phaseWords(task) ?? task.activity, startedAt: task.activeSince }),
+    [bot, task.status, task.activity, task.phase, task.awaiting, task.activeSince],
   )
   // The card it waits on is the bot's chat's, maybe further back than the pages loaded: read back to it.
   useEffect(() => {
@@ -149,9 +149,9 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
 
   const row = (it: ChatItem) => {
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
-    if (it.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
-    if (it.kind === 'conversation') return <div className="chat-row notice"><ConversationCapsule owner={bot.id} entry={it.entry} /></div>
-    if (it.kind === 'talks') return <div className="chat-row notice"><MoreTalks owner={bot.id} entries={it.entries} /></div>
+    if (it.kind === 'requests') return <div className="chat-row step"><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
+    if (it.kind === 'conversation') return <div className="chat-row step"><ConversationCapsule owner={bot.id} entry={it.entry} /></div>
+    if (it.kind === 'talks') return <div className="chat-row step"><MoreTalks owner={bot.id} entries={it.entries} /></div>
     const e = it.entry
     const start = it.kind === 'entry' && it.groupStart
     const cls = start ? 'chat-row group-start' : 'chat-row'

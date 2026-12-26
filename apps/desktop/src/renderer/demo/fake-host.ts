@@ -2,7 +2,7 @@ import { AUTO_MODE } from '@shared/agent-mode'
 import { defaultLimits } from '@shared/limits'
 import type { CallError } from '@shared/ipc'
 import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft, type SandboxChange } from '@shared/models'
-import { MAX_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
+import { isLive, MAX_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
 import * as story from './story'
 import * as catalog from './catalog'
 import { DemoMcpClients } from './mcp-clients'
@@ -81,7 +81,8 @@ export class FakeHost {
         ...(t.plan ? { kind: 'plan', hold: 'sandbox', seat: false, planDoc: { version: 1, title: t.plan.title, savedAt: startedAt + 60_000 }, ...(t.status === 'done' ? { planOpen: true } : {}) } : {}),
         ...t.row,
       }])
-      if (task) bot.work = [...bot.work, task]
+      // Its one turn, or what that left in the background, runs since the task began.
+      if (task) bot.work = [...bot.work, isLive(task) ? { ...task, activeSince: startedAt } : task]
       const [first] = t.said
       this.words.set(`task-${t.id}`, {
         title: t.title, by: t.routine ? 'routine' : t.origin, name: null, at: startedAt, brief: first && 'text' in first && first.kind === 'user' ? first.text : t.title,

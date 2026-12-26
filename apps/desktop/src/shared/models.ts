@@ -563,6 +563,9 @@ export interface Attachment {
   id: string
   name: string
   size: number
+  /** A picture's size in pixels as it shows; missing from other files, and from an older host. */
+  width?: number
+  height?: number
 }
 
 export interface SharedFile extends Attachment {
@@ -774,6 +777,13 @@ export interface ToolLabel {
   site?: string
 }
 
+/** `note`: the agent's own words · `phrase`: a sentence of Codync's, translated through its `{token}` phrases · `code`:
+ * the command, shortened. */
+export interface RequestSummary {
+  kind: 'note' | 'phrase' | 'code'
+  text: string
+}
+
 export interface EntryData {
   conversation?: ConversationLink
   /** The entry of its page a capsule opens at: its round's divider. */
@@ -827,10 +837,19 @@ export interface EntryData {
   /** tool and permission: the call in words, for one of an MCP server's tools (host 2.58.3+); missing for a command or
    * file, which keep `title`: docs/features/chat-messages.md, "Tool calls". */
   tool?: ToolLabel
+  /** permission: what the request did, on the one line its answered card folds to; missing where `tool` says it, or the
+   * title does. */
+  summary?: RequestSummary
+  /** permission: the call it allowed failed, and the end of what that call returned. */
+  failed?: boolean
+  error?: string
   /** tool and permission: the call's arguments, secrets hidden and long values cut by the host. */
   input?: Record<string, unknown>
   /** permission: the whole arguments, without what the card's command and changes already say (host 2.65.0+). */
   arguments?: Record<string, unknown>
+  /** permission: what the host says about the request, a line each, in English for the app to translate: that the agent
+   * didn't say which action of its script asks (host 2.66.0+). */
+  note?: string
   /** tool and permission: the agent's id for the call, so an approval finds the tool entry with what it returned. */
   toolCallId?: string
   /** tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the

@@ -23,8 +23,12 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 /// bot's chat, groups and routines share one cached system prompt.
 /// Claude Code's own idle compaction stays off, whatever the user's settings say: Codync compacts the idle chat
 /// itself, through its `/compact` (`agent::idle_compaction`).
-pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
+/// `compact_at`: the size this session compacts at, where that isn't the bot's own (`compaction::Actor::raised_size`).
+pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str, compact_at: Option<u64>) -> Value {
     let mut options = claude_options(cfg, sandboxed);
+    if let Some(tokens) = compact_at {
+        acp::claude::set_compact_window(&mut options["settings"], tokens);
+    }
     codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
     crate::agent::own_servers::claude_options(&mut options);
     acp::claude::session_meta(system, &options)
@@ -846,7 +850,7 @@ mod tests {
             json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app", "idleCompaction": true}),
         )
         .unwrap();
-        let meta = claude_meta(&cfg, false, "system");
+        let meta = claude_meta(&cfg, false, "system", None);
         assert_eq!(meta["claudeCode"]["options"]["settings"]["idleCompaction"], false);
     }
 

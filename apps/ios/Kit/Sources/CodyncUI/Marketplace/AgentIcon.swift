@@ -25,6 +25,26 @@ public struct AgentIcon: View {
         .foregroundStyle(AgentBrand.style(registry: registry))
     }
 
+    private struct MenuLogo: Hashable {
+        let registry: String?
+        let scheme: ColorScheme
+        let scale: CGFloat
+    }
+
+    /// Drawn once each: a menu's rows are built on every pass of the view it's in, and tell by the image whether they changed.
+    @MainActor private static var menuLogos: [MenuLogo: Image] = [:]
+
+    /// The logo as a system menu's row shows it: a menu draws a view's image in ink, so this one is drawn in its colors first.
+    @MainActor static func menuImage(registry: String?, in scheme: ColorScheme, scale: CGFloat) -> Image? {
+        let logo = MenuLogo(registry: registry, scheme: scheme, scale: scale)
+        if let drawn = menuLogos[logo] { return drawn }
+        let renderer = ImageRenderer(content: AgentIcon(registry: registry, size: 20).environment(\.colorScheme, scheme))
+        renderer.scale = scale
+        let image = renderer.uiImage.map { Image(uiImage: $0.withRenderingMode(.alwaysOriginal)) }
+        menuLogos[logo] = image
+        return image
+    }
+
     private static func exists(_ name: String) -> Bool {
         UIImage(named: name, in: .module, with: nil) != nil
     }

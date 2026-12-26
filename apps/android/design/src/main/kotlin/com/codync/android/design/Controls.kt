@@ -272,9 +272,10 @@ import kotlin.math.roundToInt
         enabled = enabled, label = label?.let { "${tr(it)}: $current" }) { ChoicePill(current) }
 }
 
-/** What a menu of choices opens from: the one picked ([value], as it shows) in a pill, and a chevron. */
-@Composable fun ChoicePill(value: String) {
+/** What a menu of choices opens from: the one picked ([value], as it shows, after its [icon]) in a pill, and a chevron. */
+@Composable fun ChoicePill(value: String, icon: String? = null) {
     Row(Modifier.outline().pill(Color.Transparent), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+        if (icon != null) Symbol(icon, size = 14.dp, tint = Palette.secondary)
         // A choice of the app's own fits on two lines; a name someone gave may be longer.
         Text(value, Modifier.weight(1f, fill = false), style = Type.body, color = Palette.text, maxLines = 2)
         Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)

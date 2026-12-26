@@ -366,6 +366,17 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object CommandBubbleUnresolved : AnalyticsEvent("command_bubble_unresolved") {
         override val properties get() = mapOf("where" to JsonPrimitive("chat"))
     }
+    /** A picture in a chat took another place than was kept for it, so the rows around it moved: nothing had said its size
+     *  (`unknown`: an older computer's message, the first time this phone shows it), or what had was [wrong]. Once a picture
+     *  (iOS `chatPictureMoved`). */
+    data class ChatPictureMoved(val wrong: Boolean) : AnalyticsEvent("chat_picture_moved") {
+        override val properties get() = mapOf("size" to JsonPrimitive(if (wrong) "wrong" else "unknown"))
+    }
+    /** Scrolling a chat stuttered: its frames came late for more of the time than the eye forgives. Once per opened chat, with
+     *  whether its bot worked meanwhile (iOS `chatScrollStuttered`). */
+    data class ChatScrollStuttered(val stutter: ScrollStutter, val working: Boolean) : AnalyticsEvent("chat_scroll_stuttered") {
+        override val properties get() = mapOf("late" to JsonPrimitive(stutter.wire), "working" to JsonPrimitive(working))
+    }
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))
@@ -404,6 +415,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class RoutineNoticeOpened(val count: Int) : AnalyticsEvent("routine_notice_opened") {
         override val properties get() = mapOf("count" to JsonPrimitive(count))
     }
+    /** The line answered requests fold to was opened: how many it stands for (iOS `requestsOpened`). */
+    data class RequestsOpened(val count: Int) : AnalyticsEvent("requests_opened") {
+        override val properties get() = mapOf("count" to JsonPrimitive(count))
+    }
     /** Settings › Chat › Show routine runs was switched on this device (iOS `routineRunsShown`). */
     data class RoutineRunsShown(val on: Boolean) : AnalyticsEvent("routine_runs_shown") {
         override val properties get() = mapOf("on" to JsonPrimitive(on))
@@ -412,6 +427,14 @@ internal sealed class AnalyticsEvent(val name: String) {
      *  dragged, or with TalkBack. */
     data class FallbackReordered(val via: ReorderVia) : AnalyticsEvent("fallback_reordered") {
         override val properties get() = mapOf("via" to via.json)
+    }
+    /** A fallback was removed at the bottom of its model panel (iOS `fallbackRemoved`); [left]: how many the list still has. */
+    data class FallbackRemoved(val left: Int) : AnalyticsEvent("fallback_removed") {
+        override val properties get() = mapOf("left" to JsonPrimitive(left))
+    }
+    /** An agent's row in a bot's settings was tapped, which opens its model panel (iOS `agentPanelOpened`): which agent it was. */
+    data class AgentPanelOpened(val place: AgentPanelPlace) : AnalyticsEvent("agent_panel_opened") {
+        override val properties get() = mapOf("place" to place.json)
     }
     /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
      *  found or not. */
@@ -442,6 +465,10 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
+/** Whose agent `agent_panel_opened` is for: the bot's own, one of its fallbacks, its threads' (or one of theirs), or dreaming's. */
+internal enum class AgentPanelPlace(override val wire: String) : CatalogValue {
+    Agent("agent"), Fallback("fallback"), Threads("threads"), ThreadFallback("thread_fallback"), Dreaming("dreaming")
+}
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply"), Question("question") }
 /** [AnalyticsEvent.ConversationUnfolded]'s `what`. */

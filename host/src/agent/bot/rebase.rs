@@ -9,7 +9,7 @@
 //! change it. Where the agent still runs work, which the stop would end, the condition's is a compaction in place
 //! instead (`in_place`).
 
-use super::{Actor, Adapter, Done, Queued};
+use super::{Actor, Adapter, Done, FreeRestart, Queued};
 use crate::analytics::{self, IdleBy, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia};
 use crate::chat::{context, handoff, memory};
 use crate::prompt::PatchKind;
@@ -178,7 +178,7 @@ impl Actor {
             Some(RebaseHeld::Background)
         } else if crate::chat::work::threads_working(&self.hub.store, &self.cfg.id) {
             Some(RebaseHeld::Threads)
-        } else if self.restart_when_free {
+        } else if self.restart_when_free == Some(FreeRestart::Adopted) {
             Some(RebaseHeld::Adopted)
         } else {
             None

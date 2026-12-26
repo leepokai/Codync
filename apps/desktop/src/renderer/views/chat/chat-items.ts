@@ -2,7 +2,7 @@ import { appFormat } from '../../../shared/app-format.ts'
 import { isChat, type Entry } from '../../../shared/models.ts'
 import { askedFrom } from '../../../shared/old-host.ts'
 import { foldsAway, linkOf } from './conversation-state.ts'
-import { settledAs } from './requests.ts'
+import { isSettledRequest } from './requests.ts'
 import { isWorkingStep } from './steps.ts'
 
 export type ChatItem =
@@ -14,7 +14,7 @@ export type ChatItem =
   | { id: string; kind: 'talks'; entry: Entry; entries: Entry[] }
   /** What led to an answer, as one line under it; `entry` is the answer. */
   | { id: string; kind: 'steps'; entry: Entry; entries: Entry[] }
-  /** Approvals in a row that ended alike, as one line. */
+  /** Answered approvals with nothing between them, as one line. */
   | { id: string; kind: 'requests'; entry: Entry; entries: Entry[] }
   /** One routine's runs in a row, as one counted line; `entry` is the latest (it has the routine's current name). */
   | { id: string; kind: 'routineRuns'; entry: Entry; entries: Entry[] }
@@ -41,7 +41,7 @@ const HOUR = 3_600_000
 /**
  * Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's messages
  * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Talks in a row that
- * brought nothing here fold into one line, so do approvals in a row that ended alike, and one routine's runs
+ * brought nothing here fold into one line, so do answered approvals in a row, and one routine's runs
  * in a row however far apart: the line stands where its latest run would, with that run's separator before it. A
  * separator's id is `sep-` and the id of the row after it (`rowIndex` finds that row once the separator is gone).
  * `steps`: what led to each answer is a line under it, where several bots answer.
@@ -92,9 +92,8 @@ export function buildChat(entries: Entry[], { steps = false } = {}): ChatItem[] 
       lastDate = e.createdAt
       continue
     }
-    const ending = settledAs(e)
     const last = out.at(-1)
-    if (ending && last && last.kind !== 'separator' && settledAs(last.entry) === ending) {
+    if (isSettledRequest(e) && last && last.kind !== 'separator' && isSettledRequest(last.entry)) {
       out[out.length - 1] = last.kind === 'requests' ? { ...last, entries: [...last.entries, e] } : { id: last.id, kind: 'requests', entry: last.entry, entries: [last.entry, e] }
       lastDate = e.createdAt
       continue

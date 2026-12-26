@@ -676,6 +676,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     // Answers at once, `starting` until the API is ready: a slow start (many bots) isn't a host that doesn't answer.
     // Peer addresses: some settings may only be changed from this computer.
     let startup = api::Startup::default();
+    let up_since = std::time::Instant::now();
     let app = startup.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
     let mut server = tokio::spawn(axum::serve(listener, app).into_future());
     // Logging isn't up yet, so a failure has nowhere to go: `logging::rotate_loop` looks again at once and tells.
@@ -688,10 +689,10 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
         tracing::warn!(error = format!("{e:#}"), "couldn't refresh Claude Code's status line");
     }
     let (store, host_id, token) = open_store()?;
-    // The port is this host's now, so no older host still reads or writes what this takes over.
-    store.take_over()?;
-    write_token_file(&token)?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;
+    // The port is this host's now, so no older host still reads or writes what this takes over.
+    let upgraded = upgrade(&store, || startup.upgrading(identity.computer_id(), up_since))?;
+    write_token_file(&token)?;
     let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
     // Looked up now, so the first client already reads the real answer.
     git::installed();
@@ -707,6 +708,9 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let install = tokio::task::spawn_blocking(move || update::install_report(managed)).await?;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback(), install);
     analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
+    if let Some((from, took)) = upgraded {
+        analytics::database_upgraded(&hub, from, took);
+    }
     if watchdog::restarted(&service::data_dir()) {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
     }
@@ -730,6 +734,22 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     tracing::info!("codync-host stopped");
     // A keychain read may still wait on an unlock prompt; dropping the runtime would wait for it.
     std::process::exit(0)
+}
+
+/// Brings an older host's database up to date, `tell`ing the updater that waits for this host first. Answers the schema it had
+/// and how long it took; none when it was up to date.
+fn upgrade(store: &store::Store, tell: impl FnOnce()) -> Result<Option<(i64, Duration)>> {
+    let Some(from) = store.older()? else {
+        store.take_over()?;
+        return Ok(None);
+    };
+    let started = std::time::Instant::now();
+    tell();
+    tracing::info!(from, to = store::SCHEMA, "bringing the database up to date");
+    store.take_over()?;
+    let took = started.elapsed();
+    tracing::info!(from, seconds = took.as_secs(), "the database is up to date");
+    Ok(Some((from, took)))
 }
 
 /// Makes a pending `identity.json` upgrade final once this host has run past the updater's

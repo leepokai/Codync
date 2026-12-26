@@ -17,22 +17,24 @@ struct ConversationCapsuleRow: View {
     @State private var shown = false
 
     var body: some View {
-        let page = link.id.flatMap { model.bots[$0] }
+        let page = link.id.flatMap(model.bot)
         let inPlace = page == nil ? link.words : nil
-        VStack(spacing: Space.s10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             Button { tap(page) } label: { label(ConversationCapsule(link, page: page), opensPage: page != nil, unfolds: inPlace != nil) }
                 .buttonStyle(PressScale())
                 .disabled(page == nil && inPlace == nil)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint(page == nil && inPlace == nil ? "" : L10n.tr(inPlace == nil ? "Open conversation" : shown ? "Show less" : "Show more"))
             if shown, let inPlace {
-                MarkdownText(inPlace).equatable().textSelection(.enabled)
+                MarkdownText(inPlace).equatable().copyActions(inPlace)
                     .conclusionCard()
                     .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Space.s6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // On the left edge and at the step of the requests' lines around it.
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s2)
     }
 
     private func tap(_ page: Bot?) {
@@ -87,10 +89,10 @@ struct ConversationCapsuleRow: View {
         if capsule.failed {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger).accessibilityHidden(true)
         }
-        if link.group == true, let page = link.id.flatMap({ model.bots[$0] }) {
+        if link.group == true, let page = link.id.flatMap({ model.bot($0) }) {
             GroupAvatar(members: model.members(of: page), size: 18, animated: false).accessibilityHidden(true)
         }
-        switch link.mark(owner: owner, botName: { model.bots[$0]?.name }) {
+        switch link.mark(owner: owner, botName: { model.bot($0)?.name }) {
         case .thread: Image(systemName: "text.bubble").accessibilityHidden(true)
         case .bot(let id): PartyMark(bot: id)
         case nil: EmptyView()
@@ -131,7 +133,7 @@ private struct AskedMark: View {
         HStack(spacing: Space.s4) {
             if let bot = one.bot { PartyMark(bot: bot) }
             // One without a mark goes by its name.
-            if named || one.bot.flatMap({ model.bots[$0] }) == nil { Text(one.name).fontWeight(.semibold).foregroundStyle(Palette.text) }
+            if named || one.bot.flatMap({ model.bot($0) }) == nil { Text(one.name).fontWeight(.semibold).foregroundStyle(Palette.text) }
             if let state = one.stands { AnswerMark(state: state) }
         }
         .accessibilityElement(children: .ignore)
@@ -168,7 +170,7 @@ struct MoreTalks: View {
     var body: some View {
         let count = entries.count
         FoldLine(label: count == 1 ? L10n.tr("1 more talk") : L10n.fill(L10n.tr("{count} more talks"), ["count": "\(count)"]),
-                 opened: .conversationUnfolded(.talks, count: count)) {
+                 opened: .conversationUnfolded(.talks, count: count), leading: true) {
             ForEach(entries) { entry in
                 if let link = entry.conversationLink {
                     ConversationCapsuleRow(owner: owner, link: link, anchor: entry.data.conversationAnchor, open: open)
@@ -185,7 +187,7 @@ struct PartyMark: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        if let bot = model.bots[bot] { CharacterAvatar(bot: bot, size: 18, animated: false).accessibilityHidden(true) }
+        if let bot = model.bot(bot) { CharacterAvatar(bot: bot, size: 18, animated: false).accessibilityHidden(true) }
     }
 }
 

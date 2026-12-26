@@ -1,7 +1,8 @@
 import CodyncKit
 import SwiftUI
 
-/// One quiet line that stands for the rows it opens in place: centered, or under the message it belongs to (`leading`).
+/// One quiet line that stands for the rows it opens in place: centered, or at the left edge (`leading`):
+/// under the message it belongs to, among what the agent did.
 struct FoldLine<Rows: View>: View {
     let label: String
     /// Counts an opening.

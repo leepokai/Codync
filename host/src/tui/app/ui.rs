@@ -169,6 +169,8 @@ pub enum ConfirmAct {
         bot: String,
         task: String,
     },
+    /// Asks another computer for more for a cloud computer's bot (`setBotComputer`'s body).
+    CloudAccess(serde_json::Value),
     /// Runs the threads outside apps start on the bot without a sandbox.
     AppsBare(String),
     DeleteWorkflow(String),
@@ -652,6 +654,8 @@ pub enum Click {
     Steps,
     /// A conversation's capsule, by its entry.
     Capsule(String),
+    /// The line of answered requests that starts with this one.
+    Requests(String),
     /// A line that stands for `count` rows it opens in place, by what `App::opened` has it under.
     Fold {
         id: String,

@@ -48,6 +48,9 @@ pub struct Conversation {
     pub host_compactions: Vec<i64>,
     /// Context in use at the first report after the last compaction.
     pub after: Option<u64>,
+    /// The size the agent is given to compact at by itself, where the user's is too close to what a compaction leaves
+    /// ([`Self::raise`]).
+    pub raised: Option<u64>,
     /// A rebase was tried (or found held) since the last input that could change its outcome (a turn, a warm patch,
     /// a message): the check doesn't run it, nor report it held, again on the same inputs.
     pub rebase_tried: bool,
@@ -80,13 +83,48 @@ pub enum LoopGuard {
 impl Conversation {
     /// The agent reported its context use.
     pub fn usage(&mut self, used: u64, size: u64) {
-        if self.compactions > 0 && self.after.is_none() {
-            self.after = Some(used);
-        }
+        self.left(used);
         self.used = used;
         if size > 0 {
             self.size = size;
         }
+    }
+
+    /// The agent reported `used` of its context: whether that is the first report after a compaction, which says what
+    /// it left.
+    pub fn left(&mut self, used: u64) -> bool {
+        let first = self.compactions > 0 && self.after.is_none();
+        if first {
+            self.after = Some(used);
+        }
+        first
+    }
+
+    /// The size an agent that compacts by itself is given: the user's `chosen`, or the raised one while that is larger.
+    pub fn agent_size(&self, chosen: u64) -> u64 {
+        self.raised.map_or(chosen, |raised| raised.max(chosen))
+    }
+
+    /// The user's threshold for this conversation, with the size raised for it.
+    fn threshold(&self, at: Threshold) -> Threshold {
+        if let Threshold::Tokens(chosen) = at { Threshold::Tokens(self.agent_size(chosen)) } else { at }
+    }
+
+    /// Raises the size an agent compacts at by itself, `room` tokens before it, where the last compaction left the
+    /// context above 60% of that: it would summarize again every few calls and get nowhere. The new size, if there is a
+    /// larger one in the window; none while the window isn't known.
+    pub fn raise(&mut self, chosen: u64, room: u64) -> Option<u64> {
+        let (after, size) = (self.after?, self.agent_size(chosen));
+        if self.size == 0 || after * 100 < size.saturating_sub(room) * THRASH_PERCENT {
+            return None;
+        }
+        let needed = (after * 100 / THRASH_PERCENT + room).div_ceil(threshold::STEP) * threshold::STEP;
+        let raised = needed.min(self.size);
+        if raised <= size {
+            return None;
+        }
+        self.raised = Some(raised);
+        self.raised
     }
 
     pub fn turn_ended(&mut self, now: i64) {
@@ -132,7 +170,7 @@ impl Conversation {
 
 /// At the end of a turn in the conversation the user returns to.
 pub fn at_turn_end(c: &Conversation, at: Threshold, now: i64) -> Decision {
-    match at.trigger(c.size) {
+    match c.threshold(at).trigger(c.size) {
         Some(trigger) if c.size > 0 && c.used >= trigger => {
             c.thrashing(trigger, now).map_or(Decision::Compact, Decision::Rollover)
         }
@@ -163,7 +201,7 @@ impl Cache {
 pub fn rollover_due(c: &Conversation, at: Threshold, idle: &Idle, now: i64) -> bool {
     let large = match at {
         Threshold::Early => LARGE,
-        at => match at.trigger(c.size) {
+        at => match c.threshold(at).trigger(c.size) {
             Some(trigger) => trigger.max(LARGE),
             None => return false,
         },
@@ -337,6 +375,28 @@ mod tests {
         c.usage(59_000, 1_000_000);
         c.usage(150_000, 1_000_000);
         assert_eq!((c.after, c.used), (Some(59_000), 150_000), "though its own turn ended without one");
+    }
+
+    /// The sizes measured in #1626: 154k left at 200k, where Claude Code compacts at about 167k.
+    #[test]
+    fn a_size_too_close_to_what_a_summary_leaves_is_raised_for_the_conversation() {
+        let left = |after| Conversation { after: Some(after), size: 1_000_000, compactions: 1, ..full() };
+        let mut c = left(154_000);
+        assert_eq!(c.raise(200_000, 33_000), Some(290_000));
+        assert_eq!((c.agent_size(200_000), c.agent_size(400_000)), (290_000, 400_000), "a larger one of theirs wins");
+        assert_eq!(c.raise(200_000, 33_000), None, "the raised size leaves room");
+        c.used = 210_000;
+        assert_eq!(at_turn_end(&c, Threshold::Tokens(200_000), NOW), Decision::Keep, "the caller waits for it too");
+        c.used = 290_000;
+        assert_eq!(at_turn_end(&c, Threshold::Tokens(200_000), NOW), Decision::Compact);
+
+        assert_eq!(left(153_000).raise(300_000, 33_000), None, "300k had room");
+        assert_eq!(left(30_000).raise(200_000, 33_000), None);
+        let mut small = Conversation { size: 200_000, ..left(154_000) };
+        assert_eq!(small.raise(200_000, 33_000), None, "no larger size in this window");
+        assert_eq!(small.agent_size(200_000), 200_000);
+        let mut unknown = Conversation { size: 0, ..left(154_000) };
+        assert_eq!(unknown.raise(200_000, 33_000), None, "the window isn't known yet");
     }
 
     #[test]

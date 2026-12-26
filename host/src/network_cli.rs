@@ -1,11 +1,12 @@
 //! `codync-host network`: this computer's network of the user's computers (codync-network).
 
 use crate::local_api::{local_call, local_call_for};
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::Subcommand;
 use codync_network::AgentKind;
 use codync_network::hooks::{HookEvent, hook_input, hook_output};
 use serde_json::{Value, json};
+use std::io::IsTerminal;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 
@@ -100,6 +101,9 @@ enum GrantsAction {
         /// data included, not only the folders.
         #[arg(long)]
         no_sandbox: bool,
+        /// Give it to a cloud computer's bot without being asked whether you trust its provider.
+        #[arg(long)]
+        yes: bool,
         /// A folder on this computer the files and shell stay in (repeat for more).
         #[arg(long = "folder")]
         folders: Vec<String>,
@@ -185,11 +189,24 @@ pub async fn run(args: NetworkArgs) -> Result<()> {
 async fn grants(port: u16, network: Option<String>, action: GrantsAction) -> Result<()> {
     let answer = match action {
         GrantsAction::List => local_call(port, "remoteGrants", json!({})).await?,
-        GrantsAction::Set { computer, bot, files, shell, screen, no_sandbox, folders } => {
+        GrantsAction::Set { computer, bot, files, shell, screen, no_sandbox, yes, folders } => {
             let sandbox = if no_sandbox { "off" } else { "on" };
-            let body = json!({"network": network, "computer": computer, "bot": bot, "files": files, "shell": shell,
-                "screen": screen, "sandbox": sandbox, "folders": folders});
-            local_call(port, "setRemoteGrants", body).await?
+            let mut body = json!({"network": network, "computer": computer, "bot": bot, "files": files, "shell": shell,
+                "screen": screen, "sandbox": sandbox, "folders": folders, "confirmCloud": yes});
+            let answer = local_call(port, "setRemoteGrants", body.clone()).await?;
+            if let Some(warning) = answer["confirm"].as_str() {
+                eprintln!("{warning}");
+                if !std::io::stdin().is_terminal() {
+                    bail!("Nothing was given. Add `--yes` if you trust that provider.");
+                }
+                if !crate::ask::ask_yes_no("Allow it? [y/N] ").await? {
+                    bail!("Nothing was given.");
+                }
+                body["confirmCloud"] = true.into();
+                local_call(port, "setRemoteGrants", body).await?
+            } else {
+                answer
+            }
         }
         GrantsAction::Ask { computer, bot } => {
             let body = json!({"network": network, "computer": computer, "bot": bot});

@@ -12,7 +12,8 @@ use super::avatar::{Mood, large};
 use super::buffer::u;
 use super::chat::with_bg;
 use super::conversation::{asks, capsule, led_to_it, more_talks};
-use super::permission::{background_line, chosen_line, decided_line, decision_card, permission_card};
+use super::permission::{background_line, chosen_line, decision_card, permission_card};
+use super::requests::request_run;
 use super::roster::plain;
 use super::style::{bot_color, spin, theme};
 use super::time::clock;
@@ -103,6 +104,7 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
             }
             Item::Conversation(e) => capsule(&mut out, app, &b.id, e, width),
             Item::Talks(talks) => more_talks(&mut out, talks, width),
+            Item::Requests(run) => request_run(&mut out, app, b, &run, width),
             Item::Steps(line) => led_to_it(&mut out, app, &line, width),
             Item::Runs { last, count } => {
                 gap(&mut out);
@@ -198,6 +200,13 @@ fn group_task_text(e: &Entry) -> Option<String> {
         Some(why) => format!("{line}\n\n{}", tr(why)),
         None => line,
     })
+}
+
+/// The lines of answered requests with nothing between them on a thread's page, as a chat draws them.
+pub(super) fn thread_request_lines(app: &App, b: &Bot, run: &[&Entry], width: usize) -> Vec<Line<'static>> {
+    let mut out = Built::default();
+    request_run(&mut out, app, b, run, width);
+    out.lines
 }
 
 /// What a thread put in `b`'s chat (a card, a file, an artifact, a sign-in), drawn as the chat draws it, for the
@@ -340,15 +349,12 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
             out.messages.push((e.id.clone(), from, out.lines.len()));
         }
         // Pickable waiting too: Work's `↵` on a task that needs you picks its card, which brings it on screen.
+        Kind::Permission if e.settled_request() => request_run(out, app, author.unwrap_or(b), &[e], width),
         Kind::Permission => {
             gap(out);
             let from = out.lines.len();
-            if e.pending() {
-                // A card in a group is its asking bot's.
-                permission_card(out, app, e, author.unwrap_or(b), width);
-            } else {
-                decided_line(out, e);
-            }
+            // A card in a group is its asking bot's.
+            permission_card(out, app, e, author.unwrap_or(b), width);
             out.messages.push((e.id.clone(), from, out.lines.len()));
         }
         // A choice card is laid out like an approval card, the bot asking one of its own options.

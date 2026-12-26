@@ -30,6 +30,8 @@ pub enum Event {
     /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
     /// (`watchdog::fell_behind`).
     HostFellBehind,
+    /// An older host's database was brought up to date at start (`from`, `seconds`, `megabytes`).
+    DatabaseUpgraded,
     /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
     /// on the same port; once per host run.
     LocalTokenRejected,
@@ -88,6 +90,8 @@ pub enum Event {
     PanelTabsDragged,
     /// A bot's way into a conversation with another bot was clicked.
     ConversationOpened,
+    /// The line answered requests fold to was opened, standing for one or several in a row.
+    RequestsOpened,
     /// Folded talks, or the records a round began with, were opened in place.
     ConversationUnfolded,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
@@ -289,6 +293,8 @@ pub enum Event {
     ContextCompactionFailed,
     /// A full chat is offered a new conversation, as compacting it again wouldn't help (`reason`: `LoopGuard`).
     ContextRolledOver,
+    /// A conversation compacts at a larger size than the user's, which its summaries left too little room for.
+    CompactSizeRaised,
     UsageReadFailed,
     /// An agent's usage reading stopped where it was expected to, once per run and reason (`reason`: `no_command`,
     /// `signed_out`): not a failure.
@@ -308,6 +314,9 @@ pub enum Event {
     /// An approval card stands alone: its agent didn't say which call it is about, and none could be told apart
     /// (`agent`, `reason`: `no_call`, `ambiguous`).
     ApprovalUnmatched,
+    /// A call a script made (OpenCode's Code Mode) asked for approval (`agent`, `told`: `call` / `change` / `action` /
+    /// `script`, how much of it the agent said).
+    ApprovalInScript,
     DecisionAsked,
     DecisionAnswered,
     /// The answer to a choice card waited for a turn of its own (`why`: `chat::decision::AnswerWait`).
@@ -652,6 +661,8 @@ pub enum Event {
     VoiceCallQuality,
     /// A transcription or a text to speech request failed; one that worked reports nothing.
     VoiceRequestFailed,
+    /// Google lists a live Gemini model without saying how it is used, so calls can't pick it.
+    VoiceModelLeftOut,
     /// A desktop window's crashed page loaded again, or crashed too often and stays down.
     WindowRecovery,
     /// The desktop chat window sat at its minimum with its page below the floor (the composer cut off): measured again.
@@ -889,6 +900,7 @@ impl Event {
             Self::RelayConnectionDead => "relay_connection_dead",
             Self::HostLogRotated => "host_log_rotated",
             Self::HostFellBehind => "host_fell_behind",
+            Self::DatabaseUpgraded => "database_upgraded",
             Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",
@@ -926,6 +938,7 @@ impl Event {
             Self::PanelTabsDragged => "panel_tabs_dragged",
             Self::GroupTaskOpened => "group_task_opened",
             Self::ConversationOpened => "conversation_opened",
+            Self::RequestsOpened => "requests_opened",
             Self::ConversationUnfolded => "conversation_unfolded",
             Self::RoutineNoticeOpened => "routine_notice_opened",
             Self::PlanNoticeOpened => "plan_notice_opened",
@@ -1016,6 +1029,7 @@ impl Event {
             Self::Rebase => "rebase",
             Self::ContextCompactionFailed => "context_compaction_failed",
             Self::ContextRolledOver => "context_rolled_over",
+            Self::CompactSizeRaised => "compact_size_raised",
             Self::UsageReadFailed => "usage_read_failed",
             Self::UsageReadSkipped => "usage_read_skipped",
             Self::ModelListFetched => "model_list_fetched",
@@ -1025,6 +1039,7 @@ impl Event {
             Self::PermissionAnswered => "permission_answered",
             Self::ApprovalCut => "approval_cut",
             Self::ApprovalUnmatched => "approval_unmatched",
+            Self::ApprovalInScript => "approval_in_script",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
             Self::DecisionAnswerWaited => "decision_answer_waited",
@@ -1165,6 +1180,7 @@ impl Event {
             Self::VoiceCallFinished => "voice_call_finished",
             Self::VoiceCallQuality => "voice_call_quality",
             Self::VoiceRequestFailed => "voice_request_failed",
+            Self::VoiceModelLeftOut => "voice_model_left_out",
             Self::WindowRecovery => "window_recovery",
             Self::ChatWindowPageShort => "chat_window_page_short",
             Self::SshStepAfterDisconnect => "ssh_step_after_disconnect",

@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import re
+import runpy
 import shlex
 import signal
 import subprocess
@@ -112,6 +113,11 @@ code, out, _ = call("--budget", "0", "--", "sleep 5")
 os.kill(int(pathlib.Path(folder(out), "supervisor").read_text()), signal.SIGKILL)
 code, out, _ = call("--wait", folder(out))
 assert code == 1 and out.startswith("RUN lost "), out
+
+# Each Dev install holds one turn across the phone and desktop builds.
+heavy = runpy.run_path(SCRIPT)["heavy"]
+for installer in ("install-dev.sh", "install-dev-hy2.sh"):
+    assert heavy([f"tools/{installer}"], False) == installer
 
 # Heavy work waits for its turn on the computer (tools/work-queue.mjs), whose place is free again when it ends. The limit
 # counts from its turn, and while it waits the line says what for. Anything else, a wait for a build too, starts at once.

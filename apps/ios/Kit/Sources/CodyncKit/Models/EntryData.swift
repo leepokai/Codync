@@ -50,11 +50,20 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var input: JSONValue?
     /// permission: the whole arguments, without what the card's command and changes already say (host 2.65.0+).
     public var arguments: JSONValue?
+    /// permission: what the host says about the request, a line each, in English for the app to translate: that the
+    /// agent didn't say which action of its script asks (host 2.66.0+).
+    public var note: String?
     /// tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the
     /// working steps; `nil` from a host older than 2.25.0.
     public var bookkeeping: Bool?
     /// tool: the agent's id for the call.
     public var toolCallId: String?
+    /// permission: what the request did, on the one line its answered card folds to; nil where `tool` says it, or the
+    /// title does.
+    public var summary: RequestSummary?
+    /// permission: the call it allowed failed, and the end of what that call returned.
+    public var failed: Bool?
+    public var error: String?
     /// tool: the call that launched the subagent making this one (Claude Code only).
     public var parent: String?
     /// tool: what a subagent's launch says about it (Claude Code only).
@@ -220,6 +229,19 @@ public struct ReplyQuote: Codable, Hashable, Sendable {
     }
 }
 
+/// What a request did (`summary` on a permission entry), as the host wrote it.
+public struct RequestSummary: Codable, Hashable, Sendable {
+    /// `note`: the agent's own words; `phrase`: a sentence of Codync's, translated through its `{token}` phrases;
+    /// `code`: the command, shortened.
+    public var kind: String
+    public var text: String
+
+    public init(kind: String, text: String) {
+        self.kind = kind
+        self.text = text
+    }
+}
+
 /// A tool call in words (`tool` on a tool or permission entry): the host reads every way an agent names an MCP tool.
 /// It decodes whatever a newer host sends: a missing field is empty, and `icon` stays a string.
 public struct ToolLabel: Codable, Hashable, Sendable {
@@ -309,11 +331,23 @@ public struct Attachment: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var size: Int64
+    /// A picture's size in pixels as it shows; missing from other files, and from an older computer.
+    public var width: Int?
+    public var height: Int?
 
-    public init(id: String, name: String, size: Int64) {
+    public init(id: String, name: String, size: Int64, width: Int? = nil, height: Int? = nil) {
         self.id = id
         self.name = name
         self.size = size
+        self.width = width
+        self.height = height
+    }
+
+    /// A file on its way out, as the message shows it until the computer's copy comes.
+    public init(_ file: OutgoingFile) {
+        let pixels = Self.isImage(file.name) ? ImageData.size(of: file.data) : nil
+        self.init(id: file.id.uuidString, name: file.name, size: file.byteCount,
+                  width: pixels.map { Int($0.width) }, height: pixels.map { Int($0.height) })
     }
 
     public var isImage: Bool { Self.isImage(name) }

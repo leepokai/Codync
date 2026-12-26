@@ -10,12 +10,13 @@ use super::background_tasks::own_turn_wait;
 use super::cache_ttl::Turn;
 use super::fallback::context_window;
 use super::rebase::Rebase;
-use super::{Actor, Adapter, Conn, Done, NoticeStyle, Queued};
+use super::{Actor, Adapter, Conn, Done, FreeRestart, NoticeStyle, Queued};
 use crate::agent::fallback::login;
 use crate::analytics::{CompactionFailure, RebaseCause};
 use crate::chat::{context, handoff, memory};
 use crate::store::{BotConfig, EntryKind, Store, now_ms};
 use codync_agent::acp::StopReason;
+use codync_agent::acp::claude::compact_room;
 use codync_agent::events::{Compaction, CompactionState};
 use codync_mem::compaction::{self as rules, Cache, Conversation, Decision, Threshold};
 use serde_json::{Value, json};
@@ -41,7 +42,8 @@ pub fn offers_threshold(store: &Store, cfg: &BotConfig) -> bool {
 
 /// The size the user set for the bot's conversations, which the agent itself also compacts at (Claude Code's
 /// `autoCompactWindow`, Codex's `model_auto_compact_token_limit`) in every session it runs, threads included, read when
-/// the agent starts. None: the agent's own setting, the user's Claude Code or Codex config.
+/// the agent starts; a Claude Code session it is too small for gets a larger one ([`Actor::raised_size`]). None: the
+/// agent's own setting, the user's Claude Code or Codex config.
 pub(super) fn agent_compact_at(cfg: &BotConfig) -> Option<u64> {
     match cfg.compaction {
         Threshold::Tokens(n) => Some(n),
@@ -225,6 +227,8 @@ impl Actor {
         if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid) {
             crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
         }
+        // Claude Code says its window only as a turn ends.
+        let size = if size > 0 { size } else { self.conversation(sid).size };
         let Some(conn) = self.conn.as_mut() else { return };
         let inferred = record_usage(&mut conn.usage, sid, used, size);
         if !conn.reports_compaction && inferred {
@@ -234,12 +238,73 @@ impl Actor {
                 conn.usage.insert(sid.to_owned(), (used, size));
             }
         }
+        if used == 0 {
+            return;
+        }
+        let mut c = self.conversation(sid);
+        // What a compaction left is known now: by its turn's end the context has filled up again. The window, without
+        // which no size is raised, comes only at that end in a session's first turn.
+        let news = c.left(used) || (c.after.is_some() && c.size != size);
+        if news {
+            c.size = size;
+            self.raise_compact_size(&mut c);
+        }
         // A turn's readings are recorded as it ends (`after_turn`); at rest nothing else would.
-        if self.turn_in(sid).is_none() && used > 0 {
-            let mut c = self.conversation(sid);
+        let at_rest = self.turn_in(sid).is_none();
+        if at_rest {
             c.usage(used, size);
+        }
+        if at_rest || news {
             self.save_conversation(sid, &c);
         }
+    }
+
+    /// A size the user set for Claude Code is too close to what its summaries leave (#1626): it would summarize every
+    /// few calls and then give up. This conversation gets a larger one, from its agent's next start, which its next
+    /// turn brings.
+    fn raise_compact_size(&mut self, c: &mut Conversation) {
+        let Some(chosen) = agent_compact_at(&self.cfg).filter(|_| self.adapter() == Adapter::Claude) else { return };
+        let Some(raised) = compact_room(c.agent_size(chosen)).and_then(|room| c.raise(chosen, room)) else { return };
+        self.restart_when_free.get_or_insert(FreeRestart::LargerSize);
+        crate::analytics::compact_size_raised(&self.hub, &self.cfg.backend, chosen, raised);
+        let (left, chosen, raised) = (thousands(c.after.unwrap_or_default()), thousands(chosen), thousands(raised));
+        let text = format!(
+            "A summary still left about {left} tokens in this conversation, too close to the {chosen} set in “Summarize \
+             long chats”. From the next message on, it is summarized at {raised} instead."
+        );
+        self.notice(&text, NoticeStyle::Info);
+    }
+
+    /// The size session `sid` compacts at where that isn't the bot's own ([`Self::raise_compact_size`]).
+    pub(super) fn raised_size(&self, sid: &str) -> Option<u64> {
+        let chosen = agent_compact_at(&self.cfg)?;
+        Some(self.conversation(sid).agent_size(chosen)).filter(|size| *size > chosen)
+    }
+
+    /// `done`, where Claude Code gave up because its context filled up again right after each summary: with a size of
+    /// the user's own, that size is why, not the large file Claude Code's words suggest.
+    pub(super) fn explain_thrashing(&self, done: Done) -> Done {
+        let error = match done {
+            Err(error) if codync_agent::acp::claude::compaction_thrashed(&error.to_string()) => error,
+            done => return done,
+        };
+        let raised = self.turn_session.as_deref().and_then(|sid| self.raised_size(sid));
+        // One too small to be given to Claude Code isn't why.
+        let sized = agent_compact_at(&self.cfg).filter(|chosen| compact_room(raised.unwrap_or(*chosen)).is_some());
+        let reason = if sized.is_some() { CompactionFailure::SizeTooSmall } else { CompactionFailure::Thrashing };
+        crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, reason);
+        let Some(chosen) = sized else { return Err(error) };
+        let chosen = thousands(chosen);
+        Err(error.context(match raised.map(thousands) {
+            Some(raised) => format!(
+                "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” \
+                 is too small for it. It is summarized at {raised} from now on. Send a message to go on."
+            ),
+            None => format!(
+                "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” \
+                 is too small for it. Pick a larger size, or Auto."
+            ),
+        }))
     }
 
     /// The agent summarized its session `sid`: the next turn is told again what the summary may have dropped (see
@@ -565,6 +630,11 @@ fn record_usage(usage: &mut HashMap<String, (u64, u64)>, sid: &str, used: u64, s
     }
     let before = usage.insert(sid.to_owned(), (used, size)).map(|(used, _)| used);
     compacted_by_usage(before, used)
+}
+
+/// `154_254` as `154K`, the way the apps show a size.
+fn thousands(tokens: u64) -> String {
+    format!("{}K", (tokens + 500) / 1000)
 }
 
 /// Whether a session's context use fell the way it does when the agent summarizes it: by more than half.

@@ -3,7 +3,7 @@
 //! turn it can't take over is resumed as before (`resume_interrupted`), with the kept agent stopped first, so no
 //! session ever has two.
 
-use super::{Actor, Conn, Done, HostTurn, Inflight, Seg};
+use super::{Actor, Conn, Done, FreeRestart, HostTurn, Inflight, Seg};
 use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Tie, Unkept};
 use crate::hub::BotStatus;
 use crate::store::{Lane, now_ms};
@@ -141,7 +141,7 @@ impl Actor {
         self.conn = Some(conn);
         // The last host left its actor row in the database until this one writes over it or forgets it.
         self.row = Some(String::new());
-        self.restart_when_free = true;
+        self.restart_when_free = Some(FreeRestart::Adopted);
         let background = kept.background.clone();
         self.hub.set_runtime(&self.id(), |r| r.background = background);
     }

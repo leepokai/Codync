@@ -51,7 +51,11 @@ mod own_tool;
 mod queue;
 mod rebase;
 mod recall;
+mod request_summary;
 mod rewind;
+mod script_call;
+pub(crate) use script_call::Scripts;
+pub use script_call::Told;
 mod session;
 mod side_turn;
 pub(crate) use side_turn::SideTurn;
@@ -204,6 +208,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        scripts: Scripts::default(),
+        allowed: HashMap::new(),
         first_call: None,
         subagents: HashMap::new(),
         detached_before: None,
@@ -239,7 +245,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         refusal_mentions_limit: false,
         end_turn_mentions_limit: false,
         restart_before_turn: false,
-        restart_when_free: false,
+        restart_when_free: None,
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
@@ -271,6 +277,15 @@ pub(crate) enum Instructions {
 /// Which adapter answered `initialize`, where Codync treats it apart from the others (Codex's `/compact` keep-list is
 /// in `CODEX_CONFIG`).
 pub(crate) use codync_agent::acp::Adapter;
+
+/// Why the agent starts again before the next turn that finds no work of its own in the background.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FreeRestart {
+    /// It was taken over from the last host (`adopt`), which set it up; no rebase runs on it before that.
+    Adopted,
+    /// Its session gets a larger size to compact at (`raise_compact_size`); a rebase starts it again with that too.
+    LargerSize,
+}
 
 /// Whether a turn checks that Codync's MCP servers still run under the agent: OpenCode 2.x drops them from its
 /// sessions once it has been idle a while (#508, `Actor::servers_dropped`).
@@ -463,6 +478,14 @@ enum Seg {
     },
 }
 
+/// A call the user allowed, until it ends.
+struct Allowed {
+    /// The entry of the card that asked.
+    card: String,
+    /// The end of what the call has returned since ([`request_summary::end`]).
+    end: String,
+}
+
 #[derive(codync_handoff_derive::Handoff)]
 struct Actor {
     #[handoff(derived = "this process's")]
@@ -636,6 +659,11 @@ struct Actor {
     seg: Seg,
     #[handoff(durable)]
     tools: HashMap<String, String>,
+    #[handoff(derived = "not handed over: a card that lacks its script then says it doesn't show all of it")]
+    scripts: Scripts,
+    /// The cards the user allowed this turn, by the call each let through: one that fails says so on its card.
+    #[handoff(derived = "not handed over: a call that fails after the restart says so in its step alone")]
+    allowed: HashMap<String, Allowed>,
     /// The running turn's first model call, from an agent that tells each.
     #[handoff(derived = "not handed over: without it, a turn taken over shows nothing of its cache")]
     first_call: Option<codync_agent::events::ModelCall>,
@@ -761,9 +789,9 @@ struct Actor {
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_before_turn: bool,
     /// As `restart_before_turn`, unless the agent runs work in the background then, which a restart would end; the
-    /// turn after checks again. Set when the agent was taken over from the last host (`adopt`), which set it up.
+    /// turn after checks again.
     #[handoff(derived = "set as the agent is taken over")]
-    restart_when_free: bool,
+    restart_when_free: Option<FreeRestart>,
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_after_turn: bool,
@@ -858,6 +886,7 @@ impl Actor {
         {
             return;
         }
+        let done = self.explain_thrashing(done);
         let session = self.turn_session.clone();
         let failed = done.as_ref().is_err_and(acp::may_end_session);
         let left = self.left_running(&done).await;
@@ -1310,6 +1339,8 @@ for line in sys.stdin:
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
+            scripts: super::Scripts::default(),
+            allowed: std::collections::HashMap::new(),
             first_call: None,
             subagents: std::collections::HashMap::new(),
             detached_before: None,
@@ -1346,7 +1377,7 @@ for line in sys.stdin:
             refusal_mentions_limit: false,
             end_turn_mentions_limit: false,
             restart_before_turn: false,
-            restart_when_free: false,
+            restart_when_free: None,
             restart_after_turn: false,
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),

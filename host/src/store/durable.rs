@@ -151,10 +151,19 @@ fn read<D: Durable>(version: u32, text: &str) -> Result<D, Reason> {
 }
 
 impl Store {
+    /// The schema an older host left the database in, which [`Self::take_over`] has yet to bring up.
+    pub(crate) fn older(&self) -> Result<Option<i64>> {
+        let version = super::schema::version(&self.db.locked())?;
+        Ok((version < super::schema::SCHEMA).then_some(version))
+    }
+
     /// Takes over what an older host left: the database in its shape ([`super::schema::bring_up`]), its kv records
     /// ([`import_kv`]) and its pages of two sides (`schema::into_rounds`). The serving host runs it as it starts, never
     /// [`Store::open`]: `codync-host install` of a new version opens the database while the older host still serves, and
     /// that host goes on reading and writing it as it knows it until it stops.
+    ///
+    /// A large database takes a while: whoever waits for this host is told ([`Self::older`], `api::Startup::upgrading`).
+    /// A host stopped on the way leaves whole steps behind, which the older one reads and the next one goes on from.
     pub(crate) fn take_over(&self) -> Result<()> {
         super::schema::bring_up(&self.db.locked())?;
         let moved = self.with_immediate(|tx| {

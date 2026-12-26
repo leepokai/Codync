@@ -8,6 +8,8 @@ import SwiftUI
 struct BotComputerRow: View {
     let botId: String
     let row: BotComputer
+    /// Shown before asking for more, when the bot lives on a cloud computer.
+    let cloudWarning: String?
     /// Sends a change; the host's reason when it refused.
     let change: (BotComputerChange) async -> String?
     let stop: (RemoteJob) async -> String?
@@ -17,6 +19,8 @@ struct BotComputerRow: View {
     /// The folder prompt: to turn the computer on, or to add a folder.
     @State private var asking: FolderAsk?
     @State private var typed = ""
+    /// A change that waits for the warning about a cloud computer's provider.
+    @State private var warned: BotComputerChange?
     @State private var stopping: Set<String> = []
 
     private enum FolderAsk {
@@ -46,13 +50,19 @@ struct BotComputerRow: View {
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: error)
         .textPrompt(asking == .add ? "Add folder" : phrase("Turn on {computer}"),
                     isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
-                    message: phrase("The full path of a folder on {computer} the bot may work in, such as /srv/app."),
+                    message: [phrase("The full path of a folder on {computer} the bot may work in, such as /srv/app."), cloudWarning]
+                        .compactMap(\.self).joined(separator: " "),
                     field: DialogField("/path/to/folder", text: $typed, keyboard: .URL)) {
             let path = RemoteFolder.fullPath(typed) ?? ""
             let ask = asking
             return [DialogAction(ask == .add ? "Add" : "Turn on", enabled: !path.isEmpty) {
-                send(ask == .add ? .adding(path, on: row, botId: botId) : .switchOn(row, botId: botId, folders: [path]))
+                apply(ask == .add ? .adding(path, on: row, botId: botId) : .switchOn(row, botId: botId, folders: [path]))
             }]
+        }
+        .confirmation(phrase("Give a cloud computer access to {computer}?"),
+                      isPresented: Binding(get: { warned != nil }, set: { if !$0 { warned = nil } }), message: cloudWarning) {
+            guard let next = warned else { return [] }
+            return [DialogAction("Allow") { apply(next) }]
         }
     }
 
@@ -211,7 +221,12 @@ struct BotComputerRow: View {
         asking = kind
     }
 
+    /// A toggle: one that asks for more from a cloud computer waits for Allow on the warning.
     private func send(_ next: BotComputerChange) {
+        if cloudWarning != nil, next.asksMore { warned = next } else { apply(next) }
+    }
+
+    private func apply(_ next: BotComputerChange) {
         busy = true
         error = nil
         Task {

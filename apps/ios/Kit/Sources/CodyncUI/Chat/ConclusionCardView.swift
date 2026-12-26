@@ -32,7 +32,7 @@ struct ConclusionCardView: View {
         return to.map { Text("\($0)  \(held)") } ?? held
     }
 
-    private var words: some View { MarkdownText(conclusion.text).equatable().textSelection(.enabled) }
+    private var words: some View { MarkdownText(conclusion.text).equatable().copyActions(conclusion.text) }
 }
 
 extension View {

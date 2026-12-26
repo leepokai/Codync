@@ -38,8 +38,8 @@ struct PlanContextFold: View {
             Text(verbatim: text)
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)
-                .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .copyActions(text)
                 .transition(.opacity)
         } label: {
             Text(L10n.tr("From the chat")).font(.footnote.weight(.medium)).foregroundStyle(Palette.secondary)

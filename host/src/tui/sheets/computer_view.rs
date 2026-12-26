@@ -38,7 +38,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, page: &ComputerPage) {
         put(buf, inner.x, y, room, &shown.left, shown.style.patch(base));
     }
     if let Some(add) = &page.add {
-        other_computers_view::add_folder(buf, area, app, add);
+        other_computers_view::add_folder(buf, area, app, add, app.cloud_warning(page).as_deref());
     }
 }
 

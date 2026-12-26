@@ -382,7 +382,7 @@ mod tests {
             copier.copy(&place(from), &place(to)).await.map(|c| c.files)
         };
         assert_eq!(copy("given/a.txt", "open/new/a.txt").await, Ok(1));
-        for from in ["hidden/key", "given/link", "hidden"] {
+        for from in ["hidden/key", "given/link", "given/../hidden/key", "hidden"] {
             let why = copy(from, "open/key").await.expect_err(from);
             assert!(why.contains("sandbox can read"), "{from}: {why}");
         }

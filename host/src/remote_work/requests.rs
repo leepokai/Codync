@@ -31,10 +31,17 @@ pub fn is_address_name(bot: &str) -> bool {
     !bot.is_empty() && bot.len() <= 128 && bot.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
 }
 
-/// `folders` as the card shows them: where each really is, so a link in a folder the bot can write to never shows one
-/// place and gives another.
-fn shown(folders: &[String]) -> Vec<String> {
-    folders.iter().map(|f| visible(&super::paths::real(Path::new(f)).to_string_lossy())).collect()
+/// Where each of `folders` really is now: a full path with its links followed, anything else as it was asked for
+/// (`grants::set` refuses it).
+fn real(folders: &[String]) -> Vec<String> {
+    let real = |f: &str| super::paths::real(Path::new(f)).to_string_lossy().into_owned();
+    folders.iter().map(|f| f.trim()).map(|f| if Path::new(f).is_absolute() { real(f) } else { f.to_owned() }).collect()
+}
+
+/// `real` folders as the card shows them. A request is read once for its card and once more when it is allowed, and
+/// each time the same reading is both compared and used, so the card never shows one place while Allow gives another.
+fn shown(real: &[String]) -> Vec<String> {
+    real.iter().map(|f| visible(f)).collect()
 }
 
 /// `text` with a mark for every character that wouldn't show.
@@ -65,6 +72,7 @@ pub fn request(
         bail!("a grant names at most {} folders", grants::MAX_FOLDERS);
     }
     let card_name = visible(computer);
+    let on_card = shown(&real(&wanted.folders));
     let posted = {
         let _one = ASKING.locked();
         let waiting = waiting(hub);
@@ -76,7 +84,7 @@ pub fn request(
         }
         let payload = json!({"network": network, "computerId": computer_id, "computer": computer, "bot": bot,
             "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen, "sandbox": wanted.sandbox,
-            "folders": wanted.folders, "shown": shown(&wanted.folders)});
+            "folders": wanted.folders, "shown": on_card});
         sandbox_back_on(hub, computer_id, bot, &wanted)?;
         // Asking for no more than it has (a toggle lowered, a folder dropped) needs nobody's Allow: it only takes away.
         if grants::of(hub, computer_id, bot).is_some_and(|g| within(&wanted, &g)) {
@@ -93,7 +101,7 @@ pub fn request(
             kind: Kind::RemoteGrant,
             payload,
             title: format!("{bot} on {card_name} asks to use this computer: {}", asked(&wanted)),
-            detail: detail(&wanted, &card_name),
+            detail: detail(&wanted, &on_card, &card_name),
             gate: Gate::Always,
             deadline: tokio::time::Instant::now() + WAITS,
         };
@@ -147,11 +155,11 @@ fn within(wanted: &Allowed, grant: &Grant) -> bool {
         && wanted.folders.iter().all(inside)
 }
 
-/// What the card explains: what each grant gives, in the folders asked for.
-fn detail(wanted: &Allowed, computer: &str) -> String {
+/// What the card explains: what each grant gives, in the folders asked for (`on_card`: where they really are).
+fn detail(wanted: &Allowed, on_card: &[String], computer: &str) -> String {
     let mut lines = Vec::new();
     if wanted.files {
-        lines.push(format!("Files: reads and changes files in {}.", shown(&wanted.folders).join(", ")));
+        lines.push(format!("Files: reads and changes files in {}.", on_card.join(", ")));
     }
     if wanted.shell {
         lines.push(format!("Shell: runs commands on this computer as you, from {computer}, in those folders."));
@@ -188,7 +196,8 @@ pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
     let text = |k: &str| payload[k].as_str().map(str::to_owned).with_context(|| format!("a request without `{k}`"));
     let wanted: Allowed = serde_json::from_value(payload.clone())?;
     let on_card: Vec<String> = serde_json::from_value(payload["shown"].clone()).context("a request without `shown`")?;
-    if shown(&wanted.folders) != on_card {
+    let folders = real(&wanted.folders);
+    if shown(&folders) != on_card {
         crate::analytics::remote_grant_moved(hub);
         bail!(
             "A folder in this request leads somewhere else now than the card said, so nothing was given. The bot has to ask again."
@@ -203,7 +212,7 @@ pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
         shell: wanted.shell,
         screen: wanted.screen,
         sandbox: wanted.sandbox,
-        folders: wanted.folders,
+        folders,
         made: Vec::new(),
         generation: 0,
         at: 0,
@@ -278,7 +287,8 @@ mod tests {
         let args = json!({"files": true, "shell": false, "screen": false, "folders": [link]});
         request(&hub, "n", "k1", "laptop", "coder", &args).expect("asked");
         let row = waiting(&hub).remove(0);
-        let text = detail(&serde_json::from_value(row.payload.clone()).expect("reads"), "laptop");
+        let on_card: Vec<String> = serde_json::from_value(row.payload["shown"].clone()).expect("what the card shows");
+        let text = detail(&serde_json::from_value(row.payload.clone()).expect("reads"), &on_card, "laptop");
         assert!(text.contains(&*private.to_string_lossy()) && !text.contains("work/docs"), "{text}");
 
         std::fs::remove_file(&link).expect("unlinked");
@@ -297,11 +307,11 @@ mod tests {
     #[test]
     fn a_card_says_what_each_grant_gives() {
         let wanted = Allowed { files: true, shell: true, folders: vec!["/srv/app".into()], ..Allowed::default() };
-        let text = detail(&wanted, "laptop");
+        let text = detail(&wanted, &wanted.folders, "laptop");
         assert!(text.contains("/srv/app") && text.contains("runs commands") && !text.contains("controls this screen"));
         assert!(!text.contains("No sandbox"));
         let bare = Allowed { sandbox: Sandbox::Off, ..wanted };
-        assert!(detail(&bare, "laptop").contains("No sandbox: its commands reach everything you can"));
+        assert!(detail(&bare, &bare.folders, "laptop").contains("No sandbox: its commands reach everything you can"));
         assert_eq!(asked(&bare), "Files, Shell, No sandbox");
     }
 

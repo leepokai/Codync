@@ -143,14 +143,14 @@ onFlowComplete:
 - assertNotVisible: "Event box"
 - takeScreenshot: tasks-threads
 # The row pushes its thread inside the details, in the chat's form (no Details button there): what the task was told
-# is folded on top, and the composer writes to it.
+# is a capsule with the bot's name on top, and the composer writes to it.
 - tapOn: ".*Audit the repo.*"
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
 - assertNotVisible: "Threads"
 - assertNotVisible: "Details"
-- assertVisible: ".*From,? ${output.bot.name}.*"
+- assertVisible: "${output.bot.name}"
 - assertNotVisible: ".*HOLD:audit.*"
 # The thread's box takes files, as the chat's does.
 - assertVisible: "Add files"

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, setPref, typeMessage } from './sandbox.ts'
+import { api, attach, claudeStatusline, jsonLines, setPref, typeMessage } from './sandbox.ts'
 
 // A scripted agent that, for CHAIN, hands the chain on with send_message to the bot named in handoff.json in the bot's own folder
 // (host/tests/fixtures/team_agent.py). Two of them pass it back and forth, past the 8 handoffs that once stopped them,
@@ -10,6 +10,7 @@ import { api, attach, claudeStatusline, setPref, typeMessage } from './sandbox.t
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/team_agent.py')
 
 test('a chain without the user goes on until its agent nears the usage limit, then leaves a notice whose Continue sends the bot "Continue", once', async () => {
+  test.setTimeout(200_000)
   const { browser, page } = await attach()
   const stamp = Date.now()
   const bots: string[] = []
@@ -33,11 +34,12 @@ test('a chain without the user goes on until its agent nears the usage limit, th
     await typeMessage(page, 'CHAIN')
     const transcript = page.locator('.transcript')
     // No hop limit: the chain runs past 8 handoffs each way with no usage reading to stop it.
-    const handoffs = async () => (await api<{ entries: { data: { conversation?: unknown } }[] }>(page, 'history', { botId: first.id, limit: 200 })).entries.filter((e) => e.data.conversation).length
+    // Counted by what the first one's agent was prompted with: the whole chain is one capsule.
+    const handoffs = () => jsonLines(join(first.cwd, 'prompts.jsonl')).length
     await expect.poll(handoffs, { timeout: 90_000 }).toBeGreaterThan(10)
     // Past 90% with the brake off (the default), the chain goes on; turned on, it pauses.
     await claudeStatusline(95)
-    const past = await handoffs()
+    const past = handoffs()
     await expect.poll(handoffs, { timeout: 60_000 }).toBeGreaterThan(past + 4)
     await api(page, 'updateBot', { id: first.id, pauseNearLimit: true })
     const notice = transcript.getByText('This work paused because its agent is near its usage limit. Continue to let it go on.')

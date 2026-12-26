@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { animationsDone, api, attach, frames, openDetails, openPage, rosterRow, setViewport, shoot, shownTalks, typeMessage, useEnglish, workBot } from './sandbox.ts'
+import { animationsDone, api, attach, frames, openDetails, openPage, openTalk, rosterRow, setViewport, shoot, typeMessage, useEnglish, workBot } from './sandbox.ts'
 
 // Every page with a header over scrolling content is built on the shared frame (components/PageFrame.tsx), so what
 // scrolls fades out under the header on each, light and dark: the full chat, a conversation and a thread in the side
@@ -117,7 +117,7 @@ test('What scrolls fades out under the header of every page, light and dark, and
     // A conversation in the side panel: its title is the header.
     await rosterRow(page, `Frame sender ${stamp}`).click()
     await typeMessage(page, `MESSAGE ${writer}|write the long version`)
-    await (await shownTalks(page.locator('.transcript'), `Frame writer ${stamp}`)).first().click()
+    await openTalk(page.locator('.transcript'), `Frame writer ${stamp}`)
     const side = page.locator('.details-panel .side-chat > .conversation')
     const long = side.locator('.message.agent', { hasText: 'Fold line 1:' }).first()
     await expect(long).toBeVisible({ timeout: 30_000 })

@@ -108,7 +108,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
                 <Text tone="secondary" grow>{tr(`Add Member`)}</Text>
               </Action>
             ) : null}
-            <Text as="div" size="caption" tone="tertiary" className="group-note">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>
+            <Text as="div" size="caption" tone="tertiary" className="group-note">{tr(`The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.`)}</Text>
           </VStack>
           {current ? <GroupLimitsSection limits={limits} saved={current} set={(key, limit) => setLimits((l) => ({ ...l, [key]: limit }))} /> : null}
           {error ? <Text size="footnote" tone="danger" className="fade-in">{tr(error)}</Text> : null}

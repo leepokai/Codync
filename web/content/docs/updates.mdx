@@ -28,11 +28,10 @@ On macOS and Windows, updating the app also updates this computer's host: the ap
 
 ## What an update waits for
 
-On macOS and Linux, a bot's agent keeps running while Codync restarts: a bot that's working keeps working, and the new version carries on with its reply. An update doesn't wait for it.
+On macOS and Linux, a bot's agent keeps running while Codync restarts: a bot that's working keeps working, in a [group chat](/docs/groups) too, and the new version carries on with its reply. An update doesn't wait for it.
 
 It waits only for work the restart would interrupt:
 
-- A reply in a [group chat](/docs/groups), or to a bot on [another computer](/docs/teamwork#bots-on-your-other-computers).
 - A step of a [workflow](/docs/workflows).
 - A [plan thread](/docs/conversations#plan-threads) that's working.
 - A thread that waits for your answer or for a sign-in. One that waits for a usage limit to reset holds an update up too, though it would go on afterwards.

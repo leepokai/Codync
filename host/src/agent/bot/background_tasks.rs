@@ -552,7 +552,7 @@ mod tests {
         let report = json!({"task": "t1", "title": "Docs", "outcome": {"Ok": "Written."}, "hops": 3});
         let report = serde_json::from_value(report).expect("a report");
         crate::chat::team::conclusion::report_home(&hub, &id, None, &report);
-        actor.queue.push_back(Queued::Conclusions);
+        actor.queue.push_back(Queued::Records);
         Box::pin(actor.next_in_queue(&done_tx)).await;
         assert_eq!(into(actor), (true, 3), "as far as what it reads");
         let wait = json!({"minutes": 1, "note": "Check the build"});

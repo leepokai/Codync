@@ -57,7 +57,7 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
  * A bot's work rows with what they need around them (the desktop's `LiveWork`): each row's actions and the Stop and
  * Cut in dialogs. [content] places the rows: its `rows(tasks, list)` adds one per task to a card, as [WorkRowList] says.
  * A row that needs the user goes to its card in the chat ([openCard], which finds it there; null where that chat isn't
- * at hand). Any other row of a task a thread has or had opens its thread ([openThread]). A row waiting for usage offers
+ * at hand). Any other row of a task a thread has or had opens its thread ([openThread]); one that waits without one opens what it was given ([TaskWordsSheet]). A row waiting for usage offers
  * the bot's settings ([openSettings]).
  */
 @Composable internal fun WorkRowsHost(bot: Bot, state: AppState, store: AppStore, openCard: ((WorkTask) -> Unit)?, openThread: (WorkTask) -> Unit,
@@ -66,6 +66,8 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
     val enabled = state.actualConnection is LinkState.Ready && workKey(bot.id) !in state.busy
     val chat = state.entries.filter { it.botId == bot.id }
     var question by remember(bot.id) { mutableStateOf<WorkQuestion?>(null) }
+    // The waiting task whose brief and later words show.
+    var reading by remember(bot.id) { mutableStateOf<WorkTask?>(null) }
     content { tasks, list ->
         for ((index, task) in tasks.withIndex()) row {
             val ask = task.card?.takeIf { task.status == WorkStatus.NeedsYou }?.ask(translator())
@@ -77,6 +79,8 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
                     openThread(task)
                 } }
                 task.status == WorkStatus.NeedsYou && openCard != null -> { { openCard(task) } }
+                // Nothing worked on it yet: what it was given.
+                task.status == WorkStatus.Waiting -> { { reading = task } }
                 else -> null
             }
             val counted = if (list == WorkRowList.Outside) open?.let { { Analytics.capture(AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Thread)); it() } } else open
@@ -87,6 +91,7 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
         }
     }
     WorkQuestionDialogs(question) { question = null }
+    CodyncSheet(reading, { reading = null }) { task -> TaskWordsSheet(bot, bot.work.firstOrNull { it.id == task.id } ?: task, store) }
 }
 
 /** What Stop or Cut in asks about before it acts (iOS `WorkQuestion`): [task] of [bot]'s, on [store]'s computer. */

@@ -40,8 +40,8 @@ there that looks unfinished (a command cut off, a task, a question to the user) 
 one's. Your instructions above were your own chat's; from here on, this holds:";
 
 impl Actor {
-    /// The conversation this actor's chat answers in, when it is a two-bot one.
-    pub(super) fn two_bot_conversation(&self) -> Option<BotConfig> {
+    /// The page this actor's chat is a side of, when it is one.
+    pub(super) fn shared_page(&self) -> Option<BotConfig> {
         let group = self.cfg.is_group_chat().then(|| chats::group_id(&self.cfg.id)).flatten()?;
         conversation::get(&self.hub.store, group)
     }
@@ -66,7 +66,7 @@ impl Actor {
     /// What holds every turn of this side session now: the level its conversation reads from the rules
     /// (`conversation::level`); `None` for any other chat, which takes the hold of what it handles.
     pub(super) fn side_hold(&self) -> Option<Hold> {
-        let conversation = self.two_bot_conversation()?;
+        let conversation = self.shared_page()?;
         Some(conversation::hold(&self.hub, &conversation, self.side()))
     }
 
@@ -74,12 +74,12 @@ impl Actor {
     /// by itself (`self`); `round`: its turns in this round so far, bucketed; `raised`: what it reads holds it below its
     /// conversation's level.
     pub(super) fn side_turn_began(&self, by: &str) {
-        let Some(conversation) = self.two_bot_conversation() else { return };
+        let Some(conversation) = self.shared_page() else { return };
         let access = conversation::level(&self.hub, &conversation, self.side());
         let held = self.hub.ceilings.access(&self.cfg.id);
         let raised = held != access && crate::access::stricter(held, access) == held;
         let level = crate::access::Level::of(access).word();
-        let turn = self.active_group.as_ref().and_then(|turn| turn.page.as_ref());
+        let turn = self.active_group.as_ref().map(|turn| &turn.page);
         let round = match rounds::nth(&self.hub, &conversation.id, self.side(), turn) {
             0..=1 => "1",
             2 => "2",
@@ -102,7 +102,8 @@ impl Actor {
     /// and an agent on its own.
     fn fork_kind(&self) -> Option<SessionKind> {
         if self.cfg.is_group_chat() {
-            Some(if self.two_bot_conversation().is_some() { SessionKind::Conversation } else { SessionKind::Room })
+            let room = self.shared_page().is_none_or(|page| conversation::is_group(&page));
+            Some(if room { SessionKind::Room } else { SessionKind::Conversation })
         } else if self.cfg.is_thread() && !self.cfg.plain {
             Some(SessionKind::Thread)
         } else {
@@ -174,8 +175,7 @@ impl Actor {
         }
         let note = NoteKind::ForkedChat.element();
         let note = if self.cfg.is_group_chat() {
-            let here = if self.two_bot_conversation().is_some() { rounds::PAGE } else { context::GROUP };
-            note.ours(format!("{FORKED}\n\n{here}"))
+            note.ours(format!("{FORKED}\n\n{}", rounds::PAGE))
         } else {
             // Its own instructions, as rendered: their own tags, outside words escaped as they went in.
             note.ours(FORKED_THREAD).rendered(&context::render(&self.hub.store, &self.cfg))

@@ -13,7 +13,7 @@ use std::sync::{LazyLock, Mutex};
 
 const KV: &str = "remote_grants";
 /// Folders one grant may name.
-const MAX_FOLDERS: usize = 32;
+pub const MAX_FOLDERS: usize = 32;
 /// Every bot of the computer.
 pub const ANY_BOT: &str = "*";
 

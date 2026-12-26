@@ -19,7 +19,8 @@ mod send;
 pub use follow::wait;
 pub use launch::launch;
 pub use list::list;
-pub use send::send;
+use send::users_stop;
+pub use send::{send, update};
 
 /// Threads one app may have going at once (waiting or working), on the whole computer.
 pub const MAX_LIVE: usize = 8;
@@ -214,7 +215,7 @@ pub async fn steer(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Valu
     // only matters for a write (`send` checks under the lock).
     use work::Steer;
     const HOW: &str = "how: first, stop, retry or drop";
-    // To the front at most: an app never makes other work give way (`now`) or replaces it.
+    // To the front at most: an app never makes other work give way (`start`).
     let Ok(how @ (Steer::First | Steer::Stop | Steer::Retry | Steer::Drop)) =
         serde_json::from_value(json!(text(args, "how")?))
     else {
@@ -224,19 +225,22 @@ pub async fn steer(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Valu
     if how != Steer::First && !target.own {
         return Err(not_own());
     }
+    if how == Steer::Retry {
+        users_stop(&target)?;
+    }
     let mine = target.started_by.filter(|b| b.client == me.principal.id).map(|b| b.client);
     let (hub2, bot) = (hub.clone(), cfg.id.clone());
     tokio::task::spawn_blocking(move || match how {
         Steer::First => work::first(&hub2, &bot, &task),
         // One task only: never every one of the box.
-        Steer::Stop => work::stop(&hub2, &bot, Some(&task)),
+        Steer::Stop => work::stop_by(&hub2, &bot, Some(&task), work::Party::App),
         Steer::Retry => {
             let _g = calls::gate();
             mine.as_deref().map_or(Ok(()), |client| room(&hub2, client))?;
             work::retry(&hub2, &bot, &task)
         }
         Steer::Drop => work::drop_task(&hub2, &bot, &task),
-        Steer::Now | Steer::Replace | Steer::Anyway => Err(invalid(HOW)),
+        Steer::Start | Steer::Anyway => Err(invalid(HOW)),
     })
     .await??;
     let status = external::target(hub, &cfg.id, args["taskId"].as_str().unwrap_or_default()).map(|t| t.status);
@@ -244,7 +248,7 @@ pub async fn steer(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Valu
 }
 
 pub fn interrupt(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
-    let (_, _, target) = resolve_to_act(hub, me, args)?;
+    let (cfg, task, target) = resolve_to_act(hub, me, args)?;
     // Stopping it ends the run or the request, as thread_steer's stop would: the owner's to do.
     if !target.own {
         return Err(not_own());
@@ -252,6 +256,7 @@ pub fn interrupt(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value>
     not_followed(&target)?;
     let thread = target.thread.context("it hasn't started: nothing runs")?;
     if hub.has_actor(&thread) {
+        work::stopped_by_app(hub, &cfg.id, &task)?;
         hub.stop_bot(&thread)?;
     }
     Ok(json!({}))

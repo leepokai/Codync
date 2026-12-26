@@ -47,6 +47,7 @@ async fn a_follow_up_comes_back_to_the_side_that_set_it() {
         talk.ends(side, &turn, Ok(None), false);
         talk.hub.routines.send_due_follow_ups(&talk.hub, later()).unwrap();
         talk.runs(&page, Ok(Some("It builds.")));
+        talk.reads(&page, asker);
         assert!(talk.settles(&page));
         assert_eq!(talk.waiting("a"), 0);
     }
@@ -150,7 +151,7 @@ async fn a_turn_whose_page_was_stopped_sets_nothing_going() {
         talk.sets_a_follow_up(page, &side).map(drop),
         calls("add_task", &task).await.map(drop),
         calls("steer_task", &steers).await.map(drop),
-        calls(work::TELL, &tells).await.map(drop),
+        calls("update_task", &tells).await.map(drop),
         routine("run_routine", json!({"id": id})),
         routine("save_routine", every_day.clone()),
         routine("set_routine_enabled", json!({"id": id, "enabled": false})),

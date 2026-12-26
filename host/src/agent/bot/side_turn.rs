@@ -40,12 +40,12 @@ impl Actor {
     /// Whether the running turn is a side's on its page, which the next host can take over with its agent. Checked on
     /// every output chunk.
     pub(super) fn on_page(&self) -> bool {
-        self.active_group.as_ref().and_then(|turn| turn.page.as_ref()).is_some_and(rounds::Turn::has_begun)
+        self.active_group.as_ref().is_some_and(|turn| turn.page.has_begun())
     }
 
     pub(super) fn side_turn(&self) -> Option<SideTurn> {
         let turn = self.active_group.as_ref()?;
-        let page = turn.page.as_ref().filter(|page| page.has_begun())?;
+        let page = Some(&turn.page).filter(|page| page.has_begun())?;
         let held = self.hub.ceilings.held(&self.cfg.id);
         Some(SideTurn {
             why: page.cause().word().to_owned(),

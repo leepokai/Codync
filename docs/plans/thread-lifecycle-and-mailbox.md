@@ -1,7 +1,8 @@
 # Thread lifecycle and mailbox
 
 > Superseded in part (2.61.0): another bot's `message_bot` request is no longer a task or an exchange notice; it is
-> answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
+> answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs). `ask_chat` is a thread's
+> `send_message` to its own bot now ([questions](../features/conversations/questions.md)).
 
 **Status: phases and settling Built** (2026-12-05); the mailbox (§2), `grace`, `stopped`/`parked` phases and the
 dev server changes are still proposed. Remaining decisions are under

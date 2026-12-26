@@ -926,6 +926,105 @@ const peer = {
   },
 };
 
+/** Whether the turn called the tool `name` already. */
+const called = (after, name) => after.some((m) => (m.tool_calls ?? []).some((c) => (c.function?.name ?? c.name).endsWith(name)));
+
+/** A call of Codync's chat tool `tool`, loaded first where the agent lists it only once searched for. */
+function chatCall(request, after, tool, args) {
+  const listed = (request.tools ?? []).some((x) => x.function.name.endsWith(tool));
+  if (!listed && has(request, "ToolSearch") && !called(after, "ToolSearch")) {
+    return toolCall(request, /^ToolSearch$/u, { query: `select:mcp__chat__${tool}` });
+  }
+  return mcpCall(request, "chat", tool, args);
+}
+
+/** What a scenario's model says once a talk or a task of its bot has something to tell: the bot's fork, which reads
+ * `came`, hands `word` on as a conclusion, and the chat, woken by that record, says it. Null for any other turn. */
+function broughtHome(request, { prompt, after }, { came, mark, word }) {
+  if (prompt.includes("<record ")) {
+    // The host hands on the other side's own words when the fork concluded nothing: those bring no word home here.
+    return { content: prompt.includes(`${mark}-RECORD: the word is ${word}`) ? `home: ${word}` : "home without the fork's conclusion" };
+  }
+  if (!prompt.includes(came)) return null;
+  if (called(after, "report_conclusion")) return { content: "(pass)" };
+  if (!prompt.includes(word)) return { content: "the fork never read the word" };
+  return chatCall(request, after, "report_conclusion", { topic: "The word", text: `${mark}-RECORD: the word is ${word}`, now: true });
+}
+
+/** Waits until the chat of `bot` says the word that came home: in the bot's own words, never as `came`, the other's. */
+async function saidAtHome(t, bot, word, came) {
+  // An agent that asks before Codync's own tools (Codex) asks on the talk's page for what its fork calls there.
+  const allowing = new Map();
+  const told = async () => {
+    const chat = await t.history(bot.id);
+    for (const page of chat.map((e) => e.data.conversation?.id)) {
+      if (page && !allowing.has(page)) allowing.set(page, t.answerCards(page, "allow_once"));
+    }
+    return finals(chat).includes(`home: ${word}`);
+  };
+  await t.until(told, "the chat to say what came back", 500, 120).catch(async (e) => {
+    // The talk itself is on a page of its own, which its capsule in the chat names.
+    const chat = await t.history(bot.id);
+    const pages = chat.map((x) => x.data.conversation?.id).filter(Boolean);
+    const seen = (await Promise.all(pages.map(t.history))).flat().concat(chat);
+    const lines = seen.map((x) => `${x.kind}${x.data.status ? ` (${x.data.status})` : ""}: ${JSON.stringify(x.data.text || x.data.title || "").slice(0, 200)}`);
+    throw new Error(`${e.message}: ${lines.join(" | ")}`);
+  }).finally(() => allowing.forEach((cards) => cards.stop()));
+  const raw = (await t.history(bot.id)).filter((e) => e.kind === "agent" && String(e.data.text).includes(came));
+  if (raw.length) throw new Error(`what came back stands in the chat as it came: ${JSON.stringify(raw[0].data.text)}`);
+}
+
+// The words only the other bot, and only the thread, answers with.
+const BOT_WORD = "UPSTREAM-BOT-WORD";
+const THREAD_WORD = "UPSTREAM-THREAD-WORD";
+
+/** One bot asks another with `send_message`: the answer is read by the bot's fork, whose conclusion the chat then says
+ * ([conversations](../../docs/features/conversations.md)). */
+const askBot = {
+  name: "ask-bot",
+  agents: ["claude", "codex"],
+  model: (request, turn) => {
+    const mark = markOf("ask-bot");
+    const home = broughtHome(request, turn, { came: "<bot_reply", mark, word: BOT_WORD });
+    if (home) return home;
+    if (turn.mark === `${mark}-ASKED`) return { content: `Answer: ${BOT_WORD}` };
+    if (called(turn.after, "send_message")) return { content: "asked" };
+    const to = turn.prompt.match(/bot:[0-9a-f-]{36}/u)?.[0];
+    return chatCall(request, turn.after, "send_message", { to, text: `${mark}-ASKED: which word do you keep?` });
+  },
+  async run(t, mark) {
+    const asked = await t.bot({ name: "Keeper" });
+    const bot = await t.bot({ name: "Asker" });
+    const approving = t.answerCards(bot.id, "allow_once");
+    completed(await t.send(bot.id, `${mark}: ask bot:${asked.id} for its word`).done);
+    await saidAtHome(t, bot, BOT_WORD, `Answer: ${BOT_WORD}`).finally(() => approving.stop());
+    if (finals(await t.history(asked.id)).length) throw new Error("the question stands in the asked bot's own chat");
+    return "the answer came home as a conclusion";
+  },
+};
+
+/** The chat hands work to a thread with `add_task`: the thread does it, and its report comes back the same way. */
+const handOver = {
+  name: "hand-over",
+  agents: ["claude", "codex"],
+  model: (request, turn) => {
+    const mark = markOf("hand-over");
+    const home = broughtHome(request, turn, { came: "<task_report", mark, word: THREAD_WORD });
+    if (home) return home;
+    // The brief stands before the words of the user it came from, which hold the chat's own mark.
+    if (turn.prompt.includes(`${mark}-WORK`)) return { content: `${mark}-REPORT: ${THREAD_WORD}` };
+    if (called(turn.after, "add_task")) return { content: "under way" };
+    return chatCall(request, turn.after, "add_task", { title: "Find the word", brief: `${mark}-WORK: find the word and report it` });
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const approving = t.answerCards(bot.id, "allow_once");
+    completed(await t.send(bot.id, `${mark}: have a thread find the word`).done);
+    await saidAtHome(t, bot, THREAD_WORD, `${mark}-REPORT`).finally(() => approving.stop());
+    return "the thread's report came home as a conclusion";
+  },
+};
+
 /** Two replies on a voice call in Speech mode, streamed in pieces: each stays the call's, so none shows in the chat
  * (#1324: a reply lost its call once its text was saved again). */
 const call = {
@@ -1209,6 +1308,8 @@ export const SCENARIOS = [
   stopQueued,
   mcp,
   mcpApproval,
+  askBot,
+  handOver,
   instructions,
   testHost,
   plan,

@@ -55,6 +55,15 @@ check(x.prompts['gate:1'].includes('python3 <main checkout>/tools/pr-gate.py <n>
 // Someone else's pull request has the local reviewer's refactor pass instead of /simplify.
 check(!x.ran('simplify'), 'an outside pull request skips /simplify')
 
+// Too much code for one review stops at the plan, before anything is walked, unless a reason comes with it.
+const tooBig = { ...answers({}), plan: { ...plan({}), size: { lines: 4000, limit: 1500, over: true, largest: ['host/src/hub.rs (3000)'] } } }
+x = await run({ change: 'ours' }, tooBig)
+check(Object.keys(x.prompts).join() === 'plan' && x.result.blocked?.includes('4000') && x.result.next.includes('splitting.md'), `a change over the limit is split first: ${x.result.next}`)
+x = await run({ change: 'ours', sizeReason: 'one rename that only builds whole' }, tooBig)
+check(x.ran('e2e') && x.prompts['gate:1'].includes('`Size: N/A: one rename that only builds whole`'), 'a reason goes on, into the description')
+x = await run({ ...outside, ship: true }, tooBig)
+check(x.ran('e2e'), 'someone else\'s pull request is not ours to split')
+
 // Our own change keeps the local flow.
 x = await run({ change: 'ours', ship: false }, answers({ maestro: ['chat'] }))
 check(!x.result.macApproval && !x.ran('review') && x.prompts.plan.includes('node tools/after-code-change/plan.mjs') && x.prompts['e2e:1'].includes('npm run phone-account') && !x.prompts['e2e:1'].includes('OUTSIDE CODE'), 'our own change walks this Mac as before')

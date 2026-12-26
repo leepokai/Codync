@@ -4377,5 +4377,8 @@
   "From this size on, a summary costs less than reading the chat again.": "このサイズからは、チャットを読み直すより要約のほうが安くなります。",
   "The cache is gone by then, so the summary costs more.": "その頃にはキャッシュが切れているため、要約の費用が高くなります。",
   "The cache may be gone, so the summary may cost more.": "キャッシュが切れて、要約の費用が高くなることがあります。",
-  "Below {size}, a summary costs more than it saves.": "{size} 未満では、要約の費用が節約できる分を上回ります。"
+  "Below {size}, a summary costs more than it saves.": "{size} 未満では、要約の費用が節約できる分を上回ります。",
+  "$5 free to start": "$5 分無料で開始",
+  "Sign in, or sign up and finish the setup boxd shows.": "サインインするか、新規登録して boxd に表示される設定を完了します。",
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd では最初に $5 分を利用でき、支払い方法を追加するとさらに $25 分もらえます。マシンは bot が何もしていない間スリープし、メッセージを送ると復帰します。"
 }

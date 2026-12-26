@@ -13,16 +13,18 @@ export interface HttpRequest {
   url?: string;
   /** Sent as these bytes instead of `body` as JSON. */
   raw?: Uint8Array;
+  /** A read sent as a POST, as every gRPC call is: it says as little about what a key may change as a GET. */
+  reads?: boolean;
 }
 
 /** What the caller got back: the status and the parsed JSON body (or `null`); a Connect stream
- * (`application/connect+json`) as the list of its messages. */
+ * (`application/connect+json`) as the list of its messages, a gRPC-Web answer as a `GrpcAnswer`. */
 export interface HttpResponse {
   status: number;
   body: unknown;
 }
 
-export type ProviderId = "boat" | "instabox" | "e2b";
+export type ProviderId = "boat" | "instabox" | "e2b" | "boxd";
 
 /** A machine's life as Codync sees it, whatever the provider calls it. `running` means usable: booted and ready. */
 export type MachineState = "starting" | "running" | "stopping" | "stopped" | "failed" | "deleted";
@@ -178,6 +180,9 @@ export interface Driver {
   wake(id: string, idempotencyKey: string): HttpRequest;
   /** Erases the machine and what the provider keeps of it. */
   destroy(id: string, idempotencyKey: string): HttpRequest;
+  /** Present when a new machine starts with something open to anyone (boxd: its public address): closes it. Sent before
+   * the setup, and only to machines Codync made: one added from the account keeps its owner's settings. */
+  protect?(id: string): HttpRequest;
   /** Writes the files and starts the script in the background on a running machine (`machine`: as `get` read it), by
    * running a command there. A new machine gets them this way once it runs, unless `setsUpAtCreate`; a machine
    * already in the account (`list`) only this way. Absent: the provider can't run a command on a machine. */

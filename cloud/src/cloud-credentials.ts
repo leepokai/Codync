@@ -2,7 +2,7 @@
 // they paste once is sealed in D1 (`secrets.ts`) and opened only to call the provider. It is never returned and never
 // logged: the apps see its hint (`boat_…9abc`) and, when the provider turns it down, what the owner has to fix.
 
-import { connectMessages, drivers, type Failure, type HttpRequest, type HttpResponse, type Outcome, type ProviderId } from "../machines/src";
+import { connectMessages, drivers, grpcWebAnswer, type Failure, type HttpRequest, type HttpResponse, type Outcome, type ProviderId } from "../machines/src";
 import type { Env } from "./index";
 import { open, seal } from "./secrets";
 
@@ -113,6 +113,26 @@ export const PROVIDERS: Record<Provider, ProviderInfo> = {
       url: "https://e2b.dev/pricing",
     },
   },
+  boxd: {
+    name: "boxd",
+    // The API of its Frankfurt region: a key works in every region, a machine lives in the one it was made in.
+    region: "EU",
+    // boxd's pricing page and a new account's credits, 2026-12-25: $5 to start with, $25 more once a payment method is
+    // added; about $0.04 an hour awake, and only the disk written while hibernated.
+    plan: "$5 free to start",
+    keyPrompt: "bxd_…",
+    setup: {
+      page: "https://app.boxd.sh/keys",
+      // A new account's console shows nothing but its setup until boxd's CLI has signed in once.
+      steps: ["Sign in, or sign up and finish the setup boxd shows.", "Create an API key named codync.", "Copy the key and paste it below."],
+      commands: ["curl -fsSL https://boxd.sh/downloads/install.sh | sh", "boxd auth login", "boxd auth keys create codync", "# The key reaches every machine in this organization"].join("\n"),
+    },
+    offer: {
+      label: "Get a free sandbox",
+      detail: "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.",
+      url: "https://boxd.sh/pricing",
+    },
+  },
 };
 
 /** Whether a route or a body names a provider in `PROVIDERS`. */
@@ -177,20 +197,29 @@ export const providersView = (keys: CredentialRow[]) =>
 /** `boat_…9abc`: its kind and last four, as the providers list keys. */
 export const hint = (key: string) => `${key.slice(0, key.indexOf("_") + 1)}…${key.slice(-4)}`;
 
+/** What reads a body that isn't plain JSON but framed messages (Connect, gRPC-Web); null for any other. */
+function framedReader(headers: Headers): ((body: Uint8Array) => unknown) | null {
+  const type = headers.get("content-type") ?? "";
+  if (type.startsWith("application/connect+json")) return connectMessages;
+  if (type.startsWith("application/grpc")) return (body) => grpcWebAnswer(body, headers);
+  return null;
+}
+
 /** Sends `req` to `provider` with `key` (a request to a machine's own `url` goes without it). */
 export async function sendWith(env: Env, provider: Provider, key: string, req: HttpRequest): Promise<HttpResponse> {
   const d = drivers[provider];
-  const base = { boat: env.BOAT_API_URL, instabox: env.INSTABOX_API_URL, e2b: env.E2B_API_URL }[provider] ?? d.url;
+  const base = { boat: env.BOAT_API_URL, instabox: env.INSTABOX_API_URL, e2b: env.E2B_API_URL, boxd: env.BOXD_API_URL }[provider] ?? d.url;
   const auth: Record<string, string> = d.keyHeader ? { [d.keyHeader]: key } : { authorization: `Bearer ${key}` };
   const res = await fetch(req.url ?? `${base}${req.path}`, {
     method: req.method,
     headers: { "content-type": "application/json", ...(req.url ? {} : auth), ...req.headers },
     body: req.raw ?? (req.body === undefined ? undefined : JSON.stringify(req.body)),
   });
-  if (res.headers.get("content-type")?.startsWith("application/connect+json")) {
+  const read = framedReader(res.headers);
+  if (read) {
     // A stream that can't be read says nothing about how its command went.
-    const messages = await res.arrayBuffer().then((b) => connectMessages(new Uint8Array(b))).catch(() => null);
-    return messages ? { status: res.status, body: messages } : { status: 502, body: null };
+    const answer = await res.arrayBuffer().then((b) => read(new Uint8Array(b))).catch(() => null);
+    return answer ? { status: res.status, body: answer } : { status: 502, body: null };
   }
   return { status: res.status, body: await res.json().catch(() => null) };
 }
@@ -201,7 +230,7 @@ const WRITE_PROBLEMS: ReadonlySet<KeyProblem> = new Set(["keyMissingAction", "pl
 /** The key's problem after `req` got `out`: a refusal only its owner can fix replaces it, a call that works clears it. */
 function problemAfter(row: CredentialRow, req: HttpRequest, out: Outcome<null>): KeyProblem | null {
   if (!out.ok) return out.needsOwner ? out.code : row.problem;
-  return req.method === "GET" && row.problem && WRITE_PROBLEMS.has(row.problem) ? row.problem : null;
+  return (req.method === "GET" || req.reads) && row.problem && WRITE_PROBLEMS.has(row.problem) ? row.problem : null;
 }
 
 /**

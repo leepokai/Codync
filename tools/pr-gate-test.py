@@ -284,7 +284,7 @@ assert gate.min_score("main", ["cloud/x"]) == 4
 
 base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
         "approved": [], "proven": False, "require_proven": False, "require_score": False, "greptile": {"score": 4, "commit": head, "current": True, "out_of_credits": None}, "min_score": 4, "unhandled": [],
-        "codex_pending": False, "waited_out": False, "title_problems": [], "deferred": [], "labeled": False}
+        "codex_pending": False, "waited_out": False, "title_problems": [], "base_problem": None, "deferred": [], "labeled": False}
 
 
 def decided(**change):
@@ -426,7 +426,7 @@ assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 
 def final_gh(labels, posted, rollup=None):
     def fake(*args):
         if args[:2] == ("pr", "view"):
-            return {"headRefOid": head, "baseRefName": "dev", "title": "feat(host): keep x", "mergeable": "MERGEABLE",
+            return {"headRefOid": head, "headRefName": "feat/x", "baseRefName": "dev", "title": "feat(host): keep x", "mergeable": "MERGEABLE",
                     "labels": [{"name": n} for n in labels],
                     "statusCheckRollup": rollup or [{**ok, "workflowName": "codync-host"}, pending_final]}
         if args[:3] == ("api", "-X", "POST"):
@@ -434,11 +434,11 @@ def final_gh(labels, posted, rollup=None):
             return {}
         if args[0] == "api" and "actions/runs?head_sha=" in args[1]:
             return [{"id": 1, "name": "codync-host", "status": "completed", "conclusion": "success",
-                     "created_at": "2026-12-20T00:00:00Z", "run_attempt": 1}]
+                     "created_at": "2026-12-20T00:00:00Z", "run_attempt": 1, "event": "push", "head_branch": "dev"}]
         if args[:2] == ("api", "--paginate") and "/comments" in args[3]:
             return [[summary(5, head), codex("completed")]]
         if args[:2] == ("api", "graphql"):
-            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []},
+            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "rebased": {"nodes": []},
                                                           "reviewThreads": {"nodes": []}}}}}]
         if args[:2] == ("api", "--paginate") and "/files" in args[3]:
             return [[{"filename": "host/src/x.rs"}]]
@@ -624,7 +624,7 @@ assert gate.head_since(dated, "fix/x", ["2026-12-20T14:30:00Z"]) == "2026-12-20T
 assert gate.head_since(dated[:2], "fix/x", ["2026-12-20T14:30:00Z"]) is None
 
 
-def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",)):
+def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",), rebased=()):
     """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error."""
     def answer(*args):
         path = next((a for a in args if a == "graphql" or a.startswith("repos/")), "")
@@ -642,7 +642,8 @@ def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notic
                 raise repository
             return list(repository)
         if path == "graphql":
-            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "reviewThreads": {"nodes": []}}}}}]
+            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "rebased": {"nodes": [{"createdAt": at} for at in rebased]},
+                                                          "reviewThreads": {"nodes": []}}}}}]
         if "/files?" in path:
             return [[{"filename": p} for p in paths]]
         if "/issues/5/comments" in path:
@@ -657,6 +658,16 @@ s = gated()
 assert s["ready"] and s["greptile"]["out_of_credits"] == {
     "reason": "credits_used_up", "url": notice["html_url"], "since": notice["created_at"]}, s
 assert s["greptile"]["note"].startswith("Merging aaaaaaa without a Greptile score: its credits are used up") and notice["html_url"] in s["greptile"]["note"]
+# A part of a chain opens into the part before it: green there, it still merges nowhere, and the final run never starts
+# (Claude, Greptile and Prove run only into dev). Its next push is never refused: no reviewer is at work on it.
+s = gated("feat/part-1")
+assert not s["ready"] and s["settled"] and gate.exit_code(s) == 1 and "gh pr edit <n> --base dev" in s["base_problem"], s
+assert gate.holding(s) == "base" and not gate.busy({**s, "ci": "pending"})
+assert decided(base_problem="x", deferred=["Android e2e"]) == (False, True, 1)
+# Pointed at dev after its checks ran against the other base, it needs a push; checks that ran since then count.
+s = gated(rebased=["2026-12-20T23:00:00Z"])
+assert not s["ready"] and "merge origin/dev in and push" in s["base_problem"], s
+assert gated(rebased=["2026-12-20T01:00:00Z"])["ready"]
 changed_screens = [comment("<!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]
 s = gated(comments=changed_screens, workflows=("CI", "UI screenshots"))
 assert s["ready"] and s["pictures"] == ["desktop"]

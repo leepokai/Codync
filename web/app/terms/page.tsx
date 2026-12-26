@@ -10,7 +10,7 @@ export default function Terms() {
     <main className="flex-1 flex flex-col items-center px-6 py-16">
       <article className="max-w-2xl w-full space-y-6">
         <h1 className="text-3xl font-bold text-white">Terms of Use</h1>
-        <p className="text-neutral-400 text-sm">Last updated: November 10, 2026</p>
+        <p className="text-neutral-400 text-sm">Last updated: December 26, 2026</p>
 
         <Section title="1. Acceptance of Terms">
           By using Codync you agree to these terms. If you don&apos;t agree, don&apos;t use the app.
@@ -38,7 +38,7 @@ export default function Terms() {
 
         <Section title="5. Codync Cloud (cloud computers)">
           <ul className="list-disc pl-5 space-y-2">
-            <li>Codync Cloud is a beta feature. It runs a computer for your bots in your own account with a cloud provider (Boat, InstaBox or E2B), billed by that provider under its own terms. Codync charges nothing for it.</li>
+            <li>Codync Cloud is a beta feature. It runs a computer for your bots in your own account with a cloud provider (Boat, InstaBox, E2B or boxd), billed by that provider under its own terms. Codync charges nothing for it.</li>
             <li>By saving a provider key, you let Codync use it to create, put to sleep, wake, back up and delete your cloud computers, and to install and update Codync on them.</li>
             <li>You are responsible for what you and your bots run there, and for following your provider&apos;s terms and acceptable use. Don&apos;t use a cloud computer for crypto mining, attacks on other systems, spam or anything unlawful.</li>
             <li>We may stop, suspend or change Codync Cloud, or a cloud computer that breaks these terms. The machines and their data stay in your provider account, where you can delete them.</li>

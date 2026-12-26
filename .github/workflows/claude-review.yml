@@ -75,6 +75,9 @@ jobs:
         Each finding: path (relative to the repository root), line (in the new file, one the diff shows), severity,
         trigger (the concrete input or state that goes wrong, one sentence), and body: one to three plain English
         sentences, who does what and what goes wrong, then the fix you'd make.
+      # Only stops a run that goes nowhere (each run's timeout-minutes does too), so far above what a review takes: up to
+      # 68 turns on the largest changes so far. The action throws away a finished review that took more than this.
+      MAX_TURNS: 200
       REVIEW_SETTINGS: '{"permissions":{"deny":["Read(//proc/**)","Read(//sys/**)","Read(~/.claude/**)","Read(//home/runner/work/_temp/**)"]}}'
       FIND_SCHEMA: '{"type":"object","additionalProperties":false,"required":["findings"],"properties":{"findings":{"type":"array","maxItems":20,"items":{"type":"object","additionalProperties":false,"required":["path","line","severity","trigger","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer"},"severity":{"enum":["P1","P2","nit","pre_existing"]},"trigger":{"type":"string"},"body":{"type":"string"}}}}}}'
     runs-on: ubuntu-latest
@@ -209,7 +212,7 @@ jobs:
           settings: ${{ env.REVIEW_SETTINGS }}
           claude_args: >-
             --model claude-mythos-5-2
-            --max-turns 40
+            --max-turns ${{ env.MAX_TURNS }}
             --tools "Read,Grep,Glob"
             --strict-mcp-config
             --json-schema '${{ env.FIND_SCHEMA }}'
@@ -226,7 +229,7 @@ jobs:
           settings: ${{ env.REVIEW_SETTINGS }}
           claude_args: >-
             --model fable
-            --max-turns 40
+            --max-turns ${{ env.MAX_TURNS }}
             --tools "Read,Grep,Glob"
             --strict-mcp-config
             --json-schema '${{ env.FIND_SCHEMA }}'
@@ -243,7 +246,7 @@ jobs:
           settings: ${{ env.REVIEW_SETTINGS }}
           claude_args: >-
             --model fable
-            --max-turns 40
+            --max-turns ${{ env.MAX_TURNS }}
             --tools "Read,Grep,Glob"
             --strict-mcp-config
             --json-schema '${{ env.FIND_SCHEMA }}'
@@ -258,7 +261,8 @@ jobs:
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"
           echo "::error::$msg"
           exit 1
-      # What each run cost, numbers only: the summary is public, so no model text goes in it.
+      # What each run cost, numbers only: the summary is public, so no model text goes in it. A run refused before any
+      # model answered (it cost nothing) says why instead, in the API's words, as the probe does: the action hides them.
       - name: Turns and time
         if: always() && steps.diff.outputs.due
         env:
@@ -271,7 +275,9 @@ jobs:
             file=${run#*=}
             [ -f "$file" ] || continue
             jq -r --arg step "${run%%=*}" '[.[] | select(.type == "result")][-1] |
-              "\($step): \(.num_turns) turns, \(.duration_ms / 1000 | floor) s, $\(.total_cost_usd) at API prices"' \
+              if .is_error and .total_cost_usd == 0
+              then "\($step): refused, \(.api_error_status // "") \(.result // "" | .[:160])" | gsub("\\s+"; " ")
+              else "\($step): \(.num_turns) turns, \(.duration_ms / 1000 | floor) s, $\(.total_cost_usd) at API prices" end' \
               "$file" >> "$GITHUB_STEP_SUMMARY" || true
           done
 

@@ -97,7 +97,7 @@ export function AgentPanel() {
 const bills: { agent?: Agent; name: string; paid: string }[] = [
   { agent: "claude", name: "Claude Code", paid: "Your Claude plan" },
   { agent: "codex", name: "Codex", paid: "Your ChatGPT plan" },
-  { name: "Codync Cloud", paid: "Your Boat, InstaBox or E2B account" },
+  { name: "Codync Cloud", paid: "Your Boat, InstaBox, E2B or boxd account" },
 ];
 
 /** Drawn dark on light: it sits in a light well. */

@@ -11,7 +11,7 @@ project ([Dev app isolation](dev-app.md)):
 
 | Level | What it is for | Cloud | Accounts | Apps | Machines |
 |---|---|---|---|---|---|
-| **Worktree** (ephemeral) | a feature branch, before it merges; deleted with the worktree | a local Cloudflare Worker per run (own D1, own relay), never `dev-api` | test tokens, or the dev Clerk instance with a test account | iOS simulator, Android emulator and desktop sandbox of that worktree | Boat, InstaBox or E2B, named `codync-e2e-…`, deleted at the end of every run |
+| **Worktree** (ephemeral) | a feature branch, before it merges; deleted with the worktree | a local Cloudflare Worker per run (own D1, own relay), never `dev-api` | test tokens, or the dev Clerk instance with a test account | iOS simulator, Android emulator and desktop sandbox of that worktree | Boat, InstaBox, E2B or boxd, named `codync-e2e-…`, deleted at the end of every run |
 | **Dev** (persistent) | the remote side as it is on `dev`, always on | `dev-api.codync.dev` | real dev accounts (Codync Dev) | Codync Dev on a physical iPhone, Android and the shared desktop Codync Dev | Boat, named `codync-dev-…`, kept |
 
 Production uses neither: its sealing keys, machines and accounts are separate.
@@ -96,6 +96,14 @@ metadata), never the account's others. E2B sandboxes are x86_64: `cargo zigbuild
 x86_64-unknown-linux-gnu.2.31` (with `CODYNC_ENV=main`) on the Mac builds a `CODYNC_HOST_LINUX_BIN` for both. Adding a
 machine already in the account (*Existing on …* in New cloud computer) lists every InstaBox machine of the key's
 workspace, the dev cloud's `codync-dev-…` too: add only a machine of your own test.
+
+### boxd
+
+`BOXD_API_KEY_FILE=~/.codync-e2e/boxd-key npm run cloud:stack` adds boxd, through the same quick tunnel; it deletes only the
+machines named `codync-e2e-…`. An account without a payment method holds two machines at once. Its machines are x86_64,
+like InstaBox's and E2B's. A bot that waits for an answer keeps the computer awake, so test sleep with an agent that asks
+nothing (`fake_agent.py` asks for a permission in every turn), and leave a minute
+between two wakes: the cloud wakes one computer at most once a minute (`WAKE_DEBOUNCE_MS`), so sooner ones look slow.
 
 ### The keeper and the agents' user
 

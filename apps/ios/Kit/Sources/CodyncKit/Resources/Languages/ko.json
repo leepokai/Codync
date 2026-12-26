@@ -4377,5 +4377,8 @@
   "From this size on, a summary costs less than reading the chat again.": "이 크기부터는 채팅을 다시 읽는 것보다 요약이 더 저렴합니다.",
   "The cache is gone by then, so the summary costs more.": "그때는 캐시가 만료되어 요약 비용이 더 듭니다.",
   "The cache may be gone, so the summary may cost more.": "그때는 캐시가 만료되었을 수 있어 요약 비용이 더 들 수 있습니다.",
-  "Below {size}, a summary costs more than it saves.": "{size} 미만에서는 요약으로 아끼는 것보다 비용이 더 듭니다."
+  "Below {size}, a summary costs more than it saves.": "{size} 미만에서는 요약으로 아끼는 것보다 비용이 더 듭니다.",
+  "$5 free to start": "$5 무료로 시작",
+  "Sign in, or sign up and finish the setup boxd shows.": "로그인하거나, 가입한 뒤 boxd에 표시되는 설정을 완료하세요.",
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd는 처음에 $5 사용량을 제공하고, 결제 수단을 추가하면 $25를 더 줍니다. 봇이 쉬는 동안 머신은 잠자고, 메시지를 보내면 깨어납니다."
 }

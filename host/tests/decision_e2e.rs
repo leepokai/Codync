@@ -186,7 +186,7 @@ async fn a_choice_card_returns_at_once_and_the_press_becomes_the_users_next_mess
 }
 
 #[tokio::test]
-async fn a_card_refused_in_a_room_says_why() {
+async fn a_members_card_waits_in_its_group_and_the_choice_goes_on_there() {
     let host = Host::start().await;
     let member = host.bot().await;
     let group =
@@ -194,12 +194,16 @@ async fn a_card_refused_in_a_room_says_why() {
             .as_str()
             .unwrap()
             .to_owned();
-    // The member's room turn runs while the user's message is queued behind it: its answer is the room's, not a card.
-    host.call("send", json!({"botId": group, "text": "ROOM_DECISION"})).await;
-    let reply = host.wait_for(&group, "agent", |e| e["data"]["final"] == true).await;
-    assert!(reply["data"]["text"].as_str().is_some_and(|e| e.contains("own chat")), "{reply}");
+    let card = open_card(&host, &group, "ASK Which way?|Left|Right").await;
+    assert_eq!(card["data"]["author"], member.as_str(), "{card}");
+    host.call("respondDecision", json!({"entryId": card["id"], "option": "Left"})).await;
+    common::eventually("the choice starts its next turn", Duration::from_secs(20), async || host.prompts().len() == 2)
+        .await;
+    assert!(host.prompts()[1].contains("Left"), "{:?}", host.prompts());
+    host.status(&group, "idle").await;
     let history = host.call("history", json!({"botId": member})).await;
-    assert!(history["entries"].as_array().unwrap().iter().all(|e| e["data"]["decision"] != true));
+    let copied = history["entries"].as_array().unwrap().iter().any(|e| e["data"]["decision"] == true);
+    assert!(!copied, "the user reads the group: its card needs no copy");
 }
 
 #[tokio::test]

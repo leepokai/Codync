@@ -193,6 +193,7 @@ class AnalyticsTest {
         assertEquals("conversation_unfolded", talks.name)
         assertEquals("""{"what":"talks","count":3}""", JsonObject(talks.properties).toString())
         assertEquals("""{"what":"records","count":1}""", JsonObject(AnalyticsEvent.ConversationUnfolded(FoldedRows.Records, 1).properties).toString())
+        assertEquals("""{"what":"steps","count":4}""", JsonObject(AnalyticsEvent.ConversationUnfolded(FoldedRows.Steps, 4).properties).toString())
         assertEquals("""{"found":true,"concluded":false}""", JsonObject(AnalyticsEvent.ConversationOpened(found = true, concluded = false).properties).toString())
     }
 

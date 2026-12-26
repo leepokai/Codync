@@ -61,6 +61,7 @@ test('an update waits only for the reply its restart would cut off, and names th
   const { browser, page } = await attach()
   const name = `Update e2e ${Date.now()}`
   const named = `“${name}” is working and an update would interrupt it.`
+  const kept = process.platform === 'win32' ? named : 'does not install production updates'
   const made: string[] = []
   const starts = (botId: string) => expect.poll(async () =>
     (await api<{ entries: { data: { text?: string } }[] }>(page, 'history', { botId })).entries.some((e) => e.data.text === 'Working'), { timeout: 30_000 }).toBe(true)
@@ -70,14 +71,14 @@ test('an update waits only for the reply its restart would cut off, and names th
     await api(page, 'send', { botId: bot.id, text: 'go' })
     await starts(bot.id)
     // Codync's sandbox is off for a new bot, so its agent is one the next host takes over.
-    await expect.poll(refusal, { timeout: 20_000 }).toContain(process.platform === 'win32' ? named : 'does not install production updates')
+    await expect.poll(refusal, { timeout: 20_000 }).toContain(kept)
 
-    // Its reply in a group stops with the host everywhere.
+    // So is its agent in a group.
     const { bot: group } = await api<{ bot: { id: string } }>(page, 'createBot', { name: `${name} group`, kind: 'group', members: [bot.id] })
     made.push(group.id)
     await api(page, 'send', { botId: group.id, text: `@${name} go` })
     await starts(group.id)
-    expect(await refusal()).toContain(named)
+    await expect.poll(refusal, { timeout: 20_000 }).toContain(kept)
   } finally {
     for (const botId of made.reverse()) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

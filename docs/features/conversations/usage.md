@@ -18,7 +18,7 @@ from it, 0.05 on the Opus 5.5 and 5.6 of these forks.
 
 **A chat that has been quiet for an hour** has lost its cache. That was so for 10% of the 433 tasks that ended since
 October, and for 11 of the last three days' 52. A chat over 100k is condensed while it rests ([compact while
-idle](../cold-rebase.md#compact-while-idle), on by default), to about 78k (median of 12 condensations), so by
+idle](../../plans/cold-rebase.md#compact-while-idle), on by default), to about 78k (median of 12 condensations), so by
 calculation a fork of it costs about 130k. One of the median size that wasn't condensed costs about 340k. Any turn of
 that chat pays this, a fork's or its own.
 

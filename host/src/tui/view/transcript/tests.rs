@@ -154,7 +154,7 @@ fn a_conversation_names_the_thread_that_asked_and_opens_it() {
     // Two threads of one bot: whose they are needs no saying, and a long title gives way to what follows it.
     talk.conversation = true;
     talk.members = vec!["thread-1".into(), "thread-2".into()];
-    talk.threads = talk.members.iter().map(|m| (m.clone(), ("a".to_owned(), String::new()))).collect();
+    talk.threads = talk.members.iter().map(|m| (m.clone(), "a".to_owned())).collect();
     let mut said = link_entry(&serde_json::json!({}));
     said.kind = Kind::Agent;
     said.data = serde_json::json!({"text": "Yes.", "final": true, "author": "thread-1",

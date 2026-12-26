@@ -74,7 +74,7 @@ export default function LivePhones() {
                 activity: null,
                 entries: [
                   ...c.entries.map((e) => (e.kind === "user" && e.queued ? { ...e, queued: false } : e)),
-                  { id: newId(), kind: "agent", text: r.text, author: r.author },
+                  { id: newId(), kind: "agent", text: r.text, author: r.author, at: nextAt(all) },
                 ],
               },
         ),

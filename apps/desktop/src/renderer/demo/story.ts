@@ -1,5 +1,5 @@
 import type { Dot } from '@shared/dot'
-import type { Bot, Conclusion, ConversationLink, EntryData, RoundInfo, Usage } from '@shared/models'
+import type { Asked, Bot, Conclusion, ConversationLink, EntryData, Party, RoundInfo, RoundState, Usage } from '@shared/models'
 import type { WorkStatus, WorkTask } from '@shared/work'
 
 // The website demo's story, on two computers. The MacBook Pro: four bots on a small `pace` project (an
@@ -10,7 +10,7 @@ import type { WorkStatus, WorkTask } from '@shared/work'
 const CWD = '/Users/demo/code/pace'
 
 export type SeedBot = Pick<Bot, 'id' | 'name' | 'description' | 'avatarColor' | 'avatarShape' | 'backend' | 'model'> &
-  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings' | 'compaction' | 'compactionTokens' | 'idleCompaction' | 'idleCompactionVia' | 'idleCompactionAdvice' | 'cacheWarming' | 'fallbacks' | 'startedAt'>>
+  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings' | 'compaction' | 'answering' | 'compactionTokens' | 'idleCompaction' | 'idleCompactionVia' | 'idleCompactionAdvice' | 'cacheWarming' | 'fallbacks' | 'startedAt'>>
 
 // What the host says of Compact while idle's time and size for a bot on a Claude plan.
 const CLAUDE_IDLE: Bot['idleCompactionAdvice'] = {
@@ -21,6 +21,9 @@ const CLAUDE_IDLE: Bot['idleCompactionAdvice'] = {
   },
   minutes: { min: 5, max: 1440, presets: [30, 60, 120, 240, 480] },
 }
+
+/** Scout and Pacer, each as asked, with how it stands. */
+const asked = (scout: RoundState, pacer: RoundState): (Asked & Party)[] => [{ id: 'scout', name: 'Scout', bot: 'scout', state: scout }, { id: 'pacer', name: 'Pacer', bot: 'pacer', state: pacer }]
 
 const bots: SeedBot[] = [
   { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', mode: 'default', status: 'needsYou', activity: 'Needs approval: Edit src/pace.js', unread: 1,
@@ -43,10 +46,12 @@ const bots: SeedBot[] = [
   // Keep the cache warm alone, off, as a bot on an agent that sends its own pings (pi) has it.
   { id: 'relay', name: 'Relay', description: 'Writes the release notes', avatarColor: 'blue', avatarShape: 'tablet', backend: 'codex', model: null, unread: 1, cacheWarming: false },
   { id: 'ship', kind: 'group', members: ['pacer', 'scout', 'reviewer'], name: 'Ship room', description: 'Getting weeklyTotals out', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
-  // Conversations, reached from their capsules: two bots, a bot and the thread it handed work to, and two threads.
-  { id: 'scout-pacer', kind: 'group', members: ['scout', 'pacer'], conversation: { counterparts: { scout: 'Pacer', pacer: 'Scout' }, peer: null, level: 'allow', threads: [] }, name: 'Scout ⇄ Pacer', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
-  { id: 'relay-notes', kind: 'group', members: ['relay', 'thread-notes'], conversation: { topic: 'Release 1.4', counterparts: { relay: 'Draft the 1.4 release notes', 'thread-notes': 'Relay' }, peer: null, level: 'allow', threads: [{ id: 'thread-notes', taskId: 'task-thread-notes', title: 'Draft the 1.4 release notes', botId: 'relay' }] }, name: 'Relay ⇄ Draft the 1.4 release notes', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
-  { id: 'chart-sync', kind: 'group', members: ['thread-chart', 'thread-plan-sync'], conversation: { topic: 'Sync and chart units', counterparts: { 'thread-chart': 'Offline sync', 'thread-plan-sync': 'Add a weekly pace chart' }, peer: null, level: 'allow', threads: [{ id: 'thread-chart', taskId: 'task-thread-chart', title: 'Add a weekly pace chart', botId: 'scout' }, { id: 'thread-plan-sync', taskId: 'task-thread-plan-sync', title: 'Offline sync', botId: 'scout' }] }, name: 'Add a weekly pace chart ⇄ Offline sync', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
+  // Conversations, reached from their capsules: two bots, a bot and the thread it handed work to, two threads, and a bot
+  // that asked two others at once.
+  { id: 'scout-pacer', kind: 'group', members: ['scout', 'pacer'], conversation: { sides: [{ id: 'scout', name: 'Scout', bot: 'scout' }, { id: 'pacer', name: 'Pacer', bot: 'pacer' }], peer: null, level: 'allow', threads: [] }, name: 'Scout ⇄ Pacer', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
+  { id: 'relay-notes', kind: 'group', members: ['relay', 'thread-notes'], conversation: { topic: 'Release 1.4', sides: [{ id: 'relay', name: 'Relay', bot: 'relay' }, { id: 'thread-notes', name: 'Draft the 1.4 release notes', bot: 'relay' }], peer: null, level: 'allow', threads: [{ id: 'thread-notes', taskId: 'task-thread-notes', title: 'Draft the 1.4 release notes', botId: 'relay' }] }, name: 'Relay ⇄ Draft the 1.4 release notes', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
+  { id: 'chart-sync', kind: 'group', members: ['thread-chart', 'thread-plan-sync'], conversation: { topic: 'Sync and chart units', sides: [{ id: 'thread-chart', name: 'Add a weekly pace chart', bot: 'scout' }, { id: 'thread-plan-sync', name: 'Offline sync', bot: 'scout' }], peer: null, level: 'allow', threads: [{ id: 'thread-chart', taskId: 'task-thread-chart', title: 'Add a weekly pace chart', botId: 'scout' }, { id: 'thread-plan-sync', taskId: 'task-thread-plan-sync', title: 'Offline sync', botId: 'scout' }] }, name: 'Add a weekly pace chart ⇄ Offline sync', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
+  { id: 'release-scope', kind: 'group', members: ['relay', 'scout', 'pacer'], conversation: { topic: 'What goes into 1.4', sides: [{ id: 'relay', name: 'Relay', bot: 'relay' }, ...asked('answered', 'answered')], peer: null, level: 'allow', threads: [] }, name: 'Relay ⇄ Scout ⇄ Pacer', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
 ]
 
 export const cwd = CWD
@@ -65,10 +70,11 @@ const user = (id: string, botId: string, at: number, text: string, quoting?: See
   id, botId, kind: 'user', at,
   data: { text, status: 'sent', ...(quoting ? { replyTo: { id: quoting.id, author: quoting.data.author ?? botId, text: quoting.data.text ?? '' } } : {}) },
 })
-const reply = (id: string, botId: string, author: string, at: number, text: string): SeedEntry => ({
+const reply = (id: string, botId: string, author: string, at: number, text: string, more: EntryData = {}): SeedEntry => ({
   id, botId, kind: 'agent', at, data: {
     text, final: true, author,
     fromThread: bots.find(bot => bot.id === botId)?.conversation?.threads.find(thread => thread.id === author),
+    ...more,
   },
 })
 /** A round of a conversation in a chat that is a side of it: it opens at `on`, the divider that round begins with on its
@@ -147,6 +153,12 @@ const entries: SeedEntry[] = [
 
   // Relay hands the release notes to a thread.
   user('l5', 'relay', 34, 'Draft the release notes for 1.4 too.'),
+  linked('l6', 'relay', 33, 'rs0', { id: 'release-scope', name: 'Scout, Pacer', with: asked('answered', 'answered'), topic: 'What goes into 1.4', state: 'answered', level: 'allow', brought: true }),
+  divider('rs0', 'release-scope', 33, { topic: 'What goes into 1.4', state: 'answered', level: 'allow' }),
+  reply('rs1', 'release-scope', 'relay', 33, 'What goes into 1.4 from your side? One line each.', { request: { to: asked('answered', 'answered') } }),
+  reply('rs2', 'release-scope', 'scout', 33, 'Weekly totals: distance and time per ISO week.'),
+  reply('rs3', 'release-scope', 'pacer', 33, 'The New Year week fix. It waits for one approval.'),
+  concluded('rs4', 'release-scope', 32, { home: 'relay', to: 'Relay', text: '1.4 has **weekly totals** and the New Year week fix.' }),
   linked('l7', 'relay', 31, 'n0', { id: 'relay-notes', name: 'Draft the 1.4 release notes', bot: 'relay', state: 'done', level: 'allow', work: true, brought: true }),
   divider('n0', 'relay-notes', 31, { topic: 'Draft the 1.4 release notes', state: 'done', level: 'allow', work: true }),
   reply('n2', 'relay-notes', 'thread-notes', 31, 'The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.'),
@@ -160,12 +172,14 @@ const entries: SeedEntry[] = [
   concluded('k3', 'chart-sync', 36, { home: 'thread-chart', to: 'Add a weekly pace chart', text: 'Use `seconds` in the chart. No sync changes needed.' }),
 
   // Ship room.
-  user('g1', 'ship', 22, 'Is weeklyTotals ready to ship? One short sentence each.'),
-  reply('g2', 'ship', 'reviewer', 21, 'Almost: the week math is right and all 4 tests pass, but a bad date gets bucketed as `"NaN-WNaN"` instead of raising an error. @Scout, can you add an invalid-date guard?'),
+  user('g1', 'ship', 22, '@Scout @Pacer @Reviewer Is weeklyTotals ready to ship? One short sentence each.'),
+  reply('g1a', 'ship', 'scout', 22, 'Yes: all 4 tests pass.'),
+  reply('g1b', 'ship', 'pacer', 22, 'Ship it once my `isoWeek` New Year fix lands. Dec 30, 2024 still comes out as 2024-W01 instead of 2025-W01.'),
+  reply('g2', 'ship', 'reviewer', 21, 'Almost. You both trust the totals, and Pacer is right to wait for the fix. One thing is missing: a bad date gets bucketed as `"NaN-WNaN"` instead of raising an error.'),
+  reply('g2a', 'ship', 'reviewer', 21, 'Can you add an invalid-date guard?', { request: { to: asked('answered', 'answered').slice(0, 1) } }),
   scoutGuard,
   user('g4', 'ship', 17, 'UTC is right, keep it.', scoutGuard),
   reply('g5', 'ship', 'scout', 17, 'Got it, UTC stays. I left a comment above `weeklyTotals` so nobody flips it later.'),
-  reply('g6', 'ship', 'pacer', 15, 'Ship it once my `isoWeek` New Year fix lands. Dec 30, 2024 still comes out as 2024-W01 instead of 2025-W01.'),
 
   // Pacer waits for approval.
   user('p1', 'pacer', 9, 'Fix the isoWeek New Year bug you mentioned.'),
@@ -224,6 +238,8 @@ export interface SeedThread {
   routine?: string
   result?: string
   said: ({ kind: 'user' | 'agent'; text: string } | { kind: 'notice' } & Pick<EntryData, 'conversation' | 'conversationAnchor'>)[]
+  /** What was said about its work after its brief (its first words), minutes after it started. */
+  later?: { by: 'user' | 'bot'; after: number; text: string }[]
   /** What else its row says: where it works, its pull request, what it waits for. */
   row?: Partial<WorkTask>
   /** A plan thread's saved plan: it lists in its group under a Plans label (marked on its row elsewhere) and its plan opens beside it. */
@@ -256,6 +272,7 @@ const threads: SeedThread[] = [
   },
   {
     id: 'thread-notes', botId: 'relay', title: 'Draft the 1.4 release notes', status: 'done', at: 34, ran: 3, origin: 'bot',
+    later: [{ by: 'bot', after: 1, text: 'Weekly totals come first.' }, { by: 'user', after: 2, text: 'Keep it under 200 words.' }],
     said: [
       { kind: 'user', text: 'Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.' },
       { kind: 'agent', text: 'The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.' },
@@ -295,7 +312,7 @@ export const macMini: DemoComputer = {
   bots: [
     { id: 'tester', name: 'Tester', description: 'Runs the full e2e suite', avatarColor: 'cyan', avatarShape: 'hex', backend: 'claude', model: 'sonnet', unread: 1 },
     // Asked from the MacBook Pro, which this computer lets in at Auto.
-    { id: 'tester-scout', kind: 'group', members: ['tester'], conversation: { peer: { id: 'scout@macbook-pro', name: 'Scout on macbook-pro', label: 'Scout', place: 'macbook-pro' }, level: 'auto', threads: [] }, name: 'Tester ⇄ Scout on macbook-pro', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
+    { id: 'tester-scout', kind: 'group', members: ['tester'], conversation: { sides: [{ id: 'tester', name: 'Tester', bot: 'tester' }, { id: 'scout@macbook-pro', name: 'Scout on macbook-pro' }], peer: { id: 'scout@macbook-pro', name: 'Scout on macbook-pro', label: 'Scout', place: 'macbook-pro' }, level: 'auto', threads: [] }, name: 'Tester ⇄ Scout on macbook-pro', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
     { id: 'harbor', name: 'Harbor', description: 'Deploys pace to staging', avatarColor: 'magenta', avatarShape: 'pebble', backend: 'codex', model: null, unread: 1 },
   ],
   entries: [

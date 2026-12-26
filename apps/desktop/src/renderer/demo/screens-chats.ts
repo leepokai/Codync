@@ -14,6 +14,13 @@ const bots: SeedBot[] = [
   { id: 'quill', name: 'Quill', description: 'Tries every card', avatarColor: 'red', avatarShape: 'wedge', backend: 'claude', model: 'sonnet', unread: 0,
     fallbacks: [{ backend: 'codex', model: null, modelOptions: {} }, { backend: 'claude', model: 'haiku', modelOptions: {} }] },
   { id: 'pilot', name: 'Pilot', description: 'Runs the long jobs', avatarColor: 'brown', avatarShape: 'pebble', backend: 'codex', model: null, status: 'working', activity: 'Running npm test', startedAt: NOW - 6 * 60_000, unread: 0 },
+  // Two answer at once, and the one that was asked last sums up.
+  { id: 'release', kind: 'group', members: ['scout', 'pacer', 'reviewer'], name: 'Release room', description: 'What is left before 1.4', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null, status: 'working', activity: 'Searching files…', startedAt: NOW - 40_000, unread: 0,
+    answering: [
+      { id: 'scout', name: 'Scout', bot: 'scout', working: true, sumsUp: false, activity: 'Searching files…', startedAt: NOW - 40_000 },
+      { id: 'pacer', name: 'Pacer', bot: 'pacer', working: true, sumsUp: false, activity: 'Running npm test', startedAt: NOW - 38_000 },
+      { id: 'reviewer', name: 'Reviewer', bot: 'reviewer', working: false, sumsUp: true },
+    ] },
 ]
 
 /** A file's id, a UUID as the host gives it: the phones read no other. */
@@ -112,9 +119,11 @@ const threads: SeedThread[] = [
   work('thread-watch', 'Watch the error rate', 30, { activity: 'Waiting for the deploy', phase: 'background', runsOn: 'codex', background: [{ id: 'bg-1', name: 'Error rate monitor', activity: 'Every 5 minutes', startedAt: 0 }] }),
 ]
 
+const release: SeedEntry[] = [user('rr1', 'release', 1, '@Scout @Pacer @Reviewer What is left before 1.4?')]
+
 /** The demo's two computers, with these bots on the first. */
 export const computers: [DemoComputer, DemoComputer] = [
-  { ...macBook, bots: [...macBook.bots, ...bots], entries: [...macBook.entries, ...atlas, ...quill, ...pilot], threads: [...(macBook.threads ?? []), ...threads] },
+  { ...macBook, bots: [...macBook.bots, ...bots], entries: [...macBook.entries, ...atlas, ...quill, ...pilot, ...release], threads: [...(macBook.threads ?? []), ...threads] },
   macMini,
 ]
 

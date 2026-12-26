@@ -34,7 +34,7 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
     let aside = data["side"] == true || data["plan"] == true;
     // A group has no agent of its own to queue behind: its message is simply sent.
     data["status"] = (if cfg.is_group() || aside { "sent" } else { "queued" }).into();
-    let e = if cfg.conversation.is_some() && !aside {
+    let e = if cfg.is_group() && !aside {
         // In one write with the round it opens or joins.
         crate::chat::rounds::user_says(hub, cfg, &data).context("couldn't save the message")?
     } else {
@@ -66,11 +66,8 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     }
     report_skills(hub, cfg, e);
     let lane = Lane::main(&cfg.id);
-    if cfg.conversation.is_some() {
+    if cfg.is_group() {
         crate::chat::rounds::user_wrote(hub, cfg);
-    } else if cfg.is_group() {
-        // Each member reads it in its room prompt (`chat::group`).
-        crate::chat::group::start(hub, cfg, lane);
     } else {
         // `/skill …` reaches the agent as "read this skill first"; the chat keeps what was typed.
         let prompt = crate::chat::prompt::of_entry(hub, cfg, e);

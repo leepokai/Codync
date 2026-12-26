@@ -7,15 +7,6 @@ use anyhow::Result;
 use serde_json::Value;
 use std::sync::Arc;
 
-/// Who started a bot's new session (`Cmd::NewSession`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StartedBy {
-    /// The user, from the bot's menu or `/new`: the chat gets its *New session* divider.
-    User,
-    /// A group member's group chat that took its most turns (`chat::group::chats`): nobody reads that chat.
-    Rollover,
-}
-
 /// Why a bot's connectors' tools are asked for again (`Cmd::RefreshTools`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refresh {
@@ -50,8 +41,6 @@ pub enum Cmd {
     WorkflowStop {
         step_id: String,
     },
-    /// One of the bot's tasks looks stuck (`chat::work::watch`): a turn in its chat to look at it.
-    Watchdog(crate::chat::work::Stuck),
     /// The user wrote in the bot's chat.
     Send {
         lane: Lane,
@@ -116,12 +105,10 @@ pub enum Cmd {
         data: Value,
         reply: super::Handover<String>,
     },
-    /// Its turn in a group's room turn.
+    /// Its turn on its page.
     Group(Box<GroupTurn>),
-    /// The group's room turns stopped: drop its queued turns, stop a running one.
-    CancelGroup {
-        chat: String,
-    },
+    /// The user stopped its page.
+    CancelGroup,
     /// The page's round of this number is over (`chat::rounds`): its side's session ends with it, and the next round
     /// starts a new one.
     RoundOver(i64),
@@ -180,8 +167,8 @@ pub enum Cmd {
     CardSettled {
         entry_id: String,
     },
-    /// The bot's main session starts over: who asked decides whether the chat shows it.
-    NewSession(StartedBy),
+    /// The bot's main session starts over.
+    NewSession,
     /// The user rewound the chat to their message `entry_id` (`rewind`), with the bot's folder when `folder`. The
     /// reply carries the message's text for their message box.
     Rewind {
@@ -212,7 +199,6 @@ pub enum Cmd {
 pub(super) enum Queued {
     FollowUp(String),
     WorkflowStep(String),
-    Watchdog(crate::chat::work::Stuck),
     User {
         lane: Lane,
         entry_id: String,
@@ -237,9 +223,6 @@ pub(super) enum HostTurn {
     /// A follow-up the bot set for itself (`Cmd::FollowUp`): alerts like a reply, unless it had nothing to say,
     /// and is resumed after a restart as the follow-up it is.
     FollowUp,
-    /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
-    /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
-    Watchdog,
     /// What came of the bot's talks and work (`Cmd::Records`): the bot carries on with it, which alerts like a reply.
     /// `work`: some of it is of the bot's own work, which alerts as a report the user waits for.
     Records { work: bool },
@@ -253,7 +236,7 @@ impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::Watchdog | Self::Own => false,
+            Self::Opening | Self::Own => false,
             Self::FollowUp | Self::Records { .. } => true,
         }
     }
@@ -262,7 +245,7 @@ impl HostTurn {
     pub(super) fn alerts(self) -> bool {
         match self {
             Self::Opening => false,
-            Self::FollowUp | Self::Watchdog | Self::Records { .. } | Self::Own => true,
+            Self::FollowUp | Self::Records { .. } | Self::Own => true,
         }
     }
 
@@ -271,7 +254,6 @@ impl HostTurn {
         match self {
             Self::Opening | Self::Records { .. } => TurnSource::Host,
             Self::FollowUp => TurnSource::FollowUp,
-            Self::Watchdog => TurnSource::Watchdog,
             Self::Own => TurnSource::Agent,
         }
     }

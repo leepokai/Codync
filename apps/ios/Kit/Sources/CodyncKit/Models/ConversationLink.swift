@@ -12,6 +12,10 @@ public struct ConversationLink: Codable, Hashable, Sendable {
     public var name: String
     /// The bot on this computer whose mark the other side shows (a thread's is its bot's).
     public var bot: String?
+    /// Each of the others on a page of three or more.
+    public var with: [Asked]?
+    /// The page is a group the user made: `name` is the group's.
+    public var group: Bool?
     /// The outside app whose thread the other side is.
     public var app: MCPSender?
     public var topic: String?
@@ -33,6 +37,23 @@ public struct ConversationLink: Codable, Hashable, Sendable {
         self.state = state
         self.work = work
         self.brought = brought
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let old = OldHostLink(from: decoder)
+        id = try c.decodeIfPresent(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        bot = try c.decodeIfPresent(String.self, forKey: .bot)
+        with = try c.decodeIfPresent([Asked].self, forKey: .with)
+        group = try c.decodeIfPresent(Bool.self, forKey: .group)
+        app = try c.decodeIfPresent(MCPSender.self, forKey: .app)
+        topic = try c.decodeIfPresent(String.self, forKey: .topic)
+        state = try c.decodeIfPresent(String.self, forKey: .state) ?? old.state?.rawValue
+        level = try c.decodeIfPresent(String.self, forKey: .level)
+        work = try c.decodeIfPresent(Bool.self, forKey: .work)
+        brought = try c.decodeIfPresent(Bool.self, forKey: .brought)
+        words = try c.decodeIfPresent(String.self, forKey: .words)
     }
 
     /// A talk that is over and brought nothing here goes into the one line such talks in a row fold into.
@@ -87,6 +108,11 @@ public struct ConversationCapsule: Equatable, Sendable {
     /// The computer it is on, when not this one.
     public let place: String?
     public let app: String?
+    /// Those it names on a page of three or more, each with how it stands, and how many more there are.
+    public let several: [Asked]
+    public let more: Int
+    /// "3/5" where not all are named: how many have answered.
+    public let count: String?
     public let topic: String?
     /// How it stands, a phrase to look up.
     public let state: String?
@@ -97,6 +123,9 @@ public struct ConversationCapsule: Equatable, Sendable {
     public let failed: Bool
     public let level: HeldLevel?
 
+    /// The most it names.
+    private static let names = 3
+
     /// `page`: the conversation itself, for a card there that waits on the user.
     public init(_ link: ConversationLink, page: Bot?) {
         let round = link.state.flatMap(RoundState.init)
@@ -106,9 +135,16 @@ public struct ConversationCapsule: Equatable, Sendable {
         app = link.app?.label
         topic = link.topic
         attention = round == .waiting && (page?.waiting ?? 0) > 0
-        waiting = round == .waiting && !attention
+        let with = link.with ?? []
+        several = Array(with.prefix(Self.names))
+        more = max(0, with.count - Self.names)
+        let answered = with.count { $0.stands != nil && $0.stands != .waiting }
+        count = more > 0 ? "\(answered)/\(with.count)" : nil
+        // Each of several says how it stands, so of all of them only what none of them says.
+        let said = !with.isEmpty && round != .stopped
+        waiting = round == .waiting && !attention && !said
         failed = round == .failed
-        state = attention ? "Waiting for you" : round?.label
+        state = attention ? "Waiting for you" : said ? nil : round?.label
         level = link.level.flatMap(HeldLevel.init)
     }
 }

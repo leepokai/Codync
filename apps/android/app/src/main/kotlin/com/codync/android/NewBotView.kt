@@ -70,7 +70,7 @@ import com.codync.android.design.*
         else ChoiceGrid(8.dp) {
             for (bot in bots) MemberTile(bot, state.bots, bot.id in members) { members = if (bot.id in members) members - bot.id else members + bot.id }
         }
-        Text(tr("Everyone answers in turn unless you @mention someone."), style = Type.caption, color = Palette.tertiary)
+        Text(tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."), style = Type.caption, color = Palette.tertiary)
     }
 }
 

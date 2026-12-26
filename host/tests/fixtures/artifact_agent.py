@@ -29,6 +29,8 @@ def prompt(message):
     cwd = Path(session['cwd'])
     text = params['prompt'][0]['text']
     (cwd / 'last-prompt.txt').write_text(text)
+    # In a group the prompt has the messages before too: only the newest asks for something.
+    text = text.rsplit('<room_message', 1)[-1]
     tool = next(server for server in session['mcpServers'] if server['name'] == 'chat')
     with subprocess.Popen([tool['command'], *tool['args']], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=os.environ.copy()) as mcp:
         sequence = 0

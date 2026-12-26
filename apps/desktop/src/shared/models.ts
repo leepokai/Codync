@@ -148,6 +148,8 @@ export interface Bot {
   status: BotStatus | string
   activity: string
   startedAt?: number | null
+  /** A group or a conversation: who is answering there now, or still to. */
+  answering: Answering[]
   workingChat?: string | null
   /** Its box (`work.ts`): the live and waiting tasks in dispatch order, then those ended in the last day; none from
    * a host before the box. */
@@ -223,7 +225,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
-    conversation: raw.conversation ? { topic: raw.conversation.topic, counterparts: raw.conversation.counterparts, peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
+    conversation: raw.conversation ? { topic: raw.conversation.topic, sides: raw.conversation.sides, peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
     avatarColor: raw.avatarColor ?? 'blue',
@@ -297,6 +299,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     status: botStatus(raw.status),
     activity: raw.activity ?? '',
     startedAt: raw.startedAt ?? null,
+    answering: raw.answering ?? [],
     workingChat: raw.workingChat ?? null,
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
@@ -596,12 +599,29 @@ export interface ConnectionRequest {
  * `peer` is the other side when it isn't on this computer, `label` its name apart from `place`, the computer it is on. */
 export interface Conversation {
   topic?: string | null
-  counterparts?: Record<string, string>
+  /** Who talks there, in order, each named as the others may see it (a title the host hides never shows). */
+  sides?: Party[]
   peer: { id: string; name: string; label?: string; place?: string } | null
   /** The level its side session here runs at now: allow | auto | ask. */
   level: string | null
   /** The members that are threads, which no list shows. */
   threads: { id: string; taskId: string; title: string; botId: string }[]
+}
+
+/** A side of a conversation or a member of a group, as a page names it; `bot` is the bot on this computer whose mark it has. */
+export interface Party { id: string; name: string; bot?: string }
+
+/** One that was asked and how its answer stands; no `state` for a side that wasn't asked. */
+export interface Asked extends Omit<Party, 'name'> { name?: string; state?: RoundState }
+
+/** One with a turn in a group or a conversation now (`working`), or still to answer there. */
+export interface Answering extends Party {
+  working: boolean
+  /** It answers last, once it has read the others. */
+  sumsUp: boolean
+  activity?: string
+  startedAt?: number | null
+  needsYou?: boolean
 }
 
 /** Where a round of a conversation, or work that was handed out, stands: one set of words on every client. */
@@ -615,6 +635,10 @@ export interface ConversationLink {
   name: string
   /** The bot on this computer whose mark the other side shows (a thread's is its bot's). */
   bot?: string
+  /** Each of the others on a page of three or more. */
+  with?: Asked[]
+  /** The page is a group the user made: `name` is the group's. */
+  group?: boolean
   /** The outside app whose thread the other side is. */
   app?: { label: string }
   topic?: string | null
@@ -645,8 +669,8 @@ export interface RoundInfo {
 /** notice: what a side of a page handed on to its own chat or thread, where it did. */
 export interface Conclusion {
   home: string
-  /** Its side, by name. */
-  to: string
+  /** Its side, by name; none when the host doesn't say. */
+  to?: string | null
   topic?: string | null
   text: string
   level: string
@@ -825,6 +849,10 @@ export interface EntryData {
   network?: NetworkRequest
   /** An additive notice card; older clients still display its text. Its `status` is a `DecisionStatus`. */
   decision?: boolean
+  /** A bot's message that asks others there: whom, each with how it stands. */
+  request?: { to: Asked[] }
+  /** A bot wrote it in a group from its own chat, not in a turn there. */
+  fromChat?: boolean
   /** What the bot asks the user to choose (`request_decision`). */
   question?: string
   /** decision: the choices, in the order the bot offered them. */
@@ -833,6 +861,9 @@ export interface EntryData {
   recommended?: number | null
   /** decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too. */
   ownWords?: boolean
+  /** decision: a bot's side put it up in a conversation: that conversation's id. In the bot's own chat it is the copy of
+   * that card, and `name` is whom the conversation is with. */
+  page?: { id: string; name?: string }
   /** decision: answered, but the agent hasn't read the answer yet: why (the host's word for it; the card only says that it
    * waits). */
   answerWaits?: string
@@ -872,10 +903,8 @@ export interface EntryData {
    * the outside app that started it, `titleHidden`: `title` is the host's stand-in and isn't shown. agent, in a
    * conversation between bots: the author's thread that asked, `botId` the bot whose work it is. */
   fromThread?: { taskId: string; title: string; botId?: string; ended?: boolean; titleHidden?: boolean; app?: { label: string } }
-  /** user, in a thread: the chat passed it on. */
+  /** user, in a thread: the chat passed it on, or an answer to what the thread asked came back. */
   relay?: boolean
-  /** user, in a thread: another bot's answer to what the thread asked it. */
-  botReply?: boolean
   /** user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); none when it wasn't. */
   held?: string
   /** user: the outside app that wrote it over MCP (host `work::external`). */

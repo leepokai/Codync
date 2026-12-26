@@ -20,7 +20,7 @@ export function ConclusionCard({ conclusion: { to, level, text, foldable } }: { 
           <Text size="headline" weight="semibold">{tr('Conclusion')}</Text>
         </HStack>
         <HStack wrap className="conclusion-card-line">
-          <Text size="footnote" tone="secondary">→ {to}</Text>
+          {to ? <Text size="footnote" tone="secondary">→ {to}</Text> : null}
           <LevelMark level={level} />
         </HStack>
       </VStack>

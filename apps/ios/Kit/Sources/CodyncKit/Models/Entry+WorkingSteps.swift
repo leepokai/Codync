@@ -39,6 +39,12 @@ public extension Entry {
         return out
     }
 
+    /// What the side `one` of a group has done in the turn it is in.
+    static func steps(of one: Answering, in entries: [Entry]) -> [Entry] {
+        guard let since = one.startedAt else { return [] }
+        return entries.filter { $0.data.author == one.id && $0.createdAt >= since && $0.isWorkingStep }
+    }
+
     /// What the running turn has done so far, in order; a queued message already holds the next turn.
     static func workingSteps(_ entries: [Entry]) -> [Entry] {
         let turn = entries.filter { $0.data.status != "queued" }.map(\.turn).max()

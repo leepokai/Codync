@@ -14,7 +14,23 @@ pub(super) struct Fixture {
 
 /// `from`'s running turn `turn` asks this computer's bot `to`.
 pub(super) fn ask(hub: &Arc<Hub>, from: &str, turn: &str, to: &str, text: &str) -> Result<Value> {
-    ask_bot(hub, &visible_bot(hub, from)?, turn, to, text)
+    check_message(text)?;
+    let source = visible_bot(hub, from)?;
+    if let (true, Some(thread)) = (from == to, asks::asking(hub, turn)) {
+        return ask_own_bot(hub, &source, &thread, turn, text);
+    }
+    let page = conversation::at(hub, turn);
+    let target = here(hub, from, turn, to, page.as_ref())?.expect("a bot here");
+    ensure!(target.id != source.id, "a bot cannot message itself");
+    let page = page.filter(|page| page.members.contains(&target.id));
+    ask_on(hub, &source, turn, &[(to, target)], page.as_ref(), text).pop().expect("one recipient").1
+}
+
+/// [`send`] of `message`, which names one recipient: what came of it.
+pub(in crate::chat) async fn send_one(hub: &Arc<Hub>, from: &str, turn: &str, message: Message<'_>) -> Result<Value> {
+    let Message { to, text, reply_to } = message;
+    let to = [to];
+    send(hub, from, turn, ToBots { to: &to, group: None, text, reply_to }).await?.pop().expect("one recipient").1
 }
 
 impl Fixture {
@@ -173,7 +189,7 @@ impl Fixture {
 
     /// The user's Stop in the request's conversation.
     pub(super) fn stop(&self, receipt: &Value) {
-        crate::chat::group::stop(&self.hub, &self.conversation(receipt));
+        rounds::stop(&self.hub, &self.conversation(receipt));
     }
 
     /// The user answers the card waiting in the request's conversation.
@@ -371,11 +387,16 @@ async fn an_answer_sent_with_send_message_is_the_reply() {
     let turn = chats::id(&f.conversation(&receipt), "b");
     f.until(|| f.hub.runtime(&turn).lane.is_some()).await;
     let wrong = Message { to: "a", text: "x", reply_to: Some("nope") };
-    let wrong = send(&f.hub, "b", &turn, wrong).await.unwrap_err().to_string();
+    let wrong = send_one(&f.hub, "b", &turn, wrong).await.unwrap_err().to_string();
     assert!(wrong.contains("no open request nope"), "{wrong}");
     f.submit(&f.conversation(&receipt), "b").await;
+    // Hidden meanwhile, it asks nobody, and still answers.
+    let mut hidden = visible_bot(&f.hub, "b").unwrap();
+    hidden.hidden = true;
+    f.hub.store.save_bot(&hidden).unwrap();
+    assert!(send_one(&f.hub, "b", &turn, Message { to: "c", text: "x", reply_to: None }).await.is_err());
     let answer = Message { to: "a", text: "two findings", reply_to: None };
-    assert_eq!(send(&f.hub, "b", &turn, answer).await.unwrap()["state"], "answered");
+    assert_eq!(send_one(&f.hub, "b", &turn, answer).await.unwrap()["state"], "answered");
     std::fs::write(f.dir.join("b/release"), "").unwrap();
     f.until(|| f.ended(&receipt, "answered") && f.heard("a", 1)).await;
     assert_eq!(f.finals("a"), ["Relayed: two findings"]);
@@ -956,8 +977,9 @@ fn working_threads(f: &Fixture, threads: &[(&str, Option<&str>)]) {
         let thread = BotConfig { id: (*id).into(), thread_of: Some("a".into()), ..bot.clone() };
         f.hub.store.save_bot(&thread).unwrap();
         let mut task = json!({"id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": 0,
-            "startedAt": 1, "thread": id, "source": {"kind": "user"}});
+            "startedAt": 1, "thread": id, "source": {"kind": "bot"}});
         if let Some(app) = app {
+            task["source"] = json!({"kind": "user"});
             task["startedBy"] = json!({"client": app, "label": app, "level": "allow", "from": format!("app:{app}")});
         }
         task
@@ -972,31 +994,38 @@ fn told(f: &Fixture, id: &str) -> Vec<Value> {
     history.into_iter().filter(|e| e.kind == EntryKind::User.as_str()).map(|e| e.data).collect()
 }
 
-/// A thread's question answered by a turn that read stricter words of the same round: the answer goes back at their
-/// level, not at the question's own. One answered before they came goes back as it was asked.
+/// The running turn of `a`'s thread `thread-u` asks its bot `text`.
+fn asks_own_bot(f: &Fixture, text: &str) -> Result<Value> {
+    ask(&f.hub, "a", "thread-u", "a", text)
+}
+
+/// Two questions of a thread in one round, the second answered by a turn that read stricter words there: its fork reads
+/// both at once, and the thread has them once, held as the stricter one.
 #[tokio::test]
-async fn an_answer_to_a_threads_question_carries_what_its_turn_read() {
-    use crate::chat::work::ask_chat;
+async fn the_answers_to_a_threads_questions_come_together_and_carry_what_their_turns_read() {
     let f = Fixture::new();
     f.careful("a");
     working_threads(&f, &[("thread-u", None)]);
     let talk = conversation::handed(&f.hub, "a", "thread-u", "thread-u").unwrap();
-    ask_chat::ask(&f.hub, "thread-u", &json!({"question": "BLOCK which one?"})).await.unwrap();
+    asks_own_bot(&f, "BLOCK which one?").unwrap();
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("BLOCK which one?"))).await;
     let held = json!({"text": "from outside", "final": true, "author": "thread-u", "level": "ask"});
     f.hub.add_entry(&Lane::main(&talk.id), EntryKind::Agent, 1, &held).unwrap();
-    ask_chat::ask(&f.hub, "thread-u", &json!({"question": "and which tag?"})).await.unwrap();
+    asks_own_bot(&f, "and which tag?").unwrap();
     f.release("a");
-    f.until(|| told(&f, "thread-u").len() == 2).await;
-    let answers = told(&f, "thread-u");
-    let levels: Vec<_> = answers.iter().map(|answer| &answer["level"]).collect();
-    assert_eq!(levels, [&Value::Null, &json!("ask")], "{answers:?}");
-    // One capsule a round: the newest answer's. The thread shows where each was said; said there once, by the side that
-    // answered.
-    assert_eq!(answers.iter().filter(|a| a["removed"] != true).count(), 1, "{answers:?}");
-    assert!(answers.iter().all(|a| a["text"] == "reply: group" && a["conversation"]["id"] == talk.id), "{answers:?}");
+    f.until(|| !rounds::waits(&f.hub, "thread-u") && f.settled(&talk.id)).await;
+    let heard = told(&f, "thread-u");
+    let words = heard.iter().map(|data| data["told"].to_string()).collect::<String>();
+    for asked in ["BLOCK which one?", "and which tag?"] {
+        assert_eq!(words.matches(asked).count(), 1, "{asked}: {heard:?}");
+    }
+    assert_eq!(heard.last().unwrap()["level"], "ask", "{heard:?}");
+    assert!(heard.iter().all(|data| data["conversation"]["id"] == talk.id), "{heard:?}");
+    let capsules = heard.iter().filter(|data| data["removed"] != true).count();
+    assert_eq!(capsules, 1, "one a round: {heard:?}");
     let said = f.hub.store.history(&talk.id, i64::MAX, 50).unwrap();
-    assert_eq!(said.iter().filter(|e| e.data["text"] == "reply: group").count(), 2, "{said:?}");
+    let answers = said.iter().filter(|e| e.data["text"] == "reply: group" && e.data["author"] == "a").count();
+    assert_eq!(answers, 2, "said there once each, by the side that answered: {said:?}");
     f.shutdown().await;
 }
 
@@ -1004,13 +1033,12 @@ async fn an_answer_to_a_threads_question_carries_what_its_turn_read() {
 /// ends the wait, also for a question that hadn't begun.
 #[tokio::test]
 async fn a_threads_question_outlasts_the_pages_patience() {
-    use crate::chat::work::ask_chat;
     let f = Fixture::new();
     f.hub.rounds.set_wait(Duration::from_millis(50));
     working_threads(&f, &[("thread-u", None), ("thread-v", None)]);
     let talk = conversation::handed(&f.hub, "a", "thread-u", "thread-u").unwrap();
     f.hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "go on"})).unwrap();
-    ask_chat::ask(&f.hub, "thread-u", &json!({"question": "BLOCK which one?"})).await.unwrap();
+    asks_own_bot(&f, "BLOCK which one?").unwrap();
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("BLOCK which one?"))).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(rounds::waits(&f.hub, "thread-u"), "its question is still being answered");
@@ -1018,21 +1046,21 @@ async fn a_threads_question_outlasts_the_pages_patience() {
     f.release("a");
     f.until(|| !rounds::waits(&f.hub, "thread-u")).await;
     let words: Vec<Value> = told(&f, "thread-u").iter().map(|d| d["text"].clone()).collect();
-    assert_eq!(words, ["reply: group"]);
+    assert_eq!(words, ["a answered your message (\"BLOCK which one?\"):\n\nreply: group"]);
 
     // Two questions, the second queued behind the first as the user stops the conversation.
     std::fs::remove_file(f.dir.join("a/release")).unwrap();
     let before = f.prompts_of("a").len();
-    ask_chat::ask(&f.hub, "thread-u", &json!({"question": "BLOCK again?"})).await.unwrap();
+    asks_own_bot(&f, "BLOCK again?").unwrap();
     f.until(|| f.prompts_of("a").len() > before).await;
-    ask_chat::ask(&f.hub, "thread-u", &json!({"question": "and this?"})).await.unwrap();
+    asks_own_bot(&f, "and this?").unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(rounds::waits(&f.hub, "thread-u"));
-    crate::chat::group::stop(&f.hub, &talk.id);
+    rounds::stop(&f.hub, &talk.id);
     f.until(|| !rounds::waits(&f.hub, "thread-u") && f.settled(&talk.id)).await;
     assert!(!f.prompts_of("a").iter().any(|p| p.contains("and this?")), "it never began");
     let last = told(&f, "thread-u").last().unwrap()["text"].to_string();
-    assert!(last.contains("no answer comes"), "{last}");
+    assert!(last.contains("Cancelled before execution"), "{last}");
     f.shutdown().await;
 }
 
@@ -1055,7 +1083,7 @@ async fn a_report_the_fork_says_nothing_to_comes_home() {
         level: None,
         stayed_done: false,
         at: 0,
-        question: None,
+        from: crate::chat::work::AskedFrom::default(),
     };
     let mut tasks: Value = serde_json::from_str(&f.hub.store.kv_get("work.a").unwrap()).unwrap();
     tasks[0]["status"] = json!("done");
@@ -1098,7 +1126,7 @@ async fn a_report_comes_home_though_its_thread_works_on() {
             level: None,
             stayed_done: false,
             at: 0,
-            question: None,
+            from: crate::chat::work::AskedFrom::default(),
         };
         let tasks = [&[task(id, "done", Some(&report))], others].concat();
         f.hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
@@ -1170,7 +1198,7 @@ async fn an_answer_goes_back_only_as_far_as_the_row_that_way_lets_it() {
     f.hub.spawn_bot(y.clone());
     f.hub.team.start_turn("thread-x", 0);
     let told_y = ThreadTold { text: "BLOCK hello", level: Access::Allow, lead: "BLOCK hello".into(), name: "y".into() };
-    let id = tell_thread(&f.hub, &x, &y, told_y).unwrap();
+    let id = tell_thread(&f.hub, (&x, &x.id), &y, told_y).unwrap();
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("BLOCK hello"))).await;
 
     let question = f.question(&json!({"requestId": id}));
@@ -1197,8 +1225,7 @@ async fn an_answer_goes_back_only_as_far_as_the_row_that_way_lets_it() {
     f.release("a");
     f.until(|| !rounds::waits(&f.hub, "thread-x")).await;
     let heard = told(&f, "thread-x");
-    assert!(heard.iter().all(|d| d.get("conversation").is_none()), "no way to the answer it didn't get: {heard:?}");
-    let words = heard.iter().map(|d| d["text"].to_string()).collect::<Vec<_>>().join("\n");
+    let words = heard.iter().map(|d| format!("{} {}", d["text"], d["told"])).collect::<Vec<_>>().join("\n");
     assert!(words.contains("no answer comes"), "{words}");
     assert!(!words.contains("reply:") && !words.contains("nothing to add"), "{words}");
     f.shutdown().await;
@@ -1234,7 +1261,7 @@ async fn stopping_the_conversation_leaves_an_unread_answer_where_it_was_given() 
     f.until(|| f.prompts_of("a").len() == 1).await;
     let receipt = ask(&f.hub, "a", &chats::id(&page, "a"), "c", "ping").unwrap();
     f.until(|| f.ended(&receipt, "answered")).await;
-    crate::chat::group::stop(&f.hub, &page);
+    rounds::stop(&f.hub, &page);
     let stopped = || !f.hub.runtime(&chats::id(&page, "a")).turn_runs();
     f.until(|| f.settled(&page) && f.unheard().is_empty() && stopped()).await;
     tokio::time::sleep(Duration::from_millis(300)).await;

@@ -93,15 +93,15 @@ threads then run outside the sandbox at their level, with the same servers and t
 A thread keeps the level it was started at, which is also its own ceiling. Actions that steer, stop or answer cards on
 a thread still require the thread's level to be at or below the caller's (`threads::resolve_to_act`). `send_message` to
 `thread:<taskId>` reaches any visible thread under `min(caller level, recipient mode)`, framed as `<outside_app>` (refused
-`cant_hold` when the recipient's agent cannot hold that ceiling): into a thread the caller started, stamped with
-`data.mcp` and `data.level`; any other answers from a side session held to that level
-([who answers](conversations.md#an-outside-party-and-a-thread)). How
+`cant_hold` when the recipient's agent cannot hold that ceiling): a side session of the thread answers,
+held to that level ([who answers](conversations.md#an-outside-party-and-a-thread)). `thread_update` puts words into a
+thread the caller started, stamped with `data.mcp` and `data.level`. How
 each level is reached and what runs at which level, with examples: [permissions](../architecture/permissions.md). **Approval cards are never answered through MCP**:
 `thread_pending` lists them so the app can tell the user, but only choice cards (`decision`) can be answered.
 
 ## Tools
 
-`worker_capabilities`, `thread_list`, `thread_launch`, `thread_wait`, `thread_read`, `thread_steer`,
+`worker_capabilities`, `thread_list`, `thread_launch`, `thread_update`, `thread_wait`, `thread_read`, `thread_steer`,
 `thread_interrupt`, `thread_pending`, `routine_list`, `routine_run`, `workflow_list` and `workflow_run`, and
 `send_message` to `thread:<taskId>` (`thread_send` before 2.65.0:
 [callers that still use it](../reference/compatibility.md#outside-agents-tools)). Schemas are in `control/schema.rs`, and
@@ -111,15 +111,17 @@ each level is reached and what runs at which level, with examples: [permissions]
   writes the owner's work (routines and workflows run with the bot's own setup, so they need Allow). `send_message` is
   classed by its recipient: a thread is a thread write and needs the `threads` scope, a bot goes by the messaging tools'
   rules, so an app let do one can't do the other through it.
-- **Writing to a thread** (`control/threads/send.rs`): `now` has a working thread read it at its next step, `intent:
-  "resume"` has an ended one work again, both only for threads the caller started. An option that does nothing for the
-  recipient (`now` or `clientRequestId` for a bot, `replyTo` for a thread) is refused, never ignored.
+- **Writing to a thread** (`control/threads/send.rs`): `send_message` asks its side session, and `thread_update {thread,
+  text, title?}` changes the work of one the caller started, as [the bot's `update_task`](work/updates.md) does: a working
+  one reads it at its next step, an ended one takes its work up again. An option that does nothing for the recipient
+  (`clientRequestId` for a bot, `replyTo` for a thread) is refused, never ignored. `thread_steer`'s `retry` refuses work
+  the user stopped.
 - **Order of checks** (`control::call`): the principal is live → rate limit (60 calls a minute per app, and per session
   for sessions on this computer without a token; first so a flood costs nothing) → level ceiling → read-only refusal → class and scope → bot, folder and no-bot
   allowances → the tool.
 - **Refusals** carry a code: `capability_denied`, `mode_escalation_denied`, `cant_hold`, `not_found` (also for a thread the
   caller can't see, including one on a bot it may no longer use: hidden, or out of its bots or the cloud's reach), `invalid_request`, `rate_limited`, `revoked`, `expired`.
-- **Idempotency**: `thread_launch`, `send_message` to a thread, `routine_run` and `workflow_run` take `clientRequestId`. The same
+- **Idempotency**: `thread_launch`, `thread_update`, `send_message` to a thread, `routine_run` and `workflow_run` take `clientRequestId`. The same
   id from the same principal and tool returns the first result with `replayed: true` (kept 7 days: an older one counts as
   never made, even before a newer write sweeps it away).
 - **The owner's work**: a routine's run can only be moved first (`thread_steer` `first`);

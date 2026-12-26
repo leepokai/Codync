@@ -23,6 +23,7 @@ class TalkLinesTest {
         when (item) {
             is ChatItem.Conversation -> item.entry.id
             is ChatItem.Talks -> item.entries.map { it.id }.toString()
+            is ChatItem.Steps -> item.id
             is ChatItem.Message -> "message ${item.entry.id}"
             is ChatItem.Separator -> "—"
             is ChatItem.Pending -> error("unexpected $item")

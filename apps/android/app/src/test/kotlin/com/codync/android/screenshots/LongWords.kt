@@ -29,10 +29,10 @@ internal object LongWords {
     /** Whether the story is told in them. */
     val areTold get() = added.isNotEmpty()
 
-    /** What a computer says, as the app hears it. A map of texts (a conversation's counterparts) keeps its field's kind for its values. */
+    /** What a computer says, as the app hears it. */
     fun of(said: JsonElement, field: String = ""): JsonElement = when {
         added.isEmpty() -> said
-        said is JsonObject -> JsonObject(said.mapValues { (name, value) -> of(value, if (field == "counterparts") field else name) })
+        said is JsonObject -> JsonObject(said.mapValues { (name, value) -> of(value, name) })
         said is JsonArray -> JsonArray(said.map { of(it, field) })
         said is JsonPrimitive && said.isString -> JsonPrimitive(of(said.content, field))
         else -> said

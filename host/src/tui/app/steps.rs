@@ -98,7 +98,12 @@ impl App {
     /// details are on.
     pub(super) fn toggle_steps(&mut self) {
         let Some(bot) = self.bot().filter(|b| self.shows_activity(b)) else { return };
-        let Some(turn) = running_turn(&self.lane(&bot.id)) else { return };
+        let Some(turn) = (match bot.answering.as_slice() {
+            [] => running_turn(&self.lane(&bot.id)),
+            several => several.iter().filter(|one| one.working).filter_map(|one| one.started_at).max(),
+        }) else {
+            return;
+        };
         if !super::super::details::enabled() {
             self.flash("Turn on Show thinking details (^k) to unfold the steps");
             return;

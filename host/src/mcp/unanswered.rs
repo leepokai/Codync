@@ -59,9 +59,10 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
         (Server::Chat, "start_dev_server" | "stop_dev_server") => "list_dev_servers shows whether it was done.",
         // Words to a thread, a chat or another bot.
         (Server::Team, _) => "It can't be checked: don't send it again unless you know it didn't arrive.",
-        (Server::Chat, "add_task" | "steer_task" | "open_plan" | "save_plan" | "propose_start_work") => {
-            "work_status shows your tasks: check it before calling again."
-        }
+        (
+            Server::Chat,
+            "add_task" | "update_task" | "steer_task" | "open_plan" | "save_plan" | "propose_start_work",
+        ) => "work_status shows your tasks: check it before calling again.",
         // A clientRequestId makes a thread's message safe to repeat; thread_list shows a status, not the words sent.
         (Server::Network, "send_message") => {
             "read_replies lists your requests still running: check it before sending again. To a thread, calling it \

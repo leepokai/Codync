@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.Answering
 import com.codync.android.core.compactCount
 import com.codync.android.core.Entry
 import com.codync.android.design.*
@@ -33,6 +34,28 @@ internal fun workingSteps(entries: List<Entry>): List<Entry> {
     val turn = entries.filter { it.status != "queued" }.maxOfOrNull { it.turn }
     return entries.filter { it.turn == turn && it.isWorkingStep }
 }
+
+/** What the side [one] of a group has done in the turn it is in. */
+internal fun stepsOf(one: Answering, entries: List<Entry>): List<Entry> {
+    val since = one.startedAt ?: return emptyList()
+    return entries.filter { it.author == one.id && it.createdAt >= since && it.isWorkingStep }
+}
+
+/** What led to each answer of a group's or a page's [entries], by the answer's id. Several work at once, so what lies
+ *  between two answers may be anyone's; the steps of a turn that ended without an answer are left out. A message that asks
+ *  somebody on the way is in no turn of its side's, and leaves that turn's steps for its answer. */
+internal fun stepsByAnswer(entries: List<Entry>): Map<String, List<Entry>> {
+    val led = mutableMapOf<Pair<String, Long>, MutableList<Entry>>()
+    val out = mutableMapOf<String, List<Entry>>()
+    for (entry in entries) {
+        val turn = (entry.author ?: continue) to entry.turn
+        if (entry.isWorkingStep) led.getOrPut(turn) { mutableListOf() } += entry
+        else if (entry.kind == "agent" && entry.isChat) led.remove(turn)?.let { out[entry.id] = it }
+    }
+    return out
+}
+
+private val Entry.author: String? get() = data.text("author")
 
 /** Steps with each subagent's steps right under the call that launched it (`parent`, in the same turn), `depth`
  *  deeper. A step whose launch isn't among them stays where it is. */

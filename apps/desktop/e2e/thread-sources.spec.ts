@@ -22,7 +22,7 @@ async function launchThread(page: Page, mcpToken: string, botId: string, title: 
   const { thread } = await api<{ thread: { taskId: string } }>(page, 'agentCall', call(mcpToken, 'thread_launch', launch))
   await openPage(page, 'Threads')
   await page.locator(`[data-thread-row="${title}"]`).click()
-  return `thread:${thread.taskId}`
+  return { botId, taskId: thread.taskId }
 }
 
 async function app(page: Page, label: string, access: string) {
@@ -54,13 +54,12 @@ test("an outside app's message is a quote that names the app, and says when its 
     const cursor = await app(page, `Cursor ${stamp}`, 'allow')
     made.push(cursor.client.id)
     botId = await bypassBot(page, `Sources e2e ${stamp}`)
-    const to = await launchThread(page, cursor.token, botId, `Fix login ${stamp}`)
+    const thread = await launchThread(page, cursor.token, botId, `Fix login ${stamp}`)
     await expect(page.locator('.transcript')).toContainText('same session')
     const quote = (text: string) => page.locator('.chat-row', { has: page.locator('.work-thread-quote', { hasText: text }) })
 
-    await api(page, 'agentCall', call(cursor.token, 'send_message', {
-      to, text: 'PERMISSION PERM_ALWAYS renamed', intent: 'resume', accessLimit: 'ask',
-    }))
+    const update = (words: Record<string, string>) => api(page, 'agentCall', call(cursor.token, 'thread_update', { ...thread, ...words }))
+    await update({ text: 'PERMISSION PERM_ALWAYS renamed', accessLimit: 'ask' })
     const held = quote('PERM_ALWAYS renamed')
     await expect(held).toContainText(`From Cursor ${stamp}`)
     await expect(held).toContainText('Held to Ask for this turn')
@@ -72,9 +71,18 @@ test("an outside app's message is a quote that names the app, and says when its 
     await card.getByRole('button', { name: 'Allow', exact: true }).click()
 
     await expect(page.locator('.transcript')).toContainText('approved')
-    await api(page, 'agentCall', call(cursor.token, 'send_message', { to, text: 'the changelog is out', intent: 'resume' }))
+    await update({ text: 'the changelog is out', title: `Fix login and docs ${stamp}` })
     await expect(quote('the changelog is out')).toContainText(`From Cursor ${stamp}`)
     await expect(quote('the changelog is out')).not.toContainText('Held to')
+
+    // Its title follows the work everywhere, and opens what the app asked, with its name on each word.
+    await expect(page.locator(`[data-thread-row="Fix login and docs ${stamp}"]`)).toBeVisible()
+    await page.getByRole('button', { name: `Fix login and docs ${stamp}, view details` }).click()
+    const words = page.getByRole('dialog')
+    await expect(words.getByTestId('task-brief')).toContainText(`Fix login ${stamp}`)
+    await expect(words.getByTestId('task-later')).toContainText(`Cursor ${stamp}`)
+    await expect(words.getByTestId('task-later')).toContainText('the changelog is out')
+    await page.screenshot({ path: test.info().outputPath('details.png') })
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     for (const id of made) await api(page, 'mcpClientRevoke', { id }).catch(() => {})
@@ -99,9 +107,9 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     await expect(row).toHaveCount(0)
     await expect(page.locator('.transcript')).not.toContainText('Only here')
     await api(page, 'send', { botId, text: `ADD Keep redirect ${stamp}|CHATQ:Keep redirect?;` })
-    // The work with its report. The question's talk brought the chat nothing, and folds away.
+    // The work with its report, whose page has the question too: it makes no line of its own.
     await expect(row).toHaveText([`Keep redirect ${stamp}· Done`], { timeout: 20_000 })
-    await expect(page.locator('.transcript .fold-line-toggle')).toHaveText('1 more talk')
+    await expect(page.locator('.transcript .fold-line-toggle')).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('asked.png') })
     await row.click()
     // There the question is the thread's, under its own title; that leads on to the thread.
@@ -144,7 +152,8 @@ test("a thread that asks another bot is named over its question in the bots' con
     await page.screenshot({ path: test.info().outputPath('asker.png') })
 
     // From the other bot's chat too, where the thread isn't beside it. Once answered, it has folded away there.
-    await expect(asked).toContainText('Answered', { timeout: 60_000 })
+    // The answer comes as a capsule of its own, for a moment beside the one it takes the place of.
+    await expect(asked.last()).toContainText('Answered', { timeout: 60_000 })
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: reviewer }).click()
     await openTalk(page.locator('.transcript'), title, 'last')
@@ -186,8 +195,8 @@ test("what another thread or bot answers is their conversation's capsule, which 
     await answered(sibling)
     await ask(`bot:${bots[1]}`, 'is the redirect safe?')
     await answered(reviewer)
-    // Its own bot's chat, after the capsule its assignment came in.
-    await ask('coordinator', 'which branch?')
+    // Its own bot, after the capsule its assignment came in.
+    await ask(`bot:${bots[0]}`, 'which branch?')
     await answered(owner)
     await expect(page.locator('.work-thread-quote')).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('answered.png') })

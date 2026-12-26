@@ -1015,7 +1015,7 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
     let help = match (&g.error, g.field) {
         (Some(e), _) => (tr(e), t.red),
         (None, GroupField::Limit(key)) => (tr(limit_text(key).1), t.dim),
-        _ => (tr("Everyone answers in turn unless you @mention someone."), t.dim),
+        _ => (super::transcript::who_answers(), t.dim),
     };
     let width = centered(area, 74, 0).width.saturating_sub(4);
     // A limit's switch stands beside its title, or under it in a narrow window.

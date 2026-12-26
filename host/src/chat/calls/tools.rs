@@ -176,7 +176,7 @@ fn pick<'a>(options: &'a [Value], wanted: &str) -> Option<&'a Value> {
 
 fn stop(hub: &Arc<Hub>, cfg: &BotConfig) -> Result<Value> {
     if cfg.is_group() {
-        crate::chat::group::stop(hub, &cfg.id);
+        crate::chat::rounds::stop(hub, &cfg.id);
     } else {
         hub.stop_bot(&cfg.id)?;
         // Its work in the background too: "stop" on a call means all of it.

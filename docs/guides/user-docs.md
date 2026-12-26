@@ -121,8 +121,10 @@ for every manual page that follows, it stops 125 and catches all 15.
   was modeled on, roadmap and internal investigations.
 - Every claim is checkable against the code or a doc above. Numbers and limits are written as the code has them.
   Security guidance (what the relay sees, loopback-only API, reverse-proxy rules) is exact.
-- MDX: the page's title (its `#` heading) and description live in `pages.ts`, so the file holds only `##` and
-  `###` sections, lists and small tables, no images or components. Never a bare `<`, `{` or `}` in prose: put code,
-  paths and placeholders in backticks. Link pages as `/docs/<slug>`, sections as `/docs/<slug>#<heading-id>`.
+- MDX: the page's title (its `#` heading) and description live in `pages.ts`, so the file holds only `##` and `###`
+  sections, lists and small tables, no images or components. A fenced block marked `answers` is drawn as a picture of
+  who answers in a group (its lines: `web/app/components/who-answers.tsx`) and stays text for AI engines. Never a bare
+  `<`, `{` or `}` in prose: put code, paths and placeholders in backticks. Link pages as `/docs/<slug>`, sections as
+  `/docs/<slug>#<heading-id>`.
 - Check: in `web/`, `npm run check:docs` (CI runs it on every PR) compiles every page, flags any `{…}`
   expression in prose, and checks that every `/docs` link and `#anchor` lands on an existing page and heading; `npm run build` must pass too.

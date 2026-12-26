@@ -152,6 +152,11 @@ pub(super) fn task(store: &Store, bot: &str, id: &str) -> Option<Task> {
     read(&store.archived_task(bot, id).ok().flatten()?)
 }
 
+/// `bot`'s task `id`, in its box or the archive.
+pub(super) fn find(store: &Store, bot: &str, id: &str) -> Option<Task> {
+    tasks::load(store, bot).into_iter().find(|t| t.id == id).or_else(|| task(store, bot, id))
+}
+
 /// The archived task `thread` worked last, of `bot`'s.
 pub(super) fn last_of(store: &Store, bot: &str, thread: &str) -> Option<Task> {
     let all = store.archived_by_thread(bot, thread).ok()?;
@@ -317,7 +322,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
             let own_approval = tasks::keeps_own(&task, &own);
             let runs_on = on.as_ref().map(|on| on.agent.clone());
             let plan = super::plan::row_fields(&hub.store, &task, status);
-            let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
+            let mut row = tasks::row(&task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
             if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
             }

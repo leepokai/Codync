@@ -37,7 +37,7 @@ event box) are the [Names](file-structure.md#names) table's.
  startThread / MCP ────▶ threads: thread bots, each its own actor + agent + session
 ```
 
-A thread's report and its `send_message` to `coordinator` questions go to the bot's side session in their (bot, thread)
+A thread's report and what it asks its own bot with `send_message` go to the bot's side session in their (bot, thread)
 conversation, in the [round](../features/conversations.md#rounds) open there. Once that is over, on a question [while the
 thread works](../features/conversations/rounds.md#while-a-thread-works), what the side session handed on, or else the
 report as it came, is the one turn the chat gets.
@@ -56,11 +56,11 @@ sessions, so a turn anywhere is keyed by a bot id:
   left; its transcript stays. No client lists it as a bot.
 - **A group chat** (`chat/group/chats.rs`, id `groupchat-<group>.<bot>`, `BotConfig::is_group_chat`): the bot's chat
   in one group, one per member and group, answering that group's room turns. It is another chat of the bot's, with
-  its own chat's tools, rules and instructions (`send_message` to `bot:<id>` aside, except in a two-bot conversation: a room talks by @-mention; its messages, files
+  its own chat's tools, rules and instructions (its messages, files
   and artifact cards post in the room), and outside the
   box: no task, no seat ([groups](../features/groups-and-replies.md)). Its session
   [begins as a fork of the chat's](../features/bot-collaboration.md#how-a-conversations-session-begins), a room's too,
-  so it knows that chat and nothing of it is pasted into its turns; one that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) is told it once, ahead of its first message. A two-sided conversation forks each side again in every [round](../features/conversations.md#rounds). Its work tools act on the bot's one box; a task
+  so it knows that chat and nothing of it is pasted into its turns; one that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) is told it once, ahead of its first message. Every page, a group's too, forks each side again in every [round](../features/conversations.md#rounds). Its work tools act on the bot's one box; a task
   it adds reports back to it, and the bot tells the room ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group)).
   Threads and group chats are the bot's side rows (`store::is_side_id`), which no client lists as a bot.
 - **The box of threads without a bot** (`chat/work/plain.rs`): one hidden bot per computer whose threads run an
@@ -79,7 +79,7 @@ Another bot's `send_message` to `bot:<id>` request is not a task: it is a turn o
 what that turn hands to `add_task` is a task of the first row.
 
 The bot sees and steers only its own work (its tasks and runs: `work_status`, `recall_task`,
-`steer_task`, `send_message` to `thread:<taskId>`); a thread the user or an app started is not its.
+`update_task`, `steer_task`, `send_message` to `thread:<taskId>`); a thread the user or an app started is not its.
 
 **Seats.** **Threads at once** (`maxThreads`: 1 to 99, or Unlimited, the default) is a per-bot ceiling on the bot's own work;
 the computer has none. The dispatcher (`dispatch::standings`, one pure function, run whenever the box or a thread
@@ -129,9 +129,9 @@ is answered by a throwaway agent from a snapshot of the chat (`chat/side.rs`: th
 OS sandbox read only, its requests on approval cards the user answers; none where no sandbox holds the agent), outside
 every session. A [group](../features/groups-and-replies.md) has no agent of its own.
 
-## Conversations of two sides
+## Conversations
 
-They run in [rounds](../features/conversations.md#rounds) (`chat/rounds/`), apart from a group's room turns: two tables
+They run in [rounds](../features/conversations.md#rounds) (`chat/rounds/`), as a group does: two tables
 say whose turn it is and what became of each question, so a new host goes on from there. Display copies of
 delegated instructions and reports are never read as messages. What a side session hands on goes to its home's
 records, which its next turn reads ([records](../features/conversations/records.md)).

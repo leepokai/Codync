@@ -294,7 +294,7 @@ impl Hub {
         // ceiling, running its routines and closed to cloud assistants (#715).
         self.end_turn(id);
         self.ceilings.forget(id);
-        crate::chat::group::stop(self, id);
+        crate::chat::rounds::stop(self, id);
         if row.config.is_group() {
             for member in &row.config.members {
                 crate::chat::group::chats::forget(self, id, member);

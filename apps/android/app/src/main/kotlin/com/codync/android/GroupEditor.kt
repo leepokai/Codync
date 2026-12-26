@@ -89,7 +89,7 @@ import com.codync.android.design.*
                     Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { Symbol("plus", size = 18.dp, tint = Palette.secondary) }
                     Text(tr("Add Member"), style = Type.body, color = Palette.secondary)
                 }
-                Text(tr("Everyone answers in turn unless you @mention someone."), Modifier.padding(top = Space.s10), style = Type.caption, color = Palette.tertiary)
+                Text(tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."), Modifier.padding(top = Space.s10), style = Type.caption, color = Palette.tertiary)
             }
             GroupLimits(draft.limits) { draft = draft.copy(limits = it) }
             AnimatedVisibility(state.error != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {

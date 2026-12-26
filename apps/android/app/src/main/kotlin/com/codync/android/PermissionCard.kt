@@ -39,16 +39,18 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Under what a thread put in the chat (its approval or choice card, a file, a voice note, an artifact): that it comes
- * from the bot's work, and which task. Nothing for the chat's own.
+ * Under what came to the chat from elsewhere: a thread's approval or choice card, file, voice note or artifact says it is
+ * the bot's work, and which task; a choice card from a conversation says whom that is with. Nothing for the chat's own.
  */
 @Composable internal fun WorkThreadLine(entry: Entry, modifier: Modifier = Modifier) {
     if (LocalInThread.current != null) return
-    val title = (entry.data["thread"] as? JsonObject)?.let { (it["title"] as? JsonPrimitive)?.contentOrNull }?.takeIf(String::isNotEmpty) ?: return
+    fun named(of: String, by: String) = ((entry.data[of] as? JsonObject)?.get(by) as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotEmpty)
+    val task = named("thread", "title")
+    val name = task ?: named("page", "name") ?: return
     // A clock leads it, as the computer leads "Runs on" (iOS `Label(…, systemImage: "clock")`).
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-        Symbol("clock", size = 14.dp, tint = Palette.tertiary)
-        Text(tr("Work") + " · " + title, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Symbol(if (task != null) "clock" else "bubble.left.and.bubble.right", size = 14.dp, tint = Palette.tertiary)
+        Text(tr(if (task != null) "Work" else "Conversation") + " · " + name, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

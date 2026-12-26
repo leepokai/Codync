@@ -182,11 +182,14 @@ pub(super) fn chosen_line(out: &mut Built, e: &Entry) {
     }
 }
 
-/// Where what a background thread posts in the chat (a card, a file, an artifact) comes from: `Work ·
-/// <its task's title>`; none for the chat's own.
+/// Where what came to the chat from elsewhere is from: `Work · <its task's title>` for what a thread posts there (a card, a
+/// file, an artifact), `Conversation · <whom it is with>` for a choice card from one; none for the chat's own.
 pub(super) fn background_line(e: &Entry) -> Option<String> {
-    let thread = e.data["thread"]["title"].as_str()?;
-    Some(format!("{} · {thread}", tr("Work")))
+    if let Some(thread) = e.data["thread"]["title"].as_str() {
+        return Some(format!("{} · {thread}", tr("Work")));
+    }
+    let with = e.data["page"]["name"].as_str()?;
+    Some(format!("{} · {with}", tr("Conversation")))
 }
 
 /// What a tool call or approval is shown as: its label's sentence, else the agent's own title.
@@ -540,7 +543,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_threads_choice_card_says_where_it_comes_from_and_takes_no_typed_answer() {
+    async fn a_choice_card_from_elsewhere_says_where_it_comes_from_and_takes_no_typed_answer() {
         use serde_json::json;
         let app = crate::tui::app::test_app();
         let bot = Bot::parse(&json!({"id": "a", "name": "Ada"})).expect("a bot with an id parses");
@@ -563,6 +566,8 @@ mod tests {
         assert!(thread[1].contains("Work · Fix login"), "{thread:?}");
         assert!(thread[2].contains("Squash or merge?"), "{thread:?}");
         assert!(!thread.iter().any(|l| l.contains("Something else")), "only a pick answers a thread's card");
+        let (page, _) = card(json!({"page": {"id": "c", "side": "a", "name": "Bo", "card": "d0"}, "ownWords": false}));
+        assert!(page[1].contains("Conversation · Bo"), "{page:?}");
         assert_eq!((own_buttons, thread_buttons), (2, 2), "the options are pressed as on any card");
     }
 

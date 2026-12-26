@@ -199,10 +199,11 @@ pub fn routines_changed(hub: &Arc<Hub>, bot: &str) {
 }
 
 /// Whether what a waiting `task` came from no longer wants it: its run was cancelled (the routine paused or
-/// deleted).
+/// deleted). Never one that goes on in its thread: its run began.
 pub(super) fn withdrawn(hub: &Hub, task: &Task) -> bool {
     match &task.source {
         Source::Bot | Source::User => false,
+        Source::Routine { .. } if task.waits_in_thread() => false,
         Source::Routine { run, .. } => !hub.routines.waits(run),
     }
 }
@@ -217,9 +218,10 @@ pub(super) enum Begin {
 }
 
 /// Whether waiting `task` can't start now, whatever seats are free: the host is stopping (a routine run stays queued
-/// for the next start), or a run of its routine is under way.
+/// for the next start), or a run of its routine is under way that isn't its own.
 pub(super) fn held(hub: &Hub, task: &Task) -> bool {
-    matches!(&task.source, Source::Routine { run, .. } if hub.routines.stopping() || hub.routines.waits_its_turn(run))
+    let behind = |run: &str| !task.waits_in_thread() && hub.routines.waits_its_turn(run);
+    matches!(&task.source, Source::Routine { run, .. } if hub.routines.stopping() || behind(run))
 }
 
 /// A thread is about to take `task`: its source is told, and a routine run gets its prompt and its line in the chat.
@@ -275,8 +277,10 @@ pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
 /// may be on a task that followed the run by now, or on the run reopened by a message since (`restarted`), which the
 /// limit isn't for.
 fn time_out(tasks: &mut [Task], task: &str, thread: &str) -> Option<Task> {
-    let works = tasks.iter().any(|i| i.id == task && i.status == Status::Working && !i.restarted);
-    works.then(|| end(tasks, thread, super::Outcome::timed_out())).flatten()
+    let run = tasks.iter_mut().find(|i| i.id == task && i.under_way() && !i.restarted)?;
+    // Also while it waits for a place to go on in.
+    (run.status, run.paused) = (Status::Working, false);
+    end(tasks, thread, super::Outcome::timed_out())
 }
 
 /// Thread `cfg` resumes the turn a host restart cut off: a routine run's time limit counts again from here.
@@ -360,7 +364,7 @@ pub(super) fn settle_runs(hub: &Arc<Hub>) {
         let of_run = |task: &&Task| matches!(&task.source, Source::Routine { run: r, .. } if *r == run);
         let held = match tasks.iter().find(of_run) {
             Some(task) if waits => task.status == Status::Waiting,
-            Some(task) => task.status == Status::Working,
+            Some(task) => task.under_way(),
             None => false,
         };
         if held {
@@ -406,6 +410,11 @@ mod tests {
         let mut early = [task("a", "done", run.clone()), task("b", "working", json!({"kind": "bot"}))];
         assert!(time_out(&mut early, "a", "t1").is_none());
         assert_eq!(early[1].status, Status::Working);
+
+        // It waits for a place to go on in, which it gave up while it waited for an answer.
+        let mut paused = [Task { paused: true, ..task("a", "waiting", run.clone()) }];
+        let ended = time_out(&mut paused, "a", "t1").expect("the run ends");
+        assert_eq!((ended.status, ended.failure), (Status::Failed, Some(Failure::TimedOut)));
 
         // It finished in time and a message reopened it: the first round's limit doesn't end the follow-up.
         let mut reopened = [Task { restarted: true, ..task("a", "working", run) }];

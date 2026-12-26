@@ -2,11 +2,12 @@
 //! holds nothing where it came from and an agent that nothing can hold hears only its own (`asks_on`).
 
 use super::*;
+use crate::chat::group;
 use crate::chat::team::BotReply;
 
 /// [`With`], in words held to Ask that were said where it is asked from.
-fn held(from: With<'_>) -> With<'_> {
-    With { level: Some(Access::Ask), ..from }
+fn held<'a>(from: &With<'a>) -> With<'a> {
+    With { level: Some(Access::Ask), ..*from }
 }
 
 /// Rev's answer repeats what others had told Rev, in a round that Cy's words hold as strictly already.
@@ -14,9 +15,9 @@ fn held(from: With<'_>) -> With<'_> {
 async fn what_an_answer_brings_is_noted_also_where_the_round_is_held_as_strictly() {
     let talk = Talk::new();
     let ac = page_of(&talk.hub, "a", "c");
-    talk.asks("first", "c", "a", &held(With::default()));
+    talk.asks("first", "c", "a", &held(&With::default()));
     talk.begins(&ac);
-    let page = talk.writes("size", "a", &held(With::from(&ac, Some("first")))).page;
+    let page = talk.writes("size", "a", &held(&With::from(&ac, Some("first")))).page;
     assert_eq!(talk.round(&page).levels, Levels::from(&ac, Access::Ask));
     let others = Levels::of_others(Access::Ask);
     assert!(end(&talk.hub, "size", &End::Answered { text: "Big.".into(), held: others.clone(), shown: false }));
@@ -29,14 +30,14 @@ async fn a_message_quoted_from_an_earlier_round_is_still_whoever_said_it() {
     let talk = Talk::new();
     let (ab, ac, ad) = (&talk.page, page_of(&talk.hub, "a", "c"), page_of(&talk.hub, "a", "d"));
     for (id, from, page) in [("first", "c", &ac), ("second", "d", &ad)] {
-        talk.asks(id, from, "a", &held(With::default()));
+        talk.asks(id, from, "a", &held(&With::default()));
         talk.begins(page);
     }
-    let old = talk.asks("OLD QUESTION", "a", "b", &held(With::from(&ac, Some("first")))).entry;
+    let old = talk.asks("OLD QUESTION", "a", "b", &held(&With::from(&ac, Some("first")))).entry;
     talk.runs(ab, Ok(Some("Yes.")));
     assert!(talk.settles(ab));
 
-    talk.asks("another", "a", "b", &held(With::from(&ad, Some("second"))));
+    talk.asks("another", "a", "b", &held(&With::from(&ad, Some("second"))));
     let row = conversation::get(&talk.hub.store, ab).unwrap();
     let quote = crate::chat::replies::quote(&talk.hub.store, ab, &old, None).unwrap();
     user_says(&talk.hub, &row, &json!({"text": "@Bo and this?", "replyTo": quote})).unwrap();
@@ -51,9 +52,9 @@ async fn a_message_quoted_from_an_earlier_round_is_still_whoever_said_it() {
 async fn words_of_an_earlier_round_go_with_what_a_turn_under_the_own_row_sends_on() {
     let talk = Talk::new();
     let (ab, ac) = (&talk.page, page_of(&talk.hub, "a", "c"));
-    talk.asks("first", "c", "a", &held(With::default()));
+    talk.asks("first", "c", "a", &held(&With::default()));
     talk.begins(&ac);
-    talk.asks("OLD QUESTION", "a", "b", &held(With::from(&ac, Some("first"))));
+    talk.asks("OLD QUESTION", "a", "b", &held(&With::from(&ac, Some("first"))));
     talk.runs(ab, Ok(Some("Yes.")));
     assert!(talk.settles(ab));
 
@@ -93,7 +94,7 @@ async fn a_stopped_turns_last_words_are_held_as_its_own_round_was() {
     let talk = Talk::new();
     let (hub, ac) = (&talk.hub, page_of(&talk.hub, "a", "c"));
     talk.has_session(&ac, "a");
-    let first = talk.asks("first", "c", "a", &held(With::default()));
+    let first = talk.asks("first", "c", "a", &held(&With::default()));
     let (side, stopped) = talk.begins(&ac);
     stop(hub, &ac);
     let page = conversation::get(&hub.store, &ac).unwrap();
@@ -138,7 +139,7 @@ async fn a_report_no_turn_could_read_answers_held_as_it_was() {
 async fn a_report_is_read_held_as_the_question_it_answers_was_on_the_same_page() {
     let talk = Talk::new();
     let page = &talk.page;
-    let q = talk.asks("OLD QUESTION", "a", "b", &held(With::from(page, None)));
+    let q = talk.asks("OLD QUESTION", "a", "b", &held(&With::from(page, None)));
     let (side, turn) = talk.begins(page);
     talk.works("b", "task", Some(&q.id), None);
     talk.ends(&side, &turn, Ok(Some("It takes a build.")), false);
@@ -231,7 +232,7 @@ async fn how_a_task_ended_is_held_on_its_page_as_its_report_is() {
 async fn an_answer_sent_as_a_message_is_kept_on_the_page_as_held_as_its_turn_was() {
     let talk = Talk::new();
     let page = &talk.page;
-    talk.asks("first", "a", "b", &held(With::default()));
+    talk.asks("first", "a", "b", &held(&With::default()));
     talk.asks("second", "a", "b", &With::default());
     let (side, turn) = talk.begins(page);
     let fork = chats::id(page, "b");

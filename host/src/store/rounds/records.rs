@@ -82,6 +82,9 @@ pub struct News {
     /// How far into its chain it is (`limit::hops`).
     #[serde(default)]
     pub hops: u8,
+    /// It answers what the home, a thread, asked in a turn of its own: what holds the turn that reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Holds>,
     /// A turn of the home has it, and hasn't ended.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reading: bool,
@@ -100,9 +103,21 @@ impl News {
             level,
             work: false,
             hops: 0,
+            answers: None,
             reading: false,
         }
     }
+}
+
+/// What holds the turn of a thread that reads the answer to its own question, as a message of whoever answered would.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Holds {
+    /// What the turn carries on.
+    pub level: Access,
+    /// This computer's own row holds it too, as that is when the turn begins.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_row: bool,
 }
 
 /// How something comes home.
@@ -201,6 +216,24 @@ pub fn stands(round: &Round, asked: &[Question]) -> Option<&'static str> {
     Some(if state == State::Waiting { state.word() } else { of.last()?.word() })
 }
 
+/// How what each side was last asked in a round of `asked` stands, by whom it was asked of.
+fn stands_each(asked: &[Question]) -> Value {
+    asked.iter().map(|q| (q.recipient.clone(), Value::from(q.word()))).collect::<serde_json::Map<_, _>>().into()
+}
+
+/// One of several sides of a capsule, `to`, goes by `name` now. Whether that changed it.
+fn rename_one(to: &mut Value, side: &str, name: &str) -> bool {
+    let all = to.get_mut("with").and_then(Value::as_array_mut);
+    let Some(one) = all.and_then(|all| all.iter_mut().find(|one| one["id"] == side && one["name"] != name)) else {
+        return false;
+    };
+    one["name"] = name.into();
+    let names: Vec<&str> = to["with"].as_array().into_iter().flatten().filter_map(|one| one["name"].as_str()).collect();
+    // interface-text-ok: the names of those who talk there
+    to["name"] = names.join(", ").into();
+    true
+}
+
 fn rows(c: &Connection, sql: &str, with: impl rusqlite::Params) -> Result<Vec<Record>> {
     Ok(super::all(c, sql, with)?)
 }
@@ -284,6 +317,8 @@ impl Change<'_> {
     }
 
     fn add_capsule(&mut self, record: &Record, turn: i64, mut to: Value, brought: bool) -> Result<String> {
+        // The user reads a group themselves: what a home has of it is no news to them.
+        let brought = brought && to["group"] != true;
         if brought {
             to["brought"] = true.into();
         }
@@ -443,17 +478,23 @@ impl Change<'_> {
             carries.push(json!({"n": round.n, "topic": title(round), "state": state}));
         }
         let turn = self.max_turn(page)? + 1;
-        let data = json!({"text": "", "style": "round", "round": {"n": n, "carries": carries}});
+        let mut data = json!({"text": "", "style": "round", "round": {"n": n, "carries": carries}});
+        // In a group each message of the user's opens one: it shows once it has something to say.
+        let sql = "SELECT json_extract(config, '$.conversation') IS NULL FROM bots WHERE id = ?1";
+        if self.tx.query_row(sql, [page], |r| r.get(0)).optional()?.unwrap_or(false) {
+            (data["round"]["quiet"], data["removed"]) = (true.into(), true.into());
+        }
         self.add(&Lane::main(page), EntryKind::Notice, turn, &data)
     }
 
     /// The divider and the capsules of round `n` of `page` say where it stands now.
     pub(super) fn show(&mut self, page: &str, n: i64) -> Result<()> {
         let Some(round) = super::round(self.tx, page, n)? else { return Ok(()) };
-        let state = stands(&round, &super::questions_of(self.tx, page, n)?);
+        let asked = super::questions_of(self.tx, page, n)?;
+        let state = stands(&round, &asked);
         let level = Level::of(round.level()).word();
         // What isn't known yet stays unsaid, so what a capsule was made with stands.
-        let mut shows = json!({"level": level});
+        let mut shows = json!({"level": level, "states": stands_each(&asked)});
         if let Some(topic) = &round.topic {
             shows["topic"] = topic.as_str().into();
         }
@@ -477,7 +518,14 @@ impl Change<'_> {
                 hold(&mut shows, held.access());
             }
         }
-        self.edit(divider, |data| put(&mut data["round"], &shows))
+        self.edit(divider, |data| {
+            let mut changed = put(&mut data["round"], &shows);
+            if data["round"]["quiet"] == true && data["removed"] == true && !data["round"]["topic"].is_null() {
+                data.as_object_mut().map(|data| data.remove("removed"));
+                changed = true;
+            }
+            changed
+        })
     }
 
     /// The round of record `id` had no topic, and what was handed on after it names one: its capsules and its divider
@@ -496,12 +544,70 @@ impl Change<'_> {
         self.show_on(&of_work(task), &json!({"state": work.word(), "title": title}))
     }
 
+    /// Task `task` goes by `title` now: its capsules, what a home is still to read of it, and the rounds its reports
+    /// opened or were read in, with their dividers.
+    pub fn rename_work(&mut self, task: &str, title: &str) -> Result<()> {
+        let id = of_work(task);
+        self.show_on(&id, &json!({"title": title}))?;
+        for mut record in self.records(&id)? {
+            record.news.iter_mut().filter(|news| news.work).for_each(|news| title.clone_into(&mut news.from));
+            self.save_record(&record)?;
+        }
+        // The ones that name it anywhere: no index has it, and a rename is rare.
+        let sql = "SELECT data FROM rounds WHERE instr(data, ?1) > 0";
+        let rounds: Vec<Round> = super::all(self.tx, sql, [json!(task).to_string()])?;
+        for mut round in rounds {
+            let sides = round.sides.values_mut().flat_map(|side| {
+                side.reported.iter_mut().chain(side.owed.iter_mut().filter_map(|owed| owed.report.as_mut()))
+            });
+            let named = round.work.iter_mut().chain(sides).filter(|report| report.task == task);
+            named.for_each(|report| title.clone_into(&mut report.title));
+            self.save_round(&round)?;
+        }
+        Ok(())
+    }
+
+    /// The other side of `page` goes by `name` to `home` now, of `several` there the one with that id: its capsules there,
+    /// and what it is still to read.
+    pub fn rename_side(&mut self, home: &str, page: &str, several: Option<&str>, name: &str) -> Result<()> {
+        for mut record in rows(self.tx, "SELECT data FROM records WHERE home = ?1 AND page = ?2", [home, page])? {
+            if let Some(capsule) = &record.capsule {
+                self.edit(capsule, |data| {
+                    let to = &mut data["conversation"];
+                    let changed = match several {
+                        Some(side) => rename_one(to, side, name),
+                        None => put(to, &json!({"name": name})),
+                    };
+                    if changed && data["from"] != "host" {
+                        data["text"] = line(&data["conversation"]).into();
+                    }
+                    changed
+                })?;
+            }
+            if several.is_none() {
+                record.news.iter_mut().for_each(|news| name.clone_into(&mut news.from));
+            }
+            self.save_record(&record)?;
+        }
+        Ok(())
+    }
+
     fn show_on(&mut self, id: &str, shows: &Value) -> Result<()> {
         for entry in self.records(id)?.into_iter().filter_map(|record| record.capsule) {
             self.edit(&entry, |data| {
                 let to = &mut data["conversation"];
                 // A capsule with somebody else than its thread goes by their name.
                 let mut shows = shows.clone();
+                let states = shows.as_object_mut().and_then(|shows| shows.remove("states")).unwrap_or_default();
+                let each = to.get_mut("with").and_then(Value::as_array_mut).into_iter().flatten();
+                let mut changed = false;
+                for one in each {
+                    let state = one["id"].as_str().map(|id| &states[id]).filter(|state| state.is_string());
+                    if let Some(state) = state.filter(|state| **state != one["state"]) {
+                        one["state"] = state.clone();
+                        changed = true;
+                    }
+                }
                 if let Some(title) = shows.as_object_mut().and_then(|shows| shows.remove("title"))
                     && to["work"] == true
                 {
@@ -511,7 +617,7 @@ impl Change<'_> {
                 if let (Some(held), Some(_)) = (level(to), level(&shows)) {
                     hold(&mut shows, held);
                 }
-                let changed = put(to, &shows);
+                changed |= put(to, &shows);
                 // Words a thread was given stay as it read them.
                 if changed && data["from"] != "host" {
                     data["text"] = line(&data["conversation"]).into();

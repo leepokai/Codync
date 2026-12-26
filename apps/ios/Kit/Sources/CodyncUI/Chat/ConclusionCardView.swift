@@ -17,7 +17,7 @@ struct ConclusionCardView: View {
                 .font(.headline)
                 .foregroundStyle(Palette.text)
                 .accessibilityAddTraits(.isHeader)
-                whose.font(.footnote).foregroundStyle(Palette.secondary)
+                whose?.font(.footnote).foregroundStyle(Palette.secondary)
             }
             if conclusion.foldable == true { MessageFold(expanded: $expanded) { words } } else { words }
         }
@@ -25,10 +25,11 @@ struct ConclusionCardView: View {
     }
 
     /// One text, which wraps like one.
-    private var whose: Text {
-        let to = Text(verbatim: "→ \(conclusion.to)")
+    private var whose: Text? {
+        let to = conclusion.to.map { Text(verbatim: "→ \($0)") }
         guard let level = HeldLevel(rawValue: conclusion.level) else { return to }
-        return Text("\(to)  \(Image(systemName: level.symbol)) \(L10n.tr(level.label))")
+        let held = Text("\(Image(systemName: level.symbol)) \(L10n.tr(level.label))")
+        return to.map { Text("\($0)  \(held)") } ?? held
     }
 
     private var words: some View { MarkdownText(conclusion.text).equatable().textSelection(.enabled) }

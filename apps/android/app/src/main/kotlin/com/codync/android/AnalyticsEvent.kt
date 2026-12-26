@@ -391,8 +391,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ConversationOpened(val found: Boolean, val concluded: Boolean) : AnalyticsEvent("conversation_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found), "concluded" to JsonPrimitive(concluded))
     }
-    /** The line that stands for talks which brought nothing, or for the records a round began with, was opened; [count]: how
-     *  many it stands for (iOS `conversationUnfolded`). */
+    /** The line that stands for talks which brought nothing, for the records a round began with or for the steps that led
+     *  to an answer was opened; [count]: how many it stands for (iOS `conversationUnfolded`). */
     data class ConversationUnfolded(val what: FoldedRows, val count: Int) : AnalyticsEvent("conversation_unfolded") {
         override val properties get() = mapOf("what" to what.json, "count" to JsonPrimitive(count))
     }
@@ -445,7 +445,7 @@ internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag(
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply"), Question("question") }
 /** [AnalyticsEvent.ConversationUnfolded]'s `what`. */
-internal enum class FoldedRows(override val wire: String) : CatalogValue { Talks("talks"), Records("records") }
+internal enum class FoldedRows(override val wire: String) : CatalogValue { Talks("talks"), Records("records"), Steps("steps") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 
 /** [AnalyticsEvent.PlanUnavailable]'s `at`: the + menu's Plan, or `/plan` picked from the list or sent bare. */

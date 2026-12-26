@@ -61,6 +61,16 @@ pub fn tools() -> Vec<Value> {
             "annotations": writes,
         }),
         json!({
+            "name": "thread_update",
+            "description": "Give a thread you started (thread_launch) new words for its work: what changes, or what it should also know. One that waits has them as it starts, one that works reads them at its next step and goes on in the same session, and one that ended works again; one the user stopped, only they start again. It reads them in the middle of its work, so say all of it in one call: what changes, what stays, and what to finish first. Its result answers you. To ask a thread something without changing its work, use send_message to thread:<taskId>. If your MCP client handles tasks, it gets a task that ends with the thread.",
+            "inputSchema": {"type": "object", "properties": with(with(thread_ref(), json!({
+                "text": {"type": "string", "minLength": 1, "description": "The new words, standing alone."},
+                "title": {"type": "string", "description": "A new title, only when the old one no longer fits the work. A name the user gave stays."},
+                "clientRequestId": {"type": "string", "description": "Your id for this call: the same id again changes nothing more."},
+            })), limit.clone()), "required": ["botId", "taskId", "text"]},
+            "annotations": writes,
+        }),
+        json!({
             "name": "thread_wait",
             "description": "Wait until a thread changes: with cursor, for anything after that cursor; without, until it ends or needs the user (it answers at once when it already has). Returns status, activity, what waits on the user (needsYou), the result once it ended, and cursor. On timedOut call it again without a cursor to keep waiting for its end. Not needed for a thread your MCP client follows as a task.",
             "inputSchema": {"type": "object", "properties": with(thread_ref(), json!({
@@ -82,7 +92,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "thread_steer",
-            "description": "Steer a thread you may act on: first (to the front of what waits), stop (end it), retry (try a failed or stopped one again) or drop (take one that waits, or ended, away). A routine's run or another bot's request is only ever moved first.",
+            "description": "Steer a thread you may act on: first (to the front of what waits), stop (end it), retry (try a failed one, or one you stopped, again) or drop (take one that waits, or ended, away). A routine's run or another bot's request is only ever moved first.",
             "inputSchema": {"type": "object", "properties": with(with(thread_ref(), json!({
                 "how": {"type": "string", "enum": ["first", "stop", "retry", "drop"]},
             })), limit.clone()), "required": ["botId", "taskId", "how"]},

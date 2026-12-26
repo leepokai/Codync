@@ -72,7 +72,7 @@ This table was set before the runs.
 | Outcome | Call |
 |---|---|
 | No count is clearly worse than in turn, the wait to the last answer is at least a quarter shorter, tokens stay within 10%, and the user doesn't prefer in turn in 10 of the 12 pairs | It ships as decided, also when neither gets clearly more right: it saves the time |
-| Anything else | The prompt changes first. After two tries the numbers go to the maintainer, as for the plan's other [real-agent tests](../../plans/unified-conversations.md#real-agent-tests) |
+| Anything else | The prompt changes first. After two tries the numbers go to the maintainer, and no hard limit is added instead |
 
 *Clearly* means p < 0.05 (Fisher's exact test). **By the counts the first row holds on both agents**, on Codex just over
 the line of a quarter. The pick of the pairs was left out: the maintainer settled it by the counts, 2026-12-25. So the
@@ -115,8 +115,8 @@ To the last one, followed by the answers under their names:
 - **Which way is right more often.** Four levels of difficulty were tried first (26 runs, one wrong), and at the last one
   still nobody ended wrong. With 20 runs each, only a way that is wrong 5 times in 20 would have shown.
 - **Which conclusion reads better.** Nobody compared them.
-- **The built version.** [Part 6](../../plans/unified-conversations.md#6-release) plays it again. In turn then needs a
-  host from before part 5.
+- **The built version.** It can be played again on that one when the maintainer asks, since it calls real models. In turn then
+  needs a host from before part 5.
 - **Quick questions.** In one earlier run of each way on Codex, where in turn took 5 to 7 s an answer, the new way was
   the slower one (20 s against 16): C spent the time on checking.
 - More or fewer than three bots, other agents, a member that fails, a user who cuts in, work that changes files, a

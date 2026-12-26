@@ -34,8 +34,8 @@ public struct RoundInfo: Codable, Hashable, Sendable {
 
 /// notice: what a side of a page handed on to its own chat or thread, where it did.
 public struct Conclusion: Codable, Hashable, Sendable {
-    /// Its side, by name.
-    public var to: String
+    /// Its side, by name; nil when the host doesn't say.
+    public var to: String?
     public var text: String
     /// allow | auto | ask
     public var level: String

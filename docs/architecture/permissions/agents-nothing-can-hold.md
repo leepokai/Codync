@@ -26,7 +26,7 @@ letter carries the level, and the agent's computer refuses it (`remote::message`
   answers with stay whoever said them, however many pages they cross (`conversation::carries`).
 - **This computer's own row** is no part of it, here or in anything else a turn sends on (`Hold::row`): it says how far the
   user's own bots and threads take each other's words, not whose words may go where.
-- **Only a fork's turn on a page tells them apart.** A chat, a thread and a group's fork send on every level they are held
+- **Only a fork's turn on a page, a group's too, tells them apart.** A chat and a thread send on every level they are held
   to.
 - What the fork can read it may also write to that agent, as in an answer it gives it. As in every held turn, its prompt
   says to send no keys or sign-in files (`team::caution`).

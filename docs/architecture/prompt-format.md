@@ -77,8 +77,9 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `passed_on` | New words for a thread's task (`update_task`): its bot's, not the user's | data |
 | `task_report task title outcome` | What a thread reported when its task ended (`finished`, `failed`; `reported`, `none` for what a new session is told) | data |
 | `thread_question` `task title` | A thread asking its bot, in their conversation | data |
-| `thread_message thread title` | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot, heard by the receiver's side session in their conversation | data |
+| `thread_message thread title` (+ `app`, `level`) | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot, heard by the receiver's side session in their conversation | data |
 | `bot_reply from request outcome`, `bot_request from via` | What became of a `send_message` to `bot:<id>` (`replied`, `passed`, `under_way`: its answer comes later, `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
+| `conclusion` | A block an agent writes in its answer for its own side alone, cut out before anyone else reads it | data |
 | `record` | To a fork, an earlier [round](../features/conversations/questions.md#what-a-fork-reads) (`round topic state`); to a home, [what came of a talk](../features/conversations/records.md#how-a-home-reads-it) (`with topic where level as_it_came`) | data |
 | `group_chat name with` (+ `room_message id from`) | A group's room, one tag per line (`from`: `user`, a participant, `<name> (you)`) | data |
 | `outside_app name id` | A message from an outside app over MCP | data |
@@ -103,7 +104,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 The `codync_note` kinds are `NoteKind` in `host/src/prompt/note.rs`: `each_turn`, `event_box`, `skill`, `artifact`, `voice_call`, `login`,
 `connection`, `task_rules`, `cut_in`, `report_due`, `picked_up`, `in_thread`, `worktree`, `remote_folder` (where a
 thread works on another computer), `task_reports`,
-`bot_replies`, `network`, `overlap`, `restart`, `new_chat`.
+`bot_replies`, `network`, `overlap`, `restart`, `new_chat`, `forked_chat`, `conversations`.
 
 Names the harnesses read themselves are never used, and `host/src/prompt/tests.rs` checks the list against them:
 Claude Code's `system-reminder`, `task-notification`, `command-name`, `command-message`, `local-command-stdout`,
@@ -134,8 +135,8 @@ so every turn reads it from the prompt cache. What changes is said after it, as 
 anyway, so the session starts over from fresh instructions and tools. A thread or group chat never has one.
 
 - **Frozen instructions**: a session's instructions are rendered once (`context::resolve`) and kept for its life, the
-  agent's own compactions included, until a rebase; what changed later reaches it as an update block (`agent_profile_update`, a `warm_patch`, a
-  `codync_note kind="instructions"`). Claude Code keeps the system prompt a session recorded anyway: measured with
+  agent's own compactions included, until a rebase; what changed later reaches it as a
+  `warm_patch`. Claude Code keeps the system prompt a session recorded anyway: measured with
   2.1.349, `--resume` and `--resume --fork-session` ignore a new `--append-system-prompt`.
 - **A fork copies its source to the byte** (`Actor::conversation_start`, `context::fork`): the bot's chat in a group
   (a room or a [two-bot conversation](../features/bot-collaboration.md#how-a-conversations-session-begins)) forks the

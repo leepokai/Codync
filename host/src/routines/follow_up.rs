@@ -312,8 +312,8 @@ impl Routines {
         }
     }
 
-    /// A follow-up due in a group, whose turn there the user's message or Stop dropped before it began: it is
-    /// cancelled, as the bot's Stop cancels one due in its own chat.
+    /// A follow-up due on a page, whose turn there was stopped or failed before it began: it is cancelled, as the
+    /// bot's Stop cancels one due in its own chat.
     pub fn drop_group_follow_up(&self, hub: &Hub, id: &str) {
         match self.take_follow_ups(&hub.store, |f| f.id == id) {
             Ok(dropped) => {

@@ -1,8 +1,11 @@
 import type { Asked, Bot, ConversationLink, Entry, EntryData, RoundState } from '../../../shared/models.ts'
+import { askedFrom, linkFrom } from '../../../shared/old-host.ts'
 
 /** The conversation an entry is the capsule of. Null for one that isn't a notice or words the host put in a thread. */
-export const linkOf = (e: Entry): ConversationLink | null =>
-  (e.kind === 'notice' || (e.kind === 'user' && e.data.from === 'host') ? e.data.conversation : null) ?? null
+export function linkOf(e: Entry): ConversationLink | null {
+  const link = e.kind === 'notice' || (e.kind === 'user' && e.data.from === 'host') ? e.data.conversation : null
+  return link ? linkFrom(link) : null
+}
 
 /** Whether a talk is over and brought nothing here, so it goes into the one line such talks in a row fold into. */
 export const foldsAway = ({ work, brought, state }: ConversationLink) => !work && !brought && state !== 'waiting'
@@ -68,7 +71,7 @@ export function namedIn(several: Asked[]): { shown: Asked[]; more: number; answe
 
 /** Whom a message on `chat` asks: nobody to name on a page of two, where it is the other one. */
 export const askedBy = (chat: Pick<Bot, 'conversation'>, data: EntryData): Asked[] =>
-  chat.conversation && (chat.conversation.sides?.length ?? 0) < 3 ? [] : data.request?.to ?? []
+  chat.conversation && (chat.conversation.sides?.length ?? 0) < 3 ? [] : askedFrom(data.request)
 
 /** The mark of the other side of `link` in a chat or thread of the bot `owner`: its bot's, or a thread's own where that
  * bot is the reader's, whose mark is all over the chat already. Null for one that isn't on this computer. */

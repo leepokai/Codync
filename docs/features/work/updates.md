@@ -8,6 +8,8 @@ the work goes on. What the thread should *do* changes through its task: `update_
 `thread_update` for an outside app and the threads it started. So a thread's own session holds what the user typed
 there, its work, and what its forks brought home.
 
+Why each rule is as it is: [what was decided](why-updates.md).
+
 ## What the words do
 
 It depends on the task alone (`work/update.rs`):
@@ -67,7 +69,7 @@ The terminal opens them with `w` in a thread and `↵` on the row.
 `taskWords {botId, taskId, opened}` answers them, from the box or the archive (`work/details.rs`):
 `{title, by, name, at, brief, usersWords, later: [{by, name, at, text}]}`, `by` one of `user`, `bot`, `app` (with its
 `name`) and `routine`. `work[].later` counts them, so an open page reads them again as more is said. Words from before the
-upgrade have no time. Words that were held to a level aren't kept with the task, and what a talk handed on is in its
+upgrade have no time. An app's words are kept with the level they came at, which isn't in the answer, and what a talk handed on is in its
 [record](../conversations/records.md), not here.
 
 In the thread's own transcript, words passed on stay a quote that says whose they are.

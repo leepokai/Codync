@@ -1,11 +1,11 @@
 ---
 description: Read before you change who answers in a group or on a page of three, how several are asked at once, a group's limits, or how the apps show those that answer, for what was decided while it was built and why.
 ---
-# Several recipients and groups: decided while building it
+# Several recipients and groups: what was decided, and why
 
-By the plan's [five rules](../unified-conversations.md#five-rules), with the simplest answer that is the same
-everywhere. How it works: [who answers](../../features/groups-and-replies.md#who-answers), [a member in a
-group](../../features/groups-and-replies.md#a-member-in-a-group), [bot collaboration](../../features/bot-collaboration.md).
+By the [five rules](why.md#five-rules), with the simplest answer that is the same
+everywhere. How it works: [who answers](../groups-and-replies.md#who-answers), [a member in a
+group](../groups-and-replies.md#a-member-in-a-group), [bot collaboration](../bot-collaboration.md).
 
 ## Who answers the user
 

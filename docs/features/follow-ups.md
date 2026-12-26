@@ -196,8 +196,8 @@ already read that listing every three seconds.
 ## Analytics
 
 `follow_up_set` (`outcome`, `minutes`, `chain`, `tasksUnderWay`: it was set while the bot had tasks of its own under way,
-so the answer had the hint), `follow_up_fired` (`late`, `group`: it came due in a group), `follow_up_cancelled` (`by`: `bot`, `user`, `stop`, or `group` for the user's message or Stop in the group it was
-due in; the user's comes from `api::dispatch` like every API call, so it also says which app), and
+so the answer had the hint), `follow_up_fired` (`late`, `group`: it came due in a group), `follow_up_cancelled` (`by`: `bot`, `user`, `stop`, or `group` for a Stop on the page it was
+due on, or a turn there that couldn't start; the user's comes from `api::dispatch` like every API call, so it also says which app), and
 `turn_finished` with `source: follow_up` for how the turn went:
 [analytics events](../reference/analytics-events.md).
 

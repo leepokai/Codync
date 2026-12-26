@@ -1,4 +1,4 @@
-// `send_message` was two tools before 2.65.0: `message_bot` (`botId`, `message`) and `thread_send` (`botId`, `taskId`,
+// `send_message` was two tools before 2.66.0: `message_bot` (`botId`, `message`) and `thread_send` (`botId`, `taskId`,
 // `message`, `mode`), which gave a thread's work new words as `thread_update` does now. The cloud, each computer and each
 // assistant's saved tool list are updated at different times, so the old names work here too, though only the new ones
 // are listed:

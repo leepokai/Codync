@@ -58,7 +58,7 @@ pub(super) fn unheard(store: &Store, thread: &str) -> bool {
     !waiting(store, thread).is_empty()
 }
 
-/// `task`'s thread is closed for the task to start again (it gave way, or got a new brief): what the user wrote to
+/// `task`'s thread is closed for the task to start again (it gave way): what the user wrote to
 /// its thread and no turn took yet goes with the task, as what they said since.
 pub(super) fn carry(store: &Store, task: &mut Task, thread: &str) {
     // What the host wrote there isn't the user's: what its chat passed on is with the task already (`update`), and a

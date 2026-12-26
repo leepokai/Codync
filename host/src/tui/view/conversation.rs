@@ -319,9 +319,12 @@ pub(super) fn conclusion_card(out: &mut Built, app: &App, e: &Entry, width: usiz
     let indent = [Span::raw("   ")];
     let mut lines =
         vec![Line::from(vec![Span::styled(" ✓ ", t.text), Span::styled(tr("Conclusion").into_owned(), t.bold)])];
-    let level = said["level"].as_str().and_then(held_word).map(|word| format!("  {}", tr(word))).unwrap_or_default();
-    let to = format!("→ {}{level}", said["to"].as_str().unwrap_or_default());
-    lines.extend(md::wrap(&[Span::styled(to, t.secondary)], room, &indent, &indent));
+    let to = said["to"].as_str().map(|to| format!("→ {to}"));
+    let level = said["level"].as_str().and_then(held_word).map(|word| tr(word).into_owned());
+    let whose = [to, level].into_iter().flatten().collect::<Vec<_>>().join("  ");
+    if !whose.is_empty() {
+        lines.extend(md::wrap(&[Span::styled(whose, t.secondary)], room, &indent, &indent));
+    }
     lines.push(Line::default());
     let text = said["text"].as_str().unwrap_or_default();
     let folds = said["foldable"] == true;
@@ -512,6 +515,7 @@ mod tests {
         let built = build_chat(&app, &app.bots["c"], 80);
         assert!(built.lines.iter().all(|l| l.spans.iter().all(|s| s.style.bg == theme().band.bg)), "one block");
         assert_eq!(lines(&page(&handed(json!({"level": "ask"}))), 80)[1], "   → Egan  Ask");
+        assert_eq!(lines(&page(&handed(json!({"to": null}))), 80), [" ✓ Conclusion", "", "   Keep four weeks."]);
 
         let long = (1..=8).map(|n| format!("kept {n}")).collect::<Vec<_>>().join("\n");
         let mut app = page(&handed(json!({"text": long, "foldable": true})));

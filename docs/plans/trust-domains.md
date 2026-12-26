@@ -5,7 +5,7 @@ proposed here and checked against the code on `dev` (2026-12-17). Each point is 
 **proposed** (this plan's, open to change). This page covers only how threads, chats and bots talk to each other. The
 sandbox is out of its scope; its plan is
 [sandbox for outside sources](external-sandbox.md), unchanged by this page. `ask_chat`, `answer_thread`, `message_bot` and
-`tell_thread` below are `send_message` now ([what comes back](unified-conversations/what-comes-back.md)).
+`tell_thread` below are `send_message` now ([what comes back](../features/conversations/why-what-comes-back.md)).
 
 Sources of truth this changes (read them first; this page only says what changes):
 [permissions](../architecture/permissions.md) (levels, a thread's level, host tools under a ceiling, who talks to

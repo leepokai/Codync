@@ -63,6 +63,8 @@ private func talk(waiting: Int = 0) throws -> Bot {
     #expect(try notice(#"{"style":"round","round":{"n":1,"carries":[]}}"#).data.round?.state == nil, "just begun")
     let card = try notice(#"{"conclusion":{"home":"a","to":"Ada","text":"Fine.","level":"ask","foldable":true}}"#).data.conclusion
     #expect(card?.to == "Ada" && card?.level == "ask" && card?.foldable == true)
+    let gone = try notice(#"{"conclusion":{"home":"a","to":null,"text":"Fine.","level":"allow"}}"#).data.conclusion
+    #expect(gone?.to == nil && gone?.text == "Fine.", "whose chat is gone")
 }
 
 @Test func aCapsuleThatMovedLeavesNothingToRead() throws {
@@ -159,4 +161,12 @@ private func talk(waiting: Int = 0) throws -> Bot {
     #expect(try to(#"{"to":[{"id":"b","name":"Bo","state":"answered"}]}"#) == [Asked(id: "b", name: "Bo", state: "answered")])
     // Its bot is gone.
     #expect(try to(#"{"to":[{"id":"b"}]}"#)?.map(\.name) == [L10n.tr("A deleted bot")])
+}
+
+/// Hosts before 2.66.0: goes when `VersionMismatch.minHost` reaches 2.66.0.
+@Test func onAHostOf2_64_3ATalkThatStillWaitsStaysInTheChatAndOnlyThoseThatAreOverFold() throws {
+    let talks = try ["queued", "sent", "completed", "failed", "cancelled"].map { try link(#","status":"\#($0)","incoming":false"#) }
+    #expect(talks.map(\.foldsAway) == [false, false, true, true, true])
+    #expect(talks.map(\.state) == ["waiting", "waiting", "answered", "failed", "stopped"])
+    #expect(try link(#","state":"done""#).state == "done", "one of today stays as it is")
 }

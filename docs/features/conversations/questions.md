@@ -14,7 +14,7 @@ fork, on the page it asked from or, for a chat, on the question's own. No answer
 | --- | --- |
 | `answered` | Its recipient's turn is over and nothing started for it is left: what was said last is the answer. A `send_message` that names it in `replyTo` answers it at once |
 | `passed` | The same, with nothing said |
-| `failed` | With a reason: `stopped` (the user did, or deleted either side), `error`, `notStarted`, `restart` (cut off twice), `gone` (deleted by the time a host starts), `closed` (the user closed that way), `over` (the asked thread's task ended), `expired`, `refused`, and `lost`, which no path should leave |
+| `failed` | With a reason: `stopped` (the user did, or deleted either side), `error`, `notStarted`, `restart` (cut off twice), `gone` (deleted by the time a host starts), `closed` (the user closed that way), `over` (the asked thread's task ended), `expired`, `refused`, `limited` (the user's limit on the group's replies was reached first), and `lost`, which no path should leave |
 
 **A question asked for a question.** When the turn that answers asks somebody else, that question is for the first one,
 and the first waits for it. The fork that asked gets one turn once nobody it asked has a turn left, however many that
@@ -33,9 +33,10 @@ whoever asked. A report its fork has nothing to add to, or couldn't read, answer
 the question it was made for, whatever its thread goes on with since.
 
 - A computer that is away, or hasn't answered within a day, and a coding agent's session, which reads its mail by
-  itself, are the same: no turn left. After a week without an answer the question ends as `expired`.
-- A thread, an outside party and another computer hear only the final answer. Of several questions a chat asked at once,
-  its fork reads each answer as it comes.
+  itself, are the same: no turn left. A letter no computer took within a day ends its question as `expired`; one that was
+  taken, or a session's, after a week without an answer.
+- A thread, an outside party and another computer hear only the final answer. Several a chat asked in one
+  message its fork reads together, once all have ended; those asked in separate messages, as each comes.
 - A thread asks its own bot as it asks any other (`bot:<id>`), on the page of the two, and waits for the answer the same
   way, also while it depends on other work.
 - What a fork says with `send_message` to whoever asked, without naming the question, while something it started still

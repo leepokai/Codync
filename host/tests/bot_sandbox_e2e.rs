@@ -294,6 +294,42 @@ async fn the_agents_tools_keep_it_in_the_sandbox() {
 }
 
 #[tokio::test]
+async fn a_copy_from_another_computer_lands_only_where_the_bot_may_write() {
+    let Some(place) = Place::new(false).await else { return };
+    let (project, outside) = (place.folder("project"), place.folder("outside"));
+    let laptop = Host::start().await;
+    laptop.call("networkCreate", json!({"name": "laptop", "connector": "private"})).await;
+    let invite = laptop.call("networkInvite", json!({})).await["invite"].as_str().expect("an invite").to_owned();
+    place.host.call("networkJoin", json!({"invite": invite, "name": "desk", "connector": "private"})).await;
+    let there = place.folder("laptop");
+    std::fs::write(there.join("notes.txt"), "from the laptop").expect("a file");
+    let grant = json!({"computer": "desk", "bot": "*", "files": true, "folders": [there]});
+    laptop.call("setRemoteGrants", grant).await;
+
+    let bot = place.bot(json!({"projects": [project]})).await;
+    let copy = async |to: PathBuf| {
+        let from = json!({"computer": "laptop", "path": there.join("notes.txt")});
+        let arguments = json!({"from": from, "to": {"path": to}});
+        place.ask(&bot, &format!("DO:tool:remote.remote_copy:{arguments}")).await
+    };
+    // Its computers are known once it asked for them.
+    place.ask(&bot, "DO:tool:remote.remote_computers:{}").await;
+    let free = copy(outside.join("free.txt")).await;
+    assert!(outside.join("free.txt").exists(), "outside the sandbox it copies anywhere: {free}");
+
+    place.set(&bot, json!({"hold": "codync"})).await;
+    let inside = copy(project.join("in.txt")).await;
+    assert!(project.join("in.txt").exists(), "in its project: {inside}");
+    let refused = copy(outside.join("out.txt")).await;
+    assert!(refused.contains("tool=error") && refused.contains("sandbox can change"), "{refused}");
+    assert!(!outside.join("out.txt").exists(), "outside its folders");
+
+    place.set(&bot, json!({"writable": [outside]})).await;
+    let opened = copy(outside.join("out.txt")).await;
+    assert!(outside.join("out.txt").exists(), "a folder the user added: {opened}");
+}
+
+#[tokio::test]
 async fn a_thread_works_only_in_the_bots_folders() {
     let Some(place) = Place::new(false).await else { return };
     let (project, outside) = (place.folder("project"), place.folder("outside"));

@@ -463,6 +463,36 @@ pub(crate) fn check_read(policy: Option<&Policy>, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The policy whose reads and writes a trusted tool checks for `cfg` before acting on this computer's side of a copy
+/// its agent named (`remote_copy`): none when its agent isn't sandboxed. The agent's own state isn't open in it: no
+/// copy goes there. Fails where the agent wouldn't start either.
+pub(crate) async fn copier(store: &Store, cfg: &BotConfig) -> Result<Option<Policy>> {
+    let profile = Profile::of_in(store, cfg);
+    if profile == Profile::Off {
+        return Ok(None);
+    }
+    let (cfg, folders) = (cfg.clone(), given_folders(store, profile, cfg)?);
+    // Off the async workers: it runs git.
+    tokio::task::spawn_blocking(move || {
+        let mut policy = build(profile, &cfg, &[], None, &folders);
+        let state = policy::writable_roots(&cfg.backend, &[]);
+        policy.writable.retain(|root| folders.contains(root) || !state.contains(root));
+        for folder in std::iter::once(Path::new(&cfg.cwd)).chain(folders.iter().map(PathBuf::as_path)) {
+            policy::lock_git(&mut policy, folder)?;
+        }
+        Ok(Some(policy))
+    })
+    .await?
+}
+
+/// Fails when `policy` (from [`copier`]) keeps `path` from being changed by the agent.
+pub(crate) fn check_write(policy: Option<&Policy>, path: &Path) -> Result<()> {
+    if policy.is_some_and(|p| !p.writes(path)) {
+        bail!("{} is outside what this bot's sandbox can change", path.display());
+    }
+    Ok(())
+}
+
 /// Turns the sandbox off for a whole host (`off`): the e2e test hosts, whose scripted agents log into the folder
 /// they work in. Unit tests never sandbox: their agents start through the test binary, which has no `sandbox-run`.
 const SWITCH: &str = "CODYNC_SANDBOX";

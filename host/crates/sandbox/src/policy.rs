@@ -102,6 +102,16 @@ impl Policy {
             .is_none_or(|(_, readable)| readable)
     }
 
+    /// Whether the tree may change `path` (symlinks resolved): inside a writable root, not locked, and not hidden; for
+    /// a trusted program outside acting on a path the tree named.
+    pub fn writes(&self, path: &Path) -> bool {
+        let Ok(real) = resolve(path) else { return false };
+        let Ok(policy) = self.resolved() else { return false };
+        policy.writable.iter().any(|root| real.starts_with(root))
+            && !policy.locked.iter().any(|lock| is_in(&real, lock))
+            && self.reads(path)
+    }
+
     /// The policy with every path absolute and symlinks resolved, as the kernel sees them
     /// (`/tmp` is `/private/tmp` on macOS). A path that doesn't exist yet keeps its missing tail.
     pub(crate) fn resolved(&self) -> Result<Self, crate::Error> {
@@ -156,6 +166,16 @@ fn links(paths: &[PathBuf]) -> Result<Vec<PathBuf>, crate::Error> {
         .filter_map(|path| Some((path.parent()?, path.file_name()?)))
         .map(|(above, name)| Ok(resolve(above)?.join(name)))
         .collect()
+}
+
+/// Whether `path` is `folder` or in it, whatever the case where file systems ignore it: a locked file that doesn't
+/// exist yet has no spelling on disk to compare with.
+fn is_in(path: &Path, folder: &Path) -> bool {
+    if !cfg!(any(target_os = "macos", windows)) {
+        return path.starts_with(folder);
+    }
+    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    lower(path).starts_with(lower(folder))
 }
 
 /// `path` made absolute with symlinks resolved; the part that doesn't exist yet is appended unchanged.
@@ -237,6 +257,17 @@ mod tests {
     #[test]
     fn relative_paths_are_refused() {
         assert!(matches!(resolve(Path::new("a/b")), Err(crate::Error::RelativePath(_))));
+    }
+
+    #[test]
+    fn only_an_open_path_that_is_neither_locked_nor_hidden_can_be_changed() {
+        let policy = Policy::default().write("/codync-x/app").lock("/codync-x/app/.envrc").hide("/codync-x/app/keys");
+        assert!(policy.writes(Path::new("/codync-x/app/src/main.rs")));
+        for closed in ["/codync-x/other", "/codync-x/app2", "/codync-x/app/.envrc", "/codync-x/app/keys/a", "app/a"] {
+            assert!(!policy.writes(Path::new(closed)), "{closed}");
+        }
+        let other_case = policy.writes(Path::new("/codync-x/app/.ENVRC"));
+        assert_eq!(other_case, !cfg!(any(target_os = "macos", windows)), "the same file where case is ignored");
     }
 
     #[test]

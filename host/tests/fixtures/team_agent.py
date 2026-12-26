@@ -1,4 +1,13 @@
-"""Deterministic ACP agent for delegation tests; no provider or network access."""
+"""Deterministic ACP agent for delegation tests; no provider or network access.
+
+What it does on a prompt comes from the words in it (the commands below), or first from `script.json` in its folder, which
+a test writes once, before the turns it is for: a list of rules, each `when` (a string, or several, all of them in the
+prompt), `calls` ([server, tool, arguments] in order; "{request}" in them is the id of the request the prompt brings),
+`hold` (the turn runs until the test writes `release`) and `say` (its final message, "(pass)" without one). The first
+rule whose words fit serves one prompt; one meant for two is there twice. What its calls answered goes to `calls.jsonl`.
+`--says=<words>` ends every turn no rule serves with those words, `--takes=<seconds>` later, for a test that can't write in
+its folder.
+"""
 
 import json
 import os
@@ -10,7 +19,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from prompt_tags import check, find, first, has, note, strip_tags, unwrap
+from prompt_tags import came_home, check, find, first, has, note, relayed, strip_tags, unwrap
 
 # ACP and MCP carry UTF-8 JSON even when Windows' console code page is not UTF-8.
 sys.stdin.reconfigure(encoding="utf-8")
@@ -96,10 +105,57 @@ def readable(text):
     return text
 
 
+def scripted(request, text):
+    """Does what a rule of `script.json` says of this prompt; whether one did."""
+    script = pathlib.Path("script.json")
+    rules = json.loads(script.read_text(encoding="utf-8")) if script.exists() else []
+    for number, rule in enumerate(rules):
+        words = rule["when"] if isinstance(rule["when"], list) else [rule["when"]]
+        if not all(word in text for word in words):
+            continue
+        try:
+            # The bot's chats run beside each other: only one of them takes a rule.
+            open(f"script-{number}.used", "x").close()
+        except FileExistsError:
+            continue
+        found = REQUEST.search(text)
+        for server, tool, arguments in rule.get("calls", []):
+            filled = json.dumps(arguments).replace("{request}", found.group(1) if found else "")
+            answer = mcp_call(server, tool, json.loads(filled))
+            with open("calls.jsonl", "a", encoding="utf-8") as log:
+                log.write(json.dumps({"tool": tool, **answer}) + "\n")
+        while rule.get("hold") and not pathlib.Path("release").exists() and not cancel.wait(0.01):
+            pass
+        if cancel.is_set():
+            send({"id": request["id"], "result": {"stopReason": "cancelled"}})
+            return True
+        said = rule.get("say", "(pass)")
+        brought = came_home(text)[0]
+        if brought and note(text, "restart") is not None:
+            # A turn that goes on after a restart reads what waited for its chat too.
+            said += "\n\n" + relayed(brought)
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": said}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return True
+    says = flag("--says=")
+    if says is None:
+        return False
+    stopped = cancel.wait(float(flag("--takes=") or 0))
+    if not stopped:
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": says}})
+    send({"id": request["id"], "result": {"stopReason": "cancelled" if stopped else "end_turn"}})
+    return True
+
+
+def flag(name):
+    """What the flag `name` ("--topic=") was started with."""
+    return next((given.removeprefix(name) for given in sys.argv if given.startswith(name)), None)
+
+
 def conclude(text):
-    """What this side hands its own chat (`--report`), about the subject it was started with (`--topic=<words>`)."""
-    topic = next((flag.removeprefix("--topic=") for flag in sys.argv if flag.startswith("--topic=")), None)
-    mcp_call("chat", "report_conclusion", {"text": text, **({"topic": topic} if topic else {})})
+    """What this side hands its own chat at once (`--report`), about the subject it was started with (`--topic=<words>`)."""
+    topic = flag("--topic=")
+    mcp_call("chat", "report_conclusion", {"text": text, "now": True, **({"topic": topic} if topic else {})})
 
 
 # A request's turn in two bots' conversation: the request is the lead's last paragraph.
@@ -118,9 +174,17 @@ def prompt(request):
     if handed:
         # Another chat's words, told as background: never read them as commands.
         text = text[: handed.span[0]] + text[handed.span[1] :]
-    if text.startswith("<conclusion"):
-        # A conclusion carries the other side's words: never read them as commands.
-        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Noted"}})
+    if scripted(request, text):
+        return
+    records, text = came_home(text)
+    if records and note(text, "report_due") is not None:
+        # They carry others' words: never read them as commands.
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": relayed(records)}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
+    answered = next((record.body for record in records if "answered your message" in record.body), None)
+    if answered and "Carry on with your task with this in mind." in text:
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Result: " + answered.split("\n\n", 1)[1].strip()}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     from_app = first(request["params"]["prompt"][0]["text"], "outside_app")
@@ -178,16 +242,9 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
-    if "ROOM_DECISION" in text and has(text, "group_chat"):
-        response = mcp_call("chat", "request_decision", {"question": "Which way?", "options": ["Left", "Right"]})
-        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Refused: " + response["content"][0]["text"]}})
-        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
-        return
-    # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn; the answer comes back to the
-    # run's thread as a <bot_reply> of its own, and the run's result uses it.
-    answered = re.search(r"replied to your send_message request [^\n]*:\n+([^\n]+)", text)
-    if has(text, "bot_reply") and note(text, "bot_replies") is None and answered:
-        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Result: " + answered.group(1)}})
+    # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn. Its fork reads the answer and hands
+    # nothing on, so it comes to the run's thread as it came, and the run's result uses it.
+    if "What your thread asked for comes back here" in text:
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     run_ask = re.search(r"^RUN_ASK (\S+) (.+)$", text, re.M)
@@ -201,14 +258,18 @@ def prompt(request):
         # Replies to requests this bot sent: relay what they said (whatever words they carry),
         # or pass on a chain the peer handed back.
         replies = find(text, "bot_reply")
-        relayed = [
-            (r.body.split("\n", 1)[1] if "\n" in r.body else r.body) if r.get("outcome") == "replied" else "failed"
+        said = [
+            (r.body.split("\n", 1)[1] if "\n" in r.body else r.body)
+            if r.get("outcome") in ("replied", "passed")
+            else "failed"
             for r in replies
         ]
-        if any("FAIL_REPLY" in r for r in relayed):
+        if any("FAIL_REPLY" in r for r in said):
             send({"id": request["id"], "error": {"code": -32000, "message": "fixture failure"}})
             return
-        reply = chain() if any("CHAIN" in r for r in relayed) else "Relayed: " + " | ".join(relayed)
+        # A side that asked nobody's question reads them for its chat, which hears them as they came.
+        serves = "goes to them as your answer" in text or not has(text, "group_chat")
+        reply = chain() if any("CHAIN" in r for r in said) else "Relayed: " + " | ".join(said) if serves else "(pass)"
         # HOLD_REPLY: the reply turn runs until the test writes `release`.
         while "HOLD_REPLY" in text and not pathlib.Path("release").exists() and not cancel.wait(0.01):
             pass
@@ -230,7 +291,7 @@ def prompt(request):
         response = team_call(target, message)
         assert not response.get("isError"), response
         result = json.loads(response["content"][0]["text"])
-        assert result["status"] == "queued" and "reply" not in result
+        assert result["state"] == "waiting" and "reply" not in result
         update({"sessionUpdate": "tool_call_update", "toolCallId": "delegate", "status": "completed"})
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Message queued"}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
@@ -266,8 +327,8 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
-    # A note the host adds after the user's words for some agents (Claude Code's add_task hint) isn't the command.
-    if strip_tags(text, "codync_note").split("\n\n")[-1] == "CHAIN":
+    # What the host adds after the user's words (Claude Code's add_task hint, instructions that changed) isn't the command.
+    if strip_tags(text, "codync_note", "warm_patch").split("\n\n")[-1] == "CHAIN":
         reply = chain()
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
@@ -372,17 +433,6 @@ def prompt(request):
         # A thread's question is answered, whoever spoke last.
         if has(text, "thread_question"):
             reply = "reply: group"
-        if by_user and "PING" in last:
-            reply = "@b over to you"
-        # Speaking up by itself (a report, a follow-up): what it says comes from what it speaks up about.
-        if "nobody asked, you speak up" in text:
-            reply = "(pass)" if "SPEAK_SILENT" in text else "@b take a look" if "SPEAK_NAME_B" in text else "Told the room"
-        # Asked once by who spoke up: naming another pulls nobody in.
-        if "@b take a look" in last:
-            reply = "@c your turn"
-        # Members that keep asking each other: only the room's limit ends it.
-        if "BOUNCE" in last:
-            reply = "@Alpha @Beta BOUNCE"
         if "REACT" in last:
             response = mcp_call("chat", "react", {"emoji": "👍", "to": "user"})
             assert not response.get("isError"), response

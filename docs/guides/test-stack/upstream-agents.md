@@ -79,6 +79,11 @@ What only its adapter does, each tied to a row or section of [claude-code.md](..
 - `commands` (a skill in the check's home is among the bot's commands)
 - last, because the agent rests after it, `limit` (a 429 usage limit, with `CLAUDE_CODE_MAX_RETRIES=0`: the turn fails and the chat names the usage limit).
 
+### Claude Code and Codex
+
+- `ask-bot` (a bot asks another with `send_message`: the answer is read by the bot's fork, whose conclusion wakes the chat, and the chat says it in its own words; [conversations](../../features/conversations.md))
+- `hand-over` (the chat hands work to a thread with `add_task`: the thread's report comes home the same way).
+
 ### Codex
 
 - `mcp-approval` (its own approval of a user's MCP tool waits on a card, allowed and refused)

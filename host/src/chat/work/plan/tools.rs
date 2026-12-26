@@ -21,6 +21,10 @@ pub const PLAN_ONLY: [&str; 2] = [SAVE, PROPOSE];
 pub const IN_PLAN: [&str; 6] =
     [SAVE, PROPOSE, crate::chat::decision::TOOL, "list_artifacts", "dev_server_logs", "list_dev_servers"];
 
+/// What a plan thread's fork may call: as little as its thread, and what hands that something; the plan is its thread's.
+pub const IN_PLAN_SIDE: [&str; 5] =
+    [crate::chat::decision::TOOL, "list_artifacts", "dev_server_logs", "list_dev_servers", "report_conclusion"];
+
 /// Whether `name` is one of the plan tools.
 pub fn is_plan_tool(name: &str) -> bool {
     PLAN_ONLY.contains(&name) || name == OPEN

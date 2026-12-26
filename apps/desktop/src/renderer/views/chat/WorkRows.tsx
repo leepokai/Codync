@@ -17,6 +17,7 @@ import { OpenBeside } from './panel-opener'
 import { threadMark } from '../../lib/notification-dot'
 import { CutInDialog, StopWorkDialog } from './WorkDialogs'
 import { WorkDot } from './WorkMark'
+import { TaskWordsSheet } from './TaskWordsSheet'
 import { ThreadStatusMark } from './ThreadStatusMark'
 import { Timer } from './WorkingIndicator'
 import { WorkWhere } from './WorkWhere'
@@ -25,7 +26,7 @@ import './work.css'
 /**
  * What a bot works on now and what waits, with their actions: its threads (tasks that need the user, then the
  * working ones; Stop) and its event box (the waiting ones, numbered in the order they will be taken; First, Cut in,
- * Drop; one held near the agent's usage limit also starts anyway, or opens the bot's Settings (`openSettings`) where
+ * Drop; its row opens its thread, or before it has one what it was given, `TaskWordsSheet`; one held near the agent's usage limit also starts anyway, or opens the bot's Settings (`openSettings`) where
  * that slowing is turned off). A row of a task a thread has opens its thread (`openThread`), one that needs the user
  * too (the thread shows its card); one that needs the user without a thread calls `openCard`.
  *
@@ -43,6 +44,8 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
   const offline = store.isOffline
   const [stopping, setStopping] = useState<string | null>(null)
   const [cuttingIn, setCuttingIn] = useState<WorkTask | null>(null)
+  // By its id, so the sheet follows the task as more is said, and closes with it.
+  const [reading, setReading] = useState<string | null>(null)
   const stop = (task: WorkTask) => <IconButton title="Stop" icon="stop.fill" size={24} disabled={offline} onClick={() => setStopping(task.id)} />
   const drop = (task: WorkTask) => <IconButton title="Drop" icon="xmark" size={24} disabled={offline} onClick={() => store.dropWork(bot.id, task.id)} />
   // `outside`: a row outside the seats: its opening is counted and it carries the info button.
@@ -84,6 +87,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
       task={task}
       number={at + 1}
       line={taskLine(task, tr)}
+      open={task.thread ? () => openThread(task.id) : () => setReading(task.id)}
       always={at === 0 && cutIn ? <Button kind="secondary" className="work-row-button" disabled={offline} onClick={() => setCuttingIn(task)}>Cut in</Button> : null}
       onHover={
         <>
@@ -117,6 +121,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
         </>
       )}
       <StopWorkDialog botId={bot.id} taskId={stopping} onClose={() => setStopping(null)} />
+      <TaskWordsSheet bot={bot} task={bot.work.find((task) => task.id === reading) ?? null} onClose={() => setReading(null)} />
       <CutInDialog bot={bot} task={cuttingIn} onClose={() => setCuttingIn(null)} />
     </>
   )

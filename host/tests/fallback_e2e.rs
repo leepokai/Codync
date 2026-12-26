@@ -1499,6 +1499,26 @@ async fn antigravity_end_turn_individual_quota_falls_back_with_reset_duration() 
 }
 
 #[tokio::test]
+async fn antigravity_out_of_its_third_party_quota_falls_back_and_rests_until_the_reset() {
+    let host = Host::start().await;
+    let bot = json!({
+        "name": "AgyClaude", "backend": "antigravity", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}],
+    });
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    std::fs::write(host.workspace(&bot).join("primary.agy_quota"), "Third-party quota reached.").unwrap();
+
+    host.reply(&bot, "Check PR status").await;
+    let reply = wait_for(&host, &bot, "a final reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "standin answered", "{reply}");
+    let line = wait_for(&host, &bot, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    assert_eq!(line["data"]["agentSwitch"]["reason"], "usageLimit", "{line}");
+    let resting = &bot_value(&host, &bot).await["resting"][0];
+    assert_eq!(resting["until"], line["data"]["agentSwitch"]["resetsAt"], "{resting}");
+    assert!(resting["until"].is_i64(), "the notice's reset time: {resting}");
+}
+
+#[tokio::test]
 async fn antigravity_mid_turn_individual_quota_hands_over_work_without_leaking_notice() {
     let host = Host::start().await;
     let bot = json!({

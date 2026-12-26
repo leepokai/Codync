@@ -180,7 +180,7 @@ impl Actor {
                 let call = *call;
                 self.flush_pending_limit_notice();
                 self.last_chunk_unrecognized_limit = false;
-                self.unheard.clear();
+                self.agent_spoke();
                 self.close_seg();
                 let tool_id = call.id;
                 let mut data = json!({
@@ -563,7 +563,7 @@ impl Actor {
         self.close_seg();
         let saved = self.add(EntryKind::Agent, turn, data);
         if self.cfg.in_box() && !crate::chat::work::direct(&self.hub, &self.cfg) {
-            // A local bubble cannot replace a separate report owed to the coordinator.
+            // A local bubble cannot replace the report its bot waits for.
             saved.ok_or_else(|| anyhow::anyhow!("couldn't save the message"))?;
             self.last_text = None;
         } else {
@@ -690,7 +690,7 @@ impl Actor {
 
     /// Appends ordinary reply text to the turn's buffer and visible segment.
     pub(super) fn record_text(&mut self, text: &str) {
-        self.unheard.clear();
+        self.agent_spoke();
         if self.agent_text.len() < AGENT_TEXT_KEPT {
             self.agent_text.push_str(text);
         }

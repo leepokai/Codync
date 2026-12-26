@@ -62,6 +62,10 @@ values! {
         None => "none",
         /// The bot replied.
         Replied => "replied",
+        /// It had nothing to add.
+        Passed => "passed",
+        /// Work it handed out for it still runs: its answer comes later.
+        UnderWay => "under_way",
     }
 }
 

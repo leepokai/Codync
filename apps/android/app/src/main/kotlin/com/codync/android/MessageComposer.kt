@@ -155,7 +155,7 @@ import kotlinx.coroutines.launch
     val placeholder = when {
         about != null -> messageAbout(about.title)
         replyTo != null -> tr("Reply…")
-        bot.kind == "group" -> tr("Ask everyone · @ to ask one bot")
+        bot.kind == "group" -> tr("Message · @ to pick")
         working -> tr("Queue a message for {name}").replace("{name}", bot.name)
         else -> tr("Ask {name}").replace("{name}", bot.name)
     }

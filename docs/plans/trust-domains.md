@@ -4,7 +4,8 @@
 proposed here and checked against the code on `dev` (2026-12-17). Each point is marked **decided** or
 **proposed** (this plan's, open to change). This page covers only how threads, chats and bots talk to each other. The
 sandbox is out of its scope; its plan is
-[sandbox for outside sources](external-sandbox.md), unchanged by this page.
+[sandbox for outside sources](external-sandbox.md), unchanged by this page. `ask_chat`, `answer_thread`, `message_bot` and
+`tell_thread` below are `send_message` now ([what comes back](../features/conversations/why-what-comes-back.md)).
 
 Sources of truth this changes (read them first; this page only says what changes):
 [permissions](../architecture/permissions.md) (levels, a thread's level, host tools under a ceiling, who talks to
@@ -14,7 +15,7 @@ and [asking from a thread](../features/work.md#asking-and-sharing-from-a-thread)
 [codync-network access rules](../features/codync-network.md#access-rules) and
 [ceilings](../features/codync-network.md#ceilings-auto-and-ask), [thread communication](../design/thread-communication.md),
 [compatibility](../reference/compatibility.md), [analytics](../features/analytics.md#adding-a-feature). Code:
-`host/src/chat/work/{peer,external,ask_chat,thread_reply,tools,overlap,tell}.rs`,
+`host/src/chat/work/{asks,external,names,tools,overlap,tell}.rs`,
 `host/src/chat/team/{ceilings,conversation,assistant}.rs`, `host/src/agent/bot/{queue,turn,steer,modes}.rs`.
 
 ## The one rule
@@ -135,8 +136,8 @@ Proposed throughout, unless marked decided.
 ### A message's level
 
 - **Stamped on the entry.** Every message a thread or chat gets from another party keeps its level in its `data`
-  (`level`, beside `fromThread`, `mcp` or `relay`), and a request in a conversation keeps it on its record
-  (`conversation::Record`). It is never kept only in memory, so a restart, a fallback agent and a resend can work it
+  (`level`, beside `fromThread`, `mcp` or `relay`), a request in a conversation too, whose
+  [round](../features/conversations.md#the-one-rule) is held to it. It is never kept only in memory, so a restart, a fallback agent and a resend can work it
   out again.
 - **What a message carries** is the lower of:
   - the sender's domain level toward the recipient's bot: Allow for this computer; for app X its row for that bot,
@@ -216,7 +217,7 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
   a routine's run. The thread then needs the `team` server, which a thread on the bot's own work or the user's doesn't
   get today (`session.rs`, `bots_own`): it gets that server with `message_bot` and `list_bots` only. What a run does
   today generalizes: the request keeps the thread's task (`Record::run` becomes `Record::thread`), the thread waits for
-  the answer as for `ask_chat` (`thread_reply::waits`), the answer reaches it as a message and reopens it once it ended
+  the answer as for `ask_chat` (`rounds::waits`), the answer reaches it as a message and reopens it once it ended
   (`thread_reply`). The time limit and the brake on rounds stay as for a run.
 - **One conversation**: every thread of A asking B uses the one A ⇄ B conversation (decided). B answers one request
   at a time, as it does today; each request names the thread that asked (`Record::thread`, in B's prompt and in the

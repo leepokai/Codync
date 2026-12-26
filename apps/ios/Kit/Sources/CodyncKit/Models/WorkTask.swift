@@ -249,6 +249,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var folder: String?
     /// `folder` is the one Codync made for a thread without a bot, which reads "Own folder". False from an older host.
     public var ownFolder: Bool
+    /// How often something was said about it since it was handed out: its words (`taskWords`) are read again as it grows.
+    public var later: Int
     /// A folder on another computer its thread works in; nil for one here, and from an older host.
     public var remote: RemoteFolder?
     /// It takes one of the bot's seats, as the host says (a thread the user started takes none); nil from an
@@ -400,7 +402,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
 
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
                 cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
-                source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
+                source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, later: Int = 0, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
                 startedBy: StartedBy? = nil, group: FromGroup? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
                 permissions: Permissions? = nil, fastMode: Bool = false, compaction: CompactionThreshold? = nil, fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
@@ -424,6 +426,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.talkFiles = talkFiles
         self.folder = folder
         self.ownFolder = ownFolder
+        self.later = later
         self.seat = seat
         self.agent = agent
         self.runsOn = runsOn
@@ -474,6 +477,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         talkFiles = (try? c.decodeIfPresent(Bool.self, forKey: .talkFiles)) ?? false
         folder = try? c.decodeIfPresent(String.self, forKey: .folder)
         ownFolder = (try? c.decodeIfPresent(Bool.self, forKey: .ownFolder)) ?? false
+        later = (try? c.decodeIfPresent(Int.self, forKey: .later)) ?? 0
         remote = (try? c.decodeIfPresent(RemoteFolder.self, forKey: .remote)) ?? nil
         seat = try? c.decodeIfPresent(Bool.self, forKey: .seat)
         agent = try? c.decodeIfPresent(String.self, forKey: .agent)

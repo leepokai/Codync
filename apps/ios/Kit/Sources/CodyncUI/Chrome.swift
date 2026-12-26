@@ -196,17 +196,53 @@ public enum SheetStack: Sendable {
         let _ = (held.value = sheet)
         content.quietPresentation(shown: isPresented) {
             $0.sheet(isPresented: $isPresented) {
-                Group {
+                GrabbedSheet {
                     switch stack {
                     case .provided: SheetStackRoot { HeldView { held.value?() } }
                     case .own: HeldView { held.value?() }
                     }
                 }
                 .environment(\.dismissModal, DismissModalAction { isPresented = false })
-                .presentationDragIndicator(.visible)
             }
         }
     }
+}
+
+/// A sheet's content with its grabber, hidden while a page in it takes taps where the grabber is (`takesGrabberTaps`).
+private struct GrabbedSheet<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var grabber = SheetGrabber()
+
+    var body: some View {
+        content
+            .environment(\.sheetGrabber, grabber)
+            .presentationDragIndicator(grabber.pages == 0 ? .visible : .hidden)
+    }
+}
+
+@MainActor @Observable private final class SheetGrabber {
+    /// The pages on screen that take taps where it is: two while one slides over the other.
+    var pages = 0
+}
+
+private extension EnvironmentValues {
+    @Entry var sheetGrabber: SheetGrabber?
+}
+
+private struct TakesGrabberTaps: ViewModifier {
+    @Environment(\.sheetGrabber) private var grabber
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { grabber?.pages += 1 }
+            .onDisappear { grabber?.pages -= 1 }
+    }
+}
+
+public extension View {
+    /// For a page whose bar has a button in its middle: a tap on a sheet's grabber closes the sheet, and the system takes
+    /// taps for it as far down as that button. The sheet still closes by a swipe down.
+    func takesGrabberTaps() -> some View { modifier(TakesGrabberTaps()) }
 }
 
 @MainActor private struct CodyncOverlay<Layer: View>: ViewModifier {

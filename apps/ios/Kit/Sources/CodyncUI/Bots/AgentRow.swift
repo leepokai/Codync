@@ -29,7 +29,11 @@ struct AgentRow: View {
                         }
                         HStack(spacing: Space.s4) {
                             if let account = agent.seat.account {
-                                GivesWay(to: leastName) { Text(verbatim: account).lineLimit(1).truncationMode(.middle) }
+                                if isNamed(account) {
+                                    GivesWay(to: leastName) { Text(verbatim: account).lineLimit(1).truncationMode(.middle) }
+                                } else {
+                                    Text(verbatim: account).lineLimit(1)
+                                }
                                 Text(verbatim: "·")
                             }
                             running.lineLimit(1).layoutPriority(1)
@@ -40,7 +44,7 @@ struct AgentRow: View {
                     VStack(alignment: .leading, spacing: Space.s2) {
                         name
                         Group {
-                            if let account = agent.seat.account { Text(verbatim: account).lineLimit(1).truncationMode(.middle) }
+                            if let account = agent.seat.account { Text(verbatim: account).lineLimit(isNamed(account) ? 1 : nil).truncationMode(.middle) }
                             running
                         }
                         .font(.footnote)
@@ -63,6 +67,11 @@ struct AgentRow: View {
         .accessibilityLabel(agent.summary)
         .accessibilityValue(inUse ? L10n.tr("In use") : agent.restLine ?? "")
         .accessibilityAddTraits(.isButton)
+    }
+
+    /// What the app calls a login nobody named is never cut.
+    private func isNamed(_ account: String) -> Bool {
+        account != L10n.tr("Default login profile") && account != L10n.tr("New login profile")
     }
 
     private var name: some View { Text(verbatim: agent.seat.agent).foregroundStyle(Palette.text) }

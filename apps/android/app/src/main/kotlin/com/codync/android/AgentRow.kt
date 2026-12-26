@@ -79,13 +79,18 @@ internal data class AgentStepShown(
     }
 }
 
-/** The row's words: two lines where they fit (the login's name gives way, to 96dp, more with larger text); at larger text
+/** The row's words: two lines where they fit (a login's own name gives way, to 96dp, more with larger text); at larger text
  *  sizes, or with a long model name, one under another. */
 @Composable private fun AgentWords(agent: AgentStepShown, inUse: Boolean, modifier: Modifier) {
     val account = agent.seat.account
+    // What the app calls a login nobody named is never cut.
+    val named = account != tr("Default login profile") && account != tr("New login profile")
     Layout(listOf<@Composable () -> Unit>(
         { Text(agent.seat.agent, style = Type.body, color = Palette.text) },
-        { if (account != null) Text(account, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
+        {
+            if (account != null) Text(account, style = Type.footnote, color = Palette.secondary, maxLines = if (named) 1 else Int.MAX_VALUE,
+                overflow = if (named) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
+        },
         { if (account != null) Text(" · ", style = Type.footnote, color = Palette.secondary) },
         {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
@@ -106,7 +111,7 @@ internal data class AgentStepShown(
         val between = Space.s2.roundToPx()
         val rest = whole(dot) + whole(running)
         // It grows with the text: a name cut to a few letters says less than one on a line of its own.
-        val least = (96.dp * fontScale).roundToPx()
+        val least = if (named) (96.dp * fontScale).roundToPx() else whole(login)
         val fits = whole(name) + (if (standing != null) gap + whole(standing) else 0) <= width &&
             minOf(whole(login), least) + rest <= width
         if (fits) {

@@ -33,9 +33,9 @@ or a server shared with others.
 2. **A level when a computer is added.** A computer no rule matches gets `auto` now, and the computers already in a
    network kept `allow` with a rule each. The desktop app and the terminal could still ask "What may this computer's
    bots do here?" when they make the invite, and save the answer as a rule `<level> *@<computer> → *`.
-3. **Cloud computers are never above `ask`.** The host can't take a sender's word for what it is, so this is a
-   check on this side: a computer the account lists as a Codync Cloud machine can't be given `allow` or `auto`, in
-   the apps or by `setNetworkRules`.
+3. **Cloud computers never above `ask`: not planned.** The maintainer chose a warning instead (2026-12-26), where a cloud
+   computer's bot gets files, shell or the screen
+   ([built](../features/remote-computers/cloud-computers.md)); its messages follow the same rules as any computer's.
 4. **The cloud assistant's level.** One setting per computer beside its switch (`setAssistants {level}`), `ask` by
    default; a letter from `cloud-assistant@<computer>` takes the stricter of it and its computer's rule.
    Proposed instead as rows of one access table per computer: [cloud assistant addresses](cloud-assistant-addresses.md#3-permissions-one-table).

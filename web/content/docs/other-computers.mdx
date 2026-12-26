@@ -38,6 +38,12 @@ While the bot runs commands there in the background, **Now** lists each one with
 
 If the section says "Add this computer to a network to let its bots work on other computers", this computer isn't in a network yet: **Network** opens the page to set one up. A computer that's away keeps its row, and its toggles can't change until it's back. A computer whose Codync is too old can't be used until you update it. When that computer refuses a change, the row shows why.
 
+### When the bot lives on a cloud computer
+
+A [cloud computer](/docs/codync-cloud) is run by its provider, and whoever runs it can use whatever its bots may. So before a cloud computer's bot gets files, commands or the screen of another of your computers, Codync says so and names the provider when it knows it. Allow it only if you trust that provider with that access. You see this when you turn something on for the bot, on the Allow card, and in the terminal; what you allowed before stays as it is.
+
+Codync knows a computer is a cloud one when you put it in the network with **Add to the network**, and remembers it while either computer is offline. It may not know for a cloud computer that joined with an invite you pasted, or for a server you rent yourself, so think of who runs a computer before you allow what it asks for.
+
 ## The Allow card
 
 A request lands as a card in the chat of that computer's [lead bot](/docs/bots#your-lead-bot), on every app connected to that computer: "lead on laptop asks to use this computer: Files, Shell", with a line for what each grant gives and the folders it asks for, each shown as where it really is on this computer. The bot's name is what its computer says it is, so allow only what you would let any bot of that computer do. Choose **Allow** or **Decline**. On the iPhone and Android, **Allow** asks you to confirm first. In the terminal UI, press `a` to allow or `d` to decline.
@@ -46,7 +52,7 @@ A request lands as a card in the chat of that computer's [lead bot](/docs/bots#y
 - A card waits up to a day. A new request from the same bot replaces the one waiting, and at most 20 wait at once.
 - That computer keeps a list of what each grant was used for (time, computer, bot, the file or command, and how it went) for 30 days. It stays on that computer and isn't sent anywhere.
 
-On the other computer's terminal you can also do it by hand: `codync-host network grants` lists what other computers' bots may do there, `codync-host network grants set <computer> <bot> --files --shell --screen --folder <path>` sets a grant (with no flags it takes it back; add `--no-sandbox` to run its commands without the sandbox), and `codync-host network grants activity` shows what they did. A computer removed from the network loses its grants at once.
+On the other computer's terminal you can also do it by hand: `codync-host network grants` lists what other computers' bots may do there, `codync-host network grants set <computer> <bot> --files --shell --screen --folder <path>` sets a grant (with no flags it takes it back; add `--no-sandbox` to run its commands without the sandbox, and `--yes` to skip the question asked for a cloud computer), and `codync-host network grants activity` shows what they did. A computer removed from the network loses its grants at once.
 
 ## Files and commands there
 

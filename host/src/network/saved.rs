@@ -4,7 +4,7 @@
 use crate::store::Store;
 use anyhow::{Context, Result, bail};
 use codync_network::rules::{ANY, MAX_RULES};
-use codync_network::{Access, Connector, Rule};
+use codync_network::{Access, CloudMember, Connector, Rule};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -31,6 +31,9 @@ pub struct Saved {
     /// host doesn't know is Deny.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "known_or_deny")]
     pub default_access: Option<Access>,
+    /// The members known for cloud computers (`network::cloud`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clouds: Vec<CloudMember>,
 }
 
 fn known_or_deny<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Access>, D::Error> {
@@ -41,7 +44,7 @@ fn known_or_deny<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Acc
 impl Saved {
     /// A network this computer creates or joins now.
     pub fn new(id: String, name: String, connector: Connector) -> Self {
-        Self { id, name, connector, rules: Vec::new(), auto_default: true, default_access: None }
+        Self { id, name, connector, rules: Vec::new(), auto_default: true, default_access: None, clouds: Vec::new() }
     }
 }
 
@@ -113,6 +116,7 @@ pub fn migrate(store: &Store, data: &Path) -> Result<()> {
         rules: Vec::new(),
         auto_default: false,
         default_access: None,
+        clouds: Vec::new(),
     };
     save(store, &[first])?;
     store.kv_delete(FIRST_CONNECTOR)
@@ -214,6 +218,7 @@ mod tests {
             rules: Vec::new(),
             auto_default: false,
             default_access: None,
+            clouds: Vec::new(),
         };
         assert_eq!(load(&store), std::slice::from_ref(&home));
         assert_eq!(store.kv_get(FIRST_CONNECTOR), None, "kept with the network now");

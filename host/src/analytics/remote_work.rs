@@ -25,7 +25,8 @@ pub fn remote_call_served(hub: &Hub, op: Op, served: Served, failure: Option<&st
     capture(hub, Event::RemoteCallServed, p.as_object().cloned().unwrap_or_default());
 }
 
-/// A grant here set, changed or revoked: what it gives now and gave before, and how many folders.
+/// A grant here set, changed or revoked: what it gives now and gave before, how many folders, and whether its computer is
+/// a cloud computer.
 pub fn remote_grant_changed(hub: &Hub, changed: &Changed) {
     if changed.before == changed.after {
         return;
@@ -40,6 +41,7 @@ pub fn remote_grant_changed(hub: &Hub, changed: &Changed) {
         "before": gives(changed.before.as_ref()),
         "allBots": after.or(changed.before.as_ref()).is_some_and(|g| g.bot == ANY_BOT),
         "folders": after.map_or(0, |g| g.folders.len()),
+        "cloud": after.is_some_and(|g| crate::network::cloud::of(hub, &g.network, &g.computer_id).is_some()),
     });
     capture(hub, Event::RemoteGrantChanged, p.as_object().cloned().unwrap_or_default());
 }

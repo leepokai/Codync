@@ -169,6 +169,8 @@ pub enum ConfirmAct {
         bot: String,
         task: String,
     },
+    /// Asks another computer for more for a cloud computer's bot (`setBotComputer`'s body).
+    CloudAccess(serde_json::Value),
     /// Runs the threads outside apps start on the bot without a sandbox.
     AppsBare(String),
     DeleteWorkflow(String),

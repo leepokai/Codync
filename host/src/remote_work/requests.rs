@@ -10,6 +10,7 @@ use crate::actions::{self, Gate, Kind};
 use crate::hub::Hub;
 use crate::store::ActionState;
 use anyhow::{Context, Result, anyhow, bail};
+use codync_network::CloudMember;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -65,6 +66,7 @@ pub fn request(
         bail!("a grant names at most {} folders", grants::MAX_FOLDERS);
     }
     let card_name = visible(computer);
+    let cloud = crate::network::cloud::of(hub, network, computer_id);
     let posted = {
         let _one = ASKING.locked();
         let waiting = waiting(hub);
@@ -93,7 +95,7 @@ pub fn request(
             kind: Kind::RemoteGrant,
             payload,
             title: format!("{bot} on {card_name} asks to use this computer: {}", asked(&wanted)),
-            detail: detail(&wanted, &card_name),
+            detail: detail(&wanted, &card_name, cloud.as_ref()),
             gate: Gate::Always,
             deadline: tokio::time::Instant::now() + WAITS,
         };
@@ -133,6 +135,18 @@ fn asked(wanted: &Allowed) -> String {
     asked.into_iter().filter_map(|(on, name)| on.then_some(name)).collect::<Vec<_>>().join(", ")
 }
 
+/// Whether `grant` gives its bot nothing it doesn't have here already.
+pub fn adds_nothing(hub: &Hub, grant: &Grant) -> bool {
+    let wanted = Allowed {
+        files: grant.files,
+        shell: grant.shell,
+        screen: grant.screen,
+        sandbox: grant.sandbox,
+        folders: grant.folders.clone(),
+    };
+    grant.is_empty() || grants::of(hub, &grant.computer_id, &grant.bot).is_some_and(|now| within(&wanted, &now))
+}
+
 /// Whether `wanted` gives nothing `grant` doesn't: no toggle it lacks, every folder inside one of its folders, and no
 /// sandbox taken away (turning it off is more, never less).
 fn within(wanted: &Allowed, grant: &Grant) -> bool {
@@ -147,9 +161,9 @@ fn within(wanted: &Allowed, grant: &Grant) -> bool {
         && wanted.folders.iter().all(inside)
 }
 
-/// What the card explains: what each grant gives, in the folders asked for.
-fn detail(wanted: &Allowed, computer: &str) -> String {
-    let mut lines = Vec::new();
+/// What the card explains: first whose machine a cloud computer is, then what each grant gives, in the folders asked for.
+fn detail(wanted: &Allowed, computer: &str, cloud: Option<&CloudMember>) -> String {
+    let mut lines: Vec<String> = cloud.iter().map(|c| crate::network::cloud::warning(c, computer)).collect();
     if wanted.files {
         let folders: Vec<String> = wanted.folders.iter().map(|f| shown(f)).collect();
         lines.push(format!("Files: reads and changes files in {}.", folders.join(", ")));
@@ -168,7 +182,10 @@ fn detail(wanted: &Allowed, computer: &str) -> String {
     if wanted.screen {
         lines.push("Use the computer: sees and controls this screen, signed-in apps included.".to_owned());
     }
-    lines.push("Allow only what you'd let that bot do here; you can turn it off any time.".to_owned());
+    lines.push(
+        "Allow only what you'd let that bot, and whoever runs its computer, do here; you can turn it off any time."
+            .to_owned(),
+    );
     lines.join("\n")
 }
 
@@ -279,7 +296,7 @@ mod tests {
         let args = json!({"files": true, "shell": false, "screen": false, "folders": [link]});
         request(&hub, "n", "k1", "laptop", "coder", &args).expect("asked");
         let row = waiting(&hub).remove(0);
-        let text = detail(&serde_json::from_value(row.payload.clone()).expect("reads"), "laptop");
+        let text = detail(&serde_json::from_value(row.payload.clone()).expect("reads"), "laptop", None);
         assert!(text.contains(&*private.to_string_lossy()) && !text.contains("work/docs"), "{text}");
 
         std::fs::remove_file(&link).expect("unlinked");
@@ -298,11 +315,19 @@ mod tests {
     #[test]
     fn a_card_says_what_each_grant_gives() {
         let wanted = Allowed { files: true, shell: true, folders: vec!["/srv/app".into()], ..Allowed::default() };
-        let text = detail(&wanted, "laptop");
+        let text = detail(&wanted, "laptop", None);
         assert!(text.contains("/srv/app") && text.contains("runs commands") && !text.contains("controls this screen"));
-        assert!(!text.contains("No sandbox"));
+        assert!(!text.contains("No sandbox") && !text.contains("cloud computer"));
+        let id = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        let cloud = |provider: Option<&str>| -> CloudMember {
+            serde_json::from_value(json!({"id": id, "provider": provider})).expect("a member")
+        };
+        let boat = detail(&wanted, "box", Some(&cloud(Some("Boat"))));
+        assert!(boat.starts_with("box is a cloud computer at Boat. Boat could use this access too"), "{boat}");
+        let unnamed = detail(&wanted, "box", Some(&cloud(None)));
+        assert!(unnamed.starts_with("box is a cloud computer. Its provider could use this access too"), "{unnamed}");
         let bare = Allowed { sandbox: Sandbox::Off, ..wanted };
-        assert!(detail(&bare, "laptop").contains("No sandbox: its commands reach everything you can"));
+        assert!(detail(&bare, "laptop", None).contains("No sandbox: its commands reach everything you can"));
         assert_eq!(asked(&bare), "Files, Shell, No sandbox");
     }
 

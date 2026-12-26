@@ -1,12 +1,12 @@
 //! What this computer answers: joins, hellos and letters for its agents.
 
-use super::{Inner, check_name, locked, remember};
+use super::{Inner, Joiner, check_name, locked, remember};
 use crate::guard::digest;
 use crate::reach::Reach;
 use crate::roster::Change;
 use crate::rules::{self, Access};
 use crate::types::Message;
-use crate::wire::{self, Envelope, Request, Response};
+use crate::wire::{self, CloudMember, Envelope, Request, Response};
 use anyhow::{Result, anyhow, bail};
 use iroh::EndpointId;
 use iroh::endpoint::{Connection, RecvStream, SendStream};
@@ -221,10 +221,8 @@ impl Inner {
         }
         let name = roster.free_name(&check_name(name)?, &peer);
         // Single use: taken only once everything else checks out.
-        let valid = locked(&self.invites).remove(secret).is_some_and(|until| until > Instant::now());
-        if !valid {
-            bail!("this invite expired or was already used");
-        }
+        let invited = locked(&self.invites).remove(secret).filter(|invited| invited.until > Instant::now());
+        let Some(invited) = invited else { bail!("this invite expired or was already used") };
         let key = self.endpoint.secret_key();
         roster
             .sign(key, wire::now_ms(), Change::Admit { id: peer, name })
@@ -232,6 +230,9 @@ impl Inner {
         let welcome = Response::Welcome { roster: roster.clone() };
         self.save(roster)?;
         drop(guard);
+        if let Joiner::Cloud { provider } = invited.joiner {
+            locked(&self.clouds).insert(peer, CloudMember { id: peer, provider });
+        }
         self.joined(peer);
         tracing::info!(peer = %peer.fmt_short(), "a computer joined the network");
         self.clone().hello_all();

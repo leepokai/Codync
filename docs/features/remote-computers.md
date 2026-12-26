@@ -93,18 +93,20 @@ gaps are shown under the switch.
 - A computer that leaves the network loses its grants here at once (`remote_work::prune` on every roster change,
   and when this computer leaves a network). Pruning is per network: a network still starting (no members read yet)
   never drops another network's grants.
+- More for a cloud computer's bot is given only after a warning about its provider: [cloud
+  computers](remote-computers/cloud-computers.md).
 - What each grant was used for is kept here 30 days (`remote_activity`, `store/remote_activity.rs`: time, computer,
   bot, op, path or command, outcome), never sent anywhere.
 
 Methods (any device that reaches this computer, a paired phone included; never a bot's sandboxed token):
 `remoteGrants` (every grant, with its computer's name now and whether it is online), `setRemoteGrants {network?,
-computer, bot, files, shell, screen, sandbox?, folders}` (all off revokes; `sandbox: "off"` turns the sandbox off, left
+computer, bot, files, shell, screen, sandbox?, folders, confirmCloud?}` (all off revokes; `sandbox: "off"` turns the sandbox off, left
 out it is on), `remoteActivity {computerId?, bot?, limit?}`;
 and on the home side `remoteGrantsThere {network?, computer, bot}`, which asks that computer now (`computer` may also
 be `name.network`).
 
 The terminal: `codync-host network grants` lists them, `grants set <computer> <bot> --files --shell --screen
-[--no-sandbox] --folder <path>` sets one (no flags revokes), `grants ask <computer> <bot>` asks another computer what it lets this one's bot
+[--no-sandbox] [--yes] --folder <path>` sets one (no flags revokes), `grants ask <computer> <bot>` asks another computer what it lets this one's bot
 do, `grants activity` shows what other computers' bots did here.
 
 ## The `remote` tools

@@ -13,7 +13,7 @@ use crate::reach::{Held, Reach};
 use crate::roster::{self, Change, Role, Roster};
 use crate::rules::{self, Rule};
 use crate::types::{Address, Connector, Letter, Message, Peer, Refused, Sent};
-use crate::wire::{self, ALPN, Agent, Request, Response, Ticket};
+use crate::wire::{self, ALPN, Agent, CloudMember, Request, Response, Ticket};
 use anyhow::{Context, Result, anyhow, bail};
 use iroh::endpoint::Connection;
 use iroh::protocol::Router;
@@ -39,6 +39,21 @@ pub struct Node {
     router: Router,
 }
 
+/// An invite out: until when it works, and what it is for.
+struct Invited {
+    until: Instant,
+    joiner: Joiner,
+}
+
+/// What joins with an invite.
+enum Joiner {
+    /// One of the user's own computers, as far as anyone said.
+    Own,
+    Cloud {
+        provider: Option<String>,
+    },
+}
+
 struct Inner {
     endpoint: Endpoint,
     dir: PathBuf,
@@ -58,7 +73,9 @@ struct Inner {
     heard: Mutex<VecDeque<(String, u8)>>,
     /// What each other computer offered when it last answered or wrote.
     seen: Mutex<HashMap<EndpointId, directory::Seen>>,
-    invites: Mutex<HashMap<String, Instant>>,
+    invites: Mutex<HashMap<String, Invited>>,
+    /// The members known for cloud computers, by key ([`Node::set_clouds`]); this one too when it is one.
+    clouds: Mutex<HashMap<EndpointId, CloudMember>>,
     guard: Mutex<Guard>,
     held: Mutex<Held>,
     /// Letters already taken, so a sender's retry isn't delivered twice.
@@ -122,6 +139,7 @@ impl Node {
             heard: Mutex::default(),
             seen: Mutex::default(),
             invites: Mutex::default(),
+            clouds: Mutex::default(),
             guard: Mutex::default(),
             held: Mutex::default(),
             taken: Mutex::default(),
@@ -183,12 +201,22 @@ impl Node {
 
     /// A one-time invite for another computer, good for an hour while this one stays on.
     pub fn invite(&self) -> Result<String> {
+        self.invite_for(Joiner::Own)
+    }
+
+    /// An invite for a cloud computer at `provider` (its name, when known): whoever joins with it is known for one here,
+    /// and by every member this computer tells.
+    pub fn invite_cloud(&self, provider: Option<String>) -> Result<String> {
+        self.invite_for(Joiner::Cloud { provider })
+    }
+
+    fn invite_for(&self, joiner: Joiner) -> Result<String> {
         let roster = self.inner.roster()?;
         if !roster.role(&self.id()).is_some_and(Role::invites) {
             bail!("only the owner and admins can invite computers");
         }
         let secret = wire::random_hex(16);
-        locked(&self.inner.invites).insert(secret.clone(), Instant::now() + INVITE_FOR);
+        locked(&self.inner.invites).insert(secret.clone(), Invited { until: Instant::now() + INVITE_FOR, joiner });
         let name = locked(&self.inner.network_name).clone();
         Ticket { network: roster.network, secret, addr: self.inner.endpoint.addr(), name }.encode()
     }
@@ -312,6 +340,18 @@ impl Node {
     /// knocks on is refused.
     pub fn set_default_access(&self, access: rules::Access) {
         *locked(&self.inner.default_access) = access;
+    }
+
+    /// The members known for cloud computers from before (as [`Node::clouds`] answered); this computer names itself here
+    /// when it is one. Others learn of them with its next hello.
+    pub fn set_clouds(&self, clouds: Vec<CloudMember>) {
+        *locked(&self.inner.clouds) = clouds.into_iter().map(|c| (c.id, c)).collect();
+    }
+
+    /// The members this computer knows for cloud computers: those it let in as ones, and what the members said of
+    /// themselves or of each other. A change to them is a change of the node.
+    pub fn clouds(&self) -> Vec<CloudMember> {
+        locked(&self.inner.clouds).values().cloned().collect()
     }
 
     pub fn default_access(&self) -> rules::Access {
@@ -504,7 +544,8 @@ impl Inner {
         let edition = Some(wire::Edition { run: self.run.clone(), count });
         #[cfg(any(test, feature = "test-support"))]
         let edition = edition.filter(|_| !self.older.load(Ordering::Relaxed));
-        wire::Offer { agents: agents.iter().map(|(agent, _)| agent.clone()).collect(), edition }
+        let clouds = locked(&self.clouds).values().cloned().collect();
+        wire::Offer { agents: agents.iter().map(|(agent, _)| agent.clone()).collect(), edition, clouds }
     }
 
     fn member(&self, computer: &str) -> Result<EndpointId> {

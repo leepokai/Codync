@@ -47,22 +47,26 @@ private enum class FolderAsk { SwitchOn, Add }
  * One of the bot's other computers (iOS `BotComputerRow`): its badge, name and state beside a switch that turns it on for
  * the bot; once on, what the bot may do there (Files, Shell, Use the computer, each with what it gives), the folders it
  * works in and what it runs there now. Every change goes to the host ([change], its reason back when it refused), which
- * asks that computer: asking for more waits for Allow there ("Waiting for Allow on vps"), less applies at once.
+ * asks that computer: asking for more waits for Allow there ("Waiting for Allow on vps"), less applies at once. On a
+ * cloud computer [cloudWarning] is shown before asking for more.
  */
-@Composable internal fun OtherComputerRow(row: OtherComputer, change: suspend (BotComputerChange) -> String?, stop: suspend (RemoteJob) -> String?) {
+@Composable internal fun OtherComputerRow(row: OtherComputer, cloudWarning: String?, change: suspend (BotComputerChange) -> String?, stop: suspend (RemoteJob) -> String?) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf<FolderAsk?>(null) }
     var typed by remember { mutableStateOf("") }
+    // A change that waits for the warning about a cloud computer's provider.
+    var warned by remember { mutableStateOf<BotComputerChange?>(null) }
     var stopping by remember { mutableStateOf(emptySet<String>()) }
     val editable = row.editable && !busy
     fun phrase(text: String) = fill(text, "computer" to row.computer)
-    fun send(next: BotComputerChange) {
+    fun apply(next: BotComputerChange) {
         busy = true
         error = null
         scope.launch { try { error = change(next) } finally { busy = false } }
     }
+    fun send(next: BotComputerChange) { if (cloudWarning != null && next.asksMore) warned = next else apply(next) }
     fun ask(kind: FolderAsk) { typed = ""; asking = kind }
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
@@ -102,15 +106,18 @@ private enum class FolderAsk { SwitchOn, Add }
     }
     val path = remoteFullPath(typed)
     TextPrompt(if (asking == FolderAsk.Add) "Add folder" else phrase("Turn on {computer}"), asking != null, { asking = null },
-        message = phrase("The full path of a folder on {computer} the bot may work in, such as /srv/app."), field = {
+        message = listOfNotNull(tr(phrase("The full path of a folder on {computer} the bot may work in, such as /srv/app.")), cloudWarning).joinToString(" "), field = {
             PlainTextField(typed, { typed = it }, Modifier.fillMaxWidth().pill(), "/path/to/folder", singleLine = true,
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Done))
         }) {
         val kind = asking
         listOf(DialogAction(if (kind == FolderAsk.Add) "Add" else "Turn on", enabled = path != null) {
             val folder = path ?: return@DialogAction
-            send(if (kind == FolderAsk.Add) BotComputerChange.adding(shown(row), folder) else BotComputerChange.turnOn(folder))
+            apply(if (kind == FolderAsk.Add) BotComputerChange.adding(shown(row), folder) else BotComputerChange.turnOn(folder))
         })
+    }
+    ConfirmationDialog(phrase("Give a cloud computer access to {computer}?"), warned != null, { warned = null }, message = cloudWarning) {
+        listOfNotNull(warned?.let { next -> DialogAction("Allow") { apply(next) } })
     }
 }
 

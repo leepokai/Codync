@@ -97,14 +97,14 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
     asked.within(tag.children(replying.as_ref())).to_string()
 }
 
-/// What the host wrote to a thread, as it hears it: what a bot's chat passed on to its task's thread (`tell_thread`)
-/// says so; so does another bot's or thread's answer to a message it sent.
+/// What the host wrote to a thread, as it hears it: what a bot's chat passed on to its task's thread (`update_task`)
+/// says so. What came home of its talks says it by itself (`team::conclusion`).
 fn passed(bot: &BotConfig, data: &Value, asked: &Asked) -> String {
     let kind = if bot.plan { crate::chat::work::Kind::Plan } else { crate::chat::work::Kind::Work };
-    match crate::chat::work::Passed::of(data).filter(|_| !bot.plain) {
-        Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(asked, kind),
-        Some(crate::chat::work::Passed::Replied { .. }) => crate::chat::work::thread_reply::framed(asked),
-        None => asked.plain(),
+    if crate::chat::work::is_passed_on(data) && !bot.plain {
+        crate::chat::work::relayed(asked, kind)
+    } else {
+        asked.plain()
     }
 }
 

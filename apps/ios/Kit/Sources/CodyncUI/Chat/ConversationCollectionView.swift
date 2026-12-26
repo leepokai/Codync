@@ -52,16 +52,16 @@ class ConversationCollectionView: UICollectionView {
         max(contentSize.height + adjustedContentInset.bottom - bounds.height, -adjustedContentInset.top)
     }
 
-    /// Where a row at `frame` is brought to: the middle, or its start when it is taller than the view.
-    func revealPosition(of frame: CGRect) -> UICollectionView.ScrollPosition {
-        frame.height > bounds.height - adjustedContentInset.top - adjustedContentInset.bottom ? .top : .centeredVertically
+    /// Where a row at `frame` is brought to: the middle, or its start when it is read `fromStart` or taller than the view.
+    func revealPosition(of frame: CGRect, fromStart: Bool = false) -> UICollectionView.ScrollPosition {
+        fromStart || frame.height > bounds.height - adjustedContentInset.top - adjustedContentInset.bottom ? .top : .centeredVertically
     }
 
     /// Where the list rests with a row at `frame` there, as far as its ends allow.
-    func revealOffset(of frame: CGRect) -> CGFloat {
+    func revealOffset(of frame: CGRect, fromStart: Bool = false) -> CGFloat {
         let insets = adjustedContentInset
         let room = bounds.height - insets.top - insets.bottom
-        let offset = (revealPosition(of: frame) == .top ? frame.minY : frame.midY - room / 2) - insets.top
+        let offset = (revealPosition(of: frame, fromStart: fromStart) == .top ? frame.minY : frame.midY - room / 2) - insets.top
         return min(max(offset, -insets.top), endOffset)
     }
 

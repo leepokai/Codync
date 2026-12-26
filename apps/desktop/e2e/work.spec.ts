@@ -3,7 +3,7 @@ import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isCut } from '../src/renderer/lib/cut-text.ts'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, jsonLines, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, jsonLines, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, shownTalks, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
 /** Why the background-work specs skip themselves on Windows. */
 const NO_BACKGROUND_SESSIONS = "Windows has no sessions to tell what a thread left running in the background (host/src/agent/bot/background_work.rs)."
@@ -208,7 +208,7 @@ test("a thread that asks another goes on with its answer, and the one asked work
     // Refactor answers from its side of their conversation, its own turn going on meanwhile.
     await expect.poll(() => statuses(page, botId!), { timeout: 20_000 }).toEqual({ Refactor: 'working', OAuth: 'done' })
     const thread = await openThread(details, row(details, 'Threads', 'Refactor'))
-    await expect(thread.locator('.conversation-capsule', { hasText: 'OAuth' })).toBeVisible()
+    await expect(await shownTalks(thread, 'OAuth')).toHaveCount(1)
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-peer'), '')
     await expect.poll(() => statuses(page, botId!), { timeout: 20_000 }).toEqual({ Refactor: 'done', OAuth: 'done' })
   } finally {
@@ -311,7 +311,7 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     await expect(chip).toContainText('e2e-thread-model-2')
     expect((await api<{ bot: { model?: string | null } }>(page, 'updateBot', { id: botId })).bot.model ?? null).not.toBe('e2e-thread-model-2')
     await page.keyboard.press('Escape')
-    await expect(thread.getByRole('button', { name: `From ${name}`, exact: true })).toBeVisible()
+    await expect(thread.locator('.conversation-capsule')).toHaveText(name)
     await expect(thread.locator('.work-thread-told')).toHaveCount(0)
     await expect(thread.locator('.transcript')).not.toContainText(HOLD)
     await expect(thread.getByRole('textbox', { name: 'Message this thread' })).toBeVisible()
@@ -481,6 +481,18 @@ test('with one thread at once the next tasks wait, and First and Drop change the
     await expect(waiting).toHaveText([/^1Second job.*Next up/, /^2Third job.*1 ahead/])
     // The first in line has no First; each row has Drop.
     await expect(waiting.nth(0).getByRole('button', { name: 'First', exact: true })).toHaveCount(0)
+
+    // A task that waits has no thread to open: its row shows what it was given, and what was said since.
+    await api(page, 'send', { botId, text: 'UPDATE Third job|the API page too' })
+    await expect(page.locator('.transcript')).toContainText('Updated:')
+    await waiting.nth(1).locator('.work-row-open').click()
+    const words = page.getByRole('dialog')
+    await expect(words.getByTestId('task-brief')).toContainText(HOLD)
+    await expect(words.getByTestId('task-later')).toContainText(name)
+    await expect(words.getByTestId('task-later')).toContainText('the API page too')
+    await page.screenshot({ path: test.info().outputPath('waiting-details.png') })
+    await page.keyboard.press('Escape')
+    await expect(words).toHaveCount(0)
 
     await hoverAction(waiting.nth(1), 'First')
     await expect(waiting).toHaveText([/^1Third job.*Next up/, /^2Second job.*1 ahead/])
@@ -1374,30 +1386,31 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     botId = await openBot(page, name)
     await addWork(page, botId, 'Audit the repo', 'HOLD:tell')
 
-    // The chat's send_message to a thread: the task takes the words once its current turn ends, before it reports.
-    await api(page, 'send', { botId, text: 'TELL Audit the repo|and the tests' })
-    await expect(page.locator('.transcript')).toContainText('Told:')
-    await expect(page.locator('.transcript')).toContainText('before it reports')
+    // The chat's update_task: the thread takes the words in the work it is in, before it reports. Its agent takes
+    // nothing into a running turn, so that turn gives way to one on the words, which works until released.
+    await api(page, 'send', { botId, text: 'UPDATE Audit the repo|AWAIT:tell and the tests' })
+    await expect(page.locator('.transcript')).toContainText('Updated:')
+    await expect(page.locator('.transcript')).toContainText('reads this at its next step')
 
     // In its thread they read as what it was told, not as the user's message waiting with Send now.
     const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Audit the repo'))
-    await expect(thread.getByRole('button', { name: `2 messages with ${name}`, exact: true })).toBeVisible()
+    await expect(thread.locator('.conversation-capsule')).toHaveText([name, name])
     await expect(thread.locator('.work-thread-quote', { hasText: 'and the tests' })).toHaveCount(0)
     await expect(thread.locator('.work-thread-mine', { hasText: 'and the tests' })).toHaveCount(0)
     await closeThread(details)
 
-    // Its turn over, the thread takes them, and the task reports once: after them.
+    // The task reports once: after them.
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-tell'), '')
     await expect(row(details, 'Recent', 'Audit the repo')).toHaveAttribute('data-work-status', 'done')
-    await expect(page.locator('.transcript')).toContainText('Relayed: Heard and the tests')
+    await expect(page.locator('.transcript')).toContainText('Relayed: Heard AWAIT:tell and the tests')
     await expect(page.locator('.transcript .message.agent', { hasText: 'Relayed:' })).toHaveCount(1)
 
-    // A question uses the fork. Only an explicit resume works in the original thread again.
+    // A question uses the fork. Only new words for the work have the thread itself go on.
     await api(page, 'send', { botId, text: 'TELL Audit the repo|status please' })
     await expect(page.locator('.transcript .message.agent', { hasText: 'Fork answered once' })).toHaveCount(1)
     await expect(row(details, 'Recent', 'Audit the repo')).toHaveAttribute('data-work-status', 'done')
-    await api(page, 'send', { botId, text: 'TELL Audit the repo|check once more|resume' })
+    await api(page, 'send', { botId, text: 'UPDATE Audit the repo|check once more' })
     await expect(page.locator('.transcript')).toContainText('Relayed: Heard check once more')
     await expect(page.locator('.transcript .message.agent', { hasText: 'Fork answered once' })).toHaveCount(1)
   } finally {
@@ -1630,7 +1643,7 @@ test('a bot with computer use and Manage the team takes routine runs as tasks in
 
     // Another bot's request is answered in their conversation, which the chat only has a row for: no task, no turn.
     await api(page, 'send', { botId: senderId, text: `MESSAGE ${botId}|check the build ${HOLD}` })
-    await expect.poll(async () => (await api<{ entries: { data: { conversation?: { status: string } } }[] }>(page, 'history', { botId, limit: 50 })).entries.find((e) => e.data.conversation)?.data.conversation?.status, { timeout: 20_000 }).toBe('sent')
+    await expect.poll(async () => (await api<{ entries: { data: { conversation?: { state: string } } }[] }>(page, 'history', { botId, limit: 50 })).entries.find((e) => e.data.conversation)?.data.conversation?.state, { timeout: 20_000 }).toBe('waiting')
     expect((await botState(page, botId)).work.map((t) => t.title)).toEqual(['Digest'])
 
     // Both go on while the chat answers.

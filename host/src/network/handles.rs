@@ -6,13 +6,15 @@ use std::collections::HashMap;
 
 /// An address name's longest, in characters.
 pub const MAX_LEN: usize = 40;
+/// The longest with the number a taken name gets (`numbered`): a dash and at most 20 digits more.
+pub const MAX_NUMBERED: usize = MAX_LEN + 21;
 
 /// A bot or computer name as an address holds it: lowercase letters and digits (any script),
-/// `_`, and dashes for everything else.
+/// `_`, and dashes for everything else, a letter that draws as nothing included.
 pub fn handle(name: &str) -> String {
     let mut out = String::new();
     for c in name.trim().chars().flat_map(char::to_lowercase) {
-        if c.is_alphanumeric() || c == '_' {
+        if (c.is_alphanumeric() && !codync_network::is_unseen(c)) || c == '_' {
             out.push(c);
         } else if !out.is_empty() && !out.ends_with('-') {
             out.push('-');
@@ -77,6 +79,7 @@ mod tests {
         assert_eq!(handle("  Owen's bot!! "), "owen-s-bot");
         assert_eq!(handle("審查員"), "審查員");
         assert_eq!(handle("@/."), "bot");
+        assert_eq!(handle("coder\u{3164}"), "coder");
         assert_eq!(handle(&"x".repeat(60)).len(), MAX_LEN);
     }
 

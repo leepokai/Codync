@@ -101,6 +101,15 @@ fn taken_names_get_a_number() {
 }
 
 #[test]
+fn a_removed_computers_name_isnt_given_to_the_next_one() {
+    let (desk, old, new) = (key(), key(), key());
+    let (mut r, _) = Roster::create(&desk, "desk".into(), addr(&desk), 1);
+    r.sign(&desk, 2, Change::Admit { id: old.public(), name: "laptop".into() }).unwrap();
+    r.sign(&desk, 3, Change::Remove { id: old.public(), cascade: false }).unwrap();
+    assert_eq!(r.free_name("Laptop", &new.public()), "Laptop-2");
+}
+
+#[test]
 fn a_computer_moves_itself_only() {
     let (desk, laptop) = (key(), key());
     let (mut r, _) = Roster::create(&desk, "desk".into(), addr(&desk), 1);

@@ -188,7 +188,7 @@ async fn at_read_and_deny_messages_are_refused_and_handed_out_work_goes_on() {
 
         host.reply(&mika, &format!("ADD {works}|HOLD:{level}")).await;
         task(&host, &mika, &works, "working", |_| true).await;
-        host.reply(&mika, &format!("TELL {works}|mind the {level} docs")).await;
+        host.reply(&mika, &format!("UPDATE {works}|mind the {level} docs")).await;
         release(&host, &mika, level);
         let heard = format!("Heard mind the {level} docs");
         task(&host, &mika, &works, "done", |t| t["result"].as_str().is_some_and(|r| r.contains(&heard))).await;
@@ -367,10 +367,10 @@ async fn at_ask_a_chat_gets_once_the_answer_its_side_only_read() {
             })
             .await;
         }
-        wait("the answer", async || heard(&host, &mika, "<conclusion ").pop()).await;
+        wait("the answer", async || heard(&host, &mika, "<record with").pop()).await;
         // A second one would be a turn of the chat before this one's.
         host.reply(&mika, "hello").await;
-        let answers = heard(&host, &mika, "<conclusion ");
+        let answers = heard(&host, &mika, "<record with");
         assert_eq!(answers.len(), 1, "shims {shims}, {down:?}: {answers:?}");
         for words in ["level=\"ask\"", "Bo replied to your send_message request", "Request done:"] {
             assert!(answers[0].contains(words), "shims {shims}, {down:?}: {}", answers[0]);
@@ -389,7 +389,11 @@ async fn a_freer_rule_never_adopts_the_held_request() {
     host.restart(|_| {}).await;
     wait("the request is answered", async || {
         let history = host.call("history", json!({"botId": side["page"]})).await;
-        history["entries"].as_array()?.iter().any(|e| e["data"]["request"]["status"] == "completed").then_some(())
+        history["entries"]
+            .as_array()?
+            .iter()
+            .any(|e| e["data"]["request"]["to"][0]["state"] == "answered")
+            .then_some(())
     })
     .await;
     let prompts = host.log(&b, "prompts.jsonl");
@@ -411,6 +415,6 @@ async fn stop_after_takeover_still_reaches_the_side_and_survives_another_crash()
     host.restart(|_| {}).await;
     release(&host, &b, "question");
     let history = host.call("history", json!({"botId": side["page"]})).await;
-    assert!(history["entries"].as_array().unwrap().iter().any(|e| e["data"]["request"]["status"] == "cancelled"));
+    assert!(history["entries"].as_array().unwrap().iter().any(|e| e["data"]["request"]["to"][0]["state"] == "stopped"));
     assert_eq!(host.log(&b, "prompts.jsonl").len(), 1);
 }

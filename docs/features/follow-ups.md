@@ -5,8 +5,8 @@ description: Read before you change the check a bot sets for itself for later, o
 # Follow-ups
 
 A follow-up is a deadline a bot sets for itself: "look at the build again in 20 minutes", "see whether they
-replied tomorrow morning". When it is due the bot gets one turn in the chat it set it from (its own chat, or its
-chat in a group), in the session the conversation runs in, and the follow-up is gone. It is how a bot keeps its word when it says it will check back, with the
+replied tomorrow morning". When it is due the bot gets one turn in the chat it set it from (its own chat, its
+chat in a group, or a conversation's page), in the session the conversation runs in, and the follow-up is gone. It is how a bot keeps its word when it says it will check back, with the
 computer doing the remembering instead of the model.
 
 | | Routine | Follow-up |
@@ -59,7 +59,7 @@ routine for anything recurring.
 ### Not for the bot's own tasks
 
 A task the bot added reports back by itself: its report is a turn in the chat when its thread's turn ends
-([report](work.md#report)), and one that loops, keeps failing or stalls between tool calls wakes the bot
+([report](work.md#report)), and one that loops, keeps failing or stalls between tool calls is looked at
 ([watchdog](work.md#watchdog); a tool call that hangs isn't flagged). A follow-up to
 wait for it is polling: it comes at a guessed time, finds the task still working or already reported, and spends
 a turn on nothing. So every place that tells a bot about follow-ups says not to set one for its own task
@@ -130,11 +130,10 @@ Follow-ups are saved with the routines (`routines.v1`), so they survive a restar
 
 ### In a group
 
-A follow-up set in the bot's chat in a group comes back there: when due, the bot [speaks up by
-itself](groups-and-replies.md#speaking-up-by-itself) in that group, as a room turn of its own (right away, or once
-the running room turn ends). Its lines (`Follow-up in…`, `Follow-up ·…`, `Follow-up cancelled`) post in the group.
-The user's next message or the group's Stop drops one that hasn't begun: it is cancelled, with the `Follow-up
-cancelled` line. If the bot is no longer in the group, or the group is gone, its turn runs in the bot's own chat, and
+A follow-up set in the bot's chat in a group comes back there: when due, the bot gets a turn
+[in that group](groups-and-replies.md#what-comes-back-to-a-group), in the open round or a new one. Its lines (`Follow-up in…`, `Follow-up ·…`, `Follow-up cancelled`) post in the group.
+The group's Stop drops one that hasn't begun, with the `Follow-up cancelled` line; the user's next message goes before
+it. If the bot is no longer in the group, or the group is gone, its turn runs in the bot's own chat, and
 its lines post there. The bot's Details lists a follow-up set in a group like any other, without the group: its
 `Follow-up in…` line in the group already says where it comes back.
 
@@ -197,8 +196,8 @@ already read that listing every three seconds.
 ## Analytics
 
 `follow_up_set` (`outcome`, `minutes`, `chain`, `tasksUnderWay`: it was set while the bot had tasks of its own under way,
-so the answer had the hint), `follow_up_fired` (`late`, `group`: it came due in a group), `follow_up_cancelled` (`by`: `bot`, `user`, `stop`, or `group` for the user's message or Stop in the group it was
-due in; the user's comes from `api::dispatch` like every API call, so it also says which app), and
+so the answer had the hint), `follow_up_fired` (`late`, `group`: it came due in a group), `follow_up_cancelled` (`by`: `bot`, `user`, `stop`, or `group` for a Stop on the page it was
+due on, or a turn there that couldn't start; the user's comes from `api::dispatch` like every API call, so it also says which app), and
 `turn_finished` with `source: follow_up` for how the turn went:
 [analytics events](../reference/analytics-events.md).
 

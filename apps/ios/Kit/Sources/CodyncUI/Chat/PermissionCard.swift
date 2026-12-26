@@ -231,8 +231,8 @@ struct DiffView: View {
     }
 }
 
-/// "Work · <title>" under what a thread put in the chat (a card, a file, a voice note, an
-/// artifact); nothing for the chat's own.
+/// Under what came to the chat from elsewhere: "Work · <title>" for what a thread put there (a card, a file, a voice
+/// note, an artifact), "Conversation · <name>" for a choice card from a conversation; nothing for the chat's own.
 struct WorkThreadLine: View {
     let data: EntryData
     /// In a thread's own chat the line says nothing new.
@@ -240,10 +240,16 @@ struct WorkThreadLine: View {
 
     var body: some View {
         if open == nil, let thread = data.thread, !thread.title.isEmpty {
-            Label(L10n.tr("Work") + " · " + thread.title, systemImage: "clock")
-                .font(.caption)
-                .foregroundStyle(Palette.tertiary)
-                .lineLimit(1)
+            line(L10n.tr("Work") + " · " + thread.title, systemImage: "clock")
+        } else if let name = data.page?.name {
+            line(L10n.tr("Conversation") + " · " + name, systemImage: "bubble.left.and.bubble.right")
         }
+    }
+
+    private func line(_ text: String, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .font(.caption)
+            .foregroundStyle(Palette.tertiary)
+            .lineLimit(1)
     }
 }

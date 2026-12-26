@@ -10,7 +10,7 @@ use crate::chat::group::{GroupTurn, HISTORY_LINES, TurnKind};
 use crate::chat::team::conversation::Side;
 use crate::chat::work;
 use crate::hub::BotStatus;
-use crate::store::rounds::records::How;
+use crate::store::rounds::records::{self, How};
 use crate::store::rounds::{Back, Concluded, Lead, Letter, Reason, RoundState, State, UnderWay, Via};
 use crate::store::{INTERRUPTED, PeerRule};
 use codync_network::Access;
@@ -20,6 +20,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 mod asks_on;
 mod cards;
 mod follow_ups;
+mod in_a_group;
+mod several;
 mod stuck;
 mod whose_words;
 
@@ -29,6 +31,8 @@ struct Talk {
     hub: Arc<Hub>,
     /// The page of Ada and Bo.
     page: String,
+    /// Turns that came at once with one the test took up, still to take up.
+    beside: Mutex<VecDeque<(u64, Due)>>,
 }
 
 /// What sets a question apart from one asked in the asker's own chat.
@@ -66,7 +70,7 @@ fn unread(task: &Value) -> Vec<Value> {
 /// The turn of `b` that runs on the page of bots `a` and `b`: on a question of `a`'s (`asked`), else on the user's words.
 pub fn turn_for_test(hub: &Arc<Hub>, asked: bool) -> String {
     let page = page_of(hub, "a", "b");
-    let talk = Talk { hub: hub.clone(), page: page.clone() };
+    let talk = Talk { hub: hub.clone(), page: page.clone(), beside: Mutex::default() };
     stop(hub, &page);
     if asked {
         talk.asks("q", "a", "b", &With::default());
@@ -100,7 +104,7 @@ impl Talk {
             hub.store.save_bot(&bot(id, name, "/tmp")).unwrap();
         }
         let page = page_of(&hub, "a", "b");
-        Self { hub, page }
+        Self { hub, page, beside: Mutex::default() }
     }
 
     /// `from` asks `to` on their page, under `id`, which is also what it says.
@@ -184,11 +188,26 @@ impl Talk {
         self.hub.add_entry(&lane, EntryKind::Agent, self.hub.store.max_turn(page), &data).unwrap().seq
     }
 
+    /// The next turn on `page`, one of those that come at once or else what is due.
+    fn next(&self, page: &str) -> Option<(u64, Due)> {
+        let mut beside = self.beside.locked();
+        if beside.is_empty() {
+            match self.hub.rounds.next(&self.hub, page)? {
+                Next::Turns(turns) => beside.extend(turns),
+                Next::LeftOut(due, max) => {
+                    limits::left_out(&self.hub, page, due, max);
+                    return None;
+                }
+            }
+        }
+        beside.pop_front()
+    }
+
     /// The next turn due on `page`, on its way to its side's fork: whose it is, and the turn.
     fn hands_over(&self, page: &str) -> (String, GroupTurn) {
-        let (token, due) = self.hub.rounds.next(page).expect("a turn is due");
-        let of = Turn { cut_off: due.left.is_some(), ..Turn::new(due.why, due.question, token) };
-        (due.side, of.on(page, due.hops).0)
+        let (token, due) = self.next(page).expect("a turn is due");
+        let turn = Turn::of(&due, token, due.left.is_some()).on(page, due.hops).0;
+        (due.side, turn)
     }
 
     /// The next turn due on `page`, as its side's fork takes it up: whose it is, how it stands, and the turn.
@@ -227,8 +246,8 @@ impl Talk {
 
     /// The next turn due on `page` finds nothing left of what it was for.
     fn passes_over(&self, page: &str) {
-        let (token, due) = self.hub.rounds.next(page).expect("a turn is due");
-        let (mut turn, _) = Turn::new(due.why.clone(), due.question.clone(), token).on(page, due.hops);
+        let (token, due) = self.next(page).expect("a turn is due");
+        let (mut turn, _) = Turn::of(&due, token, false).on(page, due.hops);
         assert_eq!(ready(&self.hub, &mut turn, &due.side, true).unwrap(), Ready::Over);
         turn::over(&self.hub, page, token, &due, false, Ok(()));
     }
@@ -371,9 +390,10 @@ async fn what_is_said_joins_the_open_round_and_only_makes_it_stricter() {
     assert_eq!((third.round, talk.round(page).level()), (2, Access::Allow), "the next starts from the rules");
 }
 
-#[test]
-fn the_users_words_go_first_and_a_turn_that_waits_takes_in_what_it_covers() {
-    let rounds = Rounds::default();
+#[tokio::test]
+async fn the_users_words_go_first_and_a_turn_that_waits_takes_in_what_it_covers() {
+    let talk = Talk::new();
+    let rounds = &talk.hub.rounds;
     let due = |side: &str, why, question: Option<&str>| Due::new(side, why, question.map(str::to_owned));
     let reports = |tasks: &[&str]| Cause::Report(tasks.iter().map(|task| report_on(task, Ok("done"), 1)).collect());
     {
@@ -389,10 +409,11 @@ fn the_users_words_go_first_and_a_turn_that_waits_takes_in_what_it_covers() {
         page.add(due("a", reports(&["t1", "t2"]), None));
         // Not these: for another question, and written after a turn the last host left had begun.
         page.add(due("a", Cause::Answers, Some("q1")));
-        page.due.push_back(Due { left: Some(Left::CutOff), ..due("a", Cause::User, None) });
-        page.add(due("a", Cause::User, None));
+        let says = |words: &str| Due { words: vec![words.to_owned()], ..due("a", Cause::User, None) };
+        page.due.push_back(Due { left: Some(Left::CutOff), ..says("first") });
+        page.add(says("second"));
     }
-    let order: Vec<_> = std::iter::from_fn(|| rounds.next("p")).map(|(_, due)| (due.side, due.why)).collect();
+    let order: Vec<_> = std::iter::from_fn(|| talk.next("p")).map(|(_, due)| (due.side, due.why)).collect();
     let expected = [
         ("a", Cause::User),
         ("b", Cause::User),
@@ -406,7 +427,7 @@ fn the_users_words_go_first_and_a_turn_that_waits_takes_in_what_it_covers() {
 }
 
 #[tokio::test]
-async fn the_users_words_wake_whom_they_name_and_everyone_when_they_name_nobody() {
+async fn the_users_words_wake_whom_they_name_and_one_when_they_name_nobody() {
     let talk = Talk::new();
     let page = &talk.page;
     let row = conversation::get(&talk.hub.store, page).unwrap();
@@ -520,7 +541,7 @@ async fn every_report_of_a_task_is_read_whenever_its_next_one_comes() {
     }
     fn runs_on(talk: &Talk) -> GroupTurn {
         let turn = taken_over(&talk.hub, &talk.page, "b").expect("its agent runs on");
-        talk.hub.rounds.next(&talk.page).expect("its page gets to it");
+        talk.next(&talk.page).expect("its page gets to it");
         turn
     }
     type GoesOn = fn(&Talk) -> GroupTurn;
@@ -708,7 +729,7 @@ async fn work_stopped_after_its_report_leaves_that_as_the_answer() {
         if let Some(((side, turn), says)) = reading {
             talk.ends(&side, &turn, says, false);
         } else {
-            let (token, due) = talk.hub.rounds.next(page).expect("a turn is due");
+            let (token, due) = talk.next(page).expect("a turn is due");
             turn::over(&talk.hub, page, token, &due, false, Err(anyhow!("no such agent")));
         }
         let (question, said) = (talk.question("q"), talk.hub.store.messages_after(&Lane::main(page), 0, 50).unwrap());
@@ -835,11 +856,11 @@ async fn work_a_message_answered_with_is_told_once_also_over_a_restart() {
         ("the user stops the page before it goes on", true, |talk| stop(&talk.hub, &talk.page)),
         ("it can't go on", true, |talk| {
             let (side, turn) = talk.hands_over(&talk.page);
-            assert!(turn.page.as_ref().unwrap().cut_off);
+            assert!(turn.page.cut_off);
             talk.ends(&side, &turn, Err("no such agent"), false);
         }),
         ("it is handed to nobody", true, |talk| {
-            let (token, due) = talk.hub.rounds.next(&talk.page).expect("a turn is due");
+            let (token, due) = talk.next(&talk.page).expect("a turn is due");
             talk.hub.store.delete_bot("b").unwrap();
             let took = turn::take(talk.hub.clone(), talk.page.clone(), token, due);
             took.now_or_never().expect("Bo is no longer in the conversation");
@@ -887,7 +908,7 @@ async fn a_chat_told_that_no_answer_came_hears_the_question_at_its_level() {
     talk.ends(&side, &turn, Ok(None), false);
     talk.runs(&ac, Ok(None));
     assert_eq!(talk.due(page), ["a Answers"]);
-    let (token, due) = talk.hub.rounds.next(page).expect("a turn is due");
+    let (token, due) = talk.next(page).expect("a turn is due");
     turn::over(&talk.hub, page, token, &due, false, Err(anyhow!("no such agent")));
     assert!(talk.homes_hear().iter().any(|heard| heard.contains("HELD WORDS")), "{:?}", talk.homes_hear());
     let prompt = crate::chat::team::conclusion::take(&talk.hub, "a").expect("it waits for Ada's chat").prompt;
@@ -902,6 +923,7 @@ async fn what_an_agent_left_running_is_part_of_its_turn() {
         let (side, turn) = talk.begins(&talk.page);
         talk.ends(&side, &turn, Ok(Some("Building.")), true);
         assert!(talk.question("q").waits() && !talk.settles(&talk.page));
+        assert!(talk.round(&talk.page).answering().iter().all(|one| !one.working), "no turn of its runs");
         talk
     };
     // It says nothing of it by itself: it is asked, once.
@@ -1225,15 +1247,15 @@ async fn both_sides_conclusions_stand_in_the_order_of_the_page() {
     let talk = Talk::new();
     let page = &page_of(&talk.hub, "d", "c");
     let row = conversation::get(&talk.hub.store, page).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "Agree on a day."})).unwrap();
-    for _ in ["Dee", "Cy"] {
+    user_says(&talk.hub, &row, &json!({"text": "@all Agree on a day."})).unwrap();
+    for _ in ["Cy", "Dee"] {
         let (side, turn) = talk.begins(page);
         talk.hands_on(page, &side, "Friday.").unwrap();
         talk.ends(&side, &turn, Ok(Some("Friday.")), false);
     }
     assert!(talk.settles(page));
     let by: Vec<String> = talk.record(page).conclusions.into_iter().map(|c| c.by).collect();
-    assert_eq!(by, ["d", "c"]);
+    assert_eq!(by, ["c", "d"], "the first in the list goes last");
 }
 
 /// Each thing a side hands on is held by itself, also what a turn that failed after had handed on, and what a restart
@@ -1547,6 +1569,27 @@ async fn what_a_thread_asked_comes_to_it_once_through_its_fork() {
         assert!(!heard.iter().any(|heard| heard.starts_with("a: ")), "nor its bot: {heard:?}");
         let news = talk.hub.store.unread_records("t").unwrap().remove(0).news.remove(0);
         assert_eq!(news.answers.map(|holds| holds.level), Some(Access::Ask), "{hands_on}: its turn is held as far");
+    }
+}
+
+/// Work has one capsule in its bot's chat: what its thread asks that bot on the way adds none until something came of it.
+#[tokio::test]
+async fn a_thread_that_asks_its_bot_shows_as_its_work_alone() {
+    for has_capsule in [true, false] {
+        let talk = Talk::new();
+        talk.has_thread("t");
+        let task = json!({"id": "task", "title": "Ship", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+            "startedAt": 1, "thread": "t"});
+        talk.hub.store.kv_set_json("work.a", &json!([task])).unwrap();
+        let page = page_of(&talk.hub, "a", "t");
+        if has_capsule {
+            let to = json!({"id": page, "name": "Ship", "work": true});
+            talk.hub.change_rounds(|c| c.capsule("a", &records::of_work("task"), &page, 1, &to)).unwrap();
+        }
+        let asked = talk.asks("which colour?", "t", "a", &With::default());
+        let capsule = |home: &str| talk.hub.store.record(home, &records::of_round(&page, asked.round)).unwrap();
+        assert_eq!(capsule("a").is_none(), has_capsule);
+        assert!(capsule("t").is_some(), "the thread shows what it asked");
     }
 }
 
@@ -1980,7 +2023,7 @@ async fn this_computers_own_row_holds_a_fork_until_the_round_it_read_under_it_is
         crate::access::set_local(&hub.store, Level::Ask).unwrap();
         talk.restarts();
         let (side, turn) = talk.begins(&page);
-        assert!(turn.page.as_ref().is_some_and(Turn::is_cut_off));
+        assert!(turn.page.is_cut_off());
         assert_eq!(row(&turn), Access::Ask, "answers: {answers}: cut off, it goes on under the row as it is now");
         talk.ends(&side, &turn, Ok(Some("Building.")), true);
         rested(hub, &page, "a");
@@ -2068,7 +2111,7 @@ async fn the_next_host_asks_again_what_hadnt_started_and_goes_on_once_with_a_tur
     assert_eq!(talk.due(page), ["b Question", "b Question"]);
     let (_, turn) = talk.begins(page);
     assert!(turn.prompt.contains(crate::agent::bot::RESUME_PROMPT), "{}", turn.prompt);
-    assert!(turn.page.is_some_and(|of| of.is_cut_off()));
+    assert!(turn.page.is_cut_off());
     assert_eq!(talk.round(page).side("b").turns, 1, "the same turn");
 
     talk.restarts();
@@ -2121,7 +2164,7 @@ async fn a_report_whose_turn_restarts_cut_off_twice_answers_its_question() {
     talk.begins(page);
     next_host();
     let (_, turn) = talk.begins(page);
-    assert!(turn.page.is_some_and(|of| of.is_cut_off()) && talk.question("q").waits());
+    assert!(turn.page.is_cut_off() && talk.question("q").waits());
     next_host();
     let (question, said) = (talk.question("q"), talk.hub.store.messages_after(&Lane::main(page), 0, 50).unwrap());
     assert_eq!(question.state, State::Answered, "{:?}", question.detail);
@@ -2135,7 +2178,7 @@ async fn a_report_whose_turn_restarts_cut_off_twice_answers_its_question() {
 async fn a_turn_a_restart_cut_off_is_the_same_turn_of_its_round() {
     let talk = Talk::new();
     let page = &talk.page;
-    let nth = |turn: &GroupTurn| nth(&talk.hub, page, "b", turn.page.as_ref());
+    let nth = |turn: &GroupTurn| nth(&talk.hub, page, "b", Some(&turn.page));
     for question in ["first", "second"] {
         talk.asks(question, "a", "b", &With::default());
     }
@@ -2194,7 +2237,7 @@ async fn a_turn_its_agent_runs_on_with_is_its_sides_from_the_start() {
     assert_eq!(talk.question("q").state, State::Answered, "before the page gets to it");
     take_up(&talk.hub).unwrap();
     assert_eq!(talk.due(&talk.page), ["b Question", "a Answers"]);
-    assert!(talk.hub.rounds.next(&talk.page).is_some());
+    assert!(talk.next(&talk.page).is_some());
     talk.reads(&talk.page, "a");
     assert!(talk.settles(&talk.page), "nothing is left of it");
     assert_eq!(talk.homes_hear().iter().filter(|told| told.starts_with("b: ")).count(), 1);
@@ -2248,10 +2291,10 @@ async fn the_next_host_takes_up_unread_answers_unread_words_and_what_ran_in_the_
     let talk = Talk::new();
     let page = &talk.page;
     let row = conversation::get(&talk.hub.store, page).unwrap();
-    user_says(&talk.hub, &row, &json!({"text": "What do you both think?"})).unwrap();
-    assert_eq!(talk.runs(page, Ok(Some("Fine."))).0, "a");
+    user_says(&talk.hub, &row, &json!({"text": "@all what do you think?"})).unwrap();
+    assert_eq!(talk.runs(page, Ok(Some("Fine."))).0, "b");
     talk.restarts();
-    assert_eq!(talk.due(page), ["b User"], "Ada read them");
+    assert_eq!(talk.due(page), ["a User"], "Bo answered them");
 
     let talk = Talk::new();
     let page = &talk.page;
@@ -2340,7 +2383,7 @@ async fn a_side_reads_of_the_other_by_the_name_it_may_see() {
             talk.says(page, side, &format!("words of {side}"), Access::Allow);
         }
         let row = conversation::get(&hub.store, page).unwrap();
-        user_says(hub, &row, &json!({"text": "words of the user"})).unwrap();
+        user_says(hub, &row, &json!({"text": "@all words of the user"})).unwrap();
         for _ in sides {
             let (me, prompt) = talk.runs(page, Ok(None));
             let (name, title) = match me.as_str() {
@@ -2370,11 +2413,11 @@ async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_lines() {
         hub.store.kv_set(crate::access::KV, &rows.to_string()).unwrap();
         talk.says(&page, "x", "words of x", Access::Allow);
         talk.says(&page, "y", "words of y", Access::Allow);
-        user_says(hub, &row, &json!({"text": "words of the user"})).unwrap();
-        let (side, prompt) = talk.runs(&page, Ok(None));
-        assert_eq!((side.as_str(), prompt.contains("words of y")), ("x", reads), "{access}: {prompt}");
-        assert!(prompt.contains("words of the user"), "{prompt}");
-        assert!(talk.runs(&page, Ok(None)).1.contains("words of x"), "the other way stays open");
+        user_says(hub, &row, &json!({"text": "@all words of the user"})).unwrap();
+        let prompts = HashMap::from([talk.runs(&page, Ok(None)), talk.runs(&page, Ok(None))]);
+        assert_eq!(prompts["x"].contains("words of y"), reads, "{access}: {}", prompts["x"]);
+        assert!(prompts["x"].contains("words of the user"), "{}", prompts["x"]);
+        assert!(prompts["y"].contains("words of x"), "the other way stays open");
     }
 }
 
@@ -2403,7 +2446,7 @@ async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_words_in_a_r
     assert!(talk.settles(&page));
     for (access, reads) in [("allow", true), ("deny", false)] {
         open_to_x(access);
-        user_says(hub, &row, &json!({"text": "And now?"})).unwrap();
+        user_says(hub, &row, &json!({"text": "@all And now?"})).unwrap();
         let (side, prompt) = talk.runs(&page, Ok(None));
         assert_eq!(side, "x");
         assert!(prompt.contains("<record") && prompt.contains("asked by x"), "{access}: {prompt}");

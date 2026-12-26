@@ -590,7 +590,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "stop" => {
             let bot = str_arg(&b, "botId")?;
             match hub.store.bot(bot)? {
-                Some(row) if row.config.is_group() => crate::chat::group::stop(hub, bot),
+                Some(row) if row.config.is_group() => crate::chat::rounds::stop(hub, bot),
                 _ => hub.stop_bot(bot)?,
             }
             json!({})
@@ -735,7 +735,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
         }
         "newSession" => {
-            hub.send_cmd(str_arg(&b, "botId")?, Cmd::NewSession(crate::agent::bot::StartedBy::User))?;
+            hub.send_cmd(str_arg(&b, "botId")?, Cmd::NewSession)?;
             json!({})
         }
         "memory"

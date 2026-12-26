@@ -169,8 +169,9 @@ export type AnalyticsEvent =
   /** A conversation opened, from its capsule in a chat or the bot's list of what it does. `concluded`: that round had
    *  brought a conclusion or an outcome (which shows in place, with no conversation found). */
   | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean; concluded?: boolean }
-  /** The line that stands for talks which brought nothing, or for the records a round began with, was opened. */
-  | { event: 'conversation_unfolded'; what: 'talks' | 'records'; count: number }
+  /** The line that stands for talks which brought nothing, the records a round began with, or the steps that led to an
+   * answer was opened. */
+  | { event: 'conversation_unfolded'; what: 'talks' | 'records' | 'steps'; count: number }
   | { event: 'panel_tabs_dragged'; action: 'reorder' | 'pan'; outcome: 'changed' | 'unchanged' | 'cancelled' }
   | { event: 'group_task_opened'; found: boolean }
   /** A chat's `Planning · …` notice was clicked: whether its plan thread opened in the panel beside the chat (not once it is gone). */

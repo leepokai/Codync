@@ -153,7 +153,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A conversation opened from its capsule in a chat. `concluded`: that round had brought a conclusion or an outcome
     /// (which shows in place, with no conversation found).
     case conversationOpened(found: Bool, concluded: Bool)
-    /// The line that stands for talks which brought nothing, or for the records a round began with, was opened.
+    /// The line that stands for talks which brought nothing, the records a round began with, or the steps that led to an answer was opened.
     case conversationUnfolded(ConversationFold, count: Int)
     /// A member's line about a task it started in a group was tapped: whether its thread was still there to open.
     case groupTaskOpened(found: Bool)
@@ -322,7 +322,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
-    public enum ConversationFold: String, Sendable { case talks, records }
+    public enum ConversationFold: String, Sendable { case talks, records, steps }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
     /// `menu`: the + menu's Plan; `command`: `/plan` picked from the list, or sent bare.

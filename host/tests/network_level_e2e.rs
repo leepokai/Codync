@@ -355,7 +355,7 @@ impl<'a> Helper<'a> {
     /// It was asked `n` things in one conversation that it hasn't answered yet.
     async fn has_open(&self, n: usize) {
         common::eventually("it has the requests", Duration::from_secs(20), async || {
-            let open = |e: &&Value| e["data"]["request"]["state"] == "waiting";
+            let open = |e: &&Value| e["data"]["request"]["to"][0]["state"] == "waiting";
             let its = |talk: &Value| talk["members"].as_array().expect("members").contains(&json!(self.bot));
             said_in(self.on, its).await.iter().any(|page| page.iter().filter(open).count() == n)
         })

@@ -35,5 +35,5 @@ everywhere. How it works: [questions](../../features/conversations/questions.md)
 | How many cards at once? | One for each side and question. The next one replaces it | As in a chat |
 | Whom does the copy name for a thread's own card? | The thread | Its bot reads its own chat |
 | What ends a card? | An answer, a Stop there, or the next one. Not time, nor a restart | The user decides when |
-| And in a group? | Not until part 5, which gives groups rounds | Its card would have no round to come back to |
+| And in a group? | In the group alone ([groups](groups.md#in-a-group)) | The user reads it there |
 | Where does a follow-up come back? | Where it was set, from any page | The same as a card |

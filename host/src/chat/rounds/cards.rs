@@ -2,7 +2,7 @@
 //! question it was set for, which waits along, but it holds no round: nobody has a turn left to take until the user
 //! chooses. Their choice joins the open round or opens one ([`choose`]), and so do the words they write there instead
 //! ([`typed`]): a turn of that side reads it. The bot's chat has a copy, which takes a press alone and stands as the card
-//! does. A card has no time limit; a Stop there ends it ([`stopped`]), and so does the same side's next card for the same
+//! does; a group's card has none, as the user reads the group. A card has no time limit; a Stop there ends it ([`stopped`]), and so does the same side's next card for the same
 //! thing.
 
 use super::ask::Heard;
@@ -10,11 +10,11 @@ use super::{Due, go, opened_by, watch};
 use crate::agent::bot::message_answer;
 use crate::analytics;
 use crate::chat::decision::{self, ANSWER_WAITS, AnswerWait, Asker, Expiry};
-use crate::chat::group::chats;
+use crate::chat::group::{self, chats};
 use crate::chat::team::conversation;
 use crate::chat::work::level;
 use crate::hub::Hub;
-use crate::store::rounds::{Cause, Change, Levels, Question, USER};
+use crate::store::rounds::{Cause, Change, Levels, Question, Round, USER};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow, ensure};
 use serde::Deserialize;
@@ -27,6 +27,9 @@ const PAGE: &str = "page";
 
 /// The question a card was set for.
 const ASKED_FOR: &str = "askedFor";
+
+/// On a message that answers cards of several sides: each one's card, by side.
+const ANSWERS: &str = "answersCards";
 
 /// The copy of a card in the bot's chat.
 const COPY: &str = "copy";
@@ -68,6 +71,12 @@ pub(super) fn waits_for(hub: &Hub, question: &Question) -> bool {
 /// Whether a card of `side`'s on `page` waits on the user, whose alert it had.
 pub(super) fn is_up(hub: &Hub, page: &str, side: &str) -> bool {
     !of_side(hub, page, side).is_empty()
+}
+
+/// The side whose card on `page` waits on the user, of several the newest one's.
+pub(super) fn newest(hub: &Hub, page: &str) -> Option<String> {
+    let card = waiting_on(hub, page).pop()?;
+    place(&card.data).map(|(_, side)| side.to_owned())
 }
 
 /// Changes a card, and its copy with it.
@@ -116,6 +125,7 @@ pub fn put_up(hub: &Hub, chat: &str, mut data: Value, started_at: i64) -> Result
         conversation::other_side(hub, &talk, &me)
     };
     copy[PAGE]["name"] = with.unwrap_or_else(|| talk.name.clone()).into();
+    let copied = !conversation::is_group(&talk);
     let id = {
         let pages = hub.rounds.locked();
         super::settle::still_open(hub, &pages, chat)?;
@@ -124,6 +134,9 @@ pub fn put_up(hub: &Hub, chat: &str, mut data: Value, started_at: i64) -> Result
                 change(c, card, |data| decision::mark_expired(data, Expiry::AskedAgain.text()))?;
             }
             let id = c.add(&Lane::main(page), EntryKind::Notice, c.max_turn(page)?, &data)?;
+            if !copied {
+                return Ok(id);
+            }
             copy[PAGE]["card"] = id.as_str().into();
             let shown = c.add(&Lane::main(me.owner()), EntryKind::Notice, c.max_turn(me.owner())?, &copy)?;
             c.edit(&id, |data| {
@@ -158,7 +171,7 @@ pub(super) struct Stopped(Vec<Entry>);
 /// What a Stop on `page`, whose sides had `due` to come, ends of its cards.
 pub(super) fn stopped(hub: &Hub, page: &str, due: &VecDeque<Due>) -> Stopped {
     let unread = due.iter().filter(|due| due.left.is_none()).filter_map(|due| match &due.why {
-        Cause::Choice(answer) => decision::answered_card(&hub.store, &hub.store.entry(answer)?.data),
+        Cause::Choice(answer) => answered_by(hub, &due.side, &hub.store.entry(answer)?),
         _ => None,
     });
     let unread: Vec<Entry> = unread.collect();
@@ -195,7 +208,7 @@ pub fn choose(hub: &Hub, card: Entry, option: &str) -> Result<Value> {
         "text": choice, "from": "decision", "decisionId": card.id, "decisionChoice": choice, "status": "sent",
         "replyTo": quote(&card),
     });
-    let level = super::group::held_at(&card);
+    let level = group::held_at(&card);
     if level.is_ceiling() {
         level::stamp(&mut data, level);
     }
@@ -255,16 +268,23 @@ fn answered(
 }
 
 /// The user's message `words`, in round `round` of `page`, is for `side`: it answers the newest card that side has up
-/// there, whatever it says (`decisions::message_answer`). The turn that reads it; none when it answers no card. Under the
-/// pages' lock.
-pub(super) fn typed(hub: &Hub, page: &str, round: i64, side: &str, words: &Entry, waits: bool) -> Option<Due> {
+/// there, whatever it says (`decisions::message_answer`). It quotes that card, unless others are `beside` that side, whose
+/// cards it may answer too. The turn that reads it; none when it answers no card. Under the pages' lock.
+pub(super) fn typed(
+    hub: &Hub,
+    (page, round): (&str, i64),
+    (side, beside): (&str, bool),
+    words: &Entry,
+    waits: bool,
+) -> Option<Due> {
     let card = of_side(hub, page, side).pop()?;
     let (choice, via) = message_answer(&card, words)?;
     let saved = hub.change_rounds(|c| {
         c.edit(&words.id, |data| {
             data["decisionId"] = card.id.as_str().into();
             data["decisionChoice"] = choice.as_str().into();
-            if data["replyTo"].is_null() {
+            data[ANSWERS][side] = card.id.as_str().into();
+            if data["replyTo"].is_null() && !beside {
                 data["replyTo"] = quote(&card);
             }
             true
@@ -280,19 +300,31 @@ pub(super) fn typed(hub: &Hub, page: &str, round: i64, side: &str, words: &Entry
     Some(due(&card, side, words.id.clone()))
 }
 
-/// `side` has yet to read `answer`, which the last host left: it has its turn.
-pub(super) fn left(hub: &Hub, page: &str, side: &str, answer: &str) {
-    let asked = hub.store.entry(answer).and_then(|answer| hub.store.entry(answer.data["decisionId"].as_str()?));
-    let Some(card) = asked else { return };
-    hub.rounds.locked().page(page).add(due(&card, side, answer.to_owned()));
+/// The card of `side`'s that `answer` answers.
+fn answered_by(hub: &Hub, side: &str, answer: &Entry) -> Option<Entry> {
+    match answer.data[ANSWERS][side].as_str() {
+        Some(card) => decision::answered_card(&hub.store, &json!({"decisionId": card})),
+        None => decision::answered_card(&hub.store, &answer.data),
+    }
+}
+
+/// `side` has yet to read `answer`, which the last host left in `round`: it has its turn.
+pub(super) fn left(hub: &Hub, round: &Round, side: &str, answer: &str) {
+    let Some(card) = hub.store.entry(answer).and_then(|answer| answered_by(hub, side, &answer)) else { return };
+    let reads = due(&card, side, answer.to_owned());
+    let reads = match round.panel(answer) {
+        Some(panel) => Due::for_user(side, panel).reading(reads),
+        None => reads,
+    };
+    hub.rounds.locked().page(&round.page).add(reads);
 }
 
 /// What a turn that reads `answer` is told, and what holds it: the card's own words. None when that is gone.
 pub(super) fn told(hub: &Hub, me: &BotConfig, answer: &str) -> Option<(String, Levels)> {
     let answer = hub.store.entry(answer)?;
-    let card = hub.store.entry(answer.data["decisionId"].as_str()?)?;
+    let card = answered_by(hub, &me.id, &answer)?;
     let prompt = crate::agent::bot::answer_prompt(hub, me, &card, &answer);
-    Some((prompt, Levels::of_others(super::group::held_at(&card))))
+    Some((prompt, Levels::of_others(group::held_at(&card))))
 }
 
 /// The turn of `side` that was to read `answer` never began, as the page says: nothing waits for it any more. The side's
@@ -307,20 +339,20 @@ pub(super) fn unread(hub: &Hub, page: &str, side: &str, answer: &str) {
     if let Err(error) = saved {
         tracing::warn!(page, error = format!("{error:#}"), "couldn't let go of a choice nobody read");
     }
-    waits_no_more(hub, answer);
+    waits_no_more(hub, side, answer);
 }
 
 /// The turn that reads `answer` began: its card says no longer that it waits.
 pub(super) fn read(hub: &Hub, side: &str, answer: &str) {
-    let Some((why, since)) = waits_no_more(hub, answer) else { return };
+    let Some((why, since)) = waits_no_more(hub, side, answer) else { return };
     let agent = hub.store.bot(side).ok().flatten().map(|row| row.config.backend).unwrap_or_default();
     analytics::decision_answer_waited(hub, &agent, "group", why, (now_ms() - since) / 1000);
 }
 
-/// Takes off the card that `answer` answers, and off its copy, that the answer waits: why it did, and since when.
-fn waits_no_more(hub: &Hub, answer: &str) -> Option<(AnswerWait, i64)> {
+/// Takes off `side`'s card that `answer` answers, and off its copy, that the answer waits: why it did, and since when.
+fn waits_no_more(hub: &Hub, side: &str, answer: &str) -> Option<(AnswerWait, i64)> {
     let answer = hub.store.entry(answer)?;
-    let card = decision::answered_card(&hub.store, &answer.data)?;
+    let card = answered_by(hub, side, &answer)?;
     let why = AnswerWait::deserialize(&card.data[ANSWER_WAITS]).ok()?;
     let saved = hub.change_rounds(|c| change(c, &card, |data| decision::set_answer_waits(data, None)));
     if let Err(error) = saved {

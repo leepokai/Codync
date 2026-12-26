@@ -622,17 +622,16 @@ pub enum Event {
     /// What a fork's look at a turn that seems stuck came to (`outcome`: `told` its home, `fine`, or, with nothing handed
     /// on, its last words (`said`), that it `acted`, or that nobody looked (`failed`)).
     WatchdogLooked,
-    /// A group's room turn stopped at the group's `limits.groupRounds` or `groupReplies` (`limit`, `at`).
+    /// Nobody more got a turn in a group since the user wrote: its `limits.groupRounds` or `groupReplies` was reached
+    /// (`limit`, `at`).
     GroupTurnLimited,
-    /// A member spoke up in a group by itself (`chat::group::speak`): `why` (`report`, `followUp`), `outcome`
-    /// (`spoke`, `silent`, `failed`, `dropped`, `left`), `fellBack` (a report that went to the bot's own chat
-    /// instead), `asked` (the members its words @-mentioned, each asked once).
-    GroupSpoke,
+    /// Everybody asked to answer a message of the user's on a page had their turn (`chat::rounds::panel`).
+    GroupAnswered,
+    /// A bot's words on a page name another one there with @, which wakes nobody (`chat::rounds`).
+    StrayMention,
     /// A turn in a room was shown that messages held further than it are there, not their words (`count`)
-    /// (`group::member_prompt`).
+    /// (`chat::group::count_withheld`).
     RoomWordsWithheld,
-    /// A bot called `send_message` to a bot in a group chat, which refused it (it @-mentions there instead).
-    GroupMessageBotRefused,
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
     /// (`work`: `dream`, `check_in`; the watchdog's wait is `watchdog_flagged` with `reason: near_limit`).
     BackgroundWaited,
@@ -1151,9 +1150,9 @@ impl Event {
             Self::WatchdogFlagged => "watchdog_flagged",
             Self::WatchdogLooked => "watchdog_looked",
             Self::GroupTurnLimited => "group_turn_limited",
-            Self::GroupSpoke => "group_spoke",
+            Self::GroupAnswered => "group_answered",
+            Self::StrayMention => "stray_mention",
             Self::RoomWordsWithheld => "room_words_withheld",
-            Self::GroupMessageBotRefused => "group_message_bot_refused",
             Self::BackgroundWaited => "background_waited",
             Self::JobFellBack => "job_fell_back",
             Self::DevServerStarted => "dev_server_started",

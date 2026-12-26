@@ -23,16 +23,19 @@ test('a member starts a task from a group, tells the room how it went, and its l
 
     const chat = page.locator('main').first()
     await expect(chat.getByText(`Started: ${title}`)).toBeVisible({ timeout: 30_000 })
-    await expect(chat.getByText(/^Relayed: /)).toBeVisible({ timeout: 30_000 })
+    const relayed = chat.locator('.chat-row:not(.notice)').getByText(/^Relayed: /)
+    await expect(relayed).toHaveCount(1, { timeout: 30_000 })
     await expect(chat.getByText(`Finished: ${title}`)).toHaveCount(0)
 
     // The member's own box has it, tagged with the group.
     const { bot } = await api<{ bot: { work: { title: string; group?: { id: string; name: string } }[] } }>(page, 'updateBot', { id: member.id })
     expect(bot.work.find((t) => t.title === title)?.group).toEqual({ id: group.id, name: groupName })
 
-    // The member's own chat heard nothing of the report: it went to the group.
-    const own = await api<{ entries: { kind: string; data: { text?: string } }[] }>(page, 'history', { botId: member.id })
-    expect(own.entries.some((e) => (e.data.text ?? '').startsWith('Relayed: '))).toBe(false)
+    // The report went to the group. The member's own chat has only what the member handed it from there.
+    const own = await api<{ entries: { data: { conversation?: { id: string; group?: boolean; work?: boolean } } }[] }>(page, 'history', { botId: member.id })
+    const lines = own.entries.flatMap((e) => (e.data.conversation ? [e.data.conversation] : []))
+    expect(lines.length).toBeGreaterThan(0)
+    expect(lines.every((line) => line.id === group.id && line.group && !line.work)).toBe(true)
 
     await page.locator('.group-task-line', { hasText: `Started: ${title}` }).click()
     await expect(page.getByText(`From group ${groupName}`)).toBeVisible()

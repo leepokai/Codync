@@ -2,6 +2,9 @@
 //! asked for one another, an answer that takes longer work, what a side leaves running in the background, the user's
 //! Stop, and a host that dies in the middle of any of it.
 
+#[path = "rounds_e2e/groups.rs"]
+mod groups;
+
 use common::host::Host;
 use serde_json::{Value, json};
 use std::ffi::OsStr;

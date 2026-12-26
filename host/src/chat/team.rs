@@ -17,7 +17,7 @@ use crate::network::Recipient;
 use crate::prompt::{Element, Outcome, Tag};
 use crate::store::rounds::{Back, Lead, Levels, Question, Reason, State, Via};
 use crate::store::{BotConfig, BotRow, Entry, Store};
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail, ensure};
 use codync_agent::acp::truncate;
 use codync_network::Access;
 use serde::{Deserialize, Serialize};
@@ -73,9 +73,9 @@ with list_bots' query before listing everyone. \
 Use chat.send_message to bot:<id> when the user requests another bot's help or its specialty is useful. It returns as soon as \
 the request is queued, in your conversation with that bot (the user can read it and write there), and its reply \
 comes back to you later by itself: don't wait or poll for it. Finish your turn (tell the user \
-what you asked for) or go on with other work. Message several bots to have them work in parallel. To answer a \
-request sent to you, call chat.send_message with replyTo its id. In a group chat the user made, @-mention the room's \
-members instead. Provide a self-contained request: the recipient has its own \
+what you asked for) or go on with other work. To ask several the same, name them all in one message: they answer at \
+the same time and you read all of it at once. To answer a \
+request sent to you, call chat.send_message with replyTo its id. Provide a self-contained request: the recipient has its own \
 conversation, working directory, tools and permissions, not your context. Coordinate file ownership before \
 asking for edits in a shared project. Native subagents are managed by your own harness; these tools are for \
 collaborating with the user's existing bots.";
@@ -85,7 +85,7 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "list_bots",
-            "description": "List the Codync bots you can message, with their IDs, kinds, specialties and status: this computer's first, then the coding agents' sessions here (tier pull: they read their mail themselves, so an answer may take a while or not come; tier turn: their hook tells them of it at their next step; tier push: told as soon as a letter comes, an idle session starts a turn), then those on the user's other computers (where Claude Code sessions and Codex threads can be offered too). Narrow it with query (words in a bot's name or description), computer, kind, or online; it returns at most limit at a time, with next for the rest.",
+            "description": "List the Codync bots you can message, with their IDs, kinds, specialties and status: this computer's first, then the coding agents' sessions here (tier pull: they read their mail themselves, so an answer may take a while or not come; tier turn: their hook tells them of it at their next step; tier push: told as soon as a letter comes, an idle session starts a turn), then those on the user's other computers (where Claude Code sessions and Codex threads can be offered too). Narrow it with query (words in a bot's name or description), computer, kind, or online; it returns at most limit at a time, with next for the rest. `groups` are the group chats you are in with the user.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -168,7 +168,7 @@ impl BotReply {
             },
         };
         let asked = asking_side(hub, question, sender);
-        let own_row = asked.as_ref().is_some_and(|(talk, _)| conversation::is_under_own_row(hub, talk));
+        let own_row = asked.as_ref().is_some_and(|(talk, _)| conversation::asks_under_own_row(hub, talk));
         let (outcome, hold, levels) = heard(hub, question, asked, came);
         Self {
             id: question.id.clone(),
@@ -418,9 +418,18 @@ fn visible_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
     hub.store.bot(id)?.filter(visible).map(|r| r.config).ok_or_else(|| anyhow!("unknown or hidden bot"))
 }
 
-/// A bot a request may go to: a visible one, and not a thread, which has no box to take it.
-fn recipient_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
-    let bot = visible_bot(hub, id)?;
+/// [`visible_bot`], also a hidden one of the group `page`, where the user put it with the others.
+fn visible_there(hub: &Hub, id: &str, page: Option<&BotConfig>) -> Result<BotConfig> {
+    if page.is_some_and(|page| conversation::is_group(page) && page.members.iter().any(|m| m == id)) {
+        let row = hub.store.bot(id)?.filter(|row| !row.deleted);
+        return row.map(|row| row.config).ok_or_else(|| anyhow!("unknown or hidden bot"));
+    }
+    visible_bot(hub, id)
+}
+
+/// A bot a request on `page` may go to: a visible one there, and not a thread, which has no box to take it.
+fn recipient_bot(hub: &Hub, id: &str, page: Option<&BotConfig>) -> Result<BotConfig> {
+    let bot = visible_there(hub, id, page)?;
     if bot.is_thread() {
         bail!("unknown or hidden bot");
     }
@@ -442,6 +451,16 @@ pub struct Message<'a> {
     pub reply_to: Option<&'a str>,
 }
 
+/// [`Message`] of a bot or a thread here, which may name several.
+#[derive(Clone, Copy)]
+pub struct ToBots<'a> {
+    pub to: &'a [&'a str],
+    /// The group they are asked in, or that has the words where they name nobody.
+    pub group: Option<&'a str>,
+    pub text: &'a str,
+    pub reply_to: Option<&'a str>,
+}
+
 /// `list_bots`, which asks the other computers (briefly) when it hasn't lately. `turn`: the actor whose running turn
 /// made the call, `from` itself or a thread of its (`chat::work::acting_as`).
 pub async fn list_bots(hub: &Arc<Hub>, from: &str, turn: &str, args: &Value) -> Result<Value> {
@@ -453,28 +472,107 @@ pub async fn list_bots(hub: &Arc<Hub>, from: &str, turn: &str, args: &Value) -> 
     }
     let remote = hub.network.directory().await;
     let sessions = assistant::sessions_here(hub, None, args).await?;
-    directory::list(hub, from, args, &remote, &sessions, |_| true)
+    let mut listed = directory::list(hub, from, args, &remote, &sessions, |_| true)?;
+    let groups = directory::groups(hub, from, args)?;
+    if !groups.is_empty() {
+        listed["groups"] = groups.into();
+    }
+    Ok(listed)
 }
 
-/// `send_message` to `bot:<address>` from `turn`'s running turn (`turn` as in [`list_bots`]): one to a bot on another
-/// computer goes over the network.
-pub async fn send(hub: &Arc<Hub>, from: &str, turn: &str, message: Message<'_>) -> Result<Value> {
-    let message = Message { text: message.text.trim(), ..message };
-    let Message { to, text, reply_to } = message;
-    if let Some(answering) = rounds::answering(hub, turn, to, reply_to)? {
-        check_message(text)?;
-        return rounds::answer(hub, &answering, text);
+/// What came of a message to one of those it names, `to` as it was named.
+pub type Sent = (String, Result<Value>);
+
+/// `send_message` to bots from `turn`'s running turn (`turn` as in [`list_bots`]), what came of it for each: the bots of
+/// this computer hear it together, one elsewhere over the network. Where it names a group alone, its words are put there.
+/// Refused as a whole only before anyone has it.
+pub async fn send(hub: &Arc<Hub>, from: &str, turn: &str, message: ToBots<'_>) -> Result<Vec<Sent>> {
+    let ToBots { to, group, text, reply_to } = ToBots { text: message.text.trim(), ..message };
+    check_message(text)?;
+    let page = conversation::at(hub, turn);
+    // The one its turn is on goes without saying.
+    let here_in = page.as_ref().filter(|page| group == Some(page.id.as_str()));
+    if let Some(group) = group.filter(|_| here_in.is_none()) {
+        return send_in_group(hub, from, turn, group, to, text);
     }
-    if app_of(hub, turn).is_some() {
-        return send_from_app(hub, from, turn, message);
+    let source =
+        hub.store.bot(from)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown or hidden bot"))?.config;
+    let mut asked = Vec::new();
+    let mut sent: Vec<Sent> = Vec::new();
+    let mut answers = Vec::new();
+    for &to in to {
+        match rounds::answering(hub, turn, to, reply_to) {
+            Ok(Some(answering)) => answers.push((to, answering)),
+            Ok(None) => match here(hub, from, turn, to, page.as_ref()) {
+                Ok(target) if here_in.is_some_and(|group| !is_in(group, target.as_ref())) => {
+                    sent.push((to.to_owned(), Err(not_in(here_in, to))));
+                }
+                // A hidden bot answers, and asks in a group it is in, but nobody outside.
+                Ok(Some(target)) => {
+                    match visible_there(hub, from, page.as_ref().filter(|page| is_in(*page, Some(&target)))) {
+                        Ok(_) => asked.push((to, target)),
+                        Err(error) => sent.push((to.to_owned(), Err(error))),
+                    }
+                }
+                Ok(None) => sent.push((to.to_owned(), send_away(hub, from, turn, to, text).await)),
+                Err(error) => sent.push((to.to_owned(), Err(error))),
+            },
+            Err(error) => sent.push((to.to_owned(), Err(error))),
+        }
     }
+    let there: Vec<&str> =
+        asked.iter().filter(|(_, target)| is_in(page.as_ref(), Some(target))).map(|(to, _)| *to).collect();
+    if !asked.is_empty() {
+        sent.extend(ask_bots(hub, &source, turn, &asked, page.as_ref(), text).await);
+    }
+    // Said there once, also where it answers one and asks another.
+    let mut said = sent.iter().any(|(to, came)| came.is_ok() && there.contains(&to.as_str()));
+    for (to, answering) in answers {
+        let answering = if said { answering.said() } else { answering };
+        sent.push((to.to_owned(), rounds::answer(hub, &answering, text)));
+        said = true;
+    }
+    Ok(sent)
+}
+
+/// Whether `target`, a bot of this computer, takes part in `page`.
+fn is_in<'a>(page: impl Into<Option<&'a BotConfig>>, target: Option<&BotConfig>) -> bool {
+    page.into().zip(target).is_some_and(|(page, target)| page.members.contains(&target.id))
+}
+
+/// Why nobody in `group` was asked by the address `to`.
+fn not_in(group: Option<&BotConfig>, to: &str) -> anyhow::Error {
+    anyhow!("{to} is not in the group \"{}\"", group.map_or("", |group| &group.name))
+}
+
+/// The bot of this computer that `to` names for `turn`, itself among them where a thread asks its own bot; none for an
+/// agent elsewhere. `page`: where it would be asked.
+fn here(hub: &Hub, from: &str, turn: &str, to: &str, page: Option<&BotConfig>) -> Result<Option<BotConfig>> {
+    let of_app = app_of(hub, turn).is_some();
     // A mailbox here: a cloud assistant's or a coding agent's session's.
+    if !of_app && cloud_mail::mailbox_named(hub, to)?.is_some() {
+        return Ok(None);
+    }
+    match hub.network.recipient(to) {
+        Ok(Recipient::Here(id)) if id == from => visible_there(hub, &id, page).map(Some),
+        Ok(Recipient::Here(id)) => recipient_bot(hub, &id, page).map(Some),
+        _ if of_app => {
+            bail!("a thread an outside app started messages only this computer's bots: list_bots lists them")
+        }
+        Ok(Recipient::There(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// `text` goes to `to`, an agent that isn't one of this computer's bots.
+async fn send_away(hub: &Arc<Hub>, from: &str, turn: &str, to: &str, text: &str) -> Result<Value> {
+    let source = visible_bot(hub, from)?;
     if let Some(mailbox) = cloud_mail::mailbox_named(hub, to)? {
-        return remote::to_mailbox(hub, &visible_bot(hub, from)?, turn, &mailbox, text);
+        return remote::to_mailbox(hub, &source, turn, &mailbox, text);
     }
     match hub.network.recipient(to)? {
-        Recipient::There(target) => remote::message(hub, &visible_bot(hub, from)?, turn, &target, text).await,
-        Recipient::Here(to) => ask_bot(hub, &visible_bot(hub, from)?, turn, &to, text),
+        Recipient::There(target) => remote::message(hub, &source, turn, &target, text).await,
+        Recipient::Here(_) => bail!("unknown or hidden bot"),
     }
 }
 
@@ -484,14 +582,56 @@ fn app_of(hub: &Hub, turn: &str) -> Option<StartedBy> {
     external::of_thread(&hub.store, &cfg)
 }
 
-/// [`send`] from a thread of `from`'s that an outside app started: it reaches the bots of this computer the app's
-/// own rules open to it, and nothing else.
-fn send_from_app(hub: &Arc<Hub>, from: &str, turn: &str, message: Message<'_>) -> Result<Value> {
-    let source = visible_bot(hub, from)?;
-    match hub.network.recipient(message.to) {
-        Ok(Recipient::Here(to)) => ask_bot(hub, &source, turn, &to, message.text),
-        _ => bail!("a thread an outside app started messages only this computer's bots: list_bots lists them"),
+/// `text` goes to the group `id`, of which bot `from` is a member: it asks those `to` names, or nobody.
+fn send_in_group(hub: &Arc<Hub>, from: &str, turn: &str, id: &str, to: &[&str], text: &str) -> Result<Vec<Sent>> {
+    ensure!(app_of(hub, turn).is_none(), "a thread an outside app started reaches no groups");
+    let group = conversation::get(&hub.store, id).filter(conversation::is_group);
+    let group = group.filter(|group| group.members.iter().any(|m| m == from));
+    let group = group.ok_or_else(|| anyhow!("no group of yours goes by {id}: list_bots lists the ones you are in"))?;
+    let source = visible_there(hub, from, Some(&group))?;
+    if to.is_empty() {
+        return Ok(vec![(id.to_owned(), post(hub, &source, turn, &group, text))]);
     }
+    let mut sent = Vec::new();
+    let mut asked = Vec::new();
+    for &to in to {
+        match here(hub, from, turn, to, Some(&group)) {
+            Ok(Some(target)) if target.id == source.id => {
+                sent.push((to.to_owned(), Err(anyhow!("a bot cannot message itself"))));
+            }
+            Ok(Some(target)) if is_in(&group, Some(&target)) => asked.push((to, target)),
+            Ok(_) => sent.push((to.to_owned(), Err(not_in(Some(&group), to)))),
+            Err(error) => sent.push((to.to_owned(), Err(error))),
+        }
+    }
+    if !asked.is_empty() {
+        sent.extend(ask_on(hub, &source, turn, &asked, Some(&group), text));
+    }
+    Ok(sent)
+}
+
+/// Puts `text` in `group`, whose member `source` is, from `turn`'s running turn.
+fn post(hub: &Hub, source: &BotConfig, turn: &str, group: &BotConfig, text: &str) -> Result<Value> {
+    ensure!(
+        msg_level::own_row(hub, &[None]).sends(),
+        "the user closed messages between this computer's bots and threads (Network, Who may do what here): nothing was \
+         sent"
+    );
+    let thread = asks::asking(hub, turn);
+    let signed = thread.as_ref().and_then(|thread| names::signed(&hub.store, thread));
+    let levels = conversation::carries(hub, turn);
+    let post = rounds::Post {
+        page: &group.id,
+        from: &source.id,
+        text,
+        signed: signed.as_ref(),
+        home: thread.as_ref().unwrap_or(source),
+        levels: &levels,
+    };
+    rounds::post(hub, &post)?;
+    // interface-text-ok: the bot that wrote reads it
+    let note = "Said there. It asks nobody: name members with it (bot:<id>) to have them answer.";
+    Ok(json!({"sent": true, "name": group.name, "note": note}))
 }
 
 /// Whether `to` names one of this computer's bots (its id or address name).
@@ -537,9 +677,15 @@ fn cap(source: &BotConfig) -> Option<usize> {
     source.limits.count(crate::store::LimitKey::WaitingRequests)
 }
 
-/// Asks `ask` for `source`, and counts it (`bot_message_sent`, or `bot_message_queue_full` past its own limit).
+/// Asks `ask` for `source` ([`asked_each`]).
 fn asked(hub: &Hub, source: &BotConfig, ask: &Ask<'_>) -> Result<Question> {
-    let asked = rounds::ask(hub, ask).inspect_err(|error| {
+    asked_each(hub, source, std::slice::from_ref(ask))?.pop().ok_or_else(|| anyhow!("nothing was asked"))
+}
+
+/// Asks each of `asks`, one message, for `source`, and counts them (`bot_message_sent`, or `bot_message_queue_full` past
+/// its own limit).
+fn asked_each(hub: &Hub, source: &BotConfig, asks: &[Ask<'_>]) -> Result<Vec<Question>> {
+    let asked = rounds::ask_each(hub, asks).inspect_err(|error| {
         if let Some(full) = error.downcast_ref::<Full>() {
             let properties = Map::from_iter([
                 ("queue".into(), json!("sender")),
@@ -549,8 +695,10 @@ fn asked(hub: &Hub, source: &BotConfig, ask: &Ask<'_>) -> Result<Question> {
             analytics::capture(hub, Event::BotMessageQueueFull, properties);
         }
     })?;
-    let properties = Map::from_iter([("hops".into(), json!(ask.hops)), ("agent".into(), json!(source.backend))]);
-    analytics::capture(hub, Event::BotMessageSent, properties);
+    for ask in asks {
+        let properties = Map::from_iter([("hops".into(), json!(ask.hops)), ("agent".into(), json!(source.backend))]);
+        analytics::capture(hub, Event::BotMessageSent, properties);
+    }
     Ok(asked)
 }
 
@@ -604,77 +752,187 @@ fn request_level(
     Ok((levels, row.ceiling()))
 }
 
-/// Sends `source`'s `message` to this computer's bot `to`, as a request in their conversation.
-fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &str) -> Result<Value> {
-    check_message(message)?;
+/// Sends `source`'s `message` to `asked`, bots of this computer as each was named, from `turn`: those on the `page` that
+/// turn is on are asked there, the others on the page they share with whoever asks.
+async fn ask_bots(
+    hub: &Arc<Hub>,
+    source: &BotConfig,
+    turn: &str,
+    asked: &[(&str, BotConfig)],
+    page: Option<&BotConfig>,
+    message: &str,
+) -> Vec<Sent> {
+    let thread = asks::asking(hub, turn);
+    let mut sent = Vec::new();
+    let (own, others): (Vec<_>, Vec<_>) = asked.iter().cloned().partition(|(_, target)| target.id == source.id);
+    for (to, _) in own {
+        let asked = match &thread {
+            Some(thread) => ask_own_bot(hub, source, thread, turn, message),
+            None => Err(anyhow!("a bot cannot message itself")),
+        };
+        sent.push((to.to_owned(), asked));
+    }
+    let (there, others): (Vec<_>, Vec<_>) = others.into_iter().partition(|(_, target)| is_in(page, Some(target)));
+    if !there.is_empty() && hub.rounds.answers_apart(turn) {
+        // Whoever goes last, or asked them all, reads it: nobody has a turn for it now.
+        let said = crate::chat::outbox::call(hub, turn, "send_message", &json!({"text": message})).await;
+        // interface-text-ok: the bot that asked reads it
+        let note = "Said here, and nobody was asked: others answer the same as you now, and whoever reads all of your \
+                    answers reads this too. End your answer without waiting.";
+        sent.extend(to_each(there.iter().map(|(to, _)| *to), said.map(|_| json!({"sent": true, "note": note}))));
+    } else if !there.is_empty() {
+        sent.extend(ask_on(hub, source, turn, &there, page, message));
+    }
+    if app_of(hub, turn).is_some() {
+        // Each in the app's own conversation with that bot.
+        for one in &others {
+            sent.extend(ask_on(hub, source, turn, std::slice::from_ref(one), None, message));
+        }
+    } else if !others.is_empty() {
+        sent.extend(ask_on(hub, source, turn, &others, None, message));
+    }
+    sent
+}
+
+/// What `came` of one message to each of those it named `to`.
+fn to_each<'a>(to: impl Iterator<Item = &'a str>, came: Result<Value>) -> Vec<Sent> {
+    let to: Vec<&str> = to.collect();
+    if let [only] = to.as_slice() {
+        return vec![((*only).to_owned(), came)];
+    }
+    let came = || came.as_ref().map(Value::clone).map_err(|error| anyhow!("{error:#}"));
+    to.into_iter().map(|to| (to.to_owned(), came())).collect()
+}
+
+/// Asks each of `asked`, none of them `source`, `message` in one message from `turn`: on `page`, or on the one they share
+/// with whoever asks. What came of it for each.
+fn ask_on(
+    hub: &Arc<Hub>,
+    source: &BotConfig,
+    turn: &str,
+    asked: &[(&str, BotConfig)],
+    page: Option<&BotConfig>,
+    message: &str,
+) -> Vec<Sent> {
     // A thread asks for itself, in its own turn or its fork's.
     let thread = asks::asking(hub, turn);
-    if source.id == to {
-        let Some(thread) = thread else { bail!("a bot cannot message itself") };
-        return ask_own_bot(hub, source, &thread, turn, message);
-    }
     let by = app_of(hub, turn);
-    let target = recipient_bot(hub, to)?;
+    let mut sent = Vec::new();
+    let mut may = Vec::new();
+    for (to, target) in asked {
+        match may_ask(hub, source, turn, target, thread.as_ref(), by.as_ref()) {
+            Ok((levels, hops)) => may.push(Asked { to, target, levels, hops, id: uuid::Uuid::new_v4().to_string() }),
+            Err(error) => sent.push(((*to).to_owned(), Err(error))),
+        }
+    }
+    if may.is_empty() {
+        return sent;
+    }
+    if let Err(error) = ask_together(hub, source, turn, &may, (thread.as_ref(), by.as_ref()), page, message) {
+        sent.extend(to_each(may.iter().map(|asked| asked.to), Err(error)));
+        return sent;
+    }
+    for Asked { to, target, levels, id, .. } in &may {
+        let level = access::Level::of(levels.strictest());
+        msg_level::record_cross_domain(hub, by.as_ref(), None, msg_level::VIA_BOT, level, "sent");
+        let state = json!({
+            "requestId": id, "botId": target.id, "name": target.name, "state": State::Waiting,
+            "note": sent_note(turn),
+        });
+        sent.push(((*to).to_owned(), Ok(state)));
+    }
+    sent
+}
+
+/// `source` asks all of `may`, or its `thread` does (one `by` started), as [`ask_on`] says.
+fn ask_together(
+    hub: &Hub,
+    source: &BotConfig,
+    turn: &str,
+    may: &[Asked<'_>],
+    (thread, by): (Option<&BotConfig>, Option<&StartedBy>),
+    page: Option<&BotConfig>,
+    message: &str,
+) -> Result<()> {
+    let first = may.first().ok_or_else(|| anyhow!("nobody to ask"))?;
     // An outside app's thread asks in the app's own conversation with that bot: its words stay out of the two bots'.
-    let app = by.as_ref().map(|by| assistant::party(hub, by)).transpose()?;
-    let (levels, row) = request_level(hub, source, turn, &target, by.as_ref())?;
-    let level = access::Level::of(levels.strictest());
+    let app = by.map(|by| assistant::party(hub, by)).transpose()?;
+    // A thread is a side itself, but not in a group, where it asks for its bot.
+    let own = thread.filter(|_| page.is_none_or(|page| !conversation::is_group(page)));
+    let from = match (&app, own) {
+        (Some((id, name, rule)), _) => Side::Peer { id, name, rule },
+        (None, own) => Side::Bot(own.unwrap_or(source)),
+    };
+    let page = match (page, from) {
+        (Some(page), _) => page.clone(),
+        (None, Side::Peer { .. }) => conversation::between(hub, first.target, from)?,
+        (None, Side::Bot(from)) => {
+            conversation::among(hub, from, &may.iter().map(|asked| asked.target).collect::<Vec<_>>())?
+        }
+    };
+    // It is answered under its bot's name and address, or the app's.
+    let (name, handle) = app.as_ref().map_or((&source.name, &source.id), |(id, name, _)| (name, id));
+    let (place, serves) = asked_from(hub, turn);
+    let signed = thread.and_then(|thread| names::signed(&hub.store, thread));
+    let lead = Lead::Request { who: Signed::who(signed.as_ref(), name), name: name.clone(), handle: handle.clone() };
+    let asks: Vec<Ask<'_>> = may
+        .iter()
+        .map(|asked| Ask {
+            id: &asked.id,
+            page: &page.id,
+            from,
+            to: Side::Bot(asked.target),
+            name: &asked.target.name,
+            text: message,
+            via: Via::ToBot,
+            lead: Some(lead.clone()),
+            waiter: waiter(thread, turn),
+            back: Back::to(thread.unwrap_or(source)),
+            signed: signed.clone(),
+            place: place.as_deref(),
+            serves: serves.clone(),
+            hops: asked.hops,
+            levels: asked.levels.clone(),
+            letter: None,
+            cap: cap(source),
+        })
+        .collect();
+    asked_each(hub, source, &asks)?;
+    Ok(())
+}
+
+/// One of those a message asks, once the rules let it.
+struct Asked<'a> {
+    /// As the message named it.
+    to: &'a str,
+    target: &'a BotConfig,
+    levels: Levels,
+    hops: u8,
+    /// The question's.
+    id: String,
+}
+
+/// Whether a message from `turn`, on `source` or its `thread` (one `by` started), may ask `target`: what it carries there
+/// ([`request_level`]), and how far into its chain it is.
+fn may_ask(
+    hub: &Hub,
+    source: &BotConfig,
+    turn: &str,
+    target: &BotConfig,
+    thread: Option<&BotConfig>,
+    by: Option<&StartedBy>,
+) -> Result<(Levels, u8)> {
+    let (levels, row) = request_level(hub, source, turn, target, by)?;
     // A reply held by the row is read by the sender's fork, on the same agent.
-    if !hub.ceilings.can_hold(&hub.store, thread.as_ref().unwrap_or(source), row) {
+    if !hub.ceilings.can_hold(&hub.store, thread.unwrap_or(source), row) {
         bail!(
             "your agent has no mode careful enough to read {}'s answer at the level the user set for messages between \
              this computer's bots (Network, Who may do what here): nothing was sent",
             target.name
         );
     }
-    // A thread is a side itself: its conversation with that bot is its own, not its bot's.
-    let from = match (&app, &thread) {
-        (Some((id, name, rule)), _) => Side::Peer { id, name, rule },
-        (None, Some(thread)) => Side::Bot(thread),
-        (None, None) => Side::Bot(source),
-    };
-    let page = match from {
-        Side::Peer { .. } => conversation::between(hub, &target, from)?,
-        Side::Bot(from) => conversation::between(hub, from, Side::Bot(&target))?,
-    };
-    runs(hub, &target)?;
-    // It is answered under its bot's name and address, or the app's.
-    let (name, handle) = app.as_ref().map_or((&source.name, &source.id), |(id, name, _)| (name, id));
-    let (place, serves) = asked_from(hub, turn);
-    let signed = thread.as_ref().and_then(|thread| names::signed(&hub.store, thread));
-    let id = uuid::Uuid::new_v4().to_string();
-    asked(
-        hub,
-        source,
-        &Ask {
-            id: &id,
-            page: &page.id,
-            from,
-            to: Side::Bot(&target),
-            name: &target.name,
-            text: message,
-            via: Via::ToBot,
-            lead: Some(Lead::Request {
-                who: Signed::who(signed.as_ref(), name),
-                name: name.clone(),
-                handle: handle.clone(),
-            }),
-            waiter: waiter(thread.as_ref(), turn),
-            back: Back::to(thread.as_ref().unwrap_or(source)),
-            signed,
-            place: place.as_deref(),
-            serves,
-            hops: hops(hub, source, turn, Some(&target))?,
-            levels,
-            letter: None,
-            cap: cap(source),
-        },
-    )?;
-    msg_level::record_cross_domain(hub, by.as_ref(), None, msg_level::VIA_BOT, level, "sent");
-    Ok(json!({
-        "requestId": id, "botId": target.id, "name": target.name, "state": State::Waiting,
-        "note": sent_note(turn),
-    }))
+    runs(hub, target)?;
+    Ok((levels, hops(hub, source, turn, Some(target))?))
 }
 
 /// What a message from `turn` is told as it goes.
@@ -861,4 +1119,4 @@ pub fn tell_thread(
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::chat) mod tests;

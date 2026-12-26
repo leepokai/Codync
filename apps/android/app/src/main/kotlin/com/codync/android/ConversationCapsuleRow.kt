@@ -30,6 +30,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
+import com.codync.android.core.Asked
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 
@@ -45,7 +46,8 @@ import com.kyant.shapes.RoundedRectangle
     val name = peer?.label ?: link.name
     val place = peer?.place?.let { fill(tr("on {computer}"), "computer" to it) }
     // One label for the whole line (iOS `.combine`): a merged node otherwise reports only its first text.
-    val label = listOfNotNull(name, place, link.app, link.topic, stands.label?.let { tr(it) }, link.level?.let { tr(it.label) }).joinToString(" ")
+    val several = link.with.map { one -> listOfNotNull(one.name, one.state?.let { tr(it.label) }).joinToString(" ") }
+    val label = listOfNotNull(several.joinToString(", ").ifEmpty { name }, place, link.app, link.topic, stands.label?.let { tr(it) }, link.level?.let { tr(it.label) }).joinToString(" ")
     val hint = tr(if (inPlace == null) "Open conversation" else if (shown) "Show less" else "Show more")
     // In a thread opened over a chat, maybe over this very conversation: the sheet makes way for it.
     val closeSheet = LocalDismissModal.current
@@ -62,19 +64,24 @@ import com.kyant.shapes.RoundedRectangle
             .clip(if (large) RoundedRectangle(Radius.l) else CircleShape).background(Palette.field)
             .padding(horizontal = if (large) Space.s16 else Space.s10, vertical = Space.s6), head = { room ->
             if (stands.failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
+            if (link.group && page != null) BotAvatar(page, state.bots, 18.dp, animated = false)
             when (val mark = link.mark(owner, state.bots)) {
                 ConversationMark.Thread -> Symbol("text.bubble", size = 13.dp, tint = Palette.secondary)
                 is ConversationMark.Avatar -> BotAvatar(mark.bot, state.bots, 18.dp)
                 null -> {}
             }
-            // Too long for its line, what it is about gives way first, then the name; what follows them is never cut.
-            val who = buildAnnotatedString {
-                withStyle(Type.footnote.semibold.toSpanStyle().copy(color = if (stands.failed) Palette.danger else Palette.text)) { append(name) }
-                place?.let { append(" $it") }
-                link.app?.let { append("$GAP· $it") }
-                link.topic?.let { withStyle(SpanStyle(Palette.text)) { append("$GAP· $it") } }
+            if (link.with.isNotEmpty()) {
+                SeveralAsked(link.with, link.topic, state, room)
+            } else {
+                // Too long for its line, what it is about gives way first, then the name; what follows them is never cut.
+                val who = buildAnnotatedString {
+                    withStyle(Type.footnote.semibold.toSpanStyle().copy(color = if (stands.failed) Palette.danger else Palette.text)) { append(name) }
+                    place?.let { append(" $it") }
+                    link.app?.let { append("$GAP· $it") }
+                    link.topic?.let { withStyle(SpanStyle(Palette.text)) { append("$GAP· $it") } }
+                }
+                Text(who, room, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(who, room, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }) {
             stands.label?.let {
                 Text(if (large) tr(it) else "· ${tr(it)}", style = Type.footnote, maxLines = 1,
@@ -89,6 +96,25 @@ import com.kyant.shapes.RoundedRectangle
         Unfolding(shown && inPlace != null) {
             Column(Modifier.padding(top = Space.s10).conclusionSurface()) { MarkdownText(inPlace.orEmpty()) }
         }
+    }
+}
+
+/** Those a capsule of several leads to, each with how it stands, and what it is about: two by name, three as faces alone, so
+ *  the topic keeps its room, and of more how many have answered. What it is about gives way first, then the names. */
+@Composable private fun SeveralAsked(all: List<Asked>, topic: String?, state: AppState, modifier: Modifier) {
+    val (shown, more, answered) = all.several()
+    FairRow(Space.s8, modifier) {
+        for (one in shown) key(one.id) {
+            val bot = state.bots.firstOrNull { it.id == one.bot }
+            val named = all.size < 3 || bot == null
+            Row(if (named) Modifier.share(RowShare.Even) else Modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+                if (bot != null) BotAvatar(bot, state.bots, 18.dp)
+                if (named) Text(one.name, Modifier.weight(1f, fill = false).goneWithoutRoom(), style = Type.footnote.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                AnswerMark(one.state)
+            }
+        }
+        if (more > 0) Text("+$more · $answered/${all.size}", style = Type.footnote.monospacedDigit, color = Palette.secondary, maxLines = 1)
+        topic?.let { Text("· $it", Modifier.share(RowShare.Rest).goneWithoutRoom(), style = Type.footnote, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 

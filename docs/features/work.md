@@ -446,8 +446,8 @@ conversation (`work::deliver`): the bot's side session there reads it, in the [r
 open there or a new one, though the thread may already work on its next task. The chat then reads what the side
 session handed on, or else the report as it came once that round is over ([records](conversations/records.md)).
 A report on work the side session handed out to answer somebody goes into that answer instead, or is it if no turn read it. A routine's run reopened by the bot reports the same way. Direct follow-ups to ended tasks stay in the thread.
-A task added from the bot's chat in a group reports back there instead, where the bot speaks up in the room
-([groups](groups-and-replies.md#speaking-up-by-itself)). Any other report with no conversation to take it (it couldn't
+A task added from the bot's chat in a group reports back there instead, where the bot tells the group
+([groups](groups-and-replies.md#what-comes-back-to-a-group)). Any other report with no conversation to take it (it couldn't
 be opened, the bot left the group, or its side session's turn there never ran, failed or was stopped) comes
 home as it is (`team::conclusion::report_home`): the chat's
 [capsule](conversations.md#what-the-capsule-says) of the task is red when it failed, and its turn reads

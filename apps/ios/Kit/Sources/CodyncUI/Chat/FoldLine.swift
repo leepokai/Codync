@@ -1,17 +1,18 @@
 import CodyncKit
 import SwiftUI
 
-/// One quiet centered line that stands for the rows it opens in place.
+/// One quiet line that stands for the rows it opens in place: centered, or under the message it belongs to (`leading`).
 struct FoldLine<Rows: View>: View {
     let label: String
     /// Counts an opening.
     let opened: AnalyticsEvent
+    var leading = false
     @ViewBuilder let rows: Rows
     @Environment(\.rowWillToggle) private var rowWillToggle
     @State private var expanded = false
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: leading ? .leading : .center, spacing: 0) {
             Button(action: toggle) {
                 HStack(spacing: Space.s6) {
                     Text(label).foregroundStyle(Palette.secondary)
@@ -22,17 +23,17 @@ struct FoldLine<Rows: View>: View {
                         .accessibilityHidden(true)
                 }
                 .font(.footnote)
-                .padding(.horizontal, Space.s10)
+                .padding(leading ? .trailing : .horizontal, Space.s10)
                 .frame(minHeight: 44)
                 .contentShape(.rect)
             }
             .buttonStyle(PressScale())
             .accessibilityValue(L10n.tr(expanded ? "Expanded" : "Collapsed"))
             if expanded {
-                VStack(spacing: Space.s4) { rows }.transition(.opacity)
+                VStack(alignment: leading ? .leading : .center, spacing: leading ? Space.s10 : Space.s4) { rows }.transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: leading ? .leading : .center)
     }
 
     private func toggle() {

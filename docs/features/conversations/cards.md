@@ -3,8 +3,9 @@ description: Read when a choice card a bot puts up in a conversation is missing,
 ---
 # Choice cards in a conversation
 
-A side of this computer can ask the user something with `request_decision` while it talks on a page of two sides
-(`chat/rounds/cards.rs`), as in a [chat](../chat-messages.md#choice-cards). A group the user made still can't.
+A side of this computer can ask the user something with `request_decision` while it talks on a page or in a group
+(`chat/rounds/cards.rs`), as in a [chat](../chat-messages.md#choice-cards). In a group the user made the card stands
+there alone, with no copy in the bot's chat.
 
 - **It stands twice.** The card is on the page, and a copy in the chat of the bot whose side asked, which says
   **Conversation · \<who with\>** where a thread's card says **Work · \<title\>**. The alert is the usual one and opens that chat.

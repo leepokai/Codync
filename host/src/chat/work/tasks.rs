@@ -140,7 +140,7 @@ pub enum TaskChat {
     #[default]
     Own,
     /// The bot's chat in a group (`chat::group::chats`): the group hears it start (`chat::group::work`) and the bot
-    /// tells it how it went (`chat::group::speak`).
+    /// tells it how it went (`chat::rounds::report`).
     Group(FromGroup),
 }
 

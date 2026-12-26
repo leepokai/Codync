@@ -5,14 +5,14 @@
 //! nobody waits for good: the same look ([`sweep`]) runs with the watchdog's.
 
 use super::ask::{self, End};
-use super::{Coming, Due, Left, cards, go, meant, settle, turn, watch};
+use super::{Coming, Due, Left, cards, go, panel, settle, turn, watch};
 use crate::analytics::errors::host_error;
 use crate::chat::group::{self, chats};
 use crate::chat::team::{conclusion, conversation};
 use crate::chat::work;
 use crate::hub::Hub;
-use crate::store::rounds::{Back, Cause, Look, Question, Reason, Round, Running, Via};
-use crate::store::{Entry, EntryKind, INTERRUPTED, Lane};
+use crate::store::rounds::{Back, Cause, Look, Question, Reason, Round, Running, Stands, Via};
+use crate::store::{INTERRUPTED, Lane};
 use anyhow::{Result, anyhow};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -25,9 +25,6 @@ const CLOSED: &str = "The user closed messages between this computer's bots befo
 
 /// Why a question ends that nothing runs for any more.
 const LOST: &str = "It ended without an answer, and nothing runs for it any more. Partial work may have happened.";
-
-/// How many of the user's messages a page is looked over for as the host starts.
-const LOOK_BACK: i64 = 20;
 
 /// Takes up every round the last host left, once the bots' actors and boxes run and each fork whose agent was left
 /// mid-turn has it again, or let it go.
@@ -60,13 +57,13 @@ pub(super) fn take_up(hub: &Arc<Hub>) -> Result<()> {
             let reads =
                 |answer: &&String| state.turn.as_ref().is_none_or(|t| t.why != Cause::Choice((*answer).clone()));
             for answer in state.chosen.iter().filter(reads) {
-                cards::left(hub, &round.page, side, answer);
+                cards::left(hub, round, side, answer);
             }
             for stuck in watch::left(round, state) {
                 hub.rounds.locked().page(&round.page).add(Due::new(side, Cause::Watchdog(stuck), None));
             }
         }
-        unread_words(hub, round)?;
+        unread_words(hub, &round.page)?;
     }
     let (unasked, begun): (Vec<_>, Vec<_>) = open.iter().partition(|q| q.waits() && !q.begun);
     for question in unasked {
@@ -105,7 +102,8 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
         page.has_read(side, &running.why);
         if session && !running.cut {
             // What came in while it ran waits for it.
-            let due = Due::new(side, running.why.clone(), running.question.clone());
+            let mut due = Due::again(side, running, round);
+            due.apart = due.apart.or_else(|| asked_beside(hub, round, running));
             page.due.push_front(Due { left: Some(Left::CutOff), ..due });
             return;
         }
@@ -132,20 +130,33 @@ fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
     }
     let end = End::failed(Reason::Restart, INTERRUPTED);
     turn::comes_to_nothing(hub, &round.page, side, &running.why, running.question.as_deref(), true, &end);
+    panel::never_went(hub, &round.page, side, &running.words, Stands::Failed);
 }
 
-/// The user's words in `round` that a side they were for never read get its turn.
-fn unread_words(hub: &Hub, round: &Round) -> Result<()> {
-    let Some(talk) = conversation::get(&hub.store, &round.page) else { return Ok(()) };
-    let said = hub.store.messages_after(&Lane::main(&round.page), round.since, LOOK_BACK)?;
+/// The message that asked others too what `running` answers, who answer at the same time.
+fn asked_beside(hub: &Hub, round: &Round, running: &Running) -> Option<String> {
+    let question = running.question.as_ref().filter(|_| running.why == Cause::Question)?;
+    let question = hub.store.question(question).ok().flatten().filter(|q| q.page == round.page)?;
+    asks_others(hub, &question).then_some(question.entry)
+}
+
+/// Whether the message of `question` asked others too.
+fn asks_others(hub: &Hub, question: &Question) -> bool {
+    let asked = hub.store.questions_of(&question.page, question.round).unwrap_or_default();
+    asked.iter().any(|q| q.entry == question.entry && q.id != question.id)
+}
+
+/// Whoever has still to answer one of the user's messages on `page` gets its turn, but for the turns that begin anew by
+/// themselves ([`goes_on`], an answer to a card).
+fn unread_words(hub: &Hub, page: &str) -> Result<()> {
     let mut pages = hub.rounds.locked();
-    // What was pressed on a card is for the side that put it up, which has it ([`take_up`]).
-    let words = |e: &&Entry| e.kind == EntryKind::User.as_str() && e.data["from"].is_null();
-    for words in said.iter().filter(words) {
-        for side in meant(hub, &talk, words) {
-            let state = round.side(&side);
-            if state.read < words.seq && !state.chosen.contains(&words.id) {
-                pages.page(&round.page).add(Due::new(&side, Cause::User, None));
+    let Some(round) = hub.store.open_round(page)? else { return Ok(()) };
+    for panel in &round.panels {
+        for due in panel::due(panel) {
+            let state = round.side(&due.side);
+            let has_it = state.turn.as_ref().is_some_and(|running| running.words.contains(&panel.words));
+            if !has_it && !state.chosen.contains(&panel.words) {
+                pages.page(page).add(due);
             }
         }
     }
@@ -164,14 +175,15 @@ fn ask_again(hub: &Hub, question: &Question) {
         return;
     }
     let row = hub.store.bot(&question.recipient).ok().flatten();
-    let there = row.is_some_and(|row| !row.deleted && !row.config.hidden)
+    let in_group = || conversation::get(&hub.store, &question.page).is_some_and(|page| conversation::is_group(&page));
+    let there = row.is_some_and(|row| !row.deleted && (!row.config.hidden || in_group()))
         && chats::member_of(hub, &question.page, &question.recipient);
     if !there {
         end(Reason::Gone, RECIPIENT_GONE);
     } else if is_closed(hub, question) {
         end(Reason::Closed, CLOSED);
     } else {
-        let due = Due::new(&question.recipient, Cause::Question, Some(question.id.clone()));
+        let due = Due::asked(question, asks_others(hub, question));
         hub.rounds.locked().page(&question.page).add(due);
     }
 }

@@ -326,7 +326,7 @@ struct ThreadChatView: View {
         // Offline, "working" is only what the computer last said; don't show it as live.
         if live, !model.isOffline, let bot {
             rows.append(ConversationRow("working", isStatus: true) {
-                WorkingIndicator(bot: working(bot, task), steps: steps)
+                WorkingIndicator(now: WorkingNow(working(bot, task)), steps: steps)
                     .id(task.startedAt)
                     .padding(.top, Space.s6)
             })
@@ -357,7 +357,7 @@ struct ThreadChatView: View {
             ConversationCapsuleRow(owner: botId, link: link, anchor: e.data.conversationAnchor) { pushedChat = $0 }
         case .talks(let entries):
             MoreTalks(owner: botId, entries: entries) { pushedChat = $0 }
-        case .routineRuns:
+        case .routineRuns, .steps:
             // Routine lines are written in the bot's chat alone.
             EmptyView()
         case .entry(let e, let groupStart):

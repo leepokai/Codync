@@ -24,6 +24,8 @@ import org.robolectric.shadows.ShadowSpeechRecognizer
 class ChatScreensTest : Screens() {
     @Test fun `chat-bot`() = screen { chat("relay") }
     @Test fun `chat-group`() = screen { chat("ship") }
+    @Test fun `chat-group-answering`() = screen { chat("release") }
+    @Test fun `chat-asked-several`() = screen { chat("release-scope") }
     @Test fun `chat-approval`() = screen { chat("pacer") }
     @Test fun `chat-grant`() = screen(twist = { tell("p5", GRANT) }) { chat("pacer") }
     @Test fun `chat-grant-allow`() = screen(twist = { tell("p5", GRANT) }) { chat("pacer"); tap("Allow") }

@@ -11,7 +11,7 @@ use super::super::md::{self, truncate, width as w};
 use super::avatar::{Mood, large};
 use super::buffer::u;
 use super::chat::with_bg;
-use super::conversation::{capsule, more_talks};
+use super::conversation::{asks, capsule, led_to_it, more_talks};
 use super::permission::{background_line, chosen_line, decided_line, decision_card, permission_card};
 use super::roster::plain;
 use super::style::{bot_color, spin, theme};
@@ -103,6 +103,7 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
             }
             Item::Conversation(e) => capsule(&mut out, app, &b.id, e, width),
             Item::Talks(talks) => more_talks(&mut out, talks, width),
+            Item::Steps(line) => led_to_it(&mut out, app, &line, width),
             Item::Runs { last, count } => {
                 gap(&mut out);
                 notice_line(&mut out, format!("{} ({count})", last.notice_text()), width);
@@ -112,7 +113,8 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     // A turn in flight: who's on it and what they're doing.
     // A message doesn't end the turn: the bot may send several.
     if app.shows_activity(b) {
-        super::activity::activity(&mut out, app, b, &entries, width, super::super::details::enabled());
+        let shows = if b.answering.is_empty() { super::activity::activity } else { super::activity::answering };
+        shows(&mut out, app, b, &entries, width, super::super::details::enabled());
     } else if let Some(group) = b.away().filter(|_| b.busy()) {
         // Busy in a group it's in.
         let place = app.author_name(Some(group));
@@ -126,6 +128,13 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
         out.lines.push(Line::from(line));
     }
     out
+}
+
+/// Who of a group answers the user.
+pub(super) fn who_answers() -> Cow<'static, str> {
+    tr(
+        "The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.",
+    )
 }
 
 /// An empty chat: who this is and how it works.
@@ -147,11 +156,7 @@ fn intro(out: &mut Built, app: &App, b: &Bot, width: usize) {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
         (
             format!("{} · {}", tr("Group chat"), names.join(", ")),
-            format!(
-                "{} {}",
-                tr("Everyone answers in turn unless you @mention someone."),
-                tr("Each bot works in its own folder with its own tools.")
-            ),
+            format!("{} {}", who_answers(), tr("Each bot works in its own folder with its own tools.")),
         )
     } else {
         (
@@ -284,6 +289,12 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
             } else {
                 vec![Span::styled(format!(" {name}"), name_style(color))]
             };
+            let left = room.saturating_sub(head.iter().map(|s| w(&s.content)).sum());
+            head.extend(asks(app, b, e, left));
+            // Written in its own chat, not in a turn here.
+            let from_chat = (e.data["fromChat"] == true).then(|| format!(" · {}", tr("From main chat")));
+            let left = width.saturating_sub(w(&at.content) + head.iter().map(|s| w(&s.content)).sum::<usize>());
+            head.extend(from_chat.filter(|said| w(said) <= left).map(|said| Span::styled(said, t.dim)));
             head.push(at);
             out.lines.push(Line::from(head));
             // What a thread shares through the chat (a file, a voice note, an artifact) says where it comes from.

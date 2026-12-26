@@ -247,6 +247,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                                 discard = { store.discardThreadSend(taskId, item.send.nonce) })
                             is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entry, item.link, state, store)
                             is ChatItem.Talks -> MoreTalks(bot.id, item.entries, state, store)
+                            is ChatItem.Steps -> StepsLine(item.entries)
                         }
                     }
                 }

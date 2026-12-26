@@ -1,13 +1,12 @@
 //! Follow-ups: a deadline a bot sets for itself ("look at the build again in 20 minutes"). When it is due the bot
-//! gets one turn in the chat it set it from, its own, its side of a conversation (`chat::rounds`) or its chat in a
-//! group (`chat::group::speak`), and the follow-up is gone. A routine is the user's standing work and runs in a session
+//! gets one turn in the chat it set it from, its own or its side of a page (`chat::rounds`), and the follow-up is gone. A routine is the user's standing work and runs in a session
 //! of its own; a follow-up is the bot keeping its word once.
 use super::kept::{self, Refused};
 use super::{EntryKind, Hub, Lane, LockExt, Result, Routines, Store, Value, agent_bot, bail, json, now_ms};
 use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::analytics::{self, Event};
-use crate::chat::team::{conversation, limit};
-use crate::chat::{group::speak, rounds};
+use crate::chat::rounds;
+use crate::chat::team::limit;
 use crate::store::{LimitKey, Limits};
 use codync_agent::acp;
 use serde::{Deserialize, Serialize};
@@ -284,10 +283,9 @@ impl Routines {
         }
     }
 
-    /// Follow-up `id` gets its turn in `chat`, its bot's own or the one it has in a group: it is taken off the list.
-    /// `None` when it was cancelled meanwhile.
-    pub fn begin_follow_up(&self, hub: &Hub, chat: &str, id: &str) -> Result<Option<Begun>> {
-        let bot = crate::store::group_chat_member(chat).unwrap_or(chat);
+    /// Follow-up `id` gets its turn in `bot`'s own chat: it is taken off the list. `None` when it was cancelled
+    /// meanwhile.
+    pub fn begin_follow_up(&self, hub: &Hub, bot: &str, id: &str) -> Result<Option<Begun>> {
         // The actor holds it no more: if it can't be taken now (the state wouldn't save), the next tick hands it
         // over again.
         self.following.queued.locked().remove(id);
@@ -385,15 +383,9 @@ fn fired(hub: &Hub, follow_up: &FollowUp) {
     notice(hub, &follow_up.lane(hub), &format!("Follow-up · {}", shown(&follow_up.note)));
 }
 
-/// `follow_up` is due in `group`: a turn there of the side that set it, in the round of a conversation or by itself in a
-/// group. False when that side isn't there any more.
+/// `follow_up` is due on page `group`: a turn there of the side that set it. False when that side isn't there any more.
 fn due_in(hub: &Hub, group: &str, follow_up: &FollowUp) -> bool {
-    let (side, id) = (follow_up.side(), follow_up.id.clone());
-    if conversation::get(&hub.store, group).is_some() {
-        rounds::follow_up(hub, side, group, follow_up.question.clone(), id)
-    } else {
-        speak::follow_up(hub, side, group, id)
-    }
+    rounds::follow_up(hub, follow_up.side(), group, follow_up.question.clone(), follow_up.id.clone())
 }
 
 /// The chat a follow-up set by `caller`'s running turn comes back to: the group or conversation its turn there answers,
@@ -637,7 +629,7 @@ mod tests {
         };
 
         let due = hub.routines.due_for_test(&hub, "bot", None, "Check the build");
-        let begun = hub.routines.begin_follow_up(&hub, &chat, &due).expect("read").expect("its turn");
+        let begun = hub.routines.begin_follow_up(&hub, "bot", &due).expect("read").expect("its turn");
         hub.routines.resume_follow_up(&chat, begun.chain);
         assert_eq!(chain(&chat), json!(1), "set in the follow-up's turn");
         assert_eq!(chain("bot"), json!(0), "set in the bot's own chat, which it is in meanwhile");

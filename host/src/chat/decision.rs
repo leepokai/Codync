@@ -40,7 +40,7 @@ it, or end your turn: your task waits for the choice and goes on with it.";
 
 /// What a call on a page returns: whoever asked waits along, and the talk rests meanwhile.
 // interface-text-ok: the agent reads it
-const ASKED_ON_PAGE: &str = "The card is up here and in your own chat. When the user chooses, you get a turn here that \
+const ASKED_ON_PAGE: &str = "The card is up here. When the user chooses, you get a turn here that \
 says what they chose, and whoever asked you here waits for that. Don't ask it again or choose for them; go on with \
 what doesn't depend on it, or end your turn.";
 
@@ -389,7 +389,7 @@ pub async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let here = page.as_ref().map_or(cfg.id.as_str(), |page| page.id.as_str());
     ensure!(
         rt.lane.is_some_and(|lane| lane.chat == here),
-        "request_decision works only in your own chat, or in a conversation of two"
+        "request_decision works only in your own chat, or on a page you take part in"
     );
     let started_at = rt.started_at.ok_or_else(|| anyhow!("no running turn to ask from"))?;
     let data = card_data(args)?;

@@ -5,6 +5,8 @@ a test writes once, before the turns it is for: a list of rules, each `when` (a 
 prompt), `calls` ([server, tool, arguments] in order; "{request}" in them is the id of the request the prompt brings),
 `hold` (the turn runs until the test writes `release`) and `say` (its final message, "(pass)" without one). The first
 rule whose words fit serves one prompt; one meant for two is there twice. What its calls answered goes to `calls.jsonl`.
+`--says=<words>` ends every turn no rule serves with those words, `--takes=<seconds>` later, for a test that can't write in
+its folder.
 """
 
 import json
@@ -135,12 +137,24 @@ def scripted(request, text):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": said}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return True
-    return False
+    says = flag("--says=")
+    if says is None:
+        return False
+    stopped = cancel.wait(float(flag("--takes=") or 0))
+    if not stopped:
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": says}})
+    send({"id": request["id"], "result": {"stopReason": "cancelled" if stopped else "end_turn"}})
+    return True
+
+
+def flag(name):
+    """What the flag `name` ("--topic=") was started with."""
+    return next((given.removeprefix(name) for given in sys.argv if given.startswith(name)), None)
 
 
 def conclude(text):
     """What this side hands its own chat at once (`--report`), about the subject it was started with (`--topic=<words>`)."""
-    topic = next((flag.removeprefix("--topic=") for flag in sys.argv if flag.startswith("--topic=")), None)
+    topic = flag("--topic=")
     mcp_call("chat", "report_conclusion", {"text": text, "now": True, **({"topic": topic} if topic else {})})
 
 
@@ -226,11 +240,6 @@ def prompt(request):
             allowed = (permission_reply or {}).get("outcome", {}).get("optionId") == "allow"
             reply += f" asked: {'allowed' if allowed else 'refused'} mode: {current_mode} switches: {switches}"
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
-        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
-        return
-    if "ROOM_DECISION" in text and has(text, "group_chat"):
-        response = mcp_call("chat", "request_decision", {"question": "Which way?", "options": ["Left", "Right"]})
-        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Refused: " + response["content"][0]["text"]}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
     # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn. Its fork reads the answer and hands
@@ -424,17 +433,6 @@ def prompt(request):
         # A thread's question is answered, whoever spoke last.
         if has(text, "thread_question"):
             reply = "reply: group"
-        if by_user and "PING" in last:
-            reply = "@b over to you"
-        # Speaking up by itself (a report, a follow-up): what it says comes from what it speaks up about.
-        if "nobody asked, you speak up" in text:
-            reply = "(pass)" if "SPEAK_SILENT" in text else "@b take a look" if "SPEAK_NAME_B" in text else "Told the room"
-        # Asked once by who spoke up: naming another pulls nobody in.
-        if "@b take a look" in last:
-            reply = "@c your turn"
-        # Members that keep asking each other: only the room's limit ends it.
-        if "BOUNCE" in last:
-            reply = "@Alpha @Beta BOUNCE"
         if "REACT" in last:
             response = mcp_call("chat", "react", {"emoji": "👍", "to": "user"})
             assert not response.get("isError"), response

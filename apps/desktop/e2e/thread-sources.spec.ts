@@ -107,9 +107,9 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     await expect(row).toHaveCount(0)
     await expect(page.locator('.transcript')).not.toContainText('Only here')
     await api(page, 'send', { botId, text: `ADD Keep redirect ${stamp}|CHATQ:Keep redirect?;` })
-    // The work with its report. The question's talk brought the chat nothing, and folds away.
+    // The work with its report, whose page has the question too: it makes no line of its own.
     await expect(row).toHaveText([`Keep redirect ${stamp}· Done`], { timeout: 20_000 })
-    await expect(page.locator('.transcript .fold-line-toggle')).toHaveText('1 more talk')
+    await expect(page.locator('.transcript .fold-line-toggle')).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('asked.png') })
     await row.click()
     // There the question is the thread's, under its own title; that leads on to the thread.

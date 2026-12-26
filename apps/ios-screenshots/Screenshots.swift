@@ -29,9 +29,11 @@ final class Screenshots: XCTestCase {
         .page("welcome", .newPhone, shows: "Continue without an account*"),
         .page("welcome-pair", .then, "Continue without an account*", shows: "Step 1 of 2"),
 
-        .page("chat-group", "Ship room on *", shows: "Ask everyone *"),
+        .page("chat-group", "Ship room on *", shows: "Message · @ *"),
         .page("chat-group-details", .then, "Ship room, view details", shows: "Add Member"),
-        .screen("chat-message-menu", "Ship room on *", .hold("Ship it once *"), shows: "Select Text"),
+        .page("chat-group-answering", "Release room*", shows: "Sums up at the end"),
+        .page("chat-asked-several", "Relay, *", .tap("Scout, Answered*", at: 0), shows: "Relay, Scout, Pacer*"),
+        .screen("chat-message-menu", "Ship room on *", .hold("Got it, UTC stays. *"), shows: "Select Text"),
         .page("chat-select-text", .then, "Select Text", shows: "select-text"),
         .page("chat-approval", "Pacer, *", shows: "Yes, allow all edits *"),
         .page("chat-model-picker", "Pacer, *", "Model", shows: "effort-slider"),

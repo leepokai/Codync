@@ -5,11 +5,11 @@ import { Action } from '../../components/Primitives'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 
-/** One quiet centered line that stands for the rows it opens in place. */
-export function FoldLine({ label, onOpen, children }: { label: string; onOpen: () => void; children: ReactNode }) {
+/** One quiet line that stands for the rows it opens in place: centered, or under the message it belongs to (`leading`). */
+export function FoldLine({ label, leading = false, onOpen, children }: { label: string; leading?: boolean; onOpen: () => void; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
-    <VStack align="center" className="fold-line">
+    <VStack align={leading ? 'flex-start' : 'center'} className={leading ? 'fold-line leading' : 'fold-line'}>
       <Action className="press fold-line-toggle" data-toggles-row aria-expanded={open} onClick={() => {
         if (!open) onOpen()
         setOpen(!open)
@@ -17,7 +17,7 @@ export function FoldLine({ label, onOpen, children }: { label: string; onOpen: (
         <Text size="footnote" tone="secondary">{label}</Text>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={9} color="var(--tertiary)" /></span>
       </Action>
-      <Reveal show={open}><VStack align="center" gap={4}>{children}</VStack></Reveal>
+      <Reveal show={open}><VStack align={leading ? 'stretch' : 'center'} gap={leading ? 10 : 4}>{children}</VStack></Reveal>
     </VStack>
   )
 }

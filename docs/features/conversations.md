@@ -339,13 +339,12 @@ in Limits, adjustable (the project's rule for brakes). The rounds counted here a
 | `botRounds` | `team.rs:730` | brake in Limits, off, 8 when on, local chains only | **rename `conversationRounds`**, still off by default: one brake for the rounds of a chain across every conversation, other computers included; the receiving bot's setting applies to chains reaching it |
 | `guard::MAX_HOPS` = 8 | `crates/network/src/guard.rs:12`, checked by both computers | **hard-coded, not a setting** (`usage-limits.md` § Not brakes) | **delete**; `conversationRounds` covers it as an opt-in brake. No compatibility code: an older peer keeps refusing past 8 until it updates |
 | `threadMessages` | `peer.rs:232` | brake in Limits, off, 20 when on | **delete**; thread ⇄ thread is a conversation, so `conversationRounds` covers it |
-| `groupRounds`, `groupReplies` | `group.rs:276-301` | group's Limits, off | keep: rooms the user made, not conversations (a conversation runs one room round, `group.rs:281`) |
+| `groupRounds`, `groupReplies` | `chat/rounds/limits.rs` | group's Limits, off | keep: the user's own, for the groups they made |
 | Usage brake (`pauseNearLimit`) | `team/limit.rs` | Limits, off, 90 % | keep: usage, not rounds |
 | `waitingRequests`, `waitingTasks`, `routineQueue`, `waitingFollowUps`, `followUpChain`, `watchdogWakes` | | Limits, off | keep: queues and the bot's own wake-ups |
 | Session wake-ups | `network/sessions.rs:33` | Network page, off | keep: protects someone's coding agent session |
 | Burst 5, refill 2 min, repeat window | `guard.rs` | hard-coded | keep: a security boundary between computers (flooding from outside), not a rule on the user's own agents |
-| `MAX_LATE_TURNS`, `MEMBER_TIMEOUT`, `rounds::TURN_WAIT` | rooms, pages | hard-coded | keep: who speaks next while a turn takes over ten minutes; it isn't stopped |
-| `chats::MAX_TURNS` = 60 | `group/chats.rs:19` | hard-coded | ordinary rooms only, between turns |
+| `MEMBER_TIMEOUT` | groups, pages | hard-coded | keep: who speaks next while a turn takes over ten minutes; it isn't stopped |
 | `assistant::MAX_RUNNING` 16, `MAX_LIVE` 8 | | hard-coded | keep: capacity |
 
 The side-session prompt (`host/src/prompt`) carries the guidance: ask only what you can't go on without, answer in
@@ -378,12 +377,11 @@ No other mark: a symbol stands for an action or a Git branch, never for a thread
   chevron; it opens the thread. After it, small: the app that started it, or its bot's name on a page with two bots'. The
   bot speaking for itself has its name. A title the host hides (`titleHidden`) never shows, in a label or a tooltip
   either: the line is the bot's name and **From another thread**, and opens nothing. `timeline::wire` hides it on every
-  message as `counterparts` does, whatever an entry kept.
-- **The page's title**: both sides on one line with as much room each (`sidesOf`, `Bot.sides`): the first is
-  `counterparts[members[1]]`, the second `counterparts[members[0]]`, each as the other may see it. Never
-  `threads[].title`, which isn't hidden, nor the pair's `name` taken apart, which a renamed thread leaves behind. The
-  avatar of two sides of one bot is there once. A side on another computer is `peer`; a host before 2.65 gives only
-  `name`.
+  message as `conversation.sides` does, whatever an entry kept.
+- **The page's title**: every side on one line with as much room each (`conversation.sides`: this computer's in the
+  order of `members`, then a `peer`), each by the name the others may see. Never `threads[].title`, which isn't hidden,
+  nor the page's `name` taken apart, which a renamed thread leaves behind. The avatar of two sides of one bot is there
+  once. From three sides on the faces overlap and the names have commas between; the terminal writes ⇄.
 - **The tab** (desktop, `tabName`): what the conversation is about, else **⇄** and the side the panel isn't beside. A topic
   that is a thread's own title isn't one: that thread's tab has it. A thread's tab has its bot's avatar.
 
@@ -406,7 +404,8 @@ can't draw a fade: it shows the first lines with `o · Show more` and `o` unfold
 - **One per round**, and one for each piece of work handed out, in a chat and on a thread's page. Talks that are over
   and brought nothing [fold into one line](conversations/records.md#where-it-shows).
 - **Contents, in order**: the other side's mark (the bot's avatar; the thread symbol for work and for a thread of the
-  reader's own bot), its name, where it is (`on laptop`) or the outside app's name, what the round is about, how it
+  reader's own bot), its name (several: up to three, each with how it stands, then "+2 · 3/5", how many of all have
+  answered; phones show faces only from three on), where it is (`on laptop`) or the outside app's name, what the round is about, how it
   stands, the level it is held to, a chevron. Never what was said. Where it is narrow the topic gives way first, then the
   name.
 - **How it stands**: **Waiting for you** with the amber orb while a card waits in the conversation, **Waiting** with the
@@ -425,7 +424,7 @@ can't draw a fade: it shows the first lines with `o · Show more` and `o` unfold
   that is the side here (`p` in the terminal). A conversation opened from a thread's page has no link: Back leads there.
 
 **Wire.** [What each entry carries](conversations/records.md#wire). The conversation's own bot row carries
-`conversation`: `level` (read from the rules as they are now and from the
+`conversation`: `sides` (`[{id, name, bot?}]`, everybody there by the name to show), `level` (read from the rules as they are now and from the
 open round; a change of either sends the row again), `threads` (`{id, taskId, title, botId}`: the sides that are
 threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
 
@@ -454,13 +453,15 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 | Part of `host/src/` | Does |
 | --- | --- |
 | `chat/rounds/mod.rs` | What is due on each page and whose turn it is: the user's words, reports and follow-ups come in here |
+| `chat/rounds/panel.rs`, `opening/asked.rs` | Who answers the user, in which order, and what each of them is told |
+| `chat/rounds/limits.rs` | The user's limits on a group |
 | `chat/rounds/ask.rs` | Asking somebody, how a question ends, and who hears it |
 | `chat/rounds/turn.rs` | A side's turn from being due to its end, and what its agent left running |
 | `chat/rounds/opening.rs` | What a fork reads |
 | `chat/rounds/settle.rs` | A round's end, Stop, and what `report_conclusion` keeps |
 | `chat/rounds/restart.rs` | What the next host takes up, and the sweep |
 | `store/rounds.rs` | The two tables, one transaction for each step |
-| `chat/team/conversation.rs` | The page itself: one per pair, its level, its capsules |
+| `chat/team/conversation.rs` | The page itself: one for each set of participants, its level, its capsules |
 | `chat/team/conclusion.rs`, `store/rounds/records.rs` | What comes home, and how it is read once |
 | `agent/bot/side_turn.rs`, `lifecycle.rs` (`end_round`) | The fork's agent: kept across a restart, stopped when its round is over |
 

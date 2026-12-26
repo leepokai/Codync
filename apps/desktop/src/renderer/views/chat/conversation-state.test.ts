@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Bot, ConversationLink, Entry } from '../../../shared/models.ts'
-import { capsuleState, foldsAway, linkOf, markOf, pairName, sidesOf, tabName, twoBots } from './conversation-state.ts'
+import { capsuleState, foldsAway, linkOf, askedBy, markOf, namedIn, sidesOf, tabName, talkName, twoBots } from './conversation-state.ts'
 
 const link = (more: Partial<ConversationLink> = {}): ConversationLink => ({ id: 'c', name: 'Dex', ...more })
 
@@ -48,30 +48,55 @@ const bots = new Map(['a', 'b'].map((id) => [id, { id, name: id.toUpperCase() } 
 const thread = (id: string, title: string, botId = 'a') => ({ id, taskId: `task-${id}`, title, botId })
 const between = (members: string[], conversation: Partial<NonNullable<Bot['conversation']>>) =>
   ({ name: 'An old name', members, conversation: { peer: null, level: null, threads: [], ...conversation } })
-const marks = (talk: Parameters<typeof sidesOf>[0]) => sidesOf(talk, bots)?.map((side) => [side.name, side.bot?.id])
+const marks = (talk: Parameters<typeof sidesOf>[0]) => sidesOf(talk, bots).map((side) => [side.name, side.bot?.id])
+
+const side = (id: string, name: string, bot?: string) => ({ id, name, bot })
 
 test('both sides are named as the other may see them, each under its bot', () => {
   const threads = [thread('t1', 'Fix login'), thread('t2', 'Secret roadmap')]
-  const siblings = between(['t1', 't2'], { threads, counterparts: { t1: 'Linear thread t2', t2: 'Fix login' } })
+  const siblings = between(['t1', 't2'], { threads, sides: [side('t1', 'Fix login', 'a'), side('t2', 'Linear thread t2', 'a')] })
   assert.deepEqual(marks(siblings), [['Fix login', 'a'], ['Linear thread t2', 'a']])
-  assert.equal(pairName(siblings, bots), 'Fix login ⇄ Linear thread t2')
+  assert.equal(talkName(siblings, bots), 'Fix login ⇄ Linear thread t2')
   assert.equal(twoBots(siblings), false)
   assert.equal(twoBots(between(['a', 't1'], { threads })), false, 'a bot and its own thread')
   assert.equal(twoBots(between(['a', 'b'], {})), true)
-  const remote = between(['a'], { peer: { id: 'x@laptop', name: 'X on laptop' } })
+  const peer = { id: 'x@laptop', name: 'X on laptop' }
+  const remote = between(['a'], { peer, sides: [side('a', 'A', 'a'), peer] })
   assert.deepEqual(marks(remote), [['A', 'a'], ['X on laptop', undefined]])
-  assert.equal(pairName(between(['a', 'b'], {}), bots), 'An old name', 'an older host names only the pair')
+  const three = between(['a', 'b', 't1'], { threads, sides: [side('a', 'A', 'a'), side('b', 'B', 'b'), side('t1', 'Fix login', 'a')] })
+  assert.equal(talkName(three, bots), 'A, B, Fix login')
+  assert.equal(tabName(three, bots, ['b']), '⇄ A, Fix login')
 })
 
 test("a conversation's tab says what it is about, else the side the panel isn't beside", () => {
   const threads = [thread('t1', 'Fix login'), thread('t2', 'Docs')]
-  const counterparts = { t1: 'Docs', t2: 'Fix login' }
-  const tab = (topic: string | null, ...beside: string[]) => tabName(between(['t1', 't2'], { threads, counterparts, topic }), bots, beside)
+  const sides = [side('t1', 'Fix login', 'a'), side('t2', 'Docs', 'a')]
+  const tab = (topic: string | null, ...beside: string[]) => tabName(between(['t1', 't2'], { threads, sides, topic }), bots, beside)
   assert.equal(tab('Release 1.4', 't1', 'a'), 'Release 1.4')
   assert.equal(tab(null, 't1', 'a'), '⇄ Docs')
   assert.equal(tab(null, 't2', 'a'), '⇄ Fix login')
   assert.equal(tab(null, 'a'), '⇄ Docs', 'neither side: the second')
   assert.equal(tab('Docs', 't1', 'a'), '⇄ Docs', "a thread's own title is its tab's")
-  const own = between(['a', 't1'], { threads: [threads[0]!], counterparts: { a: 'Fix login', t1: 'A' }, topic: 'Fix login' })
+  const own = between(['a', 't1'], { threads: [threads[0]!], sides: [side('a', 'A', 'a'), side('t1', 'Fix login', 'a')], topic: 'Fix login' })
   assert.equal(tabName(own, bots, ['t1', 'a']), '⇄ A')
+})
+
+test('a capsule of several leaves the words to each of them, but for what none of them says', () => {
+  const both = [{ id: 'a', name: 'A', state: 'answered' as const }, { id: 'b', name: 'B', state: 'waiting' as const }]
+  const words = (state: ConversationLink['state'], waiting = 0) => capsuleState(link({ state, with: both }), { waiting })
+  assert.deepEqual([words('waiting').words, words('waiting').waiting], [null, false])
+  assert.equal(words('waiting', 1).words, 'Waiting for you')
+  assert.equal(words('stopped').words, 'Stopped')
+  assert.deepEqual(namedIn(both), { shown: both, more: 0, answered: 1 })
+  const five = [...both, ...both, { id: 'e', name: 'E' }]
+  assert.deepEqual(namedIn(five), { shown: five.slice(0, 3), more: 2, answered: 2 })
+})
+
+test('a message names whom it asks where more than two talk', () => {
+  const data = { request: { to: [{ id: 'b', name: 'B', state: 'waiting' as const }] } }
+  const page = (...ids: string[]) => ({ conversation: { peer: null, level: null, threads: [], sides: ids.map((id) => side(id, id)) } })
+  assert.deepEqual(askedBy(page('a', 'b'), data), [])
+  assert.equal(askedBy(page('a', 'b', 'c'), data).length, 1)
+  assert.equal(askedBy({ conversation: null }, data).length, 1, 'a group')
+  assert.deepEqual(askedBy({ conversation: null }, {}), [])
 })

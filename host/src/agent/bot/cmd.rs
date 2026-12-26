@@ -7,15 +7,6 @@ use anyhow::Result;
 use serde_json::Value;
 use std::sync::Arc;
 
-/// Who started a bot's new session (`Cmd::NewSession`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StartedBy {
-    /// The user, from the bot's menu or `/new`: the chat gets its *New session* divider.
-    User,
-    /// A group member's group chat that took its most turns (`chat::group::chats`): nobody reads that chat.
-    Rollover,
-}
-
 /// Why a bot's connectors' tools are asked for again (`Cmd::RefreshTools`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refresh {
@@ -114,12 +105,10 @@ pub enum Cmd {
         data: Value,
         reply: super::Handover<String>,
     },
-    /// Its turn in a group's room turn.
+    /// Its turn on its page.
     Group(Box<GroupTurn>),
-    /// The group's room turns stopped: drop its queued turns, stop a running one.
-    CancelGroup {
-        chat: String,
-    },
+    /// The user stopped its page.
+    CancelGroup,
     /// The page's round of this number is over (`chat::rounds`): its side's session ends with it, and the next round
     /// starts a new one.
     RoundOver(i64),
@@ -178,8 +167,8 @@ pub enum Cmd {
     CardSettled {
         entry_id: String,
     },
-    /// The bot's main session starts over: who asked decides whether the chat shows it.
-    NewSession(StartedBy),
+    /// The bot's main session starts over.
+    NewSession,
     /// The user rewound the chat to their message `entry_id` (`rewind`), with the bot's folder when `folder`. The
     /// reply carries the message's text for their message box.
     Rewind {

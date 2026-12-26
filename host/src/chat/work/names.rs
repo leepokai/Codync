@@ -103,6 +103,7 @@ pub fn seen_title(store: &Store, viewer: &BotConfig, other: &BotConfig) -> Optio
 
 /// [`seen_title`], and whether it stands in for a title `viewer` may not see. A thread whose task can't be read counts
 /// as hidden.
+// interface-text-ok: a thread's name
 fn seen(store: &Store, viewer: &BotConfig, other: &BotConfig) -> Option<(String, bool)> {
     let (true, true) = (viewer.in_box(), other.in_box()) else { return None };
     let (Some(mine), Some(theirs)) = (super::shown_task(store, viewer), super::shown_task(store, other)) else {
@@ -127,6 +128,7 @@ pub fn hide_title(store: &Store, conversation: &BotConfig, author: &str, from: &
 }
 
 /// How `target` is named to `viewer`: its title when `viewer` may see it (`sees_title`), else its app's name or id.
+// interface-text-ok: a thread's name
 pub(super) fn visible_title(store: &Store, viewer: &Task, target: &Task) -> String {
     if sees_title(store, viewer, target) {
         target.title.clone()

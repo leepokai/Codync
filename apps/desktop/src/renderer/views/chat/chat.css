@@ -342,7 +342,7 @@ button.bubble-quote:focus-visible {
   /* A column stretches the row to the pill's width, so a long activity truncates. */
   flex-direction: column;
   width: fit-content;
-  max-width: var(--agent-bubble-max);
+  max-width: min(100%, var(--agent-bubble-max));
   padding: var(--space-12);
   border-radius: var(--radius-xl);
   background: var(--bubble-agent);
@@ -583,6 +583,47 @@ button.bubble-quote:focus-visible {
 .conversation-speaker {
   max-width: 100%;
 }
+/* Whom a message asks, and who a capsule of several leads to: each name gives way, never how its answer stands. */
+.asked-side,
+.capsule-side {
+  min-width: 0;
+}
+.capsule-several {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+}
+.asked-side > :not(.truncate),
+.capsule-side > :not(.truncate),
+.capsule-several > :not(.capsule-side) {
+  flex: none;
+}
+.answer-mark {
+  display: flex;
+  flex: none;
+}
+/* The marks of a page of three or more, each over the edge of the one before. */
+.party-marks {
+  display: flex;
+  flex: none;
+}
+.party-marks > :not(:first-child) {
+  margin-left: calc(-1 * var(--space-6));
+}
+/* Who is answering: a name and what it does, on one line until its steps unfold. */
+.answering-name {
+  flex: 0 1 auto;
+  max-width: 45%;
+  height: 40px;
+}
+.answering-next {
+  line-height: 40px;
+}
+.working-room {
+  flex: 1;
+  min-width: 0;
+}
 .conversation-speaker > .author-label {
   min-width: 0;
 }
@@ -625,6 +666,12 @@ button.bubble-quote:focus-visible {
 /* One quiet line that opens to the rows it stands for. */
 .fold-line {
   max-width: 100%;
+}
+.fold-line.leading > .fold-line-toggle {
+  padding-left: 0;
+}
+.fold-line.leading > .reveal {
+  max-width: var(--agent-bubble-max);
 }
 .fold-line-toggle {
   display: flex;

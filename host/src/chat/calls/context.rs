@@ -166,7 +166,8 @@ fn bot(hub: &Hub, cfg: &BotConfig) -> String {
         lines.push(format!("Description: {}", cfg.description.trim()));
     }
     if cfg.is_group() {
-        lines.push("A group chat; its members answer in turn:".into());
+        lines.push("A group chat. A message that names nobody is answered by one member, the one who spoke last; one that names \
+                    several, or everyone, by all of those, with the last one summing up. Its members:".into());
         for id in &cfg.members {
             if let Ok(Some(m)) = hub.store.bot(id) {
                 lines.push(format!("- {}: {}", m.config.name, m.config.description.trim()));

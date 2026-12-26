@@ -52,7 +52,7 @@ impl Actor {
         }
         ensure!(
             running && self.can_ask(),
-            "request_decision works only in the current turn of your own chat, or of a conversation of two"
+            "request_decision works only in the current turn of your own chat, or of a page you take part in"
         );
         let asked_here = self.open_card.as_ref().is_some_and(|card| card.asked_in == started_at);
         ensure!(
@@ -74,9 +74,9 @@ impl Actor {
             && self.lane.chat == self.cfg.id
     }
 
-    /// Whether the running turn is a side's in a conversation of two, whose card is on that page (`rounds::cards`).
+    /// Whether the running turn is a side's on a page, whose card is on that page (`rounds::cards`).
     fn can_ask_on_page(&self) -> bool {
-        self.turn.is_some() && !self.stop_requested && self.two_bot_conversation().is_some()
+        self.turn.is_some() && !self.stop_requested && self.shared_page().is_some()
     }
 
     /// The call that put card `id` up was gone before it heard so: the card comes down again.

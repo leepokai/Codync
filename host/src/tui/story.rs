@@ -54,10 +54,9 @@ impl LongWords {
                 }
             }
             Value::Array(items) => items.iter_mut().for_each(|v| self.lengthen(v, key)),
-            // A map of texts (a conversation's counterparts) keeps the field's kind for its values.
             Value::Object(fields) => {
                 for (name, v) in fields {
-                    self.lengthen(v, if key == "counterparts" { key } else { name });
+                    self.lengthen(v, name);
                 }
             }
             _ => {}

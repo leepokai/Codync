@@ -22,8 +22,7 @@ struct LongWords: Decodable, Sendable {
     let words: Kind
     let paths: Kind
 
-    /// What a computer says, as the app hears it. A map of texts (a conversation's counterparts) keeps its field's kind
-    /// for its values, and a file its ending, which says how it opens.
+    /// What a computer says, as the app hears it. A file keeps its ending, which says how it opens.
     func lengthen(_ said: JSONValue, field: String = "") -> JSONValue {
         switch said {
         case let .string(text):
@@ -31,7 +30,7 @@ struct LongWords: Decodable, Sendable {
             return .string(text.replacing(/(\.[a-zA-Z]\w{1,3})?$/, maxReplacements: 1) { more + $0.output.0 })
         case let .array(items): return .array(items.map { lengthen($0, field: field) })
         case let .object(fields):
-            return .object(Dictionary(uniqueKeysWithValues: fields.map { ($0, lengthen($1, field: field == "counterparts" ? field : $0)) }))
+            return .object(Dictionary(uniqueKeysWithValues: fields.map { ($0, lengthen($1, field: $0)) }))
         default: return said
         }
     }

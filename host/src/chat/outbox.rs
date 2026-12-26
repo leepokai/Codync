@@ -58,9 +58,9 @@ Leave it out when you answer the message you were just sent.";
 pub fn tools() -> Value {
     json!([{
         "name": "send_message",
-        "description": "Send one message. user posts only here (a thread stays in its own window). bot:<address> asks another bot, or your own when you are one of its threads. thread:<taskId> from work_status asks a thread of your bot's or tells it something: a copy of it reads that and answers, and its work goes on as it was. What a task should do changes only with update_task, one that ended too. Replies arrive later, never wait or poll.",
+        "description": "Send one message. user posts only here (a thread stays in its own window). bot:<address> asks another bot, or your own when you are one of its threads. thread:<taskId> from work_status asks a thread of your bot's or tells it something: a copy of it reads that and answers, and its work goes on as it was. Several addresses in one call ask all of them the same: they answer at the same time and you read all of it in one turn. group:<id> puts your words in a group you are in and asks nobody; bot:<id> beside it asks that member there. What a task should do changes only with update_task, one that ended too. Replies arrive later, never wait or poll.",
         "inputSchema":{"type":"object","additionalProperties":false,"required":["to","text"],"properties":{
-            "to":{"type":"string","description":"user, bot:<list_bots id>, or thread:<work_status taskId>"},
+            "to":{"type":"string","description":"user, bot:<list_bots id>, thread:<work_status taskId> or group:<list_bots id>. Several, separated by commas, get the same message."},
             "text":{"type":"string","minLength":1},
             "quote":{"type":"string","description":REPLY_TO},
             "replyTo":{"type":"string","description":"Answer the open request with this id in its conversation."}

@@ -5,12 +5,17 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/** A conversation between two sides, bots or threads ([Bot.conversation]): a group the lists don't show, opened from its
- *  capsule. [peer] is the other side when it isn't on this computer; [level] what its side session here runs at now;
- *  [threads] the members that are threads, which no list shows. */
+/** A conversation between two sides or more, bots or threads ([Bot.conversation]): a group the lists don't show, opened from
+ *  its capsule. [peer] is the other side when it isn't on this computer; [level] what its side session here runs at now;
+ *  [threads] the members that are threads, which no list shows; [sides] everyone who talks there, as its page names them. */
 @Serializable
 data class BotConversation(val peer: ConversationPeer? = null, val level: String? = null, val threads: List<ConversationThread> = emptyList(),
-    val counterparts: Map<String, String> = emptyMap())
+    val sides: List<Party> = emptyList())
+
+/** A side of a conversation, named as the others may see it (a title the host hides never shows; iOS `Party`).
+ *  [bot]: whose avatar marks it (a thread's is its bot's); null for one that isn't on this computer. */
+@Serializable
+data class Party(val id: String = "", val name: String = "", val bot: String? = null)
 
 /** [label]: its name apart from [place], the computer it is on. */
 @Serializable
@@ -34,9 +39,11 @@ enum class HeldLevel(val label: String, val symbol: String) {
  *  capsule says. [id]: the page it opens, null for work whose page is gone or never was; [name]: the other side's, or the
  *  title of handed out [work]; [bot]: the bot on this computer whose mark that side shows (a thread's is its bot's);
  *  [app]: the outside app whose thread it is. [brought]: a conclusion or an outcome came of it here. [words]: what came of
- *  it, when it has no page to open. */
+ *  it, when it has no page to open. [with]: each of several it leads to, empty for one; [group]: it leads to a group, whose
+ *  name [name] is. */
 data class ConversationLink(val id: String?, val name: String, val bot: String? = null, val app: String? = null, val topic: String? = null,
-    val state: RoundState? = null, val level: HeldLevel? = null, val work: Boolean = false, val brought: Boolean = false, val words: String? = null) {
+    val state: RoundState? = null, val level: HeldLevel? = null, val work: Boolean = false, val brought: Boolean = false, val words: String? = null,
+    val with: List<Asked> = emptyList(), val group: Boolean = false) {
     /** A talk that is over and brought nothing here: it goes into the one line such talks in a row fold into. */
     val foldsAway: Boolean get() = !work && !brought && state != RoundState.Waiting
 }
@@ -46,7 +53,7 @@ val Entry.conversationLink: ConversationLink? get() {
     val link = (data["conversation"] as? JsonObject)?.takeIf { kind == "notice" || (kind == "user" && data.word("from") == "host") } ?: return null
     return ConversationLink(link.word("id"), link.word("name").orEmpty(), link.word("bot"), (link["app"] as? JsonObject)?.word("label"),
         link.word("topic"), RoundState.of(link.word("state")), HeldLevel.of(link.word("level")), work = link.word("work") == "true",
-        brought = link.word("brought") == "true", words = link.word("words"))
+        brought = link.word("brought") == "true", words = link.word("words"), with = link.asked("with"), group = link.word("group") == "true")
 }
 
 /** The entry of its page a capsule opens at: its round's divider. */
@@ -56,11 +63,14 @@ val Entry.conversationAnchor: String? get() = data.word("conversationAnchor")
  *  [attention]: a card there waits on the user. */
 data class CapsuleState(val label: String?, val attention: Boolean, val waiting: Boolean, val failed: Boolean)
 
-/** [page]: the conversation it opens, for a card in it that waits on the user. */
+/** [page]: the conversation it opens, for a card in it that waits on the user. Each of several says how it stands, so of
+ *  all of them only what none of them says. */
 fun ConversationLink.capsuleState(page: Bot?): CapsuleState {
     val waiting = state == RoundState.Waiting
     val attention = waiting && (page?.waiting ?: 0) > 0
-    return CapsuleState(if (attention) "Waiting for you" else state?.label, attention, waiting && !attention, failed = state == RoundState.Failed)
+    val said = with.isNotEmpty() && state != RoundState.Stopped
+    return CapsuleState(if (attention) "Waiting for you" else state?.label.takeUnless { said }, attention, waiting && !attention && !said,
+        failed = state == RoundState.Failed)
 }
 
 /** The mark a capsule shows for its other side. */

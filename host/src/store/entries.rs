@@ -665,18 +665,12 @@ impl Store {
         logged("last entry of kind", row.optional()).flatten()
     }
 
-    /// The `seq` of `bot`'s last reply in `lane` (0 if it hasn't spoken there); its lines about a task it started
-    /// from a group (`chat::group::work`) are the host's, not replies, and leave its read position.
-    pub fn last_spoke(&self, lane: &Lane, bot: &str) -> i64 {
-        let c = self.db.locked();
-        let n = c.query_row(
-            "SELECT COALESCE(MAX(seq), 0) FROM entries WHERE bot_id = ?1 AND kind = 'agent'
-               AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.author') = ?2
-               AND json_extract(data, '$.groupTask') IS NULL",
-            params![lane.chat, bot],
-            |r| r.get(0),
-        );
-        logged("last spoke", n).unwrap_or(0)
+    /// Whether `bot` put anything on page `chat` after `seq`: a message, a card, a line on work it started there.
+    pub fn posted_after(&self, chat: &str, bot: &str, seq: i64) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM entries WHERE bot_id = ?1 AND seq > ?3
+               AND json_extract(data, '$.author') = ?2
+               AND (kind = 'agent' AND json_extract(data, '$.final') = 1 OR json_extract(data, '$.decision') = 1))";
+        Ok(self.db.locked().query_row(sql, params![chat, bot, seq], |r| r.get(0))?)
     }
 
     /// `bot_id`'s newest finished agent reply, however many steps came after it.

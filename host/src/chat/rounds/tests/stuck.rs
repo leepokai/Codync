@@ -1,7 +1,9 @@
 //! A side's look at a turn that seems stuck: its chat hears what it did or needs, and that nobody could look, wherever a
 //! host stops; it hears nothing where all is well.
 
+use super::several::{KINDS, Kind, limited, talk};
 use super::*;
+use crate::store::LimitKey;
 use crate::store::rounds::{Stuck, StuckTurn};
 
 /// Bo's turn on `question` hangs.
@@ -57,7 +59,7 @@ async fn a_look_that_finds_all_well_says_nothing_to_the_chat() {
     for said in ["Task \"Build\" (t) looks stuck: it has called", "steer_task", "report_conclusion", "(pass)"] {
         assert!(turn.prompt.contains(said), "{}", turn.prompt);
     }
-    turn.page.as_mut().unwrap().passes();
+    turn.page.passes();
     talk.ends("b", &turn, Ok(None), false);
     assert!(talk.settles(&talk.page));
     assert_eq!(talk.homes_hear(), Vec::<String>::new());
@@ -91,11 +93,11 @@ async fn no_look_goes_quiet_unless_it_said_all_is_well() {
         }),
         ("did something about it", false, |talk, side, mut turn| {
             acted(&talk.hub, &chats::id(&talk.page, side));
-            turn.page.as_mut().unwrap().passes();
+            turn.page.passes();
             talk.ends(side, &turn, Ok(None), false);
         }),
         ("did something about it", true, |talk, side, mut turn| {
-            turn.page.as_mut().unwrap().passes();
+            turn.page.passes();
             talk.ends(side, &turn, Ok(None), false);
         }),
     ];
@@ -114,7 +116,7 @@ async fn no_look_goes_quiet_unless_it_said_all_is_well() {
 async fn a_look_that_never_ran_is_told_and_one_with_nothing_left_to_look_at_isnt() {
     let talk = Talk::stuck();
     talk.flags(false);
-    let (token, due) = talk.hub.rounds.next(&talk.page).unwrap();
+    let (token, due) = talk.next(&talk.page).unwrap();
     turn::over(&talk.hub, &talk.page, token, &due, false, Err(anyhow!("no fork")));
     assert!(talk.settles(&talk.page));
     let heard = talk.wakes_bos_chat();
@@ -159,7 +161,7 @@ async fn a_look_that_asked_goes_on_with_the_answer() {
     assert!(!talk.settles(&talk.page), "its answer is still to come");
     talk.runs(&page, Ok(Some("A long test runs.")));
     let (side, mut turn) = talk.begins(&talk.page);
-    turn.page.as_mut().unwrap().passes();
+    turn.page.passes();
     talk.ends(&side, &turn, Ok(None), false);
     assert!(talk.settles(&talk.page));
     assert_eq!(talk.wakes_bos_chat(), Vec::<String>::new());
@@ -209,7 +211,7 @@ async fn an_answer_to_something_else_takes_nothing_of_what_a_look_found() {
     talk.runs(&talk.page, Ok(Some("Which branch?")));
     talk.runs(&page, Ok(Some("Blue.")));
     let (side, mut turn) = talk.begins(&talk.page);
-    turn.page.as_mut().unwrap().passes();
+    turn.page.passes();
     talk.ends(&side, &turn, Ok(None), false);
     assert!(talk.settles(&talk.page));
     assert_eq!(talk.wakes_bos_chat(), ["Which branch?"]);
@@ -244,6 +246,34 @@ async fn what_a_look_says_beside_a_held_answer_holds_its_thread_too() {
     let records = talk.hub.store.unread_records("t").unwrap();
     let news: Vec<_> = records.into_iter().flat_map(|record| record.news).collect();
     let said = news.iter().find(|news| news.text.contains("Bo is stuck")).expect("told while Bo's turn runs");
+    assert_eq!(said.answers.map(|holds| holds.level), Some(Access::Ask));
+}
+
+/// So does what is told only as the round closes, since the look still waits for a computer that is away.
+#[tokio::test]
+async fn what_a_look_said_beside_a_held_answer_holds_its_thread_as_the_round_closes_too() {
+    let talk = Talk::new();
+    talk.has_thread("t");
+    let page = page_of(&talk.hub, "t", "b");
+    talk.asks("which colour?", "t", "b", &With { level: Some(Access::Ask), ..With::default() });
+    talk.runs(&page, Ok(Some("Blue.")));
+    talk.asks("which size?", "t", "b", &With::default());
+    talk.runs(&page, Ok(None));
+    let (_, hangs) = talk.begins(&page);
+    assert!(watchdog(&talk.hub, "t", &page, hung("which size?")));
+    let (side, turn) = talk.begins(&page);
+    talk.writes("is it slow?", "t", &With::from(&page, None));
+    talk.ends(&side, &turn, Ok(Some("Bo is stuck, I asked Rev. The colour is blue.")), false);
+    assert!(took(&talk.hub, "is it slow?", true), "that computer is away");
+    let told = || {
+        let records = talk.hub.store.unread_records("t").unwrap();
+        records.into_iter().flat_map(|record| record.news).find(|news| news.text.contains("Bo is stuck"))
+    };
+    assert!(told().is_none(), "it waits for Rev");
+    talk.ends("b", &hangs, Ok(Some("Large.")), false);
+    talk.runs(&page, Ok(None));
+    assert!(talk.settles(&page));
+    let said = told().expect("told as the round closes");
     assert_eq!(said.answers.map(|holds| holds.level), Some(Access::Ask));
 }
 
@@ -292,10 +322,77 @@ async fn a_look_whose_next_turn_couldnt_go_on_is_told_while_the_stuck_turn_runs_
     assert!(taken_over(&talk.hub, &talk.page, "b").is_some(), "its agent runs on");
     take_up(&talk.hub).unwrap();
     talk.hub.rounds.locked().held = false;
-    let (token, due) = talk.hub.rounds.next(&talk.page).unwrap();
+    let (token, due) = talk.next(&talk.page).unwrap();
     assert!(!talk.homes_hear().iter().any(|heard| heard.contains("Asked Cy.")), "it goes on");
     turn::over(&talk.hub, &talk.page, token, &due, true, Err(anyhow!("no fork")));
     assert!(talk.hub.store.open_round(&talk.page).unwrap().is_some(), "Bo's turn runs");
     let heard = talk.homes_hear();
     assert!(heard.iter().any(|heard| heard.starts_with("a: ") && heard.contains("Asked Cy.")), "{heard:?}");
+}
+
+/// On a page of three, a group's too, Bo's turn hangs and Ada's fork looks at it by asking Cy. Her chat hears what came of
+/// that once, while Bo's turn runs on, also when the host stopped on the way.
+#[tokio::test]
+async fn a_look_on_a_page_of_three_goes_on_with_another_sides_answer() {
+    for kind in KINDS {
+        for restarts in [false, true] {
+            let talk = talk(kind);
+            talk.asks_all("a", &["b"], false).unwrap();
+            talk.begins(&talk.page);
+            assert!(watchdog(&talk.hub, "a", &talk.page, hung("b")));
+            let (side, turn) = talk.begins(&talk.page);
+            assert_eq!(side, "a", "{kind:?}");
+            talk.asks_all("a", &["c"], true).unwrap();
+            talk.ends(&side, &turn, Ok(Some("I asked Cy.")), false);
+            assert_eq!(talk.homes_hear(), Vec::<String>::new(), "{kind:?}: Cy is still to answer");
+            if restarts {
+                for side in ["a", "b"] {
+                    talk.has_session(&talk.page, side);
+                }
+                talk.restarts();
+                // Bo's turn goes on, and hangs again.
+                assert_eq!(talk.begins(&talk.page).0, "b", "{kind:?}");
+            }
+            assert_eq!(talk.runs(&talk.page, Ok(Some("Bo waits for a build."))).0, "c", "{kind:?}");
+            let (side, prompt) = talk.runs(&talk.page, Ok(Some("Bo waits for a build, all is well.")));
+            assert!(side == "a" && prompt.contains("Bo waits for a build."), "{kind:?}: {prompt}");
+            assert_eq!(talk.homes_hear(), ["a: Bo waits for a build, all is well."], "{kind:?}, {restarts}");
+        }
+    }
+}
+
+/// The user's limit on a group's replies leaves a look its turn; what it asked gets none, and its chat hears so at once.
+#[tokio::test]
+async fn a_look_in_a_group_at_its_limit_is_told_all_the_same() {
+    let talk = talk(Kind::Group);
+    limited(&talk, LimitKey::GroupReplies, 2);
+    talk.asks_all("a", &["b"], false).unwrap();
+    talk.begins(&talk.page);
+    assert!(watchdog(&talk.hub, "a", &talk.page, hung("b")));
+    let (side, turn) = talk.begins(&talk.page);
+    talk.asks_all("a", &["c"], true).unwrap();
+    talk.ends(&side, &turn, Ok(Some("Bo hangs, I asked Cy.")), false);
+    while !talk.due(&talk.page).is_empty() {
+        assert!(talk.next(&talk.page).is_none(), "no place is left");
+    }
+    assert_eq!(talk.homes_hear(), ["a: Bo hangs, I asked Cy."]);
+}
+
+/// Stop on a page of three ends the look, the turn it looks at and what it asked; the chats hear nothing of a look.
+#[tokio::test]
+async fn a_stop_on_a_page_of_three_ends_a_look_too() {
+    for kind in KINDS {
+        let talk = talk(kind);
+        talk.asks_all("a", &["b"], false).unwrap();
+        let (_, hangs) = talk.begins(&talk.page);
+        assert!(watchdog(&talk.hub, "a", &talk.page, hung("b")));
+        let (_, turn) = talk.begins(&talk.page);
+        talk.asks_all("a", &["c"], true).unwrap();
+        stop(&talk.hub, &talk.page);
+        talk.ends("a", &turn, Err("stopped"), false);
+        talk.ends("b", &hangs, Err("stopped"), false);
+        assert!(talk.due(&talk.page).is_empty() && talk.settles(&talk.page), "{kind:?}");
+        let heard = talk.homes_hear();
+        assert!(!heard.iter().any(|heard| heard.contains("look")), "{kind:?}: {heard:?}");
+    }
 }

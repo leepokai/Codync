@@ -1,7 +1,7 @@
-//! A page of two sides: the one conversation of a set of participants (`BotConfig::conversation`), a group's row whose
-//! members are its sides here, two bots, a bot and its thread, two threads, or one of them and an outside party (an app,
-//! a session, an agent elsewhere). The user reads and writes it like any group; what is said there runs in rounds
-//! (`chat::rounds`). Each round leaves one capsule in the chat or thread of each side here ([`placed`]).
+//! A page: the one conversation of a set of participants. A group the user made is one ([`is_group`]). The others
+//! (`BotConfig::conversation`) have a group's row too, whose members are its sides here: two bots or several, a bot and
+//! its thread, two threads, or one of them and an outside party (an app, a session, an agent elsewhere). The user reads
+//! and writes each of them; what is said there runs in rounds (`chat::rounds`). Each round leaves one capsule in the chat or thread of each side here ([`placed`]).
 //!
 //! A thread an outside party started is itself its side of their conversation ([`with_app`]).
 
@@ -13,7 +13,7 @@ use crate::chat::rounds::Ask;
 use crate::chat::work::{self, external::StartedBy};
 use crate::hub::Hub;
 use crate::network::addresses::Addresses;
-use crate::store::rounds::records::stands;
+use crate::store::rounds::records::{of_work, stands};
 use crate::store::rounds::{Levels, Round};
 use crate::store::{BotConfig, BotKind, Conversation, Peer, PeerRule, Store};
 use anyhow::{Result, anyhow};
@@ -133,13 +133,8 @@ pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
         Some(json!({"id": cfg.id, "taskId": task, "title": title, "botId": cfg.owner()}))
     });
     v["threads"] = threads.collect();
-    let mut counterparts = serde_json::Map::new();
-    for viewer in &conversation.members {
-        if let Some(other) = sides.iter().find(|cfg| cfg.id != *viewer) {
-            counterparts.insert(viewer.clone(), side_title(&hub.store, conversation, other).into());
-        }
-    }
-    v["counterparts"] = Value::Object(counterparts);
+    let peer = kept.peer.as_ref().map(|peer| json!({"id": peer.id, "name": peer.name}));
+    v["sides"] = sides.iter().map(|side| party_of(&hub.store, conversation, side)).chain(peer).collect();
     v["topic"] = hub
         .store
         .kv_get(&topic_key(&conversation.id))
@@ -219,6 +214,8 @@ pub fn kind(hub: &Hub, conversation: &BotConfig) -> &'static str {
         .count();
     let outside = conversation.conversation.as_ref().is_some_and(|c| c.peer.is_some());
     match threads {
+        _ if is_group(conversation) => "group",
+        0 if conversation.members.len() > 2 => "several",
         0 => "bot_bot",
         1 if outside => "outside_thread",
         1 => "bot_thread",
@@ -342,11 +339,16 @@ pub fn seen(hub: &Hub, talk: &BotConfig, me: &BotConfig, id: &str) -> String {
     work::names::seen_title(&hub.store, me, &other).unwrap_or_else(|| work::side_name(&hub.store, &other))
 }
 
-/// Who `me` talks with in `talk`, as `me` reads of them ([`seen`]). None when they are gone.
+/// Whom `me` talks with in `talk`, as `me` reads of them ([`seen`]). None when they are gone.
 pub fn other_side(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> Option<String> {
     let peer = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()).map(|peer| &peer.id);
-    let other = peer.or_else(|| talk.members.iter().find(|m| **m != me.id))?;
-    Some(seen(hub, talk, me, other))
+    let others = peer.into_iter().chain(talk.members.iter().filter(|m| **m != me.id));
+    let mut names: Vec<String> = others.map(|other| seen(hub, talk, me, other)).collect();
+    if is_group(talk) {
+        names.push("the user".to_owned());
+    }
+    // interface-text-ok: the names of those who talk there
+    (!names.is_empty()).then(|| names.join(", "))
 }
 
 /// `side` of `conversation` as everything about that conversation names it: a thread as the other side may see it.
@@ -354,6 +356,20 @@ fn side_title(store: &Store, conversation: &BotConfig, side: &BotConfig) -> Stri
     let viewer = conversation.members.iter().find(|m| **m != side.id).and_then(|m| side_of(store, m));
     let seen = viewer.and_then(|viewer| work::names::seen_title(store, &viewer, side));
     seen.unwrap_or_else(|| work::side_name(store, side))
+}
+
+/// The side `id` of `page` as the clients draw it (`{id, name, bot?}`): what it goes by there, as the others may see it,
+/// and the bot on this computer whose mark it has.
+pub(crate) fn party(store: &Store, page: &BotConfig, id: &str) -> Option<Value> {
+    if let Some(peer) = page.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|peer| peer.id == id) {
+        return Some(json!({"id": id, "name": peer.name}));
+    }
+    Some(party_of(store, page, &side_of(store, id)?))
+}
+
+/// [`party`], for `side`, a bot or a thread here.
+fn party_of(store: &Store, page: &BotConfig, side: &BotConfig) -> Value {
+    json!({"id": side.id, "name": side_title(store, page, side), "bot": side.owner()})
 }
 
 /// [`side_title`] of the side `id`, for a card or a capsule of a conversation that may be gone.
@@ -375,9 +391,9 @@ fn seen_from(hub: &Hub, chat: &str, other: Side<'_>) -> (String, Option<String>)
     (seen.unwrap_or_else(|| other_name(hub, other)), app)
 }
 
-// interface-text-ok: the names of two bots
-fn title(first: &str, second: &str) -> String {
-    format!("{first} ⇄ {second}")
+// interface-text-ok: the names of bots
+fn title(sides: &[String]) -> String {
+    sides.join(" ⇄ ")
 }
 
 /// The name of `bot`'s conversation with `other`. Two threads are named as each may see the other (an app's thread may
@@ -387,14 +403,19 @@ fn pair_title(hub: &Hub, bot: &BotConfig, other: Side<'_>) -> String {
         && let (Some(first), Some(second)) =
             (work::names::seen_title(&hub.store, o, bot), work::names::seen_title(&hub.store, bot, o))
     {
-        return title(&first, &second);
+        return title(&[first, second]);
     }
-    title(&work::side_name(&hub.store, bot), &other_name(hub, other))
+    title(&[work::side_name(&hub.store, bot), other_name(hub, other)])
 }
 
-/// The conversation `id`, when it is one that is still there.
+/// The page `id`, a group's too, when it is one that is still there.
 pub fn get(store: &Store, id: &str) -> Option<BotConfig> {
-    chats::group(store, id).filter(|group| group.conversation.is_some())
+    chats::group(store, id)
+}
+
+/// Whether `page` is a group the user made, which they take part in.
+pub const fn is_group(page: &BotConfig) -> bool {
+    page.conversation.is_none()
 }
 
 /// The conversation whose page `chat` is a side's fork on, and that side.
@@ -455,13 +476,35 @@ pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>) -> Result<BotConfig>
         Side::Bot(o) => vec![bot.id.clone(), o.id.clone()],
         Side::Peer { .. } => vec![bot.id.clone()],
     };
+    made(hub, bot, &pair_title(hub, bot, other), &members, other.peer())
+}
+
+/// The page `asker` shares with all of `others`, each another bot of this computer: with one of them the page of the two
+/// ([`between`]), with several one page of them all, made when there is none yet.
+pub fn among(hub: &Hub, asker: &BotConfig, others: &[&BotConfig]) -> Result<BotConfig> {
+    if let [other] = others {
+        return between(hub, asker, Side::Bot(other));
+    }
+    let _g = hub.conversations.locked();
+    let sides: Vec<&BotConfig> = std::iter::once(asker).chain(others.iter().copied()).collect();
+    let shared = |page: &BotConfig| {
+        let alone = page.conversation.as_ref().is_some_and(|c| c.peer.is_none());
+        alone && page.members.len() == sides.len() && sides.iter().all(|side| page.members.contains(&side.id))
+    };
+    if let Some(found) = all(&hub.store).into_iter().find(shared) {
+        return Ok(found);
+    }
+    let names: Vec<String> = sides.iter().map(|side| work::side_name(&hub.store, side)).collect();
+    let members: Vec<String> = sides.iter().map(|side| side.id.clone()).collect();
+    made(hub, asker, &title(&names), &members, None)
+}
+
+/// Makes the page `called` so, of `members` here and `peer`, which `bot` is a side of.
+fn made(hub: &Hub, bot: &BotConfig, called: &str, members: &[String], peer: Option<Peer>) -> Result<BotConfig> {
     let mut cfg: BotConfig = serde_json::from_value(json!({
-        "id": uuid::Uuid::new_v4().to_string(),
-        "name": pair_title(hub, bot, other),
-        "kind": BotKind::Group,
-        "members": members,
+        "id": uuid::Uuid::new_v4().to_string(), "name": called, "kind": BotKind::Group, "members": members,
     }))?;
-    cfg.conversation = Some(Conversation { peer: other.peer(), origin: None });
+    cfg.conversation = Some(Conversation { peer, origin: None });
     cfg.created_at = crate::store::now_ms();
     save(hub, &cfg)?;
     announce(hub, &cfg, bot);
@@ -522,18 +565,24 @@ fn save(hub: &Hub, cfg: &BotConfig) -> Result<()> {
     Ok(())
 }
 
+/// What each side of `conversation` goes by, the one somewhere else last.
+// interface-text-ok: the names of bots
+fn side_names(hub: &Hub, conversation: &BotConfig) -> Vec<String> {
+    let named = |id: &String| {
+        let side = side_of(&hub.store, id);
+        side.map_or_else(|| hub.bot_name(id), |side| side_title(&hub.store, conversation, &side))
+    };
+    let peer = conversation.conversation.as_ref().and_then(|c| c.peer.as_ref()).map(|peer| peer.name.clone());
+    conversation.members.iter().map(named).chain(peer).collect()
+}
+
 /// `side`, a bot or a thread, goes by another name now: so do the conversations it is in, and what its other sides' homes
 /// have of them, each by the name that side may see.
 pub fn renamed(hub: &Hub, side: &str) {
     for mut conversation in all(&hub.store).into_iter().filter(|c| c.members.iter().any(|m| m == side)) {
-        let named = |id: &String| {
-            let side = side_of(&hub.store, id);
-            side.map_or_else(|| hub.bot_name(id), |side| side_title(&hub.store, &conversation, &side))
-        };
-        let mut names: Vec<String> = conversation.members.iter().map(named).collect();
-        names.extend(conversation.conversation.as_ref().and_then(|c| c.peer.as_ref()).map(|p| p.name.clone()));
-        if let [first, second] = names.as_slice() {
-            conversation.name = title(first, second);
+        let names = side_names(hub, &conversation);
+        if names.len() > 1 {
+            conversation.name = title(&names);
             if let Err(error) = save(hub, &conversation) {
                 tracing::warn!(chat = %conversation.id, error = format!("{error:#}"), "couldn't rename a conversation");
             }
@@ -548,11 +597,12 @@ pub fn renamed(hub: &Hub, side: &str) {
 fn renamed_at_homes(hub: &Hub, conversation: &BotConfig, side: &str) -> Result<()> {
     let homes = conversation.members.iter().filter(|m| *m != side).filter_map(|m| side_of(&hub.store, m));
     let homes: Vec<(String, String)> = homes.map(|me| (me.id.clone(), seen(hub, conversation, &me, side))).collect();
+    let several = is_several(conversation);
     let thread = side_of(&hub.store, side).filter(BotConfig::in_box);
     let task = thread.and_then(|thread| work::conversation_task(&hub.store, &thread));
     hub.change_rounds(|c| {
         for (home, name) in &homes {
-            c.rename_side(home, &conversation.id, name)?;
+            c.rename_side(home, &conversation.id, several.then_some(side), name)?;
         }
         let Some((task, title)) = &task else { return Ok(()) };
         let path = format!("$.{}.taskId", work::names::FROM);
@@ -582,12 +632,33 @@ pub fn topic_key(page: &str) -> String {
     format!("conversation.topic.{page}")
 }
 
+/// Whether `page` is one that three bots or more share.
+pub const fn is_several(page: &BotConfig) -> bool {
+    page.conversation.is_some() && page.members.len() > 2
+}
+
+/// Whether what a member of `talk` asks another there comes under this computer's own row: any two of the user's own, on
+/// a page of theirs ([`is_under_own_row`]) or in a group.
+pub(super) fn asks_under_own_row(hub: &Hub, talk: &BotConfig) -> bool {
+    is_group(talk) || is_under_own_row(hub, talk)
+}
+
 /// What the capsule of `talk` in `me`'s chat or thread says of it (`data.conversation`): the page, the other side as
-/// `me` may name it, and the outside app whose thread that is. Who and how it stands, never what is said there; how it
+/// `me` may name it (each of several in `with`), and the outside app whose thread that is. Who and how it stands, never what is said there; how it
 /// stands is the record's (`store::rounds::records`).
 pub fn capsule(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> Value {
+    if is_group(talk) {
+        return json!({"id": talk.id, "name": talk.name, "group": true});
+    }
     let name = other_side(hub, talk, me).unwrap_or_else(|| talk.name.clone());
     let mut to = json!({"id": talk.id, "name": name});
+    if is_several(talk) {
+        let others = talk.members.iter().filter(|m| **m != me.id).filter_map(|m| side_of(&hub.store, m));
+        to["with"] = others
+            .map(|other| json!({"id": other.id, "bot": other.owner(), "name": seen(hub, talk, me, &other.id)}))
+            .collect();
+        return to;
+    }
     let peer = talk.conversation.as_ref().is_some_and(|c| c.peer.is_some());
     let other = talk.members.iter().find(|m| !peer && **m != me.id);
     if let Some(other) = other.and_then(|m| hub.store.bot(m).ok().flatten()).map(|row| row.config) {
@@ -615,13 +686,29 @@ pub struct Placed {
     pub to: Value,
 }
 
-/// The capsules of `ask`, one for each side that is a bot or a thread here: put there unless their round has one.
-pub fn placed(hub: &Hub, ask: &Ask<'_>) -> Vec<Placed> {
+/// The capsules of one message, which asks each of `asks`: one for each side that is a bot or a thread here, put there
+/// unless their round has one, or the work of a thread that asks its own bot has. A group's members have none, since the
+/// user reads them there: only a home that asked from outside it.
+pub fn placed(hub: &Hub, asks: &[Ask<'_>]) -> Vec<Placed> {
+    let Some(ask) = asks.first() else { return Vec::new() };
+    if let Some(talk) = get(&hub.store, ask.page).filter(|talk| is_group(talk) || is_several(talk)) {
+        let of = |home: &str, opens_turn: bool| {
+            let me = hub.store.bot(home).ok().flatten()?.config;
+            Some(Placed { home: home.to_owned(), opens_turn, to: capsule(hub, &talk, &me) })
+        };
+        let from_outside = !is_group(&talk) || ask.place != Some(ask.page);
+        let asker = ask.back.home().filter(|_| from_outside).and_then(|home| of(home, false));
+        let asked = asks.iter().filter(|_| !is_group(&talk)).filter_map(|ask| of(ask.to.id(), true));
+        return asker.into_iter().chain(asked).collect();
+    }
     // A thread may ask on a page it is no side of: its bot's with another computer, or an app's.
     let asker = ask.back.home().map(str::to_owned);
     let of = |side: Side<'_>, other: Side<'_>, incoming: bool| {
         let Side::Bot(bot) = side else { return None };
         let home = asker.clone().filter(|_| !incoming).unwrap_or_else(|| bot.id.clone());
+        if incoming && has_works_capsule(hub, &home, other) {
+            return None;
+        }
         let (name, app) = seen_from(hub, &home, other);
         let mut to = json!({"id": ask.page, "name": name});
         marked(&mut to, if let Side::Bot(cfg) = other { Some(cfg.owner()) } else { None }, app);
@@ -630,12 +717,32 @@ pub fn placed(hub: &Hub, ask: &Ask<'_>) -> Vec<Placed> {
     [of(ask.from, ask.to, false), of(ask.to, ask.from, true)].into_iter().flatten().collect()
 }
 
+/// Whether `asker` is a thread of `home`'s whose work has a capsule there: that one leads to the page of the two and says
+/// how the work stands, so what the thread asks on the way needs no second.
+fn has_works_capsule(hub: &Hub, home: &str, asker: Side<'_>) -> bool {
+    let Side::Bot(thread) = asker else { return false };
+    let Some((task, _)) = work::conversation_task(&hub.store, thread).filter(|_| thread.owner() == home) else {
+        return false;
+    };
+    hub.store.record(home, &of_work(&task)).ok().flatten().is_some_and(|record| record.capsule.is_some())
+}
+
 /// What `me` reads the page of `talk` by (`search_history`'s `where`): the address of the other side.
 pub fn address(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> Option<String> {
+    if is_group(talk) {
+        return Some(format!("group:{}", talk.id));
+    }
     if let Some(peer) = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()) {
         return Some(format!("bot:{}", peer.id));
     }
-    let other = talk.members.iter().find(|m| **m != me.id)?;
+    let others = talk.members.iter().filter(|m| **m != me.id);
+    let mut all: Vec<String> = others.map(|other| address_of(hub, other, me)).collect::<Option<_>>()?;
+    all.sort_unstable();
+    (!all.is_empty()).then(|| all.join(","))
+}
+
+/// The address of the side `other`, a bot or a thread here, for `me`.
+fn address_of(hub: &Hub, other: &str, me: &BotConfig) -> Option<String> {
     let other = hub.store.bot(other).ok().flatten()?.config;
     if !other.is_thread() {
         return Some(format!("bot:{}", other.id));
@@ -678,10 +785,17 @@ pub fn talks(hub: &Hub, me: &BotConfig) -> Vec<Talk> {
     rounds.iter().filter_map(talk).collect()
 }
 
-/// The conversations of `me` that `at` is the [`address`] of.
+/// The conversations of `me` that `at` is the [`address`] of, whatever order it names several sides in.
 pub fn at_address(hub: &Hub, me: &BotConfig, at: &str) -> Vec<BotConfig> {
+    if let Some(group) = at.strip_prefix("group:") {
+        let group = get(&hub.store, group).filter(|group| is_group(group) && group.members.contains(&me.id));
+        return group.into_iter().collect();
+    }
+    let mut named: Vec<&str> = at.split(',').map(str::trim).collect();
+    named.sort_unstable();
+    let at = named.join(",");
     let mut pages = all(&hub.store);
-    pages.retain(|page| page.members.contains(&me.id) && address(hub, page, me).as_deref() == Some(at));
+    pages.retain(|page| page.members.contains(&me.id) && address(hub, page, me).as_ref() == Some(&at));
     pages
 }
 

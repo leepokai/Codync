@@ -110,7 +110,8 @@ pub fn own_bot(hub: &Hub, owner: &BotConfig, me: &BotConfig, turn: &str, text: &
 /// Where `owner` handed `task` out, as it would look there (`search_history`): none for its own chat.
 fn handed_out_in(hub: &Hub, owner: &BotConfig, task: &Task) -> Option<String> {
     let place = task.chat.group()?;
-    let Some(page) = conversation::get(&hub.store, &place.id) else {
+    let page = conversation::get(&hub.store, &place.id);
+    let Some(page) = page.filter(|page| !conversation::is_group(page)) else {
         return Some(format!("the group \"{}\"", place.name));
     };
     let with = conversation::other_side(hub, &page, owner)?;
@@ -1031,7 +1032,8 @@ mod tests {
         let talk = BotConfig { conversation: about, kind: crate::store::BotKind::Group, ..talk };
         hub.store.save_bot(&talk).expect("saved");
         let page = conversation::wire(&hub, &talk);
-        assert_eq!(page["counterparts"]["thread-e"], "Linear thread y", "{page}");
+        let sides: Vec<&str> = page["sides"].as_array().unwrap().iter().filter_map(|s| s["name"].as_str()).collect();
+        assert!(sides.contains(&"Linear thread y"), "{page}");
         assert!(!page.to_string().contains("Secret roadmap"), "{page}");
         assert_eq!(conversation::named_side(&hub.store, "talk", "thread-y").as_deref(), Some("Linear thread y"));
         let said = json!({"text": "look", "final": true, "author": "thread-y"});

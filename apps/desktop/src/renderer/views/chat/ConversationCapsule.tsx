@@ -2,16 +2,18 @@ import { Action } from '../../components/Primitives'
 import { useContext, useState, type ReactNode } from 'react'
 import { heldLevel } from '@shared/agent-mode'
 import { fill } from '@shared/fill'
-import type { Bot, Entry } from '@shared/models'
+import type { Asked, Bot, Entry } from '@shared/models'
 import { Reveal } from '../../components/Controls'
+import { GroupAvatar } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
-import { useStore } from '../../store/context'
-import { capsuleState, linkOf, markOf, sidesOf } from './conversation-state'
+import { useStore, useStoreRef } from '../../store/context'
+import { AnswerMark } from './AnswerMark'
+import { capsuleState, linkOf, markOf, namedIn, sidesOf, talkName } from './conversation-state'
 import { FoldLine } from './FoldLine'
 import { LevelMark } from './LevelMark'
 import { MarkdownText } from './Markdown'
@@ -49,8 +51,9 @@ export function ConversationCapsule({ owner, entry }: { owner: string; entry: En
         }}
       >
         {failed ? <Icon name="exclamationmark.triangle.fill" size={10} color="var(--danger)" /> : null}
+        {link.group && page ? <GroupAvatar members={store.members(page)} size={18} animated={false} /> : null}
         {mark === 'thread' ? <Icon name="text.bubble" size={12} color="var(--secondary)" /> : mark ? <PartyMark bot={mark} size={18} /> : null}
-        <Text size="footnote" weight="semibold" tone={failed ? 'danger' : 'text'} truncate>{label ?? link.name}</Text>
+        {link.with ? <Several all={link.with} /> : <Text size="footnote" weight="semibold" tone={failed ? 'danger' : 'text'} truncate>{label ?? link.name}</Text>}
         {place ? <Text size="footnote" tone="secondary">{fill(tr('on {computer}'), { computer: place })}</Text> : null}
         {link.app ? <Text size="footnote" tone="secondary">· {link.app.label}</Text> : null}
         {link.topic ? <Text size="footnote" tone="text" truncate="first">· {link.topic}</Text> : null}
@@ -63,6 +66,27 @@ export function ConversationCapsule({ owner, entry }: { owner: string; entry: En
       </Action>
       {inPlace ? <Reveal show={shown}><div className="conclusion-card"><MarkdownText text={inPlace} /></div></Reveal> : null}
     </VStack>
+  )
+}
+
+/** Those a capsule of several leads to: three by name, each with how it stands, and how many of all have answered. */
+function Several({ all }: { all: Asked[] }) {
+  const store = useStoreRef()
+  const { shown, more, answered } = namedIn(all)
+  return (
+    <span className="capsule-several truncate">
+      {shown.map(({ id, bot, name, state }) => {
+        const mark = store.bots.get(bot ?? '')
+        return (
+          <HStack as="span" key={id} gap={4} className="capsule-side">
+            {mark ? <PartyMark bot={mark} size={18} /> : null}
+            <Text size="footnote" weight="semibold" tone="text" truncate>{name}</Text>
+            <AnswerMark state={state} />
+          </HStack>
+        )
+      })}
+      {more ? <Text size="footnote" tone="secondary" tabular>+{more} · {answered}/{all.length}</Text> : null}
+    </span>
   )
 }
 
@@ -80,16 +104,21 @@ export function MoreTalks({ owner, entries }: { owner: string; entries: Entry[] 
   )
 }
 
-/** At the top of the conversation itself: both sides on one line, with as much room each, and what it is held to. What
- * each round is about is on its divider. */
+/** At the top of the conversation itself: both sides on one line, with as much room each, or the marks and names of more,
+ * and what it is held to. What each round is about is on its divider. */
 export function ConversationHeader({ conversation }: { conversation: Bot }) {
   const store = useStore()
   const sides = sidesOf(conversation, store.bots)
   const name = (text: string) => <Text size="body" weight="medium" tone="text" truncate>{text}</Text>
-  const [left, right] = sides ?? []
+  const [left, right, ...more] = sides
   return (
     <HStack as="span" gap={8} className="conversation-header">
-      {left && right ? (
+      {more.length ? (
+        <>
+          <span className="party-marks">{[...new Set(sides.flatMap((side) => side.bot ?? []))].map((bot) => <PartyMark key={bot.id} bot={bot} size={18} />)}</span>
+          {name(talkName(conversation, store.bots))}
+        </>
+      ) : left && right ? (
         <span className="conversation-sides">
           <HStack as="span" gap={8}>{left.bot ? <PartyMark bot={left.bot} size={18} /> : null}{name(left.name)}</HStack>
           <Text size="body" tone="tertiary">⇄</Text>

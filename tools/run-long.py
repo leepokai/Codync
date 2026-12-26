@@ -53,7 +53,7 @@ USAGE = 64
 PREFIX = "codync-run-"
 QUEUE = pathlib.Path(__file__).resolve().with_name("work-queue.mjs")
 # What keeps a computer busy. The phones' flows (maestro-run.mjs) wait for their turn themselves, by phone.
-HEAVY = re.compile(r"(?:^|[\s;&|(/'\"])(cargo\s+(?:\+\S+\s+)?(?:build|check|clippy|test|nextest|bench)|xcodebuild|gradlew|host-tests\.py|native-host\.mjs|install-dev(?:-direct)?\.sh)(?=$|[\s;&|)'\".])")
+HEAVY = re.compile(r"(?:^|[\s;&|(/'\"])(cargo\s+(?:\+\S+\s+)?(?:build|check|clippy|test|nextest|bench)|xcodebuild|gradlew|host-tests\.py|native-host\.mjs|install-dev(?:-hy-2)?\.sh)(?=$|[\s;&|)'\".])")
 # A loop that waits for such work isn't any.
 WAITS = re.compile(r"\s*(until|while)\s")
 # A folder this old is of no use to anyone: the next start deletes it.

@@ -51,9 +51,9 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
 - The agent's requests that no host answered (a permission card, a question) are sent again to every host that
   attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host keeps
   them open at start (`expire_pending_but`), and each request the shim sends again comes back to its card
-  (`agent/bot/kept_cards.rs`: a permission by its `toolCallId`, a question by its parameters, `data.request`) before
-  the bot's mode or a ceiling could answer it, so no second card shows (`card_kept` `bound`). A card no request comes
-  back to within 10 s of the take-over, or every one when the agent isn't taken over, expires (`card_kept`
+  (`agent/bot/kept_cards.rs`: a permission by its JSON-RPC id, as several can wait on one `toolCallId`, a question by its
+  parameters; both kept as `data.request`) before the bot's mode or a ceiling could answer it, so no second card shows
+  (`card_kept` `bound`). A card no request comes back to within 10 s of the take-over, or every one when the agent isn't taken over, expires (`card_kept`
   `expired`). Clients still read `askedAgain` ("Asked again below") from a host before 2.65.0, which made a new card
   beside the old one. Nothing of the agent's own ties an idle agent to its host:
   outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards. Codync's

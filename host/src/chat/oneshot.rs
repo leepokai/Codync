@@ -262,7 +262,10 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
                         (Some(Incoming::Request(request)), Some(permission), Some(cards)) => {
                             cards.ask(cfg, request, &permission)?;
                         }
-                        (inc, _, _) => {
+                        (inc, _, cards) => {
+                            if let (Some(Incoming::Update(update)), Some(cards)) = (&inc, cards) {
+                                cards.hear(&update.event);
+                            }
                             heard |= matches!(inc, Some(Incoming::Update(_)));
                             if !collect(inc, &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit) {
                                 bail!(JobEnded::Exited);

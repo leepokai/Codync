@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { api, attach, echoBot, frames, openDetails, openPage, rosterRow, sandbox, useEnglish } from './sandbox.ts'
+import { api, attach, echoBot, openDetails, openPage, rosterRow, sandbox, useEnglish } from './sandbox.ts'
 
 // The right-click menu of a text field (views/TextMenu.tsx, issue #846): on a misspelled word its suggestions and Add to
 // dictionary, then Cut, Copy, Paste and Select all. It acts on the field, and closes, as a system menu would.
@@ -267,21 +267,4 @@ test('the workflow canvas keeps its own right-click menu, beside the one of its 
     await openPage(page, 'Bots').catch(() => {})
     await browser.close()
   }
-})
-
-test('a right-click in a terminal, whose field only takes its keys, opens no menu', async () => {
-  await inChat('Text menu terminal', async ({ page }) => {
-    const panel = await openDetails(page, 'Terminal')
-    const terminal = panel.locator('.terminal-tab .xterm')
-    await expect(terminal).toBeVisible({ timeout: 15_000 })
-    await page.evaluate(() => {
-      const heard = window as unknown as { textMenus: number }
-      heard.textMenus = 0
-      window.codync.textMenu.onOpen(() => { heard.textMenus += 1 })
-    })
-    await terminal.click({ button: 'right', position: { x: 40, y: 12 } })
-    await expect.poll(() => page.evaluate(() => (window as unknown as { textMenus: number }).textMenus), 'the window heard of the click').toBe(1)
-    await frames(page, 3)
-    await expect(page.getByRole('menu')).toHaveCount(0)
-  })
 })

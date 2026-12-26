@@ -273,6 +273,10 @@ pub(super) fn whole_request(app: &App, e: &Entry, b: &Bot, inner: usize) -> Vec<
         let detail = if e.data["actionKind"].is_string() { tr(detail) } else { detail.into() };
         wrapped(&detail, t.secondary, "");
     }
+    // What the host says about it: that the agent didn't say which action of its script asks.
+    for line in e.data["note"].as_str().unwrap_or_default().lines() {
+        wrapped(&tr(line), t.text, "");
+    }
     lines
 }
 
@@ -446,6 +450,9 @@ mod tests {
         assert!(short.contains("title: Relay test times out"), "{short}");
         assert!(!short.contains("↑"), "a short one shows whole at a glance: {short}");
 
+        let script = card(json!({"status": "pending", "title": "execute", "arguments": {"code": "await run()"},
+            "options": [], "note": "First line.\nAnother."}));
+        assert!(["code: await run()", "First line.", "Another."].iter().all(|line| script.contains(line)), "{script}");
         let noted = card(json!({"status": "pending", "title": "npm test", "command": "npm test", "options": [],
             "detail": "Run them all", "summary": {"kind": "note", "text": "Run them all"}}));
         assert_eq!(noted.matches("Run them all").count(), 1, "the agent's note once: {noted}");

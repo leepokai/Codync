@@ -348,6 +348,54 @@ async fn a_thread_works_only_in_the_bots_folders() {
     assert!(!outside.join("made.txt").exists());
 }
 
+/// A sandboxed thread's prompt names the files sent to it: they were in Codync's hidden folder, so it couldn't open them.
+#[tokio::test]
+async fn a_sandboxed_thread_reads_the_files_sent_to_it_and_no_other_threads() {
+    let Some(place) = Place::new(false).await else { return };
+    let project = place.folder("project");
+    let bot = place.bot(json!({"cwd": project, "projects": [project]})).await;
+    place.set(&bot, json!({"hold": "codync"})).await;
+    let upload = async |task: Option<&Value>| {
+        let id = uuid::Uuid::new_v4().to_string();
+        let file = json!({"botId": bot, "taskId": task, "uploadId": id, "name": "shot.png", "offset": 0, "data": "aGk=",
+            "done": true});
+        place.host.call("upload", file).await;
+        id
+    };
+    let threads = async || common::bot(&place.host.snapshot().await, &bot)["work"].as_array().expect("threads").clone();
+    let said_with = async |step: &str| {
+        let mut said = String::new();
+        common::eventually("the plan thread's turn", Duration::from_secs(30), async || {
+            said = place.thread_said(&bot).await;
+            said.contains(step)
+        })
+        .await;
+        said
+    };
+    let steps = "DO:attached:read DO:attached:write;;";
+    let first = upload(None).await;
+    let body = json!({"botId": bot, "text": steps, "attachments": [first], "setup": {"cwd": project}});
+    place.host.call("startThread", body).await;
+    let said = place.thread_said(&bot).await;
+    assert!(said.contains("attached=read; attached=refused"), "{said}");
+
+    let thread = threads().await[0]["thread"].as_str().expect("its thread").to_owned();
+    let others = place.host.home.join("bots").join(thread).join("uploads").join(&first).join("shot.png");
+    assert!(others.exists(), "the thread keeps its own copy: {}", others.display());
+    let text = format!("/plan DO:read:{};;", others.display());
+    place.host.call("send", json!({"botId": bot, "text": text, "clientNonce": "p1"})).await;
+    let planned = said_with("read=").await;
+    assert!(planned.contains("read=refused"), "another thread's file: {planned}");
+
+    // A file sent into an open plan thread, by its task.
+    let plan = threads().await.iter().find(|t| t["kind"] == "plan").expect("the plan thread")["id"].clone();
+    let second = upload(Some(&plan)).await;
+    let body = json!({"botId": bot, "taskId": plan, "text": steps, "attachments": [second], "clientNonce": "p2"});
+    place.host.call("send", body).await;
+    let planned = said_with("attached=").await;
+    assert!(planned.contains("attached=read; attached=refused"), "{planned}");
+}
+
 /// A command Codex left at work in the sandbox holds its thread's task, as one outside it does. Under bubblewrap what
 /// Codex runs was taken for Codync's own, so the command ended with the agent as the turn did.
 #[cfg(unix)]

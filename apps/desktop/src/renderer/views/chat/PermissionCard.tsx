@@ -109,6 +109,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           {params ? <WholeBox><ParamRows params={params} /></WholeBox> : null}
           {text ? <CodeBox text={text} /> : null}
           {d.summary?.kind === 'note' ? <Text as="div" size="caption" tone="secondary" className="selectable">{fill(tr('Agent’s note: {note}'), { note: d.summary.text })}</Text> : null}
+          {d.note ? <Text as="div" size="subheadline" tone="text" className="permission-card-note">{tr(d.note)}</Text> : null}
         </VStack>
         {/* The answers as the choice card's numbered rows: allow before deny, once before always. */}
         <AnswerRows options={options} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, tr)} />

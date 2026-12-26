@@ -11,6 +11,10 @@ use super::worktree::{Worktree, top};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::hub::projects::shared_folder_name;
+use crate::opened::{inside, plain};
+use crate::sandbox::real;
+use cap_fs_ext::DirExt as _;
+use cap_std::fs::{Dir, OpenOptions};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -116,12 +120,7 @@ pub(super) fn place(
     };
     let copies = copies.iter().filter(open).map(|path| (Stage::Include, path));
     for (stage, path) in copies.chain(links.into_iter().map(|path| (Stage::Link, path))) {
-        let (from, to) = (main.join(path), new.join(path));
-        let made = to.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| match stage {
-            Stage::Include => copy_all(&from, &to),
-            Stage::Link => link(&from, &to),
-        });
-        if let Err(error) = made {
+        if let Err(error) = fill_in(main, new, path, stage) {
             failed.push((stage, error));
         }
     }
@@ -141,8 +140,9 @@ fn excluded(exclude: &Path, links: &[&PathBuf]) -> std::io::Result<()> {
     if missing.is_empty() {
         return Ok(());
     }
-    exclude.parent().map_or(Ok(()), std::fs::create_dir_all)?;
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(exclude)?;
+    let git = exclude.ancestors().nth(2).ok_or(std::io::ErrorKind::InvalidInput)?;
+    let info = inside(git, Path::new("info"), true)?;
+    let mut file = plain(&info, Path::new("exclude"), OpenOptions::new().create(true).append(true))?;
     let newline = if listed.is_empty() || listed.ends_with('\n') { "" } else { "\n" };
     file.write_all(format!("{newline}{missing}").as_bytes())
 }
@@ -163,34 +163,181 @@ pub(super) async fn unlink(dir: &Path, main: &Path) -> anyhow::Result<()> {
             }
             _ => false,
         };
-        // A link to a folder is a file on Unix, a folder on Windows.
-        if ours && tokio::fs::remove_file(&path).await.is_err() {
-            tokio::fs::remove_dir(&path).await?;
+        if ours {
+            let (dir, link) = (dir.to_path_buf(), PathBuf::from(name));
+            tokio::task::spawn_blocking(move || remove_link(&dir, &link)).await??;
         }
     }
     Ok(())
 }
 
-/// Copies the file or folder `from` to `to`.
-fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
-    if !from.is_dir() {
-        return std::fs::copy(from, to).map(drop);
-    }
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        copy_all(&entry.path(), &to.join(entry.file_name()))?;
-    }
-    Ok(())
+/// Removes the link `path` of the worktree `dir`, never what it points to.
+fn remove_link(dir: &Path, path: &Path) -> std::io::Result<()> {
+    let (above, name) = split(path)?;
+    let folder = inside(dir, above, false)?;
+    // A link to a folder is a file on Unix, a folder on Windows.
+    folder.remove_file(name).or_else(|_| folder.remove_dir(name))
 }
 
+/// The folder `path` is in and its name there.
+fn split(path: &Path) -> std::io::Result<(&Path, &Path)> {
+    let name = path.file_name().ok_or(std::io::ErrorKind::InvalidInput)?;
+    Ok((path.parent().unwrap_or(Path::new("")), Path::new(name)))
+}
+
+/// Puts `path` of the main checkout `main` at the same place in the worktree `new`. Both are what a commit and the
+/// thread's bot made them, so each folder on the way is held open, never reached through a link: nothing is read or
+/// written outside the two, also when one is swapped for a link meanwhile.
+fn fill_in(main: &Path, new: &Path, path: &Path, stage: Stage) -> std::io::Result<()> {
+    let (above, name) = split(path)?;
+    let to = inside(new, above, true)?;
+    match stage {
+        Stage::Link => link(&main.join(path), true, &to, name, &new.join(path)),
+        Stage::Include => {
+            let home = dirs::home_dir().unwrap_or_default();
+            let private = crate::sandbox::private_paths(&home).iter().map(|p| real(p)).collect();
+            let top = real(main).join(path);
+            Copying { private, top: &top }.copy(&inside(main, above, false)?, &top, &to, name, &new.join(path))
+        }
+    }
+}
+
+/// Copying one path `.worktreeinclude` lists, `top` in the main checkout.
+struct Copying<'a> {
+    /// The user's credentials (`sandbox::private_paths`), left out of a checkout that holds them (a home in git).
+    private: Vec<PathBuf>,
+    top: &'a Path,
+}
+
+impl Copying<'_> {
+    /// Copies the file or folder `from` (its name in the open folder `dir`) to `name` in the open folder `to`, at
+    /// `at`. A link is made again ([`leads_to`]), never followed. Anything else (a socket, a pipe) is passed over.
+    fn copy(&self, dir: &Dir, from: &Path, to: &Dir, name: &Path, at: &Path) -> std::io::Result<()> {
+        if self.private.iter().any(|p| from.starts_with(p)) {
+            return Err(std::io::Error::other("the user's credentials aren't copied"));
+        }
+        let kind = dir.symlink_metadata(name)?.file_type();
+        if kind.is_symlink() {
+            let target = leads_to(self.top, from, dir.read_link_contents(name)?);
+            return link(&target, from.is_dir(), to, name, at);
+        }
+        if kind.is_file() {
+            return copy_file(dir, to, name);
+        }
+        if !kind.is_dir() {
+            return Ok(());
+        }
+        let dir = dir.open_dir_nofollow(name)?;
+        to.create_dir(name)?;
+        let to = to.open_dir_nofollow(name)?;
+        for entry in dir.entries()? {
+            let name = entry?.file_name();
+            self.copy(&dir, &from.join(&name), &to, Path::new(&name), &at.join(&name))?;
+        }
+        Ok(())
+    }
+}
+
+/// Copies the plain file `name` of `dir` to `to`, with its permissions; at no cost in space where the file system
+/// can share it (macOS).
+fn copy_file(dir: &Dir, to: &Dir, name: &Path) -> std::io::Result<()> {
+    let mut from = plain(dir, name, OpenOptions::new().read(true))?;
+    // `NOFOLLOW`: without it, a link at `name` that leads nowhere yet is written through.
+    #[cfg(target_os = "macos")]
+    if rustix::fs::fclonefileat(&from, to, name, rustix::fs::CloneFlags::NOFOLLOW).is_ok() {
+        return Ok(());
+    }
+    let mut made = plain(to, name, OpenOptions::new().write(true).create_new(true))?;
+    made.set_permissions(from.metadata()?.permissions())?;
+    std::io::copy(&mut from, &mut made).map(drop)
+}
+
+/// Where the copy of link `from`, which leads to `target`, leads: as it is when it stays within `top`, which is copied
+/// too, else to the same place by its full path.
+fn leads_to(top: &Path, from: &Path, target: PathBuf) -> PathBuf {
+    let full = from.parent().unwrap_or(from).join(&target);
+    let within = from != top && target.is_relative() && real(&full).starts_with(real(top));
+    if within { target } else { full }
+}
+
+/// Links `name` in the open folder `folder` (`_at` is its path) to `to`, a folder or not (`_to_folder`).
 #[cfg(unix)]
-fn link(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::os::unix::fs::symlink(from, to)
+fn link(to: &Path, _to_folder: bool, folder: &Dir, name: &Path, _at: &Path) -> std::io::Result<()> {
+    folder.symlink_contents(to, name)
 }
 
-/// Needs Developer Mode or the right to make links; without it, a failure counted like any other.
+/// Links `at` to `to`. A link to a folder is a kind of its own here: the caller says so (`to_folder`), since a relative
+/// `to` starts at the link, not at the host's working folder. Needs Developer Mode or the right to make links; without
+/// it, a failure counted like any other.
 #[cfg(windows)]
-fn link(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::os::windows::fs::symlink_dir(from, to)
+fn link(to: &Path, to_folder: bool, _folder: &Dir, _name: &Path, at: &Path) -> std::io::Result<()> {
+    if to_folder { std::os::windows::fs::symlink_dir(to, at) } else { std::os::windows::fs::symlink_file(to, at) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_relative_link_to_a_folder_opens_as_a_folder_in_the_new_worktree() {
+        #[cfg(unix)]
+        use std::os::unix::fs::symlink as symlink_dir;
+        #[cfg(windows)]
+        use std::os::windows::fs::symlink_dir;
+        let base = std::env::temp_dir().join(format!("codync-fill-{}", uuid::Uuid::new_v4()));
+        let [main, new] = ["main", "new"].map(|name| base.join(name));
+        std::fs::create_dir_all(main.join("editor/themes")).expect("a folder");
+        std::fs::create_dir_all(&new).expect("a folder");
+        std::fs::write(main.join("editor/themes/dark"), "d").expect("a file");
+        match symlink_dir("themes", main.join("editor/current")) {
+            Ok(()) => {}
+            // Windows without Developer Mode or the right to make links (ERROR_PRIVILEGE_NOT_HELD).
+            Err(error) if cfg!(windows) && error.raw_os_error() == Some(1314) => {
+                let _ = std::fs::remove_dir_all(base);
+                return;
+            }
+            Err(error) => panic!("linked: {error}"),
+        }
+
+        let failed = place(&main, &new, &[PathBuf::from("editor")], &[], &main.join("info/exclude"));
+        assert!(failed.is_empty(), "{failed:?}");
+        let current = new.join("editor/current");
+        assert_eq!(std::fs::read_link(&current).expect("still a link"), PathBuf::from("themes"));
+        assert_eq!(std::fs::read_dir(&current).expect("opens as a folder").count(), 1);
+        assert_eq!(std::fs::read_to_string(current.join("dark")).expect("through the link"), "d");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_became_a_link_after_it_was_looked_at_is_not_followed() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("codync-fill-{}", uuid::Uuid::new_v4()));
+        let [main, new, outside] = ["main", "new", "outside"].map(|name| base.join(name));
+        for dir in [&main, &new, &outside] {
+            std::fs::create_dir_all(dir).expect("a folder");
+        }
+        std::fs::write(outside.join("key"), "k").expect("a file");
+        std::fs::write(main.join("plain"), "p").expect("a file");
+        symlink(outside.join("key"), main.join("file")).expect("linked");
+        for root in [&main, &new] {
+            symlink(&outside, root.join("folder")).expect("linked");
+        }
+        symlink(outside.join("made"), new.join("plain")).expect("linked");
+        let open = |root: &Path| inside(root, Path::new(""), false).expect("a folder");
+
+        assert!(copy_file(&open(&main), &open(&new), Path::new("file")).is_err(), "read through a link");
+        assert!(copy_file(&open(&main), &open(&new), Path::new("plain")).is_err(), "written through a link");
+        for root in [&main, &new] {
+            assert!(inside(root, Path::new("folder"), true).is_err(), "a link on the way");
+        }
+        assert!(new.join("file").symlink_metadata().is_err());
+
+        // The repository's own list of what git passes over.
+        std::fs::create_dir_all(main.join("info")).expect("a folder");
+        symlink(outside.join("listed"), main.join("info/exclude")).expect("linked");
+        assert!(excluded(&main.join("info/exclude"), &[&PathBuf::from("node_modules")]).is_err());
+        assert_eq!(std::fs::read_dir(&outside).expect("a folder").count(), 1, "nothing new outside");
+        let _ = std::fs::remove_dir_all(base);
+    }
 }

@@ -68,8 +68,8 @@ test('a bot messages a coding agent session here by its address and gets its ans
     expect(inbox.letters).toContain(`id="${request}"`)
     expect(inbox.letters).toContain('is the API done?')
 
-    // The session answers it. Sessions here are at Auto, so the bot's chat gets the answer as a conclusion that names the
-    // level, and the request's row reads done.
+    // The session answers it. Sessions here are at Auto, so the bot's fork reads the answer on their page and the chat
+    // gets it as a conclusion that names the level; the request's row reads done.
     const answered = await call<{ status: string }>('send_message', { to: `bot:${botId}`, text: 'yes, merged', replyTo: request })
     expect(answered.status).toBe('delivered')
     await page.locator('.roster-row', { hasText: name }).click()

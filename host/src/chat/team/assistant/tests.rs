@@ -238,10 +238,10 @@ async fn an_answer_from_another_computer_waits_in_the_replies() {
     };
     for request in ["l1", "l2"] {
         let _ = hub.assistant.add(added(request));
-        remote::awaits_in_replies(hub, request, "Coder on laptop", "status?", None);
+        remote::awaits_in_replies(hub, request, i64::MAX);
     }
     let (tx, rx) = tokio::sync::mpsc::channel(4);
-    tokio::spawn(remote::listen(hub.clone(), "network".into(), rx));
+    tokio::spawn(remote::listen(hub.clone(), "network".into(), vec![], rx));
     let answer = |request: &str, body: &str, status: &str| codync_network::Message {
         id: format!("re-{request}"),
         from: "coder@laptop".parse().unwrap(),
@@ -502,7 +502,7 @@ async fn letters_from_another_computer_wait_in_a_sessions_mailbox() {
     let me = local_call(hub, &codex, None, "whoami", &json!({}), Shape::Result).await.unwrap();
     let address = me["address"].as_str().unwrap().to_owned();
     let (tx, rx) = tokio::sync::mpsc::channel(4);
-    tokio::spawn(remote::listen(hub.clone(), "network".into(), rx));
+    tokio::spawn(remote::listen(hub.clone(), "network".into(), vec![], rx));
     let letter = |from: &str, body: &str| codync_network::Message {
         id: uuid::Uuid::new_v4().to_string(),
         from: from.parse().unwrap(),

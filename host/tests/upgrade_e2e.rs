@@ -28,20 +28,16 @@ async fn what_an_older_host_writes_until_it_stops_is_brought_up_to_date_too() {
     let mut host = Host::start().await;
     let ada = host.fixture_bot("Ada", "instructions_agent.py", "").await;
     let bo = host.fixture_bot("Bo", "instructions_agent.py", "").await;
+    let cy = host.fixture_bot("Cy", "instructions_agent.py", "").await;
     let (asked, brought) = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222");
     host.restart(|home| {
         let db = rusqlite::Connection::open(home.join("codync.db")).expect("the database");
         let mut talk = setup(&db, &ada);
-        for (name, value) in [
-            ("name", json!("Ada and Bo")),
-            ("kind", json!("group")),
-            ("members", json!([ada, bo])),
-            ("conversation", json!({})),
-        ] {
+        for (name, value) in [("name", json!("Ada and Bo")), ("kind", json!("group")), ("conversation", json!({}))] {
             talk[name] = value;
         }
-        for id in [asked, brought] {
-            talk["id"] = id.into();
+        for (id, other) in [(asked, &bo), (brought, &cy)] {
+            (talk["id"], talk["members"]) = (id.into(), json!([ada, other]));
             let row = "INSERT INTO bots(id, rev, config) VALUES(?1, 1, ?2)";
             db.execute(row, [id, &talk.to_string()]).expect("a conversation");
         }
@@ -51,12 +47,15 @@ async fn what_an_older_host_writes_until_it_stops_is_brought_up_to_date_too() {
         // The older host goes on as it knows it.
         let request = json!({"text": "x", "final": true, "author": ada, "request": {"id": "r", "from": ada, "to": bo,
             "status": "completed", "level": "ask"}});
-        db.execute(
-            "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
-               VALUES('r', ?1, 1, 'agent', 1, ?2, 1, 1)",
-            [asked, &request.to_string()],
-        )
-        .expect("a request");
+        let said = json!({"text": "y", "final": true, "author": ada});
+        for (id, page, message) in [("r", asked, &request), ("said", brought, &said)] {
+            db.execute(
+                "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+                   VALUES(?1, ?2, 1, 'agent', 1, ?3, 1, 1)",
+                [id, page, &message.to_string()],
+            )
+            .expect("a message");
+        }
         let level = "INSERT INTO kv(k, v) VALUES('conversation.ceiling.' || ?1 || '.elsewhere', 'auto')";
         db.execute(level, [brought]).expect("a level");
         let mode = "UPDATE bots SET config = json_set(config, '$.mode', 'high') WHERE id = ?1";
@@ -65,7 +64,10 @@ async fn what_an_older_host_writes_until_it_stops_is_brought_up_to_date_too() {
     .await;
 
     let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the database");
-    assert_eq!(setup(&db, asked)["conversation"]["floor"], "ask");
-    assert_eq!(setup(&db, brought)["conversation"]["floor"], "auto");
+    let held = |id: &str| -> String {
+        let row = "SELECT json_extract(data, '$.level') FROM entries WHERE id = ?1";
+        db.query_row(row, [id], |r| r.get::<_, Option<String>>(0)).expect("a message").unwrap_or_default()
+    };
+    assert_eq!((held("r").as_str(), held("said").as_str()), ("ask", "auto"));
     assert_eq!(setup(&db, &ada)["mode"], Value::Null, "no agent has it as a mode");
 }

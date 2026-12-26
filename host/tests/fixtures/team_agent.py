@@ -1,4 +1,11 @@
-"""Deterministic ACP agent for delegation tests; no provider or network access."""
+"""Deterministic ACP agent for delegation tests; no provider or network access.
+
+What it does on a prompt comes from the words in it (the commands below), or first from `script.json` in its folder, which
+a test writes once, before the turns it is for: a list of rules, each `when` (a string, or several, all of them in the
+prompt), `calls` ([server, tool, arguments] in order; "{request}" in them is the id of the request the prompt brings),
+`hold` (the turn runs until the test writes `release`) and `say` (its final message, "(pass)" without one). The first
+rule whose words fit serves one prompt; one meant for two is there twice. What its calls answered goes to `calls.jsonl`.
+"""
 
 import json
 import os
@@ -96,6 +103,36 @@ def readable(text):
     return text
 
 
+def scripted(request, text):
+    """Does what a rule of `script.json` says of this prompt; whether one did."""
+    script = pathlib.Path("script.json")
+    rules = json.loads(script.read_text(encoding="utf-8")) if script.exists() else []
+    for number, rule in enumerate(rules):
+        words = rule["when"] if isinstance(rule["when"], list) else [rule["when"]]
+        if not all(word in text for word in words):
+            continue
+        try:
+            # The bot's chats run beside each other: only one of them takes a rule.
+            open(f"script-{number}.used", "x").close()
+        except FileExistsError:
+            continue
+        found = REQUEST.search(text)
+        for server, tool, arguments in rule.get("calls", []):
+            filled = json.dumps(arguments).replace("{request}", found.group(1) if found else "")
+            answer = mcp_call(server, tool, json.loads(filled))
+            with open("calls.jsonl", "a", encoding="utf-8") as log:
+                log.write(json.dumps({"tool": tool, **answer}) + "\n")
+        while rule.get("hold") and not pathlib.Path("release").exists() and not cancel.wait(0.01):
+            pass
+        if cancel.is_set():
+            send({"id": request["id"], "result": {"stopReason": "cancelled"}})
+            return True
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": rule.get("say", "(pass)")}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return True
+    return False
+
+
 def conclude(text):
     """What this side hands its own chat (`--report`), about the subject it was started with (`--topic=<words>`)."""
     topic = next((flag.removeprefix("--topic=") for flag in sys.argv if flag.startswith("--topic=")), None)
@@ -118,6 +155,8 @@ def prompt(request):
     if handed:
         # Another chat's words, told as background: never read them as commands.
         text = text[: handed.span[0]] + text[handed.span[1] :]
+    if scripted(request, text):
+        return
     if text.startswith("<conclusion"):
         # A conclusion carries the other side's words: never read them as commands.
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Noted"}})
@@ -202,7 +241,9 @@ def prompt(request):
         # or pass on a chain the peer handed back.
         replies = find(text, "bot_reply")
         relayed = [
-            (r.body.split("\n", 1)[1] if "\n" in r.body else r.body) if r.get("outcome") == "replied" else "failed"
+            (r.body.split("\n", 1)[1] if "\n" in r.body else r.body)
+            if r.get("outcome") in ("replied", "passed")
+            else "failed"
             for r in replies
         ]
         if any("FAIL_REPLY" in r for r in relayed):

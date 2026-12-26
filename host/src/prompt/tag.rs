@@ -54,6 +54,8 @@ tags! {
     GroupChat => "group_chat",
     /// One line of a group's room.
     RoomMessage => "room_message",
+    /// An earlier round of a conversation (`chat::rounds`): what was asked, and what its sides handed on.
+    Record => "record",
     /// A message from an outside app over MCP.
     OutsideApp => "outside_app",
     /// The files a message came with.

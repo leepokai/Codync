@@ -22,8 +22,8 @@ onFlowComplete:
     timeout: 30000
 - takeScreenshot: thread-sources-chat
 - tapOn: ".*Keep it ${output.run}.*Done.*"
-# Their conversation: the thread's name leads on to it. The one over its report, under the answer: what the answer
-# concluded has a card there too, which can push the day's heading and the question up behind the page's title.
+# Their conversation: the thread's name leads on to it. The one over its report, under the answer: a longer page pushes
+# the day's heading and the question up behind the page's title.
 - extendedWaitUntil:
     visible:
       text: "Keep it ${output.run}"

@@ -169,6 +169,7 @@ pub fn serve(hub: &Arc<Hub>, slot: &Slot) {
 
 async fn route(hub: Arc<Hub>, incoming: Incoming) {
     let Some(op) = Op::parse(&incoming.call.op) else {
+        // interface-text-ok: the computer that called gets it, which runs an older version
         let reason = format!("this computer doesn't know the op {}; update Codync on it", incoming.call.op);
         if let Err(error) = incoming.call.fail(reason).await {
             tracing::debug!(error = format!("{error:#}"), "couldn't refuse an unknown call");

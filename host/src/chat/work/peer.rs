@@ -5,7 +5,7 @@
 //! its own session, so its own turn goes on untouched, and that answer comes back to the teller as words, which its task
 //! waits for as for another bot's (`thread_reply`). Once the conversation settles, the side session's conclusion goes
 //! home to the thread told (`team::conclusion`). Both threads show a capsule that leads to it
-//! (`team::conversation::open`). Every working thread of one bot takes part, whoever started it (the bot, the user, an outside app over
+//! (`team::conversation::capsules`). Every working thread of one bot takes part, whoever started it (the bot, the user, an outside app over
 //! MCP, a routine's run); never a plan thread, another bot's thread or a thread without a bot ([`takes_part`]). A
 //! message carries its sender's level (`super::level`), which holds the side session that answers it
 //! (`docs/plans/trust-domains.md`).
@@ -206,14 +206,14 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<String> {
 /// (`team::tell_thread`), off the box's lock, which the request's end takes. So the task told may end in between: what
 /// it left unanswered as it ended didn't hold this one yet, which goes unanswered now.
 fn hand_over(hub: &Arc<Hub>, owner: &BotConfig, me: &BotConfig, text: &str, checked: &Checked) -> Result<()> {
-    crate::chat::team::tell_thread(hub, owner, me, &checked.to, team_told(text, checked))?;
+    crate::chat::team::tell_thread(hub, me, &checked.to, team_told(text, checked))?;
     ended_meanwhile(hub, owner, &checked.to);
     Ok(())
 }
 
 /// What [`crate::chat::team::tell_thread`] sends of `checked`.
 fn team_told<'a>(text: &'a str, checked: &Checked) -> crate::chat::team::ThreadTold<'a> {
-    crate::chat::team::ThreadTold { text, floor: checked.level, lead: checked.lead.clone(), name: checked.name.clone() }
+    crate::chat::team::ThreadTold { text, level: checked.level, lead: checked.lead.clone(), name: checked.name.clone() }
 }
 
 /// Whether thread `me` of `owner` may tell the task `id` of its box `tasks` `text`, under this computer's rules: what
@@ -484,7 +484,8 @@ mod tests {
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::team::control::access::Scope;
     use crate::chat::team::control::clients;
-    use crate::store::{Limit, LimitKey};
+    use crate::store::rounds::Levels;
+    use crate::store::{EntryKind, Lane, Limit, LimitKey};
 
     /// `b1` with three threads at work, one task done, one waiting, a thread the user started, one an app started at
     /// Ask, a routine's run and a plan thread. Its threads run in a mode picked for them (Allow) unless `owner` has
@@ -546,13 +547,15 @@ mod tests {
     #[tokio::test]
     async fn a_message_to_a_task_that_ended_as_it_was_sent_goes_unanswered() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        // No fork runs to answer.
+        hub.rounds.hold();
         let _told = hub.attach_bot_for_test("thread-2");
         let _teller = hub.attach_bot_for_test("thread-1");
         hub.team.start_turn("thread-1", 0);
         let send = |checked: &Checked| {
             hand_over(&hub, &config(&hub, "b1"), &config(&hub, "thread-1"), "hi", checked).expect("sent");
         };
-        let waits = || super::super::thread_reply::waits(&hub, "thread-1");
+        let waits = || crate::chat::rounds::waits(&hub, "thread-1");
 
         let checked = say(&hub, "thread-1", "b").expect("it works");
         tasks::change(&hub, "b1", |tasks| {
@@ -645,7 +648,7 @@ mod tests {
 
         // App thread at Ask messages a Bypass thread: its side session answers at Ask, stamped with its app.
         let sent = say(&hub, "thread-e", "a").expect("delivered under min");
-        assert_eq!(sent.level, Access::Ask, "the conversation's floor");
+        assert_eq!(sent.level, Access::Ask, "what it holds the round to");
         assert!(sent.lead.contains(r#"app="App""#) && sent.lead.contains(r#"level="ask""#), "{}", sent.lead);
         assert!(sent.lead.contains("outside app") && sent.lead.contains("data"), "{}", sent.lead);
 
@@ -817,6 +820,29 @@ mod tests {
         }
     }
 
+    /// What a sibling answers is for the thread alone: one that can't take it any more leaves it on their page.
+    #[tokio::test]
+    async fn a_siblings_answer_its_thread_cant_take_goes_nowhere_else() {
+        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        hub.rounds.hold();
+        let _told = hub.attach_bot_for_test("thread-2");
+        hub.team.start_turn("thread-1", 0);
+        let checked = say(&hub, "thread-1", "b").expect("it works");
+        hand_over(&hub, &config(&hub, "b1"), &config(&hub, "thread-1"), "hi", &checked).expect("sent");
+        let asked = hub.store.open_questions().expect("read").pop().expect("it waits").id;
+        tasks::change(&hub, "b1", |tasks| {
+            tasks.retain(|t| t.id != "a");
+            Ok(())
+        })
+        .expect("gone");
+        let yes = crate::chat::rounds::End::Answered { text: "yes".into(), held: Levels::default(), shown: false };
+        assert!(crate::chat::rounds::end(&hub, &asked, &yes));
+        let events = hub.analytics.take_events();
+        let replied = events.iter().filter(|e| e["event"] == "run_replied");
+        assert_eq!(replied.map(|e| &e["properties"]["outcome"]).collect::<Vec<_>>(), ["nowhere"]);
+        assert!(hub.store.open_questions().expect("read").is_empty(), "nobody else is told");
+    }
+
     /// The brake on rounds counts the handoffs a thread's task came with, which its turn doesn't know of.
     #[tokio::test]
     async fn a_message_to_a_sibling_counts_the_rounds_its_task_came_with() {
@@ -892,7 +918,8 @@ mod tests {
         hub.store.archive_tasks("b1", &[row]).expect("archived");
         assert_eq!(shown("thread-y", "y", "Secret roadmap")["titleHidden"], true);
 
-        // Nor does anything else about the conversation carry it: its sides, what it is called about, a card of it.
+        // Nor does anything else about the conversation carry it: its sides, what it is called about, a card of it, what
+        // the other side reads there.
         let about = Some(crate::store::Conversation { origin: Some("y".into()), ..Default::default() });
         let talk = BotConfig { conversation: about, kind: crate::store::BotKind::Group, ..talk };
         hub.store.save_bot(&talk).expect("saved");
@@ -900,5 +927,10 @@ mod tests {
         assert_eq!(page["counterparts"]["thread-e"], "Linear thread y", "{page}");
         assert!(!page.to_string().contains("Secret roadmap"), "{page}");
         assert_eq!(conversation::named_side(&hub.store, "talk", "thread-y").as_deref(), Some("Linear thread y"));
+        let said = json!({"text": "look", "final": true, "author": "thread-y"});
+        let said = hub.add_entry(&Lane::main("talk"), EntryKind::Agent, 1, &said).expect("saved");
+        let line = crate::chat::group::line(&hub, &talk, &said, &e, None, None).to_string();
+        assert!(line.contains(r#"from="Linear thread y""#), "{line}");
+        assert_eq!(conversation::other_side(&hub, &talk, &y).as_deref(), Some("App thread e"));
     }
 }

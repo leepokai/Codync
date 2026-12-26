@@ -274,6 +274,8 @@ impl Actor {
         self.raw_prompt = true;
         // A compaction has no messages to send again: nothing of an earlier turn is restored into it.
         self.forget_tried();
+        // It is no step of a chain: what the turn before it left running goes on from there.
+        self.turn_hops = self.hub.team.last_hops(&self.cfg.id);
         if let Err(e) = self.start_turn(Lane::main(&self.cfg.id), &[], &command, true, done_tx).await {
             self.start_failed(&e);
         }

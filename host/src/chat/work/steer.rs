@@ -342,6 +342,8 @@ pub fn stop_by(hub: &Arc<Hub>, bot: &str, id: Option<&str>, by: Stopper) -> Resu
                 let was_open = super::plan::is_open(task);
                 task.status = Status::Stopped;
                 task.ended_at = Some(now);
+                // Its report from before is on its way already: that isn't how this ended.
+                task.came_to(None);
                 // The user stopped a thread of their own: they know, so it isn't news.
                 if task.source.is_user() && by == Stopper::User {
                     task.read_at = Some(now);
@@ -400,6 +402,7 @@ pub fn drop_task(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
             let line = crate::chat::group::work::Line::Stopped;
             crate::chat::group::work::ended(hub, bot, group, &dropped.id, &dropped.title, line, None);
         }
+        super::called_off(hub, &dropped, &format!("its task \"{}\" was dropped before it started", dropped.title));
     }
     // A worktree it had from before it gave way goes with it, if nothing was done there; so does a thread's own folder.
     super::worktree::leave(Some(hub), std::slice::from_ref(&dropped));
@@ -409,8 +412,8 @@ pub fn drop_task(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// A stopped or failed task goes back to waiting, last. A routine's run isn't done again as it was: the routine
-/// runs again, as a new task.
+/// A stopped or failed task goes back to waiting, last, and nobody hears any more what went wrong before. A routine's
+/// run isn't done again as it was: the routine runs again, as a new task.
 pub fn retry(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
     super::archive::bring_back(hub, bot, id)?;
     let task = tasks::load(&hub.store, bot).into_iter().find(|i| i.id == id).ok_or_else(|| anyhow!("no such task"))?;
@@ -429,7 +432,8 @@ pub fn retry(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
         task.set_aside(last);
         task.ended_at = None;
         task.result = None;
-        task.report = None;
+        task.came_to(None);
+        task.earlier.retain(|report| report.outcome.is_ok());
         task.failure = None;
         task.cut_in = false;
         task.restarted = false;
@@ -446,7 +450,7 @@ pub fn retry(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     fn working(id: &str, started: i64, kind: &str) -> Task {
         serde_json::from_value(json!({
@@ -517,6 +521,31 @@ mod tests {
         // Cut in still makes a thread give way.
         assert_eq!(cut_in_box(&hub, &cfg, &mut box_, "q", None).expect("cut in"), Some("t-w".into()));
         assert!(box_[0].cut_in);
+    }
+
+    #[test]
+    fn a_task_that_starts_over_takes_back_what_went_wrong_before() {
+        let report = |at: i64, outcome: Value| -> super::super::Report {
+            serde_json::from_value(json!({"task": "q", "title": "q", "outcome": outcome, "hops": 0, "at": at}))
+                .expect("a report")
+        };
+        // The user may have stopped or lost it in its thread after a report that nobody has read either.
+        for (last, still) in
+            [(json!({"Err": "It could not start."}), vec![1]), (json!({"Ok": "It passes."}), vec![1, 3])]
+        {
+            let over = Task {
+                status: Status::Failed,
+                earlier: vec![report(1, json!({"Ok": "It builds."})), report(2, json!({"Err": "It was cut off."}))],
+                report: Some(report(3, last)),
+                ..waits("q", "bot")
+            };
+            let (hub, _) = near_the_limit(1, &[working("w", 1, "bot"), over]);
+            retry(&hub, "b1", "q").expect("waits again");
+            let task = &tasks::load(&hub.store, "b1")[1];
+            assert_eq!(task.status, Status::Waiting);
+            let unread: Vec<_> = task.unread().map(|report| report.at).collect();
+            assert_eq!(unread, still, "what it did before is still read");
+        }
     }
 
     #[test]

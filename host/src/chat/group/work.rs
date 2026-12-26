@@ -99,14 +99,3 @@ fn post(hub: &Hub, bot: &str, group: &FromGroup, task: &str, title: &str, line: 
     }
     hub.emit_bot(&group.id);
 }
-
-/// The group line `status` of a task that ended so.
-pub fn line_of(status: crate::chat::work::Status) -> Option<Line> {
-    use crate::chat::work::Status;
-    match status {
-        Status::Done => Some(Line::Done),
-        Status::Failed => Some(Line::Failed),
-        Status::Stopped => Some(Line::Stopped),
-        Status::Waiting | Status::Working | Status::NeedsYou => None,
-    }
-}

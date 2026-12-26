@@ -151,13 +151,24 @@ fn read<D: Durable>(version: u32, text: &str) -> Result<D, Reason> {
 }
 
 impl Store {
-    /// Takes over what an older host left: the database in its shape ([`super::schema::bring_up`]) and its kv records
-    /// ([`import_kv`]). The serving host runs it as it starts, never [`Store::open`]: `codync-host install` of a new
-    /// version opens the database while the older host still serves, and that host goes on reading and writing it as it
-    /// knows it until it stops.
+    /// Takes over what an older host left: the database in its shape ([`super::schema::bring_up`]), its kv records
+    /// ([`import_kv`]) and its pages of two sides (`schema::into_rounds`). The serving host runs it as it starts, never
+    /// [`Store::open`]: `codync-host install` of a new version opens the database while the older host still serves, and
+    /// that host goes on reading and writing it as it knows it until it stops.
     pub(crate) fn take_over(&self) -> Result<()> {
         super::schema::bring_up(&self.db.locked())?;
-        self.with_immediate(|tx| import_kv(tx))
+        let moved = self.with_immediate(|tx| {
+            import_kv(tx)?;
+            super::schema::rounds(tx)
+        })?;
+        for page in moved {
+            if let Err(error) = std::fs::remove_dir_all(crate::chat::uploads::data_root(&page))
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(page, error = format!("{error:#}"), "couldn't remove the files another page has now");
+            }
+        }
+        Ok(())
     }
 }
 

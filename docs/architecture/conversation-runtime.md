@@ -37,8 +37,10 @@ event box) are the [Names](file-structure.md#names) table's.
  startThread / MCP ────▶ threads: thread bots, each its own actor + agent + session
 ```
 
-A thread's report and its `send_message` to `coordinator` questions go to the bot's side session in their (bot, thread) conversation. What that
-side concludes is a turn of the chat: on a question [while the thread works](../features/conversations/conclusion-while-thread-works.md), on the report once it came ([conclusions](../features/conversations.md#conclusions)).
+A thread's report and its `send_message` to `coordinator` questions go to the bot's side session in their (bot, thread)
+conversation, in the [round](../features/conversations.md#rounds) open there. Once that is over, on a question [while the
+thread works](../features/conversations/rounds.md#while-a-thread-works), what the side session handed on, or else the
+report as it came, is the one turn the chat gets.
 
 **What runs an agent.** Everything that does is a bot row with an actor (`agent/bot/`), its own agent process and
 sessions, so a turn anywhere is keyed by a bot id:
@@ -58,7 +60,7 @@ sessions, so a turn anywhere is keyed by a bot id:
   and artifact cards post in the room), and outside the
   box: no task, no seat ([groups](../features/groups-and-replies.md)). Its session
   [begins as a fork of the chat's](../features/bot-collaboration.md#how-a-conversations-session-begins), a room's too,
-  so it knows that chat and nothing of it is pasted into its turns; one that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) is told it once, ahead of its first message. After a [settled exchange](../features/conversations.md#one-history-a-new-fork-after-settlement), each conversation side forks again on demand. Its work tools act on the bot's one box; a task
+  so it knows that chat and nothing of it is pasted into its turns; one that [can't be a fork](../features/agent-fallback/session-that-cant-fork.md) is told it once, ahead of its first message. A two-sided conversation forks each side again in every [round](../features/conversations.md#rounds). Its work tools act on the bot's one box; a task
   it adds reports back to it, and the bot tells the room ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group)).
   Threads and group chats are the bot's side rows (`store::is_side_id`), which no client lists as a bot.
 - **The box of threads without a bot** (`chat/work/plain.rs`): one hidden bot per computer whose threads run an
@@ -127,6 +129,9 @@ is answered by a throwaway agent from a snapshot of the chat (`chat/side.rs`: th
 OS sandbox read only, its requests on approval cards the user answers; none where no sandbox holds the agent), outside
 every session. A [group](../features/groups-and-replies.md) has no agent of its own.
 
-## Conversation submissions
+## Conversations of two sides
 
-A settled exchange advances the fork boundary even without a private submission. What a side submitted waits in the store until its home has it, whatever turns the side takes meanwhile. Display copies of delegated instructions and reports stay out of unread model history. See [conclusions](../features/conversations.md#conclusions).
+They run in [rounds](../features/conversations.md#rounds) (`chat/rounds/`), apart from a group's room turns: two tables
+say whose turn it is and what became of each question, so a new host goes on from there. Display copies of
+delegated instructions and reports are never read as messages. What a side session hands on goes to its home once
+the round is over ([conclusions](../features/conversations.md#conclusions)).

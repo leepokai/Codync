@@ -3,12 +3,12 @@
 use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
-use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
+use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Replies, Seg, SegKind};
 use crate::analytics::{self, AlertSkip, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
-use crate::chat::memory;
-use crate::chat::team::{Hold, conversation};
+use crate::chat::team::Hold;
 use crate::chat::work::{self, Failure, Outcome, Source};
+use crate::chat::{memory, rounds};
 use crate::hub::BotStatus;
 use crate::prompt::{Element, NoteKind, PatchKind, Tag, note};
 use crate::remote::push::{self, AlertKind, AlertSource, Words};
@@ -163,13 +163,11 @@ impl Actor {
     /// its session takes a mode. Whether a thread was held to Ask for want of the sandbox.
     pub(super) fn hold_turn(&self) -> bool {
         let read = self.active_group.as_ref().map(|turn| turn.asked.hold);
-        let side = self.side_hold();
-        let hold = [self.turn_carried, read, side].into_iter().flatten().fold(Hold::FREE, Hold::joined);
+        let brought = [self.turn_carried, read, self.side_hold()];
+        let hold = brought.into_iter().flatten().fold(Hold::FREE, Hold::joined);
         let (hold, held_to_ask) = if self.cfg.is_thread() && !self.cfg.is_group_chat() {
             let (own, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
             (work::level::for_thread(own, hold), held_to_ask)
-        } else if side.is_some() {
-            (conversation::with_others(&self.hub.store, &self.cfg.id, hold), false)
         } else {
             (hold, false)
         };
@@ -277,20 +275,17 @@ impl Actor {
         let opens = self.prompt_call.take().filter(|call| crate::chat::calls::is_live(&self.hub.store, call));
         self.turn_call = crate::chat::calls::of_turn(&self.hub.store, answered).or(opens);
         self.reset_turn_state();
-        // The same turn on the next agent is as far into its chain as it was: one the agent began by itself has its
-        // count nowhere else (`start_own_turn`).
-        let again = self.relay.retrying_turn().then(|| self.hub.team.chain_hops(&self.cfg.id)).flatten();
-        let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops)).or(again);
-        self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
+        let hops = self.active_group.as_ref().map_or(self.turn_hops, |turn| turn.asked.hops);
+        self.hub.team.start_turn(&self.cfg.id, hops);
         work::thread_turn_starts(&self.hub, &self.cfg, entry_ids);
         if hidden {
             self.hidden_turn();
         } else {
             self.relay_turn(&lane, entry_ids, text).await;
         }
-        // A reply turn is marked only once its prompt is out and its replies are relayed (`queue`): a restart before
-        // that sends them again from their notices, and resuming as well would hand them over twice.
-        self.set_inflight(self.resumes() && self.reply_hops.is_none());
+        // A reply turn is marked only once its prompt is out and its replies are heard (`queue`): a restart before that
+        // tells them again, and resuming as well would hand them over twice.
+        self.set_inflight(self.resumes() && self.replies != Some(Replies::Unheard));
         // A message the host wrote in the user's place (`from: host`) isn't the user asking.
         let typed = |id: &&String| self.hub.store.entry(id).is_some_and(|e| e.data["from"] != "host");
         let message = if from_user { entry_ids.iter().rev().find(typed).cloned() } else { None };
@@ -332,6 +327,7 @@ impl Actor {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
             self.rebase_dropped();
             self.raw_prompt = false;
+            self.complete_group(Err(anyhow!(crate::store::INTERRUPTED)), false);
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             self.turn = None;
             self.end_host_turn(false);
@@ -425,6 +421,7 @@ impl Actor {
         work::round_started(&self.hub, &self.cfg);
         self.prompt_id = Some(answer.id());
         self.prompt_sent = Some(sent);
+        self.page_turn_began();
         self.keep_row().await;
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
@@ -720,9 +717,9 @@ impl Actor {
             self.settle_step(output.as_deref(), error.as_deref(), stopped_step);
         }
         if stopped || failed || stop_reason != "end_turn" {
-            self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")));
+            self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")), false);
         } else {
-            self.complete_group(Ok(final_text.clone()));
+            self.complete_group(Ok(final_text.clone()), left.is_some());
         }
         let goes_on = self.end_task(|| {
             if stopped {
@@ -745,7 +742,7 @@ impl Actor {
         self.keep_background_hold();
         self.turn = None;
         self.turn_carried = None;
-        self.reply_hops = None;
+        self.replies = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
         self.set_inflight(false);
         // Move the actor row off the finished turn before the bot reads as idle, so a crash right after keeps it idle.
@@ -989,24 +986,29 @@ impl Actor {
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }
 
-    /// A room turn that expected to go on in its session got a new one (a reload that failed, a new agent): its prompt
-    /// is built again to read the room's recent lines, not only those since the member last spoke.
+    /// A turn in a room or on a page that expected to go on in its session got a new one (a reload that failed, a new
+    /// agent): its prompt is built again, to say what the session that is gone had read. One a restart cut off isn't
+    /// said to another session.
     fn room_prompt_for_new_session(&mut self) -> Option<String> {
         if !self.session_fresh {
             return None;
         }
-        let owner = self.cfg.owner().to_owned();
+        let side = self.side().to_owned();
         let turn = self.active_group.as_mut().filter(|g| !g.fresh)?;
-        turn.fresh = true;
-        // The turn still answers the message it began on: its call and memory were taken from it.
-        let answers = turn.answers.clone();
-        match crate::chat::group::refresh(&self.hub, turn, &owner) {
-            Ok(()) => {
-                turn.answers = answers;
-                Some(turn.prompt.clone())
+        let rebuilt = match &turn.page {
+            Some(page) if page.is_cut_off() => return None,
+            Some(_) => rounds::lost_session(&self.hub, turn, &side),
+            None => {
+                turn.fresh = true;
+                // The turn still answers the message it began on: its call and memory were taken from it.
+                let answers = turn.answers.clone();
+                crate::chat::group::refresh(&self.hub, turn, &side).map(|()| turn.answers = answers)
             }
+        };
+        match rebuilt {
+            Ok(()) => Some(turn.prompt.clone()),
             Err(error) => {
-                tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "couldn't rebuild a room prompt");
+                tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "couldn't rebuild a group prompt");
                 None
             }
         }
@@ -1042,11 +1044,11 @@ impl Actor {
             match group.asked.kind {
                 crate::chat::group::TurnKind::Room | crate::chat::group::TurnKind::Mentioned => TurnSource::Group,
                 // As the same turns in the bot's own chat.
-                crate::chat::group::TurnKind::Report | crate::chat::group::TurnKind::Question => TurnSource::Host,
-                crate::chat::group::TurnKind::Request | crate::chat::group::TurnKind::Reply => TurnSource::Bot,
+                crate::chat::group::TurnKind::Report => TurnSource::Host,
+                crate::chat::group::TurnKind::Exchange => TurnSource::Bot,
                 crate::chat::group::TurnKind::FollowUp => TurnSource::FollowUp,
             }
-        } else if self.reply_hops.is_some() {
+        } else if self.replies.is_some() {
             TurnSource::Bot
         } else {
             self.host_turn.map_or(TurnSource::User, HostTurn::source)

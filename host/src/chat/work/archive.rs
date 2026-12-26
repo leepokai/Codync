@@ -64,7 +64,7 @@ pub(super) fn put(hub: &Hub, bot: &str, old: &[Task], left: &[Task]) -> Result<(
     let rows: Vec<_> = old
         .iter()
         .filter_map(|task| {
-            let data = serde_json::to_string(&Task { report: None, ..task.clone() }).ok()?;
+            let data = serde_json::to_string(&Task { report: None, earlier: Vec::new(), ..task.clone() }).ok()?;
             Some((task.id.clone(), task.thread.clone(), task.ended_at.unwrap_or_else(now_ms), data))
         })
         .collect();

@@ -45,7 +45,7 @@ pub const EACH_TURN: &str = "If this needs more than a few tool calls, don't do 
 (the chat must stay free for the user), then say briefly that it is under way. A question about a \
 task goes to its thread with send_message to thread:<taskId>. So does, first, a change to working work that takes more \
 than a sentence, one the user asked for too: ask how far it is and what the change would touch, then put all of it into \
-the task with one update_task. A one-sentence change, or finished work to go on with, goes straight into update_task.";
+the task with one update_task. A one-sentence change, one that can't wait, or finished work to go on with goes straight into update_task.";
 
 /// How a thread works and ends its task, after its brief.
 const TASK_RULES: &str = "Work until it's done, with the steps the user's own instructions require for it where they \

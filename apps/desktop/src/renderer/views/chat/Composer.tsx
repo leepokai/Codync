@@ -20,6 +20,8 @@ import { replaceOffsets } from './capsule-editor'
 import { BotRunOptions } from './RunOptions'
 import { CommandMenu, MentionMenu, useComposerMenu } from './ComposerMenu'
 import { ComposerAttachment } from './ComposerAttachment'
+import type { ComposerButton } from './call-guard'
+import { useCallGuard } from './use-call-guard'
 import { useComposerFiles } from './use-composer-files'
 import { QuoteRow } from './ChatRows'
 import { useDictation } from './dictation-platform'
@@ -28,8 +30,6 @@ import { mentionSuggestions, returnMentions, withMention } from './mentions'
 import { builtInCommand, capsules as capsulesOf, chatCommands, matching, offeredAt, returnRuns, slashCommands, type SlashCommand } from './slash-commands'
 import { commandInsert, removedCapsule, slashTrigger, type Caret } from './command-capsules'
 import { useSubmitAfterRender, useVoiceShortcut } from './voice-shortcut-keys'
-
-type Trailing = 'interrupt' | 'stop' | 'call' | 'send'
 
 /** Where the box writes in place of the bot's chat: one of the bot's threads, or the one its first message starts. */
 export interface ThreadBox {
@@ -237,7 +237,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   useVoiceShortcut(dictation, draft, submitLater, () => field.current?.focus())
 
   // Beside the dictation bar it sends, and never stops the bot.
-  const trailing: Trailing = isDictating ? 'send' : onInterrupt && !draft && !files.length ? 'interrupt' : working && !draft && !files.length ? 'stop' : onCall && !draft && !files.length ? 'call' : 'send'
+  const trailing: ComposerButton = isDictating ? 'send' : onInterrupt && !draft && !files.length ? 'interrupt' : working && !draft && !files.length ? 'stop' : onCall && !draft && !files.length ? 'call' : 'send'
   const [symbol, label] = ({
     interrupt: ['stop.fill', tr('Interrupt')],
     stop: ['stop.fill', tr('Stop')],
@@ -245,6 +245,13 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
     send: ['arrow.up', tr('Send')],
   } as const)[trailing]
   const enabled = trailing !== 'send' || canSend
+  const presses = useCallGuard(trailing, () => {
+    if (trailing === 'interrupt') onInterrupt?.()
+    else if (trailing === 'stop' && thread) thread.stop?.()
+    else if (trailing === 'stop') store.stop(botId)
+    else if (trailing === 'call') onCall?.()
+    else submit()
+  })
 
   return (
     <VStack>
@@ -335,13 +342,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
               disabled={!enabled}
               aria-label={label}
               title={label}
-              onClick={() => {
-                if (trailing === 'interrupt') onInterrupt?.()
-                else if (trailing === 'stop' && thread) thread.stop?.()
-                else if (trailing === 'stop') store.stop(botId)
-                else if (trailing === 'call') onCall?.()
-                else submit()
-              }}
+              {...presses}
             >
               {(['stop.fill', 'waveform', 'arrow.up'] as const).map((name) => (
                 <span key={name} aria-hidden="true" className={`composer-symbol ${name === symbol ? 'active' : ''}`}>

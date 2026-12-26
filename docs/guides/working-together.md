@@ -26,7 +26,7 @@ Don't ask the other agents whose turn it is on this computer, and don't wait for
 
 A coordinating agent reads the docs before it acts: before briefing another agent or thread, answering a thread's design question or proposing a design, open that area's pages ([docs index](../README.md)) and follow them, and name in the brief the pages it relies on as the thread's source of truth.
 
-Planning a feature (or briefing a thread to build one) starts with a research agent that surveys the code modules and `docs/` pages it touches (code to reuse, current behavior, source-of-truth pages, affected clients and host parts); base the plan on its findings and name those pages and modules in the brief.
+Planning a feature (or briefing a thread to build one) starts with a research agent that surveys the code modules and `docs/` pages it touches (code to reuse, current behavior, source-of-truth pages, affected clients and host parts); base the plan on its findings and name those pages and modules in the brief. A feature that could pass 1,500 changed lines of code is planned as [a list of parts](after-code-change/splitting.md#cutting-a-change), and the brief says that all of them are to be merged.
 
 Doc links are relative to the repo root: from a folder outside the checkout (a Codync bot's own folder), open them under the repo's path.
 

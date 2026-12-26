@@ -4373,5 +4373,8 @@
   "1 more talk": "1 altra conversazione",
   "{count} more talks": "Altre {count} conversazioni",
   "Carries the last round's record": "Con il resoconto del turno precedente",
-  "Carries the last {count} rounds' records": "Con i resoconti degli ultimi {count} turni"
+  "Carries the last {count} rounds' records": "Con i resoconti degli ultimi {count} turni",
+  "$5 free to start": "5 $ gratis per iniziare",
+  "Sign in, or sign up and finish the setup boxd shows.": "Accedi, oppure registrati e completa la configurazione mostrata da boxd.",
+  "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd ti offre 5 $ di utilizzo per iniziare e altri 25 $ quando aggiungi un metodo di pagamento. Una macchina va in sospensione quando i tuoi bot sono inattivi e si riattiva quando scrivi."
 }

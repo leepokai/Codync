@@ -47,7 +47,7 @@ const ROUTINE_LEAD_MS: i64 = 5 * 60_000;
 const WAKE_EARLY_MS: i64 = 60_000;
 const TICK: Duration = Duration::from_secs(30);
 /// While asleep, how often this process (if it still runs) asks the cloud whether the machine was woken.
-const AWAKE_POLL: Duration = Duration::from_secs(3);
+const AWAKE_POLL: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(3) };
 
 pub fn is_managed(store: &Store) -> bool {
     store.kv_get(MANAGED).as_deref() == Some("1")
@@ -151,7 +151,10 @@ fn newer(version: &str, than: &str) -> bool {
 
 /// Background task: on a cloud computer, asks to sleep once it has been idle long enough.
 pub async fn sleep_loop(hub: Arc<Hub>) {
-    let idle = idle_time();
+    sleep_when_idle_for(hub, idle_time()).await;
+}
+
+async fn sleep_when_idle_for(hub: Arc<Hub>, idle: Duration) {
     let started = Instant::now();
     let mut active = Instant::now();
     // The release this process last asked the updater for. Still running here when the cloud names it again, that
@@ -208,9 +211,22 @@ pub async fn sleep_loop(hub: Arc<Hub>) {
                 tracing::debug!("a device is connected; staying awake");
                 active = Instant::now();
             }
-            Err(e) => tracing::warn!(error = format!("{e:#}"), "couldn't ask the cloud to put this computer to sleep"),
+            Err(e) => {
+                tracing::warn!(error = format!("{e:#}"), "couldn't ask the cloud to put this computer to sleep");
+                if outcome == SleepOutcome::Unanswered {
+                    wait_for_wake(&hub, idle).await;
+                    active = Instant::now();
+                }
+            }
         }
     }
+}
+
+/// Whether the machine may have been stopped though the sleep request failed: a provider that stops it at once (boxd)
+/// freezes this process before the cloud's answer arrives, and on waking the request it left open just breaks. The
+/// relay counts this host as asleep all the same, so it has to reconnect. Only a refusal says nothing was stopped.
+fn may_have_slept(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<CloudError>().is_none_or(|refused| refused.status >= 500)
 }
 
 /// Runs while the machine is stopping, and again right after a resume that kept this process. Once the cloud
@@ -315,6 +331,7 @@ fn sleep_outcome(answer: &Result<Option<UpdateOrder>>) -> SleepOutcome {
         Ok(None) => SleepOutcome::Asleep,
         Ok(Some(_)) => SleepOutcome::Update,
         Err(e) if e.downcast_ref::<CloudError>().is_some_and(|c| c.code == "conflict") => SleepOutcome::InUse,
+        Err(e) if may_have_slept(e) => SleepOutcome::Unanswered,
         Err(_) => SleepOutcome::Failed,
     }
 }
@@ -340,7 +357,53 @@ mod tests {
         assert_eq!(sleep_outcome(&Ok(Some(order))), SleepOutcome::Update);
         assert_eq!(sleep_outcome(&refused("conflict")), SleepOutcome::InUse);
         assert_eq!(sleep_outcome(&refused("notFound")), SleepOutcome::Failed);
-        assert_eq!(sleep_outcome(&Err(anyhow::anyhow!("offline"))), SleepOutcome::Failed);
+        assert_eq!(sleep_outcome(&Err(anyhow::anyhow!("offline"))), SleepOutcome::Unanswered);
+    }
+
+    /// A cloud that never answers a sleep request (the machine froze while the answer was on its way), and says the
+    /// machine is starting when asked.
+    async fn stops_before_answering(listener: tokio::net::TcpListener) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut request = [0u8; 4096];
+            let read = socket.read(&mut request).await.unwrap_or(0);
+            if request[..read].starts_with(b"GET") {
+                let body = r#"{"state":"starting"}"#;
+                let head = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close";
+                let answer = format!("{head}\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+                let _ = socket.write_all(answer.as_bytes()).await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_computer_stopped_before_the_cloud_could_answer_reconnects_once_it_wakes() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+        let url = format!("http://{}", listener.local_addr().expect("its address"));
+        tokio::spawn(stops_before_answering(listener));
+        let (hub, dir) = temp_hub();
+        hub.store.kv_set("test_cloud_url", &url).expect("cloud url");
+        set_managed(&hub.store).expect("set");
+        cloud::update_status(&hub, |s| {
+            s.registered = true;
+            s.connected = true;
+        });
+        let mut reconnect = hub.cloud.config.subscribe();
+        let sleeping = tokio::spawn(sleep_when_idle_for(Arc::clone(&hub), Duration::from_millis(100)));
+        tokio::time::timeout(Duration::from_secs(10), reconnect.changed()).await.expect("it reconnects").expect("open");
+        sleeping.abort();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_a_refusal_says_the_computer_was_not_stopped() {
+        let refused = |status| {
+            anyhow::Error::new(CloudError { status, code: "providerUnavailable".into(), message: String::new() })
+        };
+        assert!(may_have_slept(&anyhow::anyhow!("connection reset")));
+        assert!(may_have_slept(&refused(503)), "the provider may have stopped it and failed to say so");
+        assert!(!may_have_slept(&refused(409)));
+        assert!(!may_have_slept(&refused(422)));
     }
 
     #[test]

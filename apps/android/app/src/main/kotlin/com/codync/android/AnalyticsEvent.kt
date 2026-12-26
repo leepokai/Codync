@@ -269,6 +269,13 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("outcome" to outcome.json, "during" to during.json, "engine" to JsonPrimitive(provider?.id ?: "on_device"))
     }
     /**
+     * A press on the message box's Call button that began before Call was there, or just after it took [replaced]'s place: it
+     * started no call (iOS `callPressIgnored`).
+     */
+    data class CallPressIgnored(val replaced: CallReplaced) : AnalyticsEvent("call_press_ignored") {
+        override val properties get() = mapOf("replaced" to replaced.json)
+    }
+    /**
      * Dictation's microphone took [delayMs] to deliver its first sound while the bar already ran: what was said meanwhile
      * was lost (iOS `dictationSoundLate`).
      */
@@ -687,6 +694,8 @@ internal enum class DevServerUse(override val wire: String) : CatalogValue { Ope
 internal enum class DictationOutcome(override val wire: String) : CatalogValue {
     Stopped("stopped"), Sent("sent"), Discarded("discarded"), Paused("paused"), Interrupted("interrupted"), Failed("failed"),
 }
+/** The button Call took the place of, in the message box. */
+internal enum class CallReplaced(override val wire: String) : CatalogValue { Interrupt("interrupt"), Stop("stop"), Send("send") }
 internal enum class DictationPhase(override val wire: String) : CatalogValue { Listening("listening"), Transcribing("transcribing") }
 internal enum class VoiceNoteFailure(override val wire: String) : CatalogValue { Load("load"), Playback("playback") }
 

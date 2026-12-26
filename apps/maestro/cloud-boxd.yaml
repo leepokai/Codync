@@ -1,0 +1,112 @@
+# Computers → Codync Cloud → "+" → boxd: listed with where it runs and what it costs, its steps, its offer and its
+# commands on Connect boxd, and a key boxd refuses says why and is not kept. No real provider: it needs a local cloud
+# whose providers are cloud/test/e2e/provider-stub.ts (CODYNC_PROVIDER_STUB_URL with `npm run cloud:stack`:
+# docs/guides/cloud-computer-testing.md), an account with no provider key, and the phone signed in with
+# `npm run phone-account` and pointed at that cloud, as cloud-waking.yaml says (its launch passes the URL on). An account
+# saves at most 5 keys a minute. Run it apart from `smoke`, whose welcome flow clears the sign-in.
+#   SIMCTL_CHILD_CODYNC_CLOUD_URL=<url> node tools/maestro-run.mjs --flows cloud-boxd.yaml
+# maestro-run: not in CI: needs a local cloud with stand-in providers.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - codync-cloud
+env:
+  REFUSED_KEY: bxd_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+# An account with no computer starts on first-run setup's install page, which it skips to reach the bots.
+- extendedWaitUntil:
+    visible: "(Install Codync.*|Skip|No bots yet|Manage computers|.*Filter conversations.*)"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Install Codync.*"
+    commands:
+      - tapOn: "Continue"
+      - extendedWaitUntil:
+          visible: "Skip"
+          timeout: 10000
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+# The bot list's filter button (Computers, or how many are connected) opens a menu that leads there.
+- runFlow:
+    when:
+      notVisible: "Manage computers"
+    commands:
+      - tapOn: ".*Filter conversations.*"
+- runFlow:
+    when:
+      visible: "Manage computers"
+    commands:
+      - tapOn: "Manage computers"
+# Below the account's computers, each a long card.
+- scrollUntilVisible:
+    element: "New cloud computer"
+    centerElement: true
+    timeout: 60000
+- tapOn: "New cloud computer"
+- extendedWaitUntil:
+    visible: "Provider"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "EU · \\$5 free to start"
+    timeout: 25000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          id: "cloudProvider.boxd"
+- waitForAnimationToEnd
+- takeScreenshot: cloud-boxd-providers
+
+- tapOn: "boxd.*"
+- extendedWaitUntil:
+    visible: "Connect boxd"
+    timeout: 10000
+- assertVisible: "Sign in, or sign up and finish the setup boxd shows."
+- assertVisible: "Create an API key named codync."
+- assertVisible: "Open boxd"
+- assertVisible: "boxd starts you with \\$5 of usage.*"
+- waitForAnimationToEnd
+- takeScreenshot: cloud-boxd-key
+- tapOn: "(boxd API key|bxd_…)"
+- inputText: ${REFUSED_KEY}
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "(This key wasn't accepted|The provider refused this key).*"
+    timeout: 15000
+- assertVisible: "Connect boxd"
+- takeScreenshot: cloud-boxd-refused
+- scrollUntilVisible:
+    element: "Use the command line instead"
+- tapOn: "Use the command line instead"
+- scrollUntilVisible:
+    element: "(?s).*boxd auth keys create codync.*"
+    visibilityPercentage: 25
+
+# Nothing was kept: the row still says what boxd costs, and has no ⋯.
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "EU · \\$5 free to start"
+    timeout: 10000
+- assertNotVisible:
+    text: "More"
+    below: "Provider"
+- tapOn: "Close"
+- extendedWaitUntil:
+    notVisible: "Provider"
+    timeout: 10000

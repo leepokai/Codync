@@ -205,16 +205,18 @@ private fun children(node: Node): List<Node> = buildList {
 private val WholeBoxLimit = 320.dp
 
 /** Text in a well as tall as it needs, up to a limit past which it scrolls and says so: whatever it holds can be read
- *  (iOS `WholeBox`). Settled in the layout itself, so its row doesn't grow once it is drawn. */
+ *  (iOS `WholeBox`). Settled in the layout itself, so its row doesn't grow once it is drawn; by measuring it, as a
+ *  `FlowRow`'s intrinsic height counts too few lines for a value that wraps beside its name. */
 @Composable internal fun WholeBox(fill: Color = Palette.codeBackground, content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
     Layout({
-        Box(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.s10, vertical = Space.s8)) { content() }
+        Box(Modifier.verticalScroll(scroll).padding(horizontal = Space.s10, vertical = Space.s8)) { content() }
         Text(tr("Scroll to see all of it"), Modifier.padding(horizontal = Space.s10, vertical = Space.s6), style = Type.caption, color = Palette.tertiary)
     }, Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.s)).background(fill)) { (text, note), constraints ->
-        val limit = WholeBoxLimit.roundToPx()
-        val whole = text.maxIntrinsicHeight(constraints.maxWidth)
-        val box = text.measure(Constraints.fixed(constraints.maxWidth, minOf(whole, limit)))
-        val more = if (whole > limit) note.measure(constraints.copy(minWidth = 0, minHeight = 0)) else null
+        val width = constraints.maxWidth
+        val box = text.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = WholeBoxLimit.roundToPx()))
+        // What the scroll has left to show, known once its text is measured.
+        val more = if (scroll.maxValue > 0) note.measure(constraints.copy(minWidth = 0, minHeight = 0)) else null
         layout(constraints.maxWidth, box.height + (more?.height ?: 0)) {
             box.place(0, 0)
             more?.place(0, box.height)

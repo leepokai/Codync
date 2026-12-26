@@ -7,7 +7,8 @@ replaced). While `<name>.refusal` exists, every prompt answers `refusal` with th
 `_meta["codebuddy.ai/errorMessage"]`, the way CodeBuddy's CLI reports an error (an empty file: a plain refusal).
 While `<name>.quota` exists, every prompt streams Antigravity's quota notice as text and answers `refusal`.
 While `<name>.agy_quota` exists, every prompt streams `agy acp`'s `\n⚠ Individual quota reached... Resets in 3h50m12s.\n`
-chunk and answers `end_turn`; while `<name>.agy_quota_mid` exists, it edits `a.txt` and streams a progress note first,
+chunk (the file's text in place of its first sentences, when it has any) and answers `end_turn`; while
+`<name>.agy_quota_mid` exists, it edits `a.txt` and streams a progress note first,
 then streams `\n⚠ Individual quota reached... Resets in 3h35m26s.\n` and answers `end_turn`; while `<name>.agy_quota_prose`
 exists, it streams the same chunk in the middle of a reply discussing the bug and answers `end_turn`.
 While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.
@@ -113,7 +114,9 @@ for line in sys.stdin:
                 update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
             send({"id": message["id"], "result": {"stopReason": "refusal"}})
         elif os.path.exists(f"{NAME}.agy_quota"):
-            notice = "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n"
+            with open(f"{NAME}.agy_quota", encoding="utf-8") as f:
+                quota = f.read() or "Individual quota reached. Please upgrade your subscription to increase your limits."
+            notice = f"\n\u26a0 {quota} Resets in 3h50m12s.\n"
             update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": notice}})
             send({"id": message["id"], "result": {"stopReason": "end_turn"}})
         elif os.path.exists(f"{NAME}.agy_quota_mid"):

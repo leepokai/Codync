@@ -209,7 +209,7 @@ pub(crate) enum Unkept {
 pub(crate) enum Tie {
     /// A cloud computer's keeper grants, which end with the host.
     Grants,
-    /// A turn the next host wouldn't resume (a group's, a workflow step's, one under a network rule's ceiling).
+    /// A turn the next host wouldn't resume (a workflow step's, a call's opening).
     NotResumable,
     /// A group turn or a workflow step it answers.
     Request,

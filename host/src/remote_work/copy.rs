@@ -56,8 +56,8 @@ pub async fn run(hub: &Hub, owner: &str, session: &str, args: &Value) -> Value {
     }
     let copier = Copier { hub, caller: computers::caller(hub, owner, session) };
     match copier.copy(&from, &to).await {
-        Ok((files, bytes)) => json!({"content": [{"type": "text",
-            "text": format!("copied {files} file(s), {bytes} bytes, from {} to {}", from.named(), to.named())}]}),
+        Ok(Copied { files, bytes, left_out }) => json!({"content": [{"type": "text", "text": format!(
+            "copied {files} file(s), {bytes} bytes, from {} to {}{left_out}", from.named(), to.named())}]}),
         Err(why) => error(format!("copying {} to {}: {why}", from.named(), to.named())),
     }
 }
@@ -94,6 +94,29 @@ async fn home_op(root: &Path, op: fn(&Fence, &Value) -> Result<Answer, OpError>,
     }
 }
 
+/// What a copy moved, and a sentence on what it left out (empty when it left nothing).
+#[derive(Debug)]
+struct Copied {
+    files: usize,
+    bytes: u64,
+    left_out: String,
+}
+
+/// Tells the agent what `listed` (a `list`'s answer) left out of the folder (a single file leaves nothing out).
+fn left_out(listed: &Value) -> String {
+    let left = &listed["leftOut"];
+    let first: Vec<&str> = left["first"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let count = left["count"].as_u64().unwrap_or(0);
+    if count == 0 {
+        return String::new();
+    }
+    let more = if count > first.len() as u64 { ", …" } else { "" };
+    format!(
+        ". Left out {count} git-ignored entries, links or .git: {}{more}. Copy any you need but .git by its own path",
+        first.join(", ")
+    )
+}
+
 struct Copier<'a> {
     hub: &'a Hub,
     caller: codync_network::Caller,
@@ -105,8 +128,8 @@ impl Copier<'_> {
         calls::ask(self.hub, &row.computer, ask).await.map(|(v, _)| v).map_err(|e| e.to_string())
     }
 
-    /// Copies every file `from` holds to `to`: how many and how many bytes.
-    async fn copy(&self, from: &Place, to: &Place) -> Result<(usize, u64), String> {
+    /// Copies the files `from` lists to `to`.
+    async fn copy(&self, from: &Place, to: &Place) -> Result<Copied, String> {
         let listed = match &from.side {
             Side::Home => home_op(Path::new(&from.path), files::list, json!({"path": from.path})).await?,
             Side::Remote(row) => self.ask(row, Op::List, json!({"path": from.path})).await?,
@@ -139,7 +162,7 @@ impl Copier<'_> {
             sink.finish().await?;
             bytes += sink.offset;
         }
-        Ok((files.len(), bytes))
+        Ok(Copied { files: files.len(), bytes, left_out: left_out(&listed) })
     }
 
     /// Reads file `source` on `from`'s side into `sink`.
@@ -255,8 +278,8 @@ mod tests {
         std::fs::write(from.join("web/index.html"), "<p>hi</p>").expect("written");
         let copier = Copier { hub: &hub, caller: computers::caller(&hub, "lead", "") };
         let place = |p: &Path| Place { side: Side::Home, path: p.to_string_lossy().into_owned() };
-        let (files, bytes) = copier.copy(&place(&from), &place(&to)).await.expect("copied");
-        assert_eq!((files, bytes), (2, big.len() as u64 + 9));
+        let copied = copier.copy(&place(&from), &place(&to)).await.expect("copied");
+        assert_eq!((copied.files, copied.bytes, copied.left_out.as_str()), (2, big.len() as u64 + 9, ""));
         assert_eq!(std::fs::read(to.join("big.bin")).expect("read"), big);
         assert_eq!(std::fs::read_to_string(to.join("web/index.html")).expect("read"), "<p>hi</p>");
         let partial = std::fs::read_dir(&to)
@@ -264,6 +287,23 @@ mod tests {
             .flatten()
             .any(|e| e.file_name().to_string_lossy().contains("codync-copy"));
         assert!(!partial, "no partial file left beside the copy");
+    }
+
+    #[tokio::test]
+    async fn a_copy_of_a_folder_that_isnt_there_fails_instead_of_copying_nothing() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let copier = Copier { hub: &hub, caller: computers::caller(&hub, "lead", "") };
+        let place = |p: &Path| Place { side: Side::Home, path: p.to_string_lossy().into_owned() };
+        let from = folder().join("missing");
+        let why = copier.copy(&place(&from), &place(&folder().join("copy"))).await.expect_err("nothing to copy");
+        assert!(why.contains("missing"), "{why}");
+    }
+
+    #[test]
+    fn a_copy_says_what_it_left_out() {
+        assert_eq!(left_out(&json!({"files": []})), "", "a single file");
+        let said = left_out(&json!({"leftOut": {"count": 3, "first": [".env", "dist"]}}));
+        assert!(said.contains("3 git-ignored entries") && said.contains(".env, dist, …"), "{said}");
     }
 
     #[tokio::test]

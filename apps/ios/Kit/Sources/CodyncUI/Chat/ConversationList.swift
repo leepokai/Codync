@@ -19,10 +19,12 @@ struct ConversationRow {
     }
 }
 
-/// A row to bring to the middle of the list, or to its start when it is taller: each new `step` scrolls to it again (find's next match).
+/// A row to bring to the middle of the list, or to its start when it is taller or read `fromStart`: each new `step`
+/// scrolls to it again (find's next match).
 struct ConversationReveal: Equatable {
     let id: String
     let step: Int
+    var fromStart = false
 }
 
 extension EnvironmentValues {
@@ -104,6 +106,7 @@ private struct ConversationCollection: UIViewRepresentable {
         /// snapshot snaps the pull back.
         private var pulled: CGFloat = 0
         private var refreshing = false
+        private lazy var stutter = ScrollStutterWatch { [weak self] in self?.parent?.rows.last?.isStatus == true }
 
         func makeView() -> ConversationCollectionView {
             let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(80))
@@ -214,10 +217,11 @@ private struct ConversationCollection: UIViewRepresentable {
             // Already where it would be brought (a row by the end can't reach the middle): nothing moves,
             // and a list at the end keeps following.
             let frame = view.layoutAttributesForItem(at: path)?.frame
-            if let frame, abs(view.revealOffset(of: frame) - view.contentOffset.y) < 1 { return }
+            if let frame, abs(view.revealOffset(of: frame, fromStart: reveal.fromStart) - view.contentOffset.y) < 1 { return }
             view.cancelScrollingToEnd()
             setFollowing(false)
-            view.scrollToItem(at: path, at: frame.map(view.revealPosition) ?? .centeredVertically, animated: !reduceMotion)
+            let position = frame.map { view.revealPosition(of: $0, fromStart: reveal.fromStart) } ?? .centeredVertically
+            view.scrollToItem(at: path, at: position, animated: !reduceMotion)
             if reduceMotion { settle() }
         }
 
@@ -254,6 +258,7 @@ private struct ConversationCollection: UIViewRepresentable {
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             view.beginDragging()
+            stutter.begin(scrollView)
             lastOffset = scrollView.contentOffset.y
         }
 
@@ -374,6 +379,8 @@ private struct ConversationCell: View {
 
     var body: some View {
         content
+            // Never less than its words take: given just their height, a rounding error was enough for a text to give up a line.
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Space.s16)
             .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -90,7 +90,7 @@ describe("discovery and sign-in", () => {
     const tools = (await rpc(token, "tools/list")).body.result.tools.map((t: Json) => t.name);
     expect(tools).toEqual([
       "list_computers", "whoami", "list_bots", "send_message", "check_inbox", "set_name", "read_replies", "worker_capabilities", "thread_list", "thread_launch",
-      "thread_wait", "thread_read", "thread_steer", "thread_interrupt", "thread_pending", "routine_list",
+      "thread_update", "thread_wait", "thread_read", "thread_steer", "thread_interrupt", "thread_pending", "routine_list",
       "routine_run", "workflow_list", "workflow_run",
     ]);
     const init2 = (await rpc(token, "initialize", { protocolVersion: "2025-06-18" })).body.result;
@@ -165,7 +165,7 @@ describe("tool calls", () => {
     const laptop = await hostSocket(await owned("user_three", "laptop"));
     await expect.poll(async () => (await callTool(token, "list_computers")).result.computers.filter((c: Json) => c.online).length).toBe(2);
     // A launch never fans out: it would start a thread on every computer.
-    for (const name of ["thread_launch", "thread_send", "thread_steer", "routine_run", "workflow_run", "thread_pending"]) {
+    for (const name of ["thread_launch", "thread_update", "thread_steer", "routine_run", "workflow_run", "thread_pending"]) {
       expect((await callTool(token, name, { message: "x", botId: "b", taskId: "t" })).error).toBe("Say which computer: desk, laptop.");
     }
     const listing = callTool(token, "thread_list");
@@ -239,7 +239,7 @@ describe("mailboxes", () => {
     await answers(ws, { ok: false, error: "b1 isn't open to you" });
     expect((await refused).error).toBe("b1 isn't open to you");
     // Nor is one the old tool would take without an option it doesn't know: it would run with no word of it.
-    for (const option of [{ accessLimit: "read" }, { now: true }, { intent: "resume" }, { clientRequestId: "k" }]) {
+    for (const option of [{ accessLimit: "read" }, { clientRequestId: "k" }]) {
       const dropped = callTool(token, "send_message", { to: "bot:b1", text: "hi", ...option });
       await answers(ws, { ok: false, error: "unknown tool: send_message" });
       expect((await dropped).error).toContain("only for a thread");
@@ -249,30 +249,21 @@ describe("mailboxes", () => {
     await answers(ws, { ok: false, error: "unknown tool: send_message" });
     await answers(ws, { ok: false, error: "unknown tool: message_bot" });
     expect((await older).error).toBe("desk's Codync is too old for send_message: update Codync on desk, then try again.");
-    // A thread, by the bot its list names: with what the old tool called now, and never restarted unasked.
-    const list = { threads: [{ botId: "b1", taskId: "t1", endedAt: null }, { botId: "b1", taskId: "t2", endedAt: 5 }], next: "9" };
-    const thread = callTool(token, "send_message", { to: "thread:t1", text: "hi", now: true, clientRequestId: "k", accessLimit: "ask" });
-    await answers(ws, { ok: false, error: "unknown tool: send_message" });
-    expect(await answers(ws, { ok: true, result: list })).toMatchObject({ tool: "thread_list", args: { limit: 50 } });
+    // New words for a thread's work are its thread_send, which can't rename the thread.
+    const words = { botId: "b1", taskId: "t1", text: "hi", clientRequestId: "k", accessLimit: "ask" };
+    const updated = callTool(token, "thread_update", words);
+    await answers(ws, { ok: false, error: "unknown tool: thread_update" });
     expect(await answers(ws, { ok: true, result: { entryId: "e1" } })).toMatchObject({
       tool: "thread_send", args: { botId: "b1", taskId: "t1", message: "hi", mode: "steer", clientRequestId: "k", accessLimit: "ask" },
     });
-    expect((await thread).result).toEqual({ entryId: "e1" });
-    // An option given as null is one left out, as a newer computer reads it.
-    const blank = callTool(token, "send_message", { to: "thread:t1", text: "hi", replyTo: null, intent: null, now: null });
+    expect((await updated).result).toEqual({ entryId: "e1" });
+    const renamed = callTool(token, "thread_update", { ...words, title: "New" });
+    await answers(ws, { ok: false, error: "unknown tool: thread_update" });
+    expect((await renamed).error).toContain("leave title out");
+    // A question to a thread never goes into its work, the one way such a computer has to it: nothing is sent.
+    const asked = callTool(token, "send_message", { to: "thread:t1", text: "hi" });
     await answers(ws, { ok: false, error: "unknown tool: send_message" });
-    await answers(ws, { ok: true, result: list });
-    expect(await answers(ws, { ok: true, result: { entryId: "e2" } })).toMatchObject({ tool: "thread_send", args: { taskId: "t1", message: "hi" } });
-    expect((await blank).result).toEqual({ entryId: "e2" });
-    const over = callTool(token, "send_message", { to: "thread:t2", text: "hi" });
-    await answers(ws, { ok: false, error: "unknown tool: send_message" });
-    await answers(ws, { ok: true, result: list });
-    expect((await over).error).toContain('intent "resume"');
-    const gone = callTool(token, "send_message", { to: "thread:t3", text: "hi" });
-    await answers(ws, { ok: false, error: "unknown tool: send_message" });
-    await answers(ws, { ok: true, result: list });
-    expect(await answers(ws, { ok: true, result: { threads: [], next: null } })).toMatchObject({ args: { cursor: "9" } });
-    expect((await gone).error).toContain("not_found");
+    expect((await asked).error).toContain("can't be asked something beside its work");
     // Only an agent or a thread has an old form.
     const user = callTool(token, "send_message", { to: "user", text: "hi" });
     await answers(ws, { ok: false, error: "unknown tool: send_message" });

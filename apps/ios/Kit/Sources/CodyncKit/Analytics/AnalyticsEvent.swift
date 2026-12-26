@@ -85,6 +85,12 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text
     /// (once a thread's: its entry carries the thread's id). Where the bubble was; never the text.
     case commandBubbleUnresolved(BubblePlace)
+    /// A picture in a chat took another place than was kept for it, so the rows around it moved: nothing had said its size
+    /// (`unknown`: an older computer's message, the first time this phone shows it), or what had was wrong. Once a picture.
+    case chatPictureMoved(PicturePlace)
+    /// Scrolling a chat stuttered: of the time a scroll ran, the share its frames came late was over what the eye forgives.
+    /// Once per opened chat, with whether its bot worked meanwhile.
+    case chatScrollStuttered(ScrollStutter, working: Bool)
     case switchNoticeTruncated
     /// The bot of the open chat was deleted elsewhere (another device, the computer): the chat closes instead of
     /// staying on as an empty page.
@@ -150,9 +156,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case conversationFindSearched(found: Bool)
     /// A quote at the top of a message was tapped: whether the quoted message was loaded and came into view.
     case quoteOpened(found: Bool)
-    /// A bot-to-bot row in a chat was tapped to open its conversation. `concluded`: it had settled, so it opened at its
-    /// conclusion (in place, with no conversation found).
+    /// A conversation opened from its capsule in a chat. `concluded`: that round had brought a conclusion or an outcome
+    /// (which shows in place, with no conversation found).
     case conversationOpened(found: Bool, concluded: Bool)
+    /// The line that stands for talks which brought nothing, the records a round began with, or the steps that led to an answer was opened.
+    case conversationUnfolded(ConversationFold, count: Int)
     /// A member's line about a task it started in a group was tapped: whether its thread was still there to open.
     case groupTaskOpened(found: Bool)
     /// A routine's line in the chat was tapped; `count`: how many runs it stands for.
@@ -261,6 +269,21 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Whether the box or its saved draft held the rest of a capsule again right after it was taken out.
     public enum ChipOutcome: String, Sendable { case gone, cameBack = "came_back" }
     public enum BubblePlace: String, Sendable { case chat, thread }
+    public enum PicturePlace: String, Sendable { case unknown, wrong }
+    /// How late a scroll's frames came, in milliseconds a second (Apple calls more than 10 critical).
+    public enum ScrollStutter: String, Sendable {
+        case over10 = "over_10", over50 = "over_50"
+
+        /// Nil while there is too little scrolling to say, and for one that was smooth.
+        public init?(late: TimeInterval, of scrolled: TimeInterval) {
+            guard scrolled >= 1 else { return nil }
+            switch late / (scrolled + late) * 1000 {
+            case ..<10: return nil
+            case ..<50: self = .over10
+            default: self = .over50
+            }
+        }
+    }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
         case github, issues, appStore = "app_store", demo, tailscale, privacy, installCommand = "install_command", installLink = "install_link",
@@ -320,6 +343,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
+    public enum ConversationFold: String, Sendable { case talks, records, steps }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
     /// `menu`: the + menu's Plan; `command`: `/plan` picked from the list, or sent bare.
@@ -554,6 +578,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .skillChipRemoved: "skill_chip_removed"
         case .switchNoticeTruncated: "switch_notice_truncated"
         case .commandBubbleUnresolved: "command_bubble_unresolved"
+        case .chatPictureMoved: "chat_picture_moved"
+        case .chatScrollStuttered: "chat_scroll_stuttered"
         case .openChatBotDeleted: "open_chat_bot_deleted"
         case .detailsPageOutOfView: "details_page_out_of_view"
         case .chatScrollUndone: "chat_scroll_undone"
@@ -584,6 +610,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
         case .conversationOpened: "conversation_opened"
+        case .conversationUnfolded: "conversation_unfolded"
         case .groupTaskOpened: "group_task_opened"
         case .routineNoticeOpened: "routine_notice_opened"
         case .routineRunsShown: "routine_runs_shown"
@@ -623,6 +650,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
              .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]
+        case let .conversationUnfolded(what, count): return ["what": .string(what.rawValue), "count": .int(count)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
@@ -687,6 +715,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["place": .string(place.rawValue), "deleted": .string(deleted.rawValue), "outcome": .string(outcome.rawValue)]
         case .switchNoticeTruncated: return [:]
         case let .commandBubbleUnresolved(place): return ["where": .string(place.rawValue)]
+        case let .chatPictureMoved(place): return ["size": .string(place.rawValue)]
+        case let .chatScrollStuttered(stutter, working): return ["late": .string(stutter.rawValue), "working": .bool(working)]
         case let .linkOpened(link), let .linkOpenFailed(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]
         case let .voiceCallQuality(engine, readyMs, reconnects, stuck, failure, searches):

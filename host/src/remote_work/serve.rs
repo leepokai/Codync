@@ -165,6 +165,9 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
             }
         }
         Op::Job => answered(jobs::job(owner, &args).await),
+        Op::Request if !super::requests::is_address_name(&owner.bot) => {
+            Outcome::Refused("bad_name", "a request names the bot it is for by its address name".to_owned())
+        }
         Op::Request => {
             answered(super::requests::request(hub, network, &owner.computer_id, &call.computer, &owner.bot, &args))
         }

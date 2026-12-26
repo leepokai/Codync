@@ -366,6 +366,17 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object CommandBubbleUnresolved : AnalyticsEvent("command_bubble_unresolved") {
         override val properties get() = mapOf("where" to JsonPrimitive("chat"))
     }
+    /** A picture in a chat took another place than was kept for it, so the rows around it moved: nothing had said its size
+     *  (`unknown`: an older computer's message, the first time this phone shows it), or what had was [wrong]. Once a picture
+     *  (iOS `chatPictureMoved`). */
+    data class ChatPictureMoved(val wrong: Boolean) : AnalyticsEvent("chat_picture_moved") {
+        override val properties get() = mapOf("size" to JsonPrimitive(if (wrong) "wrong" else "unknown"))
+    }
+    /** Scrolling a chat stuttered: its frames came late for more of the time than the eye forgives. Once per opened chat, with
+     *  whether its bot worked meanwhile (iOS `chatScrollStuttered`). */
+    data class ChatScrollStuttered(val stutter: ScrollStutter, val working: Boolean) : AnalyticsEvent("chat_scroll_stuttered") {
+        override val properties get() = mapOf("late" to JsonPrimitive(stutter.wire), "working" to JsonPrimitive(working))
+    }
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))
@@ -386,10 +397,15 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
-    /** A tap on a request's row: the conversation between the two bots, [found] false while this phone doesn't have it.
-     *  [concluded]: it had settled, so it opened at its conclusion (in place when not [found]). */
+    /** A tap on a conversation's capsule: [found] false when it has no page here to open. [concluded]: that round had
+     *  brought a conclusion or an outcome (which shows in place when not [found]). */
     data class ConversationOpened(val found: Boolean, val concluded: Boolean) : AnalyticsEvent("conversation_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found), "concluded" to JsonPrimitive(concluded))
+    }
+    /** The line that stands for talks which brought nothing, for the records a round began with or for the steps that led
+     *  to an answer was opened; [count]: how many it stands for (iOS `conversationUnfolded`). */
+    data class ConversationUnfolded(val what: FoldedRows, val count: Int) : AnalyticsEvent("conversation_unfolded") {
+        override val properties get() = mapOf("what" to what.json, "count" to JsonPrimitive(count))
     }
     /** A member's line about a task it started in a group was tapped: whether its thread was still there to open (iOS `groupTaskOpened`). */
     data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
@@ -439,6 +455,8 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply"), Question("question") }
+/** [AnalyticsEvent.ConversationUnfolded]'s `what`. */
+internal enum class FoldedRows(override val wire: String) : CatalogValue { Talks("talks"), Records("records"), Steps("steps") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 
 /** [AnalyticsEvent.PlanUnavailable]'s `at`: the + menu's Plan, or `/plan` picked from the list or sent bare. */

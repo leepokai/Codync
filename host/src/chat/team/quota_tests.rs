@@ -28,13 +28,13 @@ async fn sender_quota_survives_sender_stop_and_frees_on_recipient_stop() {
     f.sending("c");
     let result = ask(&f.hub, "c", "c", "b", "another sender");
     let from_c = result.unwrap();
-    f.until(|| f.ended(&from_c, "completed")).await;
+    f.until(|| f.ended(&from_c, "answered")).await;
     f.stop(&running);
     f.until(|| rounds::count_waiting(&f.hub, "a") == 0 && f.idle("a")).await;
     // The cancelled requests woke a, and its turn for them is over.
     f.sending("a");
     let receipt = f.message("after capacity released").unwrap();
-    f.until(|| f.ended(&receipt, "completed")).await;
+    f.until(|| f.ended(&receipt, "answered")).await;
     assert_eq!(f.prompts().len(), 3);
     f.shutdown().await;
 }

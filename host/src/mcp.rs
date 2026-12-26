@@ -272,6 +272,8 @@ pub(crate) enum ChatOf {
     ThreadSide,
     /// A plan thread (`chat::work::plan`): it calls its plan tools and what reads, nothing else.
     Plan,
+    /// A plan thread's fork on a page: it reads as its thread does, and hands it conclusions.
+    PlanSide,
 }
 
 /// Set as a `chat` server starts for the lead bot (`--lead`): it lists `open_plan`.
@@ -287,7 +289,11 @@ pub async fn serve_chat(bot: String, port: u16, lead: bool) -> Result<()> {
 impl ChatOf {
     /// Whose `chat` server `bot`'s is, as the host's config says (`BotConfig::plan` for a plan thread).
     pub(crate) fn of_config(cfg: &crate::store::BotConfig) -> Self {
-        if cfg.plan { Self::Plan } else { Self::of(&cfg.id) }
+        match (cfg.plan, cfg.is_thread_side()) {
+            (true, true) => Self::PlanSide,
+            (true, false) => Self::Plan,
+            (false, _) => Self::of(&cfg.id),
+        }
     }
 
     pub(crate) fn of(bot: &str) -> Self {
@@ -684,22 +690,32 @@ pub(crate) mod tests {
         {
             assert!(names.iter().any(|n| n == kept), "{kept} missing from {names:?}");
         }
-        for gone in ["react", "save_skill", "add_task", "set_name", "set_fallbacks"] {
+        for gone in ["react", "save_skill", "add_task", "update_task", "steer_task", "set_fallbacks"] {
             assert!(thread_may(ChatOf::Bot, gone), "the chat calls {gone}");
             assert!(!thread_may(ChatOf::Thread, gone), "a thread calls {gone}");
             assert!(!thread_may(ChatOf::Plan, gone), "a plan thread calls {gone}");
         }
+        for named in [ChatOf::Bot, ChatOf::Thread] {
+            assert!(thread_may(named, "set_name"), "a thread names its own work");
+        }
+        assert!(!thread_may(ChatOf::Plan, "set_name"));
         assert!(thread_may(ChatOf::Thread, "send_message"));
         assert!(!thread_may(ChatOf::Plan, "send_message"));
-        assert!(!names.iter().any(|n| matches!(n.as_str(), "ask_chat" | "tell_thread")));
         assert!(!thread_may(ChatOf::Bot, "save_plan"), "a plan thread's tool, refused elsewhere");
         assert!(thread_may(ChatOf::Plan, "save_plan"));
         assert_eq!(ChatOf::of("groupchat-g.b"), ChatOf::Group);
         // A thread's side session acts for no box and doesn't talk as the thread itself (its reply there is its
         // answer).
         assert_eq!(ChatOf::of("groupchat-g.thread-1"), ChatOf::ThreadSide);
-        for gone in ["add_task", "steer_task", "tell_thread", "work_status"] {
+        for gone in ["add_task", "update_task", "steer_task", "set_name", "work_status"] {
             assert!(!thread_may(ChatOf::ThreadSide, gone), "a thread's side session calls {gone}");
+        }
+        // A plan thread's only reads and answers, as the plan thread does.
+        for gone in ["add_task", "update_task", "send_message", "start_dev_server", "send_file", "save_plan"] {
+            assert!(!thread_may(ChatOf::PlanSide, gone), "a plan thread's side session calls {gone}");
+        }
+        for may in ["report_conclusion", "request_decision"] {
+            assert!(thread_may(ChatOf::PlanSide, may), "{may}");
         }
         assert!(!thread_may(ChatOf::Group, crate::chat::work::plan::tools::OPEN));
     }

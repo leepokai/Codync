@@ -47,15 +47,13 @@ onFlowComplete:
           centerElement: true
           timeout: 30000
 # The level picker shows only once notifications are allowed: launchApp's grant doesn't reach a fresh iOS 27 simulator,
-# so the row's own button asks and the system prompt is answered.
+# so the row's own button asks. Maestro's driver answers the system prompt by itself (launchApp allows notifications); a
+# tap of our own on "Allow" lands on the row behind, and its open menu hides the text waited for next.
 - runFlow:
     when:
       visible: "Turn on notifications in Settings"
     commands:
       - tapOn: "Push notifications"
-      - tapOn:
-          text: "Allow"
-          optional: true
 - runFlow:
     when:
       platform: iOS

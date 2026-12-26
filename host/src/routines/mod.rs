@@ -4,7 +4,7 @@ pub use check::{Checked, Folder};
 mod editor;
 pub use editor::{ScheduleDraft, preview as schedule_preview};
 mod follow_up;
-pub use follow_up::{Begun, Cancelled, FollowUp};
+pub use follow_up::{Cancelled, FollowUp};
 pub mod hooks;
 use hooks::Refused;
 mod kept;

@@ -1,6 +1,6 @@
 # Whose words a thread got, and which thread asked the chat (docs/features/work.md, docs/features/mcp-access.md): the
 # question of a delegated thread leaves a row in the bot's chat that opens their conversation, which leads on to the
-# thread, the answer there links back to the named bot, and an outside app's message in its own thread is a quote naming
+# thread, the answer there is a capsule with the bot's name, and an outside app's message in its own thread is a quote naming
 # the app and the level its turn was lowered to, whose card offers no "Always allow". The phone must already be paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes):
 #   node tools/maestro-run.mjs --flows thread-sources.yaml
@@ -35,7 +35,7 @@ onFlowComplete:
     text: "Keep it ${output.run}"
     below: "Chat: Keep it\\?"
 - extendedWaitUntil:
-    visible: ".*From,? ${output.bot.name}.*"
+    visible: ".*${output.bot.name}.*Answered.*"
     timeout: 20000
 - runScript:
     file: thread-sources.js

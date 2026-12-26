@@ -26,7 +26,7 @@ letter carries the level, and the agent's computer refuses it (`remote::message`
   answers with stay whoever said them, however many pages they cross (`conversation::carries`).
 - **This computer's own row** is no part of it, here or in anything else a turn sends on (`Hold::row`): it says how far the
   user's own bots and threads take each other's words, not whose words may go where.
-- **Only a fork's turn on a page tells them apart.** A chat, a thread and a group's fork send on every level they are held
+- **Only a fork's turn on a page, a group's too, tells them apart.** A chat and a thread send on every level they are held
   to.
 - What the fork can read it may also write to that agent, as in an answer it gives it. As in every held turn, its prompt
   says to send no keys or sign-in files (`team::caution`).
@@ -42,7 +42,7 @@ What a bot's chat asked may come back held. Its fork reads that answer, and the 
 at once: when the second is there, or can't come any more (`ForHome::AskedOn`). No round waits for that, since such an
 agent reads its mail when it does: the next one takes along what is owed (`SideState::owed`).
 
-- What the fork hands on with `report_conclusion` goes home as its round ends, in place of that round's answers.
+- What the fork hands on with `report_conclusion` goes home at once, in place of that round's answers.
 - Only what it asked on about waits: the last answer it read for its chat in a round, when it asks anyone anything after
   that (`SideState::asks_on`). Another answer, or a report on work, goes home as its round ends, and Stop brings home all
   that is owed by then.

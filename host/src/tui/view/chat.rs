@@ -56,7 +56,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     } else {
         (r.width / 3).min(sx.saturating_sub(x + 4))
     };
-    x = put(buf, x + 3, r.y, name_room, &title(app, &b, usize::from(name_room)), t.bold) + 2;
+    x = put(buf, x + 3, r.y, name_room, &title(&b, usize::from(name_room)), t.bold) + 2;
     // A server's name gets what the bot's leaves of the header (a conversation, which takes all of it, has no servers).
     sx = super::dev_servers::in_header(buf, r, x, sx, app, &b);
     let room = sx.saturating_sub(x + 2);
@@ -271,7 +271,7 @@ fn prompt(app: &App, b: &Bot, width: u16) -> Vec<String> {
         let asks = if app.reply.is_some() {
             tr("Reply…").into_owned()
         } else if b.group {
-            tr("Ask everyone · @ to ask one bot").into_owned()
+            tr("Message · @ to pick, @all to ask everyone").into_owned()
         } else {
             l10n::fill(&tr("Message {name}…"), &[("name", &b.name)])
         };
@@ -669,15 +669,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_conversations_two_sides_get_as_much_room_each() {
+    async fn a_conversations_sides_get_as_much_room_each() {
         use crate::tui::app::{Msg, test_app};
         use serde_json::json;
         let mut app = test_app();
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "An old name", "kind": "group",
-            "members": ["t1", "t2"], "conversation": {"counterparts": {"t2": "Remove the full conversation", "t1": "Docs"}}}})));
-        let named = |room| title(&app, &app.bots["c"], room);
+            "members": ["t1", "t2"], "conversation": {"sides": [
+                {"id": "t1", "name": "Remove the full conversation"}, {"id": "t2", "name": "Docs"}]}}})));
+        let named = |room| title(&app.bots["c"], room);
         assert_eq!(named(60), "Remove the full conversation ⇄ Docs");
         assert_eq!(named(20), "Remove the f… ⇄ Docs", "a short name leaves the rest to the other");
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "An old name", "kind": "group",
+            "members": ["a", "b", "d"], "conversation": {"sides": [{"id": "a", "name": "Release planning"},
+                {"id": "b", "name": "Bo"}, {"id": "d", "name": "Documentation"}]}}})));
+        let named = |room| title(&app.bots["c"], room);
+        assert_eq!(named(60), "Release planning ⇄ Bo ⇄ Documentation");
+        assert_eq!(named(26), "Release … ⇄ Bo ⇄ Document…");
     }
 
     #[test]

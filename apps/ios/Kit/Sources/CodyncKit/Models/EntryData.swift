@@ -35,7 +35,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var final: Bool?
     /// user: queued | sent | cancelled | failed, and before the computer has it: sending | waiting (in the relay) | held (on this phone) | delivering · tool: pending | in_progress | completed | failed · permission: pending | answered | cancelled | expired
     public var status: String?
-    /// user: taken back while it waited (`unqueue`): it never went out, and no view reads it (`Entry.isShown`).
+    /// user: taken back while it waited (`unqueue`), so it never went out. notice: a capsule that moved on from here. No
+    /// view reads either (`Entry.isShown`).
     public var removed: Bool?
     /// user: a queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait.
     public var steering: Bool?
@@ -71,6 +72,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var recommended: Int?
     /// decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too.
     public var ownWords: Bool?
+    /// decision: a bot's side put it up in a conversation. In the bot's own chat it is the copy of that card.
+    public var page: CardPage?
     /// decision: the computer asks it itself (a plan's card): its choices, and its question up to the first blank line, are
     /// Codync's words, not a bot's. user: the computer wrote its text (a connection's setup is done).
     public var ours: Bool?
@@ -92,9 +95,18 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var entries: [PlanItem]?
     /// notice: info | error
     public var style: String?
-    /// notice: a request between two bots, opening their conversation.
-    public var conversationAnchor: String?
+    /// notice, and what the host put in a thread: a round of a conversation, or work handed out (`Entry.conversationLink`).
     public var conversation: ConversationLink?
+    /// The entry of its page a capsule opens at: its round's divider.
+    public var conversationAnchor: String?
+    /// agent in a group or a conversation: whom it asks there, each with how it stands.
+    public var request: AskRequest?
+    /// agent in a group: written in the bot's own chat, not in a turn there.
+    public var fromChat: Bool?
+    /// notice in a conversation: where a round of it begins.
+    public var round: RoundInfo?
+    /// notice in a conversation: what a side of it handed on.
+    public var conclusion: Conclusion?
     public var heading: String?
     /// The bot that wrote it (a group shows who spoke).
     public var author: String?
@@ -121,16 +133,12 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var from: String?
     /// user, in a thread: the thread that sent it.
     public var fromThread: ThreadSender?
-    /// user, in a thread: the chat passed it on.
+    /// user, in a thread: the chat passed it on, or an answer to what the thread asked came back.
     public var relay: Bool?
-    /// user, in a thread: another bot's answer to what the thread asked it.
-    public var botReply: Bool?
     /// user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); nil when it wasn't.
     public var held: String?
-    /// notice: what a conversation settled on.
-    public var conclusion: Conclusion?
+    /// agent in a conversation: long enough to fold.
     public var foldable: Bool?
-    public var reports: [RoundReport]?
     /// notice: what was said on a realtime call, oldest first.
     public var transcript: [CallLine]?
     /// agent: an artifact card, the bot's artifact as published then (the newest version shows).
@@ -301,11 +309,23 @@ public struct Attachment: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var size: Int64
+    /// A picture's size in pixels as it shows; missing from other files, and from an older computer.
+    public var width: Int?
+    public var height: Int?
 
-    public init(id: String, name: String, size: Int64) {
+    public init(id: String, name: String, size: Int64, width: Int? = nil, height: Int? = nil) {
         self.id = id
         self.name = name
         self.size = size
+        self.width = width
+        self.height = height
+    }
+
+    /// A file on its way out, as the message shows it until the computer's copy comes.
+    public init(_ file: OutgoingFile) {
+        let pixels = Self.isImage(file.name) ? ImageData.size(of: file.data) : nil
+        self.init(id: file.id.uuidString, name: file.name, size: file.byteCount,
+                  width: pixels.map { Int($0.width) }, height: pixels.map { Int($0.height) })
     }
 
     public var isImage: Bool { Self.isImage(name) }
@@ -365,6 +385,12 @@ public extension EntryData {
 
     /// A choice card's status; nil for a value this app doesn't know.
     var decisionStatus: DecisionStatus? { status.flatMap(DecisionStatus.init(rawValue:)) }
+}
+
+/// The conversation a choice card is of: `name` is whom it is with, on the copy in the bot's own chat alone.
+public struct CardPage: Codable, Hashable, Sendable {
+    public var id: String
+    public var name: String?
 }
 
 /// The thread that sent a message to another thread of its bot: its task's id and title.

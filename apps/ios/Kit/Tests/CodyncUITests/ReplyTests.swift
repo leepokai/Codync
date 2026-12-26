@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import CodyncKit
 @testable import CodyncUI
 
@@ -89,9 +91,29 @@ private func message(_ id: String, kind: String, final: Bool? = nil, text: Strin
     #expect(menu.inViewer(reactions: reactions) {}.textItems().map(\.title) == ["Copy", "Reply"])
 }
 
-@Test func selectTextGoesWhereReplyDoesOnAMessageWithTextOfItsOwn() {
+/// A chat's rows can't be selected in place, so the menu is the one way to a part of a message: also of one that takes no
+/// reply (a thread's, one that didn't go, any while the app or the computer needs an update).
+@MainActor @Test func everyMessageWithTextOffersSelectTextAlsoWhereItTakesNoReply() {
     let answer = message("a", kind: "agent", final: true)
-    #expect(MessageMenu.offersSelectText(answer, replyable: true))
-    #expect(!MessageMenu.offersSelectText(answer, replyable: false))
-    #expect(!MessageMenu.offersSelectText(message("f", kind: "user", text: " \n"), replyable: true), "files only")
+    let reactions = ReactionPick(emoji: [], chosen: []) { _ in }
+    let menu = MessageMenu.of(answer, reactions: reactions, reply: nil, selectText: {})
+    #expect(menu.textItems().map(\.title) == ["Copy", "Select Text"])
+    #expect(!MessageMenu.offersSelectText(message("f", kind: "user", text: " \n")), "files only")
+}
+
+@MainActor private func textView(in view: UIView) -> UITextView? {
+    view as? UITextView ?? view.subviews.lazy.compactMap { textView(in: $0) }.first
+}
+
+/// Select Text holds the whole message as written: code and tables, which the row shows in boxes of their own, too.
+@MainActor @Test func selectTextReachesCodeAndTables() {
+    let text = "Run it:\n\n```sh\nmake all\n```\n\n| Step | Time |\n| --- | --- |\n| Build | 2 min |"
+    let host = UIHostingController(rootView: SelectTextSheet(text: text, reply: nil))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 700))
+    window.rootViewController = host
+    window.isHidden = false
+    host.view.layoutIfNeeded()
+    let shown = textView(in: host.view)
+    #expect(shown?.text == text)
+    #expect(shown?.isSelectable == true)
 }

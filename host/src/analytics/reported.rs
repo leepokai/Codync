@@ -686,6 +686,7 @@ pub enum AppUpdateError {
 #[serde(rename_all = "snake_case")]
 pub enum SshProblem {
     Unreachable,
+    TunnelSilent,
     HostMissing,
     NotInstalled,
     #[serde(other)]
@@ -1832,6 +1833,10 @@ mod tests {
             (json!({"event": "chat_window_page_short", "app": "desktop"}), Event::ChatWindowPageShort),
             (
                 json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "unreachable"}),
+                Event::SshConnectProblem,
+            ),
+            (
+                json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "tunnel_silent"}),
                 Event::SshConnectProblem,
             ),
             (

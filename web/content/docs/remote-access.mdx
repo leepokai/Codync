@@ -157,7 +157,7 @@ The host puts these URLs first in the pairing code and sends its current address
 
 ## SSH computers in the desktop app
 
-The desktop app on macOS, Linux and Windows can also run bots on another computer you reach with SSH, such as a Linux server or a Mac mini. Open the **Computers** page, and under **Over SSH** choose **Add SSH computer**. The other computer needs `codync-host` installed. Codync opens an SSH tunnel to that computer's host using your SSH config and keys (or ssh-agent); your keys stay on the computer running the desktop app. On the first connection, check the host key fingerprint, then choose **Trust and connect**.
+The desktop app on macOS, Linux and Windows can also run bots on another computer you reach with SSH, such as a Linux server or a Mac mini. Open the **Computers** page, and under **Over SSH** choose **Add SSH computer**. The other computer needs `codync-host` installed. Codync opens an SSH tunnel to that computer's host using your SSH config and keys (or ssh-agent); your keys stay on the computer running the desktop app. A computer behind a jump host (`ProxyJump` in your SSH config) works too; over a slow link, connecting can take up to a minute. On the first connection, check the host key fingerprint, then choose **Trust and connect**.
 
 On Windows, enable **OpenSSH Client** in **Windows Settings → Optional features** if it is missing. Codync uses Windows' native OpenSSH tools and your Windows SSH config and agent.
 

@@ -134,7 +134,7 @@ export default async function ({ agent, approval, output, args }) {
 
 `agent` takes a bot id, a prompt, and an optional object (`label`, `phase`, `schema`). At most 100 calls. `parallel` and `pipeline` take at most 64 items. A pipeline has at most 8 stages. The schema is a subset: object, array, string, number, boolean, null, plus `enum` and `items`.
 
-Taken from dynamic workflows: the orchestration itself does not spend a model call; `meta` is a literal; an agent output can carry a schema; `parallel` is a barrier; `pipeline` streams items through stages; a replay returns a finished `agent()` from the cache. Judgment stays in the bot's prompt. Order, preconditions and the stop rule stay in the host.
+Taken from dynamic workflows: the orchestration itself does not spend a model call; `meta` is a literal; an agent output can carry a schema; `parallel` is a barrier; `pipeline` takes items through stages, all of them through one before the next; a replay returns a finished `agent()` from the cache. Judgment stays in the bot's prompt. Order, preconditions and the stop rule stay in the host.
 
 Not taken: renaming the trigger command, an orchestrator model turn, `Date.now`, `Math.random`, reading files, starting processes, network access, a failed `agent()` becoming `null` so the script continues, 1000 calls in one run, 4096 items in one `parallel`, a `budget` object, `isolation: "worktree"`, and `workflow()` inside a script.
 

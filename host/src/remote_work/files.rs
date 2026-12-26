@@ -114,6 +114,11 @@ impl<'a> Fence<'a> {
     pub(super) fn keeps(&self, folder: &Path, found: &Path) -> bool {
         paths::still_inside(self.grant, folder, &self.private, found)
     }
+
+    /// Whether `found` is, or leads to, one of this computer's private places.
+    fn hides(&self, found: &Path) -> bool {
+        self.private.holds(&paths::real(found), &self.grant.made)
+    }
 }
 
 fn text(args: &Value, key: &str) -> Result<String> {
@@ -428,9 +433,9 @@ fn left_out(fence: &Fence, folder: &Path, root: &Path, seen: &HashSet<PathBuf>) 
         for entry in std::fs::read_dir(dir).with_context(|| format!("can't read {}", shown(dir)))? {
             let entry = entry?;
             let path = entry.path();
-            // A link is named by itself, wherever it leads: nothing behind it was read.
-            let link = entry.file_type()?.is_symlink();
-            if !seen.contains(&path) && (link || fence.keeps(folder, &path)) {
+            // A link out of the folder is named too (nothing behind it was read), but not one to a private place.
+            let named = if entry.file_type()?.is_symlink() { !fence.hides(&path) } else { fence.keeps(folder, &path) };
+            if named && !seen.contains(&path) {
                 left.push(relative(root, &path));
             }
         }
@@ -457,8 +462,12 @@ pub fn list(fence: &Fence, args: &Value) -> Result<Answer, OpError> {
         }
         let is_file = entry.file_type().is_some_and(|t| t.is_file());
         let path = entry.into_path();
+        // A private folder isn't seen, so nothing in it is named either.
+        if !fence.keeps(&at.folder, &path) {
+            continue;
+        }
         seen.insert(path.clone());
-        if !is_file || !fence.keeps(&at.folder, &path) {
+        if !is_file {
             continue;
         }
         let size = std::fs::metadata(&path).with_context(|| format!("can't read {}", shown(&path)))?.len();

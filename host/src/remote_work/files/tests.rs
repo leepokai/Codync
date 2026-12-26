@@ -203,6 +203,23 @@ fn a_copy_names_what_it_leaves_out_of_a_folder() {
     assert_eq!(built["leftOut"]["count"], 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_copy_never_names_a_link_in_a_private_folder_or_to_one() {
+    let f = Folder::new();
+    let grant = f.grant();
+    f.put("home/a.txt", "a");
+    f.put("home/keys/id", "secret");
+    let link = |to: &str, at: &str| std::os::unix::fs::symlink(f.0.join(to), f.0.join(at)).expect("linked");
+    link("home/a.txt", "home/keys/work-account");
+    link("home/keys", "home/my-keys");
+    link("home/a.txt", "home/b.txt");
+    let fence = Fence { grant: &grant, private: Private(vec![f.0.join("home/keys")]) };
+    let listed = list(&fence, &json!({"path": f.path("home")})).expect("list").result;
+    assert_eq!(listed["files"], json!([{"path": "a.txt", "size": 1}]));
+    assert_eq!(listed["leftOut"], json!({"count": 1, "first": ["b.txt"]}));
+}
+
 #[test]
 fn a_copy_of_what_cant_be_read_whole_fails() {
     let f = Folder::new();

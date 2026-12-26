@@ -39,5 +39,5 @@ window is known. Half of that when the chat's own recap goes too: a thread that 
 its work. A fork reads the chat's whole context, most of it from the prompt cache. `handoff_carried` counts them as
 `kind: chat`.
 
-It is told once: a compaction may drop it. Each side of a two-sided conversation opens a new session in every
-[round](../conversations.md#rounds), so there each round pays for it again.
+It is told once: a compaction may drop it. Each side of a conversation, a group's members too, opens a new session in
+every [round](../conversations.md#rounds), so there each round pays for it again.

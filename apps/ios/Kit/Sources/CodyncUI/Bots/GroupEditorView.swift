@@ -100,7 +100,7 @@ public struct GroupEditorView: View {
                             }
                             .buttonStyle(PressScale())
                         }
-                        Text(L10n.tr("Everyone answers in turn unless you @mention someone."))
+                        Text(L10n.tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."))
                             .font(.caption)
                             .foregroundStyle(Palette.tertiary)
                             .padding(.top, Space.s10)

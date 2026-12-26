@@ -8,7 +8,7 @@
 import type { Answer } from "../host-calls";
 import { accountDeleted, assistantView, register, rename, type AssistantRow } from "../assistant-clients";
 import { verifyAssistant } from "../auth";
-import { type Call, current, forOldHost, THREAD_SEND, threadForOldHost } from "./assistant-renamed";
+import { type Call, current, forOldHost, THREAD_SEND } from "./assistant-renamed";
 import * as tasks from "./assistant-tasks";
 import type { Computer } from "./assistant-tasks";
 import { ALL_TOOLS, type Assistant, FAN_OUT, INBOX_WAIT_MAX_SECS } from "./assistant-tools";
@@ -36,7 +36,8 @@ const INSTRUCTIONS =
   "can take minutes: after messaging one, tell the user what you asked for and call check_inbox when they come back " +
   "or ask, instead of waiting in a loop. Every result says how many letters wait for you (unread). To run a coding agent yourself, " +
   "call worker_capabilities (what the user lets you do on that computer: Auto unless they changed it there), " +
-  "then thread_launch, thread_wait and thread_read. When your client handles MCP tasks, starting work answers with a " +
+  "then thread_launch, thread_wait and thread_read, send_message (to thread:<taskId>) to ask it something, and " +
+  "thread_update to change its work. When your client handles MCP tasks, starting work answers with a " +
   "task your client follows, so you needn't wait in a loop. Approvals are always the user's, in Codync. These calls pass " +
   "through the Codync cloud, which can read them: they are not end-to-end encrypted.";
 
@@ -314,7 +315,7 @@ async function ask(
   const unknown = (a: Answer, name: string) => !a.ok && !!a.error?.startsWith(`unknown tool: ${name}`);
   let a = await call({ tool, args });
   // Asked again under the tool's old name: a computer that doesn't know the tool has done nothing with the call.
-  const old = unknown(a, tool) ? forOldHost(tool, args) ?? (await threadForOldHost(tool, args, call)) : null;
+  const old = unknown(a, tool) ? forOldHost(tool, args) : null;
   if (old && "refused" in old) throw new ToolError(old.refused);
   if (old) a = await call(old);
   // A task is named for the client with its computer, so the task methods find their way back.

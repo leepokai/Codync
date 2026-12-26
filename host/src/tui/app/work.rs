@@ -84,6 +84,8 @@ pub struct WorkTask {
     pub wait_agent: Option<String>,
     /// It gave way to another task once, and starts again from its brief.
     pub cut_in: bool,
+    /// How often something was said about it since it was handed out.
+    pub later: usize,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
     /// What its thread reported, or why it failed.
@@ -280,6 +282,7 @@ impl WorkTask {
             wait: Wait::deserialize(&v["wait"]).ok(),
             wait_agent: v["wait"]["agent"].as_str().filter(|a| !a.is_empty()).map(str::to_owned),
             cut_in: v["cutIn"] == true,
+            later: v["later"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or_default(),
             started_at: v["startedAt"].as_i64(),
             ended_at: v["endedAt"].as_i64(),
             result: text("result"),

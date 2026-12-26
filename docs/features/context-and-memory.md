@@ -689,7 +689,8 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
   the bot (`from: voice`) are context only ([voice call](voice-call.md#the-call-on-the-host)). In a group room, the
   user's words feed each member's dreaming (add-only, as from any turn outside its own chat; `Store::conversation_since`
   reads the member's groups), with the member's own replies there as context; teammates' replies don't.
-- `search_history` covers the bot's own chat, not group chats it took part in; a thread's covers its own messages too,
+- `search_history` covers the bot's own chat, or with `where` (a record's address, `group:<id>`) a conversation or group
+  it is in ([records](conversations/records.md)); a thread's covers its own messages too,
   never another thread's ([work](work.md#memory)). It finds messages by words, or
   reads back from a message id (`from`, then each page's `next`), and says who wrote each: `you`, `user`, `host` for
   what Codync wrote in the user's place (a thread's brief among it), `app` for an [outside app's](mcp-access.md)

@@ -141,7 +141,8 @@ impl DetailsPage {
 /// What a key does to the task on a row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WorkAct {
-    /// Its thread's transcript; for one that needs the user, the chat at its card.
+    /// Its thread's transcript; for one that needs the user, the chat at its card; for one no thread took, what it was
+    /// given.
     Open,
     Stop,
     First,
@@ -197,7 +198,7 @@ impl WorkAct {
             (Self::Open, DetailRow::Plan(task)) => task.thread.is_some(),
             (Self::Stop, DetailRow::Plan(task)) => task.status.live(),
             (Self::Drop, DetailRow::Plan(task)) => task.status.ended(),
-            (Self::Open, DetailRow::GroupChat(_))
+            (Self::Open, DetailRow::GroupChat(_) | DetailRow::Waiting(..))
             | (Self::Stop, DetailRow::Thread(_))
             | (Self::Drop, DetailRow::Waiting(..) | DetailRow::Recent(_)) => true,
             (Self::First, DetailRow::Waiting(place, _)) => *place > 1,
@@ -323,6 +324,9 @@ impl App {
         }
         self.overlays.push(page);
         match act {
+            WorkAct::Open if task.status == WorkStatus::Waiting && task.thread.is_none() => {
+                self.open_task_words(bot, task);
+            }
             WorkAct::Open => self.open_thread(bot, task),
             WorkAct::Stop => self.confirm_stop(bot.to_owned(), task),
             WorkAct::UsageSetting => {
@@ -610,9 +614,17 @@ pub(in crate::tui) mod tests {
         };
         assert_eq!(acts(&DetailRow::Thread(&working), true), [Open, Stop]);
         assert_eq!(acts(&DetailRow::Thread(&asks), false), [Open, Stop]);
-        assert_eq!(acts(&DetailRow::Waiting(1, &waiting), true), [CutIn, Drop], "first in line, every thread busy");
-        assert_eq!(acts(&DetailRow::Waiting(1, &waiting), false), [Drop], "a thread is free: it starts by itself");
-        assert_eq!(acts(&DetailRow::Waiting(2, &waiting), true), [First, Drop], "only the first cuts in");
+        assert_eq!(
+            acts(&DetailRow::Waiting(1, &waiting), true),
+            [Open, CutIn, Drop],
+            "first in line, every thread busy"
+        );
+        assert_eq!(
+            acts(&DetailRow::Waiting(1, &waiting), false),
+            [Open, Drop],
+            "a thread is free: it starts by itself"
+        );
+        assert_eq!(acts(&DetailRow::Waiting(2, &waiting), true), [Open, First, Drop], "only the first cuts in");
         assert_eq!(acts(&DetailRow::Recent(&done), true), [Open, Drop]);
         assert_eq!(acts(&DetailRow::Recent(&failed), true), [Drop, Retry], "no thread took it: nothing to open");
         assert_eq!(acts(&DetailRow::Recent(&stopped), true), [Open, Drop, Retry]);
@@ -632,7 +644,7 @@ pub(in crate::tui) mod tests {
 
         assert_eq!(
             WorkAct::keys(&DetailRow::Waiting(2, &waiting), Offers { cut_in: true, usage_guard: true }),
-            ["F first", "D drop"]
+            ["↵ open", "F first", "D drop"]
         );
         assert_eq!(
             WorkAct::keys(&DetailRow::Thread(&working), Offers { cut_in: true, usage_guard: true }),
@@ -663,24 +675,24 @@ pub(in crate::tui) mod tests {
         assert_eq!(waiting.line(), "Waiting: Claude Code usage near limit");
         let row = DetailRow::Waiting(1, &waiting);
         let offers = Offers::of(app.bots.get("a"));
-        assert_eq!(WorkAct::keys(&row, offers), ["S start anyway", "U slow down near usage limit", "D drop"]);
+        assert_eq!(WorkAct::keys(&row, offers), ["↵ open", "S start anyway", "U slow down near usage limit", "D drop"]);
         // Behind another, it may still go first.
         let second = DetailRow::Waiting(2, &waiting);
         assert_eq!(
             WorkAct::keys(&second, offers),
-            ["S start anyway", "U slow down near usage limit", "F first", "D drop"]
+            ["↵ open", "S start anyway", "U slow down near usage limit", "F first", "D drop"]
         );
         // One that gave way earlier (`cutIn`) and now waits for usage offers the same.
         let mut gave_way = waiting.clone();
         gave_way.cut_in = true;
         assert_eq!(
-            WorkAct::keys(&DetailRow::Waiting(1, &gave_way), offers)[..2],
-            ["S start anyway", "U slow down near usage limit"]
+            WorkAct::keys(&DetailRow::Waiting(1, &gave_way), offers)[..3],
+            ["↵ open", "S start anyway", "U slow down near usage limit"]
         );
         // An older host has no Start anyway (its cut-in would close a thread) and no setting to open.
         let old = Offers { usage_guard: false, ..offers };
-        assert_eq!(WorkAct::keys(&row, old), ["D drop"]);
-        assert_eq!(WorkAct::keys(&second, old), ["F first", "D drop"]);
+        assert_eq!(WorkAct::keys(&row, old), ["↵ open", "D drop"]);
+        assert_eq!(WorkAct::keys(&second, old), ["↵ open", "F first", "D drop"]);
         assert_eq!(WorkAct::method(WorkAct::StartAnyway), Some("workStartAnyway"));
         details(&mut app);
         pick(&mut app, "q");

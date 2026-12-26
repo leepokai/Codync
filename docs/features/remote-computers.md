@@ -137,7 +137,12 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
   and every job it started with the sandbox off stops when the sandbox is turned back on.
   Cancelling the tool stops the command; a lost connection leaves it running as a job.
 - **Copy** (`remote_copy`): a file or folder between this computer and another, or two others, in 160 KiB pieces (at
-  most 2 GiB and 20 000 files a copy, 30 minutes); written beside the target and renamed into place when whole.
+  most 2 GiB and 20 000 files a copy, 30 minutes); written beside the target and renamed into place when whole. A
+  folder's git-ignored entries, links and `.git` are left out and the answer names the first 20 (each copies by its own
+  path, but for `.git` and, on another computer, a link leading out of the granted folders); Codync's data and the
+  user's credentials, with any link in or to them, and empty folders in it are left out unnamed. A source that is
+  missing or can't be read whole fails the copy. One that fails partway (a file that can't be read, or that the target
+  refuses) keeps the files already copied.
 
 ### What the agent is told
 

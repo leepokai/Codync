@@ -31,7 +31,7 @@ WORDS = ("amber basin cedar delta ember fjord grove harbor inlet jetty kiln ledg
 # No memory pass over what they are given to read here.
 QUIET = {**BARE, "dreamIdleMinutes": 1440, "dreamBatch": 100}
 # Work that is done stays done: its thread's fork answers, not the thread.
-ASK_THREAD = ("Ask that thread with send_message {what}. Its work is done and stays done: leave out intent, so that it only "
+ASK_THREAD = ("Ask that thread with send_message {what}. Its work is done and stays done: it only "
               "answers from what it knows. Tell me once it answered.")
 ASK = "What is the code word of part 2? Answer with the word alone, and do not look anything up."
 

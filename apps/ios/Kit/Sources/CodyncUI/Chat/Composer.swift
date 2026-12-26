@@ -105,7 +105,7 @@ struct Composer: View {
         if thread != nil { return L10n.tr("Message this thread") }
         if let artifact { return Self.placeholder(about: artifact) }
         if replyingTo != nil { return L10n.tr("Reply…") }
-        if bot?.isGroup == true { return L10n.tr("Ask everyone · @ to ask one bot") }
+        if bot?.isGroup == true { return L10n.tr("Message · @ to pick") }
         let key = working ? "Queue a message for {name}" : "Ask {name}"
         return L10n.tr(key).replacingOccurrences(of: "{name}", with: name)
     }

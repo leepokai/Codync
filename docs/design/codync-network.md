@@ -144,7 +144,11 @@ optional.
 ## Addresses
 
 - `agent@computer`, like an email or SSH address. A bare name finds the nearest bot (this computer first); a taken
-  computer name gets a number (`desk-2`); a bot's address name is never reused for another bot.
+  computer name gets a number (`desk-2`); a bot's address name is never
+  reused for another bot.
+- Rules go by a computer's name, so the computer that admits one gives it a name no other computer joined under in its
+  copy of the roster, removed ones included (`Roster::free_name`). A name is 1–40 bytes of visible characters, without
+  spaces, `/`, `@` or `.`, and is never `*`, which a rule reads as every computer (`check_name`).
 - A computer can be in several networks; the `.network` suffix names one (`reviewer@desk.home`), the way a DNS
   search domain resolves short names: a short address is taken where only one network has it.
 

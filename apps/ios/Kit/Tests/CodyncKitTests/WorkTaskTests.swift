@@ -84,9 +84,9 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     }
 
     @Test func aBotCarriesItsWork() throws {
-        let work = try bot(#","work":[{"id":"i1","title":"Fix login","status":"needsYou","activity":"Reading","thread":"thread-1","wait":null,"cutIn":false,"createdAt":1,"startedAt":5,"endedAt":null,"result":""},{"id":"i2","title":"Docs","status":"waiting","activity":"","thread":null,"wait":{"kind":"behind","ahead":2},"cutIn":true,"createdAt":2},{"id":"i3","title":"CI","status":"failed","thread":"thread-2","createdAt":3,"startedAt":10,"endedAt":70,"result":"No network"}]"#).work
+        let work = try bot(#","work":[{"id":"i1","title":"Fix login","status":"needsYou","activity":"Reading","thread":"thread-1","wait":null,"cutIn":false,"createdAt":1,"startedAt":5,"activeSince":8,"endedAt":null,"result":""},{"id":"i2","title":"Docs","status":"waiting","activity":"","thread":null,"wait":{"kind":"behind","ahead":2},"cutIn":true,"createdAt":2},{"id":"i3","title":"CI","status":"failed","thread":"thread-2","createdAt":3,"startedAt":10,"endedAt":70,"result":"No network"}]"#).work
         #expect(work == [
-            WorkTask(id: "i1", title: "Fix login", status: .needsYou, activity: "Reading", thread: "thread-1", createdAt: 1, startedAt: 5),
+            WorkTask(id: "i1", title: "Fix login", status: .needsYou, activity: "Reading", thread: "thread-1", createdAt: 1, startedAt: 5, activeSince: 8),
             WorkTask(id: "i2", title: "Docs", status: .waiting, wait: .init(.behind, ahead: 2), cutIn: true, createdAt: 2),
             WorkTask(id: "i3", title: "CI", status: .failed, thread: "thread-2", createdAt: 3, startedAt: 10, endedAt: 70, result: "No network"),
         ])

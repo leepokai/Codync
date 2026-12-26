@@ -27,7 +27,8 @@ async fn ask(hub: &Hub, bot: &str, row: &Row, op: Op, args: Value) -> Result<Val
     calls::ask(hub, &row.computer, ask).await.map(|(v, _)| v).map_err(|e| anyhow!("{e}"))
 }
 
-/// `botComputers {botId}`: each of the user's other computers for this bot, what it allows, what the bot runs there.
+/// `botComputers {botId}`: each of the user's other computers for this bot, what it allows, what the bot runs there;
+/// `cloud`: this computer is a cloud computer, so the apps warn before one of its bots gets more elsewhere.
 pub async fn list(hub: &Hub, b: &Value) -> Result<Value> {
     let bot = computers::owner(hub, str_arg(b, "botId")?);
     let rows = computers::refresh(hub, &bot).await;
@@ -40,7 +41,8 @@ pub async fn list(hub: &Hub, b: &Value) -> Result<Value> {
         shown
     }))
     .await;
-    Ok(json!({"inNetwork": !hub.network.slots().is_empty(), "computers": listed}))
+    let cloud = crate::remote::managed::is_managed(&hub.store);
+    Ok(json!({"inNetwork": !hub.network.slots().is_empty(), "cloud": cloud, "computers": listed}))
 }
 
 /// `setBotComputer {botId, computer, on, files?, shell?, screen?, sandbox?, folders?}`: on asks that computer for the

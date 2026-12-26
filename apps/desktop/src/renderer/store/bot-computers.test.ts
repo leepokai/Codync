@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { BotComputersModel, ComputerWatch, type RemoteComputerCalls } from './bot-computers.ts'
 import type { BotComputers, ComputerChange } from '../lib/bot-computers.ts'
 
-const view = (computer = 'vps'): BotComputers => ({ inNetwork: true, computers: [{
+const view = (computer = 'vps'): BotComputers => ({ inNetwork: true, cloud: false, computers: [{
   computer, computerId: 'c1', online: true, reach: 'ready', allowed: null, pending: null, computerUse: false, sandboxSupport: 'full', sandboxGaps: '', os: '', version: '',
   answeredAt: 0, jobs: [],
 }] })

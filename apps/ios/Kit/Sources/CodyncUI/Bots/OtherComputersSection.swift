@@ -61,10 +61,16 @@ struct OtherComputersSection: View {
         case let .loaded(list):
             VStack(alignment: .leading, spacing: Space.s16) {
                 ForEach(list.computers) { row in
-                    BotComputerRow(botId: botId, row: row, change: change, stop: { await stop($0, on: row) })
+                    BotComputerRow(botId: botId, row: row, cloudWarning: cloudWarning(list), change: change, stop: { await stop($0, on: row) })
                 }
             }
         }
+    }
+
+    /// Said before a bot of a cloud computer gets more on another one; nil on the user's own computer.
+    private func cloudWarning(_ list: BotComputers) -> String? {
+        guard list.cloud || model.cloudHosting != nil else { return nil }
+        return BotComputers.cloudWarning(home: model.hostName, provider: model.cloudHosting?.providerName)
     }
 
     private func read() async {

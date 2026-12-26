@@ -386,9 +386,9 @@ New attack surface, in plain words:
   asking it to `remote_copy ~/.ssh` from home). The home computer's files are not protected from this by the remote's
   grant; the agent's own mode and the user's approvals are what stand between. The prompt says it; the Computer tab
   says it.
-- **A cloud computer as the home computer**: its provider can run code there, so a grant to it is a grant to them. A
-  computer the account lists as a Codync Cloud machine gets at most `files` without `shell` or `screen` unless the
-  remote's user confirms the warning (with package 3 of [requests from other computers](network-request-trust.md)).
+- **A cloud computer as the home computer**: its provider can run code there, so a grant to it is a grant to them.
+  **Built**: files, shell or the screen for such a computer's bot is given only once the user confirms a warning
+  ([cloud computers](../features/remote-computers/cloud-computers.md)).
 - **Identity**: the remote takes the caller's computer from the authenticated connection only. A call naming a bot
   is trusted only as far as its computer is.
 - **Paths**: canonicalized on the remote; a file op outside the granted folders, into Codync's data folder, or through

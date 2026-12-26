@@ -115,6 +115,8 @@ pub enum NetworkStage {
     /// *Add to the network* for a cloud computer: the sealed invite didn't go, or the cloud computer couldn't open
     /// or use it (`remote::network_invites`).
     CloudInvite,
+    /// Which members are cloud computers couldn't be kept for the next start (`network::cloud`).
+    KeepClouds,
 }
 
 /// A cloud computer joined a network with the sealed invite another computer of the account sent it.
@@ -134,6 +136,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
         NetworkStage::CloudInvite => "cloud_invite",
+        NetworkStage::KeepClouds => "keep_clouds",
     };
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
 }

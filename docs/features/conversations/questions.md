@@ -36,9 +36,16 @@ the question it was made for, whatever its thread goes on with since.
   itself, are the same: no turn left. After a week without an answer the question ends as `expired`.
 - A thread, an outside party and another computer hear only the final answer. Of several questions a chat asked at once,
   its fork reads each answer as it comes.
-- A thread that asks its own bot (`coordinator`) gets the bot's word as its turn ends, not the work that word led to.
+- A thread asks its own bot as it asks any other (`bot:<id>`), on the page of the two, and waits for the answer the same
+  way, also while it depends on other work.
 - What a fork says with `send_message` to whoever asked, without naming the question, while something it started still
   runs, counts as said so far.
+
+**Nothing waits for itself.** A question isn't kept waiting for work that can't end before it is answered: the task of the
+thread that asked, or one that follows it (`update::keeps_waiting`). An update of that task is the answer by itself: the
+thread gets the change alone, and what the fork says besides stays on the page. A thread that only waits for an answer
+gives up its place among the bot's threads at once, so the work the answer needs can start with a single place. Once
+the answer is there and no place is free, its task is first in line ([the dispatcher](../work.md#the-dispatcher)).
 
 **What an agent leaves running by itself** (a background command, a subagent) is part of the turn that left it. The
 question waits and the round stays open, while the other side may speak. When the agent begins a turn of its own about

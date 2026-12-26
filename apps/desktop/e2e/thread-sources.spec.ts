@@ -194,8 +194,8 @@ test("what another thread or bot answers is their conversation's capsule, which 
     await answered(sibling)
     await ask(`bot:${bots[1]}`, 'is the redirect safe?')
     await answered(reviewer)
-    // Its own bot's chat, after the capsule its assignment came in.
-    await ask('coordinator', 'which branch?')
+    // Its own bot, after the capsule its assignment came in.
+    await ask(`bot:${bots[0]}`, 'which branch?')
     await answered(owner)
     await expect(page.locator('.work-thread-quote')).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('answered.png') })

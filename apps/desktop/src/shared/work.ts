@@ -943,7 +943,7 @@ export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = '
   const shown = entries.filter(isShown)
   // Another thread's message, an outside app's, or the chat's or another bot's answer is never what it was told first, even where
   // the transcript starts with one.
-  const told = shown.find((e) => isTold(e) && !e.data.fromThread && !e.data.mcp && !e.data.relay && !e.data.botReply) ?? null
+  const told = shown.find((e) => isTold(e) && !e.data.fromThread && !e.data.mcp && !e.data.relay) ?? null
   const own = shown.filter((e) => e !== told)
   const shared = chat.filter((e) => e.data.thread?.id === threadId && isShown(e))
   const waiting = waitingCard(own, shared, cardId)

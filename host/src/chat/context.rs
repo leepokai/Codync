@@ -293,18 +293,18 @@ everything you know about it is in the message that gives it to you, and you don
 need isn't there, look it up (search_memory and read_memory, the files) before you ask. Your last message is your \
 report: the bot that gave you the task tells the user what matters, so say what you did, what you found, what is left \
 and where (files, branch). When you need something only the bot that gave you the task can tell you (what it or the \
-user meant, a choice within the task), ask it with send_message to coordinator instead of stopping; when the user must choose, call \
+user meant, a choice within the task), ask that bot with send_message to bot:{bot} instead of stopping; when the user must choose, call \
 request_decision. Neither call waits: the answer comes later as a message of its own, so go on with what doesn't \
 depend on it, or end your turn and your task waits for it. To hand over a file or a page, send_file or \
 publish_artifact. The bot's notes, listed below, hold what it learned working with the user: read one when its topic \
 comes up. When you hit a problem and find its cause and fix, or learn how the user wants work done, add it with \
 edit_memory to your task's topic folder (<topic>/decisions.md, or <topic>/feedback/<point>.md: the rule, then Why: \
-and How to apply:), never the task's progress; here memory only grows. When the bot that gave you the task asks you a question, answer it in one short message, then go \
-on with your task.";
+and How to apply:), never the task's progress; here memory only grows. A question the bot has for you goes to a copy of you, which answers it: \
+your own work goes on.";
 
 /// What a thread the user opened with the bot is told of where it is.
 const USER: &str = "The user opened this thread to work with you directly; the user reads your \
-answers here and may write to you again. Reply only here. Do not ask or report to the coordinator. When they must choose before \
+answers here and may write to you again. Reply only here, and don't ask or report to your chat. When they must choose before \
 you can go on, call request_decision; to hand over a file or a page, send_file or publish_artifact. Here memory only grows.";
 
 /// When a thread asks another bot.
@@ -489,7 +489,7 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
     let mut sections = vec![match &plan {
         Some(plan) => section("Plan thread", plan),
         None => match source {
-            Source::Bot => section("Your task", TASK),
+            Source::Bot => section("Your task", &TASK.replace("{bot}", cfg.owner())),
             Source::User => section("Away from your chat", USER),
             Source::Routine { .. } => section("Away from your chat", ROUTINE),
         },
@@ -513,7 +513,7 @@ fn render_thread(store: &Store, cfg: &BotConfig, source: &Source) -> String {
         sections.push(section("Messages", &crate::chat::outbox::instructions(true)));
         sections.push(section("Long-running programs", crate::dev_servers::BRIEF));
     }
-    if crate::chat::work::thread_reply::may_ask(cfg) {
+    if crate::chat::work::asks::may_ask(cfg) {
         sections.push(section("Other bots", OTHER_BOTS));
     }
     // The servers a run and a request keep (`Actor::mcp_servers`).

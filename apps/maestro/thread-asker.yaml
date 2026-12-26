@@ -37,9 +37,10 @@ onFlowComplete:
 # From the Threads tab: Back in a conversation opened in a thread returns to that thread.
 - runFlow: subflows/bot-list.yaml
 - tapOn: "Threads(, .*)?"
-- extendedWaitUntil:
-    visible: ".*${output.title}.*"
-    timeout: 20000
+- scrollUntilVisible: # Other threads of the sandbox can fill the screen.
+    element: ".*${output.title}.*"
+    centerElement: true
+    timeout: 40000
 - waitForAnimationToEnd:
     timeout: 3000
 - tapOn: ".*${output.title}.*"

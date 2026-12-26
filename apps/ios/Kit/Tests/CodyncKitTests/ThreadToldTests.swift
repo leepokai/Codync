@@ -16,7 +16,6 @@ import Testing
         #expect(try entry(#"{"level":"ask","held":"sometimes","mcp":{"label":"Cursor"}}"#).toldLine == ["From Cursor"])
         #expect(try entry(#"{"from":"host","fromThread":{"taskId":"t7","title":"Release note"}}"#).toldLine == ["From thread Release note"])
         #expect(try entry(#"{"from":"host","relay":true}"#).toldLine == ["From the chat"])
-        #expect(try entry(#"{"from":"host","botReply":true}"#).toldLine == ["From another bot or thread"])
         #expect(try entry(#"{"from":"host"}"#).toldLine.isEmpty)
     }
 
@@ -46,9 +45,8 @@ import Testing
         #expect(transcript.hidingQueue(working: true) == [thread, app])
     }
 
-    @Test(arguments: ["relay", "botReply"])
-    func anAnswerToAThreadTheUserStartedStaysWhereItCame(_ from: String) throws {
-        let answer = try entry(#"{"text":"Use returnTo.","from":"host","\#(from)":true}"#)
+    @Test func anAnswerToAThreadTheUserStartedStaysWhereItCame() throws {
+        let answer = try entry(#"{"text":"Use returnTo.","from":"host","relay":true}"#)
         #expect([answer].threadTranscript == ThreadTranscript(told: nil, rest: [answer]))
     }
 }

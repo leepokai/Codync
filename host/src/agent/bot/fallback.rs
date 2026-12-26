@@ -69,9 +69,15 @@ struct Attempt {
     lane: Lane,
     entries: Vec<String>,
     text: String,
+    /// What an app wrote in `entries` is marked as read ([`Actor::agent_spoke`]).
+    read: bool,
 }
 
 impl Attempt {
+    fn new(lane: Lane, entries: Vec<String>, text: String) -> Self {
+        Self { lane, entries, text, read: false }
+    }
+
     /// Whether it is a turn the agent began by itself (`relay_own_turn`), also once a message joined it.
     fn own_turn(&self) -> bool {
         [OWN_TURN_NOTE, CHAT_OWN_TURN_NOTE].iter().any(|note| self.text.starts_with(&own_turn_text(note)))
@@ -221,7 +227,7 @@ impl Actor {
         self.relay.new_attempt();
         self.relay.line = None;
         let note = if self.cfg.is_thread() { OWN_TURN_NOTE } else { CHAT_OWN_TURN_NOTE };
-        self.relay.attempt = Some(Attempt { lane: self.lane.clone(), entries: Vec::new(), text: own_turn_text(note) });
+        self.relay.attempt = Some(Attempt::new(self.lane.clone(), Vec::new(), own_turn_text(note)));
     }
 
     /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.
@@ -229,7 +235,7 @@ impl Actor {
         let Some(turn) = turn else { return };
         self.turn_entries.clone_from(&turn.entries);
         self.relay.tried = turn.tried;
-        self.relay.attempt = Some(Attempt { lane: lane.clone(), entries: turn.entries, text: turn.text });
+        self.relay.attempt = Some(Attempt::new(lane.clone(), turn.entries, turn.text));
     }
 
     /// `start_turn`, once the turn has its lane and number: picks the agent. Not for hidden turns.
@@ -246,7 +252,7 @@ impl Actor {
         }
         self.relay.new_attempt();
         self.relay.line = None;
-        self.relay.attempt = Some(Attempt { lane: lane.clone(), entries: entries.to_vec(), text: text.to_owned() });
+        self.relay.attempt = Some(Attempt::new(lane.clone(), entries.to_vec(), text.to_owned()));
         self.keep_turn();
         let now = now_ms();
         let target = self.pick_step(now);
@@ -316,7 +322,18 @@ impl Actor {
         if let Some(attempt) = &mut self.relay.attempt {
             attempt.entries.push(entry_id.to_owned());
             attempt.text = format!("{}\n\n{text}", attempt.text);
+            attempt.read = false;
             self.keep_turn();
+        }
+    }
+
+    /// The agent says or does something in this turn: it heard what the turn has, and what an app wrote there was read
+    /// at the level that holds it. A turn that never gets so far may not have reached it.
+    pub(super) fn agent_spoke(&mut self) {
+        self.unheard.clear();
+        if let Some(attempt) = self.relay.attempt.as_mut().filter(|attempt| self.cfg.is_thread() && !attempt.read) {
+            attempt.read = true;
+            crate::chat::work::read_apps_words(&self.hub, &attempt.entries);
         }
     }
 
@@ -984,8 +1001,7 @@ mod tests {
             let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
             let actor = &mut fixture.actor;
             actor.turn = Some(1);
-            actor.relay.attempt =
-                Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into() });
+            actor.relay.attempt = Some(Attempt::new(actor.lane.clone(), vec!["e1".into()], "go".into()));
             actor.relay.exhausted = !offline;
             actor.relay.offline = offline;
             let (store, id) = (&hub.store, actor.cfg.id.clone());
@@ -1091,7 +1107,7 @@ mod tests {
         let cfg = turbo_cfg("resends", &dir, None, false);
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
         let actor = &mut fixture.actor;
-        actor.relay.attempt = Some(Attempt { lane: actor.lane.clone(), entries: vec!["e1".into()], text: "go".into() });
+        actor.relay.attempt = Some(Attempt::new(actor.lane.clone(), vec!["e1".into()], "go".into()));
         let notice = hub.add_entry(&actor.lane, EntryKind::Notice, 1, &json!({"text": "out of usage"}));
         let notice = notice.expect("a notice").id;
 
@@ -1099,6 +1115,36 @@ mod tests {
         actor.wait_for_reset(now_ms() + 3_600_000, Some(notice.clone()));
         assert!(!fallback::resend::waits(&hub.store, &actor.cfg.id), "its messages went out already");
         assert_eq!(hub.store.entry(&notice).expect("kept").data["resend"]["state"], "sent");
+    }
+
+    /// What an app wrote counts as read once the agent speaks in the turn that has it: not as it goes out or joins, and
+    /// also in a turn the next host resumes, whose messages are only in its record.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_apps_words_are_read_once_the_agent_speaks() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-read-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = BotConfig { thread_of: Some("b1".into()), ..turbo_cfg("reads", &dir, None, false) };
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let lane = actor.lane.clone();
+        let says = |mcp: Value| {
+            let data = json!({"text": "only read", "status": "sent", "mcp": mcp});
+            hub.add_entry(&lane, EntryKind::User, 1, &data).expect("saved").id
+        };
+        let read = |id: &str| hub.store.entry(id).expect("kept").data["readByAgent"] == true;
+        let (first, joins, users) = (says(json!({"client": "a"})), says(json!({"client": "a"})), says(json!(null)));
+        let turn = tried::Turn { entries: vec![first.clone(), users.clone()], text: "go".into(), tried: Vec::new() };
+        actor.relay_restored(&lane, Some(turn));
+        assert!(!read(&first), "its agent said nothing yet");
+        actor.agent_spoke();
+        assert!(read(&first) && !read(&users));
+        actor.record_joined_input(&joins, "only read");
+        assert!(!read(&joins), "the agent may drop it");
+        actor.agent_spoke();
+        assert!(read(&joins));
     }
 
     /// `resumed_too` is the bug of one turn both resumed and sent again, not a newer turn cut off while one waits.

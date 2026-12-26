@@ -396,27 +396,11 @@ fn due_in(hub: &Hub, group: &str, follow_up: &FollowUp) -> bool {
     }
 }
 
-/// The chat a follow-up set by `caller`'s running turn comes back to: the bot's own (`None`), or the group its chat
-/// there answers. A turn elsewhere (the bot whose request it answers) would never see it come back.
+/// The chat a follow-up set by `caller`'s running turn comes back to: the group or conversation its turn there answers,
+/// else the bot's own (`None`). Refused once the user stopped that conversation.
 fn chat_of(hub: &Hub, caller: &str) -> Result<Option<String>> {
-    if crate::store::is_group_chat_id(caller) {
-        let group = crate::chat::group::chats::answering(hub, caller);
-        rounds::check_open(hub, caller)?;
-        return group.map(|group| Some(group.id)).ok_or_else(elsewhere);
-    }
-    if hub.runtime(caller).lane.is_some_and(|lane| lane.chat != caller) {
-        return Err(elsewhere());
-    }
-    Ok(None)
-}
-
-fn elsewhere() -> anyhow::Error {
-    Refused::Elsewhere(
-        "follow_up works only in a chat of yours with the user, your own or a group's: its turn would run where you \
-         set it, unseen by the bot that asked you. Say in your reply that you can't check back from here."
-            .into(),
-    )
-    .into()
+    rounds::check_open(hub, caller)?;
+    Ok(crate::chat::group::chats::answering(hub, caller).map(|group| group.id))
 }
 
 /// What a follow-up's answer says when the bot has tasks under way: their reports come by themselves, so a
@@ -429,8 +413,9 @@ fn tasks_hint(reporting: &[(String, String)]) -> Option<String> {
     }
     let tasks: Vec<String> = reporting.iter().map(|(id, title)| format!("\"{title}\" ({id})")).collect();
     Some(format!(
-        "Set. You have tasks under way: {}. Each one's report comes to you in this chat when it ends, and Codync's \
-         watchdog wakes you if one loops, keeps failing or stalls between tool calls. If this follow-up only waits \
+        "Set. You have tasks under way: {}. Each one's report comes to you in this chat when it ends, and one that \
+         loops, keeps failing or stalls between tool calls is looked at in its thread's conversation: you hear when \
+         something was done or needs you. If this follow-up only waits \
          for or checks on them, cancel it with cancel_follow_up; keep it if the user asked you to check back then, or \
          it is about something outside Codync.",
         tasks.join(", ")
@@ -609,16 +594,11 @@ mod tests {
     }
 
     #[test]
-    fn a_follow_up_is_set_only_from_a_chat_of_the_bots_and_comes_back_there() {
+    fn a_follow_up_comes_back_to_the_chat_it_was_set_in() {
         let (hub, _) = hub();
-        let elsewhere = |caller: &str| kept::outcome(&chat_of(&hub, caller), "set") == "elsewhere";
-        assert!(!elsewhere("bot"), "no turn running");
         hub.set_runtime("bot", |r| r.lane = Some(Lane::main("bot")));
         hub.team.start_turn("bot", 0);
         assert_eq!(chat_of(&hub, "bot").ok(), Some(None), "a turn in its own chat comes back there");
-        hub.team.start_turn("bot", 0);
-        hub.set_runtime("bot", |r| r.lane = Some(Lane::main("room")));
-        assert!(elsewhere("bot"), "its own actor in a room");
 
         // Its chat in a group, while it answers there: the follow-up comes back to the group.
         let bot = crate::chat::calls::context::tests::bot("bot", "Mika", "/tmp");
@@ -631,7 +611,7 @@ mod tests {
         hub.store.save_bot(&group).unwrap();
         let chat = crate::chat::group::chats::id("g", "bot");
         hub.store.save_bot(&crate::chat::work::as_side(&bot, bot.clone(), chat.clone(), 0)).unwrap();
-        assert!(elsewhere(&chat), "no room turn running");
+        assert_eq!(chat_of(&hub, &chat).ok(), Some(None), "the group is out of its reach: its own chat");
         hub.set_runtime(&chat, |r| r.lane = Some(Lane::main("g")));
         assert_eq!(chat_of(&hub, &chat).ok(), Some(Some("g".to_owned())));
     }

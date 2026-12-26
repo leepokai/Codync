@@ -41,7 +41,7 @@ a cloud assistant). Its `name` is "A ⇄ B", kept current by the host.
   put its title in the author's place ([who is who](conversations.md#who-is-who)), and it opens the thread, on the desktop [beside the user](../design/ui-conventions.md#threads-open-beside-the-user)
   (`outside_thread_opened`, `kind`: `question`). A chat's and
   each thread's messages in a row keep their own name over them; a bot's answer names no thread, a thread's names it
-  too, and so does all it says there after its work is over, its report included (`thread_reply::sign`).
+  too, and so does all it says there after its work is over, its report included (`names::sign`).
 
 Notices an older host wrote (`delegationId`, `botMessage`) stay as plain text rows; nothing is migrated, and one left
 open is closed at start.

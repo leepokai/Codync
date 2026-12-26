@@ -63,6 +63,8 @@ pub enum TurnKind {
     FollowUp,
     /// It answers a member that spoke up by itself and @-mentioned it ([`speak`]).
     Mentioned,
+    /// It looks at a turn that seems stuck (`chat::work::watch`).
+    Watchdog,
     /// It takes up what it was asked on a page, or reads what became of what it asked from there (`chat::rounds`).
     Exchange,
 }

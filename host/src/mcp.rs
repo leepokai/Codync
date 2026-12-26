@@ -701,7 +701,6 @@ pub(crate) mod tests {
         assert!(!thread_may(ChatOf::Plan, "set_name"));
         assert!(thread_may(ChatOf::Thread, "send_message"));
         assert!(!thread_may(ChatOf::Plan, "send_message"));
-        assert!(!names.iter().any(|n| n == "ask_chat"));
         assert!(!thread_may(ChatOf::Bot, "save_plan"), "a plan thread's tool, refused elsewhere");
         assert!(thread_may(ChatOf::Plan, "save_plan"));
         assert_eq!(ChatOf::of("groupchat-g.b"), ChatOf::Group);

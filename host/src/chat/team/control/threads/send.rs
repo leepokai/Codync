@@ -11,7 +11,7 @@ use crate::chat::team::control::access::{ACT_DIRECTLY, Code, Level, Refusal};
 use crate::chat::team::control::clients::Principal;
 use crate::chat::team::control::{Caller, calls, denied, invalid, text};
 use crate::chat::work::external::{Asked, StartedBy, Target};
-use crate::chat::work::{self, ThreadRefused, peer};
+use crate::chat::work::{self, ThreadRefused, asks};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::Result;
@@ -209,7 +209,7 @@ fn ask(hub: &Arc<Hub>, p: &Principal, sending: &Sending, target: &Target) -> Res
     let Sending { bot, task, title, text, by, level, .. } = sending;
     let inbox = p.inbox.as_ref().ok_or_else(|| invalid("no inbox for its answer"))?;
     let own = work::level::same_domain(&hub.store, Some(by), target.started_by.as_ref());
-    let told = peer::from_outside(hub, bot, task, (by, own), level.ceiling(), text).map_err(|error| {
+    let told = asks::from_outside(hub, bot, task, (by, own), level.ceiling(), text).map_err(|error| {
         match error.downcast_ref::<ThreadRefused>().map(|r| r.category) {
             Some("cant_hold") => {
                 record(hub, by, target, *level, "cant_hold");
@@ -224,7 +224,7 @@ fn ask(hub: &Arc<Hub>, p: &Principal, sending: &Sending, target: &Target) -> Res
     }
     let request = assistant::ask_thread(hub, inbox, by, task, &told, text)?;
     if !told.own {
-        peer::ended_meanwhile(hub, bot, &told.thread);
+        asks::ended_meanwhile(hub, bot, &told.thread);
     }
     record(hub, by, target, *level, "sent");
     Ok(json!({

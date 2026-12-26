@@ -868,7 +868,7 @@ async fn a_bot_keeps_its_name_and_x_at_cloud_still_names_the_assistant() {
     crate::remote::assistants::mailbox(hub, GPT, "b", "ChatGPT").unwrap();
     hub.team.start_turn("c", 0);
     let to_bot = bot_sends(hub, "c", "b", "hi").await;
-    assert!(to_bot["note"].as_str().unwrap().contains("reply comes back"), "the bare name is the bot's: {to_bot}");
+    assert_eq!(to_bot["botId"], "b", "the bare name is the bot's: {to_bot}");
     hub.team.start_turn("c", 0);
     let to_cloud = bot_sends(hub, "c", "b@cloud", "hi").await;
     assert_eq!(to_cloud["botId"], "b@cloud", "{to_cloud}");
@@ -1088,7 +1088,7 @@ async fn a_message_its_threads_agent_cant_be_held_to_fails_by_itself() {
     let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap());
     let cant_hold = |sent: &Value| {
         let entry = sent["entryId"].as_str().unwrap().to_owned();
-        peer::cant_hold(hub, &thread, &[entry], true);
+        asks::cant_hold(hub, &thread, &[entry], true);
         let letter = letter(sent).expect("a letter");
         assert_eq!(letter.status, Some(RequestStatus::Failed), "{letter:?}");
         assert!(letter.body.contains("no mode careful enough"), "{letter:?}");

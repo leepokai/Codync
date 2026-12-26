@@ -13,7 +13,8 @@ use crate::LockExt;
 use crate::access::stricter;
 use crate::analytics::{NetworkStage, SessionAction};
 use crate::chat::rounds::{self, Ask, End};
-use crate::chat::work::thread_reply;
+use crate::chat::work::asks;
+use crate::chat::work::names;
 use crate::hub::Hub;
 use crate::network::sessions::{Mail, Session};
 use crate::network::{Recipient, Slot, Target};
@@ -472,9 +473,9 @@ struct Asked<'a> {
 fn open(hub: &Hub, source: &BotConfig, turn: &str, asked: Asked<'_>) -> Result<Question> {
     let Asked { id, to, text, hops, levels, signed, session, a_bot } = asked;
     let page = conversation::between(hub, source, to)?;
-    let asker = thread_reply::asking(hub, turn);
+    let thread = asks::asking(hub, turn);
     // An answer that comes from any other agent still goes to the thread.
-    let waits = asker.is_some() && a_bot;
+    let waits = thread.as_ref().is_some_and(|thread| thread.id == turn) && a_bot;
     let (until, level) = (now_ms() + ANSWER_WAIT_MS, levels.strictest());
     let letter = Carrier { signed: signed.to_owned(), session, until, level };
     let (place, serves) = super::asked_from(hub, turn);
@@ -487,7 +488,8 @@ fn open(hub: &Hub, source: &BotConfig, turn: &str, asked: Asked<'_>) -> Result<Q
         text,
         via: Via::ToBot,
         lead: None,
-        back: asker.map_or_else(|| Back::Bot { bot: source.id.clone() }, Back::Thread),
+        back: Back::to(thread.as_ref().unwrap_or(source)),
+        signed: thread.as_ref().and_then(|thread| names::signed(&hub.store, thread)),
         place: place.as_deref(),
         serves,
         hops,
@@ -825,6 +827,7 @@ fn requested(hub: &Arc<Hub>, network: &str, target: &BotConfig, m: &Message, bac
         via: Via::ToBot,
         lead: Some(Lead::Request { who, name: peer.clone(), handle: from.clone() }),
         back: back.kept(),
+        signed: None,
         place: None,
         serves: None,
         hops: m.hops,

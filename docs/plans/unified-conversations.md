@@ -1,7 +1,7 @@
 # Unified conversations
 
-**Status: approved 2026-12-22, with the go-ahead to build all of it.** The first three of its six pull requests are
-built: [rounds](#1-rounds), [records](#2-records), [threads and their work](#3-threads-and-their-work). This page is the plan. The feature docs describe what runs
+**Status: approved 2026-12-22, with the go-ahead to build all of it.** The first four of its six pull requests are
+built: [rounds](#1-rounds), [records](#2-records), [threads and their work](#3-threads-and-their-work), [what comes back](#4-what-comes-back). This page is the plan. The feature docs describe what runs
 today, and each part moves there in the pull request that builds it. All six ship together or not at all.
 
 Every talk between agents becomes one kind of conversation: bot ⇄ bot, thread ⇄ thread, a bot ⇄ its thread, an outside
@@ -73,7 +73,7 @@ Built for every page of two sides ([rounds](../features/conversations.md#rounds)
 
 - **One address for each participant**, the same in every tool: `bot:<id>`, `thread:<id>`, `group:<id>`. `list_bots`,
   `work_status`, the opening of a round and every record give them. A thread reaches its bot as `bot:<id>`, like any
-  other; `coordinator` goes.
+  other (**built**).
 - `to` takes one or several. Whoever is on the page is asked there; the others on the page they share with the sender,
   where they answer at once. The call returns each one's state.
 - **A group is a recipient** for its members: from their own chat, a thread or a routine's run. It is a place, so
@@ -85,6 +85,8 @@ Built for every page of two sides ([rounds](../features/conversations.md#rounds)
   all passed the page says so in one quiet line. A reaction counts as an answer. Bots don't use @ any more.
 
 ## 4. How results come back
+
+**Built** for every page of two sides, groups follow in [5](#5-several-recipients-and-groups).
 
 | What comes back | Who reads it |
 |---|---|
@@ -109,9 +111,8 @@ thread would end and report before its answer came.
 - A thread asked, and what its question starts or updates is its own task, or one that follows it. That work can't end
   first, so the question doesn't wait for it. What was said is the answer, and an update of the task that asked is the
   answer by itself.
-- A thread that waits for an answer keeps one of the bot's places today (`maxThreads`). With one place, the work it
-  waits for could never start. So it gives the place up while it only waits, and is first in line once the answer is
-  there.
+- With one place (`maxThreads`), the work a thread waits for could never start if the thread kept it. So it gives the
+  place up while it only waits, and is first in line once the answer is there.
 
 **One matter reaches a home one way.** A conclusion is something to know. `update_task` is something to do. So a
 thread's fork takes home no change to its work: that comes as the task, once it is decided. Otherwise the thread would
@@ -285,7 +286,8 @@ from which round, whom, the state with its reason, the question the asking turn 
 answer goes. A task and a follow-up keep the page and the question they were started for.
 
 **Built with threads** (schema 24): a task keeps every page and question it was updated for, one list of its later words
-with who and when, and who stopped it. **Still to come**: a card keeps the question it was set for.
+with who and when, and who stopped it. **Built with what comes back** (schema 25): a card keeps
+the question it was set for, and a thread's answers and questions are stored as any home's.
 
 **The upgrade** (schema 22, `store/schema/into_rounds.rs`) is one transaction:
 
@@ -303,18 +305,17 @@ with who and when, and who stopped it. **Still to come**: a card keeps the quest
 
 ## What goes
 
-- **Four ways to ask or answer a thread**: `ask_chat`, `thread_reply`, `peer` and `query_thread`, and the rule that a
-  thread's fork may only answer
 - **Rooms' own path**: the 60-turn rollover (`chats::MAX_TURNS`), three late turns (`rooms::MAX_LATE_TURNS`), one answer
   each after a member speaks up, dropping reports and follow-ups when the user writes, and refusing `send_message` to a
   bot in a group (`work::tools::acting_as`)
-- **Refusing** follow-ups and cards outside a chat
-- **The watchdog's turn in a chat**
+- **Refusing** cards in a group
 
 Gone with threads: words that go straight into a thread's session (`now` and `intent` on `send_message`, `replace` on
 `steer_task`), and refusing new words while the user writes there. Gone with rounds: a question holding a round open until the work behind it is done, a page per floor, the drafts of a
 conclusion, and a restart that loses questions. Gone with records: conclusions that wait for the round to settle, joining
-a round's into one, waking a home for every one, and an answer that goes straight into a chat.
+a round's into one, waking a home for every one, and an answer that goes straight into a chat. Gone with what comes
+back: four ways to ask or answer a thread, the rule that its fork may only answer, refusing cards and follow-ups on a
+page, and the watchdog's turn in a chat.
 
 ## Decisions it replaces
 
@@ -341,7 +342,7 @@ replies](../features/groups-and-replies.md).
 | 1 | **Built.** [**Rounds**](#1-rounds) on every page of two sides: one open round, questions with their state, longer work, the round's level, its opening, Stop and restart, the upgrade, the real-agent test tool | The circle above resolves, every restart point and the upgrade are tested, the old boundary code is gone |
 | 2 | **Built.** [**Records**](#2-records): conclusions at once, the original words, the home's list, reading a page by its address. The capsule, the divider and the page's conclusion on every client | No bot's answer enters a chat directly, and no client draws a round twice |
 | 3 | **Built.** [**Threads and their work**](#3-threads-and-their-work): talk always with a thread's fork, `update_task`, `steer_task` without words; siblings, outside parties and the cloud connector. Titles that follow the work, and the brief with later words on every client | A thread's own session holds only what the user typed there, its work and what its forks brought home; no client shows an old title |
-| 4 | [**What comes back**](#4-what-comes-back): reports, a thread's questions, late answers, follow-ups, cards and the watchdog on one way in | `ask_chat`, `thread_reply` and `peer` are gone, and a bot limited to one thread never waits for itself |
+| 4 | **Built.** [**What comes back**](#4-what-comes-back): reports, a thread's questions, late answers, follow-ups, cards and the watchdog on one way in | `ask_chat`, `thread_reply` and `peer` are gone, and a bot limited to one thread never waits for itself |
 | 5 | [**Several recipients and groups**](#5-several-recipients-and-groups): lists in `to`, `group:<id>`, who answers the user, no @ between bots. Every client | The code only rooms used is gone; the user's own limits still hold |
 | 6 | [**Release**](#6-release): prompts tuned with real agents, the website and its demo, dashboards, the version and store notes | The real-agent criteria hold |
 
@@ -354,16 +355,13 @@ they start with `agent/`, `routines/`, `store/` or `tui/`.
 **Built.** How it works is in [conversations](../features/conversations.md#rounds): `rounds/` opens, joins, settles,
 stops and restarts a round and says whose turn it is, and `store/rounds.rs` holds the two tables. The old boundary code
 is gone. Every page of two sides moved at once, a thread's, an outside party's and another computer's too. Groups keep
-`group/rooms.rs` and `group/speak.rs` until 5. `ask_chat`, `thread_reply` and `peer` ask the new module until 3 and 4.
+`group/rooms.rs` and `group/speak.rs` until 5.
 
 **Decided while building it**, by the five rules, with the simplest answer that is the same everywhere: [the list, each with
 its reason](unified-conversations/rounds.md).
 
-**Until the later parts are built:**
-
-- A fork still can't show a card, and the watchdog still writes to the chat, until 4.
-- A changed name, description or About reaches a fork with its next round. The one added line comes with 5, where a page
-  can change its members.
+**Until 5 is built:** a changed name, description or About reaches a fork with its next round. The one added
+line comes there, where a page can change its members.
 
 **Tested** with stand-in agents: the circle of three, a question that joins an open round, a stricter message midway, an
 answer that comes after work, Stop, and a host killed at every step of a round (`rounds/tests.rs`,
@@ -398,19 +396,17 @@ them (`work_e2e.rs`, `mcp_access_e2e.rs`, the cloud tests, Playwright `thread-so
 
 ### 4. What comes back
 
-- **New.** One way in for everything the [table](#4-how-results-come-back) lists: it joins the open round or opens one.
-  A thread that only waits for an answer gives its place up and is first in line after it (`capacity` in
-  `work/dispatch.rs`, `work/phase.rs`). The watchdog reads every running turn, a fork's too, and writes a line on the
-  page (`work/watch.rs`).
-- **Goes.** `work/ask_chat.rs`, `work/thread_reply.rs`, `work/peer.rs` and the rest of `work/exchange.rs`; the address
-  `coordinator`; `report_home` in `team/conclusion.rs`; `Cmd::Watchdog`; the refusals outside a chat in
-  `routines/follow_up.rs`.
-  `work/overlap.rs`, `work/level.rs` and `work/sweep.rs` use `peer` and `ask_chat` today and move along.
-- **Clients.** A card opened on a page also shows in the bot's chat. A thread that waits for an answer says so in the
-  list.
-- **Proof.** With one place, a thread asks its bot for something that needs other work, and both finish. A question
-  whose answer is an update of the task that asked ends once. No report, answer, card or follow-up is lost at any
-  restart point (`work_e2e.rs`, `watchdog_e2e.rs`, `decision_e2e.rs`, `routines_e2e.rs`).
+**Built.** Everything the [table](#4-how-results-come-back) lists joins the open round or opens one (`rounds/`):
+[a thread's question and what it may wait for](../features/conversations/questions.md#questions),
+[cards on a page](../features/conversations/cards.md), and [what the watchdog sees](../features/work.md#watchdog). A
+thread that only waits gives its place up (`work/dispatch.rs`).
+
+**Decided while building it**: [the list, each with its reason](unified-conversations/what-comes-back.md).
+
+**Tested** with stand-in agents: with one place, a thread asks its bot for something that needs other work, and both
+finish; a question whose answer is an update of the task that asked ends once; a task with one queued behind it reports
+once; a report, an answer, a card, a look and a follow-up each outlast the host at every step (`rounds/tests/`,
+`work_e2e.rs`, `team_e2e.rs`).
 
 ### 5. Several recipients and groups
 
@@ -445,7 +441,8 @@ and reason, whether it went through "under way"). Built with records: `record_de
 passed, how many answered).
 `work_updated` replaces `work_told`: the task's state, whether a title came along, called by a chat or a fork, whether
 it follows a talk with that thread, and whether that talk already gave the thread a conclusion. `message_routed` gains
-the number of recipients, `thread_renamed` gains who did it. `chat_asked`, `chat_answered` and `group_message_bot_refused` go. `main_chat_held` stays at
+the number of recipients, `thread_renamed` gains who did it. `group_message_bot_refused` goes. Built with what comes back:
+`watchdog_looked` and `work_waits_for_seat`; `chat_asked`, `chat_answered`, `run_replied` and `answer_unlinked` are gone. `main_chat_held` stays at
 zero.
 
 ## Real-agent tests

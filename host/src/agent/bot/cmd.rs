@@ -50,8 +50,6 @@ pub enum Cmd {
     WorkflowStop {
         step_id: String,
     },
-    /// One of the bot's tasks looks stuck (`chat::work::watch`): a turn in its chat to look at it.
-    Watchdog(crate::chat::work::Stuck),
     /// The user wrote in the bot's chat.
     Send {
         lane: Lane,
@@ -212,7 +210,6 @@ pub enum Cmd {
 pub(super) enum Queued {
     FollowUp(String),
     WorkflowStep(String),
-    Watchdog(crate::chat::work::Stuck),
     User {
         lane: Lane,
         entry_id: String,
@@ -237,9 +234,6 @@ pub(super) enum HostTurn {
     /// A follow-up the bot set for itself (`Cmd::FollowUp`): alerts like a reply, unless it had nothing to say,
     /// and is resumed after a restart as the follow-up it is.
     FollowUp,
-    /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
-    /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
-    Watchdog,
     /// What came of the bot's talks and work (`Cmd::Records`): the bot carries on with it, which alerts like a reply.
     /// `work`: some of it is of the bot's own work, which alerts as a report the user waits for.
     Records { work: bool },
@@ -253,7 +247,7 @@ impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::Watchdog | Self::Own => false,
+            Self::Opening | Self::Own => false,
             Self::FollowUp | Self::Records { .. } => true,
         }
     }
@@ -262,7 +256,7 @@ impl HostTurn {
     pub(super) fn alerts(self) -> bool {
         match self {
             Self::Opening => false,
-            Self::FollowUp | Self::Watchdog | Self::Records { .. } | Self::Own => true,
+            Self::FollowUp | Self::Records { .. } | Self::Own => true,
         }
     }
 
@@ -271,7 +265,6 @@ impl HostTurn {
         match self {
             Self::Opening | Self::Records { .. } => TurnSource::Host,
             Self::FollowUp => TurnSource::FollowUp,
-            Self::Watchdog => TurnSource::Watchdog,
             Self::Own => TurnSource::Agent,
         }
     }

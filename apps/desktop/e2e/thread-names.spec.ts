@@ -95,7 +95,7 @@ test('two threads of one bot, a bot and its thread, and the thread of one bot wi
     }
 
     // A bot and its own thread: the bot by its name, the thread by its title, one avatar.
-    await ask(page, a, 'coordinator', 'which branch?')
+    await ask(page, a, `bot:${bots[0]}`, 'which branch?')
     talk = await openTalk(page, first, owner)
     await expect(sides(talk)).toHaveText([owner, first])
     await expect(talk.locator('.conversation-sides .party-mark')).toHaveCount(1)

@@ -2,7 +2,7 @@
 //! replays it. The brief and what was said since are the task's own (`later`), never copied.
 use super::external::{Asked, StartedBy};
 use super::tasks::{self, Status};
-use super::{Report, Task, level, thread_reply};
+use super::{Report, Task, level, names};
 use crate::{
     chat::team::{RequestStatus, conversation},
     hub::Hub,
@@ -27,7 +27,7 @@ pub(super) fn from_bot(hub: &Hub, thread: &BotConfig, task: &Task, data: &mut Va
 fn mirror(hub: &Hub, page: &str, thread: &str, source: &str, text: &str, access: Access) -> Result<()> {
     let mut data = json!({"author": thread, "exchange": "report", "text": text});
     level::stamp(&mut data, access);
-    thread_reply::sign(hub, thread, &mut data);
+    names::sign(hub, thread, &mut data);
     let key = format!("exchange:{page}:report:{source}");
     hub.add_entry_once(&key, &Lane::main(page), EntryKind::Notice, hub.store.max_turn(page) + 1, &data).inspect_err(
         |_| crate::analytics::capture(hub, crate::analytics::Event::ExchangeRecordFailed, serde_json::Map::new()),

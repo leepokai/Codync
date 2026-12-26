@@ -833,6 +833,9 @@ export interface EntryData {
   recommended?: number | null
   /** decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too. */
   ownWords?: boolean
+  /** decision: a bot's side put it up in a conversation: that conversation's id. In the bot's own chat it is the copy of
+   * that card, and `name` is whom the conversation is with. */
+  page?: { id: string; name?: string }
   /** decision: answered, but the agent hasn't read the answer yet: why (the host's word for it; the card only says that it
    * waits). */
   answerWaits?: string
@@ -872,10 +875,8 @@ export interface EntryData {
    * the outside app that started it, `titleHidden`: `title` is the host's stand-in and isn't shown. agent, in a
    * conversation between bots: the author's thread that asked, `botId` the bot whose work it is. */
   fromThread?: { taskId: string; title: string; botId?: string; ended?: boolean; titleHidden?: boolean; app?: { label: string } }
-  /** user, in a thread: the chat passed it on. */
+  /** user, in a thread: the chat passed it on, or an answer to what the thread asked came back. */
   relay?: boolean
-  /** user, in a thread: another bot's answer to what the thread asked it. */
-  botReply?: boolean
   /** user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); none when it wasn't. */
   held?: string
   /** user: the outside app that wrote it over MCP (host `work::external`). */

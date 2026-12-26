@@ -5,8 +5,8 @@ description: Read before you change the check a bot sets for itself for later, o
 # Follow-ups
 
 A follow-up is a deadline a bot sets for itself: "look at the build again in 20 minutes", "see whether they
-replied tomorrow morning". When it is due the bot gets one turn in the chat it set it from (its own chat, or its
-chat in a group), in the session the conversation runs in, and the follow-up is gone. It is how a bot keeps its word when it says it will check back, with the
+replied tomorrow morning". When it is due the bot gets one turn in the chat it set it from (its own chat, its
+chat in a group, or a conversation's page), in the session the conversation runs in, and the follow-up is gone. It is how a bot keeps its word when it says it will check back, with the
 computer doing the remembering instead of the model.
 
 | | Routine | Follow-up |
@@ -59,7 +59,7 @@ routine for anything recurring.
 ### Not for the bot's own tasks
 
 A task the bot added reports back by itself: its report is a turn in the chat when its thread's turn ends
-([report](work.md#report)), and one that loops, keeps failing or stalls between tool calls wakes the bot
+([report](work.md#report)), and one that loops, keeps failing or stalls between tool calls is looked at
 ([watchdog](work.md#watchdog); a tool call that hangs isn't flagged). A follow-up to
 wait for it is polling: it comes at a guessed time, finds the task still working or already reported, and spends
 a turn on nothing. So every place that tells a bot about follow-ups says not to set one for its own task

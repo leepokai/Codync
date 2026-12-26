@@ -82,6 +82,9 @@ pub struct News {
     /// How far into its chain it is (`limit::hops`).
     #[serde(default)]
     pub hops: u8,
+    /// It answers what the home, a thread, asked in a turn of its own: what holds the turn that reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Holds>,
     /// A turn of the home has it, and hasn't ended.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reading: bool,
@@ -100,9 +103,21 @@ impl News {
             level,
             work: false,
             hops: 0,
+            answers: None,
             reading: false,
         }
     }
+}
+
+/// What holds the turn of a thread that reads the answer to its own question, as a message of whoever answered would.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Holds {
+    /// What the turn carries on.
+    pub level: Access,
+    /// This computer's own row holds it too, as that is when the turn begins.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_row: bool,
 }
 
 /// How something comes home.

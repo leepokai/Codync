@@ -283,7 +283,8 @@ test("what a bot's side concludes on its thread's question reaches the chat whil
     // What the side hands its chat beside its answer to the thread (`REPORTS`), which the chat repeats.
     const answer = page.locator('.transcript .message.agent').getByText('Report line 1: nothing blocks the release.', { exact: true })
     const report = page.locator('.transcript .message.agent', { hasText: 'Relayed: Report Ship it' })
-    const status = async () => (await api<{ bot: { work: { status: string }[] } }>(page, 'updateBot', { id: botId })).bot.work[0]?.status
+    const work = async () => (await api<{ bot: { work: { status: string; thread: string }[] } }>(page, 'updateBot', { id: botId })).bot.work[0]
+    const status = async () => (await work())?.status
 
     await api(page, 'send', { botId, text: 'ADD Ship it|CHATQ:which branch? REPORTS:1;HOLD:early' })
     // The bot's agent, the thread's and the side session's each start first.
@@ -293,6 +294,12 @@ test("what a bot's side concludes on its thread's question reaches the chat whil
     expect(await status()).toBe('working')
     await page.screenshot({ path: test.info().outputPath('concluded-while-working.png'), animations: 'disabled' })
 
+    // Its running turn has the answer: one that came after it would be what the task ends on.
+    const heard = async () => {
+      const { entries } = await api<{ entries: { data: { concluded?: boolean } }[] }>(page, 'history', { botId: (await work())!.thread })
+      return entries.filter((e) => e.data.concluded).length
+    }
+    await expect.poll(heard, { timeout: 30_000 }).toBe(1)
     writeFileSync(join(sandbox().home, 'bots', bot.id, 'workspace', 'release-early'), '')
     await expect(report).toHaveCount(1, { timeout: 30_000 })
     expect(await status()).toBe('done')

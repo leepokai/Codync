@@ -26,7 +26,7 @@ class TalkLinesTest {
             is ChatItem.Steps -> item.id
             is ChatItem.Message -> "message ${item.entry.id}"
             is ChatItem.Separator -> "—"
-            is ChatItem.Pending -> error("unexpected $item")
+            is ChatItem.Pending, is ChatItem.Requests -> error("unexpected $item")
         }
     }
 

@@ -82,23 +82,26 @@ internal sealed interface ChatItem {
     data class Talks(override val id: String, val entries: List<Entry>) : ChatItem
     /** What led to the answer above it, as one line. */
     data class Steps(override val id: String, val entries: List<Entry>) : ChatItem
+    /** Settled approvals with nothing between them, as one line. */
+    data class Requests(override val id: String, val entries: List<Entry>) : ChatItem
 }
 
 /** The row to bring into view for [target], a row's id or its message's entry id (a user row is keyed by its nonce); null for none. */
 internal fun List<ChatItem>.rowOf(target: String?): Int? =
     if (target == null) null else indexOfFirst { row ->
         row.id == target || (row is ChatItem.Message && row.entry.id == target) ||
-            (row is ChatItem.Talks && row.entries.any { it.id == target })
+            (row is ChatItem.Talks && row.entries.any { it.id == target }) ||
+            (row is ChatItem.Requests && row.entries.any { it.id == target })
     }.takeIf { it >= 0 }
 
 private const val HOUR_MS = 3_600_000L
 
 /** Chat-visible entries plus time separators (gaps over an hour) and author grouping. Talks in a row that brought
- *  nothing here fold into one line, and so do one routine's runs in a row, however far apart: that line stands where its
- *  latest run would, with that run's separator before it. While the bot is [busy], queued
- *  messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again either. The
- *  entry [lastId] (the card a thread waits on) is the last of the entries, wherever it came. [steps] ([stepsByAnswer]):
- *  what led to an answer, as a line under it. */
+ *  nothing here fold into one line, so do settled approvals with nothing between them, and one routine's runs in a row,
+ *  however far apart: that line stands where its latest run would, with that run's separator before it. While the bot is
+ *  [busy], queued messages wait above the composer instead ([queuedMessages]); the send each came from doesn't show again
+ *  either. The entry [lastId] (the card a thread waits on) is the last of the entries, wherever it came. [steps]
+ *  ([stepsByAnswer]): what led to an answer, as a line under it. */
 internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: Boolean = false, lastId: String? = null,
     steps: Map<String, List<Entry>> = emptyMap()): List<ChatItem> {
     val out = mutableListOf<ChatItem>()
@@ -129,6 +132,16 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
         val talks = out.lastOrNull() as? ChatItem.Talks
         if (slot is Entry && talks != null && link?.foldsAway == true) {
             out[out.lastIndex] = talks.copy(entries = talks.entries + slot)
+            last = at
+            continue
+        }
+        val asked = when (val item = out.lastOrNull()) {
+            is ChatItem.Requests -> item.entries
+            is ChatItem.Message -> listOf(item.entry).filter(Entry::isSettledRequest)
+            else -> emptyList()
+        }
+        if (slot is Entry && slot.isSettledRequest && asked.isNotEmpty() && at - (last ?: at) <= HOUR_MS) {
+            out[out.lastIndex] = ChatItem.Requests(out.last().id, asked + slot)
             last = at
             continue
         }
@@ -186,7 +199,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) AUTHOR_FACE + Space.s8 else 0.dp)) { ReactionsRow(entry, state, store) }
         }
-        "permission" -> Column(Modifier.padding(top = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        "permission" -> Column(Modifier.padding(top = if (entry.isSettledRequest) Space.s4 else Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, owned = chat.hasTwoBots, openAsker = openAsker)
             PermissionCard(entry, state.hostName, answering = "permission:" + entry.id in state.busy) {
                 store.respond(entry, it)
@@ -293,10 +306,13 @@ internal val AUTHOR_FACE = 26.dp
 /** What led to the answer above it, as one line that opens in place (iOS `StepsLine`). */
 @Composable internal fun StepsLine(steps: List<Entry>) {
     val count = steps.size
-    FoldLine(if (count == 1) tr("1 step") else fill(tr("{count} steps"), "count" to count.toString()), leading = true,
-        onOpen = { Analytics.capture(AnalyticsEvent.ConversationUnfolded(FoldedRows.Steps, count)) }) {
-        Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s40, bottom = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
-            for ((entry, depth) in nestedSteps(steps)) key(entry.id) { Box(Modifier.nested(depth)) { StepRow(entry) } }
+    // In line with the words of the bubble above it.
+    Box(Modifier.padding(start = Space.s16)) {
+        FoldLine(if (count == 1) tr("1 step") else fill(tr("{count} steps"), "count" to count.toString()), leading = true,
+            onOpen = { Analytics.capture(AnalyticsEvent.ConversationUnfolded(FoldedRows.Steps, count)) }) {
+            Column(Modifier.fillMaxWidth().padding(end = Space.s40, bottom = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
+                for ((entry, depth) in nestedSteps(steps)) key(entry.id) { Box(Modifier.nested(depth)) { StepRow(entry) } }
+            }
         }
     }
 }

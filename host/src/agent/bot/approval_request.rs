@@ -1,6 +1,7 @@
 //! What an approval card shows of the request it asks about: all of it, each thing once. The user answers on what the
 //! card says, so nothing is left out unless it is past [`tool_input::MAX_CARD`], and then the card says how much.
 
+use super::request_summary;
 use super::tool_entry::{calls, merge_tool_content};
 use super::tool_input;
 use super::updates::permission_card;
@@ -14,6 +15,7 @@ use serde_json::{Map, Value, json};
 pub(crate) fn card(permission: &Permission, title: &str, cwd: &str, held: Access) -> (Value, bool) {
     let mut card = permission_card(permission, title, cwd, held);
     let cut = complete(&mut card, &permission.tool, None);
+    request_summary::write(&mut card);
     (card, cut)
 }
 

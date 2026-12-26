@@ -57,7 +57,8 @@ import com.kyant.shapes.RoundedRectangle
         if (page != null || !shown) Analytics.capture(AnalyticsEvent.ConversationOpened(page != null, link.brought))
         if (page != null) { closeSheet(); store.openExchange(page.id, entry.conversationAnchor) } else { rowWillToggle(); shown = !shown }
     }
-    Column(Modifier.fillMaxWidth().padding(vertical = Space.s6), horizontalAlignment = Alignment.CenterHorizontally) {
+    // On the left edge and at the step of the requests' lines around it.
+    Column(Modifier.fillMaxWidth().padding(top = Space.s6, bottom = Space.s2)) {
         val large = largeText()
         HeadAndRest(large, Space.s6, Modifier.plainButton(enabled = opens, action = open)
             .clearAndSetSemantics { contentDescription = label; if (opens) onClick(hint) { open(); true } }
@@ -122,7 +123,7 @@ import com.kyant.shapes.RoundedRectangle
 @Composable internal fun MoreTalks(owner: String, entries: List<Entry>, state: AppState, store: AppStore) {
     val count = entries.size
     val label = if (count == 1) tr("1 more talk") else fill(tr("{count} more talks"), "count" to count.toString())
-    FoldLine(label, onOpen = { Analytics.capture(AnalyticsEvent.ConversationUnfolded(FoldedRows.Talks, count)) }) {
+    FoldLine(label, leading = true, onOpen = { Analytics.capture(AnalyticsEvent.ConversationUnfolded(FoldedRows.Talks, count)) }) {
         for (entry in entries) key(entry.id) { entry.conversationLink?.let { ConversationCapsuleRow(owner, entry, it, state, store) } }
     }
 }

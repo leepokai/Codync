@@ -25,8 +25,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.*
 
-/** One quiet line that stands for the rows it opens in place (iOS `FoldLine`): centered, or [leading], under the message
- *  it belongs to. */
+/** One quiet line that stands for the rows it opens in place (iOS `FoldLine`): centered, or [leading], at the left
+ *  edge: under the message it belongs to, among what the agent did. */
 @Composable internal fun FoldLine(label: String, onOpen: () -> Unit, leading: Boolean = false, rows: @Composable () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 90f else 0f, Motion.layout(), label = "Chevron")
@@ -35,7 +35,7 @@ import com.codync.android.design.*
     val side = if (leading) Alignment.Start else Alignment.CenterHorizontally
     Column(Modifier.fillMaxWidth(), horizontalAlignment = side) {
         Row(Modifier.plainButton { if (!open) onOpen(); rowWillToggle(); open = !open }.semantics { stateDescription = stands }
-            .padding(horizontal = if (leading) Space.s16 else Space.s10, vertical = Space.s10),
+            .padding(start = if (leading) 0.dp else Space.s10, end = Space.s10).padding(vertical = Space.s10),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text(label, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary, textAlign = if (leading) TextAlign.Start else TextAlign.Center)
             Symbol("chevron.right", Modifier.rotate(turn), size = 10.dp, tint = Palette.tertiary)

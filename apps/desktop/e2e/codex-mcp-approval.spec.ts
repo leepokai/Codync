@@ -38,8 +38,9 @@ test("a Codex bot's approval of an MCP call opens to what that call returned", a
       return detail
     }
 
-    // The second call has those words: the card is that call's, so it opens to its result.
+    // The second call has those words: the card is that call's, so its Details have the result.
     const matched = await allow('two')
+    await matched.getByRole('button', { name: 'Details' }).click()
     await expect(matched).toContainText('echoed two')
     await page.screenshot({ path: test.info().outputPath('matched.png') })
     // Neither call has: a card of its own, which can't tell what either returned.

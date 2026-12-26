@@ -23,5 +23,7 @@ async fn a_waiting_card_holds_the_whole_command_and_change() {
     assert!(card["command"].as_str().expect("a command").ends_with("echo last-command-line"));
     let patch = card["diffs"][0]["patch"].as_str().expect("a patch");
     assert_eq!((patch.lines().count(), patch.lines().last()), (1000, Some("+last-changed-line")));
-    assert_eq!(card["arguments"], json!({"description": "Rebuild the sample notes", "timeout": 90}));
+    assert_eq!(card["arguments"], json!({"timeout": 90}));
+    assert_eq!(card["summary"], json!({"kind": "note", "text": "Rebuild the sample notes"}));
+    assert_eq!(card["detail"], "Rebuild the sample notes", "the agent's words, where older apps read them");
 }

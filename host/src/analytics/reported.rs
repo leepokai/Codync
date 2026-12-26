@@ -184,6 +184,11 @@ pub enum Reported {
         #[serde(default)]
         concluded: bool,
     },
+    /// The line of answered requests in a chat was opened in the desktop app or the terminal.
+    RequestsOpened {
+        /// How many requests the line stands for.
+        count: u32,
+    },
     /// A line that stands for rows of conversations it opens in place was opened, in any app.
     ConversationUnfolded {
         what: Unfolded,
@@ -1789,6 +1794,7 @@ mod tests {
                 json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": false, "concluded": true}),
                 Event::ConversationOpened,
             ),
+            (json!({"event": "requests_opened", "app": "desktop", "count": 4}), Event::RequestsOpened),
             (
                 json!({"event": "conversation_unfolded", "app": "desktop", "what": "talks", "count": 3}),
                 Event::ConversationUnfolded,

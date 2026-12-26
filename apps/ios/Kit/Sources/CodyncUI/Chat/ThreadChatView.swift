@@ -352,10 +352,8 @@ struct ThreadChatView: View {
         case .separator(let date):
             TimeSeparator(date: date)
         case .requests(let entries):
-            RequestRun(entries: entries) { e in
-                PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
-            }
-            .padding(.top, Space.s12)
+            RequestRun(entries: entries, hostName: model.hostName)
+                .padding(.top, Space.s4)
         case .conversation(let e, let link):
             ConversationCapsuleRow(owner: botId, link: link, anchor: e.data.conversationAnchor) { pushedChat = $0 }
         case .talks(let entries):

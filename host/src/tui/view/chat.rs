@@ -282,6 +282,8 @@ fn prompt(app: &App, b: &Bot, width: u16) -> Vec<String> {
         "its keys answer it"
     } else if picked.as_ref().is_some_and(|e| e.artifact().is_some()) {
         "j/k select · o open in browser · f save as HTML · ↵ reply · 1–6 react · c copy"
+    } else if picked.as_ref().is_some_and(|e| e.settled_request()) {
+        "j/k select · o details"
     } else {
         "j/k select · ↵ reply · 1–6 react · f download · c copy"
     };

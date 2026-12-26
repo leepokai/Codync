@@ -423,6 +423,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean, details: Boolean 
                 is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entry, item.link, around, store)
                 is ChatItem.Talks -> MoreTalks(bot.id, item.entries, around, store)
                 is ChatItem.Steps -> StepsLine(item.entries)
+                is ChatItem.Requests -> RequestRun(item.entries, state.hostName)
             }
             } }
         }

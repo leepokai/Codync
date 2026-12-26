@@ -1,5 +1,6 @@
 //! A chat's rows: the entries it draws, a routine's runs in a row as one line, and so the talks in a row that are over
-//! and brought nothing. In a group and on a conversation's page, what led to an answer is one line under it.
+//! and brought nothing, and the answered approvals with nothing between them. In a group and on a conversation's page,
+//! what led to an answer is one line under it.
 
 use std::collections::{HashMap, HashSet};
 
@@ -12,6 +13,8 @@ pub enum Item<'a> {
     /// A capsule: one round of a conversation, or work handed out.
     Conversation(&'a Entry),
     Talks(Talks<'a>),
+    /// Answered approvals with nothing between them. Never empty, oldest first.
+    Requests(Vec<&'a Entry>),
     Steps(Steps<'a>),
     /// Two or more runs of one routine in a row; `last` has the routine's current name.
     Runs {
@@ -152,7 +155,7 @@ fn joins_runs<'a>(out: &mut [Item<'a>], e: &'a Entry) -> bool {
     let (last, count) = match item {
         Item::Entry(last) => (*last, 1),
         Item::Runs { last, count } => (*last, *count),
-        Item::Conversation(_) | Item::Talks(_) | Item::Steps(_) => return false,
+        Item::Conversation(_) | Item::Talks(_) | Item::Requests(_) | Item::Steps(_) => return false,
     };
     if last.routine_run() != Some(routine) {
         return false;
@@ -170,6 +173,18 @@ pub struct Shows {
     pub steps: bool,
 }
 
+/// Adds `e` to the answered approvals at the end of `out`, or starts their line; false when `e` is none.
+fn joins_requests<'a>(out: &mut Vec<Item<'a>>, e: &'a Entry) -> bool {
+    if !e.settled_request() {
+        return false;
+    }
+    match out.last_mut() {
+        Some(Item::Requests(run)) => run.push(e),
+        _ => out.push(Item::Requests(vec![e])),
+    }
+    true
+}
+
 /// The chat's rows, in order; steps don't break them. `opened`: the lines that stand for other rows the user opened.
 pub fn group<'a>(entries: &[&'a Entry], shows: Shows, opened: &HashSet<String>) -> Vec<Item<'a>> {
     let mut rows = vec![];
@@ -183,7 +198,7 @@ pub fn group<'a>(entries: &[&'a Entry], shows: Shows, opened: &HashSet<String>) 
         }
         if e.capsule() {
             rows.push(Item::Conversation(e));
-        } else if !joins_runs(&mut rows, e) {
+        } else if !joins_requests(&mut rows, e) && !joins_runs(&mut rows, e) {
             rows.push(Item::Entry(e));
         }
         rows.extend(led.to(e, opened).map(Item::Steps));
@@ -228,6 +243,7 @@ mod tests {
                     let e = match item {
                         Item::Entry(e) | Item::Runs { last: e, .. } | Item::Conversation(e) => e,
                         Item::Talks(talks) => talks.first,
+                        Item::Requests(run) => run[0],
                         Item::Steps(steps) => steps.answer,
                     };
                     e.data["text"].as_str().unwrap_or_default().to_owned()
@@ -289,6 +305,7 @@ mod tests {
                 Item::Entry(_) | Item::Runs { .. } => "said".to_owned(),
                 Item::Conversation(e) => e.id.clone(),
                 Item::Talks(talks) => format!("{} more", talks.count),
+                Item::Requests(run) => format!("{} requests", run.len()),
                 Item::Steps(steps) => format!("{} steps", steps.rows.len()),
             };
             group(&refs, RUNS, opened).iter().map(name).collect()
@@ -335,5 +352,30 @@ mod tests {
         let opened = HashSet::from(["steps/a says".to_owned()]);
         assert_eq!(rows(steps, &opened), ["a asks", "b says", "b1", "a says", "open: a1 a2", "b again"]);
         assert_eq!(rows(RUNS, &HashSet::new()), ["a asks", "b says", "a says", "b again"], "with thinking details off");
+    }
+
+    #[test]
+    fn answered_approvals_are_one_row_until_something_comes_between_them() {
+        let entry = |kind, data| Entry { id: String::new(), seq: 0, turn: 0, kind, data, created_at: 0 };
+        let approval = |status: &str| entry(Kind::Permission, json!({"status": status}));
+        let entries = [
+            approval("answered"),
+            entry(Kind::Tool, json!({"title": "npm test"})),
+            approval("expired"),
+            entry(Kind::Agent, json!({"text": "Done", "final": true})),
+            approval("answered"),
+            entry(
+                Kind::Notice,
+                json!({"text": "Review it", "conversation": {"id": "dex", "name": "Dex", "state": "waiting"}}),
+            ),
+            approval("answered"),
+            approval("pending"),
+        ];
+        let refs: Vec<&Entry> = entries.iter().collect();
+        let rows: Vec<usize> = group(&refs, RUNS, &HashSet::new())
+            .iter()
+            .map(|item| if let Item::Requests(run) = item { run.len() } else { 0 })
+            .collect();
+        assert_eq!(rows, [2, 0, 1, 0, 1, 0], "a step isn't in the chat; one that waits is a card");
     }
 }

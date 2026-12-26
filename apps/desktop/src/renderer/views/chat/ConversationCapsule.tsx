@@ -35,7 +35,7 @@ export function ConversationCapsule({ owner, entry }: { owner: string; entry: En
   const { label, place } = page?.conversation?.peer ?? {}
   const inPlace = page ? undefined : link.words
   return (
-    <VStack align="center" className="conversation-row">
+    <VStack align="start" className="conversation-row">
       <Action
         className={failed ? 'press conversation-capsule failed' : 'press conversation-capsule'}
         title={inPlace ? tr(shown ? 'Show less' : 'Show more') : page ? tr('Open conversation') : undefined}
@@ -96,6 +96,7 @@ export function MoreTalks({ owner, entries }: { owner: string; entries: Entry[] 
   const count = entries.length
   return (
     <FoldLine
+      leading
       label={count === 1 ? tr('1 more talk') : fill(tr('{count} more talks'), { count: String(count) })}
       onOpen={() => analytics.track({ event: 'conversation_unfolded', what: 'talks', count })}
     >

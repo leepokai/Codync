@@ -231,6 +231,7 @@ impl App {
                     Some((e.id.clone(), e.is_message()))
                 }
                 Item::Conversation(e) => Some((e.id.clone(), false)),
+                Item::Requests(run) => Some((run[0].id.clone(), false)),
                 Item::Talks(talks) => Some((talks.id(), false)),
                 Item::Steps(steps) => Some((steps.id(), false)),
                 Item::Entry(_) | Item::Runs { .. } => None,
@@ -248,10 +249,31 @@ impl App {
         self.pick = Some(picks[i].0.clone());
     }
 
+    /// A click or `o` on the line of answered requests in the chat on screen that starts with `first`.
+    pub(in crate::tui) fn open_requests(&mut self, first: &str) {
+        let Some(bot) = self.selected.clone() else { return };
+        let count = self.chat_items(&bot).iter().find_map(|item| match item {
+            Item::Requests(run) if run[0].id == first => Some(run.len()),
+            _ => None,
+        });
+        self.toggle_requests(first, count.unwrap_or(1));
+    }
+
+    /// Opens the line of `count` answered requests that starts with `first`, or folds it again.
+    pub(in crate::tui) fn toggle_requests(&mut self, first: &str, count: usize) {
+        if !self.unfolded.remove(first) {
+            self.track(Reported::RequestsOpened { count: u32::try_from(count).unwrap_or(u32::MAX) });
+            self.unfolded.insert(first.to_owned());
+        }
+    }
+
     /// `o` on a row of `bot`'s chat: what is folded shows, or folds again.
     fn toggle_text(&mut self, bot: &str, e: Entry) {
         // On screen from its start, however long it is now.
         self.pick_drawn = None;
+        if e.settled_request() {
+            return self.open_requests(&e.id);
+        }
         if self.unfolded.remove(&e.id) {
             return;
         }

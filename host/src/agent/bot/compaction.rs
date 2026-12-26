@@ -42,7 +42,8 @@ pub fn offers_threshold(store: &Store, cfg: &BotConfig) -> bool {
 
 /// The size the user set for the bot's conversations, which the agent itself also compacts at (Claude Code's
 /// `autoCompactWindow`, Codex's `model_auto_compact_token_limit`) in every session it runs, threads included, read when
-/// the agent starts; a Claude Code session it is too small for gets a larger one ([`Actor::raised_size`]). None: the agent's own setting, the user's Claude Code or Codex config.
+/// the agent starts; a Claude Code session it is too small for gets a larger one ([`Actor::raised_size`]). None: the
+/// agent's own setting, the user's Claude Code or Codex config.
 pub(super) fn agent_compact_at(cfg: &BotConfig) -> Option<u64> {
     match cfg.compaction {
         Threshold::Tokens(n) => Some(n),

@@ -72,10 +72,8 @@ terminal (an install, a sign-in), and a turn, or a thread whose task waits betwe
 - **whatever the agent does**: for a plan thread's, for one whose bot's
   [network is limited](../features/codync-sandbox.md#a-bots-network), on Linux for one in
   [Codync's sandbox](../features/codync-sandbox.md), and on a cloud computer for one holding keeper grants;
-- **as long as it runs**: a group's turn, a workflow step's, one in a conversation with a bot on another computer, an
-  answer to another of the bot's threads, one the agent began by itself about work it left in the background, one the
-  host began (a call's opening, the watchdog's look, a conversation's conclusions; a follow-up's does go on), one with
-  a switch waiting for its end (another agent, model or folder), and a compaction, but not one
+- **as long as it runs**: a workflow step's, one the agent began by itself about work it left in the background, a
+  call's opening, one with a switch waiting for its end (another agent, model or folder), and a compaction, but not one
   [beside running work](../features/context-and-memory/compact-beside-work.md);
 - **for a moment**: until a turn's prompt is out, while the agent takes in a message sent into it, and until it answers
   a stop.

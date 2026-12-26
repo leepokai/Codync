@@ -132,7 +132,7 @@ only as it stops, so the next host takes the agent over however this one ended:
 - a prompt's answer that arrived before the turn's end went through holds back only its own line: earlier updates are
   still recorded and confirmed, while the prompt answer stays held in the shim until `finish_turn` clears the turn;
 - while something ties the agent to this host (`shim::Tie`: a stop the agent hasn't answered, a steer, a compaction, a
-  turn of the agent's own, a group or workflow turn or another that a restart doesn't resume, a switch, keeper grants,
+  turn of the agent's own, a workflow turn or another that a restart doesn't resume, a switch, keeper grants,
   a plan thread's sandbox, on Linux any sandbox with locked files to put back, a limited network, a ceiling over an
   idle agent, a prompt not out yet) there is no row: the next host stops the agent as one no row names, and resumes
   its turn the old way if it is marked. A prompt going out clears the row first and writes it back with the prompt's id
@@ -180,7 +180,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
 - **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
-  no group turn or workflow step, network rule's ceiling over the work it goes on with
+  no turn of a group's or a page's, no workflow step, network rule's ceiling over the work it goes on with
   (`ceiling`: the ceiling lives in memory, so the next host would answer its requests under the bot's own mode),
   compaction (one [beside its work](../features/context-and-memory/compact-beside-work.md) goes on), steer, turn of the
   agent's own, unanswered stop (`cancel`), session still opening (`opening`), and no

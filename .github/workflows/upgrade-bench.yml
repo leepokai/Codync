@@ -1,0 +1,28 @@
+name: upgrade bench
+on:
+  push:
+    branches: [tmp/upgrade-bench]
+permissions:
+  contents: read
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXE: ${{ matrix.os == 'windows-latest' && '.exe' || '' }}
+      CODYNC_ENV: main
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash bench/build.sh
+      - run: bash bench/all.sh 21902 s717 s2000
+      - if: runner.os == 'Linux'
+        run: bash bench/slow.sh

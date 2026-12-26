@@ -1,0 +1,593 @@
+diff --git a/host/src/analytics.rs b/host/src/analytics.rs
+index 70d186a463..7c261eff32 100644
+--- a/host/src/analytics.rs
++++ b/host/src/analytics.rs
+@@ -227,6 +227,18 @@ pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool, alias: bool) {
+     capture(hub, Event::BotModelDropped, p);
+ }
+ 
++/// Reports that this host brought an older one's database up to date as it started: from which schema, how long it took
++/// and how large the database is.
++pub(crate) fn database_upgraded(hub: &Hub, from: i64, took: Duration) {
++    let bytes = std::fs::metadata(crate::service::data_dir().join("codync.db")).map_or(0, |file| file.len());
++    let p = Map::from_iter([
++        ("from".to_owned(), from.into()),
++        ("seconds".to_owned(), took.as_secs().into()),
++        ("megabytes".to_owned(), (bytes / 1_000_000).into()),
++    ]);
++    capture(hub, Event::DatabaseUpgraded, p);
++}
++
+ /// Reports handoff state that didn't read at start; never its key or value.
+ pub(crate) fn handoff_restore_failed(hub: &Hub, failed: &crate::store::Unreadable) {
+     tracing::warn!(
+diff --git a/host/src/analytics/event.rs b/host/src/analytics/event.rs
+index 70a2026f51..fa42dceed9 100644
+--- a/host/src/analytics/event.rs
++++ b/host/src/analytics/event.rs
+@@ -30,6 +30,8 @@ pub enum Event {
+     /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
+     /// (`watchdog::fell_behind`).
+     HostFellBehind,
++    /// An older host's database was brought up to date at start (`from`, `seconds`, `megabytes`).
++    DatabaseUpgraded,
+     /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
+     /// on the same port; once per host run.
+     LocalTokenRejected,
+@@ -887,6 +889,7 @@ impl Event {
+             Self::RelayConnectionDead => "relay_connection_dead",
+             Self::HostLogRotated => "host_log_rotated",
+             Self::HostFellBehind => "host_fell_behind",
++            Self::DatabaseUpgraded => "database_upgraded",
+             Self::LocalTokenRejected => "local_token_rejected",
+             Self::LoginPathUnreadable => "login_path_unreadable",
+             Self::TurnKept => "turn_kept",
+diff --git a/host/src/api/http.rs b/host/src/api/http.rs
+index 1cae40aade..4c98366ac2 100644
+--- a/host/src/api/http.rs
++++ b/host/src/api/http.rs
+@@ -54,7 +54,7 @@ async fn icon_command(
+ }
+ 
+ /// Loopback, also as an IPv4-mapped IPv6 address (`::ffff:127.0.0.1` under `--bind ::`).
+-fn is_loopback(ip: IpAddr) -> bool {
++pub(super) fn is_loopback(ip: IpAddr) -> bool {
+     ip.to_canonical().is_loopback()
+ }
+ 
+diff --git a/host/src/api/startup.rs b/host/src/api/startup.rs
+index 48a0a0d4a6..51484178fe 100644
+--- a/host/src/api/startup.rs
++++ b/host/src/api/startup.rs
+@@ -3,19 +3,35 @@
+ //! computer with many bots took longer than the desktop app waited). Every other request waits for the API, so a call
+ //! made across a restart is answered late, never refused. That can't be left to the callers: an agent an update left
+ //! running still calls through the earlier version's `codync-host mcp`.
++//!
++//! Bringing a large database up to date can outlast the 30 s in which an updater of 2.64.3 or older wants the new host's
++//! version from `/health`, or it puts the old one back. So an upgrade still going after [`HELD`] answers with it, and
++//! `starting` beside it. Up to then a failed upgrade ends the host while the updater can still go back.
+ 
++use super::http::is_loopback;
+ use axum::Router;
+-use axum::extract::Request;
++use axum::extract::{ConnectInfo, Request};
+ use axum::http::StatusCode;
+ use axum::response::{IntoResponse, Response};
+-use serde_json::json;
+-use std::sync::Arc;
++use serde_json::{Value, json};
++use std::net::SocketAddr;
++use std::sync::{Arc, OnceLock};
++use std::time::{Duration, Instant};
+ use tokio::sync::SetOnce;
+ use tower::ServiceExt;
+ 
+ /// The router served from the start; `ready` hands it the API, for the requests that waited and every later one.
+ #[derive(Clone, Default)]
+-pub struct Startup(Arc<SetOnce<Router>>);
++pub struct Startup(Arc<SetOnce<Router>>, Arc<OnceLock<Upgrade>>);
++
++/// How long an upgrade goes on before `/health` answers for it: half of what those updaters wait.
++const HELD: Duration = Duration::from_secs(15);
++
++/// The database is being brought up to date.
++struct Upgrade {
++    since: Instant,
++    computer: String,
++}
+ 
+ impl Startup {
+     /// What the listener serves: the API, once it is ready.
+@@ -31,8 +47,36 @@ impl Startup {
+         }
+     }
+ 
++    /// The database of the host before is brought up to date from now on, on computer `computer`.
++    pub fn upgrading(&self, computer: &str) {
++        self.upgrading_since(computer, Instant::now());
++    }
++
++    fn upgrading_since(&self, computer: &str, since: Instant) {
++        let _ = self.1.set(Upgrade { since, computer: computer.to_owned() });
++    }
++
++    /// What an updater reads of a host whose upgrade takes long. The desktop app (`?app=true`) waits for `starting`.
++    fn long_upgrade(&self, request: &Request) -> Option<Value> {
++        let upgrade = self.1.get().filter(|upgrade| upgrade.since.elapsed() >= HELD)?;
++        if request.uri().query().is_some_and(|query| query.contains("app=true")) {
++            return None;
++        }
++        let mut health = json!({
++            "ok": true, "starting": true, "computerId": upgrade.computer, "version": env!("CARGO_PKG_VERSION"),
++        });
++        let peer = request.extensions().get::<ConnectInfo<SocketAddr>>();
++        if peer.is_some_and(|ConnectInfo(peer)| is_loopback(peer.ip())) {
++            health["binaryHash"] = json!(crate::service::binary_identity().map(|(_, hash)| hash));
++        }
++        Some(health)
++    }
++
+     async fn answer(self, request: Request) -> Response {
+         if !self.0.initialized() && request.uri().path() == "/health" {
++            if let Some(health) = self.long_upgrade(&request) {
++                return axum::Json(health).into_response();
++            }
+             return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({ "starting": true }))).into_response();
+         }
+         // A caller that hangs up meanwhile drops this: what it asked for is never done behind its back.
+@@ -48,12 +92,11 @@ mod tests {
+     use axum::body::Body;
+     use axum::routing::{get, post};
+     use std::sync::atomic::{AtomicUsize, Ordering};
+-    use std::time::Duration;
+ 
+     async fn serve(startup: &Startup) -> String {
+         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind a free port");
+         let url = format!("http://{}", listener.local_addr().expect("a bound address"));
+-        let app = startup.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
++        let app = startup.router().into_make_service_with_connect_info::<SocketAddr>();
+         tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+         url
+     }
+@@ -64,10 +107,31 @@ mod tests {
+         let url = serve(&startup).await;
+         let res = reqwest::get(format!("{url}/health?app=true")).await.expect("an answer while starting");
+         assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+-        let body: serde_json::Value = res.json().await.expect("a JSON body");
++        let body: Value = res.json().await.expect("a JSON body");
+         assert_eq!(body, json!({ "starting": true }));
+     }
+ 
++    /// The updater of an older host gives up after 30 s, and puts that host back.
++    #[tokio::test]
++    async fn an_updater_hears_from_a_host_whose_upgrade_takes_long() {
++        let startup = Startup::default();
++        let url = serve(&startup).await;
++        let health = async |query: &str| reqwest::get(format!("{url}/health{query}")).await.expect("an answer");
++        startup.upgrading("mac");
++        assert_eq!(health("").await.status(), StatusCode::SERVICE_UNAVAILABLE, "it may still fail");
++
++        let startup = Startup::default();
++        let url = serve(&startup).await;
++        let health = async |query: &str| reqwest::get(format!("{url}/health{query}")).await.expect("an answer");
++        startup.upgrading_since("mac", Instant::now().checked_sub(HELD).expect("up for longer"));
++        assert_eq!(health("?app=true").await.status(), StatusCode::SERVICE_UNAVAILABLE, "the app waits for `starting`");
++        let res = health("").await;
++        assert_eq!(res.status(), StatusCode::OK);
++        let body: Value = res.json().await.expect("a JSON body");
++        assert_eq!((&body["computerId"], &body["version"]), (&json!("mac"), &json!(env!("CARGO_PKG_VERSION"))));
++        assert!(body["starting"] == true && body.get("binaryHash").is_some(), "{body}");
++    }
++
+     #[tokio::test]
+     async fn a_call_made_while_the_host_starts_waits_for_the_apis_answer() {
+         let startup = Startup::default();
+@@ -102,9 +166,7 @@ mod tests {
+     async fn a_ready_host_answers_from_its_api_with_the_peer_address() {
+         let startup = Startup::default();
+         let url = serve(&startup).await;
+-        let peer = |axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>| async move {
+-            peer.ip().to_string()
+-        };
++        let peer = |ConnectInfo(peer): ConnectInfo<SocketAddr>| async move { peer.ip().to_string() };
+         startup.ready(Router::new().route("/health", get(peer)));
+         let res = reqwest::get(format!("{url}/health")).await.expect("an answer once ready");
+         assert_eq!(res.status(), StatusCode::OK);
+diff --git a/host/src/main.rs b/host/src/main.rs
+index 6a3c337b68..cd1b7abc7c 100644
+--- a/host/src/main.rs
++++ b/host/src/main.rs
+@@ -688,10 +688,10 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
+         tracing::warn!(error = format!("{e:#}"), "couldn't refresh Claude Code's status line");
+     }
+     let (store, host_id, token) = open_store()?;
++    let identity = identity::Identity::load_or_create(&service::data_dir())?;
+     // The port is this host's now, so no older host still reads or writes what this takes over.
+-    store.take_over()?;
++    let upgraded = upgrade(&store, &startup, &identity.computer_id())?;
+     write_token_file(&token)?;
+-    let identity = identity::Identity::load_or_create(&service::data_dir())?;
+     let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
+     // Looked up now, so the first client already reads the real answer.
+     git::installed();
+@@ -707,6 +707,9 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
+     let install = tokio::task::spawn_blocking(move || update::install_report(managed)).await?;
+     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback(), install);
+     analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
++    if let Some((from, took)) = upgraded {
++        analytics::database_upgraded(&hub, from, took);
++    }
+     if watchdog::restarted(&service::data_dir()) {
+         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
+     }
+@@ -732,6 +735,23 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
+     std::process::exit(0)
+ }
+ 
++/// Brings an older host's database up to date, telling the updater that waits for this host. Answers the schema it had
++/// and how long it took; none when it was up to date.
++fn upgrade(store: &store::Store, startup: &api::Startup, computer: &str) -> Result<Option<(i64, Duration)>> {
++    let from = store.older()?;
++    let started = std::time::Instant::now();
++    if let Some(from) = from {
++        startup.upgrading(computer);
++        tracing::info!(from, to = store::SCHEMA, "bringing the database up to date");
++    }
++    store.take_over()?;
++    Ok(from.map(|from| {
++        let took = started.elapsed();
++        tracing::info!(from, seconds = took.as_secs(), "the database is up to date");
++        (from, took)
++    }))
++}
++
+ /// Makes a pending `identity.json` upgrade final once this host has run past the updater's
+ /// 30-second health check: a rollback before then restarts an older host, which reads only v1.
+ async fn commit_identity_upgrade() {
+diff --git a/host/src/store/durable.rs b/host/src/store/durable.rs
+index b7cfc8802c..213f42a55b 100644
+--- a/host/src/store/durable.rs
++++ b/host/src/store/durable.rs
+@@ -151,10 +151,19 @@ fn read<D: Durable>(version: u32, text: &str) -> Result<D, Reason> {
+ }
+ 
+ impl Store {
++    /// The schema an older host left the database in, which [`Self::take_over`] has yet to bring up.
++    pub(crate) fn older(&self) -> Result<Option<i64>> {
++        let version = super::schema::version(&self.db.locked())?;
++        Ok((version < super::schema::SCHEMA).then_some(version))
++    }
++
+     /// Takes over what an older host left: the database in its shape ([`super::schema::bring_up`]), its kv records
+     /// ([`import_kv`]) and its pages of two sides (`schema::into_rounds`). The serving host runs it as it starts, never
+     /// [`Store::open`]: `codync-host install` of a new version opens the database while the older host still serves, and
+     /// that host goes on reading and writing it as it knows it until it stops.
++    ///
++    /// A large database takes a while: whoever waits for this host is told ([`Self::older`], `api::Startup::upgrading`).
++    /// A host stopped on the way leaves whole steps behind, which the older one reads and the next one goes on from.
+     pub(crate) fn take_over(&self) -> Result<()> {
+         super::schema::bring_up(&self.db.locked())?;
+         let moved = self.with_immediate(|tx| {
+diff --git a/host/src/store/schema.rs b/host/src/store/schema.rs
+index a3fd83ee14..8f315b2e58 100644
+--- a/host/src/store/schema.rs
++++ b/host/src/store/schema.rs
+@@ -67,7 +67,7 @@ fn migrate(c: &Connection) -> Result<()> {
+     // A database built on the workflow branch used 8–12 for workflow tables, never added `no_account` and never
+     // renamed tasks to threads. Each step below checks for itself, so repeating one is cheap and safe.
+     ensure_no_account(c)?;
+-    rename_threads(c)?;
++    rename_threads(c, version)?;
+     if version < 10 {
+         migrate_10(c)?;
+     }
+@@ -107,8 +107,13 @@ fn migrate(c: &Connection) -> Result<()> {
+     Ok(())
+ }
+ 
++/// Picks the rows of `entries` a step looks at. A bot's tool calls and thoughts are most of a large database and never
++/// say who asked, answered or handed out what; `kind` is read without the long `data` beside it. Goes first in a
++/// `WHERE`, so what follows reads `data` of the few rows left.
++const SAID: &str = "kind NOT IN ('tool', 'thought')";
++
+ /// 0 in a new database.
+-fn version(c: &Connection) -> Result<i64> {
++pub(super) fn version(c: &Connection) -> Result<i64> {
+     let row = "SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'";
+     Ok(c.query_row(row, [], |r| r.get(0)).optional()?.unwrap_or_default())
+ }
+@@ -297,12 +302,14 @@ fn ensure_no_account(c: &Connection) -> Result<()> {
+ /// so the host and every client read one shape. Revs stay: the schema number in `hello` makes a client fetch again.
+ /// A bot's stored config is renamed the same way (`taskOf`, `maxAgents`, `taskWorktrees` become `threadOf`,
+ /// `maxThreads`, `threadWorktrees`), so nothing reads the old names afterwards, `updateBot` included.
+-fn rename_threads(c: &Connection) -> Result<()> {
+-    c.execute_batch(
++/// After step 9 only the workflow branch's databases can still hold one, and none in what a bot's steps are.
++fn rename_threads(c: &Connection, version: i64) -> Result<()> {
++    let rows = if version < 9 { "true" } else { SAID };
++    c.execute_batch(&format!(
+         "BEGIN;
+          UPDATE entries SET data = json_remove(
+              json_set(data, '$.thread', json_extract(data, '$.task'), '$.task', json_extract(data, '$.item')), '$.item')
+-           WHERE json_valid(data) AND json_type(data, '$.task') = 'object';
++           WHERE {rows} AND json_valid(data) AND json_type(data, '$.task') = 'object';
+          UPDATE bots SET config = json_remove(json_set(config, '$.threadOf', json_extract(config, '$.taskOf')), '$.taskOf')
+            WHERE json_valid(config) AND json_type(config, '$.taskOf') = 'text';
+          UPDATE bots SET config = json_remove(json_set(config, '$.maxThreads', json_extract(config, '$.maxAgents')), '$.maxAgents')
+@@ -310,8 +317,8 @@ fn rename_threads(c: &Connection) -> Result<()> {
+          UPDATE bots SET config = json_remove(json_set(config, '$.threadWorktrees',
+              json(CASE json_type(config, '$.taskWorktrees') WHEN 'false' THEN 'false' ELSE 'true' END)), '$.taskWorktrees')
+            WHERE json_valid(config) AND json_type(config, '$.taskWorktrees') IN ('true', 'false');
+-         COMMIT;",
+-    )?;
++         COMMIT;"
++    ))?;
+     Ok(())
+ }
+ 
+@@ -672,6 +679,31 @@ mod tests {
+         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+     }
+ 
++    /// Most of a large database is what tools put out, and reading all of it for each step took an update past the time
++    /// its updater waits.
++    #[test]
++    fn what_a_bots_tools_put_out_is_left_as_it_is() {
++        let path = temp_db();
++        let s = started(&path);
++        let asked = r#"{"text":"x","final":true,"request":{"id":"r","from":"a","to":"b","status":"completed"}}"#;
++        for kind in ["agent", "tool", "thought"] {
++            let row = "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
++                         VALUES (?1, 'a', 1, ?1, 1, ?2, 1, 1)";
++            s.db.locked().execute(row, [kind, asked]).unwrap();
++        }
++        s.kv_set("schema", "18").unwrap();
++        assert_eq!(s.older().unwrap(), Some(18));
++        drop(s);
++        let s = started(&path);
++        assert_eq!(s.older().unwrap(), None);
++        let data = |id: &str| s.entry(id).unwrap().data;
++        assert_eq!(data("agent")["request"]["to"], serde_json::json!([{"id": "b", "state": "answered"}]));
++        let before: serde_json::Value = serde_json::from_str(asked).unwrap();
++        assert_eq!([data("tool"), data("thought")], [before.clone(), before]);
++        drop(s);
++        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
++    }
++
+     /// A step that runs again leaves a floor as strict as it was.
+     #[test]
+     fn a_conversations_floor_only_gets_stricter() {
+diff --git a/host/src/store/schema/into_groups.rs b/host/src/store/schema/into_groups.rs
+index 9f20d1c099..c15ac7ed34 100644
+--- a/host/src/store/schema/into_groups.rs
++++ b/host/src/store/schema/into_groups.rs
+@@ -4,16 +4,19 @@
+ //! - a message that asks somebody something lists whom it asks, each with how it stands;
+ //! - how many turns a member's chat in a group had taken goes: its session is new with each round.
+ 
++use super::SAID;
+ use anyhow::Result;
+ use rusqlite::Transaction;
+ 
+ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<()> {
+     tx.execute(
+-        "UPDATE entries SET data = json_set(data, '$.request.to', json_array(json_patch(
+-             json_object('id', json_extract(data, '$.request.to'), 'state', json_extract(data, '$.request.state')),
+-             json_object('detail', json_extract(data, '$.request.detail')))))
+-         WHERE instr(data, '\"request\"') > 0 AND json_valid(data) AND json_type(data, '$.request.to') = 'text'
+-           AND json_type(data, '$.request.from') = 'text'",
++        &format!(
++            "UPDATE entries SET data = json_set(data, '$.request.to', json_array(json_patch(
++                 json_object('id', json_extract(data, '$.request.to'), 'state', json_extract(data, '$.request.state')),
++                 json_object('detail', json_extract(data, '$.request.detail')))))
++             WHERE {SAID} AND json_valid(data) AND json_type(data, '$.request.to') = 'text'
++               AND json_type(data, '$.request.from') = 'text'"
++        ),
+         [],
+     )?;
+     tx.execute("DELETE FROM kv WHERE k GLOB 'group.chat.turns.*'", [])?;
+diff --git a/host/src/store/schema/into_homes.rs b/host/src/store/schema/into_homes.rs
+index 9826482012..df4b664313 100644
+--- a/host/src/store/schema/into_homes.rs
++++ b/host/src/store/schema/into_homes.rs
+@@ -5,6 +5,7 @@
+ //! - what its words hold a round by is kept under the thread, not under its task;
+ //! - the answers a thread was given are words passed on, as all that comes home is, which its task kept none of.
+ 
++use super::SAID;
+ use super::into_rounds::{pairs, tasks};
+ use anyhow::Result;
+ use rusqlite::{Connection, OptionalExtension, Transaction, params};
+@@ -13,8 +14,10 @@ use std::collections::HashMap;
+ 
+ pub(super) fn migrate(tx: &Transaction<'_>) -> Result<()> {
+     tx.execute(
+-        "UPDATE entries SET data = json_set(json_remove(data, '$.botReply'), '$.relay', json('true'), '$.kept', 0)
+-         WHERE instr(data, '\"botReply\"') > 0 AND json_valid(data) AND json_extract(data, '$.botReply') = 1",
++        &format!(
++            "UPDATE entries SET data = json_set(json_remove(data, '$.botReply'), '$.relay', json('true'), '$.kept', 0)
++             WHERE {SAID} AND json_valid(data) AND json_extract(data, '$.botReply') = 1"
++        ),
+         [],
+     )?;
+     tx.execute("INSERT INTO kv(k, v) VALUES('schema', '25') ON CONFLICT(k) DO UPDATE SET v = '25'", [])?;
+diff --git a/host/src/store/schema/into_records.rs b/host/src/store/schema/into_records.rs
+index 32f7222390..7d0d4db4af 100644
+--- a/host/src/store/schema/into_records.rs
++++ b/host/src/store/schema/into_records.rs
+@@ -15,6 +15,7 @@
+ use super::super::rounds::records::{How, News, Record, of_round, of_work};
+ use super::super::rounds::{Change, Concluded, Question, Said};
+ use super::super::{EntryKind, Lane, group_chat_member, next_rev};
++use super::SAID;
+ use super::into_rounds::pairs;
+ use crate::access::{Level, stricter};
+ use crate::chat::group::chats;
+@@ -105,13 +106,12 @@ fn state(status: &Value, work: bool) -> &'static str {
+ }
+ 
+ fn states(tx: &Transaction<'_>) -> Result<()> {
+-    let rows = pairs(
+-        tx,
+-        "SELECT id, data FROM entries WHERE json_valid(data)
++    let sql = format!(
++        "SELECT id, data FROM entries WHERE {SAID} AND json_valid(data)
+            AND (json_type(data, '$.request.status') = 'text' AND json_type(data, '$.request.from') = 'text'
+-                OR json_type(data, '$.conversation.status') = 'text')",
+-        [],
+-    )?;
++                OR json_type(data, '$.conversation.status') = 'text')"
++    );
++    let rows = pairs(tx, &sql, [])?;
+     for (id, data) in rows {
+         let mut data: Value = serde_json::from_str(&data)?;
+         if let Some(request) = data["request"].as_object_mut()
+@@ -162,12 +162,11 @@ struct Shown {
+ /// where that page is gone. Answers what each one showed.
+ fn shown(tx: &Transaction<'_>) -> Result<Vec<Shown>> {
+     let mut all = Vec::new();
+-    let rows = pairs(
+-        tx,
+-        "SELECT id, data FROM entries WHERE json_valid(data)
+-           AND json_type(data, '$.conclusion.from') = 'text' AND json_type(data, '$.conclusion.text') = 'text'",
+-        [],
+-    )?;
++    let sql = format!(
++        "SELECT id, data FROM entries WHERE {SAID} AND json_valid(data)
++           AND json_type(data, '$.conclusion.from') = 'text' AND json_type(data, '$.conclusion.text') = 'text'"
++    );
++    let rows = pairs(tx, &sql, [])?;
+     for (id, data) in rows {
+         let mut data: Value = serde_json::from_str(&data)?;
+         let Some(conclusion) = data.as_object_mut().and_then(|data| data.remove("conclusion")) else { continue };
+@@ -269,9 +268,11 @@ fn setup(tx: &Connection, id: &str) -> Result<Option<Value>> {
+ 
+ /// A capsule names the bot on the other side of its page, or whose thread that is, where that is one of this computer's.
+ fn marks(tx: &Transaction<'_>) -> Result<()> {
+-    let sql = "SELECT id, bot_id FROM entries WHERE json_valid(data)
+-                 AND json_type(data, '$.conversation.id') = 'text' AND json_type(data, '$.conversation.bot') IS NULL";
+-    for (id, home) in pairs(tx, sql, [])? {
++    let sql = format!(
++        "SELECT id, bot_id FROM entries WHERE {SAID} AND json_valid(data)
++           AND json_type(data, '$.conversation.id') = 'text' AND json_type(data, '$.conversation.bot') IS NULL"
++    );
++    for (id, home) in pairs(tx, &sql, [])? {
+         let data: String = tx.query_row("SELECT data FROM entries WHERE id = ?1", [&id], |r| r.get(0))?;
+         let mut data: Value = serde_json::from_str(&data)?;
+         let Some(page) = data["conversation"]["id"].as_str().map(|page| setup(tx, page)).transpose()?.flatten() else {
+diff --git a/host/src/update/install.rs b/host/src/update/install.rs
+index 1625f7df0b..ec53689cc3 100644
+--- a/host/src/update/install.rs
++++ b/host/src/update/install.rs
+@@ -37,18 +37,21 @@ pub fn require_standalone(executable: &Path) -> Result<()> {
+     }
+ }
+ 
++/// What the host on `port` says of itself, once it has started.
+ pub async fn health(port: u16) -> Option<serde_json::Value> {
+-    crate::http()
++    answer(port).await.filter(|(ok, health)| *ok && health["starting"] != true).map(|(_, health)| health)
++}
++
++/// `/health`'s answer, and whether it is a success. A host that is still starting says so with `starting`, as a success
++/// or not (`api::Startup`).
++async fn answer(port: u16) -> Option<(bool, serde_json::Value)> {
++    let response = crate::http()
+         .get(format!("http://127.0.0.1:{port}/health"))
+         .timeout(Duration::from_secs(2))
+         .send()
+         .await
+-        .ok()?
+-        .error_for_status()
+-        .ok()?
+-        .json()
+-        .await
+-        .ok()
++        .ok()?;
++    Some((response.status().is_success(), response.json().await.ok()?))
+ }
+ 
+ /// How long the updater waits for a moment when a restart cuts nothing off: a turn only just starting, or a stop or a
+@@ -71,17 +74,38 @@ pub async fn settled(port: u16, limit: Duration) -> Result<()> {
+     }
+ }
+ 
++/// How long the updater waits for a new host that says nothing, or runs as something else.
++const SILENT: Duration = Duration::from_secs(30);
++/// How long it waits for one that says it is starting: a large database takes minutes to bring up to date on a slow
++/// disk, and starting over with the old host only does it all again at the next try.
++const STARTING: Duration = Duration::from_mins(20);
++
++/// Waits until the host on `port` runs as `version`, with the binary and on the computer it should.
+ async fn verify_running(port: u16, version: &str, hash: &str, identity: Option<&str>) -> Result<()> {
+-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
++    runs(port, (version, hash, identity), SILENT, STARTING).await
++}
++
++/// [`verify_running`], waiting `silent` and `starting` at most.
++pub(super) async fn runs(
++    port: u16,
++    (version, hash, identity): (&str, &str, Option<&str>),
++    silent: Duration,
++    starting: Duration,
++) -> Result<()> {
++    let limit = tokio::time::Instant::now() + starting;
++    let mut deadline = tokio::time::Instant::now() + silent;
+     loop {
+-        if let Some(health) = health(port).await
++        let answer = answer(port).await;
++        if answer.as_ref().is_some_and(|(_, health)| health["starting"] == true) {
++            deadline = limit.min(tokio::time::Instant::now() + silent);
++        } else if let Some((true, health)) = answer
+             && health["version"] == version
+             && health["binaryHash"] == hash
+             && identity.is_none_or(|id| health["computerId"] == id)
+         {
+             return Ok(());
+         }
+-        ensure!(tokio::time::Instant::now() < deadline, "the updated host did not become healthy within 30 seconds");
++        ensure!(tokio::time::Instant::now() < deadline, "the updated host did not become healthy in time");
+         tokio::time::sleep(Duration::from_millis(250)).await;
+     }
+ }
+diff --git a/host/src/update/tests.rs b/host/src/update/tests.rs
+index 2e341afa0c..3dee743a0a 100644
+--- a/host/src/update/tests.rs
++++ b/host/src/update/tests.rs
+@@ -280,3 +280,35 @@ async fn the_updater_waits_out_a_moment_when_a_restart_would_cut_work_off() {
+     let refused = install::settled(busy_for(usize::MAX).await, Duration::ZERO).await.expect_err("a bot still works");
+     assert!(refused.to_string().contains("--force"), "{refused:#}");
+ }
++
++/// A host that says it is starting until `ready` is set, and then runs as version 9.9.9: its port. As one whose upgrade
++/// takes long, it says so in a success (`api::Startup`).
++async fn starting_until(ready: std::sync::Arc<AtomicBool>) -> u16 {
++    let health = move || {
++        let starting = !ready.load(Ordering::SeqCst);
++        let mut health = serde_json::json!({"version": "9.9.9", "binaryHash": "h", "computerId": "mac"});
++        if starting {
++            health["starting"] = true.into();
++        }
++        async move { axum::Json(health) }
++    };
++    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
++    let port = listener.local_addr().expect("its address").port();
++    let app = axum::Router::new().route("/health", axum::routing::get(health));
++    tokio::spawn(async move { axum::serve(listener, app).await.expect("it serves") });
++    port
++}
++
++#[tokio::test]
++async fn the_updater_waits_for_a_host_that_brings_its_database_up_to_date() {
++    let ready = std::sync::Arc::new(AtomicBool::new(false));
++    let port = starting_until(ready.clone()).await;
++    let new = ("9.9.9", "h", Some("mac"));
++    // It says it is starting for longer than a silent one is waited for.
++    let gave_up = install::runs(port, new, Duration::ZERO, Duration::ZERO).await;
++    assert!(gave_up.is_err(), "a host still starting isn't taken for one that runs");
++    let mut waits = tokio::spawn(install::runs(port, new, Duration::from_millis(600), Duration::from_mins(1)));
++    tokio::time::timeout(Duration::from_millis(1500), &mut waits).await.expect_err("still waited for");
++    ready.store(true, Ordering::SeqCst);
++    waits.await.expect("no panic").expect("it runs");
++}

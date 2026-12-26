@@ -67,7 +67,8 @@ impl Inner {
         let mut seen = locked(&self.seen);
         let heard = seen.entry(id).or_default();
         let answered = offer.is_some();
-        let mut changed = learned || std::mem::replace(&mut heard.answered, answered) != answered;
+        let turned = std::mem::replace(&mut heard.answered, answered) != answered;
+        let mut changed = learned || turned;
         if let Some(offer) = offer.filter(|o| !heard.newer_than(o)) {
             let agents = bounded(offer.agents);
             changed |= heard.agents != agents;
@@ -226,6 +227,27 @@ mod tests {
         assert_eq!(kept(), ["lead"], "an older version doesn't count");
         node.shutdown().await;
         std::fs::remove_dir_all(dir).expect("remove isolated state");
+    }
+
+    #[tokio::test]
+    async fn a_computer_back_with_word_of_a_cloud_computer_is_online_at_once() {
+        let root = std::env::temp_dir().join(format!("codync-network-back-{}", crate::wire::random_hex(8)));
+        let start =
+            async |name: &str| Node::start(&root.join(name), &Connector::Private).await.expect("start a node").0;
+        let (desk, laptop) = (start("desk").await, start("laptop").await);
+        desk.create("desk").expect("a network");
+        laptop.join(&desk.invite().expect("an invite"), "laptop").await.expect("joined");
+        let id = laptop.id();
+        desk.inner.saw(id, None);
+        let clouds = vec![CloudMember { id, provider: None }];
+        desk.inner.saw(id, Some(Offer { agents: vec![], edition: None, clouds }));
+        let peer = desk.inner.directory().into_iter().find(|p| p.id == id).expect("a member");
+        assert!(peer.cloud.is_some(), "what it said is taken in");
+        assert!(peer.online, "it answered");
+        for node in [desk, laptop] {
+            node.shutdown().await;
+        }
+        std::fs::remove_dir_all(root).expect("remove isolated state");
     }
 
     #[tokio::test]

@@ -276,13 +276,6 @@ impl Entry {
     pub fn unfolds(&self) -> bool {
         crate::tui::view::unfoldable(self).is_some()
             || (self.kind == Kind::Notice && (self.call().is_some() || self.data["conclusion"]["foldable"] == true))
-            || self.conclusions_on().any(|said| said["foldable"] == true)
-    }
-
-    /// What the exchange that ended with this message came to, which only a host before 2.66.0 keeps on it
-    /// (`net::old_host`).
-    pub fn conclusions_on(&self) -> impl Iterator<Item = &Value> {
-        self.data["reports"].as_array().into_iter().flatten()
     }
 
     /// The voice call this was said in, or that this line ends (`chat::calls`).

@@ -1,15 +1,15 @@
 # Conversations
 
 Every exchange between two sessions is a **conversation**: two bots, a bot and its thread, two threads, or an outside
-party and a bot or thread. It keeps one page for good and runs in [rounds](#rounds). **Built** in 2.65.0, rounds in
-2.66.0. [Why it works this way](conversations/why.md) has the rules behind it and every exception, and for each part what was
-decided: [rounds](conversations/why-rounds.md), [records](conversations/why-records.md), [what comes
+party and a bot or thread. It keeps one page for good and runs in [rounds](#rounds). **Built** in 2.66.0. [Why it works
+this way](conversations/why.md) has the rules behind it and every exception, and for each part what was decided:
+[rounds](conversations/why-rounds.md), [records](conversations/why-records.md), [what comes
 back](conversations/why-what-comes-back.md), [groups](conversations/why-groups.md) and [what a talk
-costs](conversations/usage.md). The tables that set *today* beside a *proposal* keep what each rule replaced. The details live in
-[permissions](../architecture/permissions.md) (who may tell whom what),
-[conversation runtime](../architecture/conversation-runtime.md#bots-threads-and-work), [work](work.md),
-[groups and replies](groups-and-replies.md#two-bots-conversations), [codync-network](codync-network.md),
-[usage limits](usage-limits.md#usage-brakes) and [prompt format](../architecture/prompt-format.md#append-only).
+costs](conversations/usage.md). The tables that set *today* beside a *proposal* keep what each rule replaced. The
+details live in [permissions](../architecture/permissions.md) (who may tell whom what), [conversation
+runtime](../architecture/conversation-runtime.md#bots-threads-and-work), [work](work.md), [groups and
+replies](groups-and-replies.md#two-bots-conversations), [codync-network](codync-network.md), [usage
+limits](usage-limits.md#usage-brakes) and [prompt format](../architecture/prompt-format.md#append-only).
 
 ## Summary
 

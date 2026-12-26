@@ -107,8 +107,6 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var round: RoundInfo?
     /// notice in a conversation: what a side of it handed on.
     public var conclusion: Conclusion?
-    /// What a host before 2.66.0 keeps on a message (`conclusionsOn`).
-    var reports: [OldHostReport]?
     public var heading: String?
     /// The bot that wrote it (a group shows who spoke).
     public var author: String?

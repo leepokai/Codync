@@ -311,22 +311,10 @@ fn record_line(record: &Value, width: usize) -> Line<'static> {
 /// What a side of a page handed on, where it did: whose chat or thread it went to, the level it is held to, then its
 /// words. A long one folds (`o`).
 pub(super) fn conclusion_card(out: &mut Built, app: &App, e: &Entry, width: usize) {
+    let t = theme();
+    let said = &e.data["conclusion"];
     gap(out);
     let from = out.lines.len();
-    conclusion_lines(out, &e.data["conclusion"], app.unfolded.contains(&e.id), width);
-    out.messages.push((e.id.clone(), from, out.lines.len()));
-}
-
-/// The conclusions a host before 2.66.0 keeps on the message its exchange ended with, which unfold with it.
-pub(super) fn conclusions_on(out: &mut Built, app: &App, e: &Entry, width: usize) {
-    for said in e.conclusions_on() {
-        gap(out);
-        conclusion_lines(out, said, app.unfolded.contains(&e.id), width);
-    }
-}
-
-fn conclusion_lines(out: &mut Built, said: &Value, unfolded: bool, width: usize) {
-    let t = theme();
     let room = width.saturating_sub(1);
     let indent = [Span::raw("   ")];
     let mut lines =
@@ -340,12 +328,13 @@ fn conclusion_lines(out: &mut Built, said: &Value, unfolded: bool, width: usize)
     lines.push(Line::default());
     let text = said["text"].as_str().unwrap_or_default();
     let folds = said["foldable"] == true;
-    let open = !folds || unfolded;
+    let open = !folds || app.unfolded.contains(&e.id);
     lines.extend(if open { md::render(text, room, 3) } else { md::render(&start_of(text), room, 3) });
     if folds {
         lines.push(Line::from(Span::styled(format!("   {}", fold_key(open)), t.dim)));
     }
     out.lines.extend(with_bg(lines, width, t.band));
+    out.messages.push((e.id.clone(), from, out.lines.len()));
 }
 
 #[cfg(test)]
@@ -482,14 +471,9 @@ mod tests {
 
     /// Egan and Owen's page with the notice `data`.
     fn page(data: &Value) -> App {
-        page_of("notice", data)
-    }
-
-    /// Their page with one entry of `kind`.
-    fn page_of(kind: &str, data: &Value) -> App {
         let mut app = app_with_bots();
         with_conversation(&mut app, 0);
-        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "m", "botId": "c", "seq": 1, "kind": kind,
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "m", "botId": "c", "seq": 1, "kind": "notice",
             "turn": 1, "data": data}})));
         app
     }
@@ -531,6 +515,7 @@ mod tests {
         let built = build_chat(&app, &app.bots["c"], 80);
         assert!(built.lines.iter().all(|l| l.spans.iter().all(|s| s.style.bg == theme().band.bg)), "one block");
         assert_eq!(lines(&page(&handed(json!({"level": "ask"}))), 80)[1], "   → Egan  Ask");
+        assert_eq!(lines(&page(&handed(json!({"to": null}))), 80), [" ✓ Conclusion", "", "   Keep four weeks."]);
 
         let long = (1..=8).map(|n| format!("kept {n}")).collect::<Vec<_>>().join("\n");
         let mut app = page(&handed(json!({"text": long, "foldable": true})));
@@ -543,26 +528,6 @@ mod tests {
         app.show_chat("c", Some("m".into()));
         app.on_key(KeyEvent::from(KeyCode::Char('o')));
         assert_eq!(shows(&app), (true, "   o · Show less".to_owned()));
-    }
-
-    #[test]
-    fn what_an_exchange_came_to_on_a_host_before_2_66_shows_under_the_message_it_ended_with() {
-        let long = (1..=8).map(|n| format!("kept {n}")).collect::<Vec<_>>().join("\n");
-        let mut v = json!({"entry": {"data": {"text": "Agreed.", "final": true, "author": "b", "reports": [
-            {"home": "a", "to": "Mira", "delivery": "home", "level": "ask", "text": long, "foldable": true},
-            {"home": "b", "to": "Owen", "delivery": "history", "level": "allow", "text": "Ask again in May."},
-            {"home": "a", "to": null, "level": null, "text": " Agreed. "},
-        ]}}});
-        crate::tui::net::old_host::incoming(&mut v);
-        let mut app = page_of("agent", &v["entry"]["data"]);
-        let said = lines(&app, 80);
-        assert_eq!(said.iter().filter(|l| l.contains("Agreed.")).count(), 1, "said once: {said:?}");
-        assert!(said.contains(&"   → Mira  Ask".to_owned()), "{said:?}");
-        assert_eq!(said[said.len() - 3..], [" ✓ Conclusion", "", "   Ask again in May."], "it went to nobody");
-        assert!(!said.iter().any(|l| l.contains("kept 7")), "a long one folds: {said:?}");
-        app.show_chat("c", Some("m".into()));
-        app.on_key(KeyEvent::from(KeyCode::Char('o')));
-        assert!(lines(&app, 80).iter().any(|l| l.contains("kept 8")));
     }
 
     #[test]

@@ -179,14 +179,12 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             if (chat?.conversation != null) Text(appFormat().clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
             UserBubble(entry, state, store, reply, selectText, openQuote, rewind)
             ReactionsRow(entry, state, store)
-            entry.conclusionsOn.forEach { ConclusionCardView(it) }
         }
         "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) Space.s12 else Space.s4).animateContentSize(Motion.layoutSize),
             verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             if (group && groupStart) MessageHead(entry, chat, state, openAsker)
             AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) AUTHOR_FACE + Space.s8 else 0.dp)) { ReactionsRow(entry, state, store) }
-            entry.conclusionsOn.forEach { ConclusionCardView(it) }
         }
         "permission" -> Column(Modifier.padding(top = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, owned = chat.hasTwoBots, openAsker = openAsker)

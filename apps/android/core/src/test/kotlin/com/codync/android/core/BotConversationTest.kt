@@ -59,6 +59,8 @@ class BotConversationTest {
         assertNull(round.conversationLink)
         val handed = notice("""{"conclusion":{"home":"b","to":"Bo","topic":"Login","text":"Renew it early.","level":"allow","foldable":true}}""")
         assertEquals(Conclusion("Bo", "Renew it early.", null, foldable = true), handed.conclusion)
+        assertEquals(Conclusion(null, "Fine.", null, foldable = false),
+            notice("""{"conclusion":{"home":"b","to":null,"text":"Fine.","level":"allow"}}""").conclusion)
         assertNull(handed.round)
         assertNull(notice("""{"text":"Fine."}""").conclusion)
     }

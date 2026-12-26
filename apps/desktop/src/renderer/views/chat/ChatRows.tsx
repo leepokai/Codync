@@ -1,5 +1,5 @@
 import { Action } from '../../components/Primitives'
-import { ConclusionCard, ConclusionsOn } from './ConclusionCards'
+import { ConclusionCard } from './ConclusionCards'
 import { RoundDivider } from './RoundDivider'
 import { HiddenThread, ThreadName } from './ThreadName'
 import { AnswerMark } from './AnswerMark'
@@ -78,7 +78,6 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
           {chat?.conversation ? <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text> : null}
           <UserBubble entry={entry} reply={reply} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
           <ReactionsRow entry={entry} />
-          <ConclusionsOn entry={entry} />
         </VStack>
       )
     case 'agent':
@@ -88,7 +87,6 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
           <AgentBubble entry={entry} reply={reply} openArtifact={openArtifact} fold={foldable ? { expanded, toggle: () => setExpanded(!expanded) } : undefined} />
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent' : undefined}>
             <ReactionsRow entry={entry} />
-            <ConclusionsOn entry={entry} />
           </VStack>
         </VStack>
       )

@@ -35,15 +35,6 @@ struct ConclusionCardView: View {
     private var words: some View { MarkdownText(conclusion.text).equatable().textSelection(.enabled) }
 }
 
-/// The conclusions a host before 2.66.0 keeps on the message its exchange ended with.
-struct ConclusionsOn: View {
-    let entry: Entry
-
-    var body: some View {
-        ForEach(Array(entry.data.conclusionsOn.enumerated()), id: \.offset) { ConclusionCardView(conclusion: $0.element) }
-    }
-}
-
 extension View {
     /// The card that words handed on stand on.
     func conclusionCard() -> some View {

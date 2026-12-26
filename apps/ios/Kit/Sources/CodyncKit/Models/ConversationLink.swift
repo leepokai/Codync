@@ -29,8 +29,6 @@ public struct ConversationLink: Codable, Hashable, Sendable {
     public var brought: Bool?
     /// What came of it, when it has no page to open.
     public var words: String?
-    /// From a host before 2.66.0: only such a host says it (`told`).
-    var incoming: Bool?
 
     public init(id: String?, name: String, bot: String? = nil, state: String? = nil, work: Bool? = nil, brought: Bool? = nil) {
         self.id = id
@@ -53,10 +51,9 @@ public struct ConversationLink: Codable, Hashable, Sendable {
         topic = try c.decodeIfPresent(String.self, forKey: .topic)
         state = try c.decodeIfPresent(String.self, forKey: .state) ?? old.state?.rawValue
         level = try c.decodeIfPresent(String.self, forKey: .level)
-        work = try c.decodeIfPresent(Bool.self, forKey: .work) ?? old.work
+        work = try c.decodeIfPresent(Bool.self, forKey: .work)
         brought = try c.decodeIfPresent(Bool.self, forKey: .brought)
         words = try c.decodeIfPresent(String.self, forKey: .words)
-        incoming = try c.decodeIfPresent(Bool.self, forKey: .incoming)
     }
 
     /// A talk that is over and brought nothing here goes into the one line such talks in a row fold into.
@@ -100,9 +97,7 @@ public enum HeldLevel: String, Sendable {
 public extension Entry {
     /// The conversation this entry is the capsule of; nil for one that isn't a notice or words the host put in a thread.
     var conversationLink: ConversationLink? {
-        let told = kind == "user" && data.from == "host"
-        guard kind == "notice" || told else { return nil }
-        return data.conclusion?.cameHome ?? (told ? data.conversation?.told(at: data.conversationAnchor) : data.conversation)
+        kind == "notice" || (kind == "user" && data.from == "host") ? data.conversation : nil
     }
 }
 

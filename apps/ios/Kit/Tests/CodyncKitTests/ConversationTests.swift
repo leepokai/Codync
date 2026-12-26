@@ -63,6 +63,8 @@ private func talk(waiting: Int = 0) throws -> Bot {
     #expect(try notice(#"{"style":"round","round":{"n":1,"carries":[]}}"#).data.round?.state == nil, "just begun")
     let card = try notice(#"{"conclusion":{"home":"a","to":"Ada","text":"Fine.","level":"ask","foldable":true}}"#).data.conclusion
     #expect(card?.to == "Ada" && card?.level == "ask" && card?.foldable == true)
+    let gone = try notice(#"{"conclusion":{"home":"a","to":null,"text":"Fine.","level":"allow"}}"#).data.conclusion
+    #expect(gone?.to == nil && gone?.text == "Fine.", "whose chat is gone")
 }
 
 @Test func aCapsuleThatMovedLeavesNothingToRead() throws {
@@ -162,67 +164,9 @@ private func talk(waiting: Int = 0) throws -> Bot {
 }
 
 /// Hosts before 2.66.0: goes when `VersionMismatch.minHost` reaches 2.66.0.
-@Test func onAHostOf2_65_0ATalkThatStillWaitsStaysInTheChatAndOnlyThoseThatAreOverFold() throws {
+@Test func onAHostOf2_64_3ATalkThatStillWaitsStaysInTheChatAndOnlyThoseThatAreOverFold() throws {
     let talks = try ["queued", "sent", "completed", "failed", "cancelled"].map { try link(#","status":"\#($0)","incoming":false"#) }
     #expect(talks.map(\.foldsAway) == [false, false, true, true, true])
     #expect(talks.map(\.state) == ["waiting", "waiting", "answered", "failed", "stopped"])
-    let work = try ["sent", "completed", "failed"].map { try link(#","status":"\#($0)","lead":"handedOut""#) }
-    #expect(work.map(\.state) == ["waiting", "done", "failed"] && !work.contains(where: \.foldsAway))
-    #expect(try link(#","state":"waiting""#).work == nil, "one of today stays as it is")
-}
-
-/// Hosts before 2.66.0: goes when `VersionMismatch.minHost` reaches 2.66.0.
-@Test func whatAnExchangeCameToOnAHostOf2_65_0ShowsUnderTheMessageItEndedWithOnceAndToWhomItWent() throws {
-    let data = try JSONDecoder().decode(EntryData.self, from: Data(#"""
-    {"text":"Agreed.","reports":[
-        {"home":"a","to":"Mira","delivery":"home","level":"ask","text":"Keep four weeks.","foldable":true,"through":4},
-        {"home":"b","to":"Owen","delivery":"history","level":"allow","text":"Ask again in May.","through":4},
-        {"home":"a","to":null,"level":null,"text":"Nobody pays.","through":4},
-        {"home":"a","to":"Mira","text":" Agreed. ","through":4}]}
-    """#.utf8))
-    #expect(data.conclusionsOn.map(\.to) == ["Mira", nil, nil])
-    #expect(data.conclusionsOn.map(\.text) == ["Keep four weeks.", "Ask again in May.", "Nobody pays."])
-    #expect(data.conclusionsOn.map(\.level) == ["ask", "allow", "allow"] && data.conclusionsOn[0].foldable == true)
-}
-
-/// Hosts before 2.66.0: goes when `VersionMismatch.minHost` reaches 2.66.0.
-@Test func whatAHostOf2_65_0ToldAThreadStaysOnItsPageAsWhatItWasTold() throws {
-    func told(_ status: String, at anchor: String?) throws -> [ConversationLink] {
-        var told = try notice(#"{"text":"Fix the login.","from":"host","conversationAnchor":\#(anchor.map { "\"\($0)\"" } ?? "null"),"conversation":{"id":"c","name":"Ada","status":"\#(status)","incoming":true}}"#)
-        told.kind = "user"
-        // The app's own copy, too.
-        return try [told, JSONDecoder().decode(Entry.self, from: JSONEncoder().encode(told))].map { try #require($0.conversationLink) }
-    }
-    // They come with no anchor too.
-    for link in try told("completed", at: nil) + told("completed", at: "exchange:c:followup:1") {
-        #expect(link.name == "Ada" && link.state == nil && !link.foldsAway, "nobody answers it")
-    }
-    for (status, state) in [("completed", "answered"), ("failed", "failed"), ("cancelled", "stopped")] {
-        for link in try told(status, at: "m1") {
-            #expect(link.state == state && !link.foldsAway, "an answer says how it ended")
-        }
-    }
-}
-
-/// Hosts before 2.66.0: goes when `VersionMismatch.minHost` reaches 2.66.0.
-@Test func whatCameHomeFromAHostOf2_65_0NamesWhoseItIsHowItEndedAndWhatItIsHeldTo() throws {
-    func home(_ kind: String, _ more: String) throws -> ConversationLink {
-        var entry = try notice(#"{"text":"Settled with Owen: Keep…","from":"host","conclusion":{"from":"Owen","topic":"Backups","text":"Keep four weeks.","level":"ask"\#(more)}}"#)
-        entry.kind = kind
-        return try #require(entry.conversationLink)
-    }
-    for kind in ["notice", "user"] {
-        let link = try home(kind, #","conversation":"c","to":"Ada","failed":false"#)
-        #expect(link.id == "c" && link.name == "Owen" && link.topic == "Backups" && link.level == "ask")
-        #expect(link.state == "answered" && !link.foldsAway)
-    }
-    let alone = try home("notice", #","conversation":"","to":null,"failed":true"#)
-    #expect(alone.id == nil && alone.state == "failed" && alone.words == "Keep four weeks.", "one with no page has its words")
-    #expect(try notice(#"{"text":"","conclusion":{"home":"a","to":"Ada","text":"Fine.","level":"allow"}}"#).conversationLink == nil)
-}
-
-@Test func aConclusionThatNamesNobodyStillShows() throws {
-    let data = try JSONDecoder().decode(EntryData.self, from: Data(
-        #"{"text":"","conclusion":{"home":"a","to":null,"text":"Done.","level":"allow"}}"#.utf8))
-    #expect(data.conclusion?.text == "Done." && data.conclusion?.to == nil)
+    #expect(try link(#","state":"done""#).state == "done", "one of today stays as it is")
 }

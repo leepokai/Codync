@@ -31,8 +31,10 @@ pub use opening::PAGE;
 pub use restart::{restore, sweep, waited_for};
 pub(crate) use settle::check_open;
 pub use settle::{Handing, forget, stop, submit};
+#[cfg(all(test, unix))]
+pub use tests::on_users_words;
 #[cfg(test)]
-pub use tests::{on_users_words, put_asked, put_waiting};
+pub use tests::{put_asked, put_waiting};
 pub use turn::{Ready, ended, lost_session, nth, own_turn, ready, rested, started, summarized, taken_over};
 
 use crate::LockExt;

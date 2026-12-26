@@ -56,7 +56,7 @@ A thread can also work in a folder on [another of your computers](/docs/other-co
 
 A new copy starts clean: none of the files Git ignores in your folder, none of your uncommitted changes. Two lists bring in what a thread needs before its agent starts, so its first step finds them.
 
-- **`.worktreeinclude`** is a file you keep at the top of your repository. It lists files Git ignores to **copy** into each new copy, such as `.env` or `.env.local`: one path a line, written out in full from the top of the repository (no patterns such as `*.env`), and a line starting with `#` is a comment. A path that is missing, that Git tracks or doesn't ignore, or that is absolute or leads outside the repository, is skipped.
+- **`.worktreeinclude`** is a file you keep at the top of your repository. It lists files Git ignores to **copy** into each new copy, such as `.env` or `.env.local`: one path a line, written out in full from the top of the repository (no patterns such as `*.env`), and a line starting with `#` is a comment. A path that is missing, that Git tracks or doesn't ignore, or that is absolute or leads outside the repository, is skipped. A symlink is copied as a link to the same place, so a change made through it changes the original.
 
 ```text
 # .worktreeinclude

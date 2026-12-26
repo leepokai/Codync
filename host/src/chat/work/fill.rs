@@ -11,6 +11,7 @@ use super::worktree::{Worktree, top};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::hub::projects::shared_folder_name;
+use crate::sandbox::real;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -117,8 +118,8 @@ pub(super) fn place(
     let copies = copies.iter().filter(open).map(|path| (Stage::Include, path));
     for (stage, path) in copies.chain(links.into_iter().map(|path| (Stage::Link, path))) {
         let (from, to) = (main.join(path), new.join(path));
-        let made = to.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| match stage {
-            Stage::Include => copy_all(&from, &to),
+        let made = stays_in(new, &to).and_then(|()| match stage {
+            Stage::Include => copy_all(&from, &from, &to),
             Stage::Link => link(&from, &to),
         });
         if let Err(error) = made {
@@ -171,17 +172,42 @@ pub(super) async fn unlink(dir: &Path, main: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Copies the file or folder `from` to `to`.
-fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
-    if !from.is_dir() {
+/// Makes the folder `to` goes in, refused where a link the commit has leads it out of the worktree `new`.
+fn stays_in(new: &Path, to: &Path) -> std::io::Result<()> {
+    let Some(folder) = to.parent() else { return Ok(()) };
+    if !real(folder).starts_with(real(new)) {
+        return Err(std::io::Error::other("its folder is a link out of the worktree"));
+    }
+    std::fs::create_dir_all(folder)
+}
+
+/// Copies the file or folder `from`, `top` or in it, to `to`. A link is made again, never followed: what it leads to
+/// may be a place the thread's sandbox keeps from it. Anything else (a socket, a pipe) is passed over.
+fn copy_all(top: &Path, from: &Path, to: &Path) -> std::io::Result<()> {
+    let kind = std::fs::symlink_metadata(from)?.file_type();
+    if kind.is_symlink() {
+        return link(&leads_to(top, from)?, to);
+    }
+    if kind.is_file() {
         return std::fs::copy(from, to).map(drop);
+    }
+    if !kind.is_dir() {
+        return Ok(());
     }
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
-        copy_all(&entry.path(), &to.join(entry.file_name()))?;
+        copy_all(top, &entry.path(), &to.join(entry.file_name()))?;
     }
     Ok(())
+}
+
+/// Where the copy of link `from` leads: as it is when it stays within `top`, which is copied too, else to the same
+/// place by its full path.
+fn leads_to(top: &Path, from: &Path) -> std::io::Result<PathBuf> {
+    let target = std::fs::read_link(from)?;
+    let full = from.parent().unwrap_or(from).join(&target);
+    Ok(if target.is_relative() && real(&full).starts_with(real(top)) && from != top { target } else { full })
 }
 
 #[cfg(unix)]
@@ -192,5 +218,9 @@ fn link(from: &Path, to: &Path) -> std::io::Result<()> {
 /// Needs Developer Mode or the right to make links; without it, a failure counted like any other.
 #[cfg(windows)]
 fn link(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::os::windows::fs::symlink_dir(from, to)
+    if from.is_dir() {
+        std::os::windows::fs::symlink_dir(from, to)
+    } else {
+        std::os::windows::fs::symlink_file(from, to)
+    }
 }

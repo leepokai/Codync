@@ -6,12 +6,14 @@
 //! `respondPermission` hands a press on one to [`answer`].
 
 use crate::LockExt;
+use crate::agent::bot::Scripts;
 use crate::agent::bot::tool_label::ToolLabel;
 use crate::hub::Hub;
 use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{Permission, Request};
+use codync_agent::events::Event;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -120,6 +122,8 @@ pub(crate) struct Waiting {
     tx: mpsc::UnboundedSender<Pick>,
     rx: mpsc::UnboundedReceiver<Pick>,
     open: HashMap<String, Open>,
+    /// The scripts its agent runs, which a request may name without saying them.
+    scripts: Scripts,
 }
 
 /// A card shown and the agent's request behind it.
@@ -132,7 +136,14 @@ struct Open {
 impl Waiting {
     pub(crate) fn new(hub: &Arc<Hub>) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        Self { hub: hub.clone(), tx, rx, open: HashMap::new() }
+        Self { hub: hub.clone(), tx, rx, open: HashMap::new(), scripts: Scripts::default() }
+    }
+
+    /// Notes what the side agent's next request may only name.
+    pub(crate) fn hear(&mut self, event: &Event) {
+        if let Event::ToolStarted(call) | Event::ToolUpdated(call) = event {
+            self.scripts.hear(call);
+        }
     }
 
     /// Whether a card waits on the user.
@@ -146,7 +157,7 @@ impl Waiting {
         let named = permission.tool.title.as_deref().filter(|t| !t.is_empty());
         let title = named.unwrap_or(ToolLabel::UNNAMED).to_owned();
         let held = self.hub.ceilings.access(&cfg.id);
-        let (mut data, cut) = crate::agent::bot::approval_card(permission, &title, &cfg.cwd, held);
+        let (mut data, cut) = crate::agent::bot::approval_card(permission, &title, &cfg.cwd, held, &self.scripts);
         if cut {
             crate::analytics::approval_cut(&self.hub, &cfg.backend);
         }

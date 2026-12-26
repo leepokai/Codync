@@ -139,6 +139,9 @@ impl Actor {
             self.file_codex_session();
         }
         let turn = self.turn.unwrap_or(0);
+        if let Event::ToolStarted(call) | Event::ToolUpdated(call) = &event {
+            self.scripts.hear(call);
+        }
         match event {
             Event::Text { text, notice } => {
                 if let Some(error) =
@@ -342,11 +345,14 @@ impl Actor {
         let running = script.and_then(|call| call.script.as_ref()).unwrap_or(&tool.id);
         let running = self.tools.get(running).and_then(|id| self.hub.store.entry(id)).map(|e| e.data);
         // A script's own entry holds the changes its earlier calls made, which this request isn't about.
-        if approval_request::complete(&mut data, tool, running.as_ref().filter(|_| script.is_none())) {
-            crate::analytics::approval_cut(&self.hub, &self.cfg.backend);
-        }
-        if let Some(told) = script_call::complete(&mut data, &permission, running.as_ref().map(|e| &e["input"])) {
+        let mut cut = approval_request::complete(&mut data, tool, running.as_ref().filter(|_| script.is_none()));
+        let input = running.as_ref().map(|e| &e["input"]);
+        if let Some((told, script_cut)) = script_call::complete(&mut data, &permission, &self.scripts, input) {
             crate::analytics::approval_in_script(&self.hub, &self.cfg.backend, told);
+            cut |= script_cut;
+        }
+        if cut {
+            crate::analytics::approval_cut(&self.hub, &self.cfg.backend);
         }
         if unnamed && data["tool"].is_null() {
             data["tool"] = json!(ToolLabel::unnamed());

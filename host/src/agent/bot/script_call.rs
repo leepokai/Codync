@@ -3,15 +3,48 @@
 //! never guesses the call from the script: what a card says is what the user approves.
 
 use super::own_tool::own_server;
+use super::tool_input;
 use codync_agent::acp::{Permission, ScriptCall};
-use codync_agent::events::ToolContent;
+use codync_agent::events::{ToolCall, ToolContent};
 use codync_agent::mcp_names::Renamed;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 /// What an untold card says under its request, in English: the apps show it in their language, line by line (`note`).
 pub(super) const UNTOLD: &str = "The agent doesn't say which action in this script it is asking about. Allow it only if you're fine with everything the script does.";
 /// The line after it on a card that offers to always allow it.
 pub(super) const ALWAYS: &str = "Always allow would also cover later calls of that action.";
+
+/// The line before that on a card that has only the start of its script, or none of it.
+pub(super) const PARTLY: &str = "This card doesn't show the whole script.";
+
+/// The scripts the running calls started with, by tool call: a request on a call of its own names its script's call
+/// without the script, and that call's entry keeps only the start of a long one.
+#[derive(Default)]
+pub(crate) struct Scripts(HashMap<String, Script>);
+
+/// A script's arguments as a card shows them, and whether some of them didn't fit.
+struct Script {
+    arguments: Value,
+    cut: bool,
+}
+
+impl Scripts {
+    /// Keeps the script `call` runs, until the call ends.
+    pub(crate) fn hear(&mut self, call: &ToolCall) {
+        if matches!(call.status.as_deref(), Some("completed" | "failed")) {
+            self.0.remove(&call.id);
+        } else if let Some(input) = call.input.as_ref().filter(|input| input["code"].is_string())
+            && let (Some(arguments), cut) = tool_input::whole(input)
+        {
+            self.0.insert(call.id.clone(), Script { arguments, cut });
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.0.clear();
+    }
+}
 
 /// How much a card in a script says of its call, for analytics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,27 +123,44 @@ fn repeats(text: &str, action: &str, input: &Value) -> bool {
 }
 
 /// Completes `card`, a request of a call in a script, with what its other parts don't say: the script where the request
-/// itself has none (`script`, the arguments of its running call), the files it names, and that the agent doesn't say
-/// which call it is. `None` for a request no script made.
-pub(super) fn complete(card: &mut Value, permission: &Permission, script: Option<&Value>) -> Option<Told> {
+/// itself has none (from `scripts`, else the start of it that its running call's entry keeps: `input`), the files it
+/// names, and that the agent doesn't say which call it is. How much the agent said, and whether some of the script
+/// isn't on the card; `None` for a request no script made.
+pub(super) fn complete(
+    card: &mut Value,
+    permission: &Permission,
+    scripts: &Scripts,
+    input: Option<&Value>,
+) -> Option<(Told, bool)> {
     let call = permission.script.as_ref()?;
     // A script that is one call of Codync's own is labeled as that call (`own_tool::Spelling::read`).
     if call.told() || (call.action.is_none() && card["tool"].is_object()) {
-        return Some(Told::Call);
+        return Some((Told::Call, false));
     }
     if card["diffs"].as_array().is_some_and(|diffs| !diffs.is_empty()) {
-        return Some(Told::Change);
+        return Some((Told::Change, false));
     }
-    if let Some(script) = script.filter(|_| card["arguments"]["code"].is_null()) {
-        card["arguments"] = script.clone();
+    let (mut cut, mut partly) = (false, false);
+    if card["arguments"]["code"].is_null() {
+        if let Some(script) = scripts.0.get(call.script.as_ref().unwrap_or(&permission.tool.id)) {
+            card["arguments"] = script.arguments.clone();
+            cut = script.cut;
+        } else {
+            // A host that took the agent over never heard the script: a step's cut value ends in `…`.
+            partly = input.and_then(|input| input["code"].as_str()).is_none_or(|code| code.ends_with('…'));
+            if let Some(input) = input.filter(|input| input.is_object()) {
+                card["arguments"] = input.clone();
+            }
+        }
     }
     let files = permission.tool.locations.as_ref().and_then(Value::as_array).into_iter().flatten();
     let said = card["detail"].as_str().filter(|detail| !detail.is_empty());
     let lines: Vec<&str> = said.into_iter().chain(files.filter_map(|file| file["path"].as_str())).collect();
     card["detail"] = lines.join("\n").into();
     let always = permission.options.iter().any(|o| o.kind.as_deref() == Some("allow_always"));
-    card["note"] = if always { format!("{UNTOLD}\n{ALWAYS}") } else { UNTOLD.to_owned() }.into();
-    Some(if call.action.is_some() { Told::Action } else { Told::Script })
+    let note = [(true, UNTOLD), (partly, PARTLY), (always, ALWAYS)];
+    card["note"] = note.iter().filter(|(said, _)| *said).map(|(_, line)| *line).collect::<Vec<_>>().join("\n").into();
+    Some((if call.action.is_some() { Told::Action } else { Told::Script }, cut || partly))
 }
 
 #[cfg(test)]
@@ -131,7 +181,7 @@ mod tests {
         let options = json!([{"optionId": "once", "name": "Allow once", "kind": "allow_once"},
             {"optionId": "always", "name": "Always allow", "kind": "allow_always"}]);
         let params = json!({"sessionId": "s", "toolCall": call, "options": options});
-        card(&Permission::parse(&params), "execute", "/srv/app", Access::Allow).0
+        card(&Permission::parse(&params), "execute", "/srv/app", Access::Allow, &Scripts::default()).0
     }
 
     #[test]
@@ -143,6 +193,38 @@ mod tests {
         assert_eq!(card["options"].as_array().map(Vec::len), Some(2), "the agent's own answers stay");
         let reads = asks(&json!({"locations": [{"path": "/srv/other/.env"}]}));
         assert_eq!(reads["detail"], "/srv/other/.env", "the file the request names");
+    }
+
+    #[test]
+    fn a_long_script_a_request_only_names_is_whole_or_said_not_to_be() {
+        let code = format!("{}await tools.shell({{command: 'ls'}})", "// a line of the script\n".repeat(100));
+        let request = Permission::parse(&json!({"options": [], "toolCall": {"toolCallId": "per_1", "name": "shell",
+            "title": "shell", "rawInput": {}, "_meta": {"opencode/parent-tool-call": "call_1"}}}));
+        let says = |scripts: &Scripts, input: Option<&Value>| {
+            let mut card = json!({"arguments": {}});
+            let (told, cut) = complete(&mut card, &request, scripts, input).expect("a script's");
+            assert_eq!(told, Told::Action);
+            (card["arguments"]["code"].take(), card["note"].take(), cut)
+        };
+        let step = |more: Value| {
+            let mut call = json!({"toolCallId": "call_1", "status": "in_progress"});
+            call.as_object_mut().expect("an object").extend(more.as_object().expect("an object").clone());
+            ToolCall::parse(&call)
+        };
+        let mut scripts = Scripts::default();
+        scripts.hear(&step(json!({"rawInput": {"code": code}})));
+        scripts.hear(&step(json!({})));
+        let start = tool_input::kept(&json!({"code": code}));
+        assert_eq!(says(&scripts, start.as_ref()), (json!(code), json!(UNTOLD), false));
+        scripts.hear(&step(json!({"status": "completed"})));
+        let partly = json!(format!("{UNTOLD}\n{PARTLY}"));
+        let (shown, note, cut) = says(&scripts, start.as_ref());
+        assert!(shown.as_str().is_some_and(|shown| shown.ends_with('…')));
+        assert_eq!((note, cut), (partly.clone(), true), "a host that took the agent over has only its start");
+        assert_eq!(says(&scripts, None), (Value::Null, partly, true));
+        assert_eq!(says(&scripts, Some(&json!({"code": CODE}))), (json!(CODE), json!(UNTOLD), false));
+        scripts.hear(&step(json!({"rawInput": {"code": "x".repeat(tool_input::MAX_CARD)}})));
+        assert!(says(&scripts, None).2, "past what a card holds");
     }
 
     #[test]

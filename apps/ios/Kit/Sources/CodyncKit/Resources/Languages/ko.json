@@ -2906,6 +2906,7 @@
   "Running on {name}. Links open on this device.": "{name}에서 실행 중입니다. 링크는 이 기기에서 열립니다.",
   "Scroll to see all of it": "스크롤하면 전체 내용을 볼 수 있습니다",
   "The agent doesn't say which action in this script it is asking about. Allow it only if you're fine with everything the script does.": "에이전트가 이 스크립트의 어떤 작업에 대해 묻는지 알려 주지 않았습니다. 스크립트가 하는 모든 일에 동의할 때만 허용하세요.",
+  "This card doesn't show the whole script.": "이 카드에는 스크립트 전체가 표시되지 않습니다.",
   "Always allow would also cover later calls of that action.": "'항상 허용'을 선택하면 이후 그 작업의 호출도 허용됩니다.",
   "{count} lines above: scroll up to see all of it": "위에 {count}줄이 있습니다. 위로 스크롤하면 전체를 볼 수 있습니다",
   "Runs on {name}{path}": "{name}{path}에서 실행",

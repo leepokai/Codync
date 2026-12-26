@@ -2906,6 +2906,7 @@
   "Running on {name}. Links open on this device.": "Executando em {name}. Os links abrem neste dispositivo.",
   "Scroll to see all of it": "Role para ver tudo",
   "The agent doesn't say which action in this script it is asking about. Allow it only if you're fine with everything the script does.": "O agente não diz sobre qual ação deste script está perguntando. Permita só se você concordar com tudo o que o script faz.",
+  "This card doesn't show the whole script.": "Este cartão não mostra o script inteiro.",
   "Always allow would also cover later calls of that action.": "\"Sempre permitir\" também valeria para as próximas chamadas dessa ação.",
   "{count} lines above: scroll up to see all of it": "{count} linhas acima: role para cima para ver tudo",
   "Runs on {name}{path}": "Executa em {name}{path}",

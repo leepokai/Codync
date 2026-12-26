@@ -2906,6 +2906,7 @@
   "Running on {name}. Links open on this device.": "{name} で実行中。リンクはこの端末で開きます。",
   "Scroll to see all of it": "スクロールするとすべて表示されます",
   "The agent doesn't say which action in this script it is asking about. Allow it only if you're fine with everything the script does.": "このスクリプトのどの操作についての確認か、エージェントは示していません。スクリプトの内容すべてに問題がない場合だけ許可してください。",
+  "This card doesn't show the whole script.": "このカードにはスクリプトの全体が表示されていません。",
   "Always allow would also cover later calls of that action.": "「常に許可」にすると、その操作の今後の呼び出しも許可されます。",
   "{count} lines above: scroll up to see all of it": "上に{count}行あります。上にスクロールするとすべて表示されます",
   "Runs on {name}{path}": "{name}{path} で実行",

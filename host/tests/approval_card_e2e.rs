@@ -60,3 +60,26 @@ async fn each_call_of_a_script_has_a_card_that_says_it_or_that_it_isnt_said() {
     assert_eq!((&told["command"], &told["note"]), (&json!("rm old-notes.txt"), &Value::Null));
     assert_eq!(told["arguments"], json!({}), "the script isn't what it asks about");
 }
+
+/// A request on a call of its own says neither its command nor the script, which only the script's running call had.
+#[tokio::test]
+async fn a_card_shows_the_whole_of_a_long_script_its_request_only_names() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Scripts", "script_call_agent.py", "").await;
+    host.call("send", json!({"botId": bot, "text": "run the long script", "clientNonce": "n-1"})).await;
+    let mut card = json!(null);
+    common::eventually("the card waits", Duration::from_secs(30), async || {
+        let history = host.call("history", json!({"botId": bot})).await;
+        let entries = history["entries"].as_array().expect("history lists entries");
+        card = entries.iter().find(|e| e["kind"] == "permission").cloned().unwrap_or_default();
+        card.is_object()
+    })
+    .await;
+    let code = card["data"]["arguments"]["code"].as_str().expect("the script");
+    assert_eq!(code.matches("// a line of the script\n").count(), 100);
+    assert!(code.ends_with("return notes;"), "to its end");
+    assert!(!card["data"]["note"].as_str().expect("a note").contains("whole script"), "it is all there");
+}

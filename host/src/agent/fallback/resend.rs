@@ -14,15 +14,18 @@
 //! A turn a thread's agent began by itself, about the work it ran in the background, has no message to send again: the
 //! host's request to go on with it waits instead (`Turn::own_turn`), posted in the thread once it's due.
 //!
-//! A sign-in to an agent of the chain sends a waiting turn at once (`signed_in`): that agent can answer it now.
+//! A sign-in sends a waiting turn at once (`signed_in`) when it needed one: an agent of its chain refused it as signed
+//! out, or the user signed in again or gave a key while it waited (`given_keys`), maybe on another account. Finding an
+//! agent signed in that was only out of usage (each host start and each re-check does) says nothing new: its turn keeps
+//! waiting for the reset.
 
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
-use crate::store::{Lane, Store, now_ms};
+use crate::store::{BotConfig, Lane, Store, now_ms};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 const PREFIX: &str = "fallback.resend.";
@@ -76,6 +79,16 @@ impl Turn {
     }
 }
 
+/// Why finding a login signed in sends a waiting turn at once.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum SignIn {
+    /// It refused the turn as signed out.
+    Refused,
+    /// The user signed in to it, or gave it a key, while the turn waited.
+    Given,
+}
+
 /// A turn waiting to go out again.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 struct Pending {
@@ -85,6 +98,16 @@ struct Pending {
     turn: Turn,
     /// The notices of a wait for a time that say so, whose `resend` follows it.
     notices: Vec<String>,
+    /// The logins (`login::of`) that send it as soon as they're found signed in.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    sign_ins: BTreeMap<String, SignIn>,
+}
+
+impl Pending {
+    /// `self`, saved now, is the wait `armed` was armed for: a sign-in it learned of since changes nothing about that.
+    fn is_wait(&self, armed: &Self) -> bool {
+        (self.until, &self.turn, &self.notices) == (armed.until, &armed.turn, &armed.notices)
+    }
 }
 
 /// When bot (or thread) `bot`'s turn goes out again, while one waits for a time (not for the network).
@@ -105,9 +128,17 @@ fn saved(store: &Store, bot: &str) -> Option<Pending> {
 }
 
 /// Keeps `bot`'s `turn`, which goes out again at `at`, before its notice says so; [`told`] does the rest once the
-/// notice is there. A turn still waiting there goes with it, its messages first.
-pub fn hold(hub: &Hub, bot: &str, at: i64, turn: Turn, over: crate::store::Put) -> Result<()> {
-    keep(hub, bot, Until::Time { at }, turn, over).map(drop)
+/// notice is there. A turn still waiting there goes with it, its messages first. `refused`: the logins that refused it
+/// as signed out, any of which sends it sooner once signed in.
+pub fn hold(
+    hub: &Hub,
+    bot: &str,
+    at: i64,
+    turn: Turn,
+    refused: impl IntoIterator<Item = String>,
+    over: crate::store::Put,
+) -> Result<()> {
+    keep(hub, bot, Until::Time { at }, turn, refused, over).map(drop)
 }
 
 /// `notice` tells of `bot`'s turn kept by [`hold`], which goes out at `at`. One a sign-in sent since stays sent: its
@@ -123,7 +154,8 @@ pub fn told(hub: &Arc<Hub>, bot: &str, at: i64, notice: Option<String>) -> Resul
             return Ok(());
         }
     }
-    let gone = Pending { until: Until::Time { at }, turn: Turn::default(), notices: notice.into_iter().collect() };
+    let notices = notice.into_iter().collect();
+    let gone = Pending { until: Until::Time { at }, turn: Turn::default(), notices, sign_ins: BTreeMap::new() };
     mark(hub, &gone, State::Sent);
     Ok(())
 }
@@ -137,14 +169,24 @@ pub fn told_since(store: &Store, bot: &str, started: i64) -> bool {
 /// `bot`'s `turn`, which failed offline, goes out again once the computer is back online. A turn waiting
 /// for a time goes with it.
 pub fn for_network(hub: &Arc<Hub>, bot: &str, turn: Turn, over: crate::store::Put) -> Result<()> {
-    let pending = keep(hub, bot, Until::Network { since: now_ms() }, turn, over)?;
+    let pending = keep(hub, bot, Until::Network { since: now_ms() }, turn, None, over)?;
     arm(hub, bot.to_owned(), pending);
     Ok(())
 }
 
-/// Saves `bot`'s waiting turn with `turn` added, waiting `until`, and the row `over` in the same write.
-fn keep(hub: &Hub, bot: &str, until: Until, turn: Turn, over: crate::store::Put) -> Result<Pending> {
-    let mut pending = saved(&hub.store, bot).unwrap_or(Pending { until, turn: Turn::default(), notices: Vec::new() });
+/// Saves `bot`'s waiting turn with `turn` added, waiting `until` or for one of the logins that `refused` it, and the row
+/// `over` in the same write.
+fn keep(
+    hub: &Hub,
+    bot: &str,
+    until: Until,
+    turn: Turn,
+    refused: impl IntoIterator<Item = String>,
+    over: crate::store::Put,
+) -> Result<Pending> {
+    let first = || Pending { until, turn: Turn::default(), notices: Vec::new(), sign_ins: BTreeMap::new() };
+    let mut pending = saved(&hub.store, bot).unwrap_or_else(first);
+    pending.sign_ins.extend(refused.into_iter().map(|login| (login, SignIn::Refused)));
     // Still waiting for the network: the outage began when it was first found.
     if !matches!((pending.until, until), (Until::Network { .. }, Until::Network { .. })) {
         pending.until = until;
@@ -168,9 +210,14 @@ fn waiting(store: &Store) -> impl Iterator<Item = (String, Pending)> + '_ {
     })
 }
 
-/// Every waiting turn, armed again (at the host's start).
+/// Every waiting turn, armed again (at the host's start). A login that refused one still counts as refused: its own
+/// check may say signed in all the same (`backends::note_prompt_refused`), which would send the turn to fail again.
 pub fn arm_all(hub: &Arc<Hub>) {
     for (bot, pending) in waiting(&hub.store) {
+        for login in pending.sign_ins.iter().filter(|(_, why)| **why == SignIn::Refused).map(|(login, _)| login) {
+            let id = super::login::login_profile(login).unwrap_or_else(|| super::login::backend_of(login));
+            codync_agent::backends::note_prompt_refused(id);
+        }
         arm(hub, bot, pending);
     }
 }
@@ -186,13 +233,11 @@ fn arm(hub: &Arc<Hub>, bot: String, pending: Pending) {
                 tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
             }
         }
-        if saved(&hub.store, &bot).as_ref() != Some(&pending) {
-            return;
-        }
+        let Some(pending) = take(&hub.store, &bot, |now| now.is_wait(&pending)) else { return };
         if let Until::Network { since } = pending.until {
             network_back(&hub, since);
         }
-        send_again(&hub, &bot, &pending);
+        send_again(&hub, &bot, &pending, crate::analytics::Resend::Sent);
     });
 }
 
@@ -205,26 +250,77 @@ fn network_back(hub: &Hub, since: i64) {
     crate::analytics::network_wait(hub, crate::analytics::NetworkWait::Resent { rests_ended: ended.len() });
 }
 
-fn send_again(hub: &Hub, bot: &str, pending: &Pending) {
-    if let Err(error) = fire(hub, bot, pending) {
+fn send_again(hub: &Hub, bot: &str, pending: &Pending, sent: crate::analytics::Resend) {
+    if let Err(error) = fire(hub, bot, pending, sent) {
         tracing::warn!(bot, error = format!("{error:#}"), "couldn't send a waiting turn again");
     }
 }
 
-/// A login (those `is` picks out) was signed in: every turn waiting on a chain with it goes out now, since that agent
-/// can answer it.
-pub fn signed_in(hub: &Hub, is: impl Fn(&str) -> bool + Copy) {
-    for (bot, pending) in waiting(&hub.store) {
-        if hub.store.bot(&bot).ok().flatten().is_some_and(|row| super::uses(&row.config, is)) {
-            send_again(hub, &bot, &pending);
+/// `bot`'s waiting turn, no longer kept, if it is still one `goes` picks: whoever takes it sends it, so two reasons at
+/// once (its time and a sign-in) never send it twice.
+fn take(store: &Store, bot: &str, goes: impl Fn(&Pending) -> bool) -> Option<Pending> {
+    let key = key(bot);
+    loop {
+        let row = store.kv_get(&key)?;
+        let pending = serde_json::from_str(&row).ok().filter(&goes)?;
+        match store.kv_take(&key, &row) {
+            Ok(true) => return Some(pending),
+            // It changed meanwhile: whether it still goes is read again.
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(bot, error = format!("{error:#}"), "couldn't take a waiting turn");
+                return None;
+            }
         }
     }
 }
 
-/// Its time came: its messages go out again, as they were. A thread whose task ended since has nothing to answer
-/// them in: they don't, and the notices say so.
-fn fire(hub: &Hub, bot: &str, pending: &Pending) -> Result<()> {
-    hub.store.kv_delete(&key(bot))?;
+/// Bot (or thread) `bot`'s config, when a login `is` picks out is still in one of its chains.
+fn on_chain(hub: &Hub, bot: &str, is: impl Fn(&str) -> bool) -> Option<BotConfig> {
+    hub.store.bot(bot).ok().flatten().map(|row| row.config).filter(|cfg| super::uses(cfg, is))
+}
+
+/// A login (those `is` picks out) is signed in: every turn that needed that (`Pending::sign_ins`) goes out now, since
+/// that agent can answer it.
+pub fn signed_in(hub: &Hub, is: impl Fn(&str) -> bool + Copy) {
+    for (bot, _) in waiting(&hub.store) {
+        let Some(cfg) = on_chain(hub, &bot, is) else { continue };
+        let needed = |pending: &Pending| pending.sign_ins.keys().any(|login| is(login));
+        let Some(pending) = take(&hub.store, &bot, needed) else { continue };
+        let given = pending.sign_ins.iter().any(|(login, why)| is(login) && *why == SignIn::Given);
+        // Another account may answer though the last one's limit still rests its login.
+        let still_resting = !given && super::first_step(&hub.store, &cfg, now_ms(), |_| false).is_none();
+        send_again(hub, &bot, &pending, crate::analytics::Resend::SentOnSignIn { still_resting });
+    }
+}
+
+/// The user signed in to a login (those `is` picks out) again, or gave it a key: a turn waiting on a chain with it goes
+/// out once it's found signed in (`signed_in`), whatever it waits for.
+pub fn given_keys(hub: &Hub, is: impl Fn(&str) -> bool + Copy) {
+    for (bot, _) in waiting(&hub.store) {
+        let Some(cfg) = on_chain(hub, &bot, is) else { continue };
+        let logins: Vec<String> = super::logins(&cfg).into_iter().filter(|login| is(login)).collect();
+        if let Err(error) = note_given(&hub.store, &bot, &logins) {
+            tracing::warn!(bot, error = format!("{error:#}"), "couldn't note a sign-in for a waiting turn");
+        }
+    }
+}
+
+fn note_given(store: &Store, bot: &str, logins: &[String]) -> Result<()> {
+    let key = key(bot);
+    while let Some(row) = store.kv_get(&key) {
+        let mut pending: Pending = serde_json::from_str(&row)?;
+        pending.sign_ins.extend(logins.iter().map(|login| (login.clone(), SignIn::Given)));
+        if store.kv_replace(&key, &row, &serde_json::to_string(&pending)?)? {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// A turn just taken (`take`) goes out, reported as `sent`: its messages go out again, as they were. A thread whose task
+/// ended since has nothing to answer them in: they don't, and the notices say so.
+fn fire(hub: &Hub, bot: &str, pending: &Pending, sent: crate::analytics::Resend) -> Result<()> {
     let Some(row) = hub.store.bot(bot)?.filter(|b| !b.deleted) else { return Ok(()) };
     if row.config.is_thread() && crate::chat::work::card_task(&hub.store, &row.config).is_none() {
         mark(hub, pending, State::Cancelled);
@@ -242,7 +338,7 @@ fn fire(hub: &Hub, bot: &str, pending: &Pending) -> Result<()> {
         hub.send_cmd(&row.config.id, Cmd::Send { lane, entry_id: entry.id, text: prompt })?;
     }
     if matches!(pending.until, Until::Time { .. }) {
-        crate::analytics::resend(hub, crate::analytics::Resend::Sent);
+        crate::analytics::resend(hub, sent);
     }
     Ok(())
 }
@@ -325,7 +421,7 @@ mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
         assert_eq!(pending(&store, "b"), None);
         let turn = Turn { entries: vec!["e1".into()], own_turn: None };
-        let p = Pending { until: Until::Time { at: 42 }, turn, notices: vec!["n".into()] };
+        let p = Pending { until: Until::Time { at: 42 }, turn, notices: vec!["n".into()], sign_ins: BTreeMap::new() };
         store.kv_set_json(&key("b"), &p).expect("saved");
         assert_eq!(pending(&store, "b"), Some(42));
         assert_eq!(saved(&store, "b").as_ref(), Some(&p));
@@ -338,5 +434,52 @@ mod tests {
         let older: Pending =
             serde_json::from_value(serde_json::json!({"at": 7, "entries": [], "notices": []})).unwrap();
         assert_eq!(older.until, Until::Time { at: 7 }, "a row saved before waits for the network still reads");
+        assert!(older.sign_ins.is_empty(), "and one saved before it kept who refused it");
+    }
+
+    /// Bot `b` on Codex alone, its turn waiting an hour for a limit; `refused`: Codex refused it as signed out.
+    fn limited(refused: bool) -> Arc<Hub> {
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut cfg = crate::chat::calls::context::tests::bot("b", "B", "/tmp");
+        cfg.backend = "codex".into();
+        hub.store.save_bot(&cfg).expect("saved");
+        let sign_ins = refused.then(|| ("codex".to_owned(), SignIn::Refused)).into_iter().collect();
+        let turn = Turn { entries: vec!["e1".into()], own_turn: None };
+        let pending = Pending { until: Until::Time { at: now_ms() + 3_600_000 }, turn, notices: Vec::new(), sign_ins };
+        hub.store.kv_set_json(&key("b"), &pending).expect("saved");
+        hub
+    }
+
+    #[test]
+    fn finding_an_agent_signed_in_sends_only_a_turn_that_needed_the_sign_in() {
+        let look = |hub: &Hub| super::super::signed_in(hub, "codex", None);
+        let hub = limited(false);
+        look(&hub);
+        assert!(waits(&hub.store, "b"), "it waits for a limit alone");
+        let hub = limited(true);
+        look(&hub);
+        assert!(!waits(&hub.store, "b"), "it was refused as signed out");
+    }
+
+    #[test]
+    fn signing_in_again_sends_a_turn_that_waits_for_a_limit_once_its_seen_signed_in() {
+        let hub = limited(false);
+        super::super::given_keys(&hub, "codex", Some("a1"));
+        super::super::signed_in(&hub, "codex", None);
+        assert!(waits(&hub.store, "b"), "another login of Codex was signed in");
+        super::super::given_keys(&hub, "codex", None);
+        assert!(waits(&hub.store, "b"), "not known to be signed in yet");
+        super::super::signed_in(&hub, "codex", None);
+        assert!(!waits(&hub.store, "b"), "maybe on another account, which has usage left");
+    }
+
+    #[test]
+    fn a_waiting_turn_is_taken_once_and_a_sign_in_noted_since_leaves_its_time() {
+        let hub = limited(false);
+        let armed = saved(&hub.store, "b").expect("it waits");
+        super::super::given_keys(&hub, "codex", None);
+        let taken = take(&hub.store, "b", |now| now.is_wait(&armed));
+        assert!(taken.is_some(), "its timer still sends it");
+        assert_eq!(take(&hub.store, "b", |_| true), None, "never twice");
     }
 }

@@ -108,6 +108,11 @@ impl Store {
         Ok(())
     }
 
+    /// Deletes `k` only while it still holds `value`; answers whether it did.
+    pub fn kv_take(&self, k: &str, value: &str) -> Result<bool> {
+        Ok(self.db.locked().execute("DELETE FROM kv WHERE k = ?1 AND v = ?2", params![k, value])? == 1)
+    }
+
     /// Deletes every row whose value starts with `prefix`; returns how many went.
     pub fn kv_delete_values(&self, prefix: &str) -> Result<usize> {
         Ok(self.db.locked().execute("DELETE FROM kv WHERE substr(v, 1, length(?1)) = ?1", [prefix])?)

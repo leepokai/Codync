@@ -247,7 +247,12 @@ fn chains(cfg: &BotConfig) -> impl Iterator<Item = Cow<'_, BotConfig>> {
 
 /// Whether a login `is` picks out is a step of one of `cfg`'s chains.
 fn uses(cfg: &BotConfig, is: impl Fn(&str) -> bool) -> bool {
-    chains(cfg).any(|c| (0..steps(&c)).any(|s| is(&login(&c, s))))
+    logins(cfg).iter().any(|on| is(on))
+}
+
+/// The login of every step of `cfg`'s chains.
+fn logins(cfg: &BotConfig) -> Vec<String> {
+    chains(cfg).flat_map(|c| (0..steps(&c)).map(|s| login(&c, s)).collect::<Vec<_>>()).collect()
 }
 
 /// Login `rested` started or stopped resting: every bot that uses it shows it.
@@ -291,8 +296,9 @@ pub fn end_rest(hub: &Hub, login: &str) {
 
 /// Agent `backend` is signed in now on `login_profile`, or on the computer's own login: that login's rests for
 /// being signed out are over (one for usage stays), so bots that moved on to a fallback come back on their next
-/// message. A turn waiting on a chain with that login goes out now, rested for it or not (one that stopped there while
-/// an agent above it rests for a limit, `go_back_to_top_when_ready`).
+/// message. A waiting turn that login refused as signed out goes out now (also one that stopped there while an agent above
+/// it rests for a limit, `go_back_to_top_when_ready`), as does one that waited while the user signed in again
+/// (`given_keys`); one that only waits for a limit doesn't (`resend::signed_in`).
 pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) {
     for login in rest::signed_out(&hub.store, backend, login_profile) {
         end_rest(hub, &login);
@@ -302,12 +308,14 @@ pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) {
 }
 
 /// The user just gave agent `backend` a key or signed in to it on `login_profile`, or on the computer's own login: the
-/// models a provider refused there may answer now. A look at its sign-in (`signed_in`) says nothing of a provider's key.
+/// models a provider refused there may answer now, and turns waiting for a limit go out once it's found signed in, maybe
+/// on another account. A look at its sign-in (`signed_in`) alone says nothing of either.
 pub fn given_keys(hub: &Hub, backend: &str, login_profile: Option<&str>) {
     let on_login = |l: &str| login::backend_of(l) == backend && login::login_profile(l) == login_profile;
     for login in rest::clear_refused(&hub.store, on_login) {
         tell_bots(hub, &login);
     }
+    resend::given_keys(hub, on_login);
 }
 
 /// Saved fallbacks, as many as the user likes, are each a known agent or a custom command, and no step twice (the

@@ -105,6 +105,8 @@ test("a thread sent again after a provider's error counts the new turn, not the 
     await page.screenshot({ path: 'test-results/fallback-resend-clock-waiting.png' })
 
     await expect(line).toHaveText(/0:0\d$/, { timeout: 90_000 })
+    // The chat's capsule says the same of it: the task itself is over a minute old by now.
+    await expect(page.locator('.work-capsule')).toHaveText(/0:[0-5]\d$/)
     await page.screenshot({ path: 'test-results/fallback-resend-clock-again.png' })
   } finally {
     if (botId) {

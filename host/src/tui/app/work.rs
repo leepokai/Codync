@@ -87,6 +87,8 @@ pub struct WorkTask {
     /// How often something was said about it since it was handed out.
     pub later: usize,
     pub started_at: Option<i64>,
+    /// Since when it does what `activity` says; none while nothing of it runs, and from an older host.
+    pub active_since: Option<i64>,
     pub ended_at: Option<i64>,
     /// What its thread reported, or why it failed.
     pub result: String,
@@ -284,6 +286,7 @@ impl WorkTask {
             cut_in: v["cutIn"] == true,
             later: v["later"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or_default(),
             started_at: v["startedAt"].as_i64(),
+            active_since: v["activeSince"].as_i64(),
             ended_at: v["endedAt"].as_i64(),
             result: text("result"),
             source: match v["source"]["kind"].as_str() {
@@ -597,7 +600,8 @@ impl<'a> Sections<'a> {
 #[derive(PartialEq, Eq, Debug)]
 pub struct Background {
     pub what: String,
-    /// When the one working task began; none when the line counts tasks.
+    /// Since when the one working task does `what` (not the task's whole time); none while nothing of it runs, and
+    /// when the line counts tasks.
     pub since: Option<i64>,
     pub needs_you: bool,
     /// The one task a thread has, which `X` stops; none with no such task or several.
@@ -624,7 +628,7 @@ impl Background {
             Some(one) if waiting == 0 => {
                 let said = one.phase.or_else(|| Some(one.activity.as_str()).filter(|a| !a.is_empty()));
                 let what = said.map_or_else(|| one.title.clone(), |said| tr(said).into_owned());
-                Self { what, since: one.started_at, needs_you, stops }
+                Self { what, since: one.active_since, needs_you, stops }
             }
             _ => Self { what: counts(work), since: None, needs_you, stops },
         })
@@ -896,8 +900,11 @@ mod tests {
         let mut one = task("a", "working");
         one["activity"] = "Reading files".into();
         one["startedAt"] = 5.into();
+        let quiet = Background::of(&WorkTask::list(&json!([one]))).expect("one working task");
+        assert_eq!(quiet.since, None, "nothing of it runs: no time, never the task's whole time");
+        one["activeSince"] = 8.into();
         let alone = Background::of(&WorkTask::list(&json!([one, task("old", "done")]))).expect("one working task");
-        assert_eq!((alone.what.as_str(), alone.since, alone.stops.as_deref()), ("Reading files", Some(5), Some("a")));
+        assert_eq!((alone.what.as_str(), alone.since, alone.stops.as_deref()), ("Reading files", Some(8), Some("a")));
         let stops = |statuses: &[&str]| Background::of(&work(statuses)).and_then(|b| b.stops);
         assert_eq!(stops(&["waiting", "needsYou"]).as_deref(), Some("1"), "the one task a thread has");
         assert_eq!((stops(&["working", "working"]), stops(&["waiting"])), (None, None), "several, or none");

@@ -1268,6 +1268,41 @@ mod tests {
         assert_eq!((&to("asks")["brought"], &to("asks")["state"]), (&Value::Null, &json!("waiting")));
     }
 
+    /// A 2.64.3 host (step 18) wrote one shape of capsule, never `from` the host and with no place it opens at; an answer
+    /// it told a thread names no page.
+    #[test]
+    fn what_a_2_64_3_host_showed_of_a_talk_says_how_it_ended() {
+        let states = [("completed", "answered"), ("failed", "failed"), ("cancelled", "stopped"), ("queued", "waiting")];
+        let db = Before::new();
+        db.run("UPDATE bots SET config = json_set(config, '$.threadOf', 'a') WHERE id = 'b'", []);
+        let db =
+            db.bot(PAGE, &json!({"name": "Ada and Cy", "kind": "group", "members": ["a", "c"], "conversation": {}}));
+        let db = db.bot("c", &json!({"name": "Cy"}));
+        for ((status, _), turn) in states.iter().zip(1..) {
+            let mut links = Vec::new();
+            for (chat, name, incoming) in [("a", "Cy", false), ("b", "Cy", false), ("c", "Ada", true)] {
+                let link = format!("{status}-{chat}");
+                let to = json!({"id": PAGE, "name": name, "status": status, "incoming": incoming});
+                db.say(&link, chat, ("notice", turn), &json!({"text": "x", "style": "info", "conversation": to}));
+                links.push(link);
+            }
+            let request = json!({"id": status, "from": "a", "to": "c", "status": status, "hops": 1, "links": links});
+            let message = json!({"text": "x", "final": true, "author": "a", "request": request});
+            db.say(status, PAGE, ("agent", turn), &message);
+        }
+        let told = json!({"text": "Green.", "from": "host", "botReply": true});
+        db.say("told", "b", ("user", 9), &told);
+        let store = db.opened_from("18");
+        let data = |id: &str| store.entry(id).expect("there").data;
+        for (status, state) in states {
+            assert_eq!(data(status)["request"]["state"], state, "{status}: the message");
+            for chat in ["a", "b", "c"] {
+                assert_eq!(data(&format!("{status}-{chat}"))["conversation"]["state"], state, "{status}: {chat}");
+            }
+        }
+        assert_eq!((&data("told")["text"], &data("told")["conversation"]), (&json!("Green."), &Value::Null));
+    }
+
     /// What a side's turn ended with, ready for its home once its page was quiet. `more`: what else that says of it.
     fn ready(text: &str, submitted: bool, more: &Value) -> Value {
         let mut ready = json!({"topic": null, "title": null, "through": 1, "text": [text, submitted],

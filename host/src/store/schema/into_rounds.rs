@@ -1246,7 +1246,9 @@ mod tests {
             &json!({"text": "Which one?", "author": "b", "request": {
                 "id": "q", "from": "b", "to": "a", "status": "queued", "hops": 1, "links": ["asks"]}}),
         );
+        db.say("m3", PAGE, ("agent", 2), &asked("m3", "cancelled", &json!({})));
         let store = db.opened();
+        assert_eq!(store.entry("m3").expect("there").data["request"]["state"], "stopped", "as the message itself says");
         let to = |id: &str| store.entry(id).expect("there").data["conversation"].clone();
         for (id, state) in [
             ("brief", Value::Null),

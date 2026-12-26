@@ -73,8 +73,8 @@ and use it both ways, so a computer whose firewall lets in only what it started 
 letters, with any connector ([design](../design/codync-network.md#how-two-computers-reach-each-other)). A computer that moves to another network signs
 where it is again and tells the others, so it stays reachable without a restart. A computer's name defaults to its host
 name; a taken name gets a number (`laptop-2`), also when two admins admit the same name before their copies meet
-(the later admission gets the number, on every copy). No computer's name changes when another is removed; one
-admitted after a removal can take the freed name.
+(the later admission gets the number, on every copy). No computer's name changes when another is removed, and none
+gets a removed one's (`laptop` rejoins as `laptop-2`), as rules go by name. A name shows whole and is never `*`.
 
 ## Several networks
 

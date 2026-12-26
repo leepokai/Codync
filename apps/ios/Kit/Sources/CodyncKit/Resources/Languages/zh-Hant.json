@@ -20,6 +20,7 @@
   "Apple": "Apple",
   "Applies to Usage in the app and in widgets.": "應用內的用量和小工具都會跟著變。",
   "Approved for an earlier install of Codync. Revoke it, then ask again.": "這是更早一次安裝的授權。先撤銷，再重新申請。",
+  "A folder in this request leads somewhere else now than the card said, so nothing was given. The bot has to ask again.": "這項請求裡的資料夾現在指向別的地方，和卡片上寫的不同，所以沒有給任何權限。請讓 Bot 重新請求。",
   "Ask again": "再申請一次",
   "Ask for access": "申請訪問",
   "Ask one of your account's computers for access, or pair one with its code.": "向賬戶裡的一臺電腦申請訪問，或用配對碼配對。",

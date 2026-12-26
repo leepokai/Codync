@@ -185,6 +185,8 @@ describe("Add to the network for a cloud computer", () => {
     // Only to the same account's cloud computers.
     expect((await send({ computerId: mac.cid, network: "net_1", sealed: "x" })).status).toBe(404);
     expect((await send({ computerId: cloud.cid, network: "net 1", sealed: "x" })).status).toBe(400);
+    // Only from one of the user's own computers.
+    expect((await send({ computerId: cloud.cid, network: "net_2", sealed: "x" }, cloud.sign)).status).toBe(403);
 
     const [invite] = (await state(cloud)).networkInvites;
     expect(invite).toEqual({ inviteId: expect.stringMatching(/^ni_/), sealed: "c2VhbGVk" });

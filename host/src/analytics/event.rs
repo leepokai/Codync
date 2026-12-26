@@ -819,6 +819,8 @@ pub enum Event {
     RemoteCallServed,
     /// What a bot of another computer may do here changed (`remote_work::grants`): which grants, how many folders.
     RemoteGrantChanged,
+    /// An allowed grant request gave nothing (`remote_work::requests`): `reason`.
+    RemoteGrantRefused,
     /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
@@ -1245,6 +1247,7 @@ impl Event {
             Self::RemoteCall => "remote_call",
             Self::RemoteCallServed => "remote_call_served",
             Self::RemoteGrantChanged => "remote_grant_changed",
+            Self::RemoteGrantRefused => "remote_grant_refused",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::BotComputerChanged => "bot_computer_changed",

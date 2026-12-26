@@ -162,9 +162,10 @@ A device that doesn't reach the remote computer (the bot's Computer tab on the h
 it with a `request` call. Asking for no more than the bot has (a toggle lowered, a folder dropped, the sandbox turned back on) applies at
 once (the sandbox back on applies at once even when the same request also asks for more, which then waits); anything more, the sandbox turned off included, becomes an **Allow card** in the chat of that computer's lead bot (a stored action of kind
 `remoteGrant`, so every client shows it and it survives a restart): "lead on laptop asks to use this computer: Files,
-Shell", with what each grant gives (with the sandbox off, "No sandbox" and what that lets its commands reach). It waits up to a day; a new request from the same bot replaces the old one; at
+Shell", with what each grant gives (each folder as where it really is, so a link shows the place it leads to; Allow is refused when it leads elsewhere by then; with the sandbox off, "No sandbox" and what that lets its commands reach). It waits up to a day; a new request from the same bot replaces the old one; at
 most 20 wait at once (a request is saved before it answers, so two quick ones never both wait). Nothing is granted
-until someone allows it there: a computer never grants itself.
+until someone allows it there: a computer never grants itself. The bot's name on the card is what its computer says it
+is, so allow only what you'd let every bot of that computer do.
 
 ## The bot's other computers
 
@@ -233,5 +234,5 @@ bot's own computer). It works only while that computer reports `computerUse` (it
 
 ## Analytics
 
-`remote_call`, `remote_call_served`, `remote_grant_changed`, `remote_sandbox_changed`, `remote_path_mixed`, `bot_computer_changed`,
+`remote_call`, `remote_call_served`, `remote_grant_changed`, `remote_grant_refused`, `remote_sandbox_changed`, `remote_path_mixed`, `bot_computer_changed`,
 `remote_folder_used`: [analytics events](../reference/analytics-events.md). Never a path, a command or a name.

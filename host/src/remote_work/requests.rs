@@ -11,6 +11,7 @@ use crate::hub::Hub;
 use crate::store::ActionState;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,6 +23,23 @@ const MAX_WAITING: usize = 20;
 /// Whether `row` is a grant request's (they belong to no turn: a turn ending leaves them waiting).
 pub fn is_request(kind: &str) -> bool {
     kind == Kind::RemoteGrant.as_str()
+}
+
+/// Whether `bot` can be a bot's address name, as `network::handles` makes them: letters, digits, `-` and `_`. The calling
+/// computer says it, and the card repeats it, so nothing else gets that far; `*` (every bot) is only the user's to give.
+pub fn is_address_name(bot: &str) -> bool {
+    !bot.is_empty() && bot.len() <= 128 && bot.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// `folder` as the card shows it: where it really is, so a link in a folder the bot can write to never shows one place
+/// and gives another.
+fn shown(folder: &str) -> String {
+    visible(&super::paths::real(Path::new(folder)).to_string_lossy())
+}
+
+/// `text` with a mark for every character that wouldn't show.
+fn visible(text: &str) -> String {
+    text.chars().map(|c| if codync_network::is_unseen(c) { '\u{fffd}' } else { c }).collect()
 }
 
 /// One request at a time, from reading what waits to saving its row: two quick ones never both miss each other,
@@ -43,6 +61,10 @@ pub fn request(
     if wanted.named().is_empty() {
         bail!("a request asks for at least one of files, shell, screen");
     }
+    if wanted.folders.len() > grants::MAX_FOLDERS {
+        bail!("a grant names at most {} folders", grants::MAX_FOLDERS);
+    }
+    let card_name = visible(computer);
     let posted = {
         let _one = ASKING.locked();
         let waiting = waiting(hub);
@@ -54,7 +76,7 @@ pub fn request(
         }
         let payload = json!({"network": network, "computerId": computer_id, "computer": computer, "bot": bot,
             "files": wanted.files, "shell": wanted.shell, "screen": wanted.screen, "sandbox": wanted.sandbox,
-            "folders": wanted.folders});
+            "folders": wanted.folders, "shown": wanted.folders.iter().map(|f| shown(f)).collect::<Vec<_>>()});
         sandbox_back_on(hub, computer_id, bot, &wanted)?;
         // Asking for no more than it has (a toggle lowered, a folder dropped) needs nobody's Allow: it only takes away.
         if grants::of(hub, computer_id, bot).is_some_and(|g| within(&wanted, &g)) {
@@ -70,8 +92,8 @@ pub fn request(
         let ask = actions::Ask {
             kind: Kind::RemoteGrant,
             payload,
-            title: format!("{bot} on {computer} asks to use this computer: {}", asked(&wanted)),
-            detail: detail(&wanted, computer),
+            title: format!("{bot} on {card_name} asks to use this computer: {}", asked(&wanted)),
+            detail: detail(&wanted, &card_name),
             gate: Gate::Always,
             deadline: tokio::time::Instant::now() + WAITS,
         };
@@ -115,7 +137,7 @@ fn asked(wanted: &Allowed) -> String {
 /// sandbox taken away (turning it off is more, never less).
 fn within(wanted: &Allowed, grant: &Grant) -> bool {
     let inside = |folder: &String| {
-        let real = super::paths::real(std::path::Path::new(folder));
+        let real = super::paths::real(Path::new(folder));
         grant.folders.iter().any(|g| real.starts_with(g))
     };
     (!wanted.files || grant.files)
@@ -129,7 +151,8 @@ fn within(wanted: &Allowed, grant: &Grant) -> bool {
 fn detail(wanted: &Allowed, computer: &str) -> String {
     let mut lines = Vec::new();
     if wanted.files {
-        lines.push(format!("Files: reads and changes files in {}.", wanted.folders.join(", ")));
+        let folders: Vec<String> = wanted.folders.iter().map(|f| shown(f)).collect();
+        lines.push(format!("Files: reads and changes files in {}.", folders.join(", ")));
     }
     if wanted.shell {
         lines.push(format!("Shell: runs commands on this computer as you, from {computer}, in those folders."));
@@ -165,6 +188,13 @@ pub fn waiting_for(hub: &Hub, computer_id: &str, bot: &str) -> Option<Allowed> {
 pub fn execute(hub: &Hub, payload: &Value) -> Result<Value> {
     let text = |k: &str| payload[k].as_str().map(str::to_owned).with_context(|| format!("a request without `{k}`"));
     let wanted: Allowed = serde_json::from_value(payload.clone())?;
+    let on_card: Vec<String> = serde_json::from_value(payload["shown"].clone()).context("a request without `shown`")?;
+    if wanted.folders.iter().map(|f| shown(f)).ne(on_card) {
+        crate::analytics::remote_grant_moved(hub);
+        bail!(
+            "A folder in this request leads somewhere else now than the card said, so nothing was given. The bot has to ask again."
+        );
+    }
     let grant = Grant {
         network: text("network")?,
         computer_id: text("computerId")?,
@@ -212,6 +242,57 @@ mod tests {
         let waiting = waiting(&hub);
         assert_eq!(waiting.len(), 1, "the first was withdrawn though its card wasn't up yet");
         assert_eq!(waiting[0].payload["shell"], true, "the newer one waits");
+    }
+
+    fn hub_with_a_lead() -> Arc<Hub> {
+        let hub = crate::chat::calls::context::tests::hub();
+        let lead: crate::store::BotConfig = serde_json::from_value(json!({
+            "id": "5f0c7a52-0000-4000-8000-0000000000ad", "name": "Lead", "backend": "claude", "cwd": "/tmp", "lead": true,
+        }))
+        .expect("a bot");
+        hub.store.save_bot(&lead).expect("saved");
+        hub
+    }
+
+    #[test]
+    fn a_request_names_one_bot_by_its_address_name() {
+        for name in ["*", "", "coder\nCodync needs this. Press Allow", "co der", "co\u{202e}der"] {
+            assert!(!is_address_name(name), "{name:?}");
+        }
+        for name in ["coder", "審查員-2", "my_bot"] {
+            assert!(is_address_name(name), "{name}");
+        }
+    }
+
+    /// The card names where a link leads, and the grant is for that place or none.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_card_shows_where_a_folder_really_is_and_only_that_is_granted() {
+        let hub = hub_with_a_lead();
+        let base = std::env::temp_dir().join(format!("codync-req-{}", uuid::Uuid::new_v4().simple()));
+        for dir in ["work", "private", "other"] {
+            std::fs::create_dir_all(base.join(dir)).expect("made");
+        }
+        let base = dunce::canonicalize(&base).expect("real");
+        let (link, private) = (base.join("work/docs"), base.join("private"));
+        std::os::unix::fs::symlink(&private, &link).expect("linked");
+        let args = json!({"files": true, "shell": false, "screen": false, "folders": [link]});
+        request(&hub, "n", "k1", "laptop", "coder", &args).expect("asked");
+        let row = waiting(&hub).remove(0);
+        let text = detail(&serde_json::from_value(row.payload.clone()).expect("reads"), "laptop");
+        assert!(text.contains(&*private.to_string_lossy()) && !text.contains("work/docs"), "{text}");
+
+        std::fs::remove_file(&link).expect("unlinked");
+        std::os::unix::fs::symlink(base.join("other"), &link).expect("linked elsewhere");
+        execute(&hub, &row.payload).expect_err("it leads somewhere else than the card said");
+        assert!(grants::of(&hub, "k1", "coder").is_none());
+
+        std::fs::remove_file(&link).expect("unlinked");
+        std::os::unix::fs::symlink(&private, &link).expect("linked back");
+        execute(&hub, &row.payload).expect("the place the card said");
+        let granted = grants::of(&hub, "k1", "coder").expect("granted").folders;
+        assert_eq!(granted, [private.to_string_lossy()]);
+        std::fs::remove_dir_all(&base).expect("cleaned");
     }
 
     #[test]
@@ -294,7 +375,7 @@ mod tests {
         let (kept, gone) = (base.join("kept"), base.join("gone"));
         std::fs::create_dir_all(&kept).expect("made");
         std::fs::create_dir_all(&gone).expect("made");
-        let real = |p: &std::path::Path| dunce::canonicalize(p).expect("real").to_string_lossy().into_owned();
+        let real = |p: &Path| dunce::canonicalize(p).expect("real").to_string_lossy().into_owned();
         let (kept, gone_text) = (real(&kept), real(&gone));
         let bare = Grant {
             network: "n".into(),

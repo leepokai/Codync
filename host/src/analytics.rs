@@ -50,7 +50,7 @@ pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use remote_work::{
-    remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_path_mixed,
+    remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_grant_moved, remote_path_mixed,
     remote_sandbox_changed,
 };
 pub use reported::track;

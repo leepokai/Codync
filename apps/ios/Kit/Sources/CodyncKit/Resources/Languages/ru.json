@@ -20,6 +20,7 @@
   "Apple": "Apple",
   "Applies to Usage in the app and in widgets.": "Касается раздела «Использование» в приложении и виджетах.",
   "Approved for an earlier install of Codync. Revoke it, then ask again.": "Разрешено для прежней установки Codync. Отзовите доступ и запросите его снова.",
+  "A folder in this request leads somewhere else now than the card said, so nothing was given. The bot has to ask again.": "Папка в этом запросе теперь ведёт не туда, куда указывала карточка, поэтому ничего не разрешено. Бот должен запросить снова.",
   "Ask again": "Запросить снова",
   "Ask for access": "Запросить доступ",
   "Ask one of your account's computers for access, or pair one with its code.": "Запросите доступ у одного из компьютеров аккаунта или подключите новый по коду.",

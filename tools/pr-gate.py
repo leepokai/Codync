@@ -7,10 +7,10 @@ python3 tools/pr-gate.py --run <run id> --watch [--budget SECONDS]
 
 Prints one JSON object (with --watch, one GATE line: watch() below). Exit 0: ready (mergeable, CI passed, Greptile scored the head commit `min_score` or higher,
 nothing `unhandled`, no `title_problems`). Exit 1: settled but not ready (a check failed, a conflict with the
-base, a title into dev that isn't a Conventional Commit subject (tools/commit-msg.mjs), the score is lower, or a finding
+base, a title into dev that isn't a Conventional Commit subject (tools/commit-msg.mjs), the score is lower, a finding
 is unhandled, or `base_problem`: the pull request is a part of a chain that still opens into the part before it, or its
-checks ran before its base changed). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting approval or just approved,
-or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
+checks started before its base changed). Exit 2: not settled (checks or workflow runs not finished, fork runs awaiting
+approval or just approved, or a reviewer hasn't reported yet). Exit 3: a GitHub call failed; rerun. Exit 4: the head is not --approve-ci's SHA.
 Exit 5: fork runs await an approval this call can't give: security-check the head, then rerun with --approve-ci SHA.
 Exit 6 (final_due): the inner loop is done (docs/guides/pr-loops.md): everything else passes, but the head's slow jobs
 (Desktop e2e, Android e2e, agent-upstream, the host's test suite) only deferred themselves to the final gate. Each such
@@ -687,8 +687,7 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
          "unhandled": unhandled(threads, comments), "pictures": unexplained(comments) if pictured else []}
     # Only when it can decide something: the notice may lie pages back in the repository's comments.
     if finished(s) and not approved and not s["greptile"]["current"]:
-        out = out_of_credits(comments, threads, since, now,
-                             greptile_checks(view["statusCheckRollup"]))
+        out = out_of_credits(comments, threads, since, now, greptile_checks(view["statusCheckRollup"]))
         s["greptile"].update(out_of_credits=out, note=skip_note(out, head) if out else None)
     judge(s)
     if final and s["final_due"]:

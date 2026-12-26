@@ -647,7 +647,8 @@ const source = (cwd, staged, base, description, branch) => {
     /** The branch of the pull request, in CI. */
     branch,
     /** What the change is compared with: the files that differ (deleted ones too), the path a file had at `base` before it
-     * moved, whether it differs now, its text there when it does, and any text there; `undefined` for one it lacks. `lines`: each changed file with how many of its lines did. */
+     * moved, whether it differs now, its text there when it does, and any text there; `undefined` for one it lacks.
+     * `lines`: each changed file with how many of its lines did. */
     base: base && {
       paths: () => [...differing().keys()],
       pathOf: (file) => differing().get(file) ?? file,
@@ -706,9 +707,10 @@ export const lint = (cwd, { staged = false, base, only, description, branch } = 
 }
 
 /**
- * The commit a change into `dev`, or into the part before it in a chain, starts from. In CI the first parent of the pull request's merge commit; here where the
- * branch left `origin/dev`, and in a merge of `dev` the commit merged in. None for a release into `main`, a push, or a
- * clone without `origin/dev` or too shallow to hold where the two met: nothing to compare with there.
+ * The commit a change into `dev`, or into the part before it in a chain, starts from. In CI the first parent of the pull
+ * request's merge commit; here where the branch left `origin/dev`, and in a merge of `dev` the commit merged in. None for
+ * a release into `main`, a push, or a clone without `origin/dev` or too shallow to hold where the two met: nothing to
+ * compare with there.
  */
 export const changeBase = (cwd, { staged = false, env = process.env } = {}) => {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()

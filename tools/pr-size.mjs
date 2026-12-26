@@ -25,7 +25,7 @@ export const prSize = (src) => {
 
 /** What a commit prints on a branch that nears the limit, else nothing. */
 export const sizeNote = (files) => {
-  const { lines } = sizeOf(files)
+  const { lines, over } = sizeOf(files)
   if (lines < NOTE_FROM) return undefined
-  return `pr-size: this branch changes ${lines} lines of code; a pull request holds ${SIZE_LIMIT}. ${lines > SIZE_LIMIT ? 'Split it before you go on' : 'Finish this part and put the rest in the next one'} (${GUIDE}).`
+  return `pr-size: this branch changes ${lines} lines of code; a pull request holds ${SIZE_LIMIT}. ${over ? 'Split it before you go on' : 'Finish this part and put the rest in the next one'} (${GUIDE}).`
 }

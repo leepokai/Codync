@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-usage() { echo 'Usage: tools/install-dev-hy-2.sh [--check]'; }
+usage() { echo 'Usage: tools/install-dev-hy2.sh [--check]'; }
 if (( $# > 1 )); then usage >&2; exit 2; fi
 case ${1-} in
   -h|--help) usage; exit 0 ;;
@@ -12,7 +12,7 @@ case ${1-} in
 esac
 
 # Check before starting any build or replacing the local app.
-tools/install-dev-mac-mini.sh --direct --check
+tools/install-dev-mac-mini.sh --hy2 --check
 if [[ ${1-} != --check ]]; then
-  exec tools/install-dev.sh --direct
+  exec tools/install-dev.sh --hy2
 fi

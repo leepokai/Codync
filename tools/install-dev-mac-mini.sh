@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Build Codync Dev on this Mac and replace the install on the Mac mini using a local SSH alias.
 # Touches only Codync Dev (com.pokai.Codync.dev): never production, never its data directory.
-# Usage: tools/install-dev-mac-mini.sh [--direct] [--no-build | --check]
+# Usage: tools/install-dev-mac-mini.sh [--hy2] [--no-build | --check]
 set -euo pipefail
 
 REMOTE=mac-mini
-if [[ ${1:-} == --direct ]]; then
-  REMOTE=mac-mini-direct
+if [[ ${1:-} == --hy2 ]]; then
+  REMOTE=mac-mini-hy2
   shift
 fi
 APP_NAME="Codync Dev"

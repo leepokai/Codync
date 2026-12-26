@@ -1249,7 +1249,7 @@ async function brokenOnceProvider(delay) {
 }
 
 /** The provider fails partway through a reply (#1592): Claude Code ends the turn with "API Error: Server error
- * mid-response". In a thread, the partial reply stays, the error is a line of its own, nothing runs until Codync sends
+ * mid-response". In a thread, the partial reply stays, the error is a line of its own, no clock runs until Codync sends
  * the message again, and that turn's clock starts with it, not with the task. */
 const midResponse = {
   name: "mid-response",
@@ -1273,19 +1273,25 @@ const midResponse = {
           throw new Error(`${error.message}: ${JSON.stringify(now)} ${JSON.stringify(await said())} ${JSON.stringify(provider.seen)}`);
         });
 
-      await reach("the thread to wait after the error", (now) => now?.phase === "awaiting");
-      const failed = Date.now();
+      // Not "until it waits": the host sends a waiting message at once when its look at the sign-ins ends (each start
+      // has one), so the wait can be over before a poll sees it.
+      let failure;
+      await reach("a line that says what failed", async (now) => {
+        if (!now?.thread) return false;
+        const { entries } = await t.api("threadEntries", { botId: bot.id, threadId: now.thread });
+        failure = entries.find((e) => e.kind === "notice" && e.data.style === "error" && textOf(e.data.text).includes("mid-response"));
+        return failure;
+      });
       const entries = await said();
-      const all = JSON.stringify(entries);
-      if (!entries.some(([kind, , text]) => kind === "agent" && text === PARTIAL)) throw new Error(`the partial reply is gone: ${all}`);
-      if (!entries.some(([kind, style, text]) => kind === "notice" && style === "error" && text.includes("mid-response"))) throw new Error(`no line says what failed: ${all}`);
-      if (task.activeSince) throw new Error(`its working line runs on while it waits (since ${task.activeSince}): ${all}`);
+      if (!entries.some(([kind, , text]) => kind === "agent" && text === PARTIAL)) throw new Error(`the partial reply is gone: ${JSON.stringify(entries)}`);
 
-      await reach("the message to go out again", (now) => now?.activeSince);
-      if (task.activeSince < failed) throw new Error(`the new turn counts from ${failed - task.activeSince} ms before it: ${all}`);
+      await reach("the new turn's own clock", (now) => {
+        if (now?.phase === "awaiting" && now.activeSince) throw new Error(`its working line runs on while it waits (since ${now.activeSince})`);
+        return now?.activeSince >= failure.createdAt;
+      });
       await reach("the thread's task to end", (now) => now?.endedAt);
       if (task.status !== "done") throw new Error(`the task ended ${task.status} (${task.result}): ${JSON.stringify(await said())}`);
-      return `failed partway, waited, and answered on a clock of its own: ${task.result}`;
+      return `failed partway, went out again, and answered on a clock of its own: ${task.result}`;
     } finally {
       provider.close();
       await t.restartHost();

@@ -2,6 +2,7 @@
 asking (as an agent in a mode that never asks), and answers `<step>=<what came of it>` for each, joined with `; `:
 
 `write:<path>` creates or changes a file (`wrote` | `refused`), `read:<path>` reads one (`read` | `refused`),
+`attached:<read|write>` does so to the first file attached to the message,
 `link:<target>|<path>` makes a symlink at `path` and writes through it, `serve:<command>` asks for a dev server,
 `connect:<ip>:<port>` opens a connection of its own (`open` | `refused`), `udp:<ip>:<port>` sends a packet, `proxy:<host>` asks
 the proxy its environment names for `host` (`blocked`, or `let` through to wherever it leads),
@@ -23,6 +24,7 @@ import time
 import urllib.parse
 
 servers = []
+attached = ""
 sessions = 0
 PRESETS = ["read-only", "workspace", "agent", "agent-full-access"]
 
@@ -137,6 +139,8 @@ def do(step):
     if kind == "token":
         names = {e["name"] for s in servers for e in s.get("env") or []}
         return "own" if "CODYNC_TOKEN" in names else "computer"
+    if kind == "attached":
+        return do(f"{rest}:{attached}")
     return {"write": write, "read": read, "link": link, "tool": tool, "connect": connect, "proxy": proxy,
             "udp": lambda at: connect(at, socket.SOCK_DGRAM)}[kind](rest)
 
@@ -162,6 +166,8 @@ for line in sys.stdin:
                 {"id": p, "name": "Auto review" if p == "agent" else p} for p in PRESETS]}
     elif method == "session/prompt":
         text = "\n".join(p["text"] for p in params["prompt"] if p["type"] == "text")
+        files = re.search(r"Attached files[^\n]*\n- ([^\n]+)", text)
+        attached = files.group(1) if files else ""
         later = re.findall(r"DO:own:(\S+)", text)
         if later:
             update(params["sessionId"], {"sessionUpdate": "async_task_spawned", "asyncTaskId": "work",

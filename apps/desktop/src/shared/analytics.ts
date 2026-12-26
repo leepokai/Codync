@@ -57,6 +57,11 @@ export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
 export type ArtifactBoxToggle = 'button' | 'draft' | 'voice_key' | 'escape' | 'sent'
 /** A row of a text field's right-click menu: a spelling suggestion, Add to dictionary, or an editing command. */
 export type TextMenuAction = 'suggestion' | 'learn' | 'cut' | 'copy' | 'paste' | 'select_all'
+/** Whose terminal it is: an agent's install or sign-in, or the user's own shell. */
+export type TerminalKind = 'setup' | 'shell'
+/** How a paste into a terminal ended: typed into it, nothing on the clipboard, not taken by the computer, or its key pressed and no
+ * paste came (#1634: Ctrl+V went to the program as a control character). */
+export type TerminalPasteOutcome = 'done' | 'empty' | 'failed' | 'ignored'
 /** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
 export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
 /** Why a sign-in names no post-quantum key exchange: this computer's ssh has none, or didn't say which it has. */
@@ -237,6 +242,8 @@ export type AnalyticsEvent =
   /** Another agent's or login's models were looked at in a conversation's model panel: one was picked, or the panel closed
    * without a change (#1605: looking alone used to switch). */
   | { event: 'agent_browsed'; outcome: 'picked' | 'left' }
+  /** A paste into an agent's setup terminal or the user's shell, never its text. */
+  | { event: 'terminal_pasted'; terminal: TerminalKind; outcome: TerminalPasteOutcome }
   /** Linux: the spelling dictionary's download failed (its first failure), or worked on a later try. */
   | { event: 'spelling_dictionary_download'; outcome: 'failed' | 'recovered' }
   /** The message box over an artifact opened out of its button, or folded back into it: what did that, and whether it held

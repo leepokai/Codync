@@ -102,8 +102,9 @@ codync-network = { path = "crates/network", default-features = false, features =
 common = { package = "codync-test-support", path = "tests/common" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-rustix = { version = "1.1.6", features = ["fs"] }
 keyring = { version = "3.6.3", features = ["apple-native"] }
+# Copying a file at no cost in space (src/chat/work/fill.rs).
+rustix = { version = "1.1.6", features = ["fs"] }
 # Checking the code signature of the process on screen.sock (src/screen/peer.rs).
 security-framework = "3.7"
 core-foundation = "0.10"

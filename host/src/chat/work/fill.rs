@@ -164,25 +164,33 @@ pub(super) async fn unlink(dir: &Path, main: &Path) -> anyhow::Result<()> {
             }
             _ => false,
         };
-        if !ours {
-            continue;
-        }
-        let (Some(above), Some(name)) = (Path::new(name).parent(), Path::new(name).file_name()) else { continue };
-        let folder = folder_in(dir, above, false)?;
-        // A link to a folder is a file on Unix, a folder on Windows.
-        if folder.remove_file(name).is_err() {
-            folder.remove_dir(name)?;
+        if ours {
+            let (dir, link) = (dir.to_path_buf(), PathBuf::from(name));
+            tokio::task::spawn_blocking(move || remove_link(&dir, &link)).await??;
         }
     }
     Ok(())
+}
+
+/// Removes the link `path` of the worktree `dir`, never what it points to.
+fn remove_link(dir: &Path, path: &Path) -> std::io::Result<()> {
+    let (above, name) = split(path)?;
+    let folder = folder_in(dir, above, false)?;
+    // A link to a folder is a file on Unix, a folder on Windows.
+    folder.remove_file(name).or_else(|_| folder.remove_dir(name))
+}
+
+/// The folder `path` is in and its name there.
+fn split(path: &Path) -> std::io::Result<(&Path, &Path)> {
+    let name = path.file_name().ok_or(std::io::ErrorKind::InvalidInput)?;
+    Ok((path.parent().unwrap_or(Path::new("")), Path::new(name)))
 }
 
 /// Puts `path` of the main checkout `main` at the same place in the worktree `new`. Both are what a commit and the
 /// thread's bot made them, so each folder on the way is held open, never reached through a link: nothing is read or
 /// written outside the two, also when one is swapped for a link meanwhile.
 fn fill_in(main: &Path, new: &Path, path: &Path, stage: Stage) -> std::io::Result<()> {
-    let name = Path::new(path.file_name().ok_or(std::io::ErrorKind::InvalidInput)?);
-    let above = path.parent().unwrap_or(Path::new(""));
+    let (above, name) = split(path)?;
     let to = folder_in(new, above, true)?;
     match stage {
         Stage::Link => link(&main.join(path), &to, name, &new.join(path)),
@@ -263,8 +271,8 @@ fn copy_file(dir: &Dir, to: &Dir, name: &Path) -> std::io::Result<()> {
     std::io::copy(&mut from.into_std(), &mut made.into_std()).map(drop)
 }
 
-/// Where the copy of link `from`, which leads to `target`, leads: as it is when it stays within `top`, which is copied too, else to the same
-/// place by its full path.
+/// Where the copy of link `from`, which leads to `target`, leads: as it is when it stays within `top`, which is copied
+/// too, else to the same place by its full path.
 fn leads_to(top: &Path, from: &Path, target: PathBuf) -> PathBuf {
     let full = from.parent().unwrap_or(from).join(&target);
     let within = from != top && target.is_relative() && real(&full).starts_with(real(top));

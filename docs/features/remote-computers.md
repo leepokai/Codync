@@ -158,15 +158,9 @@ fold what the warm patches said into the instructions; until it is built, they s
 
 ## Asking for a grant
 
-A device that doesn't reach the remote computer (the bot's Computer tab on the home computer, `setBotComputer`) asks
-it with a `request` call. Asking for no more than the bot has (a toggle lowered, a folder dropped, the sandbox turned back on) applies at
-once (the sandbox back on applies at once even when the same request also asks for more, which then waits); anything more, the sandbox turned off included, becomes an **Allow card** in the chat of that computer's lead bot (a stored action of kind
-`remoteGrant`, so every client shows it and it survives a restart): "lead on laptop asks to use this computer: Files,
-Shell", with what each grant gives (each folder as where it really is, so a link shows the place it leads to; Allow gives nothing when it leads elsewhere by then, or when the request is from before an update that changed what a card says, and the chat says why; with the sandbox off, "No sandbox" and what that lets its commands reach). It waits up to a day; a new request from the same bot replaces the old one; at
-most 20 wait at once (a request is saved before it answers, so two quick ones never both wait). Nothing is granted
-until someone allows it there: a computer never grants itself. The bot's name on the card is what its computer says it
-is, so allow only what you'd let every bot of that computer do. A request is for one bot, by its address name (letters,
-digits, `-` and `_`; anything else is refused as `bad_name`): a grant to all of a computer's bots (`*`) is only set there.
+A device that doesn't reach the remote computer asks it with a `request` call. Asking for no more than the bot has
+applies at once; anything more waits for someone there to allow it, on an **Allow card**. What the card shows, what
+Allow gives, and who may ask: [asking for a grant](remote-computers/asking-for-a-grant.md).
 
 ## The bot's other computers
 

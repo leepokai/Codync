@@ -2,6 +2,11 @@
 # The field applies when it is submitted, and a number past what the host allows goes back to the old one.
 appId: com.pokai.Codync.ios.dev
 ---
+# The field comes in under the pair, which can be the last thing on the screen.
+- scrollUntilVisible:
+    element:
+      id: "threads-at-once"
+    timeout: 60000
 # The tap lands past the number, so the cursor is at its end: erasing only takes what is before the cursor.
 - tapOn:
     id: "threads-at-once"

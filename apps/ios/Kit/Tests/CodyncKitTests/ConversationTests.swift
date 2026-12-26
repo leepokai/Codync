@@ -7,8 +7,8 @@ private func notice(_ data: String) throws -> Entry {
     return try JSONDecoder().decode(Entry.self, from: Data(json.utf8))
 }
 
-private func link(_ status: String, _ more: String = "") throws -> Entry {
-    try notice(#"{"conversation":{"id":"c1","name":"Owen","status":"\#(status)"\#(more)}}"#)
+private func link(_ more: String = "") throws -> ConversationLink {
+    try #require(try notice(#"{"conversation":{"id":"c1","name":"Owen"\#(more)}}"#).conversationLink)
 }
 
 private func talk(waiting: Int = 0) throws -> Bot {
@@ -16,85 +16,59 @@ private func talk(waiting: Int = 0) throws -> Bot {
     return try JSONDecoder().decode(Bot.self, from: Data(json.utf8))
 }
 
-@Test func capsuleSaysWhichWayItWentAndWhatIsStillOpen() throws {
-    let asked = try link("sent", #","incoming":true"#)
-    let answered = try link("completed")
-    #expect(ConversationCapsule([asked], conversation: nil).lead == "From")
-    #expect(ConversationCapsule([asked], conversation: nil).state == "Working")
-    #expect(try ConversationCapsule([asked], conversation: talk(waiting: 1)).state == "Waiting for you")
-    #expect(ConversationCapsule([answered], conversation: nil).lead == "Messaged")
-    #expect(try ConversationCapsule([answered], conversation: talk(waiting: 1)).state == nil)
-    #expect(ConversationCapsule([answered, asked], conversation: nil).lead == "{count} messages with")
-    #expect(try ConversationCapsule([answered, link("failed")], conversation: nil).failed)
-    let stopped = try ConversationCapsule([link("cancelled")], conversation: nil)
-    #expect(stopped.state == "Stopped" && !stopped.failed)
-    let stoppedWork = try ConversationCapsule([link("cancelled", #","lead":"handedOut""#)], conversation: nil)
-    #expect(stoppedWork.state == "Stopped" && !stoppedWork.failed)
-    #expect(try ConversationCapsule([answered], conversation: talk()).level == .auto)
-    let mine = try ConversationCapsule([link("completed", #","lead":"asked","incoming":false"#)], conversation: nil)
-    #expect([mine.lead, mine.state] == ["Asked", "Answered"])
+@Test func aCapsuleSaysHowItsRoundStandsWaitingForTheUserWhereACardThereDoes() throws {
+    func capsule(_ state: String, waiting: Int = 0) throws -> ConversationCapsule {
+        try ConversationCapsule(link(#","state":"\#(state)""#), page: talk(waiting: waiting))
+    }
+    let words = try ["waiting", "answered", "passed", "failed", "done", "stopped", "a newer host's"].map { try capsule($0).state }
+    #expect(words == ["Waiting", "Answered", "Nothing to add", "Failed", "Done", "Stopped", nil])
+    #expect(try capsule("waiting").waiting)
+    let card = try capsule("waiting", waiting: 1)
+    #expect(card.state == "Waiting for you" && card.attention && !card.waiting)
+    #expect(try capsule("answered", waiting: 1).state == "Answered", "over: the card is of a later round")
+    #expect(try capsule("failed").failed && !capsule("stopped").failed)
 }
 
-@Test func handedOutWorkStandsAsItsTaskAndWhatItSettledOnClosesTheCapsule() throws {
-    let handed = try link("completed", #","lead":"handedOut""#)
-    let lost = try link("failed", #","lead":"asked","incoming":true"#)
-    let capsule = ConversationCapsule([handed, lost], conversation: nil)
-    #expect(capsule.lead == "Handed out" && !capsule.failed && capsule.state == nil)
-    let settled = try notice(#"{"conclusion":{"conversation":"c1","from":"Owen","text":"Fine.","level":"ask"}}"#)
-    let done = try ConversationCapsule([handed, settled], conversation: talk())
-    #expect(done.state == "Done" && done.level == .ask && done.conclusion?.text == "Fine.")
-    #expect(ConversationCapsule.joins([handed], settled))
-    #expect(!ConversationCapsule.joins([handed, settled], handed))
-    let alone = try notice(#"{"conclusion":{"conversation":"","from":"Owen","text":"Fine.","level":"allow"}}"#)
-    #expect(alone.conversationId != nil && !ConversationCapsule.joins([alone], alone))
+@Test func aCapsuleSaysWhatItIsAboutAndOnlyALevelThatHolds() throws {
+    let held = try ConversationCapsule(link(#","topic":"Friday launch","level":"ask","app":{"label":"Linear"}"#), page: nil)
+    #expect([held.name, held.topic, held.app] == ["Owen", "Friday launch", "Linear"] && held.level == .ask)
+    #expect(try ConversationCapsule(link(#","level":"allow""#), page: talk()).level == nil, "Allow is never written out")
 }
 
-@Test func settledItSaysWhatItWasAboutInPlaceOfItsLeadingWords() throws {
-    let settled = try notice(#"{"conclusion":{"conversation":"c1","from":"Owen","topic":"Friday launch","text":"Fine.","level":"ask"}}"#)
-    let done = try ConversationCapsule([link("completed"), settled], conversation: talk())
-    #expect(done.lead == nil && done.topic == "Friday launch" && done.state == "Settled")
-    #expect(try ConversationCapsule([link("sent"), settled], conversation: talk()).lead == "Messaged", "still going on, as before")
-    // Handed out work is named by its task, and says how that ended.
-    let handed = try link("completed", #","lead":"handedOut""#)
-    let work = ConversationCapsule([handed, settled], conversation: nil)
-    #expect(work.lead == nil && work.topic == nil && work.state == "Done")
-    let alone = try notice(#"{"conclusion":{"conversation":"","from":"Backups","text":"It stopped.","level":"allow","failed":true}}"#)
-    #expect(ConversationCapsule([alone], conversation: nil).state == "Failed")
+@Test func onlyATalkThatIsOverAndBroughtNothingFoldsAway() throws {
+    #expect(try link(#","state":"answered""#).foldsAway)
+    #expect(try !link(#","state":"answered","brought":true"#).foldsAway)
+    #expect(try !link(#","state":"waiting""#).foldsAway)
+    #expect(try !link(#","state":"done","work":true"#).foldsAway)
 }
 
-@Test func aCapsuleOpensItsPageAtWhatItSettledOn() throws {
-    var assigned = try link("completed")
-    assigned.data.conversationAnchor = "assignment"
-    #expect(ConversationCapsule([assigned], conversation: nil).anchor == "assignment")
-    var settled = try notice(#"{"conclusion":{"conversation":"c1","from":"Owen","text":"Fine.","level":"allow"}}"#)
-    #expect(ConversationCapsule([assigned, settled], conversation: nil).anchor == "assignment", "no card there")
-    settled.data.conversationAnchor = "answer"
-    #expect(ConversationCapsule([assigned, settled], conversation: nil).anchor == "answer")
-}
-
-@Test func bothSidesOfOneExchangeShareACardWhichSaysAgainOnlyWhatDiffers() throws {
-    let reports = try notice(#"""
-        {"reports":[{"home":"a","to":"Ada","from":"Bo","topic":"Backups","level":"allow","text":" Fine. ","through":4,"foldable":false},
-        {"home":"b","to":"Bo","delivery":"history","topic":"Backups","level":"allow","text":"Mine.","through":4},
-        {"home":"a","to":"Ada","from":"Bo","topic":null,"level":"ask","text":"Later.","through":9,"failed":true},
-        {"home":"b","to":"Bo","topic":"Schedule","level":"ask","text":"Mine.","through":9}]}
-        """#).data.reports ?? []
-    let cards = ConclusionCard.cards(reports, above: "Fine.")
-    #expect(cards.map(\.id) == [4, 9] && cards.map(\.topic) == ["Backups", "Schedule"] && cards.map(\.failed) == [false, true])
-    #expect(cards[0].parts.map(\.same) == [true, false])
-    #expect(cards[0].parts.map(\.level) == [nil, nil] && cards[0].parts.map(\.topic) == [nil, nil], "Allow is never written out")
-    #expect(cards[1].parts.map(\.level) == [.ask, .ask], "held on both sides, each says so")
-    let alone = Conclusion(conversation: "", from: "Bo", to: "Ada", topic: "Schedule", text: "Fine.", level: "ask")
-    let inPlace = ConclusionCard(alone, failed: true)
-    #expect(inPlace.topic == "Schedule" && inPlace.failed && inPlace.parts.map(\.report.to) == ["Ada"] && inPlace.parts.map(\.level) == [.ask])
+@Test func workWithoutAPageKeepsWhatCameOfIt() throws {
+    let work = try #require(try notice(#"{"conversation":{"id":null,"name":"Backups","state":"failed","work":true,"words":"It stopped."}}"#).conversationLink)
+    #expect(work.id == nil && work.words == "It stopped.")
 }
 
 @Test func aSideOnAnotherComputerIsNamedApartFromIt() throws {
     let json = #"{"id":"c1","kind":"group","conversation":{"peer":{"id":"lead@laptop","name":"Lead on laptop","label":"Lead","place":"laptop"}}}"#
-    let far = try ConversationCapsule([link("completed")], conversation: JSONDecoder().decode(Bot.self, from: Data(json.utf8)))
+    let far = try ConversationCapsule(link(), page: JSONDecoder().decode(Bot.self, from: Data(json.utf8)))
     #expect([far.name, far.place] == ["Lead", "laptop"])
-    let near = try ConversationCapsule([link("completed")], conversation: talk())
-    #expect(near.place == nil)
+    #expect(try ConversationCapsule(link(), page: talk()).place == nil)
+}
+
+@Test func aPageSaysWhereARoundBeginsAndWhatASideHandedOn() throws {
+    let round = try notice(#"""
+        {"text":"","style":"round","round":{"n":3,"carries":[{"n":1,"topic":"Backups","state":"answered"},{"n":2,"topic":null,"state":null}],
+        "topic":"Friday launch","state":"waiting","level":"auto","open":true,"work":false}}
+        """#).data.round
+    #expect(round?.topic == "Friday launch" && round?.carries.map(\.topic) == ["Backups", nil])
+    #expect(try notice(#"{"style":"round","round":{"n":1,"carries":[]}}"#).data.round?.state == nil, "just begun")
+    let card = try notice(#"{"conclusion":{"home":"a","to":"Ada","text":"Fine.","level":"ask","foldable":true}}"#).data.conclusion
+    #expect(card?.to == "Ada" && card?.level == "ask" && card?.foldable == true)
+    let gone = try notice(#"{"conclusion":{"home":"a","to":null,"text":"Fine.","level":"allow"}}"#).data.conclusion
+    #expect(gone?.to == nil && gone?.text == "Fine.", "whose chat is gone")
+}
+
+@Test func aCapsuleThatMovedLeavesNothingToRead() throws {
+    #expect(try !notice(#"{"text":"","removed":true}"#).isShown)
 }
 
 @Test func conversationIsAGroupWithItsOwnMarker() throws {
@@ -107,53 +81,92 @@ private func talk(waiting: Int = 0) throws -> Bot {
     #expect(try !JSONDecoder().decode(Bot.self, from: Data(#"{"id":"g","kind":"group"}"#.utf8)).isConversation)
 }
 
-@Test func capsuleUsesTheOtherThreadAndPreservesItsLink() throws {
-    var conversation = try talk()
-    conversation.conversation?.counterparts = ["egan": "#1425 docs", "t": "Tests"]
-    var relay = try link("completed")
-    relay.kind = "user"
-    #expect(relay.conversationId == nil)
-    relay.data.from = "host"
-    #expect(relay.conversationId == "c1")
-    #expect(ConversationCapsule([relay], conversation: conversation).name == "#1425 docs")
-    relay.botId = "t"
-    #expect(ConversationCapsule([relay], conversation: conversation).name == "Tests")
+@Test func aNoticeAndWordsTheHostPutInAThreadAreCapsulesTheUsersOwnNever() throws {
+    var row = try notice(#"{"conversation":{"id":"c1","name":"Owen"}}"#)
+    #expect(row.conversationLink?.id == "c1")
+    row.kind = "user"
+    #expect(row.conversationLink == nil)
+    row.data.from = "host"
+    #expect(row.conversationLink?.id == "c1")
 }
 
-@Test func capsuleShowsTheMarkOfTheSideItNames() throws {
-    // In thread `t` of Egan, unless `lane` says otherwise.
-    func side(_ members: String, _ more: String, lane: String = "t", peer: String = "null") throws -> String? {
-        var row = try link("completed", more)
-        row.botId = lane
-        let json = #"{"id":"c1","kind":"group","members":\#(members),"conversation":{"threads":[],"peer":\#(peer)}}"#
-        return try ConversationCapsule.otherSide([row], in: JSONDecoder().decode(Bot.self, from: Data(json.utf8)), owner: "egan")
+@Test func theOtherSideShowsItsBotsMarkAndAThreadOfTheReadersBotAThreads() throws {
+    func mark(_ more: String) throws -> ConversationLink.Mark? {
+        try link(more).mark(owner: "egan") { ["egan": "Egan", "owen": "Owen", "tess": "Tess"][$0] }
     }
-    let asked = #","lead":"asked""#
-    let answer = #","incoming":true"#
-    #expect(try side(#"["egan","owen"]"#, "", lane: "egan") == "owen", "the bot's own chat")
-    #expect(try side(#"["egan","t"]"#, asked) == "egan", "its own bot's chat")
-    #expect(try side(#"["t","u"]"#, answer) == "u", "another thread")
-    #expect(try side(#"["owen","t"]"#, "") == "owen", "another bot")
-    // Not a side itself: the conversation its task came from, where its own bot answers.
-    #expect(try side(#"["owen","egan"]"#, asked) == "egan")
-    #expect(try side(#"["owen","egan"]"#, answer) == "egan")
-    #expect(try side(#"["egan","owen"]"#, "") == "owen", "what its bot wrote for it")
-    #expect(try side(#"["owen"]"#, answer, peer: #"{"id":"app:cursor","name":"Cursor"}"#) == "owen", "an outside app's thread")
-    #expect(try side(#"["egan"]"#, answer, peer: #"{"id":"owen@desk","name":"Owen"}"#) == nil, "a bot on another computer")
+    #expect(try mark(#","bot":"tess""#) == .bot("tess"))
+    #expect(try mark(#","bot":"egan""#) == .thread, "its thread, by its title")
+    #expect(try mark(#","bot":"owen","work":true"#) == .thread)
+    #expect(try mark("") == nil && mark(#","bot":"gone""#) == nil, "not on this computer")
+    let chat = ConversationLink(id: "c1", name: "Egan", bot: "egan")
+    #expect(chat.mark(owner: "egan") { _ in "Egan" } == .bot("egan"), "in a thread: its bot")
 }
 
-@Test func bothSidesAreNamedAsTheOtherMaySeeThemUnderTheirBots() throws {
+@Test func aConversationIsNamedByItsSidesAsTheOthersMaySeeThem() throws {
     func talk(_ members: String, _ conversation: String) throws -> Bot {
         let json = #"{"id":"c","kind":"group","name":"An old name","members":\#(members),"conversation":\#(conversation)}"#
         return try JSONDecoder().decode(Bot.self, from: Data(json.utf8))
     }
-    func sides(_ bot: Bot) -> [String]? { bot.sides { ["a": "Ada", "b": "Bo"][$0] }?.map { "\($0.name)/\($0.bot ?? "-")" } }
     let threads = #""threads":[{"id":"t1","taskId":"1","title":"Fix login","botId":"a"},{"id":"t2","taskId":"2","title":"Secret roadmap","botId":"a"}]"#
-    let siblings = try talk(#"["t1","t2"]"#, #"{\#(threads),"counterparts":{"t1":"Linear thread 2","t2":"Fix login"}}"#)
-    #expect(sides(siblings) == ["Fix login/a", "Linear thread 2/a"])
+    let siblings = try talk(#"["t1","t2"]"#, #"{\#(threads),"sides":[{"id":"t1","name":"Fix login","bot":"a"},{"id":"t2","name":"Linear thread 2","bot":"a"}]}"#)
+    #expect(siblings.talkName == "Fix login ⇄ Linear thread 2" && siblings.sides.map(\.bot) == ["a", "a"])
     #expect(!siblings.hasTwoBots)
     #expect(try !talk(#"["a","t1"]"#, "{\(threads)}").hasTwoBots)
     #expect(try talk(#"["a","b"]"#, "{}").hasTwoBots)
-    #expect(try sides(talk(#"["a"]"#, #"{"peer":{"id":"x@laptop","name":"X on laptop"}}"#)) == ["Ada/a", "X on laptop/-"])
-    #expect(try sides(talk(#"["a","b"]"#, "{}")) == nil, "an older host names only the pair")
+    let three = try talk(#"["a","b","c"]"#, #"{"sides":[{"id":"a","name":"Ada"},{"id":"b","name":"Bo"},{"id":"c","name":"Cy"}]}"#)
+    #expect(three.talkName == "Ada, Bo, Cy")
+    #expect(try talk(#"["a","b"]"#, "{}").talkName == "An old name", "an older host names only the pair")
+
+    let asks = try notice(#"{"request":{"to":[{"id":"b","name":"Bo","state":"waiting"}]}}"#).data
+    #expect(three.asked(by: asks).map(\.stands) == [.waiting])
+    #expect(siblings.asked(by: asks).isEmpty, "the other one, plainly")
+}
+
+@Test func aCapsuleOfSeveralNamesThreeEachWithHowItStands() throws {
+    func capsule(_ states: [String], _ state: String, waiting: Int = 0) throws -> ConversationCapsule {
+        let with = states.enumerated().map { #"{"id":"\#($0)","name":"Bot \#($0)","state":"\#($1)"}"# }.joined(separator: ",")
+        let page = try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"c1","kind":"group","waiting":\#(waiting)}"#.utf8))
+        return try ConversationCapsule(link(#","state":"\#(state)","with":[\#(with)]"#), page: page)
+    }
+    let two = try capsule(["answered", "waiting"], "waiting")
+    #expect(two.several.map(\.stands) == [.answered, .waiting] && two.state == nil && !two.waiting && two.count == nil)
+    #expect(try capsule(["waiting"], "waiting", waiting: 1).state == "Waiting for you")
+    #expect(try capsule(["answered"], "stopped").state == "Stopped")
+    let five = try capsule(["answered", "waiting", "failed", "passed", "waiting"], "waiting")
+    #expect(five.several.count == 3 && five.more == 2 && five.count == "3/5")
+}
+
+@Test func aGroupSaysWhoIsAnsweringAndWhoSumsUp() throws {
+    let json = #"""
+    {"id":"g","kind":"group","answering":[
+        {"id":"a","name":"Ada","bot":"a","working":true,"sumsUp":false,"activity":"Searching files…","startedAt":10,"needsYou":false},
+        {"id":"b","name":"Bo","bot":"b","working":false,"sumsUp":true}]}
+    """#
+    let bot = try JSONDecoder().decode(Bot.self, from: Data(json.utf8))
+    #expect(bot.answering.map(\.working) == [true, false] && bot.answering.map(\.sumsUp) == [false, true])
+    func step(_ id: String, _ author: String, _ at: Int64) throws -> Entry {
+        let data = try JSONDecoder().decode(EntryData.self, from: Data(#"{"author":"\#(author)","bookkeeping":false}"#.utf8))
+        return Entry(id: id, seq: at, botId: "g", rev: at, kind: "tool", turn: 1, data: data, createdAt: at, updatedAt: at)
+    }
+    let entries = try [step("old", "a", 5), step("now", "a", 12), step("other", "b", 13)]
+    #expect(Entry.steps(of: bot.answering[0], in: entries).map(\.id) == ["now"], "of the turn it is in")
+}
+
+@Test func whomAMessageAsksIsReadWhateverElseItsRequestSays() throws {
+    func to(_ request: String) throws -> [Asked]? {
+        try JSONDecoder().decode(EntryData.self, from: Data(#"{"text":"x","request":\#(request)}"#.utf8)).request?.to
+    }
+    // The key of an agent's own question.
+    #expect(try to(#""q1""#) == nil)
+    #expect(try to(#"{"to":[{"id":"b","name":"Bo","state":"answered"}]}"#) == [Asked(id: "b", name: "Bo", state: "answered")])
+    // Its bot is gone.
+    #expect(try to(#"{"to":[{"id":"b"}]}"#)?.map(\.name) == [L10n.tr("A deleted bot")])
+}
+
+/// Hosts before 2.66.0: goes when `VersionMismatch.minHost` reaches 2.66.0.
+@Test func onAHostOf2_64_3ATalkThatStillWaitsStaysInTheChatAndOnlyThoseThatAreOverFold() throws {
+    let talks = try ["queued", "sent", "completed", "failed", "cancelled"].map { try link(#","status":"\#($0)","incoming":false"#) }
+    #expect(talks.map(\.foldsAway) == [false, false, true, true, true])
+    #expect(talks.map(\.state) == ["waiting", "waiting", "answered", "failed", "stopped"])
+    #expect(try link(#","state":"done""#).state == "done", "one of today stays as it is")
 }

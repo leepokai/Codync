@@ -1,5 +1,7 @@
 import type { MDXComponents } from "mdx/types";
 import Link from "next/link";
+import { isValidElement } from "react";
+import WhoAnswers from "./app/components/who-answers";
 
 // The user manual's typography (content/docs/*.mdx) in the site's dark palette; the page's title is its h1
 // (app/docs/[slug]/page.tsx). Headings carry the ids rehype-slug gives them, so `/docs/bots#new-session` links work.
@@ -30,12 +32,15 @@ const components: MDXComponents = {
       </a>
     ),
   code: ({ children }) => <code className="rounded bg-neutral-900 px-1.5 py-0.5 font-mono text-[0.85em] break-words text-neutral-200">{children}</code>,
-  pre: ({ children }) => (
-    <pre className="mt-5 max-w-[42rem] overflow-x-auto rounded-xl bg-neutral-900 p-4 text-sm leading-relaxed text-neutral-200 [&>code]:bg-transparent [&>code]:p-0">
-      {children}
-    </pre>
-  ),
-  blockquote: ({ children }) => <blockquote className="mt-5 max-w-[42rem] border-l-2 border-neutral-600 pl-4 [&>p]:mt-0">{children}</blockquote>,
+  pre: ({ children }) =>
+    isValidElement<{ className?: string; children?: string }>(children) && children.props.className === "language-answers" ? (
+      <WhoAnswers text={children.props.children ?? ""} />
+    ) : (
+      <pre className="mt-5 max-w-[42rem] overflow-x-auto rounded-xl bg-neutral-900 p-4 text-sm leading-relaxed text-neutral-200 [&>code]:bg-transparent [&>code]:p-0">
+        {children}
+      </pre>
+    ),
+  blockquote: ({ children }) => <blockquote className="mt-5 max-w-[42rem] border-l-2 border-neutral-600 pl-4 [&>p]:mt-0 [&>p+p]:mt-2">{children}</blockquote>,
   table: ({ children }) => (
     <div className="mt-5 max-w-full overflow-x-auto">
       <table className="w-full min-w-[32rem] border-collapse text-left text-sm text-neutral-400">{children}</table>

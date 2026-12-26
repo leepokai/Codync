@@ -344,6 +344,9 @@ impl Actor {
             e.data["recalled"] = crate::store::now_ms().into();
         }
         self.hub.set_entry(entry_id, &e.data);
+        if self.cfg.is_thread() {
+            crate::chat::work::taken_out(&self.hub, &self.cfg, |id| id == entry_id);
+        }
         self.answer_taken_back(&e);
         // The roster previews the chat's newest message.
         self.hub.emit_bot(&self.cfg.id);
@@ -358,6 +361,10 @@ impl Actor {
         }
         e.data["status"] = json!(RequestStatus::Cancelled);
         self.hub.set_entry(&e.id, &e.data);
+        // Taken back while the agent still had to say whether it takes it: that can't take it out any more.
+        if self.cfg.is_thread() && self.steers_in_flight.get(&e.id).is_some_and(|steer| steer.taken_back) {
+            crate::chat::work::taken_out(&self.hub, &self.cfg, |id| id == e.id);
+        }
         decision::unanswered(&self.hub, &e, Expiry::Stopped);
     }
 

@@ -1,15 +1,18 @@
 //! The `chat` server's work tools, and what a thread itself may not call. What works on the event box keeps "task"
-//! (`add_task`, `steer_task`, `work_status`, `recall_task`); what talks to a thread's session is named for the thread
-//! (`tell_thread`).
+//! (`add_task`, `update_task`, `steer_task`, `work_status`, `recall_task`): one adds work, one says more about work that
+//! exists, one says when it runs. Talking with a thread is `send_message`, which its fork answers.
 
+use super::later::{self, By};
 use super::steer::{self, Steer};
-use super::tasks::{self, FolderKind, Kind, Shown, Status, Task};
-use super::tell::{self, Ended, Passed, Told};
-use super::thread;
+use super::tasks::{self, AskedFrom, FolderKind, Kind, Party, Shown, Status, Task, TaskChat};
+use super::update::{self, Update};
 use super::worktree::PlaceChoice;
 use super::{MAX_BRIEF, MAX_TITLE, dispatch, recall, sources};
+use super::{rename, thread};
 use crate::LockExt;
 use crate::analytics::{self, Event};
+use crate::chat::group::chats;
+use crate::chat::team::conversation;
 use crate::hub::Hub;
 use crate::mcp::ChatOf;
 use crate::store::{BotConfig, now_ms};
@@ -21,11 +24,11 @@ use std::sync::Arc;
 /// The tool that puts a task in the bot's box.
 pub const ADD: &str = "add_task";
 
-/// The bot's tool that passes words on to a thread.
-pub const TELL: &str = "tell_thread";
+/// The bot's tool that gives a task new words.
+pub const UPDATE: &str = "update_task";
 
 /// The `chat` server's tools that are the box's and its threads'.
-pub const TOOLS: [&str; 5] = [ADD, "steer_task", TELL, "work_status", "recall_task"];
+pub const TOOLS: [&str; 5] = [ADD, UPDATE, "steer_task", "work_status", "recall_task"];
 
 /// A thread can't do what only makes sense from the chat. `what`: the tool, as the refusal names it.
 fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
@@ -40,34 +43,24 @@ fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
 }
 
 /// The bot a call to the servers that are the bot's own (`routines`, `team`) acts as. The bot's chat in a group is
-/// the bot there, as its own chat is, but for `send_message` to a bot in a group the user made: the room is in the open,
-/// where bots talk by @-mention (two bots' conversation is where `send_message` goes). A thread on a routine run is its bot
+/// the bot there, as its own chat is. A thread on a routine run is its bot
 /// there, as that turn was when it ran in the chat (a run saves its progress and sets follow-ups); any other thread is
-/// for asking other bots alone (`thread_reply`).
+/// for asking other bots alone (`asks`).
 pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
     let Some(cfg) = hub.store.bot(bot)?.map(|row| row.config).filter(BotConfig::is_thread) else {
         return Ok(bot.to_owned());
     };
     if cfg.is_group_chat() {
-        let conversation = crate::chat::group::chats::group_id(&cfg.id)
-            .and_then(|group| crate::chat::team::conversation::get(&hub.store, group));
-        if what == SEND && conversation.is_none() {
-            analytics::capture(hub, Event::GroupMessageBotRefused, serde_json::Map::new());
-            bail!(
-                "send_message to a bot isn't available in a group chat: the room talks in the open. @-mention the bot \
-                 in your message here instead; it answers in the room."
-            );
-        }
         return Ok(cfg.owner().to_owned());
     }
-    let team = TEAM.contains(&what) && super::thread_reply::may_ask(&cfg);
+    let team = TEAM.contains(&what) && super::asks::may_ask(&cfg);
     if !team && sources::source_of(&hub.store, &cfg).own() {
         refuse_in_thread(hub, bot, what)?;
     }
     Ok(cfg.owner().to_owned())
 }
 
-/// The tool that asks another bot in private: refused in a group chat ([`acting_as`]).
+/// The tool that asks another bot.
 pub const SEND: &str = "send_message";
 /// What finds and asks other bots.
 const TEAM: [&str; 2] = ["list_bots", SEND];
@@ -89,19 +82,22 @@ fn chat_only(name: &str) -> bool {
 }
 
 /// Whether `chat`'s `chat` server answers tool `name` (every chat but a plan thread lists them all, `mcp::chat_tools`):
-/// a bot's every tool (`ask_chat` refuses a chat itself), a thread's none of the [`chat_only`] ones.
+/// a bot's every tool, a thread's none of the [`chat_only`] ones.
 pub fn thread_may(chat: ChatOf, name: &str) -> bool {
-    use super::plan::tools::{IN_PLAN, OPEN, PLAN_ONLY};
+    use super::plan::tools::{IN_PLAN, IN_PLAN_SIDE, OPEN, PLAN_ONLY};
     match chat {
         // A plan thread: its plan tools and what reads, and anything added later is refused until listed.
         ChatOf::Plan => IN_PLAN.contains(&name),
+        ChatOf::PlanSide => IN_PLAN_SIDE.contains(&name),
         _ if PLAN_ONLY.contains(&name) => false,
         // The bot's chat with the user (only the lead bot's call to open a plan goes through).
         ChatOf::Bot => true,
         _ if name == OPEN => false,
         // The bot's chat in a group: its own chat's tools, but for opening a plan.
         ChatOf::Group => true,
-        ChatOf::Thread | ChatOf::ThreadSide => !chat_only(name),
+        // A thread names its own task.
+        ChatOf::Thread => !chat_only(name) || name == "set_name",
+        ChatOf::ThreadSide => !chat_only(name),
     }
 }
 
@@ -120,7 +116,7 @@ pub fn refuse_chat_only(hub: &Hub, bot: &str, name: &str) -> Result<()> {
         bail!("{name} works only in a plan thread");
     }
     // Every chat lists the same tools (`mcp::chat_tools`), so the call is where it hears what isn't its.
-    if matches!(chat, ChatOf::Group | ChatOf::ThreadSide) {
+    if matches!(chat, ChatOf::Group | ChatOf::ThreadSide | ChatOf::PlanSide) {
         let properties = json!({"tool": name});
         analytics::capture(hub, Event::ThreadToolRefused, properties.as_object().cloned().unwrap_or_default());
         bail!("{name} isn't available in this conversation: answer here, and leave it to your own chat or thread");
@@ -143,25 +139,34 @@ pub fn tools() -> Vec<Value> {
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
         }),
         json!({
-            "name": "steer_task",
-            "description": "Change a task in your event box. first: a waiting task moves to the front. now: a waiting task starts now (once this turn ends); one that follows another (after) stops following it and starts in a thread of its own; with every thread busy a working task gives way (insteadOf, else the one started last), its thread closes and it starts again later. A task that still waits comes back with a note saying why. replace: the task gets a new brief; one that is working starts again from it. stop: the task stops; what it already changed stays. A plan thread (kind plan in work_status) can only be stopped.",
+            "name": UPDATE,
+            "description": "Give a task in your event box new words: what changes, or what it should also know. One that waits has them as part of its brief. One that is working reads them at its next step and goes on in the same session. One that ended, or that you stopped, is taken up again by its thread once there is room, and reports to you again; one the user stopped, only they start again. The thread reads this in the middle of its work, so say all of it in one call, once you know how far it is: what changes, what stays as it was, and what to finish first. To ask a thread something, or to talk a change of more than a sentence through first, use send_message to thread:<taskId> instead: its copy answers while it works on.",
             "inputSchema": {"type": "object", "properties": {
                 "task": {"type": "string", "description": "The task's id."},
-                "how": {"type": "string", "enum": ["first", "now", "replace", "stop"]},
-                "brief": {"type": "string", "description": "The new brief, for replace."},
-                "insteadOf": {"type": "string", "description": "For now: the id of the working task that gives way."},
+                "text": {"type": "string", "description": "The new words, standing alone: the thread sees nothing said in this chat since it began."},
+                "title": {"type": "string", "description": "A new title, only when the old one no longer fits the work. A name the user gave stays."},
+            }, "required": ["task", "text"]},
+            "annotations": {"readOnlyHint": false, "idempotentHint": false},
+        }),
+        json!({
+            "name": "steer_task",
+            "description": "Change when a task in your event box runs. first: a waiting task moves to the front. start: a waiting task starts now (once this turn ends); one that follows another (after) stops following it and starts in a thread of its own; with every thread busy a working task gives way (insteadOf, else the one started last), its thread closes and it starts again later. A task that still waits comes back with a note saying why. stop: the task stops; what it already changed stays. What a task is to do changes with update_task. A plan thread (kind plan in work_status) can only be stopped.",
+            "inputSchema": {"type": "object", "properties": {
+                "task": {"type": "string", "description": "The task's id."},
+                "how": {"type": "string", "enum": ["first", "start", "stop"]},
+                "insteadOf": {"type": "string", "description": "For start: the id of the working task that gives way."},
             }, "required": ["task", "how"]},
             "annotations": {"readOnlyHint": false, "idempotentHint": false},
         }),
         json!({
             "name": "work_status",
-            "description": "From your chat: your event box, every task that is working or waiting, and those ended in the last day, with its status, what it does now, how long, and its result. Plan threads opened from this chat are listed too, with kind plan, the latest saved plan's planVersion and the tasks started from it (workStarted). From a thread: the other threads of your bot that are working now, one a line: id · title · branch. Send only to these with send_message to thread:<taskId>.",
+            "description": "From your chat: your event box, every task that is working or waiting, and those ended in the last day, with its status, what it does now, how long, and its result. Plan threads opened from this chat are listed too, with kind plan, the latest saved plan's planVersion and the tasks started from it (workStarted). From a thread: the other threads of your bot that are working now, one a line: id · title · branch. Send only to these with send_message to thread:<taskId>. talks lists your open talks with others: with whom, the topic, the state, and the where that search_history reads that conversation by.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true},
         }),
         json!({
             "name": "recall_task",
-            "description": "Look back at your tasks, ended ones too, up to 30 days. With task: its brief, what the user said and your chat passed on about it, its whole result, the tasks it follows and that follow it, while it works its thread's phase as work_status shows it, and a page of its thread's steps (a thread is kept a week; for the page before, pass before: the earlierSteps it gave). With query: the tasks whose title, brief or result has those words. With neither: the latest ones.",
+            "description": "Look back at your tasks, ended ones too, up to 30 days. With task: its brief, what was said about it since, by whom and when, its whole result, the tasks it follows and that follow it, while it works its thread's phase as work_status shows it, and a page of its thread's steps (a thread is kept a week; for the page before, pass before: the earlierSteps it gave). With query: the tasks whose title, brief or result has those words. With neither: the latest ones.",
             "inputSchema": {"type": "object", "properties": {
                 "task": {"type": "string", "description": "A task's id."},
                 "query": {"type": "string", "description": "Words to find in a task's title, brief or result."},
@@ -183,8 +188,14 @@ fn call_now(hub: &Arc<Hub>, chat: &str, name: &str, args: &Value) -> Result<Valu
     let bot = &chat_owner(hub, chat);
     match name {
         ADD => add(hub, chat, args),
-        "steer_task" => steer_task(hub, bot, users_words(hub, chat), args),
-        TELL => tell(hub, chat, users_words(hub, chat).is_some(), args),
+        "steer_task" => {
+            // A turn that winds down after a Stop changes no work any more (the others say so in their own count).
+            crate::chat::rounds::check_open(hub, chat)?;
+            let steered = steer_task(hub, bot, users_words(hub, chat), args)?;
+            crate::chat::rounds::acted(hub, chat);
+            Ok(steered)
+        }
+        UPDATE => update_task(hub, chat, args),
         "work_status" => status(hub, bot),
         "recall_task" => recall::call(hub, bot, args),
         _ => bail!("unknown work tool: {name}"),
@@ -316,7 +327,7 @@ fn place_task(tasks: &mut Vec<Task>, mut task: Task, cap: Option<usize>) -> Resu
 /// user's words it carries, and its hops.
 struct Target {
     owner: BotConfig,
-    chat: tasks::TaskChat,
+    chat: TaskChat,
     words: Option<String>,
     hops: u8,
 }
@@ -336,16 +347,17 @@ fn target(hub: &Hub, chat: &str) -> Result<Target, Refusal> {
     let row = hub.store.bot(chat).map_err(failed)?.filter(|r| !r.deleted);
     let cfg = row.ok_or_else(|| failed(anyhow!("unknown bot")))?.config;
     if cfg.is_group_chat() {
-        let group = crate::chat::group::chats::answering(hub, chat);
+        let group = chats::answering(hub, chat);
         let owner = hub.store.bot(cfg.owner()).map_err(failed)?.filter(|r| !r.deleted).map(|r| r.config);
         let (Some(group), Some(owner)) = (group, owner) else {
             let why = anyhow!("add_task works only while you answer in this group chat");
             return Err((Admission::Elsewhere, why));
         };
+        crate::chat::rounds::check_open(hub, chat).map_err(|stopped| (Admission::Elsewhere, stopped))?;
         // A pause near the usage limit tells the user in the group, where the chain runs.
         let hops = super::next_hop(hub, &owner, &group.id, chat).map_err(brake)?;
         let words = users_words(hub, chat);
-        return Ok(Target { owner, chat: tasks::TaskChat::Group(group), words, hops });
+        return Ok(Target { owner, chat: TaskChat::Group(group), words, hops });
     }
     // A routine run (a thread's): its reply goes elsewhere, and so would the report's.
     let own_chat = hub.runtime(chat).lane.is_some_and(|lane| lane.chat == chat);
@@ -354,7 +366,7 @@ fn target(hub: &Hub, chat: &str) -> Result<Target, Refusal> {
         return Err((Admission::Elsewhere, why));
     }
     let hops = super::next_hop(hub, &cfg, chat, chat).map_err(brake)?;
-    Ok(Target { words: users_words(hub, chat), owner: cfg, chat: tasks::TaskChat::Own, hops })
+    Ok(Target { words: users_words(hub, chat), owner: cfg, chat: TaskChat::Own, hops })
 }
 
 /// Puts a task in the box of the bot `chat` is a chat of, or says why not: the refusal's `work_added` outcome and its
@@ -377,6 +389,7 @@ fn admit(hub: &Hub, chat: &str, args: &Value) -> Result<Admitted, Refusal> {
     task.setup.cwd = folder;
     task.setup.remote = remote;
     let group = from.group().cloned();
+    task.asked_from = vec![AskedFrom { chat: from.clone(), question: hub.rounds.question_of(chat) }];
     task.chat = from;
     let folder = task.existing_folder(&cfg).map_err(|error| (Admission::Invalid, error))?;
     let kind = FolderKind::of(&cfg, &folder);
@@ -384,8 +397,17 @@ fn admit(hub: &Hub, chat: &str, args: &Value) -> Result<Admitted, Refusal> {
     task.setup.place = place;
     let cap = cfg.limits.count(crate::store::LimitKey::WaitingTasks);
     let owner = cfg.id;
-    let id = tasks::change(hub, &owner, |tasks| Ok(place_task(tasks, task, cap)))
-        .map_err(|error| (Admission::Failed, error))??;
+    let id = tasks::change(hub, &owner, |tasks| {
+        // What the thread it follows asked can't wait for what waits for that thread.
+        let (after, place) = (task.after.clone(), task.asked_from.first_mut());
+        if let (Some(after), Some(place)) = (after, place)
+            && update::keeps_waiting(hub, tasks, &after, place.question.as_deref())
+        {
+            place.question = None;
+        }
+        Ok(place_task(tasks, task, cap))
+    })
+    .map_err(|error| (Admission::Failed, error))??;
     // Stopping the chat's turn that added it drops it; a group's task starts at once (its room turn takes no seat).
     if group.is_none() {
         hub.work.added.locked().entry(owner.clone()).or_default().push(id.clone());
@@ -435,7 +457,7 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, words: Option<String>, args: &Value) ->
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let id = text("task").ok_or_else(|| anyhow!("task is required: its id, from work_status"))?;
     let kind = the_bots(hub, bot, id)?.unwrap_or_default();
-    let refused = || anyhow!("how is first, now, replace or stop");
+    let refused = || anyhow!("how is first, start or stop");
     let how = Steer::deserialize(&args["how"]).map_err(|_| refused())?;
     let steered = |refused: bool| {
         let mut properties = json!({"how": how, "by": "bot", "kind": kind.as_str()});
@@ -447,28 +469,24 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, words: Option<String>, args: &Value) ->
     if how != Steer::Stop && kind == Kind::Plan {
         steered(true);
         bail!(
-            "that is a plan thread: it takes no seat and has no brief to replace, so it can only be stopped. \
-             send_message passes words on to it; only the user starts work from its plan"
+            "that is a plan thread: it takes no seat, so it can only be stopped. update_task gives it new words to plan \
+             on with; only the user starts work from its plan"
         );
     }
     match how {
         Steer::First => steer::first(hub, bot, id)?,
-        Steer::Now => steer::cut_in(hub, bot, id, text("insteadOf"))?,
-        Steer::Replace => {
-            let brief = text("brief").ok_or_else(|| anyhow!("replace needs the new brief"))?;
-            if brief.len() > MAX_BRIEF {
-                bail!("brief is at most {MAX_BRIEF} bytes");
-            }
-            steer::replace(hub, bot, id, brief)?;
-        }
-        Steer::Stop => steer::stop_by(hub, bot, Some(id), steer::Stopper::Bot)?,
+        Steer::Start => steer::cut_in(hub, bot, id, text("insteadOf"))?,
+        Steer::Stop => steer::stop_by(hub, bot, Some(id), Party::Bot)?,
         Steer::Drop | Steer::Retry | Steer::Anyway => return Err(refused()),
     }
     // What the user said about it stays with it: a thread that starts it again reads it.
     if let Some(words) = words {
         tasks::change(hub, bot, |tasks| {
-            if let Some(task) = tasks.iter_mut().find(|i| i.id == id && i.notes.last() != Some(&words)) {
-                task.notes.push(words);
+            if let Some(task) = tasks.iter_mut().find(|i| i.id == id) {
+                match task.status {
+                    Status::Waiting => later::note_waiting(task, By::User, &words),
+                    _ => later::note(task, By::User, &words),
+                }
             }
             Ok(())
         })?;
@@ -476,7 +494,7 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, words: Option<String>, args: &Value) ->
     steered(false);
     let status = tasks::load(&hub.store, bot).iter().find(|i| i.id == id).map(|i| i.status);
     let mut answer = json!({"taskId": id, "status": status});
-    if how == Steer::Now
+    if how == Steer::Start
         && let Some(note) = steer::still_waits(hub, bot, id)
     {
         answer["note"] = note.into();
@@ -484,101 +502,100 @@ fn steer_task(hub: &Arc<Hub>, bot: &str, words: Option<String>, args: &Value) ->
     Ok(answer)
 }
 
-/// `tell_thread` from a chat of `bot`'s. `by_user`: its turn answers the user there ([`users_words`]).
-fn tell(hub: &Arc<Hub>, chat: &str, by_user: bool, args: &Value) -> Result<Value> {
+/// `update_task` from `chat`, one of the bot's: its own, or its fork's on a page while it answers there.
+fn update_task(hub: &Arc<Hub>, chat: &str, args: &Value) -> Result<Value> {
     let bot = &chat_owner(hub, chat);
-    let id = tell::named(args)?;
-    let resume = args["resume"] == true;
-    let task = tasks::load(&hub.store, bot)
-        .into_iter()
-        .find(|t| t.id == id)
-        .or_else(|| super::archive::task(&hub.store, bot, id));
-    if let Some(task) = task {
-        thread::bots_own(&task)?;
-        if matches!(task.status, Status::Done | Status::Failed) && !resume {
-            let target = thread::thread_of(&hub.store, &task)?;
-            let words = args["text"].as_str().unwrap_or_default().trim();
-            anyhow::ensure!(!words.is_empty() && words.len() <= MAX_BRIEF, "invalid question");
-            let request = crate::chat::team::query_thread(hub, chat, &target, words)?;
-            return Ok(
-                json!({"taskId":id,"status":"queued","requestId":request,"note":"Asked a fork. Its answer comes later. Work has not resumed."}),
-            );
-        }
-        if resume && !task.status.ended() {
-            bail!("task is still active: omit resume");
-        }
-    }
-    let now = args["now"] == true;
-    let mut kind = None;
-    let told = told(hub, bot, args, now, &mut kind);
-    // The words went out by now: a count that can't be saved is no reason to have the chat send them again.
-    if by_user
-        && let Ok((id, _)) = &told
-        && let Err(error) = tell::starts_over(hub, bot, id)
-    {
-        tracing::warn!(bot, task = id, error = format!("{error:#}"), "couldn't start a thread's rounds over");
-    }
-    let mut properties = match &told {
-        Ok((_, to)) => json!({"outcome": "told", "to": to.to(), "now": now}),
+    let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
+    let known = text("task").and_then(|id| super::archive::find(&hub.store, bot, id));
+    let before = text("task").map(|id| update::before(hub, bot, id)).unwrap_or_default();
+    let updated = updated(hub, bot, chat, args);
+    let mut properties = match &updated {
+        Ok(done) => json!({"outcome": "updated", "state": done.state, "title": done.title}),
         Err(error) => {
             let category = error.downcast_ref::<thread::Refused>().map_or("other", |refused| refused.category);
-            json!({"outcome": "failed", "error": category, "now": now})
+            json!({"outcome": "failed", "error": category})
         }
     };
-    if let Some(kind) = kind {
-        properties["kind"] = kind.as_str().into();
+    properties["by"] = if crate::store::is_group_chat_id(chat) { "fork" } else { "chat" }.into();
+    properties["talked"] = before.talked.into();
+    properties["concluded"] = before.concluded.into();
+    if let Some(task) = known {
+        properties["kind"] = task.kind.as_str().into();
     }
-    analytics::capture(hub, Event::WorkTold, properties.as_object().cloned().unwrap_or_default());
-    let (id, to) = told?;
-    let note = match to {
-        Told::Waiting => "It reads this when it starts.",
-        Told::Working { queued: false } => "Its thread takes it now.",
-        Told::Working { queued: true } if now => "It takes this at its next step.",
-        Told::Working { queued: true } => "It takes this once its current turn ends, before it reports.",
-        Told::Reopened { kind: Kind::Plan } => {
-            "Its plan thread takes this now, in the same session, and plans on with it: it never reports to you."
-        }
-        Told::Reopened { kind: Kind::Work } => {
-            "Its task works again: it goes on from this in the same session and reports to you again."
-        }
-    };
-    let on_card = tasks::thread_of_task(&hub.store, bot, &id).is_some_and(|thread| awaits_card(hub, bot, &thread));
-    let waits = if matches!(to, Told::Working { queued: true }) && on_card {
-        " Its thread waits for the user on a card first: these words don't answer it. Tell the user it waits for \
-         their choice on its card."
-    } else {
-        ""
-    };
-    Ok(json!({"taskId": id, "status": to.status(), "note": format!("{note}{waits}")}))
+    analytics::capture(hub, Event::WorkUpdated, properties.as_object().cloned().unwrap_or_default());
+    updated.map(|done| done.answer)
 }
 
-/// Whether `bot`'s thread `thread` waits on the user's choice card in `bot`'s chat: words passed on don't answer it,
-/// only the user's own answer does. A usage limit, a sign-in or the network the thread waits out takes the words.
-fn awaits_card(hub: &Hub, bot: &str, thread: &str) -> bool {
-    hub.store.open_cards(bot, thread).unwrap_or_default().iter().any(crate::chat::decision::is_card)
+/// What a call of `update_task` did.
+struct Done {
+    answer: Value,
+    state: update::Updated,
+    /// Whether the title it came with is the task's now; none came.
+    title: &'static str,
 }
 
-/// Passes `tell_thread`'s words on to the thread its arguments name: its task's id, and where they went. `kind`: the
-/// task's, once it is found in the box.
-fn told(hub: &Arc<Hub>, bot: &str, args: &Value, now: bool, kind: &mut Option<Kind>) -> Result<(String, Told)> {
+fn updated(hub: &Arc<Hub>, bot: &str, chat: &str, args: &Value) -> Result<Done> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let invalid = |why: String| thread::Refused::error("invalid", why);
-    let id = tell::named(args)?;
-    let words = text("text").ok_or_else(|| invalid("text is required: what to pass on".into()))?;
+    crate::chat::rounds::check_open(hub, chat)
+        .map_err(|stopped| thread::Refused::error("stopped", stopped.to_string()))?;
+    let id = text("task").ok_or_else(|| invalid("task is required: its id, from work_status".into()))?;
+    let words = text("text").ok_or_else(|| invalid("text is required: what the task should know".into()))?;
     if words.len() > MAX_BRIEF {
         return Err(invalid(format!("text is at most {MAX_BRIEF} bytes")));
     }
-    *kind = the_bots(hub, bot, id)?;
-    let to = tell::tell(
-        hub,
-        bot,
-        id,
-        words,
-        now,
-        Passed::Told,
-        if args["resume"] == true { Ended::Reopen } else { Ended::Refuse },
-    )?;
-    Ok((id.to_owned(), to))
+    let title = text("title").map(rename::checked).transpose()?;
+    let owner = steer::config(hub, bot)?;
+    let from = if crate::store::is_group_chat_id(chat) {
+        let group = chats::answering(hub, chat);
+        TaskChat::Group(group.ok_or_else(|| invalid("update_task works only while you answer here".into()))?)
+    } else {
+        TaskChat::Own
+    };
+    let update = Update {
+        chat,
+        text: words,
+        from: AskedFrom { chat: from, question: hub.rounds.question_of(chat) },
+        by_user: users_words(hub, chat).is_some(),
+    };
+    let (task, state) = update::update(hub, &owner, id, &update)?;
+    crate::chat::rounds::acted(hub, chat);
+    let mut note = None;
+    let named = match title {
+        None => "none",
+        Some(title) => match rename::by_bot(hub, bot, &task.id, &title) {
+            Ok(true) => "set",
+            Ok(false) => {
+                note = Some("The user named it, so it keeps that title.");
+                "users"
+            }
+            // The words went by now: a title that can't be saved is no reason to have them sent again.
+            Err(error) => {
+                tracing::warn!(bot, task = task.id, error = format!("{error:#}"), "couldn't retitle a task");
+                "failed"
+            }
+        },
+    };
+    let mut answer = update::answer(hub, bot, id, &task, state);
+    if let Some(note) = note {
+        answer["titleNote"] = note.into();
+    }
+    Ok(Done { answer, state, title: named })
+}
+
+/// The thread of `bot`'s own task `id`, for its fork to be asked something: that of the task whether it works or ended.
+pub fn own_thread(hub: &Hub, bot: &str, id: &str) -> Result<BotConfig> {
+    let task = super::archive::find(&hub.store, bot, id);
+    let task = task.ok_or_else(|| thread::Refused::error("unknown", "no such task: see work_status".to_owned()))?;
+    thread::bots_own(&task)?;
+    if task.thread.is_none() {
+        let why = format!(
+            "\"{}\" hasn't started, so there is no thread to ask yet: update_task changes what it is to do",
+            task.title
+        );
+        return Err(thread::Refused::error("not_started", why));
+    }
+    thread::thread_of(&hub.store, &task)
 }
 
 fn status(hub: &Hub, bot: &str) -> Result<Value> {
@@ -604,7 +621,13 @@ fn status(hub: &Hub, bot: &str) -> Result<Value> {
             row
         })
         .collect();
-    Ok(json!({"tasks": tasks}))
+    Ok(json!({"tasks": tasks, "talks": talks(hub, &cfg)}))
+}
+
+/// The open talks of `home`, a bot or a thread, as `work_status` lists them beside the tasks.
+pub(super) fn talks(hub: &Hub, home: &BotConfig) -> Vec<Value> {
+    let talks = conversation::talks(hub, home).into_iter();
+    talks.map(|t| json!({"with": t.with, "topic": t.topic, "state": t.state, "where": t.at})).collect()
 }
 
 #[cfg(test)]
@@ -680,7 +703,7 @@ mod tests {
     }
 
     #[test]
-    fn tell_thread_notes_a_waiting_task_refuses_one_it_cant_go_on_with_and_is_the_chats_alone() {
+    fn update_task_adds_to_a_waiting_task_refuses_one_it_cant_go_on_with_and_is_the_chats_alone() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
@@ -695,50 +718,59 @@ mod tests {
         ]);
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
 
-        let told = call_now(&hub, "b1", TELL, &json!({"thread": "i1", "text": " also the API page "})).expect("told");
+        let told = call_now(&hub, "b1", UPDATE, &json!({"task": "i1", "text": " also the API page "})).expect("told");
         assert_eq!(
             (told["status"].as_str(), told["note"].as_str()),
-            (Some("waiting"), Some("It reads this when it starts."))
+            (Some("waiting"), Some("It is part of its brief now: its thread reads it when it starts."))
         );
         let docs = tasks::load(&hub.store, "b1").remove(0);
-        assert_eq!(docs.relayed, ["also the API page"], "its thread reads it when it starts");
-        assert!(docs.notes.is_empty(), "never as the user's own words");
+        assert_eq!(later::by(&docs, &By::Bot), ["also the API page"], "its thread reads it when it starts");
+        assert!(later::by(&docs, &By::User).is_empty(), "never as the user's own words");
 
         let category = |error: anyhow::Error| error.downcast_ref::<thread::Refused>().map(|refused| refused.category);
-        let gone = call_now(&hub, "b1", TELL, &json!({"thread": "i2", "text": "more"})).expect_err("its thread went");
+        let gone = call_now(&hub, "b1", UPDATE, &json!({"task": "i2", "text": "more"})).expect_err("its thread went");
         assert_eq!(gone.to_string(), "\"Login\" ended too long ago to write to: add new work instead");
         assert_eq!(category(gone), Some("gone"));
-        let stopped = call_now(&hub, "b1", TELL, &json!({"thread": "i4", "text": "go on"})).expect_err("stopped");
+        let stopped = call_now(&hub, "b1", UPDATE, &json!({"task": "i4", "text": "go on"})).expect_err("stopped");
         assert_eq!(category(stopped), Some("stopped"));
-        call_now(&hub, "b1", TELL, &json!({"thread": "i3", "text": "skip staging"})).expect("a run takes words too");
+        call_now(&hub, "b1", UPDATE, &json!({"task": "i3", "text": "skip staging"})).expect("a run takes words too");
         let run = tasks::load(&hub.store, "b1").remove(2);
-        assert_eq!(run.relayed, ["skip staging"], "its thread reads them after its routine's prompt");
+        assert_eq!(later::by(&run, &By::Bot), ["skip staging"], "its thread reads them after its routine's prompt");
         let told = super::super::prompts::run_prompt(&run).expect("passed on");
         assert!(told.starts_with(&run.brief) && told.contains("skip staging"), "{told}");
-        let empty = call_now(&hub, "b1", TELL, &json!({"thread": "i1"})).expect_err("nothing to pass on");
+        let empty = call_now(&hub, "b1", UPDATE, &json!({"task": "i1"})).expect_err("nothing to pass on");
         assert_eq!(category(empty), Some("invalid"));
-        let unnamed = call_now(&hub, "b1", TELL, &json!({"task": "i1", "text": "x"})).expect_err("no thread named");
+        let unnamed = call_now(&hub, "b1", UPDATE, &json!({"thread": "i1", "text": "x"})).expect_err("no task named");
         assert_eq!(category(unnamed), Some("invalid"));
 
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
         hub.store.save_bot(&thread).expect("saved");
-        assert!(refuse_chat_only(&hub, "thread-1", TELL).is_err(), "a thread has its own, for its siblings (`peer`)");
-        hub.ceilings.set("b1", codync_network::Access::Ask);
-        assert!(hub.ceilings.check_tool("b1", TELL).is_err(), "it acts later: held under a ceiling");
+        assert!(refuse_chat_only(&hub, "thread-1", UPDATE).is_err(), "a thread changes no work");
+        let fork = chats::id("g1", "b1");
+        for chat in ["b1", fork.as_str()] {
+            hub.ceilings.set(chat, codync_network::Access::Ask);
+            for tool in [ADD, UPDATE, "steer_task"] {
+                assert!(hub.ceilings.check_tool(chat, tool).is_err(), "{chat} {tool}: it acts later, held to nothing");
+            }
+        }
     }
 
-    /// The rounds count those without the user, so words the user had the chat pass on start them over; the chat's own
-    /// (a report's turn) don't.
+    /// The rounds count those without the user, so a change the user had the chat make starts them over. The chat's own (a
+    /// report's turn) don't: work under way stays as far as it came, and ended work goes on one round past that turn.
     #[tokio::test]
-    async fn words_the_user_had_the_chat_pass_on_start_a_threads_rounds_over() {
+    async fn a_change_the_user_had_the_chat_make_starts_a_threads_rounds_over() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
         hub.store.save_bot(&thread).expect("saved");
-        let group = crate::chat::group::chats::id("g1", "b1");
+        let group = chats::id("g1", "b1");
         let chat = BotConfig { thread_of: Some("b1".into()), ..bot(&group, "Mika", "/tmp") };
         hub.store.save_bot(&chat).expect("saved");
+        let members = vec!["b1".into()];
+        let page = BotConfig { kind: crate::store::BotKind::Group, members, ..bot("g1", "Team", "") };
+        hub.store.save_bot(&page).expect("saved");
+        hub.set_runtime(&group, |r| r.lane = Some(crate::store::Lane::main("g1")));
         for status in ["waiting", "working", "done"] {
             let mut task = json!({"id": "i1", "title": "Docs", "brief": "x", "status": status, "order": 1,
                 "createdAt": 0, "hops": 8});
@@ -747,15 +779,17 @@ mod tests {
                 task["thread"] = "thread-1".into();
             }
             let tasks = json!([task]).to_string();
-            let say = |chat: &str| {
+            let say = |chat: &str, hops: u8| {
                 hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks).expect("saved");
                 hub.work.answering("thread-1", 8);
-                call_now(&hub, chat, TELL, &json!({"thread": "i1", "text": "go on","resume":status=="done"}))
-                    .expect("told");
+                hub.team.start_turn(chat, hops);
+                call_now(&hub, chat, UPDATE, &json!({"task": "i1", "text": "go on"})).expect("told");
+                hub.team.end_turn(chat);
                 (hub.work.hops("thread-1"), tasks::load(&hub.store, "b1")[0].hops)
             };
+            let after = |hops: u8| if status == "done" { (hops + 1, hops + 1) } else { (8, 8) };
             hub.set_runtime("b1", |r| r.message = None);
-            assert_eq!(say("b1").0, 8, "{status}: no word of the user's");
+            assert_eq!(say("b1", 5), after(5), "{status}: no word of the user's");
             let typed = hub.add_entry(
                 &crate::store::Lane::main("b1"),
                 crate::store::EntryKind::User,
@@ -765,9 +799,36 @@ mod tests {
             hub.set_runtime("b1", |r| r.message = typed.map(|e| e.id));
             // A waiting task has no thread yet: it starts in the count saved with it (`dispatch::begin`).
             let thread = if status == "waiting" { 8 } else { 1 };
-            assert_eq!(say("b1"), (thread, 1), "{status}: the user's word");
-            assert_eq!(say(&group).0, 8, "{status}: a group's turn isn't the user's word, whatever b1's chat answers");
+            assert_eq!(say("b1", 0), (thread, 1), "{status}: the user's word");
+            assert_eq!(say(&group, 3), after(3), "{status}: a group's turn isn't theirs, whatever b1's chat answers");
         }
+    }
+
+    /// What the chat asks a thread is one more round of the chat's chain, which the bot's limit
+    /// ends.
+    #[tokio::test]
+    async fn a_question_to_a_thread_counts_towards_the_limit_on_rounds() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::store::{Limit, LimitKey};
+        let hub = hub();
+        hub.rounds.hold();
+        let mut owner = bot("b1", "Mika", "/tmp");
+        owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
+        hub.store.save_bot(&owner).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        let tasks = json!([{"id": "i1", "title": "Docs", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
+            "startedAt": 1, "thread": "thread-1"}]);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+        let ask = |hops: u8| {
+            hub.team.start_turn("b1", hops);
+            crate::chat::team::ask_own_thread(&hub, "b1", "i1", "Which tests ran?")
+        };
+        let asked = ask(3).expect("the fourth round");
+        let asked = hub.store.question(asked["requestId"].as_str().expect("its id")).expect("read").expect("kept");
+        assert_eq!(asked.hops, 4);
+        let refusal = ask(4).expect_err("the fifth").to_string();
+        assert!(refusal.contains("already went 4 rounds"), "{refusal}");
     }
 
     #[test]
@@ -783,7 +844,7 @@ mod tests {
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
 
         let category = |error: anyhow::Error| error.downcast_ref::<thread::Refused>().map(|refused| refused.category);
-        let told = call_now(&hub, "b1", TELL, &json!({"thread": "u1", "text": "x"})).expect_err("the user's");
+        let told = call_now(&hub, "b1", UPDATE, &json!({"task": "u1", "text": "x"})).expect_err("the user's");
         assert_eq!(category(told), Some("users"));
         let steered =
             call_now(&hub, "b1", "steer_task", &json!({"task": "u1", "how": "first"})).expect_err("the user's");
@@ -833,15 +894,14 @@ mod tests {
         let recalled = call_now(&hub, "b1", "recall_task", &json!({"task": "p1"})).expect("recalled");
         assert_eq!(recalled["title"], "Plan E2B");
 
-        let told = call_now(&hub, "b1", TELL, &json!({"thread": "p1", "text": "/ego-browser check the E2B credit"}))
+        let told = call_now(&hub, "b1", UPDATE, &json!({"task": "p1", "text": "/ego-browser check the E2B credit"}))
             .expect("told");
         assert_eq!(told["status"], "working");
         let posted = hub.store.history("thread-p", i64::MAX, 10).expect("its transcript");
-        assert!(posted.iter().any(|e| Passed::of(&e.data) == Some(Passed::Told)), "shown as passed on");
+        assert!(posted.iter().any(|e| crate::chat::work::is_passed_on(&e.data)), "shown as passed on");
 
         // Its turn ended: the words reopen it, to plan on with them.
-        let told = call_now(&hub, "b1", TELL, &json!({"thread": "p2", "text": "continue planning","resume":true}))
-            .expect("told");
+        let told = call_now(&hub, "b1", UPDATE, &json!({"task": "p2", "text": "continue planning"})).expect("told");
         assert!(!told["note"].to_string().contains("reports to you again"), "a plan never reports: {told}");
 
         let first = call_now(&hub, "b1", "steer_task", &json!({"task": "p1", "how": "first"})).expect_err("a plan");
@@ -905,7 +965,7 @@ mod tests {
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "test".into(), identity, "test".into(), 0);
         hub.set_runtime("bot", |r| r.lane = Some(crate::store::Lane::main("bot")));
-        hub.work.answering("bot", 30);
+        hub.team.start_turn("bot", 30);
         admit(&hub, "bot", &json!({"title": "Dig", "brief": "Look"})).map_err(|(_, e)| e).expect("no hop limit");
         hub.claude_usage_for_test(95.0);
         for _ in 0..2 {
@@ -916,11 +976,6 @@ mod tests {
         let notices = hub.store.history("bot", i64::MAX, 100).unwrap();
         let continues = notices.iter().filter(|e| e.kind == "notice" && e.data["continueChain"] == true).count();
         assert_eq!(continues, 1, "one notice a turn, however often the bot tries");
-        // A reply turn's chain (counted by team) brakes work it adds too.
-        hub.work.answering("bot", 0);
-        hub.team.start_turn("bot", 1);
-        let (outcome, _) = admit(&hub, "bot", &json!({"title": "Dig", "brief": "Look"})).expect_err("a reply's chain");
-        assert_eq!(outcome, Admission::Usage);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

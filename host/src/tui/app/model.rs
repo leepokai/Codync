@@ -274,16 +274,8 @@ impl Entry {
     /// A line that folds away a longer text: a handoff, a long message or conclusion, or a voice call's conversation
     /// (`o` shows it).
     pub fn unfolds(&self) -> bool {
-        self.folds_text() || self.folds_card()
-    }
-
-    pub(super) fn folds_text(&self) -> bool {
-        crate::tui::view::unfoldable(self).is_some() || (self.kind == Kind::Notice && self.call().is_some())
-    }
-
-    /// Whether a conclusion on this message is long enough to fold.
-    pub(super) fn folds_card(&self) -> bool {
-        self.data["reports"].as_array().is_some_and(|reports| reports.iter().any(|r| r["foldable"] == true))
+        crate::tui::view::unfoldable(self).is_some()
+            || (self.kind == Kind::Notice && (self.call().is_some() || self.data["conclusion"]["foldable"] == true))
     }
 
     /// The voice call this was said in, or that this line ends (`chat::calls`).
@@ -312,18 +304,32 @@ impl Entry {
         (self.kind == Kind::Notice).then(|| self.data["planThread"]["id"].as_str()).flatten()
     }
 
-    /// The conversation this notice leads to, drawn as its capsule (docs/design/ui-conventions.md#conversation-capsule):
-    /// a message of it (`data.conversation`), or what it settled on (`data.conclusion`).
-    pub fn conversation(&self) -> Option<&str> {
-        let of = |field: &str, key: &str| self.data[field][key].as_str().filter(|id| !id.is_empty());
-        self.capsule().then(|| of("conversation", "id").or_else(|| of("conclusion", "conversation"))).flatten()
-    }
-
-    /// Whether it is a capsule: one that says what a conversation settled on may lead nowhere (a report that came home
-    /// without its conversation).
+    /// Whether it is a capsule (docs/design/ui-conventions.md#conversation-capsule): one round of a conversation, or
+    /// work handed out.
     pub fn capsule(&self) -> bool {
         (self.kind == Kind::Notice || (self.kind == Kind::User && self.data["from"] == "host"))
-            && (self.data["conversation"]["id"].is_string() || self.data["conclusion"].is_object())
+            && self.data["conversation"].is_object()
+    }
+
+    /// The page a capsule leads to; none when what came of it is all there is.
+    pub fn conversation(&self) -> Option<&str> {
+        self.capsule().then(|| self.data["conversation"]["id"].as_str()).flatten()
+    }
+
+    /// Whether a capsule's talk is over and brought nothing here, so it folds away with those beside it.
+    pub(super) fn folds_away(&self) -> bool {
+        let link = &self.data["conversation"];
+        link["work"] != true && link["brought"] != true && link["state"] != "waiting"
+    }
+
+    /// Whether it is the divider a round of a page begins with.
+    pub fn is_round(&self) -> bool {
+        self.kind == Kind::Notice && self.data["round"].is_object()
+    }
+
+    /// How many earlier rounds' records a round began with, which its divider's line opens to.
+    pub fn carries(&self) -> usize {
+        self.data["round"]["carries"].as_array().map_or(0, Vec::len)
     }
 
     pub fn pending(&self) -> bool {

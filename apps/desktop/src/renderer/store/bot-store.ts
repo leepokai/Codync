@@ -43,6 +43,7 @@ import { BotSync, sleep } from './bot-sync'
 import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
 import { canRecall, canRecallStopped, refusalText, stopNotice, type RecallAnswer } from '@shared/recall'
 import { refilled } from '@shared/rewind'
+import { parseTaskWords, type TaskWords } from '@shared/task-words'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
 
@@ -947,6 +948,11 @@ export class BotStore extends BotSync {
     this.mergeThread(threadId, entries)
     this.changed()
     return entries
+  }
+
+  /** What `taskId` was handed out with and what was said about it since; `opened`: its details have just been opened. */
+  async taskWords(botId: string, taskId: string, opened: boolean): Promise<TaskWords> {
+    return parseTaskWords(await (await this.ready()).call('taskWords', { botId, taskId, opened }))
   }
 
   /** Plan thread `taskId`'s plan: the latest, or `version`, with every version listed. */

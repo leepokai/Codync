@@ -174,6 +174,8 @@ import Testing
     #expect(AnalyticsEvent.CloudDeleteOutcome(CloudError(status: 503, code: "providerUnavailable")) == .failed)
     #expect(AnalyticsEvent.CloudRemoveOutcome(CloudError(status: 409, code: "conflict")) == .refused)
     #expect(AnalyticsEvent.CloudRemoveOutcome(URLError(.timedOut)) == .failed)
+    #expect(AnalyticsEvent.conversationUnfolded(.talks, count: 2).name == "conversation_unfolded")
+    #expect(try json(.conversationUnfolded(.records, count: 3)) == #"{"count":3,"what":"records"}"#)
     #expect(AnalyticsEvent.notificationOpened(.needsInput).name == "notification_opened")
     #expect(AnalyticsEvent.NotificationKind(category: "needsInput") == .needsInput)
     #expect(AnalyticsEvent.NotificationKind(category: "other") == nil)

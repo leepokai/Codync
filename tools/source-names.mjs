@@ -649,7 +649,7 @@ export function kindName(level, on) {
   return name === 'Self' ? enclosing(level, 'type')?.name : name
 }
 
-/** The Rust path that ends at a token: `thread_reply::Answer`. */
+/** The Rust path that ends at a token: `rounds::Answer`. */
 function pathTo(tokens, i) {
   const last = tokens[i].text
   return tokens[i - 1]?.text === '::' && named(tokens[i - 2]) ? `${pathTo(tokens, i - 2)}::${last}` : last

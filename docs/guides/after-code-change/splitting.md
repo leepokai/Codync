@@ -84,7 +84,7 @@ Nothing about security changes: these branches are in this repository, and a for
 
 1. **Out of reach**: no button, command or prompt leads to it until the last part, which adds them. Its tests call it directly.
 2. **Whole at every step**: the old way keeps working beside the new until the part that swaps them, which also deletes the old one.
-3. **Holding the release**: only when neither works, such as a change of what crosses the wire that every part shares. Ask the maintainer first. The plan's page in `docs/plans/` then says which part starts the hold and which ends it, and no release is cut from `dev` between the two ([unified conversations](../../plans/unified-conversations.md#before-it-starts) does this). An urgent fix meanwhile goes out from `main`, on a release branch of its own.
+3. **Holding the release**: only when neither works, such as a change of what crosses the wire that every part shares. Ask the maintainer first. The plan's page in `docs/plans/` then says which part starts the hold and which ends it, and no release is cut from `dev` between the two ([unified conversations](../../plans/unified-conversations.md) does this). An urgent fix meanwhile goes out from `main`, on a release branch of its own.
 
 ## When it can't be split
 

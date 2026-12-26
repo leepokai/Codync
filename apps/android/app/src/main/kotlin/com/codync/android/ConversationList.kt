@@ -68,13 +68,13 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
         sent = arrivals.sent(rows, opened), mine = newest?.mine == true)
     // Before the rows compose, so a new one starts its pop from the first frame.
     arrivals.update(rows, follow.following, opened)
-    // Find's shown match: its row a third of the way down, leaving the newest message. Keyed on the row, not its index,
+    // Find's shown match: its row a third of the way down, leaving the newest message; where a round begins, at the top. Keyed on the row, not its index,
     // so earlier messages loading above don't scroll back to it.
     LaunchedEffect(reveal?.id, reveal?.step) {
         val row = reveal ?: return@LaunchedEffect
         follow.following = false
         val layout = list.layoutInfo
-        list.animateScrollToItem(row.index, -(layout.viewportEndOffset - layout.viewportStartOffset) / 3)
+        list.animateScrollToItem(row.index, if (row.atTop) 0 else -(layout.viewportEndOffset - layout.viewportStartOffset) / 3)
         // A row by the end leaves the list at the end: it follows again, as on iOS.
         follow.following = !list.canScrollForward
     }
@@ -115,8 +115,9 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
     }
 }
 
-/** A row ([id], now at [index]) to bring into view: each new [step] scrolls to it again (find's next match). */
-internal data class ConversationReveal(val id: String, val index: Int, val step: Int)
+/** A row ([id], now at [index]) to bring into view: each new [step] scrolls to it again (find's next match).
+ *  [atTop]: it is read on from there, so it goes to the top. */
+internal data class ConversationReveal(val id: String, val index: Int, val step: Int, val atTop: Boolean = false)
 
 /** Whether a conversation's list stays on its newest message ([rememberFollowing]), and whether it rests there now. */
 internal class Follow {

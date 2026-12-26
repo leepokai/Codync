@@ -120,8 +120,11 @@ impl Conversation {
         }
         let needed = (after * 100 / THRASH_PERCENT + room).div_ceil(threshold::STEP) * threshold::STEP;
         let raised = if self.size > 0 { needed.min(self.size) } else { needed };
-        self.raised = Some(raised).filter(|raised| *raised > size).or(self.raised);
-        self.raised.filter(|raised| *raised > size)
+        if raised <= size {
+            return None;
+        }
+        self.raised = Some(raised);
+        self.raised
     }
 
     pub fn turn_ended(&mut self, now: i64) {

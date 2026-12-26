@@ -148,4 +148,17 @@ mod tests {
         assert!(base.join("moved/b.txt").exists() && !base.join("out/b.txt").exists());
         std::fs::remove_dir_all(base).expect("cleaned");
     }
+
+    /// A link to a file of the same folder, which a held folder alone would let through.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_an_open_folder_is_never_opened_as_a_plain_file() {
+        let base = base();
+        std::os::unix::fs::symlink("a.txt", base.join("in/part")).expect("linked");
+        let dir = folder(&base.join("in")).expect("open");
+        assert!(dir.open_with("part", OpenOptions::new().write(true)).is_ok(), "the folder itself follows it");
+        assert!(plain(&dir, Path::new("part"), OpenOptions::new().write(true)).is_err());
+        assert!(plain(&dir, Path::new("a.txt"), OpenOptions::new().write(true)).is_ok());
+        std::fs::remove_dir_all(base).expect("cleaned");
+    }
 }

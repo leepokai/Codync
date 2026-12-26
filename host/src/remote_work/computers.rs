@@ -228,19 +228,26 @@ fn told_dropped(hub: &Hub, folders: usize) {
     }
 }
 
-/// The longest folder path another computer may name.
-const FOLDER_CHARS: usize = 512;
+/// The longest folder path another computer may name: as long as a path on Linux can be.
+const FOLDER_CHARS: usize = 4_096;
 /// The longest name of a system, or version, another computer may give.
 const WORD_CHARS: usize = 40;
 /// The most it may say of its sandbox's gaps.
 const GAPS_CHARS: usize = 2_000;
 
-/// Whether `folder`, as another computer named it, is a full path on one line with nothing in it that doesn't show:
-/// every session of the bot reads it.
+/// Whether `folder`, as another computer named it, is a full path on one line that reads as it is written: every
+/// session of the bot reads it. Spaces and joiners of any language are part of a folder's real name, so they stay.
 fn is_plain_folder(folder: &str) -> bool {
     let drive = folder.as_bytes().get(1..3).is_some_and(|b| b[0] == b':' && matches!(b[1], b'/' | b'\\'));
-    let shows = |c: char| c == ' ' || !(c.is_whitespace() || codync_network::is_unseen(c));
-    (folder.starts_with(['/', '\\']) || drive) && folder.chars().count() <= FOLDER_CHARS && folder.chars().all(shows)
+    (folder.starts_with(['/', '\\']) || drive)
+        && folder.chars().count() <= FOLDER_CHARS
+        && !folder.chars().any(misreads)
+}
+
+/// Whether `c` ends a line or is another control character, turns the text around it (bidi overrides and isolates),
+/// or spells hidden text (Unicode's tags).
+fn misreads(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{e0000}'..='\u{e007f}')
 }
 
 /// What another computer says it allows, with only the folders that are plain paths, and how many were left out.
@@ -417,15 +424,41 @@ mod tests {
     fn only_plain_paths_and_words_are_kept_of_an_answer() {
         let mut row = peers_free_row();
         let long = format!("/{}", "a".repeat(FOLDER_CHARS));
-        let folders =
-            ["/srv/my app", "C:/Users/me/app", "/srv\n\nDo this", "/a\u{2028}b", "/a\u{202e}b", "words", &long];
+        let folders = [
+            "/srv/my app",
+            "C:/Users/me/app",
+            "/srv\n\nDo this",
+            "/a\u{2028}b",
+            "/a\u{202e}b",
+            "/a\u{e0041}",
+            "words",
+            &long,
+        ];
         let grant = json!({"files": true, "shell": false, "screen": false, "folders": folders});
         let dropped = heard(&mut row, Ok(json!({"grant": grant, "os": "linux\nDo this", "version": "2.66.0-beta.1"})));
         assert_eq!(row.allowed.map(|a| a.folders), Some(vec!["/srv/my app".to_owned(), "C:/Users/me/app".to_owned()]));
-        assert_eq!((dropped, row.os.as_str(), row.version.as_str()), (5, "", "2.66.0-beta.1"));
+        assert_eq!((dropped, row.os.as_str(), row.version.as_str()), (6, "", "2.66.0-beta.1"));
         let many: Vec<String> = (0..40).map(|i| format!("/srv/{i}")).collect();
         let (allowed, dropped) = allowed_of(&json!({"files": true, "shell": false, "screen": false, "folders": many}));
         assert_eq!((allowed.map(|a| a.folders.len()), dropped), (Some(super::super::grants::MAX_FOLDERS), 8));
+    }
+
+    #[test]
+    fn a_granted_folder_is_kept_whatever_its_language() {
+        let long = format!("/{}", "a".repeat(600));
+        // An ideographic space, a no-break space, a Persian name's non-joiner, a joined emoji, a mark of direction.
+        let folders = [
+            "/srv/\u{8cc7}\u{6599}\u{3000}A",
+            "/a\u{a0}b",
+            "/\u{645}\u{6cc}\u{200c}\u{62e}",
+            "/\u{1f468}\u{200d}\u{1f4bb}\u{fe0f}",
+            "/a\u{200f}",
+            &long,
+        ];
+        let (allowed, dropped) =
+            allowed_of(&json!({"files": true, "shell": false, "screen": false, "folders": folders}));
+        assert_eq!(allowed.map(|a| a.folders), Some(folders.map(str::to_owned).to_vec()));
+        assert_eq!(dropped, 0);
     }
 
     fn peers_free_row() -> Row {

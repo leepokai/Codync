@@ -158,7 +158,7 @@ the computers let this bot do reaches it only as a note at the start of the next
 `<warm_patch kind="computers">` listing each computer, its grants and folders (and, while it is off, that its
 commands run without the sandbox), and what changed (`notice::due`, kept
 per session as told; told again after a compaction). A computer's answer keeps only folders that are full paths of
-one line, at most 32 (`computers::heard`; the rest are counted, `remote_folders_dropped`). Nothing is said until some computer grants something. The home computer
+one line, in any language, at most 32 (`computers::heard`; the rest are counted, `remote_folders_dropped`). Nothing is said until some computer grants something. The home computer
 keeps what each computer allows (asked by `remote_computers`, `botComputers` and every tool call), and a computer
 whose user changes a grant tells the bot's home at once (`granted`, from `remote_work::grant_changed`), which asks it
 again; turn start itself asks no computer. Each

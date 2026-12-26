@@ -146,6 +146,9 @@ data class WorkTask(
     val cutIn: Boolean = false,
     val createdAt: Long = 0,
     val startedAt: Long? = null,
+    /** Since when it does what [activity] says (its turn's start, or its background work's), the working line's clock;
+     * null while nothing runs, and from an older host. */
+    val activeSince: Long? = null,
     val endedAt: Long? = null,
     /** What its thread reported, or why it failed. */
     val result: String = "",
@@ -714,6 +717,10 @@ fun folderName(path: String): String = path.split('/', '\\').lastOrNull { it.isN
 /** Where it works, as a list shows it (CodyncKit `Bot.folderName`): its default project's name; null for its own folder,
  *  which the caller names in its language; or (an older host) its project folder's name. */
 val Bot.folderName: String? get() = projects.firstOrNull()?.let(::folderName) ?: if (managedWorkspace) null else folderName(cwd)
+
+/** Since when a thread's working line counts: what runs now, not the task's whole time (#1592). Nothing while it waits
+ * on someone with no turn running; an older host says only when the task started. */
+val WorkTask.workingSince: Long? get() = activeSince ?: startedAt.takeIf { phase != ThreadPhase.Awaiting }
 
 /** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): whose move it is. */
 @Serializable

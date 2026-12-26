@@ -82,6 +82,7 @@ import com.codync.android.core.waitingCard
 import com.codync.android.core.toldLine
 import com.codync.android.core.quickAction
 import com.codync.android.core.whereLine
+import com.codync.android.core.workingSince
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -250,8 +251,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                 }
                 // Offline, "working" is only what the computer last said; it isn't shown as live.
                 if (live && online) item("working") {
-                    // The bot as the working line reads it, with the thread's own activity and time.
-                    val working = bot.copy(status = if (needsYou) "needsYou" else "working", activity = phaseWords(task) ?: task.activity, startedAt = task.startedAt)
+                    // The bot as the working line reads it, with the thread's own activity and how long that has run.
+                    val working = bot.copy(status = if (needsYou) "needsYou" else "working", activity = phaseWords(task) ?: task.activity, startedAt = task.workingSince)
                     WorkingIndicator(working, workingSteps(all), details)
                 }
             }

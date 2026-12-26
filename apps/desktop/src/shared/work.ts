@@ -76,6 +76,9 @@ export interface WorkTask extends PlanFields {
   cutIn: boolean
   createdAt: number
   startedAt: number | null
+  /** Since when it does what `activity` says (its turn's start, or its background work's), the working line's clock;
+   * absent while nothing runs, and from an older host. */
+  activeSince?: number
   endedAt: number | null
   /** What its thread reported, or why it failed. */
   result: string
@@ -375,6 +378,7 @@ export function normalizeWork(raw: unknown): WorkTask[] {
           cutIn: t.cutIn ?? false,
           createdAt: t.createdAt ?? 0,
           startedAt: t.startedAt ?? null,
+          ...(typeof t.activeSince === 'number' ? { activeSince: t.activeSince } : {}),
           endedAt: t.endedAt ?? null,
           result: t.result ?? '',
           // A source this app doesn't know reads as the bot's own.
@@ -804,6 +808,12 @@ export function waitText(task: WorkTask, tr: Translate, now = Date.now()): strin
     default:
       return tr('Waiting')
   }
+}
+
+/** Since when a thread's working line counts: what runs now, not the task's whole time (#1592). Nothing while it waits
+ * on someone with no turn running; an older host says only when the task started. */
+export function workingSince(task: Pick<WorkTask, 'activeSince' | 'startedAt' | 'phase'>): number | undefined {
+  return task.activeSince ?? (task.phase === 'awaiting' ? undefined : task.startedAt ?? undefined)
 }
 
 /** What a working task's thread does between turns, as its host's `phase` says: a phrase to translate. Null during a

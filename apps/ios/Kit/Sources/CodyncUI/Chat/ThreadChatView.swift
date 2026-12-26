@@ -314,7 +314,7 @@ struct ThreadChatView: View {
         if live, !model.isOffline, let bot {
             rows.append(ConversationRow("working", isStatus: true) {
                 WorkingIndicator(bot: working(bot, task), steps: steps)
-                    .id(task.startedAt)
+                    .id(task.workingSince)
                     .padding(.top, Space.s6)
             })
         }
@@ -322,12 +322,12 @@ struct ThreadChatView: View {
     }
 
     /// The bot as the working line reads it, with the thread's own activity (what it does between turns, when its
-    /// host says) and time.
+    /// host says) and how long that has run.
     private func working(_ bot: Bot, _ task: WorkTask) -> Bot {
         var bot = bot
         bot.status = task.status == .needsYou ? "needsYou" : "working"
         bot.activity = task.phaseWords ?? task.activity
-        bot.startedAt = task.startedAt
+        bot.startedAt = task.workingSince
         return bot
     }
 

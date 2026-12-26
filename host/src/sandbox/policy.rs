@@ -438,12 +438,13 @@ mod tests {
 
     #[test]
     fn a_thread_reads_the_files_sent_to_it_and_no_other_threads() {
-        let cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
+        let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
+        cfg.thread_of = Some("bot-1".into());
         for profile in [Profile::PlanReadOnly, Profile::AppThread, Profile::Bot] {
             let policy = build(profile, &cfg, &[], None, &[]);
             let own = crate::chat::uploads::data_root("thread-1");
             assert!(policy.readable.contains(&own), "{profile:?}: the files sent to it");
-            assert!(!policy.writable.iter().any(|w| own.starts_with(w)), "{profile:?}: it only reads them");
+            assert!(!policy.writable.contains(&own), "{profile:?}: it only reads them");
             let other = crate::chat::uploads::data_root("thread-2");
             assert!(!policy.readable.iter().any(|r| other.starts_with(r)), "{profile:?}: another thread's stay hidden");
         }

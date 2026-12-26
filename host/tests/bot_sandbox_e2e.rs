@@ -319,14 +319,15 @@ async fn a_sandboxed_thread_reads_the_files_sent_to_it_and_no_other_threads() {
     let project = place.folder("project");
     let bot = place.bot(json!({"cwd": project, "projects": [project]})).await;
     place.set(&bot, json!({"hold": "codync"})).await;
-    let upload = async || {
+    let upload = async |task: Option<&Value>| {
         let id = uuid::Uuid::new_v4().to_string();
-        let file = json!({"botId": bot, "uploadId": id, "name": "shot.png", "offset": 0, "data": "aGk=", "done": true});
+        let file = json!({"botId": bot, "taskId": task, "uploadId": id, "name": "shot.png", "offset": 0, "data": "aGk=",
+            "done": true});
         place.host.call("upload", file).await;
         id
     };
-    let steps = "DO:attached:read DO:attached:write";
-    let first = upload().await;
+    let steps = "DO:attached:read DO:attached:write;;";
+    let first = upload(None).await;
     let body = json!({"botId": bot, "text": steps, "attachments": [first], "setup": {"cwd": project}});
     let thread = place.host.call("startThread", body).await["taskId"].as_str().expect("a thread").to_owned();
     let said = place.thread_said(&bot).await;
@@ -340,16 +341,28 @@ async fn a_sandboxed_thread_reads_the_files_sent_to_it_and_no_other_threads() {
             .find(|f| f.exists() && !f.starts_with(bots.join(&bot)))
     };
     let others = find(&first).unwrap_or_else(|| panic!("thread {thread} keeps its own copy"));
-    let second = upload().await;
-    let text = format!("/plan {steps} DO:read:{}", others.display());
-    place.host.call("send", json!({"botId": bot, "text": text, "attachments": [second], "clientNonce": "p1"})).await;
+    // A file sent into an open plan thread, by its task.
+    let text = format!("/plan DO:read:{};;", others.display());
+    place.host.call("send", json!({"botId": bot, "text": text, "clientNonce": "p1"})).await;
     let mut planned = String::new();
-    common::eventually("the plan thread's turn", Duration::from_secs(30), async || {
+    common::eventually("the plan thread's first turn", Duration::from_secs(30), async || {
         planned = place.thread_said(&bot).await;
-        planned.contains("; read=")
+        planned.contains("read=")
     })
     .await;
-    assert!(planned.contains("attached=read; attached=refused; read=refused"), "{planned}");
+    assert!(planned.contains("read=refused"), "another thread's file: {planned}");
+    let sync = place.host.snapshot().await;
+    let rows = common::bot(&sync, &bot)["work"].as_array().expect("its threads").clone();
+    let plan = rows.iter().find(|t| t["kind"] == "plan").expect("the plan thread")["id"].clone();
+    let second = upload(Some(&plan)).await;
+    let body = json!({"botId": bot, "taskId": plan, "text": steps, "attachments": [second], "clientNonce": "p2"});
+    place.host.call("send", body).await;
+    common::eventually("the plan thread's turn with the file", Duration::from_secs(30), async || {
+        planned = place.thread_said(&bot).await;
+        planned.contains("attached=")
+    })
+    .await;
+    assert!(planned.contains("attached=read; attached=refused"), "{planned}");
 }
 
 /// A command Codex left at work in the sandbox holds its thread's task, as one outside it does. Under bubblewrap what

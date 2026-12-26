@@ -11,11 +11,11 @@ use std::time::Duration;
 async fn host() -> (Host, PathBuf) {
     let data = std::env::temp_dir().join(format!("codync-sign-in-{}", uuid::Uuid::new_v4()));
     let home = data.join("home");
-    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::create_dir_all(home.join(".claude")).expect("create Claude Code's folder");
     let bin = data.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&bin).expect("create the test folder");
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sign_in_claude.py");
-    std::os::unix::fs::symlink(fixture, bin.join("claude")).unwrap();
+    std::os::unix::fs::symlink(fixture, bin.join("claude")).expect("link the stand-in");
     let env = [
         (common::PATH_FIRST, bin.as_os_str()),
         ("PATH", "/usr/bin:/bin".as_ref()),
@@ -28,7 +28,7 @@ async fn host() -> (Host, PathBuf) {
 
 /// Saves `login` as Claude Code's, as `claude auth login` in a terminal does.
 fn sign_in(home: &Path, login: &str) {
-    std::fs::write(home.join(".claude/.credentials.json"), login).unwrap();
+    std::fs::write(home.join(".claude/.credentials.json"), login).expect("save the login");
 }
 
 /// What *Check again* reads.
@@ -38,13 +38,17 @@ async fn check_again(host: &Host) -> Value {
 
 async fn new_bot(host: &Host) -> String {
     let bot = json!({"name": "Claude", "backend": "claude", "connectors": [], "notify": false});
-    host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned()
+    host.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot returns an id").to_owned()
 }
 
 /// Waits until `bot`'s chat has an entry as `is` says (`what`, in words).
 async fn entry(host: &Host, bot: &str, what: &str, is: impl Fn(&Value) -> bool) {
     common::eventually(what, Duration::from_secs(30), async || {
-        host.call("history", json!({"botId": bot})).await["entries"].as_array().unwrap().iter().any(&is)
+        host.call("history", json!({"botId": bot})).await["entries"]
+            .as_array()
+            .expect("history lists entries")
+            .iter()
+            .any(&is)
     })
     .await;
 }

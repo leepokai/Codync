@@ -27,6 +27,7 @@ description: Read to find the page of a feature, for what it does now and where 
 - [Login profiles](login-profiles.md): more than one login per agent
 - [Agent fallbacks](agent-fallback.md): the next agent when one runs out of usage
 - [Usage limits](usage-limits.md): how each agent's are read, and every brake
+- [Local token usage](local-token-usage.md): opt-in observed agent/model token counts from local CLI sessions
 - [Folder trust](folder-trust.md): an agent that refuses an untrusted folder
 - [Codync sandbox](codync-sandbox.md): the OS sandbox around an agent (not the worktree dev sandbox)
 - [Extensions and agent setup](marketplace.md), [connector credentials](connector-credentials.md)

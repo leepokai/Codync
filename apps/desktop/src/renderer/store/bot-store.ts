@@ -10,6 +10,7 @@ import {
   type Entry,
   type GroupDraft,
   type Hello,
+  type LocalTokensFilter,
   type LoginProfile,
   type ModelPick,
   type ReplyQuote,
@@ -1135,6 +1136,18 @@ export class BotStore extends BotSync {
     this.usage = await (await this.ready()).call<Usage>('setUsageOrder', { ids })
     this.changed()
   })
+
+  /** Per-agent opt-in for reading observed local token usage, off by default. */
+  async setLocalTokensOptIn(id: string, enabled: boolean) {
+    this.usage = await (await this.ready()).call<Usage>('setLocalTokensOptIn', { id, enabled })
+    this.changed()
+  }
+
+  /** Re-reads the local token aggregate with the chosen filter. */
+  async filterLocalTokens(filter: LocalTokensFilter) {
+    this.usage = await (await this.ready()).call<Usage>('usage', { localTokens: filter })
+    this.changed()
+  }
 
   async refreshUsage() {
     if (this.retired || !this.client) return

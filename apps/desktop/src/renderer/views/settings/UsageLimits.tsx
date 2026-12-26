@@ -25,11 +25,12 @@ function useProvidersSeen({ providers, services }: Usage) {
 }
 
 /** One computer's usage: its name, what its agents have used, and behind a button which agents show and in what order. */
-export function UsageSection({ title, usage, onShown, onOrder }: {
+export function UsageSection({ title, usage, onShown, onOrder, children }: {
   title: ReactNode
   usage: Usage
   onShown: (id: string, shown: boolean) => void
   onOrder: (ids: string[]) => Promise<void>
+  children?: ReactNode
 }) {
   const tr = useTr()
   const [editing, setEditing] = useState(false)
@@ -48,6 +49,7 @@ export function UsageSection({ title, usage, onShown, onOrder }: {
         ) : null}
       </HStack>
       {editing ? <UsageChooser usage={usage} onShown={onShown} onOrder={onOrder} /> : <UsageLimits usage={usage} />}
+      {children}
     </VStack>
   )
 }

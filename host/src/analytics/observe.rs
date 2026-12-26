@@ -140,6 +140,12 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("on".into(), true.into());
             Event::SettingChanged
         }
+        "setLocalTokensOptIn" => {
+            // Whether the user opted an agent into observed local token counts; never a path or token count.
+            p.insert("setting".into(), "local_tokens_opt_in".into());
+            p.insert("on".into(), (b["enabled"] == true).into());
+            Event::SettingChanged
+        }
         "updateBot" => Event::BotUpdated,
         "reorderBots" => Event::BotsReordered,
         "renameSection" => {

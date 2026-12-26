@@ -1,0 +1,4 @@
+{"type": "user", "uuid": "u-0", "timestamp": "2026-12-20T11:59:59.000Z", "sessionId": "claude-sess-1"}
+{"type": "assistant", "uuid": "a-1", "sessionId": "claude-sess-1", "timestamp": "2026-12-20T12:00:00.000Z", "requestedModel": "claude-opus-5-6", "message": {"model": "claude-opus-5-6", "usage": {"input_tokens": 1000, "cache_read_input_tokens": 300, "cache_creation_input_tokens": 200, "output_tokens": 120}}}
+{"type": "assistant", "uuid": "a-2", "sessionId": "claude-sess-1", "timestamp": "2026-12-20T12:05:00.000Z", "requestedModel": "claude-sonnet-5-6", "message": {"model": "claude-sonnet-5-6", "usage": {"input_tokens": 400, "cache_read_input_tokens": 100, "output_tokens": 60}}}
+{"type": "system", "uuid": "s-1", "timestamp": "2026-12-20T12:06:00.000Z"}

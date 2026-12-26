@@ -1,6 +1,6 @@
 # Usage limits
 
-What the apps show about plan limits, read on the host from the agents on the computer. Each agent's reader is in the `codync-agent` crate (`host/crates/agent/src/usage/`, its `usage` feature); which agents are read, when, and what the apps get is the host's (`host/src/usage/`). A reading never starts a model turn, and the host calls no provider API with an agent's login (Cursor's dashboard is the one exception, see [Cursor usage](marketplace.md#cursor-usage)).
+What the apps show about plan limits, read on the host from the agents on the computer. Each agent's reader is in the `codync-agent` crate (`host/crates/agent/src/usage/`, its `usage` feature); which agents are read, when, and what the apps get is the host's (`host/src/usage/`). Observed local CLI token counts are a separate, opt-in view: [local token usage](local-token-usage.md). A reading never starts a model turn, and the host calls no provider API with an agent's login (Cursor's dashboard is the one exception, see [Cursor usage](marketplace.md#cursor-usage)).
 
 ## Which agents show
 

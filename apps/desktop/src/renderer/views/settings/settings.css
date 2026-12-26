@@ -320,3 +320,12 @@
   word-break: break-all;
   margin: 0 var(--space-20) var(--space-12);
 }
+
+/* Observed local token usage: a separate card below the plan/quota limits. */
+.settings-usage-tokens {
+  padding-top: var(--space-10);
+}
+.settings-usage-tokens-optin,
+.settings-usage-tokens-card {
+  padding: var(--space-12) var(--space-16);
+}

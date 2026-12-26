@@ -113,6 +113,14 @@ fn settings_routines_screen_and_devices() {
         setting("setUsageOrder", json!({"ids": ["codex", "claude"]})),
         Some((Event::SettingChanged, json!("usage_order"), json!(true)))
     );
+    assert_eq!(
+        setting("setLocalTokensOptIn", json!({"id": "codex", "enabled": true})),
+        Some((Event::SettingChanged, json!("local_tokens_opt_in"), json!(true)))
+    );
+    assert_eq!(
+        setting("setLocalTokensOptIn", json!({"id": "codex", "enabled": false})),
+        Some((Event::SettingChanged, json!("local_tokens_opt_in"), json!(false)))
+    );
 
     assert_eq!(
         props("setRoutineEnabled", &json!({"botId": "b", "id": "r", "enabled": false})),

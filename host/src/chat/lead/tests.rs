@@ -141,6 +141,7 @@ async fn check_ins_wait_while_the_plan_is_nearly_used_up() {
             login_profiles: Vec::new(),
         }],
         services: Vec::new(),
+        local_tokens: None,
     };
     f.hub.run_built_in_schedules();
     f.hub.update_usage(|usage| *usage = used(40.0));

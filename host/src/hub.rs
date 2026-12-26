@@ -222,6 +222,8 @@ pub struct Hub {
     outside: Mutex<HashMap<String, BotStatus>>,
     pub phone_clients: AtomicUsize,
     pub usage: Mutex<Usage>,
+    /// Observed local token usage ledger, kept in memory only (never raw content or paths).
+    pub local_tokens: crate::usage::local_tokens::State,
     /// An agent became wanted: its usage is read now, not at the next poll.
     pub usage_wake: tokio::sync::Notify,
     keep_awake: Mutex<service::KeepAwake>,
@@ -313,6 +315,7 @@ impl Hub {
             outside: Mutex::default(),
             phone_clients: AtomicUsize::new(0),
             usage: Mutex::default(),
+            local_tokens: crate::usage::local_tokens::State::new(),
             usage_wake: tokio::sync::Notify::new(),
             keep_awake: Mutex::default(),
             auth: watch::Sender::new(0),

@@ -67,7 +67,7 @@ fn migrate(c: &Connection) -> Result<()> {
     // A database built on the workflow branch used 8–12 for workflow tables, never added `no_account` and never
     // renamed tasks to threads. Each step below checks for itself, so repeating one is cheap and safe.
     ensure_no_account(c)?;
-    rename_threads(c)?;
+    rename_threads(c, version)?;
     if version < 10 {
         migrate_10(c)?;
     }
@@ -107,8 +107,13 @@ fn migrate(c: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Picks the rows of `entries` a step looks at. A bot's tool calls and thoughts are most of a large database and never
+/// say who asked, answered or handed out what; `kind` is read without the long `data` beside it. Goes first in a
+/// `WHERE`, so what follows reads `data` of the few rows left.
+const SAID: &str = "kind NOT IN ('tool', 'thought')";
+
 /// 0 in a new database.
-fn version(c: &Connection) -> Result<i64> {
+pub(super) fn version(c: &Connection) -> Result<i64> {
     let row = "SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'";
     Ok(c.query_row(row, [], |r| r.get(0)).optional()?.unwrap_or_default())
 }
@@ -297,12 +302,14 @@ fn ensure_no_account(c: &Connection) -> Result<()> {
 /// so the host and every client read one shape. Revs stay: the schema number in `hello` makes a client fetch again.
 /// A bot's stored config is renamed the same way (`taskOf`, `maxAgents`, `taskWorktrees` become `threadOf`,
 /// `maxThreads`, `threadWorktrees`), so nothing reads the old names afterwards, `updateBot` included.
-fn rename_threads(c: &Connection) -> Result<()> {
-    c.execute_batch(
+/// After step 9 only the workflow branch's databases can still hold one, and none in what a bot's steps are.
+fn rename_threads(c: &Connection, version: i64) -> Result<()> {
+    let rows = if version < 9 { "true" } else { SAID };
+    c.execute_batch(&format!(
         "BEGIN;
          UPDATE entries SET data = json_remove(
              json_set(data, '$.thread', json_extract(data, '$.task'), '$.task', json_extract(data, '$.item')), '$.item')
-           WHERE json_valid(data) AND json_type(data, '$.task') = 'object';
+           WHERE {rows} AND json_valid(data) AND json_type(data, '$.task') = 'object';
          UPDATE bots SET config = json_remove(json_set(config, '$.threadOf', json_extract(config, '$.taskOf')), '$.taskOf')
            WHERE json_valid(config) AND json_type(config, '$.taskOf') = 'text';
          UPDATE bots SET config = json_remove(json_set(config, '$.maxThreads', json_extract(config, '$.maxAgents')), '$.maxAgents')
@@ -310,8 +317,8 @@ fn rename_threads(c: &Connection) -> Result<()> {
          UPDATE bots SET config = json_remove(json_set(config, '$.threadWorktrees',
              json(CASE json_type(config, '$.taskWorktrees') WHEN 'false' THEN 'false' ELSE 'true' END)), '$.taskWorktrees')
            WHERE json_valid(config) AND json_type(config, '$.taskWorktrees') IN ('true', 'false');
-         COMMIT;",
-    )?;
+         COMMIT;"
+    ))?;
     Ok(())
 }
 
@@ -668,6 +675,31 @@ mod tests {
         let words = [None, Some("auto"), Some("ask"), Some("ask"), Some("ask"), None];
         assert_eq!(levels, words.map(|w| w.map(str::to_owned)));
         // Windows deletes no file that is still open.
+        drop(s);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// Most of a large database is what tools put out, and reading all of it for each step took an update past the time
+    /// its updater waits.
+    #[test]
+    fn what_a_bots_tools_put_out_is_left_as_it_is() {
+        let path = temp_db();
+        let s = started(&path);
+        let asked = r#"{"text":"x","final":true,"request":{"id":"r","from":"a","to":"b","status":"completed"}}"#;
+        for kind in ["agent", "tool", "thought"] {
+            let row = "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+                         VALUES (?1, 'a', 1, ?1, 1, ?2, 1, 1)";
+            s.db.locked().execute(row, [kind, asked]).unwrap();
+        }
+        s.kv_set("schema", "18").unwrap();
+        assert_eq!(s.older().unwrap(), Some(18));
+        drop(s);
+        let s = started(&path);
+        assert_eq!(s.older().unwrap(), None);
+        let data = |id: &str| s.entry(id).unwrap().data;
+        assert_eq!(data("agent")["request"]["to"], serde_json::json!([{"id": "b", "state": "answered"}]));
+        let before: serde_json::Value = serde_json::from_str(asked).unwrap();
+        assert_eq!([data("tool"), data("thought")], [before.clone(), before]);
         drop(s);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }

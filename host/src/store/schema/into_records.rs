@@ -15,6 +15,7 @@
 use super::super::rounds::records::{How, News, Record, of_round, of_work};
 use super::super::rounds::{Change, Concluded, Question, Said};
 use super::super::{EntryKind, Lane, group_chat_member, next_rev};
+use super::SAID;
 use super::into_rounds::pairs;
 use crate::access::{Level, stricter};
 use crate::chat::group::chats;
@@ -105,13 +106,12 @@ fn state(status: &Value, work: bool) -> &'static str {
 }
 
 fn states(tx: &Transaction<'_>) -> Result<()> {
-    let rows = pairs(
-        tx,
-        "SELECT id, data FROM entries WHERE json_valid(data)
+    let sql = format!(
+        "SELECT id, data FROM entries WHERE {SAID} AND json_valid(data)
            AND (json_type(data, '$.request.status') = 'text' AND json_type(data, '$.request.from') = 'text'
-                OR json_type(data, '$.conversation.status') = 'text')",
-        [],
-    )?;
+                OR json_type(data, '$.conversation.status') = 'text')"
+    );
+    let rows = pairs(tx, &sql, [])?;
     for (id, data) in rows {
         let mut data: Value = serde_json::from_str(&data)?;
         if let Some(request) = data["request"].as_object_mut()
@@ -162,12 +162,11 @@ struct Shown {
 /// where that page is gone. Answers what each one showed.
 fn shown(tx: &Transaction<'_>) -> Result<Vec<Shown>> {
     let mut all = Vec::new();
-    let rows = pairs(
-        tx,
-        "SELECT id, data FROM entries WHERE json_valid(data)
-           AND json_type(data, '$.conclusion.from') = 'text' AND json_type(data, '$.conclusion.text') = 'text'",
-        [],
-    )?;
+    let sql = format!(
+        "SELECT id, data FROM entries WHERE {SAID} AND json_valid(data)
+           AND json_type(data, '$.conclusion.from') = 'text' AND json_type(data, '$.conclusion.text') = 'text'"
+    );
+    let rows = pairs(tx, &sql, [])?;
     for (id, data) in rows {
         let mut data: Value = serde_json::from_str(&data)?;
         let Some(conclusion) = data.as_object_mut().and_then(|data| data.remove("conclusion")) else { continue };
@@ -269,9 +268,11 @@ fn setup(tx: &Connection, id: &str) -> Result<Option<Value>> {
 
 /// A capsule names the bot on the other side of its page, or whose thread that is, where that is one of this computer's.
 fn marks(tx: &Transaction<'_>) -> Result<()> {
-    let sql = "SELECT id, bot_id FROM entries WHERE json_valid(data)
-                 AND json_type(data, '$.conversation.id') = 'text' AND json_type(data, '$.conversation.bot') IS NULL";
-    for (id, home) in pairs(tx, sql, [])? {
+    let sql = format!(
+        "SELECT id, bot_id FROM entries WHERE {SAID} AND json_valid(data)
+           AND json_type(data, '$.conversation.id') = 'text' AND json_type(data, '$.conversation.bot') IS NULL"
+    );
+    for (id, home) in pairs(tx, &sql, [])? {
         let data: String = tx.query_row("SELECT data FROM entries WHERE id = ?1", [&id], |r| r.get(0))?;
         let mut data: Value = serde_json::from_str(&data)?;
         let Some(page) = data["conversation"]["id"].as_str().map(|page| setup(tx, page)).transpose()?.flatten() else {

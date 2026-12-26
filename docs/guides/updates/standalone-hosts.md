@@ -56,9 +56,28 @@ URL, archive size and SHA-256 before extracting only the host executable.
 It stages beside the installed executable, keeps a rollback copy, stops the old
 service, atomically replaces the binary and starts the service with its existing
 configuration. Health must report the expected version, binary fingerprint and
-computer identity within 30 seconds. Startup failure restores and restarts the
+computer identity within 30 seconds, or within 30 seconds of the last time the new
+host said it is still starting (20 minutes at most). Startup failure restores and restarts the
 previous binary. Data is preserved; this is binary rollback, not database rollback
 or recovery from power loss during installation.
+
+### A large database
+
+The new host brings the database up to date before it serves (`Store::take_over`), which reads most of it once: about
+a gigabyte takes seconds on an SSD and can take minutes on a slow disk. An updater of 2.64.3 or older waits only
+30 seconds and doesn't know `starting`, and it is already installed, so the new host makes up for it (`api::Startup`):
+
+- For the first 15 seconds `/health` answers `503 {"starting": true}`. An upgrade that fails ends the host, and the
+  updater restores the old one.
+- After that it answers a success with its version, fingerprint and computer, `starting` beside them, so the
+  updater is content. An upgrade that fails later has no old host to go back to: the service starts the new one again,
+  which goes on from the last whole step.
+- To the desktop app (`/health?app=true`) it stays `503` until the API is ready.
+
+A host stopped on the way loses nothing: the steps after 21 are one transaction, those before can run again, and
+2.64.3 reads what either leaves.
+A step that looks through `entries` skips the kinds `tool` and `thought` (`schema::SAID`), most of a large database.
+`database_upgraded` reports how long it took ([events](../../reference/analytics-events.md)).
 
 The host bundled in the Mac desktop app is updated with the app. Homebrew hosts use
 `brew upgrade leepokai/codync/codync-host`, followed by `codync-host install`.

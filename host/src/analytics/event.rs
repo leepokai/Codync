@@ -30,6 +30,8 @@ pub enum Event {
     /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
     /// (`watchdog::fell_behind`).
     HostFellBehind,
+    /// An older host's database was brought up to date at start (`from`, `seconds`, `megabytes`).
+    DatabaseUpgraded,
     /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
     /// on the same port; once per host run.
     LocalTokenRejected,
@@ -889,6 +891,7 @@ impl Event {
             Self::RelayConnectionDead => "relay_connection_dead",
             Self::HostLogRotated => "host_log_rotated",
             Self::HostFellBehind => "host_fell_behind",
+            Self::DatabaseUpgraded => "database_upgraded",
             Self::LocalTokenRejected => "local_token_rejected",
             Self::LoginPathUnreadable => "login_path_unreadable",
             Self::TurnKept => "turn_kept",

@@ -280,3 +280,45 @@ async fn the_updater_waits_out_a_moment_when_a_restart_would_cut_work_off() {
     let refused = install::settled(busy_for(usize::MAX).await, Duration::ZERO).await.expect_err("a bot still works");
     assert!(refused.to_string().contains("--force"), "{refused:#}");
 }
+
+/// A host that says it is starting until `ready` is set, and then runs as version 9.9.9: its port, and what ends it. As one whose upgrade
+/// takes long, it says so in a success (`api::Startup`).
+async fn starting_until(ready: std::sync::Arc<AtomicBool>) -> (u16, tokio::task::AbortHandle) {
+    let health = move || {
+        let starting = !ready.load(Ordering::SeqCst);
+        let mut health = serde_json::json!({"version": "9.9.9", "binaryHash": "h", "computerId": "mac"});
+        if starting {
+            health["starting"] = true.into();
+        }
+        async move { axum::Json(health) }
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+    let port = listener.local_addr().expect("its address").port();
+    let app = axum::Router::new().route("/health", axum::routing::get(health));
+    let serves = tokio::spawn(async move { axum::serve(listener, app).await.expect("it serves") });
+    (port, serves.abort_handle())
+}
+
+#[tokio::test]
+async fn the_updater_waits_for_a_host_that_brings_its_database_up_to_date() {
+    let ready = std::sync::Arc::new(AtomicBool::new(false));
+    let (port, _) = starting_until(ready.clone()).await;
+    let new = ("9.9.9", "h", Some("mac"));
+    // It says it is starting for longer than a silent one is waited for.
+    let gave_up = install::runs(port, new, Duration::ZERO, Duration::ZERO).await;
+    assert!(gave_up.is_err(), "a host still starting isn't taken for one that runs");
+    let mut waits = tokio::spawn(install::runs(port, new, Duration::from_millis(600), Duration::from_mins(1)));
+    tokio::time::timeout(Duration::from_millis(1500), &mut waits).await.expect_err("still waited for");
+    ready.store(true, Ordering::SeqCst);
+    waits.await.expect("no panic").expect("it runs");
+}
+
+#[tokio::test]
+async fn the_updater_gives_up_on_a_host_whose_upgrade_ends_it() {
+    let (port, host) = starting_until(std::sync::Arc::default()).await;
+    let new = ("9.9.9", "h", Some("mac"));
+    let mut waits = tokio::spawn(install::runs(port, new, Duration::from_millis(600), Duration::from_mins(1)));
+    tokio::time::timeout(Duration::from_millis(1500), &mut waits).await.expect_err("still waited for");
+    host.abort();
+    waits.await.expect("no panic").expect_err("the old host goes back");
+}

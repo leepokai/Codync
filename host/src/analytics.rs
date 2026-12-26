@@ -227,6 +227,18 @@ pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool, alias: bool) {
     capture(hub, Event::BotModelDropped, p);
 }
 
+/// Reports that this host brought an older one's database up to date as it started: from which schema, how long it took
+/// and how large the database is.
+pub(crate) fn database_upgraded(hub: &Hub, from: i64, took: Duration) {
+    let bytes = std::fs::metadata(crate::service::data_dir().join("codync.db")).map_or(0, |file| file.len());
+    let p = Map::from_iter([
+        ("from".to_owned(), from.into()),
+        ("seconds".to_owned(), took.as_secs().into()),
+        ("megabytes".to_owned(), (bytes / 1_000_000).into()),
+    ]);
+    capture(hub, Event::DatabaseUpgraded, p);
+}
+
 /// Reports handoff state that didn't read at start; never its key or value.
 pub(crate) fn handoff_restore_failed(hub: &Hub, failed: &crate::store::Unreadable) {
     tracing::warn!(

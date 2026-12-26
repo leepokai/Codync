@@ -688,10 +688,10 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
         tracing::warn!(error = format!("{e:#}"), "couldn't refresh Claude Code's status line");
     }
     let (store, host_id, token) = open_store()?;
-    // The port is this host's now, so no older host still reads or writes what this takes over.
-    store.take_over()?;
-    write_token_file(&token)?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;
+    // The port is this host's now, so no older host still reads or writes what this takes over.
+    let upgraded = upgrade(&store, &startup, &identity.computer_id())?;
+    write_token_file(&token)?;
     let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
     // Looked up now, so the first client already reads the real answer.
     git::installed();
@@ -707,6 +707,9 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let install = tokio::task::spawn_blocking(move || update::install_report(managed)).await?;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback(), install);
     analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
+    if let Some((from, took)) = upgraded {
+        analytics::database_upgraded(&hub, from, took);
+    }
     if watchdog::restarted(&service::data_dir()) {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
     }
@@ -730,6 +733,23 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     tracing::info!("codync-host stopped");
     // A keychain read may still wait on an unlock prompt; dropping the runtime would wait for it.
     std::process::exit(0)
+}
+
+/// Brings an older host's database up to date, telling the updater that waits for this host. Answers the schema it had
+/// and how long it took; none when it was up to date.
+fn upgrade(store: &store::Store, startup: &api::Startup, computer: &str) -> Result<Option<(i64, Duration)>> {
+    let from = store.older()?;
+    let started = std::time::Instant::now();
+    if let Some(from) = from {
+        startup.upgrading(computer);
+        tracing::info!(from, to = store::SCHEMA, "bringing the database up to date");
+    }
+    store.take_over()?;
+    Ok(from.map(|from| {
+        let took = started.elapsed();
+        tracing::info!(from, seconds = took.as_secs(), "the database is up to date");
+        (from, took)
+    }))
 }
 
 /// Makes a pending `identity.json` upgrade final once this host has run past the updater's

@@ -3,19 +3,35 @@
 //! computer with many bots took longer than the desktop app waited). Every other request waits for the API, so a call
 //! made across a restart is answered late, never refused. That can't be left to the callers: an agent an update left
 //! running still calls through the earlier version's `codync-host mcp`.
+//!
+//! Bringing a large database up to date can outlast the 30 s in which an updater of 2.64.3 or older wants the new host's
+//! version from `/health`, or it puts the old one back. So an upgrade still going after [`HELD`] answers with it, and
+//! `starting` beside it. Up to then a failed upgrade ends the host while the updater can still go back.
 
+use super::http::is_loopback;
 use axum::Router;
-use axum::extract::Request;
+use axum::extract::{ConnectInfo, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use serde_json::json;
-use std::sync::Arc;
+use serde_json::{Value, json};
+use std::net::SocketAddr;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use tokio::sync::SetOnce;
 use tower::ServiceExt;
 
 /// The router served from the start; `ready` hands it the API, for the requests that waited and every later one.
 #[derive(Clone, Default)]
-pub struct Startup(Arc<SetOnce<Router>>);
+pub struct Startup(Arc<SetOnce<Router>>, Arc<OnceLock<Upgrade>>);
+
+/// How long an upgrade goes on before `/health` answers for it: half of what those updaters wait.
+const HELD: Duration = Duration::from_secs(15);
+
+/// The database is being brought up to date.
+struct Upgrade {
+    since: Instant,
+    computer: String,
+}
 
 impl Startup {
     /// What the listener serves: the API, once it is ready.
@@ -31,8 +47,36 @@ impl Startup {
         }
     }
 
+    /// The database of the host before is brought up to date from now on, on computer `computer`.
+    pub fn upgrading(&self, computer: &str) {
+        self.upgrading_since(computer, Instant::now());
+    }
+
+    fn upgrading_since(&self, computer: &str, since: Instant) {
+        let _ = self.1.set(Upgrade { since, computer: computer.to_owned() });
+    }
+
+    /// What an updater reads of a host whose upgrade takes long. The desktop app (`?app=true`) waits for `starting`.
+    fn long_upgrade(&self, request: &Request) -> Option<Value> {
+        let upgrade = self.1.get().filter(|upgrade| upgrade.since.elapsed() >= HELD)?;
+        if request.uri().query().is_some_and(|query| query.contains("app=true")) {
+            return None;
+        }
+        let mut health = json!({
+            "ok": true, "starting": true, "computerId": upgrade.computer, "version": env!("CARGO_PKG_VERSION"),
+        });
+        let peer = request.extensions().get::<ConnectInfo<SocketAddr>>();
+        if peer.is_some_and(|ConnectInfo(peer)| is_loopback(peer.ip())) {
+            health["binaryHash"] = json!(crate::service::binary_identity().map(|(_, hash)| hash));
+        }
+        Some(health)
+    }
+
     async fn answer(self, request: Request) -> Response {
         if !self.0.initialized() && request.uri().path() == "/health" {
+            if let Some(health) = self.long_upgrade(&request) {
+                return axum::Json(health).into_response();
+            }
             return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({ "starting": true }))).into_response();
         }
         // A caller that hangs up meanwhile drops this: what it asked for is never done behind its back.
@@ -48,12 +92,11 @@ mod tests {
     use axum::body::Body;
     use axum::routing::{get, post};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     async fn serve(startup: &Startup) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind a free port");
         let url = format!("http://{}", listener.local_addr().expect("a bound address"));
-        let app = startup.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
+        let app = startup.router().into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
         url
     }
@@ -64,8 +107,29 @@ mod tests {
         let url = serve(&startup).await;
         let res = reqwest::get(format!("{url}/health?app=true")).await.expect("an answer while starting");
         assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let body: serde_json::Value = res.json().await.expect("a JSON body");
+        let body: Value = res.json().await.expect("a JSON body");
         assert_eq!(body, json!({ "starting": true }));
+    }
+
+    /// The updater of an older host gives up after 30 s, and puts that host back.
+    #[tokio::test]
+    async fn an_updater_hears_from_a_host_whose_upgrade_takes_long() {
+        let startup = Startup::default();
+        let url = serve(&startup).await;
+        let health = async |query: &str| reqwest::get(format!("{url}/health{query}")).await.expect("an answer");
+        startup.upgrading("mac");
+        assert_eq!(health("").await.status(), StatusCode::SERVICE_UNAVAILABLE, "it may still fail");
+
+        let startup = Startup::default();
+        let url = serve(&startup).await;
+        let health = async |query: &str| reqwest::get(format!("{url}/health{query}")).await.expect("an answer");
+        startup.upgrading_since("mac", Instant::now().checked_sub(HELD).expect("up for longer"));
+        assert_eq!(health("?app=true").await.status(), StatusCode::SERVICE_UNAVAILABLE, "the app waits for `starting`");
+        let res = health("").await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let body: Value = res.json().await.expect("a JSON body");
+        assert_eq!((&body["computerId"], &body["version"]), (&json!("mac"), &json!(env!("CARGO_PKG_VERSION"))));
+        assert!(body["starting"] == true && body.get("binaryHash").is_some(), "{body}");
     }
 
     #[tokio::test]
@@ -102,9 +166,7 @@ mod tests {
     async fn a_ready_host_answers_from_its_api_with_the_peer_address() {
         let startup = Startup::default();
         let url = serve(&startup).await;
-        let peer = |axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>| async move {
-            peer.ip().to_string()
-        };
+        let peer = |ConnectInfo(peer): ConnectInfo<SocketAddr>| async move { peer.ip().to_string() };
         startup.ready(Router::new().route("/health", get(peer)));
         let res = reqwest::get(format!("{url}/health")).await.expect("an answer once ready");
         assert_eq!(res.status(), StatusCode::OK);

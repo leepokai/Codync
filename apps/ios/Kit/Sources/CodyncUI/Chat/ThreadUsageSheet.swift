@@ -11,7 +11,7 @@ struct ThreadUsageSheet: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        let bot = model.bots[botId]
+        let bot = model.bot(botId)
         let task = bot?.work.first { $0.id == self.task.id } ?? self.task
         VStack(spacing: 0) {
             ModalHeader("Usage") { EmptyView() }

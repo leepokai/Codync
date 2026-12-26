@@ -74,7 +74,7 @@ struct FileDownloadCard: View {
 
     /// The picture itself; tap for full size.
     private var picture: some View {
-        AttachmentImage(source, maxPixels: 720)
+        AttachmentImage(source, maxPixels: ChatPictures.rowPixels)
             .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture { view() }

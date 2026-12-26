@@ -12,7 +12,7 @@ struct ThreadName: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        if let open, let botId = from.botId, model.bots[botId] != nil {
+        if let open, let botId = from.botId, model.bot(botId) != nil {
             Button { open(botId, from.taskId) } label: { line(opens: true) }
                 .buttonStyle(PressScale())
                 .accessibilityHint(L10n.tr("Open thread"))

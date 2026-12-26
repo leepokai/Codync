@@ -1,8 +1,7 @@
 # Unified conversations: what is left
 
 **Built**, for 2.66.0: [how it works](../features/conversations.md), [the rules behind it and every
-exception](../features/conversations/why.md). All six pull requests ship together or not at all. This page keeps only
-what is still open.
+exception](../features/conversations/why.md). This page keeps only what is still open.
 
 ## Open
 

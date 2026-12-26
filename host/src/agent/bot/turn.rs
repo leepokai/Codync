@@ -589,6 +589,7 @@ impl Actor {
         self.seg = Seg::None;
         self.tools.clear();
         self.scripts.clear();
+        self.allowed.clear();
         self.first_call = None;
         self.subagents.clear();
         self.plan_entry = None;

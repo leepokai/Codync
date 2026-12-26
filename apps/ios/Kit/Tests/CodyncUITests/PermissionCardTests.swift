@@ -107,18 +107,73 @@ import Testing
         #expect(Request.ownTitle(data) == "List the folder")
     }
 
-    @Test func settledRunsFoldOnlyForTheSameNamedOption() {
-        #expect(Request.ending(entry(answered("session"))) == Request.ending(entry(answered("session"))))
-        #expect(Request.ending(entry(answered("session"))) != Request.ending(entry(answered("forever"))))
-        #expect(Request.ending(entry(answered("session", status: "pending"))) == nil)
+    private func permission(_ n: Int, _ data: EntryData) -> Entry {
+        Entry(id: "p\(n)", seq: Int64(n), botId: "b1", rev: 1, kind: "permission", turn: 1, data: data, createdAt: Int64(n), updatedAt: Int64(n))
     }
 
-    @Test func aCardAskedAgainDoesntFoldWithAPlainlyExpiredOne() {
-        var expired = EntryData()
-        expired.status = "expired"
-        var again = expired
-        again.askedAgain = true
-        #expect(Request.ending(entry(again)) != Request.ending(entry(expired)))
-        #expect(Request.outcome(again) == L10n.tr("Asked again below"))
+    private func ran(_ selected: String = "once", _ change: (inout EntryData) -> Void = { _ in }) -> EntryData {
+        var data = answered(selected)
+        data.command = "npm test"
+        change(&data)
+        return data
+    }
+
+    /// Requests fold only while nothing stands between them, however each ended; one that still waits stays a card.
+    @Test func onlyNeighbouringSettledRequestsFold() {
+        var words = EntryData()
+        words.text = "Done"
+        words.final = true
+        let reply = Entry(id: "a", seq: 3, botId: "b1", rev: 1, kind: "agent", turn: 1, data: words, createdAt: 3, updatedAt: 3)
+        let items = ChatItem.build([permission(1, ran()), permission(2, ran("deny")), reply, permission(4, ran()), permission(5, answered("", status: "pending"))])
+        let runs = items.compactMap { item -> [String]? in if case .requests(let run) = item.kind { run.map(\.id) } else { nil } }
+        #expect(runs == [["p1", "p2"]])
+        #expect(items.map(\.id).suffix(3) == ["a", "p4", "p5"])
+    }
+
+    @Test func aRunSaysHowManyRanAndWhatStandsOut() {
+        func words(_ all: EntryData...) -> [String] {
+            let run = Request.run(all.enumerated().map { permission($0, $1) })
+            return [run.title] + run.ends.map(\.text)
+        }
+        func fill(_ text: String, _ count: Int) -> String { L10n.fill(L10n.tr(text), ["count": "\(count)"]) }
+        #expect(words(ran(), ran()) == [fill("Ran {count} commands", 2)])
+        #expect(words(ran(), ran { $0.failed = true }, ran("deny"), ran("never")) == [fill("Ran {count} commands", 2), fill("{count} failed", 1), fill("{count} denied", 2)])
+        #expect(words(ran(), ran("deny")) == [L10n.tr("Ran 1 command"), fill("{count} denied", 1)])
+        #expect(words(ran(), ran { $0.command = nil }) == [fill("Used {count} tools", 2)])
+        #expect(words(ran { $0.status = "expired" }, ran { $0.status = "cancelled" }) == [fill("{count} tool requests", 2), fill("{count} cancelled", 1), fill("{count} expired", 1)])
+    }
+
+    @Test func aRequestsOwnTextThatIsTheAgentsNoteShowsOnce() {
+        let text = { (detail: String, kind: String) in
+            Request.text(ran { $0.detail = detail; $0.summary = RequestSummary(kind: kind, text: "Run the tests") })
+        }
+        #expect(text("Run the tests", "note") == nil)
+        #expect(text("It needs the network", "note") == "It needs the network")
+        #expect(text("Run the tests", "code") == "Run the tests")
+    }
+
+    @Test func theHostsSentencesReadInTheAppsLanguageHoweverFewTheirWords() {
+        let inChinese = { (text: String) in Request.sentence(text) { L10n.tr($0, preference: .zh) } }
+        #expect(["Edit notes.md", "Read docs.example.com", "Delete notes.md", "Change 3 files"].map(inChinese)
+            == ["编辑 notes.md", "读取 docs.example.com", "删除 notes.md", "改了 3 个文件"])
+    }
+
+    @Test func aRequestSaysWhatItDidAndStandsOutOnlyWhenItIsntAllowedOnceAndDone() {
+        #expect(Request.state(ran()) == nil)
+        #expect(Request.state(ran { $0.failed = true }) == .failed)
+        #expect(Request.state(ran("session")) == .always)
+        #expect(Request.state(ran("deny")) == .denied)
+        #expect(Request.words(ran { $0.summary = RequestSummary(kind: "note", text: "Run the tests") }).name == "Run the tests")
+        #expect(Request.words(ran { $0.summary = RequestSummary(kind: "phrase", text: "Edit notes.md") }).name == Request.sentence("Edit notes.md"))
+        #expect(Request.words(ran { $0.summary = RequestSummary(kind: "code", text: "npm test") }).literal)
+        #expect(Request.words(ran { $0.title = "`ls -la`" }).name == "ls -la")
+    }
+
+    @Test func anOpenedRequestSaysHowFarItsAnswerReaches() {
+        #expect(Request.ending(ran()) == L10n.tr("Allowed"))
+        #expect(Request.ending(ran("deny")) == L10n.tr("Denied"))
+        #expect(Request.ending(ran("session")) == "Always allow `create_issue`")
+        #expect(Request.ending(ran { $0.status = "expired" }) == L10n.tr("Expired"))
+        #expect(Request.ending(ran { $0.status = "expired"; $0.askedAgain = true }) == L10n.tr("Asked again below"))
     }
 }

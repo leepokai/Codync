@@ -1,6 +1,7 @@
 //! What an approval card shows of the request it asks about: all of it, each thing once. The user answers on what the
 //! card says, so nothing is left out unless it is past [`tool_input::MAX_CARD`], and then the card says how much.
 
+use super::request_summary;
 use super::script_call::{self, Scripts};
 use super::tool_entry::{calls, merge_tool_content};
 use super::tool_input;
@@ -19,6 +20,7 @@ pub(crate) fn card(permission: &Permission, title: &str, cwd: &str, held: Access
     let mut card = permission_card(&asked, action.unwrap_or(title), cwd, held);
     let cut = complete(&mut card, &asked.tool, None);
     let in_script = script_call::complete(&mut card, &asked, scripts, None);
+    request_summary::write(&mut card);
     (card, cut || in_script.is_some_and(|(_, cut)| cut))
 }
 

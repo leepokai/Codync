@@ -252,6 +252,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                             is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entry, item.link, around, store)
                             is ChatItem.Talks -> MoreTalks(bot.id, item.entries, around, store)
                             is ChatItem.Steps -> StepsLine(item.entries)
+                            is ChatItem.Requests -> RequestRun(item.entries, state.hostName)
                         }
                     }
                 }

@@ -47,8 +47,7 @@ test('a waiting approval card shows the whole command and the whole change, and 
 
     await card.getByRole('button', { name: 'Allow' }).click()
     await expect(page.locator('.chat-row', { hasText: 'Answered: allow' })).toBeVisible()
-    // Answered, the short answer stands whole beside the long command where the window is narrowest, and the line opens
-    // to the same.
+    // Answered, its line fits where the window is narrowest, and opens to the same.
     await setViewport(cdp, 688, 900)
     await expect.poll(() => textProblems(page, '.request-line')).toEqual([])
     await page.locator('.request-line').last().click()

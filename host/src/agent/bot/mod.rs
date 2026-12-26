@@ -51,6 +51,7 @@ mod own_tool;
 mod queue;
 mod rebase;
 mod recall;
+mod request_summary;
 mod rewind;
 mod script_call;
 pub(crate) use script_call::Scripts;
@@ -208,6 +209,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         seg: Seg::None,
         tools: HashMap::new(),
         scripts: Scripts::default(),
+        allowed: HashMap::new(),
         first_call: None,
         subagents: HashMap::new(),
         detached_before: None,
@@ -476,6 +478,14 @@ enum Seg {
     },
 }
 
+/// A call the user allowed, until it ends.
+struct Allowed {
+    /// The entry of the card that asked.
+    card: String,
+    /// The end of what the call has returned since ([`request_summary::end`]).
+    end: String,
+}
+
 #[derive(codync_handoff_derive::Handoff)]
 struct Actor {
     #[handoff(derived = "this process's")]
@@ -651,6 +661,9 @@ struct Actor {
     tools: HashMap<String, String>,
     #[handoff(derived = "not handed over: a card that lacks its script then says it doesn't show all of it")]
     scripts: Scripts,
+    /// The cards the user allowed this turn, by the call each let through: one that fails says so on its card.
+    #[handoff(derived = "not handed over: a call that fails after the restart says so in its step alone")]
+    allowed: HashMap<String, Allowed>,
     /// The running turn's first model call, from an agent that tells each.
     #[handoff(derived = "not handed over: without it, a turn taken over shows nothing of its cache")]
     first_call: Option<codync_agent::events::ModelCall>,
@@ -1327,6 +1340,7 @@ for line in sys.stdin:
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
             scripts: super::Scripts::default(),
+            allowed: std::collections::HashMap::new(),
             first_call: None,
             subagents: std::collections::HashMap::new(),
             detached_before: None,

@@ -24,7 +24,7 @@ onFlowComplete:
     timeout: 60000
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:
-    visible: "The agent doesn't say which action in this script(.|\n)*"
+    visible: "(?s)The agent doesn't say which action in this script.*"
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: script-untold
@@ -32,10 +32,8 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "rm old-notes.txt"
     timeout: 20000
-# The answered card above keeps its note, and a tall phone still shows it.
-- assertNotVisible:
-    text: "The agent doesn't say which action in this script(.|\n)*"
-    below: "rm old-notes.txt"
+# The answered card above folded to a line, which has no note.
+- assertNotVisible: "(?s)The agent doesn't say which action in this script.*"
 - waitForAnimationToEnd
 - takeScreenshot: script-told
 - tapOn: "Reject"
@@ -51,9 +49,9 @@ onFlowComplete:
     visible: "Scroll to see all of it"
     timeout: 20000
 - assertVisible:
-    text: "The agent doesn't say which action in this script(.|\n)*"
+    text: "(?s)The agent doesn't say which action in this script.*"
     below: "Scroll to see all of it"
-- assertNotVisible: "(.|\n)*doesn't show the whole script(.|\n)*"
+- assertNotVisible: "(?s).*doesn't show the whole script.*"
 - waitForAnimationToEnd
 - takeScreenshot: script-long
 - tapOn:

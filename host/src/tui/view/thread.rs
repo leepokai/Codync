@@ -18,7 +18,7 @@ use super::set_cursor;
 use super::step::{push_nested, thread_user_step};
 use super::style::theme;
 use super::time::elapsed;
-use super::transcript::{shared_entry_lines, thread_capsule_lines, thread_talks_lines};
+use super::transcript::{shared_entry_lines, thread_capsule_lines, thread_request_lines, thread_talks_lines};
 use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
 use crate::usage::{Level, Ring};
@@ -346,6 +346,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
                 let opens = e.artifact().is_some();
                 Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
             }
+            Some(ThreadItem::Requests(..)) => Keys::Picked { opens: true, saves: false },
             Some(_) => Keys::Conversation,
             None => Keys::Reading { lines: items.iter().any(|item| item.pick().is_some()) },
         }
@@ -421,6 +422,7 @@ fn detail_lines(
         // As the chat draws them: what it put there, its conversations, and a plan thread's own card.
         let lines = match item {
             ThreadItem::Shared(e, b) => shared_entry_lines(app, b, e, sends_now.as_deref(), width),
+            ThreadItem::Requests(run, b) => thread_request_lines(app, b, run, width),
             ThreadItem::Conversation(e) => thread_capsule_lines(app, &s.bot, e, width),
             ThreadItem::Talks(talks) => thread_talks_lines(*talks, width),
             ThreadItem::Own(e, depth) => {

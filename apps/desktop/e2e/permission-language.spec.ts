@@ -27,10 +27,11 @@ test('an approval card reads in the app language, its answers and outcome in the
     await expect(card.locator('.approval-answer .decision-option-label')).toHaveText(['Allow', 'Always', 'Reject'])
 
     await card.getByRole('button', { name: 'Reject' }).click()
-    // Answered, the card folds to its quiet line, ending in the answer the agent named.
+    // Answered, the card folds to its quiet line, which says what it asked and how it ended in the app's language.
     const line = page.locator('.request-line').last()
-    await expect(line).toContainText('Reject')
-    await expect(line).not.toContainText('已拒绝')
+    await expect(line).toContainText('编辑 a.txt')
+    await expect(line).toContainText('已拒绝')
+    await expect(line).not.toContainText('Reject')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await page.evaluate(() => localStorage.removeItem('appLanguage'))

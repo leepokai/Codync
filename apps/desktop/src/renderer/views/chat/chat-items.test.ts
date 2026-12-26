@@ -92,6 +92,18 @@ test('every round has a capsule of its own; talks in a row that brought nothing 
   assert.deepEqual(shape([talk(over), talk({ state: 'waiting' }), talk({ state: 'done', work: true }), talk(over)]), [1, 'conversation', 'conversation', 1])
 })
 
+test('answered approvals fold only with their neighbours, however they ended; a capsule or a message ends the run', () => {
+  const card = (status: string, selected?: string) =>
+    ({ ...notice('', ''), kind: 'permission', data: { status, selected, options: [{ optionId: 'a', kind: 'allow_once' }, { optionId: 'r', kind: 'reject_once' }] } }) as unknown as Entry
+  const capsule = notice('Review it', '', { conversation: { id: 'dex', name: 'Dex', state: 'waiting' } })
+  const says = { ...notice('Done', ''), kind: 'agent', data: { text: 'Done', final: true } } as unknown as Entry
+  const kinds = (entries: Entry[]) => buildChat(entries).flatMap((item) => (item.kind === 'separator' ? [] : [item.kind === 'requests' ? item.entries.length : item.kind]))
+  assert.deepEqual(kinds([card('answered', 'a'), card('answered', 'r'), card('expired')]), [3])
+  assert.deepEqual(kinds([card('answered', 'a'), capsule, card('answered', 'a'), card('answered', 'a'), says, card('answered', 'a')]), ['entry', 'conversation', 2, 'entry', 'entry'])
+  assert.deepEqual(kinds([card('answered', 'a'), card('pending')]), ['entry', 'entry'], 'one that waits stays a card')
+  assert.deepEqual(kinds([card('answered', 'a'), notice('', '', { conversation: { id: 'dex', name: 'Dex', state: 'answered' } }), card('answered', 'a')]), ['entry', 'talks', 'entry'], 'folded talks end the run too')
+})
+
 test('a chat and a thread of one bot asking in a row each get their own name over them', () => {
   const says = (author: string, taskId?: string) => {
     seq += 1

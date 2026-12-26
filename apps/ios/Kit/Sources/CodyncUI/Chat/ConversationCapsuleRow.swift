@@ -19,7 +19,7 @@ struct ConversationCapsuleRow: View {
     var body: some View {
         let page = link.id.flatMap(model.bot)
         let inPlace = page == nil ? link.words : nil
-        VStack(spacing: Space.s10) {
+        VStack(alignment: .leading, spacing: Space.s10) {
             Button { tap(page) } label: { label(ConversationCapsule(link, page: page), opensPage: page != nil, unfolds: inPlace != nil) }
                 .buttonStyle(PressScale())
                 .disabled(page == nil && inPlace == nil)
@@ -31,8 +31,10 @@ struct ConversationCapsuleRow: View {
                     .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Space.s6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // On the left edge and at the step of the requests' lines around it.
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s2)
     }
 
     private func tap(_ page: Bot?) {
@@ -168,7 +170,7 @@ struct MoreTalks: View {
     var body: some View {
         let count = entries.count
         FoldLine(label: count == 1 ? L10n.tr("1 more talk") : L10n.fill(L10n.tr("{count} more talks"), ["count": "\(count)"]),
-                 opened: .conversationUnfolded(.talks, count: count)) {
+                 opened: .conversationUnfolded(.talks, count: count), leading: true) {
             ForEach(entries) { entry in
                 if let link = entry.conversationLink {
                     ConversationCapsuleRow(owner: owner, link: link, anchor: entry.data.conversationAnchor, open: open)

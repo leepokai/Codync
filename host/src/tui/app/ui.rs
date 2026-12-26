@@ -652,6 +652,8 @@ pub enum Click {
     Steps,
     /// A conversation's capsule, by its entry.
     Capsule(String),
+    /// The line of answered requests that starts with this one.
+    Requests(String),
     /// A line that stands for `count` rows it opens in place, by what `App::opened` has it under.
     Fold {
         id: String,

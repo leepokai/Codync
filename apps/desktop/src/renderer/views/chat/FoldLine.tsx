@@ -5,7 +5,7 @@ import { Action } from '../../components/Primitives'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 
-/** One quiet line that stands for the rows it opens in place: centered, or under the message it belongs to (`leading`). */
+/** One quiet line that stands for the rows it opens in place: centered, or at the left edge (`leading`): under the message it belongs to, among what the agent did. */
 export function FoldLine({ label, leading = false, onOpen, children }: { label: string; leading?: boolean; onOpen: () => void; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (

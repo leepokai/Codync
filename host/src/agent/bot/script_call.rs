@@ -190,6 +190,7 @@ mod tests {
         assert_eq!(card["arguments"], json!({"code": CODE}));
         assert_eq!((&card["title"], &card["command"]), (&json!("execute"), &Value::Null), "no call is guessed");
         assert_eq!(card["note"], format!("{UNTOLD}\n{ALWAYS}"));
+        assert_eq!(card["summary"], Value::Null, "nor on the line it folds to once answered");
         assert_eq!(card["options"].as_array().map(Vec::len), Some(2), "the agent's own answers stay");
         let reads = asks(&json!({"locations": [{"path": "/srv/other/.env"}]}));
         assert_eq!(reads["detail"], "/srv/other/.env", "the file the request names");
@@ -250,6 +251,7 @@ mod tests {
         let own = asks(&json!({"toolCallId": "per_1", "name": "shell", "title": "shell",
             "rawInput": {"command": "ls"}, "_meta": {"opencode/parent-tool-call": "call_1"}}));
         assert_eq!((&own["command"], &own["toolKind"]), (&json!("ls"), &json!("execute")));
+        assert_eq!(own["summary"]["text"], "ls", "the line it folds to once answered is the call's too");
     }
 
     #[test]

@@ -103,7 +103,7 @@ fn state(status: &Value, work: bool) -> &'static str {
         Some("queued" | "sent") => "waiting",
         Some("completed") if work => "done",
         Some("completed") => "answered",
-        Some("cancelled") if work => "stopped",
+        Some("cancelled") => "stopped",
         _ => "failed",
     }
 }
@@ -124,15 +124,17 @@ fn states(tx: &Transaction<'_>) -> Result<()> {
         {
             request.insert("state".into(), state(&status, false).into());
         }
-        // What a thread was told brought it something: its bot's words, which nobody answers, or an answer.
+        // What a thread was told brought it something: an answer, which opens at the message it answers, or its bot's
+        // words, which nobody answers and which open at their copy on the page, if they say where. That host called both
+        // `incoming`.
         let told = data["from"] == "host";
+        let answers = data["conversationAnchor"].as_str().is_some_and(|at| !at.starts_with("exchange:"));
         if let Some(to) = data["conversation"].as_object_mut() {
             let handed_out = to.get("lead").is_some_and(|lead| lead == "handedOut");
-            let by_its_bot = told && to.get("incoming").is_some_and(|incoming| incoming == true);
             if told {
                 to.insert("brought".into(), true.into());
             }
-            if let Some(status) = to.remove("status").filter(|_| !by_its_bot) {
+            if let Some(status) = to.remove("status").filter(|_| !told || answers) {
                 to.insert("state".into(), state(&status, handed_out).into());
             }
             to.remove("lead");

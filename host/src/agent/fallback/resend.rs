@@ -214,11 +214,16 @@ fn waiting(store: &Store) -> impl Iterator<Item = (String, Pending)> + '_ {
 }
 
 /// Every waiting turn, armed again (at the host's start). A login that refused one still counts as refused: its own
-/// check may say signed in all the same (`backends::note_prompt_refused`), which would send the turn to fail again.
+/// check may say signed in all the same (`backends::note_prompt_refused`), which would send the turn to fail again. One
+/// its bot's chain has left since can't send it, so nothing is said of that.
 pub fn arm_all(hub: &Arc<Hub>) {
     for (bot, pending) in waiting(&hub.store) {
-        for (login, _) in pending.sign_ins.iter().filter(|(_, why)| **why == SignIn::Refused) {
-            let id = super::login::login_profile(login).unwrap_or_else(|| super::login::backend_of(login));
+        let row = hub.store.bot(&bot).ok().flatten();
+        for login in row.iter().flat_map(|row| super::logins(&row.config)) {
+            if pending.sign_ins.get(&login) != Some(&SignIn::Refused) {
+                continue;
+            }
+            let id = super::login::login_profile(&login).unwrap_or_else(|| super::login::backend_of(&login));
             codync_agent::backends::note_prompt_refused(id);
         }
         arm(hub, bot, pending);
@@ -279,11 +284,14 @@ fn take(store: &Store, bot: &str, goes: impl Fn(&Pending) -> bool) -> Option<Pen
 }
 
 /// A login (those `is` picks out) is signed in: every turn that needed that (`Pending::sign_ins`) goes out now, since
-/// that agent can answer it.
+/// that agent can answer it. One whose bot's chain has left that login keeps waiting, no longer refused by it.
 pub fn signed_in(hub: &Hub, is: impl Fn(&str) -> bool + Copy) {
     for (bot, _) in waiting(&hub.store) {
-        // Its chain may have changed since a login refused it.
-        let Some(row) = hub.store.bot(&bot).ok().flatten().filter(|row| super::uses(&row.config, is)) else { continue };
+        let Some(row) = hub.store.bot(&bot).ok().flatten() else { continue };
+        if !super::uses(&row.config, is) {
+            change_sign_ins(&hub.store, &bot, |all| all.retain(|login, why| !is(login) || *why != SignIn::Refused));
+            continue;
+        }
         let needed = |pending: &Pending| pending.sign_ins.keys().any(|login| is(login));
         let Some(pending) = take(&hub.store, &bot, needed) else { continue };
         let given = pending.sign_ins.iter().any(|(login, why)| is(login) && *why == SignIn::Given);
@@ -302,22 +310,29 @@ pub fn given_keys(hub: &Hub, is: impl Fn(&str) -> bool) {
         if logins.is_empty() {
             continue;
         }
-        if let Err(error) = note_given(&hub.store, &bot, &logins) {
-            tracing::warn!(bot, error = format!("{error:#}"), "couldn't note a sign-in for a waiting turn");
-        }
+        change_sign_ins(&hub.store, &bot, |all| {
+            all.extend(logins.iter().map(|login| (login.clone(), SignIn::Given)));
+        });
     }
 }
 
-fn note_given(store: &Store, bot: &str, logins: &[String]) -> Result<()> {
+/// Changes which logins send `bot`'s waiting turn early, if one still waits; what else is written meanwhile stays.
+fn change_sign_ins(store: &Store, bot: &str, change: impl Fn(&mut BTreeMap<String, SignIn>)) {
     let key = key(bot);
-    while let Some(row) = store.kv_get(&key) {
-        let mut pending: Pending = serde_json::from_str(&row)?;
-        pending.sign_ins.extend(logins.iter().map(|login| (login.clone(), SignIn::Given)));
-        if store.kv_replace(&key, &row, &serde_json::to_string(&pending)?)? {
-            break;
+    let changed = || -> Result<()> {
+        while let Some(row) = store.kv_get(&key) {
+            let mut pending: Pending = serde_json::from_str(&row)?;
+            let before = pending.sign_ins.clone();
+            change(&mut pending.sign_ins);
+            if pending.sign_ins == before || store.kv_replace(&key, &row, &serde_json::to_string(&pending)?)? {
+                break;
+            }
         }
+        Ok(())
+    };
+    if let Err(error) = changed() {
+        tracing::warn!(bot, error = format!("{error:#}"), "couldn't note a sign-in for a waiting turn");
     }
-    Ok(())
 }
 
 /// A turn just taken (`take`) goes out, reported as `sent`: its messages go out again, as they were. A thread whose task
@@ -461,6 +476,37 @@ mod tests {
         let hub = limited(true);
         look(&hub);
         assert!(!waits(&hub.store, "b"), "it was refused as signed out");
+    }
+
+    /// Whether login profile `profile`'s own check, which says signed in, reads signed out over a refused prompt.
+    fn reads_refused(profile: &str) -> bool {
+        codync_agent::backends::apply_prompt_refusal(profile, Some(true)) == Some(false)
+    }
+
+    #[tokio::test]
+    async fn a_login_the_chain_left_is_not_refused_again_by_a_restart() {
+        let hub = limited(false);
+        let mut waits_on = saved(&hub.store, "b").expect("it waits");
+        for login in ["codex#profile-kept-1682", "codex#profile-left-1682"] {
+            waits_on.sign_ins.insert(login.to_owned(), SignIn::Refused);
+        }
+        hub.store.kv_set_json(&key("b"), &waits_on).expect("saved");
+        let on = |profile: &str| {
+            let mut cfg = hub.store.bot("b").expect("read").expect("a bot").config;
+            cfg.login_profile = Some(profile.to_owned());
+            hub.store.save_bot(&cfg).expect("saved");
+        };
+        on("kept-1682");
+        arm_all(&hub);
+        assert!(reads_refused("kept-1682"), "the chain still uses it");
+        assert!(!reads_refused("left-1682"), "the chain left it");
+
+        // Signed in to while the chain was without it, then back in the chain.
+        super::super::signed_in(&hub, "codex", Some("left-1682"));
+        assert!(waits(&hub.store, "b"), "a login the chain left doesn't send its turn");
+        on("left-1682");
+        arm_all(&hub);
+        assert!(!reads_refused("left-1682"), "it was found signed in since");
     }
 
     #[test]

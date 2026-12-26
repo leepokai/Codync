@@ -245,15 +245,14 @@ fn is_plain_folder(folder: &str) -> bool {
 
 /// What another computer says it allows, with only the folders that are plain paths, and how many were left out.
 fn allowed_of(given: &Value) -> (Option<Allowed>, usize) {
-    let mut allowed: Option<Allowed> = serde_json::from_value(given.clone()).ok().flatten();
-    let folders = allowed.as_mut().map(|a| &mut a.folders);
-    let dropped = folders.map_or(0, |folders| {
-        let given = folders.len();
-        folders.retain(|f| is_plain_folder(f));
-        folders.truncate(super::grants::MAX_FOLDERS);
-        given - folders.len()
-    });
-    (allowed, dropped)
+    let Some(mut allowed) = serde_json::from_value::<Option<Allowed>>(given.clone()).ok().flatten() else {
+        return (None, 0);
+    };
+    let named = allowed.folders.len();
+    allowed.folders.retain(|f| is_plain_folder(f));
+    allowed.folders.truncate(super::grants::MAX_FOLDERS);
+    let dropped = named - allowed.folders.len();
+    (Some(allowed), dropped)
 }
 
 /// A system's name or a version, as another computer gives it; empty when it is neither.

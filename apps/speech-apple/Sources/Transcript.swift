@@ -42,4 +42,18 @@ extension String {
         if said.isEmpty { return self }
         return last?.isWhitespace == true ? self + said : self + " " + said
     }
+
+    /// This text going on with `said` in the same sentence: one space between, but none beside Chinese or Japanese, where
+    /// the recognizers write none either.
+    func continued(with said: String) -> String {
+        guard let end = last, let start = said.first, end.isUnspaced || start.isUnspaced else { return joined(with: said) }
+        return self + said
+    }
+}
+
+extension Character {
+    /// Chinese or Japanese, or their punctuation.
+    fileprivate var isUnspaced: Bool {
+        ("\u{2E80}"..."\u{9FFF}").contains(self) || ("\u{FF00}"..."\u{FFEF}").contains(self)
+    }
 }

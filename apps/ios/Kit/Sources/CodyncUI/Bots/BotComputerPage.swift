@@ -30,15 +30,16 @@ struct BotComputerPage: View {
     private var header: some View {
         HStack(spacing: Space.s8) {
             ComputerBadge(model.computer, size: 20)
-            Text(model.hostName)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.text)
-                .lineLimit(1)
-            Spacer(minLength: Space.s8)
-            Text(L10n.tr(model.connectionLabel))
-                .font(.subheadline)
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
+            WordsRow {
+                Text(model.hostName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+            } beside: {
+                Text(L10n.tr(model.connectionLabel))
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.secondary)
+            }
         }
     }
 }

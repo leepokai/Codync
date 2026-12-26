@@ -35,6 +35,7 @@ rules (which control, which menu) are in [UI conventions](ui-conventions.md).
 | Needs you | `warning` / `attention` (amber): the status mark only, never a fill or a whole line. The words Find matched are the one amber ground (`find-match`) |
 | Error, destructive | `danger` (red): error text only. `danger-fill` is the ground of a destructive confirm button and, on the phones, of what ends a call or a turn at once: one red in both themes, on which white words read. `danger-tint` lies behind an error in the conversation, nowhere else |
 | What must not follow the theme | `white`, `black`, `shade`: paper under a QR code or a web page, a knob, a screen and what lies on a picture |
+| Glass over a page with colors of its own | `glass`: [glass over a page](visual-language/glass-over-a-page.md) |
 | Identity | the bot's own color, on its avatar only; an agent's brand colors, on its logo only ([agent logos](#agent-logos)) |
 
 No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients (an agent's own logo excepted), no status dots beside every row, no
@@ -76,8 +77,9 @@ The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled 
 | Where nothing larger fits: a widget's notes, a badge, a tab's title | `mini` (10; desktop `--badge-text`) | regular; a title medium |
 
 A phone's widgets, Live Activities and the bar over a chat have a size of their own, so their words are the same styles
-at the default text size, whatever size the reader has set (iPhone `.fixedTextSize()`).
+at the default text size, whatever size the reader has set (iPhone `.fixedTextSize()`, Android `FixedTextSize`).
 
+- **A text never leaves its box**: it wraps, or ends in "…" ([which does what](visual-language/text-that-fits.md)).
 - Weight and ink do the hierarchy; size steps stay small. Never bold body text for emphasis inside UI.
 - **Monospace only for literal machine text** (a command, a path, a tool name, a key), in `secondary`; when it is a
   quote of what is asked, it sits in a well (`field`, `radius-s`, 8 × 10 padding).
@@ -114,7 +116,8 @@ Every padding, margin and gap is a step of one scale. A step is named by its val
   about 48 pt past it, never a linear ramp or a short fade, which read as a hard band (desktop: `.scroll-edge` /
   `.scroll-edges` in `components/controls.css`, placed by the shared page frame,
   [pages](../guides/desktop-styles.md#pages); Android: `ScrollEdge` in the
-  `design` module; iOS: the system's soft scroll edge, and the model picker's `ScrollEdges`).
+  `design` module; iOS: the system's soft scroll edge, and the model picker's `ScrollEdges`). Over an artifact's page the
+  phones put more of the ground there: [the header](visual-language/glass-over-a-page.md#the-header).
 
 ## Shape
 
@@ -195,29 +198,33 @@ across the whole chat. A sign-in's card stays a small form, up to 400.
 
 A pill 28 tall, `field` fill, no line, at the transcript's left edge: the one row that stands for what two sides said to each
 other ([contents](../features/conversations.md#capsule)). Words in `footnote`, `secondary`; the other side's name
-semibold in `text`, and after it, once they settled, what it was about in `text`. Working is the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
+semibold in `text`, and after it what the round is about in `text`. Waiting is a word and the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
 Held below Allow, the level is there too, a symbol and a word in `secondary`: `checkmark.shield` Auto, `hand.raised` Ask.
 Allow is the normal level, so a view that only shows the level leaves it out; one where it is chosen lists it. The capsule
-is always one line with nothing under it: too long, what it was about is cut first, then the name, never how it
-stands, the level or the chevron. The chevron is `chevron.right`; `chevron.down`, which flips, where the
-[card](#the-conclusion-card) opens in place. In the conversation's header the same capsule is larger. It is
+is always one line with nothing under it: too long, the topic is cut first, then the name, never how it
+stands, the level or the chevron. The chevron is `chevron.right`; `chevron.down`, which flips, where what came of it
+opens in place. Folded talks are one quiet line, `footnote` in `secondary`, whose `chevron.right`
+turns down as they open under it. In the conversation's header the same capsule is larger. It is
 not the [command capsule](#slash-commands), which is smaller and stands in text.
 
 ## The conclusion card
 
-What an exchange came to, under the message it ended with ([contents](../features/conversations.md#conclusion-cards)): a
-block as wide as the column, `field` fill, no line, `radius-l` with 14 of padding on the desktop and 16 on the phones; 10
-above it, about 26 to the next message, so it belongs to the one above.
+What a side handed on ([contents](../features/conversations/records.md#where-it-shows)): a
+block as wide as the column, `field` fill, no line, `radius-l` with 14 of padding on the desktop and 16 on the phones.
 
-- **Title**: `checkmark.circle` at 16 in `text` (`exclamationmark.triangle.fill` in `danger` when the work failed), 8 of
-  space, and what it was about in `headline`, wrapping rather than cut.
-- **Under it**, 2 down, a `footnote` line in `secondary` that wraps between its parts: whose conclusion it is, then, below
-  Allow, the level's symbol with whose words they are and at what level.
+- **Title**: `checkmark.circle` at 16 in `text`, 8 of space, and **Conclusion** in `headline`.
+- **Under it**, 2 down, a `footnote` line in `secondary` that wraps: **→** and whose chat or thread it went to, then, below
+  Allow, the level's symbol and word.
 - **The words**, 10 down, as a message's: same size, same Markdown. A long one folds like a message, with
   **Show more** at its foot.
-- **A second side** follows after 16 with its own line and words, under the one title.
 
-The terminal draws it on the `band` fill, the title bold after `✓` (`×` in red), the rest indented to it.
+The terminal draws it on the `band` fill, the title bold after `✓`, the rest indented.
+
+## The round divider
+
+Where a [round](../features/conversations.md#rounds) of a page begins: a hairline on each side of its topic (`footnote`
+semibold, `text`), its state and, below Allow, its level. A line like that of folded talks opens the
+records it began with.
 
 ## Slash commands
 

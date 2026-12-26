@@ -2,7 +2,6 @@ package com.codync.android
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.codync.android.core.Bot
 import com.codync.android.core.WorkTask

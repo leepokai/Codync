@@ -1,7 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { join, resolve } from 'node:path'
-import { fixtureCommand } from './fixture-command.ts'
-import { api, attach } from './sandbox.ts'
+import { api, artifactBot, attach } from './sandbox.ts'
 
 /** How many of the bot's turns have ended with its final `Done.`. */
 async function turnsDone(page: Page, botId: string) {
@@ -16,10 +14,7 @@ test('a quiet artifact update shows no new card and the card opens the new versi
   const name = `Artifact quiet ${Date.now()}`
   let botId: string | undefined
   try {
-    const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
-    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
-    })
+    const bot = await artifactBot(page, name)
     botId = bot.id
     await page.locator('.roster-row', { hasText: name }).click()
     await api(page, 'send', { botId, text: 'quiet-new' })

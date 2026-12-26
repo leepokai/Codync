@@ -16,7 +16,9 @@ The same setting turns on `pre-push`, which refuses a push to an open pull reque
 
 A commit takes seconds. The hook runs `tools/repo-lint.mjs --staged` (the repository rules, on the files the commit
 changes as the index holds them, invisible or bidi Unicode and secret files such as `.env` or private keys among
-them), `tools/check-pins.py --offline --staged` when the commit changes `apps/project.yml`, a `Package.swift`,
+them; a commit that changes a phone app or an interface catalog also has [the texts](../localization.md#what-is-checked) of the
+whole app read; on a branch of 1,000 changed lines of code or more it also prints [how many it has](../after-code-change/splitting.md#when-you-hear-about-it),
+which refuses nothing), `tools/check-pins.py --offline --staged` when the commit changes `apps/project.yml`, a `Package.swift`,
 a `Package.resolved` or `tools/swift-plugins.json` (the Swift pins agree, read from the staged copies: [Swift packages](../dependency-updates.md#swift-packages-in-appsprojectyml))
 and, when the commit changes Rust under `host/`, `cargo fmt --all --check` there (on the files as they are on
 disk). Then the [security scanners](../security-check.md#tools) on the staged changes only: `gitleaks` on the staged
@@ -28,7 +30,7 @@ asset folders, on any branch, in about a tenth of a second ([screenshots](../aft
 
 Everything else runs in CI on the pull request into `dev`: clippy, tests and builds. Locally, run only the tests of
 what you're changing. Each part has its workflow in `.github/workflows/`, picked by the paths the PR touches:
-`host.yml`, `release-desktop.yml` (desktop typecheck, lint, tests and the `tr()` catalog check), `android.yml`,
+`host.yml`, `release-desktop.yml` (desktop typecheck, lint and tests, the [interface catalogs'](../localization.md#what-is-checked) among them), `android.yml`,
 `android-e2e.yml` (the Android instrumented suite and every Maestro flow on emulators), `cloud.yml` (cloud, relay, private-relay, discord), `screen-linux.yml`,
 `screen-macos.yml`, `speech-macos.yml`, `desktop-e2e.yml` (on Linux for a PR into `dev`, and on Windows when it touches Windows: [Windows in CI](../test-stack/desktop.md#windows-in-ci)); on a PR into `dev`, `android-e2e.yml`, `desktop-e2e.yml`, `agent-upstream.yml` and `host.yml`'s test suite (its `lint` job, formatting and clippy, runs on every push) run only on its [final run](../pr-loops.md#the-outer-loop-final-gate), once its reviews are settled; `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup), the macOS-only ones on the release PR into `main` alone ([macOS only on release PRs](../test-stack/ci-jobs.md#macos-only-on-release-pull-requests)); `repo-lint.yml`,
 `tool-tests.yml` (every `tools/` self-check, the agent workflows' included, ShellCheck on the git hooks, the user
@@ -36,7 +38,8 @@ manual, and on a PR into `main` the [length of the store notes](phone-releases.m
 Maestro flow on 5 simulators, the reconnect test), run only on the release PR into `main`, where `tools/pr-gate.py`
 requires them, and every night ([phones in CI](../test-stack/phones-in-ci.md), [why not on a PR into `dev`](../test-stack/ci-jobs.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev)). `host.yml` and `release-desktop.yml` also run for changes to the interface catalogs
 (`apps/ios/Kit/Sources/CodyncKit/Resources/Languages/`) and What's new announcements
-(`apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/`).
+(`apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/`), and `release-desktop.yml` and `desktop-e2e.yml` for the
+[artifact page script](../../features/artifacts/page-script.md).
 
 CI on a pull request: the host runs `cargo nextest run` with retries (a test that passes only on a
 retry shows as FLAKY), iOS Kit retries a failing test up to twice (in the same process, and with Xcode

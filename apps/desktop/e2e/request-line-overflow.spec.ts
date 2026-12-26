@@ -1,6 +1,7 @@
 import { test, expect, type Locator } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
+import { isCut } from '../src/renderer/lib/cut-text.ts'
 import { api, attach, rosterRow, setViewport } from './sandbox.ts'
 
 // A scripted agent that asks `ASK:N` folder trusts in a row, each answer named with a long unbroken path
@@ -8,19 +9,16 @@ import { api, attach, rosterRow, setViewport } from './sandbox.ts'
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/long_outcome_agent.py')
 
 /** Where a settled request's words and ending stop and its chevron starts, and whether anything runs out of the line. */
-const measure = (line: Locator) =>
-  line.evaluate((row) => {
-    const right = (selector: string) => row.querySelector(selector)!.getBoundingClientRect().right
-    const words = row.querySelector('.request-line-words')!
-    return {
-      wordsRight: right('.request-line-words'),
-      endLeft: row.querySelector('.request-line-end')!.getBoundingClientRect().left,
-      endRight: right('.request-line-end'),
-      chevronLeft: row.querySelector('.disclosure-chevron')!.getBoundingClientRect().left,
-      wordsCut: words.scrollWidth > words.clientWidth,
-      rowOverflows: row.scrollWidth > row.clientWidth,
-    }
-  })
+const measure = async (line: Locator) => ({
+  ...await line.evaluate((row) => ({
+    wordsRight: row.querySelector('.request-line-words')!.getBoundingClientRect().right,
+    endLeft: row.querySelector('.request-line-end')!.getBoundingClientRect().left,
+    endRight: row.querySelector('.request-line-end')!.getBoundingClientRect().right,
+    chevronLeft: row.querySelector('.disclosure-chevron')!.getBoundingClientRect().left,
+    rowOverflows: row.scrollWidth > row.clientWidth,
+  })),
+  wordsCut: await line.locator('.request-line-words').evaluate(isCut),
+})
 
 for (const { kind, asks } of [{ kind: 'single', asks: 1 }, { kind: 'grouped', asks: 2 }]) {
   test(`a ${kind} settled approval with long words and a long answer keeps its line and its caption inside the chat`, async () => {

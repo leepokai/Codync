@@ -180,7 +180,7 @@ async fn what_a_calls_voice_should_say_reaches_only_the_device_holding_it() {
 
 #[tokio::test]
 async fn an_alert_reaches_a_desktop_app_but_not_a_phone_which_gets_it_as_a_push() {
-    use crate::remote::push::AlertSource;
+    use crate::remote::push::{AlertSource, Words};
     let f = Fixture::new();
     let phone = Caller::Device { key: "phone".into(), scopes: vec![] };
     let desktop = Box::pin(events_stream(&f.hub, i64::MAX, None, &Caller::Local).unwrap());
@@ -194,8 +194,8 @@ async fn an_alert_reaches_a_desktop_app_but_not_a_phone_which_gets_it_as_a_push(
         &f.hub,
         &config("alert-muted", false),
         None,
-        "Muted",
-        "Not shown.",
+        Words::Theirs("Muted"),
+        Words::Theirs("Not shown."),
         kind,
         AlertSource::Reply,
         None,
@@ -204,8 +204,8 @@ async fn an_alert_reaches_a_desktop_app_but_not_a_phone_which_gets_it_as_a_push(
         &f.hub,
         &config("alert-on", true),
         None,
-        "Builder",
-        "All tests pass.",
+        Words::Theirs("Builder"),
+        Words::Theirs("All tests pass."),
         kind,
         AlertSource::Reply,
         None,
@@ -221,6 +221,6 @@ async fn an_alert_reaches_a_desktop_app_but_not_a_phone_which_gets_it_as_a_push(
         alerts.push(got);
     }
     let shown = json!({"botId": "alert-on", "kind": "done", "title": "Builder", "body": "All tests pass.",
-        "rings": ["all", "important"]});
+        "ours": [], "rings": ["all", "important"]});
     assert_eq!(alerts, [vec![shown], vec![]]);
 }

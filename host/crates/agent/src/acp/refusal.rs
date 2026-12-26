@@ -35,8 +35,9 @@ impl LimitKind {
 
 /// The words an adapter opens its streamed text (or `agy acp` error chunk) with when it stops on a limit, and the
 /// error kind each one is: an exhausted quota rests the agent until it resets, a rate limit only briefly.
-const LIMIT_TEXT: [(&str, LimitKind); 11] = [
+const LIMIT_TEXT: [(&str, LimitKind); 12] = [
     ("individual quota reached", LimitKind::UsageLimitExceeded),
+    ("third-party quota reached", LimitKind::UsageLimitExceeded),
     ("5-hour usage limit reached", LimitKind::UsageLimitExceeded),
     ("5-hour third-party usage limit reached", LimitKind::UsageLimitExceeded),
     ("usage limit reached", LimitKind::UsageLimitExceeded),
@@ -114,11 +115,16 @@ fn antigravity_warning_body<'a>(backend: &str, adapter: Option<&str>, chunk: &'a
     (!inner.is_empty() && !inner.contains(['\n', '\r'])).then_some(inner)
 }
 
+/// `agy` names each allowance it counts apart ("Individual", "Third-party", …) in one sentence, `<name> quota reached.`:
+/// any name counts here, since only its warning line is read, never a reply that mentions a quota.
 fn antigravity_limit_kind(body: &str) -> Option<LimitKind> {
     limit_kind_in_body(body).or_else(|| {
         let lower = body.to_ascii_lowercase();
-        (lower.contains("quota") && lower.contains("has already been exhausted"))
-            .then_some(LimitKind::UsageLimitExceeded)
+        let first_sentence = lower.split('.').next().unwrap_or_default().trim_end();
+        (first_sentence.ends_with("quota reached")
+            || first_sentence.ends_with("usage limit reached")
+            || (lower.contains("quota") && lower.contains("has already been exhausted")))
+        .then_some(LimitKind::UsageLimitExceeded)
     })
 }
 
@@ -328,6 +334,27 @@ mod tests {
         ));
         assert!(!antigravity_unrecognized_limit_chunk("antigravity", None, real));
         assert!(!antigravity_unrecognized_limit_chunk("antigravity", None, "\n⚠ File not found.\n"));
+    }
+
+    #[test]
+    fn antigravitys_quota_warning_is_a_usage_limit_whichever_allowance_ran_out() {
+        for (chunk, reset) in [
+            ("\n⚠ Third-party quota reached. Resets in 83h12m5s.\n", Some((83 * 3600 + 12 * 60 + 5) * 1000)),
+            ("\n⚠ Weekly third-party quota reached. Resets in 2h.\n", Some(2 * 3600 * 1000)),
+            ("\n⚠ Weekly usage limit reached.\n", None),
+        ] {
+            let notice = antigravity_limit_chunk("antigravity", None, chunk).expect(chunk);
+            assert_eq!(
+                (notice.kind, resets_in_ms(&notice.message)),
+                (LimitKind::UsageLimitExceeded, reset),
+                "{chunk:?}"
+            );
+            assert!(!antigravity_unrecognized_limit_chunk("antigravity", None, chunk), "{chunk:?}");
+            assert!(antigravity_limit_chunk("claude", None, chunk).is_none(), "only Antigravity's: {chunk:?}");
+        }
+        assert!(is_limit_notice("⚠ Third-party quota reached. Resets in 83h12m5s."), "not carried over as a note");
+        let about_one = "\n⚠ The third-party quota reached its limit last week, so check the billing page.\n";
+        assert!(antigravity_limit_chunk("antigravity", None, about_one).is_none(), "a warning about something else");
     }
 
     #[test]

@@ -95,7 +95,7 @@ extension ChannelTransport {
             if let nonce = wire.nonce { puts.removeValue(forKey: nonce)?.resume() }
         case "mbox.err":
             if let nonce = wire.nonce {
-                puts.removeValue(forKey: nonce)?.resume(throwing: wire.code == "hostOnline" ? MailboxError.hostOnline : MailboxError.rejected(wire.code ?? "invalid"))
+                puts.removeValue(forKey: nonce)?.resume(throwing: wire.code == "hostOnline" ? MailboxError.hostOnline : MailboxError.rejected(wire.code ?? "invalid")) // interface-text-ok: a code of the relay's
             }
         case "mbox.cancelled":
             if let nonce = wire.nonce { cancels.removeValue(forKey: nonce)?.resume(returning: .cancelled) }

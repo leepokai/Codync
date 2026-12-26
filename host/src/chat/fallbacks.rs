@@ -15,6 +15,7 @@ pub const TOOLS: [&str; 2] = ["list_agents", "set_fallbacks"];
 pub const SELF_OFF: &str =
     "the user turned off setting your own fallbacks in your settings; ask them to change them there";
 
+// interface-text-ok: what the agent's tools say of themselves
 pub fn tools() -> [Value; 2] {
     [
         json!({
@@ -136,6 +137,7 @@ pub fn wire(list: &[Fallback]) -> Value {
 }
 
 /// "Codex · gpt-5.5, Claude Code (Work)": each agent, with the login profile it runs on and its model.
+// interface-text-ok: the names of agents, logins and models
 pub fn describe(store: &Store, list: &[Fallback]) -> String {
     let names: Vec<String> = list
         .iter()
@@ -147,7 +149,7 @@ pub fn describe(store: &Store, list: &[Fallback]) -> String {
             }
         })
         .collect();
-    if names.is_empty() { "none".into() } else { names.join(", ") }
+    names.join(", ")
 }
 
 #[cfg(test)]
@@ -165,7 +167,7 @@ mod tests {
         let five = json!([{"agent": "a"}, {"agent": "b"}, {"agent": "c"}, {"agent": "d"}, {"agent": "e"}]);
         assert_eq!(parse(&five, &[]).unwrap().len(), 5, "no limit on how many");
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
-        assert_eq!(describe(&store, &[]), "none");
+        assert_eq!(describe(&store, &[]), "");
     }
 
     #[test]

@@ -20,7 +20,7 @@ const counted = (text: string, { share }: SpeechDownload) => (share === null ? t
 export const downloadLine = (download: SpeechDownload) =>
   counted(fill(trNow('Getting {language} speech ready…'), { language: languageName(download.language) }), download)
 
-/** The recording pill's, which has little room: "Getting ready… 42%". */
+/** The dictation bar's: "Getting ready… 42%". */
 export const downloadLabel = (download: SpeechDownload) => counted(trNow('Getting ready…'), download)
 
 /** What the user is told, and what helps. */
@@ -52,6 +52,7 @@ export class SpeechReport {
   private engine: SpeechEngine | undefined
   private downloadingSince: number | null = null
   private started = false
+  private lastWordsMissing = false
   private failure: SpeechFailure | null = null
 
   private readonly use: SpeechUse
@@ -72,6 +73,7 @@ export class SpeechReport {
       this.started = true
       this.downloaded({ outcome: 'installed' })
     }
+    if (e.type === 'last_words_missing') this.lastWordsMissing = true
     if (e.type === 'error') {
       this.failure = e.kind
       this.downloaded({ outcome: 'failed', error: e.kind })
@@ -81,9 +83,9 @@ export class SpeechReport {
   /** Nothing more is heard. Speech given up before it was heard counts as its download only. */
   end() {
     this.downloaded({ outcome: 'cancelled' })
-    const engine = this.engine && { engine: this.engine }
-    if (this.failure) this.track({ event: 'on_device_speech', use: this.use, ...engine, outcome: 'failed', error: this.failure })
-    else if (this.started) this.track({ event: 'on_device_speech', use: this.use, ...engine, outcome: 'done' })
+    const known = { ...(this.engine && { engine: this.engine }), ...(this.lastWordsMissing && { last_words_missing: true as const }) }
+    if (this.failure) this.track({ event: 'on_device_speech', use: this.use, ...known, outcome: 'failed', error: this.failure })
+    else if (this.started) this.track({ event: 'on_device_speech', use: this.use, ...known, outcome: 'done' })
   }
 
   private downloaded(end: { outcome: 'installed' | 'cancelled' } | { outcome: 'failed'; error: SpeechFailure }) {

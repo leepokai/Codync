@@ -46,6 +46,7 @@ A Stop passes when the turn ends `cancelled` within 8 s (past it, the host's 15 
 | Scenario | Passes when |
 | --- | --- |
 | `cache-time` | only on the agents that tell how long the provider keeps what a turn wrote to its prompt cache (`reports` in [`prompt_caches.json`](../../../host/crates/memory/src/prompt_caches.json): Claude Code and Copilot, which says it of Anthropic's answers only, so its bot runs on that wire here alone): the model's answer says it was an hour, and the chat's recommended time to compact names the agent for that hour ([prompt caches](../../reference/prompt-caches.md)) |
+| `compact-command` | only on the agents that take the scripted model's summary of so short a chat (Claude Code, Codex, Copilot, Antigravity, oh-my-pi, Qwen Code, Kilo, goose, Kimi Code): the model takes five seconds over the summary their own compact command asks for, the message sent meanwhile is answered from it, and the chat says once that it was summarized. An agent whose command ended before that would be stopped and go on in its old conversation, as [Kimi Code](../../upstream-agents/kimi-code.md) did |
 | `usage` | only on Antigravity and Grok Build: the bot's usage reading, on the check's mock key (no plan login), ends with no `usage_read_failed` for the agent anywhere in the host's log (signed out or on an API key is a skipped reading; a cached earlier failure counts too); its detail keeps the reader's log lines. Not on Copilot, whose reader never reaches the quota request in the check: its unit tests cover the refusal |
 | `project` | only on Claude Code, Antigravity and OpenCode, which take folders besides their own: a bot's project holds instructions and a skill, and neither is in any request to the model until the user has the project's [agent settings](../../features/project-agent-settings.md) on; then both are. Its files are read without a card whatever the answer on Claude Code, and once they are on, on the others ([how each gets a project](../../features/bot-workspaces.md#task-execution)) |
 | `providers` | only on OpenCode, on the same two providers: the model list puts each provider's models under its name ([models of several providers](../../features/marketplace.md#models-of-several-providers)) |
@@ -66,15 +67,22 @@ Antigravity runs as two entries: `agy` (`registry: false`, `server: cli`: the in
 What only its adapter does, each tied to a row or section of [claude-code.md](../../upstream-agents/claude-code.md):
 
 - `stop-hook` (Stop during a `UserPromptSubmit` hook, which the check's home has: the message must never reach the model)
+- `instructions` (900 lines of instructions, longer than a Windows command line, reach the model whole: [launch files](../../architecture/native-adapters.md#launch-files))
 - `stop-queued` (a second message handed into the running turn with `steer`, then Stop: it must never reach the model; other agents take a steered message differently, so only Claude Code runs it)
 - `model` (the bot's model changed: the next request names it)
 - `mode` (changed live to `bypassPermissions`: the next command asks nothing)
 - `compaction` (`/compact`: a compaction notice and a next turn)
 - `background` (a thread's command sent to the background is reported and then ends)
 - `own-turn` (a command sent to the background in a bot's own chat ends: the turn Claude Code begins about it shows in the chat)
+- `compact-beside` (a long chat left while such a command runs is compacted, the command goes on, and its end is answered from the summary)
 - `peer` (a bot allowed the agent's own session messaging is woken by another bot's `SendMessage`: its turn shows in the chat)
 - `commands` (a skill in the check's home is among the bot's commands)
 - last, because the agent rests after it, `limit` (a 429 usage limit, with `CLAUDE_CODE_MAX_RETRIES=0`: the turn fails and the chat names the usage limit).
+
+### Claude Code and Codex
+
+- `ask-bot` (a bot asks another with `send_message`: the answer is read by the bot's fork, whose conclusion wakes the chat, and the chat says it in its own words; [conversations](../../features/conversations.md))
+- `hand-over` (the chat hands work to a thread with `add_task`: the thread's report comes home the same way).
 
 ### Codex
 
@@ -105,6 +113,8 @@ Adding an agent: its setup in `agents.mjs`, its row in `accepted.json` (with the
 cd host && cargo build --bin codync-host
 cd ../tools/agent-upstream && npm ci && node check.mjs ../../host/target/debug/codync-host --only <backend>  # once per installed agent
 ```
+
+**On Windows.** `claude-windows` runs `turn`, `mcp`, `instructions` and `resume` on Claude Code as each installer leaves it, npm's `claude.cmd` and its own installer's `claude.exe`: with the full check, or alone with `only=claude`.
 
 ## A failing scheduled run
 

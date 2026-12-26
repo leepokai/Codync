@@ -16,8 +16,17 @@ class PushAlertTest {
         assertNull(conversation.speaker)
     }
 
+    @Test fun `an alert says Codync's own words in the app's language and a bot's as it wrote them`() {
+        val chinese = mapOf("Task complete" to "任務完成", "Finished." to "已完成。", "Builder needs you" to "Builder 需要你")
+        fun shown(text: String) = PushAlert.decode(text).shown { chinese[it] ?: it }.let { listOf(it.title, it.subtitle, it.body) }
+        assertEquals(listOf("Builder", "任務完成", "已完成。"),
+            shown("""{"title":"Builder","subtitle":"Task complete","body":"Finished.","ours":["body"]}"""))
+        assertEquals(listOf("Builder 需要你", null, "Finished."), shown("""{"title":"Builder needs you","body":"Finished.","ours":["title"]}"""))
+        assertEquals("Finished.", shown("""{"title":"Builder","body":"Finished."}""").last())
+    }
+
     @Test fun `a group's alert takes its speaker from from and its members from the faces`() {
-        val alert = PushAlert.decode("""{"title":"B in G","subtitle":"Task complete","body":"Done","from":"b",
+        val alert = PushAlert.decode("""{"title":"B · G","subtitle":"Task complete","body":"Done","from":"b",
             "faces":[${face("g", "group", listOf("a", "b", "gone"))},${face("a")},${face("b")}]}""")
         val conversation = requireNotNull(alert.conversation("g"))
         assertEquals(listOf("a", "b"), conversation.members.map { it.id })

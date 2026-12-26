@@ -3,7 +3,10 @@
 // that adds or edits tests, burn-in jobs that run those tests alone, many times over with no retry, so a flaky one
 // fails here and not on someone else's pull request a week later.
 //
-//   node tools/ci-burn-in.mjs desktop|android --shards <n> [--burn-in]
+//   node tools/ci-burn-in.mjs desktop|android|ios --shards <n> [--times <times.json>] [--burn-in]
+//
+// A phone's shards name their flows, split by how long each took in the last runs (--times: tools/maestro-times.mjs), so
+// every shard comes from one plan and one run again gets the same flows.
 //
 // Run at the checkout's root, on the pull request's merge commit (HEAD^1 is the base). Without --burn-in (a push, the
 // nightly run, a release pull request) there are only the suite's shards. Writes `jobs` (the job matrix: name, id,
@@ -14,24 +17,39 @@ import { appendFileSync, readFileSync, readdirSync, realpathSync } from 'node:fs
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { readFlow } from './maestro-flows.mjs'
+import { flowsWith, narrow, readFlow } from './maestro-flows.mjs'
+import { readRuns, split } from './maestro-times.mjs'
 
 /** What a test file may be called: the names go into the runner's arguments. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.spec\.ts|\.yaml)$/
 /** A changed helper picks the tests that name it, up to this many; one that more share is the whole suite's to check. */
 const OWN_HELPER = 3
 
+/** Stops the plan at a test whose name could reach a shell. */
+function mustBeNamed(dir, file) {
+  if (!NAME.test(file)) throw new Error(`${dir}/${JSON.stringify(file)}: name a test with letters, digits, - and _ only, so CI can pass it to the runner.`)
+}
+
+/** The arguments of a phone suite's `count` shards: every flow CI can run, in exactly one of them. */
+export function phoneShards(count, runs, flows = narrow(flowsWith([], [], true), { ci: true })) {
+  for (const { file } of flows) mustBeNamed('apps/maestro', file)
+  return split(flows, count, runs).map((files) => `--flows ${files.join(',')}`)
+}
+
 /**
- * Each suite: its tests' folder and ending, how often a burn-in runs a test, how much one job takes (`weight` of each
- * test file) and how many jobs there are at most.
+ * Each suite: its shards' arguments, and for the burn-in its tests' folder and ending, how often a burn-in runs a test,
+ * how much one job takes (`weight` of each test file) and how many jobs there are at most.
  */
 export const SUITES = {
+  // Only release pull requests and the nightly run it, and neither burns in.
+  ios: { shards: phoneShards },
   desktop: {
     dir: 'apps/desktop/e2e', ending: '.spec.ts', repeat: 10, perJob: 12, maxJobs: 4,
     // A file's tests, so work.spec.ts (33) counts for more than a file with one.
     weight: (text) => Math.max(1, text.match(/^\s*test(\.only)?\(/gm)?.length ?? 0),
     skip: () => null,
-    suite: (i, n) => `--shard=${i}/${n}`,
+    // Playwright splits by file, and two shards end within a few minutes of each other.
+    shards: (n) => Array.from({ length: n }, (_, at) => `--shard=${at + 1}/${n}`),
     // Playwright splits the repeats across shards too, so one long file can fill several jobs. The slowed-down app gets
     // three times the test budget; the run stops itself before the job's limit, so its summary is still written, and
     // after ten failures: a test that hangs the app fails every one after it, 30 s each.
@@ -41,7 +59,7 @@ export const SUITES = {
     dir: 'apps/maestro', ending: '.yaml', repeat: 3, perJob: 3, maxJobs: 4,
     weight: () => 1,
     skip: (text) => (readFlow(text).notInCI ? 'not in CI (its header says why)' : null),
-    suite: (i, n) => `--all --shard ${i}/${n}`,
+    shards: phoneShards,
     burnIn: (files, i, n, repeat) => `--flows ${files.join(',')} --shard ${i}/${n} --retries 0 --repeat ${repeat}`,
   },
 }
@@ -64,7 +82,7 @@ export function pick(suite, changed, tests) {
   const run = []
   let weight = 0
   for (const [file] of [...picked].sort(([a, aAdded], [b, bAdded]) => bAdded - aAdded || a.localeCompare(b))) {
-    if (!NAME.test(file)) throw new Error(`${suite.dir}/${JSON.stringify(file)}: name a test with letters, digits, - and _ only, so CI can pass it to the runner.`)
+    mustBeNamed(suite.dir, file)
     const why = suite.skip(tests.get(file))
     const own = suite.weight(tests.get(file))
     if (why) leftOut.push({ file, why })
@@ -83,11 +101,11 @@ function names(text, file) {
   return new RegExp(`(^|[^\\w.-])${stem}(?![\\w-])`, 'm').test(text)
 }
 
-/** The job matrix: the suite's `shards`, then the burn-in's jobs. */
+/** The job matrix: the suite's shards (each one's arguments), then the burn-in's jobs. */
 export function jobs(suite, shards, plan) {
   const list = (n, entry) => Array.from({ length: n }, (_, at) => entry(at + 1))
   return [
-    ...list(shards, (i) => ({ name: `${i} of ${shards}`, id: String(i), args: suite.suite(i, shards), burnIn: false })),
+    ...shards.map((args, at) => ({ name: `${at + 1} of ${shards.length}`, id: String(at + 1), args, burnIn: false })),
     ...list(plan?.jobs ?? 0, (i) => ({ name: `burn-in ${i} of ${plan.jobs}`, id: `burn-in-${i}`, args: suite.burnIn(plan.run, i, plan.jobs, suite.repeat), burnIn: true })),
   ]
 }
@@ -112,10 +130,10 @@ function changedFiles(dir) {
 }
 
 function main() {
-  const { values, positionals: [name] } = parseArgs({ allowPositionals: true, options: { shards: { type: 'string' }, 'burn-in': { type: 'boolean' } } })
+  const { values, positionals: [name] } = parseArgs({ allowPositionals: true, options: { shards: { type: 'string' }, times: { type: 'string' }, 'burn-in': { type: 'boolean' } } })
   const suite = Object.hasOwn(SUITES, name ?? '') ? SUITES[name] : null
   const shards = Number(values.shards)
-  if (!suite || !Number.isInteger(shards) || shards < 1) throw new Error('Usage: node tools/ci-burn-in.mjs desktop|android --shards <n> [--burn-in]')
+  if (!suite || !Number.isInteger(shards) || shards < 1) throw new Error('Usage: node tools/ci-burn-in.mjs desktop|android|ios --shards <n> [--times <times.json>] [--burn-in]')
   let plan = null
   if (values['burn-in']) {
     const tests = new Map(readdirSync(suite.dir).filter((f) => f.endsWith(suite.ending)).map((f) => [f, readFileSync(join(suite.dir, f), 'utf8')]))
@@ -124,7 +142,7 @@ function main() {
     console.log(summary || 'No test changed: no burn-in.')
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary)
   }
-  const output = `jobs=${JSON.stringify(jobs(suite, shards, plan))}\n`
+  const output = `jobs=${JSON.stringify(jobs(suite, suite.shards(shards, readRuns(values.times)), plan))}\n`
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output)
   else process.stdout.write(output)
 }

@@ -76,6 +76,6 @@ export async function redeemPairingCode(c: Ctx, [raw]: string[]) {
 
 async function tryCode(c: Ctx, key: string) {
   if (c.env.PAIRING_CODE_LIMITER && !(await c.env.PAIRING_CODE_LIMITER.limit({ key })).success) {
-    throw new ApiError("rateLimited", "Too many codes tried. Wait a minute, then type it again.");
+    throw new ApiError("rateLimited", "Too many pairing attempts. Wait a minute and try again.");
   }
 }

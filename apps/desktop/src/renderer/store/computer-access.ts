@@ -1,6 +1,7 @@
 import { computerAccessStep, computerPermissionSettings, type ComputerPermission, type ScreenAgentState } from '@shared/computer-access'
 import { normalizeScreen, type ScreenState } from '@shared/models'
 import { Observable } from '../lib/observable'
+import { trNow } from '../lib/tr-now'
 import type { AppModel } from './app-model'
 
 /** Read-only checks are safe on launch. Requests happen only after an explicit setup action. */
@@ -22,7 +23,7 @@ export class ComputerAccess extends Observable {
   }
 
   get helperName() { return this.screen?.permissionApp || 'Codync Screen' }
-  get computerName() { return this.app.local?.hostName || window.codync.computerName || 'Your computer' }
+  get computerName() { return this.app.local?.hostName || window.codync.computerName || trNow('Your computer') }
   get error() { return this.checkError ?? this.actionError }
 
   async refresh() {

@@ -372,6 +372,7 @@ function Row({ entry, prev, chats, respond }: { entry: Entry; prev?: Entry; chat
             <span className="flex items-center gap-[8px] text-[15px] font-medium" style={{ color: swatch(author.color) }}>
               <CharacterAvatar shape={author.shape} color={author.color} size={26} />
               {author.name}
+              {entry.at !== undefined && <span className="text-[13px] font-normal" style={{ color: palette.tertiary }}>{clock(entry.at)}</span>}
             </span>
           )}
           <p className="rounded-[18px] px-[16px] py-[10px] text-[17px] leading-[22px]" style={{ background: palette.bubbleAgent, color: palette.text }}>
@@ -393,7 +394,7 @@ function Composer({ chat, send, stop }: { chat: Chat; send: (text: string) => vo
   const [draft, setDraft] = useState("");
   const busy = chat.activity !== null;
   const group = !!chat.members;
-  const placeholder = group ? `Message ${chat.name} · @ to ask one bot` : busy ? `Queue a message for ${chat.name}` : `Ask ${chat.name}`;
+  const placeholder = group ? "Message · @ to pick" : busy ? `Queue a message for ${chat.name}` : `Ask ${chat.name}`;
   const state = draft.trim() ? "send" : busy && !group ? "stop" : group ? "send" : "call";
   const enabled = state !== "send" || !!draft.trim();
   const submit = (e: React.FormEvent) => {
@@ -447,6 +448,8 @@ function Composer({ chat, send, stop }: { chat: Chat; send: (text: string) => vo
             className={`flex h-[34px] shrink-0 items-center justify-center rounded-full ${focus} ${press}`}
             style={{
               width: state === "call" ? 46 : 34,
+              // The call button's room is kept whichever button shows, so what is beside it stays. A group has none here.
+              marginLeft: group || state === "call" ? 0 : 46 - 34,
               background: state === "send" && !enabled ? palette.accentDim : palette.accentFill,
               color: state === "send" && !enabled ? palette.tertiary : "#fff",
             }}

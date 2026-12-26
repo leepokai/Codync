@@ -33,6 +33,9 @@ public enum MicTap {
     /// Microphone → 16 kHz mono PCM16 (little-endian) with a loudness level, 0…1. The block runs on the audio thread.
     public static func pcm16k(from format: AVAudioFormat, out: @escaping @Sendable (Data, Float) -> Void) -> AVAudioNodeTapBlock {
         let converter = AVAudioConverter(from: format, to: Self.format)
+        // An audio interface has the microphone in its first input or its second, and may have many more: by itself the
+        // converter takes only the first of two, and none of more.
+        if format.channelCount > 2 { converter?.channelMap = [0] } else { converter?.downmix = true }
         return { buffer, _ in
             guard let converted = converter?.converted(buffer), let samples = converted.int16ChannelData?[0] else { return }
             let n = Int(converted.frameLength)

@@ -120,7 +120,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ block }: { block: Block }) {
 export const MarkdownText = memo(function MarkdownText({ text, findable = false }: { text: string; findable?: boolean }) {
   const blocks = parseMarkdown(text)
   return (
-    <VStack gap={10} shrink className="markdown selectable" data-find-text={findable || undefined}>
+    <VStack gap={10} className="markdown selectable" data-find-text={findable || undefined}>
       {blocks.map((b, i) => (
         <MarkdownBlock key={i} block={b} />
       ))}

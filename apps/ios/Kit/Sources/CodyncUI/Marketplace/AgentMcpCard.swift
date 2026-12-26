@@ -61,8 +61,7 @@ struct AgentMcpCard: View {
         VStack(alignment: .leading, spacing: Space.s6) {
             HStack(spacing: Space.s6) {
                 if answer.checkedAt > 0 {
-                    let ago = Date(milliseconds: answer.checkedAt).formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated))
-                    Text(L10n.fill(L10n.tr("Checked {time}"), ["time": ago]) + " ·")
+                    Text(L10n.fill(L10n.tr("Checked {time}"), ["time": AppFormat.ago(Date(milliseconds: answer.checkedAt))]) + " ·")
                 }
                 refreshButton
             }

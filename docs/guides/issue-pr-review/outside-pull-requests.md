@@ -37,7 +37,9 @@ through the same [steps](../issue-pr-review.md#steps) as an issue, with these di
   next way, whose local reviewer reads it.
 - **Otherwise after-code-change finishes it**, with `untrusted: true` until it is approved for this Mac: one local
   reviewer settles what the security check and the judge found, our commits are pushed to the PR's own branch, and it
-  answers and resolves the reviewers' threads as on a pull request of ours.
+  answers and resolves the reviewers' threads as on a pull request of ours. Over [the size limit](../after-code-change/splitting.md#the-limit)
+  the workflow doesn't stop, but CI's `pr-size` fails on it too, and the workflow leaves the description alone: the author or the
+  maintainer adds the `Size: N/A: <why>` line.
 - **More than a routine bug fix**: its author finishes it. They bring Greptile to 4/5 or more (5/5 on a sensitive path; none while
   [it is out of credits](../clean-code/pull-requests.md#when-greptile-is-out-of-credits)),
   answer every reviewer finding and validate it end to end themselves; we don't fix its defects for them (outcome

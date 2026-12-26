@@ -84,7 +84,8 @@ pub(crate) async fn launch_commands(cfg: &BotConfig) -> Result<Launch> {
 }
 
 /// Resolves `candidate` to the command that starts the bot's agent on the login `env` holds, and the server it runs
-/// (the bot's own command, the harness's CLI or the registry build). Fails when that server can't serve the login.
+/// (the bot's own command, the harness's CLI or the registry build). Fails when that server can't serve the login, and
+/// in an e2e sandbox for a CLI that isn't a stand-in (`codync_agent::real_agents`).
 pub(crate) async fn resolve_candidate(
     cfg: &BotConfig,
     candidate: Candidate,
@@ -93,6 +94,9 @@ pub(crate) async fn resolve_candidate(
 ) -> Result<(Cmd, Server)> {
     let server = Server::of(&candidate, has_own_command(cfg));
     let cmd = candidate.resolve(progress).await?;
+    if server == Server::Cli {
+        codync_agent::real_agents::check_cli(&cfg.backend, &cmd).await?;
+    }
     Ok((backends::prepare_launch(&cfg.backend, server, cmd, env).await?, server))
 }
 
@@ -261,8 +265,10 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
 }
 
 /// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).
-/// A thread's is: its task waits on that work, and the user follows it there. A bot's own chat hears only of the turns
-/// its agent begins by itself (after such work, or a message from another of the user's sessions), to show them.
+/// A thread's is: its task waits on that work, and the user follows it there. A bot's own chat asks for the turns its
+/// agent begins by itself (after such work, or a message from another of the user's sessions), to show them, and hears
+/// of the work itself with them where the adapter tells it apart from those turns (Codync's own for Claude Code, and for
+/// Codex on Windows), so that the host never stops an agent under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Background {
     Reported,
@@ -296,7 +302,7 @@ pub(crate) async fn start_agent(
     };
     acp.until_session(turn);
     let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
-    // Claude's adapter reads the first, Copilot the second; every other agent passes over a `_meta` key it doesn't know.
+    // Codync's adapters read the first, Copilot the second; every other agent passes over a `_meta` key it doesn't know.
     let asks = match background {
         Background::Reported => acp::claude::background_tasks_meta(),
         Background::OwnTurns => acp::claude::own_turns_meta(),

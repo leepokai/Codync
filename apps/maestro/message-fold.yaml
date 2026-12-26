@@ -24,7 +24,7 @@ onFlowComplete:
     end: 50%, 85%
 - waitForAnimationToEnd
 - takeScreenshot: mf-sender
-- tapOn: ".*Messaged.*${output.receiver}.*"
+- tapOn: ".*${output.receiver}.*Answered.*"
 - extendedWaitUntil:
     visible: "Show more"
     timeout: 20000

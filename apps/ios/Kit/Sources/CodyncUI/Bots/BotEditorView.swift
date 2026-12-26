@@ -190,7 +190,7 @@ struct BotSettingsForm: View {
                 .foregroundStyle(Palette.text)
                 .outlinedPill()
             }
-            .help(draft.cwd.isEmpty ? "A persistent workspace allocated for this bot" : draft.cwd)
+            .help(draft.cwd.isEmpty ? L10n.tr("A persistent workspace allocated for this bot") : draft.cwd)
         }
         // From a host that says, for any folder (one Codync made too).
         if let bot, bot.threadWorktrees != nil {
@@ -222,7 +222,7 @@ struct BotSettingsForm: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Edit Bot avatar")
+                    .accessibilityLabel(L10n.tr("Edit Bot avatar"))
                     if pickingAvatar {
                         VStack(spacing: Space.s16) {
                             AvatarPicker(shape: $draft.avatarShape, color: $draft.avatarColor)
@@ -232,10 +232,10 @@ struct BotSettingsForm: View {
                     }
                 }
                 Field("Name") {
-                    TextField("Name", text: $draft.name).fieldBox()
+                    TextField(L10n.tr("Name"), text: $draft.name).fieldBox()
                 }
                 if let bot, let creator = bot.createdBy {
-                    ValueRow("Created by", value: "\(model.bots[creator]?.name ?? "A bot") · \(Date(milliseconds: bot.createdAt).formatted(date: .abbreviated, time: .omitted))")
+                    ValueRow("Created by", value: "\(model.bots[creator]?.name ?? L10n.tr("A bot")) · \(AppFormat.date(Date(milliseconds: bot.createdAt)))")
                 }
             }
 
@@ -325,7 +325,6 @@ struct Field<Content: View>: View {
     let label: String
     var detail: String?
     @ViewBuilder let content: Content
-    @Environment(\.noteLines) private var noteLines
 
     init(_ label: String, detail: String? = nil, @ViewBuilder content: () -> Content) {
         self.label = label
@@ -339,7 +338,6 @@ struct Field<Content: View>: View {
                 Text(L10n.tr(label)).foregroundStyle(Palette.text)
                 if let detail {
                     Text(L10n.tr(detail)).font(.caption).foregroundStyle(Palette.secondary).lineSpacing(2)
-                        .lineLimit(noteLines)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -352,12 +350,14 @@ struct Field<Content: View>: View {
 struct SwitchRow: View {
     let title: String
     var detail: String?
+    /// How many lines the note takes, where it isn't the app's own: that one always shows whole.
+    var detailLines: Int?
     @Binding var isOn: Bool
-    @Environment(\.noteLines) private var noteLines
 
-    init(_ title: String, detail: String? = nil, isOn: Binding<Bool>) {
+    init(_ title: String, detail: String? = nil, detailLines: Int? = nil, isOn: Binding<Bool>) {
         self.title = title
         self.detail = detail
+        self.detailLines = detailLines
         _isOn = isOn
     }
 
@@ -367,7 +367,7 @@ struct SwitchRow: View {
                 Text(L10n.tr(title)).foregroundStyle(Palette.text)
                 if let detail {
                     Text(L10n.tr(detail)).font(.caption).foregroundStyle(Palette.secondary).lineSpacing(2)
-                        .lineLimit(noteLines)
+                        .lineLimit(detailLines)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

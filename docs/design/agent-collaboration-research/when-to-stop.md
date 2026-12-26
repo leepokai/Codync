@@ -15,5 +15,8 @@ answer worse. How the numbers were read: [overview](../agent-collaboration-resea
 | [Hu et al.](https://arxiv.org/abs/2605.17885), preregistered | 30 or 60 turns of talk: no difference in the ideas (p = 0.72) | Ideas only |
 | [MAST](https://arxiv.org/abs/2503.13657) (NeurIPS 2025) | Of the failures in seven systems, 15.7% are steps done again, 12.4% not seeing that the task is done, 6.2% stopping too early | Older models |
 
+**Our own bots go on for nothing.** In [our own test](our-own-test.md) 14 of 40 talks in turn went on after all three had
+answered, with 25 more answers, and none changed the choice.
+
 **Agreement is no sign of being right.** In 99% of Becker et al.'s talks the agents first agree within two turns, and by
 round two Hu et al.'s seven judges are nearly all right or all wrong.

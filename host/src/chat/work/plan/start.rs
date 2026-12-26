@@ -9,7 +9,7 @@ use crate::agent::bot::NoticeStyle;
 use crate::analytics::{self, Event};
 use crate::chat::decision::{self, Answers};
 use crate::hub::Hub;
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Plan};
 use anyhow::{Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -79,7 +79,7 @@ pub(super) fn post_card(
     let thread = task.thread.clone().ok_or_else(|| anyhow!("the plan thread hasn't started"))?;
     let owner = hub.store.bot(bot)?.ok_or_else(|| anyhow!("unknown bot"))?.config;
     let folder = task.copy_of.clone().unwrap_or_else(|| task.folder(&owner));
-    let mut question = format!("Start working on this plan?\n{} · v{}\nIn {folder}", plan.title, plan.version);
+    let mut question = format!("Start working on this plan?\n{} · v{}\nFolder: {folder}", plan.title, plan.version);
     if let Some(note) = note {
         question = format!("{question}\n\n{note}");
     }
@@ -88,7 +88,7 @@ pub(super) fn post_card(
     } else {
         vec![format!("Start {} threads", parts.len()), AS_ONE.into(), NOT_YET.into()]
     };
-    let mut data = decision::card(&question, &choices, Some(0), Answers::OptionsOnly);
+    let mut data = card(&question, &choices, Some(0));
     data["planStart"] = json!({"version": plan.version, "parts": parts});
     let card = hub
         .add_entry(&Lane::main(&thread), EntryKind::Notice, hub.store.live_turn(&thread), &data)
@@ -105,8 +105,8 @@ pub(super) fn post_card(
             hub,
             &row.config,
             None,
-            &owner.name,
-            "Start working on this plan?",
+            Words::Theirs(&owner.name),
+            Words::Ours("Start working on this plan?"),
             AlertKind::NeedsInput,
             AlertSource::Card,
             None,
@@ -120,7 +120,7 @@ pub(super) fn post_card(
 pub(super) fn ask_open(hub: &Arc<Hub>, cfg: &BotConfig, title: &str, brief: &str, folder: Option<&str>) -> Result<()> {
     let question = format!("Open a plan thread for “{title}”?\n\n{brief}");
     let question: String = question.chars().take(decision::MAX_QUESTION).collect();
-    let mut data = decision::card(&question, &[OPEN.into(), NOT_NOW.into()], None, Answers::OptionsOnly);
+    let mut data = card(&question, &[OPEN.into(), NOT_NOW.into()], None);
     data["planOpen"] = json!({"title": title, "brief": brief, "folder": folder});
     hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.live_turn(&cfg.id), &data)
         .ok_or_else(|| anyhow!("couldn't save the card"))?;
@@ -129,13 +129,21 @@ pub(super) fn ask_open(hub: &Arc<Hub>, cfg: &BotConfig, title: &str, brief: &str
         hub,
         cfg,
         None,
-        &cfg.name,
-        &codync_agent::acp::truncate(&asks, 120),
+        Words::Theirs(&cfg.name),
+        Words::Ours(&codync_agent::acp::truncate(&asks, 120)),
         AlertKind::NeedsInput,
         AlertSource::Card,
         None,
     );
     Ok(())
+}
+
+/// A choice card in Codync's own words (`ours`), which every app shows in its language: its choices, and `question` up to
+/// its first blank line. A bot's own words may follow that.
+fn card(question: &str, choices: &[String], recommended: Option<usize>) -> Value {
+    let mut data = decision::card(question, choices, recommended, Answers::OptionsOnly);
+    data["ours"] = true.into();
+    data
 }
 
 /// Whether `card` is one of the host's plan cards, answered by [`answer`] rather than a waiting call.

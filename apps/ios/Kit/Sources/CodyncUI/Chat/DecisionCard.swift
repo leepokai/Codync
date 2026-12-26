@@ -23,13 +23,13 @@ struct DecisionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .top, spacing: Space.s8) {
-                Text(d.question ?? "")
+                Text(d.decisionQuestion())
                     .font(.headline).foregroundStyle(Palette.text)
                     .lineLimit(expanded ? nil : 4).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shownHeight = $0 }
                     .background(alignment: .top) {
-                        Text(d.question ?? "").font(.headline).fixedSize(horizontal: false, vertical: true).hidden()
+                        Text(d.decisionQuestion()).font(.headline).fixedSize(horizontal: false, vertical: true).hidden()
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
                     }
                 if expanded || clamped {
@@ -88,11 +88,13 @@ struct DecisionCard: View {
                 RowNumber {
                     if answering == choice { Spinner(size: 12) } else { Text(verbatim: "\(index + 1)") }
                 }
-                Text(choice).font(.body.weight(d.recommended == index ? .semibold : .regular))
-                    .foregroundStyle(Palette.text).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                if d.recommended == index {
-                    Text(L10n.tr("Suggested")).font(.caption).foregroundStyle(Palette.tertiary)
+                WordsRow(spacing: Space.s10) {
+                    Text(d.decisionChoice(choice)).font(.body.weight(d.recommended == index ? .semibold : .regular))
+                        .foregroundStyle(Palette.text).multilineTextAlignment(.leading)
+                } beside: {
+                    if d.recommended == index {
+                        Text(L10n.tr("Suggested")).font(.caption).foregroundStyle(Palette.tertiary)
+                    }
                 }
             }
             .decisionRow()
@@ -142,11 +144,12 @@ private struct OwnAnswer: View {
 /// A row's number, or the own answer's pencil. VoiceOver reads the row itself. The approval card's rows have it too.
 struct RowNumber<Content: View>: View {
     @ViewBuilder let content: Content
+    @ScaledMetric(relativeTo: .caption) private var side: CGFloat = 24
 
     var body: some View {
         content
             .font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.secondary)
-            .frame(width: 24, height: 24)
+            .frame(width: side, height: side)
             .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
             .accessibilityHidden(true)
     }

@@ -38,7 +38,7 @@ Rules for the iPhone, Android and desktop apps and every other UI (the terminal 
 
 ## Android
 
-- Screens use the `design` module (glass, sheets, menus, controls: `CodyncSheet`, `ModalHeader`, `ConfirmationDialog`, `NoticeDialog`, `TextPrompt`, `DropdownMenu`, `contextActions`, `Controls.kt`, `Symbol` for SF Symbol names), never Material widgets beyond `Text`. Its confirmations and notices draw the same look as the iPhone's system ones. Never hand-build a dropdown.
+- Screens use the `design` module (glass, sheets, menus, controls: `CodyncSheet`, `ModalHeader`, `ConfirmationDialog`, `NoticeDialog`, `TextPrompt`, `DropdownMenu`, `contextActions`, `Controls.kt`, `Text`, `Symbol` for SF Symbol names), never Material widgets. Its confirmations and notices draw the same look as the iPhone's system ones. Never hand-build a dropdown.
 
 ## Desktop
 

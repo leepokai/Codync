@@ -66,8 +66,8 @@ pub struct Runtime {
     pub fast_mode: codync_agent::config::FastModeSupport,
     /// The fallback the bot is on; `None` on its own agent (see `agent::fallback`).
     pub agent_step: Option<AgentStep>,
-    /// What a thread's agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): its task waits
-    /// on it.
+    /// What its agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): a thread's task waits on
+    /// it ([`shows_background`]), a bot's own chat only keeps its agent for it.
     pub background: Vec<BackgroundTask>,
     /// When the turn that ended last began ([`Hub::mark_turn_ended`]).
     pub(crate) ended: Option<i64>,
@@ -92,7 +92,13 @@ impl Runtime {
     }
 }
 
-/// A piece of work a thread's agent reports running in the background: a command, a workflow, a monitor.
+/// Whether what the agent of chat `id` runs in the background shows as work of that chat's, and keeps the computer awake:
+/// a thread's, whose task waits on it. In a bot's own chat it may be a server, meant to stay.
+fn shows_background(id: &str) -> bool {
+    crate::store::is_side_id(id) && !crate::store::is_group_chat_id(id)
+}
+
+/// A piece of work an agent reports running in the background: a command, a workflow, a monitor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundTask {
@@ -178,13 +184,13 @@ pub struct Hub {
     /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
     pub control: crate::chat::team::control::Control,
     pub work: crate::chat::work::Work,
-    pub groups: crate::chat::group::Rooms,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
-    /// Held while what a conversation's side has waiting, or its draft, changes hands (`chat::team::conclusion`).
-    pub(crate) unsettled: Mutex<()>,
-    /// Held while a thread is handed the conclusions waiting for it, before a box's lock (`chat::team::conclusion`).
-    pub(crate) handing_home: Mutex<()>,
+    /// Whose turn it is on every page (`chat::rounds`).
+    pub rounds: crate::chat::rounds::Rounds,
+    /// What the prompt of a home's turn has of its records until its agent has that, by home. Held while a thread is
+    /// handed the rest, before a box's lock (`chat::team::conclusion`).
+    pub(crate) taken_home: Mutex<HashMap<String, Vec<String>>>,
     /// The user's other computers (codync-network), once this one is in a network.
     pub network: crate::network::Network,
     /// Requests this computer's bots sent to bots on the other computers, until they're answered.
@@ -287,10 +293,9 @@ impl Hub {
             team_writes: crate::chat::manage::Writes::default(),
             control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
-            groups: crate::chat::group::Rooms::default(),
             conversations: Mutex::new(()),
-            unsettled: Mutex::new(()),
-            handing_home: Mutex::new(()),
+            rounds: crate::chat::rounds::Rounds::default(),
+            taken_home: Mutex::new(HashMap::new()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
             assistant: crate::chat::team::assistant::Replies::default(),
@@ -327,6 +332,8 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
+        // What comes in for a conversation meanwhile waits until its rounds are taken up, below.
+        self.rounds.hold();
         // Cards from a previous run nobody can answer any more close (`Store::expire_pending_but`); queued messages go on
         // below. A kept agent's cards stay open for its requests to come back to.
         let expired = self.store.expire_pending_but(&self.adoptions.cards())?;
@@ -343,6 +350,8 @@ impl Hub {
         let paused = self.routines.restore(&self.store)?;
         crate::routines::report_paused(self, paused);
         crate::market::turn_on_installed_once(&self.store)?;
+        crate::network::prepare(self);
+        crate::chat::team::conclusion::recover(self);
         for row in self.store.bots()? {
             if row.deleted {
                 for _ in 0..self.routines.disable_bot(&self.store, &row.config.id)? {
@@ -353,21 +362,19 @@ impl Hub {
             }
         }
         for id in self.adoptions.sides() {
-            if let Some(row) = self.store.bot(&id)?
-                && !row.deleted
-                && row.config.is_group_chat()
-                && !self.has_actor(&id)
-            {
-                self.spawn_bot(row.config);
+            match self.store.bot(&id)?.filter(|row| !row.deleted && row.config.is_group_chat()) {
+                Some(row) if !self.has_actor(&id) => self.spawn_bot(row.config),
+                Some(_) => {}
+                None => self.adoptions.side_settled(&id),
             }
         }
-        crate::chat::work::ask_chat::expire(self);
         crate::chat::work::restore(self);
         crate::chat::messages::hand_on_queued(self, left_queued);
         crate::agent::fallback::resend::arm_all(self);
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
-        crate::chat::team::restart::restore(self);
+        let hub = self.clone();
+        tokio::spawn(async move { crate::chat::rounds::restore(&hub).await });
         crate::chat::team::conclusion::restore(self);
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);
@@ -477,6 +484,7 @@ impl Hub {
 
     // MARK: bots
 
+    // interface-text-ok: stands for a bot's name
     pub fn bot_name(&self, id: &str) -> String {
         self.store.bot(id).ok().flatten().map_or_else(|| "A deleted bot".into(), |b| b.config.name)
     }
@@ -567,7 +575,7 @@ impl Hub {
             || before.lane != after.lane
             || before.fast_mode != after.fast_mode
             || before.agent_step != after.agent_step
-            || before.background != after.background
+            || (before.background != after.background && shows_background(id))
         {
             self.emit_bot(id);
             // A group shows what its busy member is doing.
@@ -650,7 +658,8 @@ impl Hub {
     }
 
     pub(crate) fn update_keep_awake(&self) {
-        let busy = self.runtime.locked().values().any(|r| r.status == BotStatus::Working || !r.background.is_empty());
+        let waits = |id: &str, r: &Runtime| !r.background.is_empty() && shows_background(id);
+        let busy = self.runtime.locked().iter().any(|(id, r)| r.status == BotStatus::Working || waits(id, r));
         self.keep_awake
             .locked()
             .set(busy || self.routines.keeps_awake() || crate::workflows::Workflows::keeps_awake(&self.store));
@@ -756,23 +765,30 @@ impl Hub {
         Some(e)
     }
 
-    /// Updates entries, kv rows and durable rows in one write ([`Store::update_entries_kv`]) and broadcasts the entries;
-    /// a failure (nothing written) is logged here, like [`Self::set_entry`].
-    pub(crate) fn set_entries_with_kv(
+    /// Runs one step of a page's rounds ([`Store::change_rounds`]) and broadcasts what it changed. Under this
+    /// hub's emission lock and the store's: `step` reads and writes only through its [`Change`](crate::store::rounds::Change).
+    pub(crate) fn change_rounds<T>(
         &self,
-        entries: &[(String, Value)],
-        delete: &[String],
-        put: &[crate::store::Put],
-    ) {
-        let _g = self.emit_lock.locked();
-        match self.store.update_entries_kv(entries, delete, &[], put) {
-            Ok(updated) => {
-                for e in &updated {
-                    let _ = self.events.send(entry_event(&self.store, e));
-                }
+        step: impl FnOnce(&mut crate::store::rounds::Change<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let (out, news) = {
+            let _g = self.emit_lock.locked();
+            let (out, news) = self.store.change_rounds(step)?;
+            for s in &news.shown {
+                let _ = self.events.send(entry_event(&self.store, &s.entry));
             }
-            Err(error) => tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries"),
+            (out, news)
+        };
+        for s in news.shown.iter().filter(|s| s.added) {
+            self.order_on_message(&s.entry);
         }
+        for s in news.shown.iter().filter(|s| crate::chat::decision::is_card(&s.entry)) {
+            self.cards_changed(&s.entry.bot_id);
+        }
+        for page in &news.releveled {
+            self.emit_bot(page);
+        }
+        Ok(out)
     }
 
     /// A card in `chat` began or stopped waiting on the user: its bot's dot, count, task rows and Live Activity follow.
@@ -868,5 +884,33 @@ impl Hub {
 
     pub fn phone_connected(&self) -> bool {
         self.phone_clients.load(Ordering::Relaxed) > 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+
+    #[tokio::test]
+    async fn only_a_threads_background_work_is_told_to_the_clients() {
+        let hub = hub();
+        let chat = bot("b1", "Ada", "/tmp");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..chat.clone() };
+        for cfg in [&chat, &thread] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let task = BackgroundTask {
+            id: "w1".into(),
+            kind: BackgroundKind::Workflow,
+            name: "review".into(),
+            activity: None,
+            started_at: 0,
+        };
+        let mut events = hub.events.subscribe();
+        hub.set_runtime("b1", |r| r.background = vec![task.clone()]);
+        assert!(events.try_recv().is_err(), "a chat shows none of it");
+        hub.set_runtime("thread-1", |r| r.background = vec![task]);
+        assert!(events.try_recv().is_ok());
     }
 }

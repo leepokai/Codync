@@ -37,7 +37,7 @@ export function CloudAssistantsCard({ assistants, disabled, rename, forget }: {
         {assistants.map((a) => (
           <HStack key={a.clientId} gap={10} className="settings-row settings-appear">
             <Icon name="cloud" size={16} />
-            <VStack grow className="settings-stack">
+            <VStack grow="words" className="settings-stack">
               <Text truncate>{a.label}</Text>
               <Text size="caption" tone="secondary" truncate>{assistantDetail(a)}</Text>
               {a.unread ? (

@@ -86,8 +86,12 @@ pub async fn run(hub: Arc<Hub>) {
                 () = &mut session => Ok(()),
                 r = config.changed() => {
                     // Every channel reconnects on this change (`channel::serve`) and reads the new
-                    // address from `hello`. Phones on this relay need it to stay up while they do.
-                    let _ = timeout(MOVE_GRACE, &mut session).await;
+                    // address from `hello`. Phones on this relay need it to stay up while they do. At the
+                    // same address (a cloud computer that woke) there is nothing to learn, and the phone that
+                    // woke it waits for the new connection.
+                    if cloud::current(&hub.store).as_ref() != Some(&address) {
+                        let _ = timeout(MOVE_GRACE, &mut session).await;
+                    }
                     r
                 }
             }

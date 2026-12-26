@@ -303,6 +303,7 @@ fn record_bot_change(
 /// The file's content on disk now, `None` when there is none. Refuses names the folders don't hold.
 pub fn read(layer: Option<&str>, name: &str) -> Result<Option<String>> {
     if !mf::valid_name(name) {
+        // interface-text-ok: only a bot is told this, the apps check a name first
         bail!(
             "Memory files are MEMORY.md, or notes named in lowercase letters, digits and dashes, ending in .md, in up to {} topic folders (like people.md or health/allergies.md).",
             mf::DEPTH_MAX
@@ -400,6 +401,7 @@ pub struct Conflict {
 
 impl std::fmt::Display for Conflict {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // interface-text-ok: only a bot is told this, an app gets the file as it is now
         write!(f, "{} changed meanwhile. Read it again and redo the change on top of it.", self.name)
     }
 }

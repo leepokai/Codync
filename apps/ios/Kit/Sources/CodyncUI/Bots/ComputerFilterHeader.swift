@@ -45,7 +45,7 @@ public struct ComputerFilterHeader<Options: View>: View {
                 .disabled(stores.isEmpty)
             Button(L10n.tr("Manage computers"), systemImage: "desktopcomputer", action: manage)
         } label: { label }
-        .accessibilityLabel("Computers, \(summary). Filter conversations")
+        .accessibilityLabel(L10n.fill(L10n.tr("Computers, {filter}. Filter conversations"), ["filter": summary]))
     }
 
     /// The filter symbol, filled while a computer is left out.

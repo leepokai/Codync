@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -41,9 +40,7 @@ import com.codync.android.core.folderName
 import com.codync.android.core.routineRepeats
 import com.codync.android.core.routineTimeoutChoices
 import com.codync.android.design.*
-import java.text.DateFormat
 import java.text.DateFormatSymbols
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
@@ -128,7 +125,7 @@ import kotlinx.coroutines.delay
         Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s12, bottom = Space.s24), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             if (previewError != null) LinkButton("Check schedule again", enabled = online) { checkAttempt++ }
             if (!loaded && error != null) LinkButton("Retry loading schedule") { loadAttempt++ }
-            if (draft.schedule.kind != "cron") previewError?.let { Text(it, style = Type.caption, color = Palette.danger) }
+            if (draft.schedule.kind != "cron") previewError?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
             error?.let { IconLabel(it, "exclamationmark.circle", Palette.danger, style = Type.callout) }
             if (!online) IconLabel("Connect to this computer to save your routine.", "wifi.slash", Palette.danger, style = Type.caption)
             if (loaded && online && (draft.name.isBlank() || draft.instruction.isBlank()))
@@ -153,7 +150,7 @@ import kotlinx.coroutines.delay
         listOf(DialogAction("Delete routine", destructive = true) { routine?.let { store.routineAction(botId, it.id, "deleteRoutine") { saved(null) } } })
     }
     CodyncSheet(choosingFolder, { choosingFolder = false }) {
-        FolderPicker(draft.folder ?: state.home.ifEmpty { null }, online, state.computerName,
+        FolderPicker(draft.folder ?: state.home.ifEmpty { null }, online, state.hostName,
             store::listDirs, store::selectWorkspace) { draft = draft.copy(folder = it); choosingFolder = false }
     }
     CodyncSheet(choosingZone, { choosingZone = false }) {
@@ -184,7 +181,7 @@ private fun CardRows.triggerRows(schedule: RoutineScheduleDraft, current: Routin
                         // The zone's name is what gives way on a narrow phone, not its offset or the chevron.
                         Text(schedule.zone, Modifier.weight(1f, fill = false), style = Type.body, color = Palette.secondary, maxLines = 1,
                             overflow = TextOverflow.MiddleEllipsis)
-                        Text(TimeZones.offset(schedule.zone), style = Type.body, color = Palette.tertiary, maxLines = 1, softWrap = false)
+                        Text(TimeZones.offset(schedule.zone), style = Type.body, color = Palette.tertiary, maxLines = 1)
                         Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
                     }
                 }
@@ -262,8 +259,7 @@ private fun weekdays(locale: Locale): List<Pair<Int, String>> {
             preview != null -> {
                 Text(tr(preview.summary), style = Type.subheadline.medium, color = Palette.text)
                 preview.nextRunAt?.let {
-                    val whenText = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, appLocale()).format(Date(it))
-                    Text(tr("Next {when}").replace("{when}", whenText), style = Type.caption, color = Palette.tertiary)
+                    Text(tr("Next {when}").replace("{when}", appFormat().dateTime(it)), style = Type.caption, color = Palette.tertiary)
                 }
                 preview.warning?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
             }

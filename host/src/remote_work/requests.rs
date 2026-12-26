@@ -9,7 +9,7 @@ use crate::LockExt;
 use crate::actions::{self, Gate, Kind};
 use crate::hub::Hub;
 use crate::store::ActionState;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -62,15 +62,15 @@ pub fn request(
             return Ok(json!({"granted": true}));
         }
         if others.len() >= MAX_WAITING {
-            bail!("this computer has {MAX_WAITING} grant requests waiting already: allow or decline them there first");
+            bail!("{MAX_WAITING} requests are waiting on that computer already. Allow or decline some there first.");
         }
-        let lead = crate::chat::lead::id(&hub.store)?.context(
-            "this computer has no lead bot to show the request to: allow it here with `codync-host network grants set`",
-        )?;
+        let lead = crate::chat::lead::id(&hub.store)?.ok_or_else(|| {
+            anyhow!("That computer has no lead bot to show the request to. Allow it there with `codync-host network grants set`.")
+        })?;
         let ask = actions::Ask {
             kind: Kind::RemoteGrant,
             payload,
-            title: format!("{bot} on {computer} asks to use this computer: {}", asked(&wanted).join(", ")),
+            title: format!("{bot} on {computer} asks to use this computer: {}", asked(&wanted)),
             detail: detail(&wanted, computer),
             gate: Gate::Always,
             deadline: tokio::time::Instant::now() + WAITS,
@@ -100,13 +100,15 @@ fn sandbox_back_on(hub: &Hub, computer_id: &str, bot: &str, wanted: &Allowed) ->
     Ok(())
 }
 
-/// What the card's title names: the grants, and the sandbox turned off.
-fn asked(wanted: &Allowed) -> Vec<&'static str> {
-    let mut named = wanted.named();
-    if wanted.unsandboxed() {
-        named.push("no sandbox");
-    }
-    named
+/// What the card's title names, as the apps call each: the grants, and the sandbox turned off.
+fn asked(wanted: &Allowed) -> String {
+    let asked = [
+        (wanted.files, "Files"),
+        (wanted.shell, "Shell"),
+        (wanted.screen, "Use the computer"),
+        (wanted.unsandboxed(), "No sandbox"),
+    ];
+    asked.into_iter().filter_map(|(on, name)| on.then_some(name)).collect::<Vec<_>>().join(", ")
 }
 
 /// Whether `wanted` gives nothing `grant` doesn't: no toggle it lacks, every folder inside one of its folders, and no
@@ -220,7 +222,7 @@ mod tests {
         assert!(!text.contains("No sandbox"));
         let bare = Allowed { sandbox: Sandbox::Off, ..wanted };
         assert!(detail(&bare, "laptop").contains("No sandbox: its commands reach everything you can"));
-        assert_eq!(asked(&bare), ["files", "shell", "no sandbox"]);
+        assert_eq!(asked(&bare), "Files, Shell, No sandbox");
     }
 
     #[tokio::test]

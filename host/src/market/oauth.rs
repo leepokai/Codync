@@ -130,6 +130,11 @@ fn update(
     })
 }
 
+/// What a sign-in that can't start says first; why follows.
+fn couldnt(c: &Connector) -> String {
+    format!("Couldn't sign in to {}", c.name)
+}
+
 /// Starts signing in to connector `id`: the page to open, and the code to type there for a device sign-in.
 /// `shows_code`: the client can show that code (older apps can't).
 pub async fn start(hub: &Arc<Hub>, id: &str, callback: Callback, shows_code: bool) -> Result<Value> {
@@ -141,7 +146,7 @@ pub async fn start(hub: &Arc<Hub>, id: &str, callback: Callback, shows_code: boo
     let issuer = resource["authorization_servers"][0]
         .as_str()
         .map_or_else(|| split(&url).map(|(origin, _)| origin), |s| Ok(s.trim_end_matches('/').to_owned()))?;
-    let meta = server_metadata(&issuer).await.with_context(|| format!("signing in to {}", c.name))?;
+    let meta = server_metadata(&issuer).await.with_context(|| couldnt(&c))?;
     let token_endpoint = text(&meta["token_endpoint"]).ok_or_else(|| anyhow!("no token endpoint"))?;
     if let Some(app) = device::app(&issuer, &url) {
         if !shows_code {
@@ -173,7 +178,7 @@ pub async fn start(hub: &Arc<Hub>, id: &str, callback: Callback, shows_code: boo
         let wanted: Vec<String> = std::iter::once(loopback.clone()).chain(app).collect();
         register_client(&register_endpoint, wanted, loopback, callback, &mut oauth)
             .await
-            .with_context(|| format!("signing in to {}", c.name))?;
+            .with_context(|| couldnt(&c))?;
     }
     oauth.token_endpoint = token_endpoint;
     let client_id = oauth.client_id.clone();
@@ -249,7 +254,7 @@ pub async fn finish(store: &Store, state: &str, code: Option<&str>, error: Optio
     if let Some(error) = error {
         bail!("Sign-in didn't finish: {error}");
     }
-    let code = code.ok_or_else(|| anyhow!("Sign-in didn't return a code"))?;
+    let code = code.ok_or_else(|| anyhow!("Sign-in didn't return a code."))?;
     let c = market::connectors(store)?
         .into_iter()
         .find(|c| is_at(c, &p.connector, Some(&p.resource), &p.revision))

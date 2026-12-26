@@ -4,7 +4,7 @@
 
 use super::super::app::{App, Confirm, ConfirmAct, Editor, Overlay};
 use super::super::l10n::tr;
-use super::{Fields, Input, MemoryMode, MemorySheet, Reply, Submit, s};
+use super::{Fields, Input, MemoryMode, MemorySheet, Reply, Scroll, Submit, s};
 use codync_mem::files::MAIN;
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
@@ -77,7 +77,7 @@ pub(super) fn new_note_fields(bot: &str, shared: bool) -> Fields {
     let inputs = vec![
         input("file", "Name", false, "my-app/decisions.md", ""),
         input("description", "Description", false, "When the bot should read it", ""),
-        input("body", "Note", true, "", ""),
+        input("body", "Text", true, "", ""),
     ];
     let edit = MemoryEdit { bot: bot.into(), shared, op: EditOp::NewNote };
     fields(tr("New note").into_owned(), "⇧↵ new line, ↵ saves.", inputs, edit)
@@ -97,7 +97,7 @@ fn content_fields(bot: &str, detail: &Value) -> Fields {
         "⇧↵ new line, ↵ saves."
     };
     let content = detail["content"].as_str().unwrap_or_default();
-    fields(file, note, vec![input("body", "Content", true, "", content)], edit)
+    fields(file, note, vec![input("body", "Text", true, "", content)], edit)
 }
 
 /// A note's new name.
@@ -191,10 +191,14 @@ impl App {
         let MemoryMode::File { detail, history, .. } = &mut m.mode else { return Some(Overlay::Memory(m)) };
         let versions = detail.as_ref().and_then(|d| d["versions"].as_array()).map_or(0, Vec::len);
         if let Some(at) = history {
+            if m.scroll.rows_key(at, versions, k) {
+                return Some(Overlay::Memory(m));
+            }
             match k.code {
-                KeyCode::Esc | KeyCode::Char('q' | 'h') => *history = None,
-                KeyCode::Down | KeyCode::Char('j') => *at = (*at + 1).min(versions.saturating_sub(1)),
-                KeyCode::Up | KeyCode::Char('k') => *at = at.saturating_sub(1),
+                KeyCode::Esc | KeyCode::Char('q' | 'h') => {
+                    *history = None;
+                    m.scroll = Scroll::default();
+                }
                 KeyCode::Enter if versions > 0 => {
                     let d = detail.as_ref().expect("versions come with the fetched note");
                     let version = &d["versions"][*at];
@@ -211,8 +215,11 @@ impl App {
         }
         let note = detail.as_ref().filter(|d| d["content"].is_string()).map(|d| NoteRef::of(d, "file"));
         match (k.code, note) {
-            (KeyCode::Esc | KeyCode::Char('q'), _) => m.mode = MemoryMode::Browse,
-            (KeyCode::Char('h'), Some(_)) if versions > 0 => *history = Some(0),
+            (KeyCode::Esc | KeyCode::Char('q'), _) => m.browse(),
+            (KeyCode::Char('h'), Some(_)) if versions > 0 => {
+                *history = Some(0);
+                m.scroll = Scroll::default();
+            }
             (KeyCode::Char('e' | 'R' | 'x'), Some(note)) => return self.note_action(m, k.code, note),
             _ => {
                 m.scroll.key(k);
@@ -263,6 +270,7 @@ impl App {
                 file: note.name,
                 base: note.hash,
             },
+            scroll: Scroll::default(),
         };
         self.overlays.push(Overlay::Memory(m));
         self.overlays.push(Overlay::Confirm(c));
@@ -319,7 +327,7 @@ impl App {
                 && let MemoryMode::File { name, .. } = &mut m.mode
             {
                 match v["file"].as_str() {
-                    _ if v["hash"].is_null() => m.mode = MemoryMode::Browse,
+                    _ if v["hash"].is_null() => m.browse(),
                     Some(file) if file != MAIN => file.clone_into(name),
                     _ => {}
                 }
@@ -352,7 +360,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::tui::app::test_app;
-    use crate::tui::manage::{Scroll, Section};
+    use crate::tui::manage::Section;
     use crossterm::event::{KeyCode, KeyEvent};
 
     fn sheet(section: Section) -> MemorySheet {

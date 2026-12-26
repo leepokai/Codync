@@ -55,8 +55,8 @@ internal object PlatformSpeech {
         finally { recognizer.destroy() }
     }
 
-    /** A language's name for the settings, in the phone's language. */
-    fun name(tag: String): String = ULocale.forLanguageTag(tag).getDisplayName(ULocale.getDefault()).ifEmpty { tag }
+    /** A language's name, as [locale]'s language writes it. */
+    fun name(tag: String, locale: Locale): String = ULocale.forLanguageTag(tag).getDisplayName(ULocale.forLocale(locale)).ifEmpty { tag }
 }
 
 /** Android's recognizer asked for free-form speech in [language], the words as it hears them, on the phone where it can. */
@@ -106,7 +106,7 @@ internal class PlatformSpeechInput(private val context: Context, private val lan
             }) { events(VoiceInput.Failed(generation, "Couldn't use the microphone. Check its permission and other audio apps.")) }
         } catch (error: Exception) {
             stop()
-            events(VoiceInput.Failed(generation, error.message ?: "Couldn't use the microphone."))
+            events(VoiceInput.Failed(generation, error.message ?: "The microphone isn't available."))
         }
     }
 

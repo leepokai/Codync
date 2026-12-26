@@ -73,6 +73,7 @@ internal class IncomingFile(val uri: Uri, val name: String, val size: Long?, val
     companion object {
         /** [uri]'s name, size and kind from its app; a link it can't read now fails later, when it's copied in. */
         fun describe(resolver: ContentResolver, uri: Uri): IncomingFile {
+            // interface-text-ok: the name the file is sent under
             val (name, size) = runCatching { AttachmentFiles.describe(resolver, uri) }.getOrDefault("file" to null)
             val image = runCatching { resolver.getType(uri) }.getOrNull()?.startsWith("image/") == true
             return IncomingFile(uri, name, size, image)

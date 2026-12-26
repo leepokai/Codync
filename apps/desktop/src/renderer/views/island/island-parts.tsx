@@ -89,7 +89,7 @@ export function StateBadge({ badge, small = false }: { badge: Badge; small?: boo
     )
   }
   const color = badge === 'needsYou' ? AMBER : badge === 'finished' ? GREEN : RED
-  const label = badge === 'needsYou' ? 'Needs you' : badge === 'finished' ? 'Done' : 'Failed'
+  const label = tr(badge === 'needsYou' ? 'Needs you' : badge === 'finished' ? 'Done' : 'Failed')
   return (
     <span className={`island-badge ${small ? 'small' : ''}`} style={{ background: color }} aria-label={label}>
       <Icon name={badge === 'finished' ? 'checkmark' : 'exclamationmark'} size={small ? 5 : 8} weight="black" scaled={false} />
@@ -102,8 +102,8 @@ export function AgentRow({ color, name, subtitle }: { color: string; name: strin
   return (
     <div className="island-agent">
       <span className="island-dot" style={{ background: avatarColor(color) }} />
-      <span className="island-agent-name">{name}</span>
-      <span className="island-agent-subtitle">{subtitle}</span>
+      <span className="truncate island-agent-name">{name}</span>
+      <span className="truncate truncate-first island-agent-subtitle">{subtitle}</span>
     </div>
   )
 }

@@ -48,7 +48,7 @@ export function SetupTerminalView({ backend, method, loginProfile, back }: {
       </div>
       <HStack gap={8} className="setup-terminal-status">
         {error ? (
-          <Text tone="danger" lines={2}>{error}</Text>
+          <Text tone="danger" lines={2}>{tr(error)}</Text>
         ) : exitCode === 0 ? null : exitCode !== null ? (
           <>
             <Icon name="exclamationmark.circle.fill" size={10} color="var(--warning)" />

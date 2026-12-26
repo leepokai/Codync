@@ -47,7 +47,7 @@ if (typeof CLEANUP !== 'undefined') {
   output.receiver = receiver.name
   api('send', { botId: sender.id, text: `MESSAGE ${receiver.id}|REPORTS:6 is the release ready?` })
   // While they work, their rows trade places in the list, and a tap on one lands on the other.
-  const settled = () => api('history', { botId: receiver.id, limit: 20 }).entries.some((e) => e.data.conclusion)
+  const settled = () => api('history', { botId: sender.id, limit: 20 }).entries.some((e) => e.data.conversation?.brought)
     && output.made.every((id) => api('updateBot', { id }).bot.status === 'idle')
-  until(settled, 'the two bots never settled')
+  until(settled, 'the talk never ended')
 }

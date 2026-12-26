@@ -124,7 +124,7 @@ struct CameraCard: View {
                 .fill(Palette.white)
                 .padding(Space.s6)
                 .frame(width: shutterSize, height: shutterSize)
-                .glass(in: Circle())
+                .glass(in: Circle(), as: .label)
                 .contentShape(Circle())
         }
         .buttonStyle(PressScale())
@@ -150,7 +150,7 @@ struct CameraCard: View {
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(Palette.text)
             .frame(width: controlSize, height: controlSize)
-            .glass(in: Circle())
+            .glass(in: Circle(), as: .label)
             .contentShape(Circle())
     }
 

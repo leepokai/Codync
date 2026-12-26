@@ -2,6 +2,7 @@ package com.codync.android
 
 import android.app.Activity
 import android.content.Context
+import androidx.compose.runtime.Composable
 import com.clerk.api.Clerk
 import com.clerk.api.ClerkConfigurationOptions
 import com.clerk.api.hostedauth.HostedAuthCancellationException
@@ -11,6 +12,7 @@ import com.clerk.api.session.Session
 import com.clerk.api.sso.OAuthProvider
 import com.clerk.api.sso.SSOCancellationException
 import com.clerk.api.user.delete
+import com.codync.android.design.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,9 +28,9 @@ import java.io.IOException
 internal class SignInError(val reason: SignInFailure, message: String, cause: Throwable? = null, val kind: SignInCause? = null) :
     IOException(message, cause)
 
-data class SavedAccount(val userId: String, val sessionId: String, val email: String, val avatar: String?) {
-    /** The real address: [email] holds a label for an account without one (`observe`). */
-    val address: String? get() = email.takeIf { "@" in it }
+data class SavedAccount(val userId: String, val sessionId: String, val address: String?, val avatar: String?) {
+    /** What the account goes by: its address, or a name of ours for one without. */
+    val title: String @Composable get() = address ?: tr("Codync account")
 }
 data class AccountState(val ready: Boolean = false, val configured: Boolean = NativeAccounts.configured,
     val userId: String? = null, val accounts: List<SavedAccount> = emptyList(),
@@ -54,7 +56,7 @@ object NativeAccounts {
             Clerk.multiSessionModeIsEnabledFlow, Clerk.initializationError) { ready, selected, sessions, multiple, error ->
             val accounts = sessions.filter { it.status == Session.SessionStatus.ACTIVE && it.expireAt > System.currentTimeMillis() }
                 .mapNotNull { session -> session.user?.let { user -> SavedAccount(user.id, session.id,
-                    user.primaryEmailAddress?.emailAddress ?: "Codync account", user.imageUrl.takeIf { it.startsWith("https://") }) } }
+                    user.primaryEmailAddress?.emailAddress, user.imageUrl.takeIf { it.startsWith("https://") }) } }
                 .distinctBy(SavedAccount::userId)
             AccountState(ready, true, selected?.usableUserId(), accounts, multiple,
                 if (error != null && !ready) "Couldn't restore sign-in. Check your connection and retry." else null)
@@ -103,6 +105,7 @@ object NativeAccounts {
         if (ticket.isNullOrEmpty()) return
         val traded = runCatching { tradeTicket(ticket) }
         // `phone-account` returns on this: a restart before it would lose the token.
+        // interface-text-ok: a script reads it
         val outcome = traded.exceptionOrNull()?.message ?: Clerk.activeUser?.primaryEmailAddress?.emailAddress ?: "Nobody is signed in."
         withContext(Dispatchers.IO) { File(context.filesDir, "dev-sign-in-outcome").writeText(outcome) }
         traded.getOrThrow()

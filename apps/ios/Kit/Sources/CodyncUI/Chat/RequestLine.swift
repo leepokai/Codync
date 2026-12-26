@@ -189,18 +189,20 @@ enum Request {
         }
     }
 
-    /// A request's detail as worth showing: without the Markdown fence agents wrap it in, nil when it is empty.
-    static func detail(_ text: String?) -> String? {
-        var bare = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    /// A request's detail as worth showing: without the Markdown fence agents wrap it in, nil when it is empty. One of
+    /// Codync's own cards (`actionKind`) says it in the app's language.
+    static func detail(_ d: EntryData) -> String? {
+        var bare = (d.detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if bare.hasPrefix("```"), bare.hasSuffix("```"), let open = bare.firstIndex(of: "\n") {
             bare = String(bare[bare.index(after: open)...].dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return ["", "{}", "[]"].contains(bare) ? nil : bare
+        guard !["", "{}", "[]"].contains(bare) else { return nil }
+        return d.actionKind == nil ? bare : L10n.tr(bare)
     }
 
     /// What a request's own text says beside the agent's note, which its card or line shows already.
     static func text(_ d: EntryData) -> String? {
-        let text = detail(d.detail)
+        let text = detail(d)
         return d.summary?.kind == "note" && d.summary?.text == text ? nil : text
     }
 
@@ -243,7 +245,7 @@ struct RequestLine: View {
                 Group {
                     if let data { ToolMark(data: data, fallback: icon, size: 14) } else { Image(systemName: icon).foregroundStyle(Palette.secondary) }
                 }
-                .font(.caption).frame(width: 16)
+                .font(.caption).fixedTextSize().frame(width: 16)
                 Text(name).font(literal ? .footnote.monospaced() : .subheadline).foregroundStyle(Palette.secondary).lineLimit(1)
                 if let source { Text(source).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1) }
                 Group {
@@ -259,7 +261,7 @@ struct RequestLine: View {
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
                 // Its words give way; what stands out is never cut.
-                .lineLimit(1).fixedSize()
+                .lineLimit(1).layoutPriority(1)
             }
             .frame(minHeight: 32, alignment: .leading)
             .padding(.horizontal, Space.s8)
@@ -302,6 +304,7 @@ struct SettledRequest: View {
                     if let command { CodeBox(text: command, copies: true) }
                     ForEach(diffs, id: \.self) { DiffView(diff: $0) }
                     if bare { arguments }
+                    // interface-text-ok: what the command itself wrote
                     if let error = d.error { CodeBox(text: error) }
                     caption
                     if more { arguments }
@@ -320,7 +323,7 @@ struct SettledRequest: View {
 
     private var caption: some View {
         let folder = d.cwd.map { ($0 as NSString).lastPathComponent }
-        let words = [Request.ending(d), entry.date.formatted(date: .omitted, time: .shortened), d.remoteComputer ?? hostName, d.thread?.title ?? folder]
+        let words = [Request.ending(d), AppFormat.time(entry.date), d.remoteComputer ?? hostName, d.thread?.title ?? folder]
             .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
         let hasMore = !bare && (d.toolParams != nil || Request.text(d) != nil)
         return HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
@@ -332,7 +335,7 @@ struct SettledRequest: View {
                         Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(more ? 90 : 0))
                     }
                     .foregroundStyle(Palette.secondary)
-                    .fixedSize()
+                    .layoutPriority(1)
                     .contentShape(Rectangle().inset(by: -12))
                 }
                 .buttonStyle(PressScale())

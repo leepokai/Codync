@@ -1,13 +1,15 @@
 import type { SharedFile } from '@shared/models'
 import type { MenuItem } from '../../components/Menu'
 import type { DownloadState } from '../../store/file-downloads'
+import { fill } from '../../../shared/fill.ts'
+import { clock } from '../../lib/clock.ts'
 import { trNow } from '../../lib/tr-now.ts'
 import type { AudioSnapshot } from './shared-audio'
 
 /** A byte count the way Apple's `ByteCountFormatter(.file)` writes it: decimal units, no needless zeros. */
 export function byteCount(bytes: number) {
-  if (bytes <= 0) return 'Zero KB'
-  if (bytes < 1000) return `${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`
+  if (bytes <= 0) return trNow('Zero KB')
+  if (bytes < 1000) return bytes === 1 ? trNow('1 byte') : fill(trNow('{count} bytes'), { count: String(bytes) })
   const units = ['KB', 'MB', 'GB']
   const decimals = [0, 1, 2]
   let value = bytes / 1000
@@ -17,16 +19,6 @@ export function byteCount(bytes: number) {
     unit++
   }
   return `${parseFloat(value.toFixed(decimals[unit]))} ${units[unit]}`
-}
-
-/** Seconds as `m:ss` (hours as `h:mm:ss`), for a sound's caption. */
-export function clock(seconds: number) {
-  const total = Math.floor(seconds)
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  const ss = String(s).padStart(2, '0')
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
 /** What the download button does now (also the Library's file rows). */
@@ -89,9 +81,9 @@ export function clickRunsFirstAction(target: { closest(selector: string): unknow
 /** The line under a shared file's name: its size, the download's progress, or what went wrong. */
 export function downloadDetail(state: DownloadState | undefined, file: SharedFile) {
   switch (state?.kind) {
-    case 'downloading': return `${byteCount(state.received)} of ${byteCount(file.size)}`
-    case 'failed': return state.message
-    case 'saved': return `${byteCount(file.size)} · Saved`
+    case 'downloading': return fill(trNow('{received} of {size}'), { received: byteCount(state.received), size: byteCount(file.size) })
+    case 'failed': return trNow(state.message)
+    case 'saved': return `${byteCount(file.size)} · ${trNow('Saved')}`
     default: return byteCount(file.size)
   }
 }

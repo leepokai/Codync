@@ -6,6 +6,7 @@ import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { AVATAR_COLORS, AVATAR_SHAPES } from '../../lib/theme'
+import { fill } from '@shared/fill'
 import './bots.css'
 
 /** A labeled input inside a section row: label (and an optional note) over the field, which they name. */
@@ -65,7 +66,7 @@ export function AvatarPicker({ shape, color, onShape, onColor }: { shape: string
     <VStack gap={12} className="avatar-picker">
       <div className="swatch-row">
         {AVATAR_SHAPES.map((s) => (
-          <ToggleAction key={s} className={`swatch ${s === shape ? 'on' : ''}`} aria-label={tr('{shape} shape').replaceAll('{shape}', () => s)} pressed={s === shape} onClick={() => onShape(s)}>
+          <ToggleAction key={s} className={`swatch ${s === shape ? 'on' : ''}`} aria-label={fill(tr('{shape} shape'), { shape: tr(s) })} pressed={s === shape} onClick={() => onShape(s)}>
             <CharacterAvatar shape={s} color={color} size={36} />
           </ToggleAction>
         ))}

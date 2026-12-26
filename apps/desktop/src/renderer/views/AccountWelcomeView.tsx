@@ -111,7 +111,7 @@ export function AccountWelcomeView({ onContinue }: { onContinue: () => void }) {
           {!account.isConfigured ? (
             <Text as="div" size="footnote" tone="tertiary">{tr(deviceName === 'Mac' ? "Sign-in isn't configured in this build. You can still use Codync on this Mac." : "Sign-in isn't configured in this build. You can still use Codync on this computer.")}</Text>
           ) : null}
-          {account.errorMessage ? <Text as="div" size="footnote" tone="attention">{account.errorMessage}</Text> : null}
+          {account.errorMessage ? <Text as="div" size="footnote" tone="attention">{tr(account.errorMessage)}</Text> : null}
         </VStack>
       </VStack>
     </div>

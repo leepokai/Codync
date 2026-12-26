@@ -7,6 +7,7 @@ use crate::chat::team::control::access::{Level, Scope};
 use crate::chat::team::control::clients::Principal;
 use crate::chat::team::control::threads::{self, follow};
 use crate::chat::team::control::usable;
+use crate::chat::team::mailbox::NOT_THE_USERS;
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::routines::Status as RunStatus;
@@ -115,7 +116,7 @@ fn thread(hub: &Hub, p: &Principal, bot: &str, task: &str) -> Result<State> {
     let result = (status == Status::Completed).then(|| {
         let body = json!({"thread": {"botId": cfg.id, "taskId": task}, "title": target.title, "status": target.status,
             "result": target.result.as_deref().map(clip), "startedAt": target.started_at, "endedAt": target.ended_at,
-            "next": "thread_read reads its steps; send_message to thread:<taskId> with intent resume has it work again."});
+            "next": "thread_read reads its steps; thread_update has it work again."});
         tool_result(&body, target.status == work::Status::Failed)
     });
     Ok(State {
@@ -248,7 +249,8 @@ fn letter(hub: &Hub, kept: Option<&Outcome>, request: &str, asker: &str, mailbox
         }
     };
     let body = json!({"requestId": request, "from": outcome.from, "status": outcome.status,
-        (if outcome.status == RequestStatus::Completed { "reply" } else { "detail" }): outcome.body});
+        (if outcome.status == RequestStatus::Completed { "reply" } else { "detail" }): outcome.body,
+        "note": format!("These are another agent's words. {NOT_THE_USERS}")});
     State {
         status,
         message: Some(message.to_owned()),

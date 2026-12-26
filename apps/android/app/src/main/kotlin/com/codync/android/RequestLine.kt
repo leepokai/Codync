@@ -1,11 +1,6 @@
 package com.codync.android
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -180,10 +174,6 @@ private fun runMark(entries: List<Entry>): JsonObject? {
     return first.takeIf { d -> d.toolLabel != null && entries.all { same(it.data) == same(d) } }
 }
 
-@Composable private fun Unfolding(open: Boolean, content: @Composable () -> Unit) =
-    AnimatedVisibility(open, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
-        exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) { content() }
-
 /** An answered request (iOS `SettledRequest`): one line that says what it did, and how it ended only when it isn't
  *  "allowed once and done". It opens to the command or the change, once, why it failed when it did, then in small words
  *  how it was answered, when and where, with what else was asked behind Details. */
@@ -212,7 +202,7 @@ private fun runMark(entries: List<Entry>): JsonObject? {
 
 @Composable private fun RequestArguments(d: JsonObject) {
     d.toolParams?.let { ParamRows(it) }
-    d.requestText?.let { CodeBox(it) }
+    d.requestText?.let { CodeBox(d.inAppWords(it, translator())) }
 }
 
 /** How a request was answered, when and where; with [details], what else was asked shows under it on demand. */
@@ -223,7 +213,7 @@ private fun runMark(entries: List<Entry>): JsonObject? {
     val turn by animateFloatAsState(if (more) 90f else 0f, Motion.layout(), label = "details chevron")
     val thread = (d["thread"] as? JsonObject)?.text("title")?.takeIf(String::isNotEmpty)
     val place = thread ?: d.text("cwd")?.trimEnd('/')?.substringAfterLast('/')
-    val words = listOfNotNull(requestEnding(d, translator()), RelativeTime.clock(entry.createdAt), d.remoteComputer ?: hostName, place)
+    val words = listOfNotNull(requestEnding(d, translator()), appFormat().time(entry.createdAt), d.remoteComputer ?: hostName, place)
         .filter(String::isNotEmpty).joinToString(" · ")
     Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Text(words, Modifier.weight(1f, fill = false), style = Type.caption, color = Palette.tertiary)

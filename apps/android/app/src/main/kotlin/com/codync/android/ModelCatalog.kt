@@ -102,7 +102,7 @@ internal class ModelCatalog(private val kept: State<AgentModels?>) {
             }
         }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { if (generation == requestGeneration && scope == nextScope && !custom) failure = "Couldn't load models: ${error.message ?: "Try again."}" }
+        catch (error: Exception) { if (generation == requestGeneration && scope == nextScope && !custom) failure = error.message?.let { "Couldn't load models: $it" } ?: "Couldn't load models." }
         finally { if (generation == requestGeneration) loading = false }
     }
 }

@@ -14,6 +14,8 @@ const IOS_APP = 'com.pokai.Codync.ios.dev'
 const REDUCE_MOTION = ['com.apple.Accessibility', 'ReduceMotionEnabled']
 /** Where iOS keeps its answers to "Open in …?": who hands it the link (simctl, which Maestro's `openLink` runs) and the link's scheme, then the app that may have it. */
 const LINK_ANSWER = ['com.apple.launchservices.schemeapproval', 'com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev', IOS_APP]
+/** Where iOS keeps that it has shown how to type by sliding, which it does once per simulator. */
+const TYPING_TIP_SHOWN = ['com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true']
 /** The first port of Maestro's iPhone drivers: below the ones the system hands out, away from the sandboxes' own. */
 export const DRIVER_PORT = 28_100
 
@@ -86,12 +88,16 @@ export async function reach({ kind, id }, lane, signal) {
 }
 
 /**
- * Answers iOS's "Open in “Codync Dev”?" before the flows open their links, as a tap on Open would (Android doesn't ask).
- * Left to a flow, it can come up after the flow has stopped looking for it, and then covers the screen for every flow
- * after that one too.
+ * Answers what iOS would ask or show over the flows (Android has neither), as a person's tap would.
+ * - "Open in “Codync Dev”?", before the flows open their links. Left to a flow, it can come up after the flow has stopped
+ *   looking for it, and then covers the screen for every flow after that one too.
+ * - "Speed up your typing by sliding your finger …", which takes the keyboard's place the first time a new simulator is
+ *   typed on, so no key was there for the flow that typed first (cloud-assistants on GitHub's Mac, 2026-12-25).
  */
-export async function answerLinks({ kind, id }) {
-  if (kind === 'ios') await simctl('spawn', id, 'defaults', 'write', ...LINK_ANSWER)
+export async function answerSystem({ kind, id }) {
+  if (kind !== 'ios') return
+  await simctl('spawn', id, 'defaults', 'write', ...LINK_ANSWER)
+  await simctl('spawn', id, 'defaults', 'write', ...TYPING_TIP_SHOWN)
 }
 
 /** Boots the simulator again after Maestro's driver went away (an emulator is left as it is). */

@@ -17,6 +17,7 @@ import { Bubble } from './ChatRows'
 import { SentText } from './CommandText'
 import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
 import { REWIND_ACTION, rewindItem } from './rewind'
+import { sentText } from './requests'
 import { textCopyItem } from './use-image-actions'
 import './work.css'
 
@@ -50,9 +51,10 @@ export function useThreadEntries(thread: ThreadRef, task: WorkTask) {
 
 /** A thread that couldn't be read, and a button to read it again. */
 export function ThreadReadFailed({ error, retry }: { error: string | null; retry: () => void }) {
+  const tr = useTr()
   return (
     <VStack gap={10} align="center" className="work-thread-note">
-      <Text size="footnote" tone="danger">{error}</Text>
+      <Text size="footnote" tone="danger">{tr(error ?? '')}</Text>
       <Button kind="secondary" onClick={retry}>Try again</Button>
     </VStack>
   )
@@ -104,6 +106,7 @@ export function Folded({ label, text }: { label: string; text: string }) {
 /** One of the user's messages to the thread: the chat's bubble, with what can be done while it waits or failed. */
 export function Mine({ entry, thread, draftKey, rewind }: { entry: Entry; thread: ThreadRef; draftKey?: string; rewind?: () => void }) {
   const store = useStore()
+  const tr = useTr()
   const status = entry.data.status
   // One that didn't go and can go again is deleted from its menu, not from a button under it.
   const deletes = () => (status === 'failed' && resendable(entry) ? [failedDeleteItem(() => store.discardFromThread(entry))] : [])
@@ -111,7 +114,7 @@ export function Mine({ entry, thread, draftKey, rewind }: { entry: Entry; thread
     <VStack align="flex-end" gap={4} className={status === 'queued' ? 'work-thread-mine queued' : 'work-thread-mine'} data-message-status={status}>
       {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} menu={{ items: deletes }} /> : null}
       {entry.data.text ? (
-        <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : []), ...deletes()]}>
+        <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(sentText(entry.data, tr), selection), ...(rewind ? [rewindItem(rewind)] : []), ...deletes()]}>
           <SentText entry={entry} botId={thread.botId} />
         </Bubble>
       ) : null}

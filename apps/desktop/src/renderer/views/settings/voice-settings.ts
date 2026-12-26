@@ -45,15 +45,19 @@ export const voiceInfo: Record<VoiceProvider, {
   openai: {
     name: 'OpenAI',
     keyPage: 'https://platform.openai.com/api-keys',
+    // eslint-disable-next-line interface/text -- how a key begins
     keyPrompt: 'sk-…',
     defaults: { realtime: 'gpt-realtime-2.1', transcribe: 'gpt-transcribe', speech: 'gpt-4o-mini-tts' },
+    // eslint-disable-next-line interface/text -- the provider's names for its voices
     voices: ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'],
   },
   gemini: {
     name: 'Gemini',
     keyPage: 'https://aistudio.google.com/apikey',
+    // eslint-disable-next-line interface/text -- how a key begins
     keyPrompt: 'AIza…',
     defaults: { realtime: 'gemini-3.8-live', transcribe: 'gemini-3.8-flash', speech: 'gemini-3.8-flash-tts' },
+    // eslint-disable-next-line interface/text -- the provider's names for its voices
     voices: ['Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede', 'Leda', 'Orus', 'Zephyr'],
   },
 }

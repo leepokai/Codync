@@ -14,6 +14,8 @@ struct PauseDetector {
     private static let reportDelay: TimeInterval = 2.1
     /// …and the next ones less than a second apart.
     private static let reportInterval: TimeInterval = 1
+    /// Longer than a voice is quiet within a word.
+    private static let betweenWords: TimeInterval = 0.2
 
     private var clock: TimeInterval = 0
     private var quiet: Float = 1
@@ -47,6 +49,9 @@ struct PauseDetector {
         guard let lastWords else { return false }
         return (hearsVoice && clock - lastVoice >= pause) || clock - lastWords >= pause + Self.reportInterval
     }
+
+    /// Whether nobody is speaking right now, as between two words.
+    var isQuiet: Bool { clock - lastVoice >= Self.betweenWords }
 
     /// The next stretch: the room stays as it was.
     mutating func startOver() {

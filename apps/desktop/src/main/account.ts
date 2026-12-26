@@ -152,6 +152,7 @@ export class AccountService extends EventEmitter {
       await this.request<SignInResource>('POST', '/v1/client/sign_ins', { strategy: 'ticket', ticket })
       await this.refreshClient()
     } catch (error) {
+      // eslint-disable-next-line interface/text -- only a sandbox signs in to a test account
       this.set({ error: `Test account sign-in failed: ${error instanceof Error ? error.message : String(error)}` })
     }
   }
@@ -166,7 +167,7 @@ export class AccountService extends EventEmitter {
   }
 
   private async request<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: Record<string, string | boolean>, query?: Record<string, string>, accept?: (response: T) => boolean): Promise<T> {
-    if (!this.base) throw new ClerkError(0, "Sign-in isn't configured in this build.", undefined, 'not_configured')
+    if (!this.base) throw new ClerkError(0, "Sign-in isn't configured in this build. You can still use Codync on this computer.", undefined, 'not_configured')
     const url = new URL(`${this.base}${path}`)
     url.searchParams.set('_is_native', 'true')
     for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, v)
@@ -184,7 +185,7 @@ export class AccountService extends EventEmitter {
       if (text) parsed = JSON.parse(text)
     } catch {
       // Not Clerk answering (a captive portal's page, a proxy's error): nothing in it may change the session.
-      throw new ClerkError(0, "Can't reach sign-in. Check your connection.", undefined, 'network')
+      throw new ClerkError(0, "Couldn't refresh sign-in. Check your connection and try again.", undefined, 'network')
     }
     const json = parsed as { response?: T; client?: ClerkClient | null; errors?: { code?: string; long_message?: string; message?: string }[] } & T
     const response = json.response ?? json
@@ -259,7 +260,7 @@ export class AccountService extends EventEmitter {
   async signIn(provider: SignInProvider, window: BrowserWindow | null = null): Promise<SignInEnd | null> {
     if (this.state.busy) return null
     if (!this.base) {
-      this.set({ error: "Sign-in setup isn't finished yet. You can continue using local pairing." })
+      this.set({ error: "Sign-in isn't configured in this build. You can still use Codync on this computer." })
       return { reason: 'error', cause: 'not_configured' }
     }
     const attempt = ++this.signInAttempt
@@ -271,7 +272,7 @@ export class AccountService extends EventEmitter {
       const created = await this.request<SignInResource>('POST', '/v1/client/sign_ins', { strategy, redirect_url: REDIRECT })
       const prepared = await this.request<SignInResource>('POST', `/v1/client/sign_ins/${created.id}/prepare_first_factor`, { strategy, redirect_url: REDIRECT })
       const redirect = prepared.first_factor_verification?.external_verification_redirect_url
-      if (!redirect) throw new ClerkError(0, 'Redirect URL is missing. Unable to start the sign-in.', undefined, 'refused')
+      if (!redirect) throw new ClerkError(0, 'Sign-in has no redirect URL', undefined, 'refused')
       const authenticated = await this.browserSignIn(created.id, redirect, attempt, window)
       if (!authenticated) return { reason: 'cancelled' }
       const { callback, signIn } = authenticated
@@ -286,7 +287,7 @@ export class AccountService extends EventEmitter {
         }
       } else if (signIn.status !== 'complete') {
         const error = signIn.first_factor_verification?.error
-        if (error) throw new ClerkError(0, error.long_message ?? error.message ?? 'Sign-in failed.', undefined, 'provider')
+        if (error) throw new ClerkError(0, error.long_message ?? error.message ?? 'Sign-in failed', undefined, 'provider')
         failure = { reason: 'verification' }
         this.set({ error: `${name} sign-in needs additional verification. Your account is not signed in yet.` })
       }

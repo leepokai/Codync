@@ -13,6 +13,8 @@ import Testing
     var hasMic = true
     /// The model isn't on the phone yet: the test downloads it (`arrive`) or has that fail (`miss`).
     var needsModel = false
+    /// Its recognizer never gives the last words.
+    var losesLastWords = false
     private(set) var isCancelled = false
     private var downloading: (@MainActor (Double?) -> Void)?
     private var download: CheckedContinuation<Void, any Error>?
@@ -27,7 +29,8 @@ import Testing
 
     var speech: OnDeviceSpeech {
         OnDeviceSpeech(language: { self.language }, prepare: { _, downloading in try await self.prepare(downloading) },
-                       recognize: { _ in Self.recognize }, capture: { self.events.append($0) })
+                       recognize: { [losesLastWords] _ in { Self.recognize($0, losingLast: losesLastWords) } },
+                       capture: { self.events.append($0) })
     }
 
     private func prepare(_ downloading: @escaping @MainActor (Double?) -> Void) async throws {
@@ -72,7 +75,7 @@ import Testing
     func changeRoute() { NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: engine) }
 
     /// Writes the words down as they come; all of them are final, with a mark, once the sound ends.
-    @Sendable private nonisolated static func recognize(_ sound: AsyncStream<Data>) -> AsyncThrowingStream<SpeechResult, any Error> {
+    private nonisolated static func recognize(_ sound: AsyncStream<Data>, losingLast: Bool) -> AsyncThrowingStream<SpeechResult, any Error> {
         AsyncThrowingStream { results in
             let hearing = Task {
                 var words: [String] = []
@@ -80,6 +83,7 @@ import Testing
                     words.append(String(decoding: pcm.prefix { $0 != 0 }, as: UTF8.self))
                     results.yield(SpeechResult(text: words.joined(separator: " "), isFinal: false))
                 }
+                if losingLast { return }
                 if !words.isEmpty { results.yield(SpeechResult(text: words.joined(separator: " ") + ".", isFinal: true)) }
                 results.finish()
             }
@@ -105,7 +109,7 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
         let dictation = Dictation(service: DictationService(
             picked: { nil }, hasKey: { _, _ in false }, allowMic: { phone.allowsMic },
             openMic: { engine, heard in (try? phone.open(engine, heard)) != nil },
-            transcribe: { _, _, _ in "" }, speech: phone.speech))
+            transcribe: { _, _, _ in "" }, speech: phone.speech, ended: { _ in }))
         defer { dictation.stop() }
         phone.box = draft
         Task { await dictation.start(after: draft, model: store) { phone.box = $0(phone.box) } }
@@ -120,12 +124,27 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
             #expect(await until { phone.box == "Fix the bug in the" })
             phone.say("parser")
             var sent: [String] = []
-            dictation.finish { sent.append("dropped") }
-            dictation.finish { sent.append(phone.box) }
+            dictation.finish(thenSend: { sent.append("dropped") })
+            dictation.finish(thenSend: { sent.append(phone.box) })
             #expect(sent.isEmpty)
             #expect(await until { !dictation.busy })
             #expect(sent == ["Fix the bug in the parser."])
             #expect(phone.events == [.onDeviceSpeech(.dictation, engine: "speech_transcriber", failure: nil)])
+        }
+    }
+
+    /// Last words that never come don't hold a send back for good, and analytics hears of them.
+    @Test func aSendNeverWaitsForeverForTheLastWords() async {
+        phone.losesLastWords = true
+        await dictating { dictation in
+            #expect(await until { dictation.phase == .listening })
+            phone.say("Run the")
+            #expect(await until { phone.box == "Run the" })
+            var sent = false
+            dictation.finish(thenSend: { sent = true })
+            #expect(await until(6) { sent })
+            #expect(phone.box == "Run the" && !dictation.busy)
+            #expect(phone.events == [.onDeviceSpeech(.dictation, engine: "speech_transcriber", failure: nil, lastWordsMissing: true)])
         }
     }
 
@@ -145,21 +164,40 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
         }
     }
 
-    /// The pill has room for the share alone, so VoiceOver and the message box say what it is of.
+    /// The bar says what it waits for, a call the language too.
     @Test func aDownloadSaysHowFarItIs() {
         let words = [SpeechDownload(language: "French", share: nil), SpeechDownload(language: "French", share: 0.429)].map {
-            [$0.percent, $0.label, $0.line]
+            [$0.label, $0.line]
         }
-        #expect(words == [["0%", "Getting ready…", "Getting French speech ready…"],
-                          ["42%", "Getting ready… 42%", "Getting French speech ready… 42%"]])
+        #expect(words == [["Getting ready…", "Getting French speech ready…"],
+                          ["Getting ready… 42%", "Getting French speech ready… 42%"]])
     }
 
-    /// The pill's X stops the download, without a word about it.
+    /// The bar's X takes the words back out and drops those still to come; what the user typed stays, before and since.
+    @Test func discardingLeavesOnlyWhatTheUserWrote() async {
+        await dictating(after: "Fix the bug") { dictation in
+            #expect(await until { dictation.phase == .listening })
+            phone.say("in the")
+            #expect(await until { phone.box == "Fix the bug in the" })
+            phone.box += " please"
+            phone.say("parser")
+            #expect(await until { phone.box == "Fix the bug in the parser please" })
+            var sent = false
+            dictation.finish(thenSend: { sent = true })
+            dictation.discard()
+            #expect(!dictation.busy && phone.box == "Fix the bug please")
+            phone.say("too late")
+            for _ in 0..<20 { await Task.yield() }
+            #expect(phone.box == "Fix the bug please" && !sent && dictation.failure == nil)
+        }
+    }
+
+    /// The bar's X stops the download, without a word about it.
     @Test func cancellingStopsTheDownload() async {
         phone.needsModel = true
         await dictating { dictation in
             #expect(await until { dictation.busy })
-            dictation.cancelDownload()
+            dictation.discard()
             #expect(!dictation.busy)
             #expect(await until { phone.isCancelled })
             #expect(await until { phone.events == [.speechModelDownload(engine: "speech_transcriber", .cancelled, seconds: 0)] })
@@ -173,7 +211,7 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
         await dictating { dictation in
             #expect(await until { dictation.busy })
             var sent = false
-            dictation.finish { sent = true }
+            dictation.finish(thenSend: { sent = true })
             #expect(sent && !dictation.busy)
             phone.progress(0.5)
             #expect(!dictation.busy)
@@ -263,6 +301,19 @@ private let failures: [SpeechFailure] = [.language, .offline, .download]
             #expect(call.phase == .listening && phone.opened == 1)
         }
         #expect(phone.events == [.onDeviceSpeech(.call, engine: "speech_transcriber", failure: nil)])
+    }
+
+    /// A sentence whose last words never come is sent without them, and analytics hears of it once.
+    @Test func aSentenceIsSentWithoutItsMissingLastWords() async {
+        phone.losesLastWords = true
+        await calling { call in
+            #expect(await until { call.phase == .listening })
+            phone.say()
+            phone.say("Run the")
+            #expect(await until(6) { phone.say(); return !phone.sent.isEmpty })
+            #expect(phone.sent == ["Run the"] && call.phase == .listening)
+        }
+        #expect(phone.events == [.onDeviceSpeech(.call, engine: "speech_transcriber", failure: nil, lastWordsMissing: true)])
     }
 
     /// The call says which speech model it's getting, and listens once it's here.

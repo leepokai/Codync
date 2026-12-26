@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::analytics::reported::{Reported, UnhideSource};
 
 use super::super::l10n::{fill, tr};
-use super::super::manage::{Submit, name_fields};
+use super::super::manage::{Scroll, Submit, name_fields};
 use super::{After, App, Bot, Click, Confirm, ConfirmAct, Overlay};
 
 /// The first host with roster sections (`section`, `renameSection`).
@@ -86,8 +86,8 @@ pub fn roster_lines<'a>(
         let here = b.roster_group();
         if labeled && group != Some(here) {
             lines.push(match here {
-                (_, None) if b.pinned => RosterLine::Label("PINNED"),
-                (_, None) => RosterLine::Label("BOTS"),
+                (_, None) if b.pinned => RosterLine::Label("Pinned"),
+                (_, None) => RosterLine::Label("Bots"),
                 (_, Some(name)) => {
                     let members: Vec<&Bot> =
                         roster.iter().copied().filter(|m| m.shown_section() == Some(name)).collect();
@@ -318,6 +318,7 @@ impl App {
             note: "The transcript stays here.".into(),
             button: "New session",
             act: ConfirmAct::NewSession(b.id.clone()),
+            scroll: Scroll::default(),
         };
         self.overlays.push(Overlay::Confirm(c));
     }
@@ -489,10 +490,10 @@ mod tests {
             add(&mut app, id, pinned, section, last_at, unread);
         }
         // "home" before "Work": case doesn't count; the pinned bot stays on top and out of Work.
-        assert_eq!(shown(&app), ["PINNED", "p", "▾ home (1)", "h", "▾ Work (2)", "w1", "w2", "BOTS", "x"]);
+        assert_eq!(shown(&app), ["Pinned", "p", "▾ home (1)", "h", "▾ Work (2)", "w1", "w2", "Bots", "x"]);
         app.folded.insert("Work".into());
         // Folded, it shows the highest dot among its bots, never a count.
-        assert_eq!(shown(&app), ["PINNED", "p", "▾ home (1)", "h", "▸ Work (2) Some(Unread)", "BOTS", "x"]);
+        assert_eq!(shown(&app), ["Pinned", "p", "▾ home (1)", "h", "▸ Work (2) Some(Unread)", "Bots", "x"]);
     }
 
     #[tokio::test]
@@ -526,7 +527,7 @@ mod tests {
         add(&mut app, "w", false, Some("Work"), 2, 0);
         add(&mut app, "x", false, None, 1, 0);
         add(&mut app, "p", true, None, 3, 0);
-        assert_eq!(shown(&app), ["PINNED", "p", "▾ Work (2)", "w", "l", "BOTS", "x"]);
+        assert_eq!(shown(&app), ["Pinned", "p", "▾ Work (2)", "w", "l", "Bots", "x"]);
         app.host_version = "2.32.0".into();
         app.selected = Some("l".into());
         app.ask_section();

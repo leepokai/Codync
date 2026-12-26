@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -30,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -76,8 +74,9 @@ import com.kyant.shapes.RoundedRectangle
 @Composable private fun ComputerHeader(state: AppState) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         ComputerBadge(state.hello?.text("device"), 20.dp, state.computer.color)
-        Text(state.hostName, Modifier.weight(1f), style = Type.body.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(tr(connectionLabel(state)), style = Type.footnote, color = if (state.unreachable) Palette.warning else Palette.secondary, maxLines = 1)
+        WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+            Text(state.hostName, style = Type.body.medium, color = Palette.text, maxLines = 1)
+        }) { Text(tr(connectionLabel(state)), style = Type.footnote, color = if (state.unreachable) Palette.warning else Palette.secondary) }
     }
 }
 

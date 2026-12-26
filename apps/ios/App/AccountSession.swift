@@ -30,7 +30,7 @@ final class AccountSession {
             guard session.status == .active, session.expireAt > .now,
                   let user = session.user, seen.insert(user.id).inserted else { return nil }
             return Account(id: user.id, sessionID: session.id,
-                           email: user.primaryEmailAddress?.emailAddress ?? "Codync account",
+                           email: user.primaryEmailAddress?.emailAddress ?? L10n.tr("Codync account"),
                            avatarURL: URL(string: user.imageUrl).flatMap { $0.scheme == "https" ? $0 : nil })
         }
     }
@@ -110,10 +110,12 @@ final class AccountSession {
                 let signIn = try await clerk.auth.signInWithTicket(ticket)
                 if let session = signIn.createdSessionId { try await clerk.auth.setActive(sessionId: session) }
             } catch {
+                // interface-text-ok: only a sandbox signs in to a test account
                 errorMessage = "Couldn't sign in to the test account: \(error.localizedDescription)"
             }
         }
         // `phone-account` returns on this: a restart before it would lose the token. Unwritten, it ends with its time limit.
+        // interface-text-ok: a script reads it
         let outcome = email ?? errorMessage ?? (isReady ? "Nobody is signed in." : "Clerk didn't load.")
         try? outcome.write(to: .temporaryDirectory.appending(path: "dev-sign-in-outcome"), atomically: true, encoding: .utf8)
     }
@@ -259,6 +261,7 @@ final class AccountSession {
             if let sessionID { try await clerk.auth.setActive(sessionId: sessionID) }
             NSLog("CODYNC_TEST_SIGN_IN: done, session %@", sessionID ?? "none")
         } catch {
+            // interface-text-ok: only a test build signs in this way
             errorMessage = "Test sign-in failed: \(error.localizedDescription)"
             NSLog("CODYNC_TEST_SIGN_IN: failed: %@", String(describing: error))
         }

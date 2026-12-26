@@ -1,0 +1,52 @@
+# A choice card that a bot's side of a conversation puts up (docs/features/conversations/cards.md, desktop
+# e2e/conversation-card.spec.ts): the bot's chat has a copy, which says whom the talk is with and has no row for own
+# words; the page has the card itself, with that row; a press on the copy answers both.
+# The phone must already be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
+#   node tools/maestro-run.mjs --flows conversation-card.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - conversation
+onFlowComplete:
+  - runScript:
+      file: conversation-card.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: conversation-card.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: "${output.bot.name}.*"
+- extendedWaitUntil:
+    visible: ".*Conversation · ${output.title}.*"
+    timeout: 60000
+- assertVisible: "Deploy?"
+- assertNotVisible: "Something else"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: conversation-card-chat
+- tapOn:
+    text: ".*${output.title}.*Waiting for you.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Something else"
+    timeout: 20000
+- assertNotVisible: ".*Conversation · ${output.title}.*"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: conversation-card-page
+- tapOn:
+    text: "Back"
+    index: 0
+- extendedWaitUntil:
+    visible: ".*Conversation · ${output.title}.*"
+    timeout: 20000
+- tapOn:
+    id: decision-option-0
+- extendedWaitUntil:
+    notVisible:
+      id: decision-option-0
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*The user chose Yes.*"
+    timeout: 60000
+- takeScreenshot: conversation-card-answered

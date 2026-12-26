@@ -49,8 +49,8 @@ struct OnDeviceSpeech {
 
     /// Speech is over, or couldn't go on: for analytics.
     @MainActor
-    func ended(_ use: AnalyticsEvent.SpeechUse, by engine: SpeechEngine?, _ failure: SpeechFailure?) {
-        capture(.onDeviceSpeech(use, engine: engine?.rawValue, failure: failure?.rawValue))
+    func ended(_ use: AnalyticsEvent.SpeechUse, by engine: SpeechEngine?, _ failure: SpeechFailure?, lastWordsMissing: Bool) {
+        capture(.onDeviceSpeech(use, engine: engine?.rawValue, failure: failure?.rawValue, lastWordsMissing: lastWordsMissing))
     }
 
     /// The call settings' languages: the system's, then every one the phone hears, by name; and which of them is `saved`,
@@ -67,8 +67,7 @@ struct OnDeviceSpeech {
 
     /// A language's name, in the app's.
     private static func name(of id: String) -> String {
-        AppLanguage.locale(preference: AppLanguage.preference(), systemIsChinese: AppLanguage.systemIsChinese())
-            .localizedString(forIdentifier: id) ?? id
+        AppFormat.locale.localizedString(forIdentifier: id) ?? id
     }
 }
 
@@ -82,16 +81,10 @@ struct SpeechDownload: Equatable {
     /// A call's line: "Getting English (United States) speech ready… 42%".
     var line: String { counted(L10n.fill(L10n.tr("Getting {language} speech ready…"), ["language": language])) }
 
-    /// The dictation pill's, whose row has no room for words: "42%".
-    var percent: String { "\(Int((share ?? 0) * 100))%" }
+    /// The dictation bar's: "Getting ready… 42%".
+    var label: String { counted(L10n.tr("Getting ready…")) }
 
-    /// What VoiceOver reads there: "Getting ready… 42%".
-    var label: String { counted(Self.waiting) }
-
-    /// The message box's own words meanwhile, where what's said will go.
-    static var waiting: String { L10n.tr("Getting ready…") }
-
-    private func counted(_ text: String) -> String { share == nil ? text : "\(text) \(percent)" }
+    private func counted(_ text: String) -> String { share.map { "\(text) \(Int($0 * 100))%" } ?? text }
 }
 
 extension SpeechFailure {

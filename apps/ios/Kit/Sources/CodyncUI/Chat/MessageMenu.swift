@@ -12,9 +12,9 @@ struct MessageMenu {
     /// Opens the message's text to reply to a part of it; nil where the row doesn't offer it.
     var selectText: (() -> Void)?
 
-    /// The plain Copy: the message's text.
+    /// The plain Copy: the message's text, as it is shown.
     var textCopy: [MenuItem] {
-        [MenuItem("Copy", icon: "square.on.square") { Pasteboard.copy(entry.data.text) }]
+        [MenuItem("Copy", icon: "square.on.square") { Pasteboard.copy(entry.data.sentText()) }]
     }
 
     func items(copy: [MenuItem]) -> [MenuItem] { copy + actions }

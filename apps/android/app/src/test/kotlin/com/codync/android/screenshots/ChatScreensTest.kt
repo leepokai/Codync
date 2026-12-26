@@ -15,6 +15,7 @@ import com.codync.android.core.VoiceState
 import com.codync.android.removeComputer
 import kotlinx.coroutines.flow.update
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.ShadowSpeechRecognizer
@@ -23,11 +24,14 @@ import org.robolectric.shadows.ShadowSpeechRecognizer
 class ChatScreensTest : Screens() {
     @Test fun `chat-bot`() = screen { chat("relay") }
     @Test fun `chat-group`() = screen { chat("ship") }
+    @Test fun `chat-group-answering`() = screen { chat("release") }
+    @Test fun `chat-asked-several`() = screen { chat("release-scope") }
     @Test fun `chat-approval`() = screen { chat("pacer") }
     @Test fun `chat-grant`() = screen(twist = { tell("p5", GRANT) }) { chat("pacer") }
     @Test fun `chat-grant-allow`() = screen(twist = { tell("p5", GRANT) }) { chat("pacer"); tap("Allow") }
     @Test fun `chat-domain`() = screen(twist = { tell("p5", DOMAIN) }) { chat("pacer") }
     @Test fun `chat-work`() = screen { chat("scout") }
+    @Test fun `chat-work-large-text`() { RuntimeEnvironment.setFontScale(2f); screen(2600) { chat("scout") } }
     @Test fun `chat-notice`() = screen { chat("reviewer") }
     @Test fun `chat-files`() = screen(2600) { chat("atlas") }
     @Test fun `chat-cards`() = screen(3200) { chat("quill") }
@@ -57,9 +61,10 @@ class ChatScreensTest : Screens() {
         tell("l2", """{"data": {"text": "$LONG", "final": true, "author": "relay", "foldable": true}}""")
         tell("l4", """{"data": {"text": "The summary, read out.", "author": "relay", "final": true, "voiceNote": true,
             "files": [{"id": "00000000-0000-4000-8000-000000000005", "name": "summary.mp3", "size": 912384, "sha256": "${"b".repeat(64)}", "playsInChat": true}]}}""")
-        tell("l6", """{"data": {"text": "Relay moved to Codex.", "agentSwitch": {"carried": "The chat, its memory and its folder."}}}""")
-        tell("l7", """{"data": {"text": "Codex reached its usage limit.", "style": "error", "author": "relay", "addFallback": true,
-            "resend": {"at": 1781697900000, "state": "pending"}}}""")
+        tell("l7", """{"data": {"text": "Relay moved to Codex.", "agentSwitch": {"carried": "The chat, its memory and its folder."}}}""")
+        send("""{"type": "entry", "entry": {"id": "limit", "botId": "relay", "kind": "notice", "seq": 26, "rev": 26, "turn": 1,
+            "createdAt": 1781687400000, "updatedAt": 1781687400000, "data": {"text": "Codex reached its usage limit.", "style": "error",
+            "author": "relay", "addFallback": true, "resend": {"at": 1781697900000, "state": "pending"}}}}""")
     }) { chat("relay") }
     @Test fun `chat-voice-note`() = screen(twist = { tell("l2", talk(voiceNote = false)); tell("l4", talk(voiceNote = true)) }) {
         ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(95_000, 0) }
@@ -71,8 +76,8 @@ class ChatScreensTest : Screens() {
     }) { chat("ship") }
     @Test fun `chat-find`() = screen { chat("relay"); tap("Find in conversation"); type("notes", into = "Find in conversation") }
     @Test fun `composer-menu`() = screen { chat("relay"); tap("Add files") }
-    @Test fun `composer-camera`() = camera("photo")
-    @Test fun `composer-camera-off`() = camera("denied")
+    @Test fun `composer-camera`() = camera("photo") { chat("relay"); tap("Add files"); tap("Camera") }
+    @Test fun `composer-camera-off`() = camera("denied") { chat("relay"); tap("Add files"); tap("Camera") }
     @Test fun `composer-files`() = screen { chat("relay"); tap("Add files"); tap("Files"); pick(FilesApp.file("pace-notes.md")) }
     @Test fun `chat-command-menu`() = screen { chat("relay"); type("/") }
     @Test fun `chat-mention-menu`() = screen { chat("ship"); type("@") }
@@ -108,6 +113,14 @@ class ChatScreensTest : Screens() {
     }) { chat("quill"); reach("Calendar"); tap("Connect") }
     @Test fun `artifact-failed`() = screen(twist = { refuse("readArtifact", "This artifact was deleted.") }) { chat("atlas"); open("Weekly pace report") }
     @Test fun artifact() = screen { chat("atlas"); open("Weekly pace report") }
+    @Test fun `artifact-message`() = screen { chat("atlas"); open("Weekly pace report"); tap(ABOUT) }
+    @Test fun `artifact-message-files`() = camera("photo") {
+        chat("atlas"); open("Weekly pace report"); tap(ABOUT)
+        // Back leaves the camera, not the box.
+        tap("Add files"); tap("Camera"); back()
+        keyboard()
+        tap("Add files"); tap("Files"); pick(FilesApp.file("pace-notes.md"))
+    }
     @Test fun `call-conversation`() = screen { chat("quill"); open("Voice call · 01:36") }
     @Test fun `chat-call`() = screen {
         chat("relay")
@@ -125,10 +138,10 @@ class ChatScreensTest : Screens() {
         rows.forEach { tap(it) }
     }
 
-    /** The composer's camera with [answer], which the phone gives in debug builds, instead of a real camera's picture. */
-    private fun camera(answer: String) = try {
+    /** What [open] leads to, with [answer] from the composer's camera, which the phone gives in debug builds, instead of a real camera's picture. */
+    private fun camera(answer: String, open: StoryApp.() -> Unit) = try {
         CameraStandIn.launch(answer)
-        screen { chat("relay"); tap("Add files"); tap("Camera") }
+        screen(open = open)
     } finally {
         CameraStandIn.launch("")
     }
@@ -147,8 +160,9 @@ class ChatScreensTest : Screens() {
         /** The hash of the story's sound, which is "A made-up file.". */
         const val TALK = "d15b77813537336a8c7169a1fda22cb41fa9e8dbba34e383c69e9beae351ac15"
         const val DETAILS = "Show thinking details"
+        const val ABOUT = "Message about “Weekly pace report”"
         const val LONG = "Added weeklyTotals to group run distance and time by ISO week.\\n\\nReviewer found no blockers. An invalid-date guard is being added in Ship room.\\n\\nThe notes name the New Year week fix second, since fewer runners meet it.\\n\\nNothing is tagged yet: that waits for the staging build, which Pilot is deploying now."
-        const val GRANT = """{"data": {"title": "lead on laptop asks to use this computer: files, shell", "actionKind": "remoteGrant", "status": "pending",
+        const val GRANT = """{"data": {"title": "lead on laptop asks to use this computer: Files, Shell", "actionKind": "remoteGrant", "status": "pending",
             "author": "pacer", "detail": "Files: it can read and change files in the folders you shared.\nShell: it can run commands here.",
             "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Decline", "kind": "reject_once"}]}}"""
         const val CALENDAR = """{"data": {"text": "To plan the week with you.", "author": "quill",

@@ -4,11 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +43,7 @@ private val DETAILS = listOf(
                     }
                 }
             }
-            Row(Modifier.padding(horizontal = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+            FlowRow(Modifier.padding(horizontal = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                 Text(tr("See the"), style = Type.caption, color = Palette.secondary)
                 LinkButton("Privacy Policy", style = Type.caption.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
                     color = Palette.text) { uri.open("https://codync.dev/privacy", OutboundLink.Privacy) }

@@ -70,7 +70,7 @@ private suspend fun AppStore.deliver(saved: File, folder: File, file: SharedFile
             FileSaveError.Write
         }
         FileDestination.Share -> try {
-            if (showing(botId)) attachments.open(saved, file.name)
+            if (showing(botId)) attachments.open(saved)
             null
         } catch (error: Exception) {
             android.util.Log.w("Codync", "Share sheet failed: ${error.javaClass.simpleName}")

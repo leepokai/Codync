@@ -166,7 +166,7 @@ function ExistingMachines({ model, provider, added }: { model: CloudComputerMode
     <CardSection title={fill(tr('Existing on {provider}'), { provider: provider.name })} footer={<Text size="caption" tone="secondary">{tr('Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.')}</Text>}>
       {machines.map((m) => (
         <HStack key={m.providerId} gap={8} className="settings-row settings-appear">
-          <VStack grow className="settings-stack">
+          <VStack grow="words" className="settings-stack">
             <Text truncate>{m.name}</Text>
             <Text size="caption" tone="secondary">{tr(machineStateText(m.state))}</Text>
           </VStack>

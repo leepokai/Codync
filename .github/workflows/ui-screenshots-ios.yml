@@ -2,7 +2,8 @@ name: UI screenshots · iPhone
 
 # The iPhone's main screens, light and dark, before and after (docs/guides/ui-screenshots.md): what a release changes
 # since the last one (ui-screenshots.yml, on its pull request into main) and what a day changed on dev
-# (ios-e2e-nightly.yml, which calls dev's copy of this file). Pull requests into dev have theirs drawn by the Mac that
+# (ios-e2e-nightly.yml, which calls dev's copy of this file). Then it measures the texts on the same screens, and one
+# that doesn't fit its box fails. Pull requests into dev have theirs drawn by the Mac that
 # walks them: the account has few macOS runners.
 on:
   workflow_call:
@@ -25,7 +26,8 @@ permissions:
 jobs:
   pictures:
     runs-on: xcode-27
-    timeout-minutes: 120
+    # Both sides' pictures take about 50 minutes, the texts of the change up to as long again.
+    timeout-minutes: 150
     outputs:
       report: ${{ steps.compare.outputs.report }}
       page: ${{ steps.page.outputs.artifact-url }}
@@ -68,3 +70,14 @@ jobs:
             tools/ui-screenshots/out/ios/after
           compression-level: 0
           retention-days: 30
+      # Last, so the pictures are there whatever it finds.
+      - name: Every text fits its box
+        id: text
+        if: steps.compare.outputs.report
+        run: node tools/ui-screenshots/text-fit.mjs ios
+      - if: failure() && steps.text.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: text-fit-ios
+          path: tools/ui-screenshots/out/ios-text
+          retention-days: 14

@@ -1,4 +1,5 @@
 import { Action } from '../../components/Primitives'
+import { fill } from '@shared/fill'
 import { multiView, planTab, showChooser, threadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
@@ -174,6 +175,7 @@ function PaneOpener({ show, bot, shared, from, plan, children }: {
 
 /** The bot's avatar and name, and what runs it (a group: how many bots it has). */
 function Identity({ bot }: { bot: Bot }) {
+  const tr = useTr()
   const store = useStore()
   const group = isGroup(bot)
   return (
@@ -182,7 +184,7 @@ function Identity({ bot }: { bot: Bot }) {
       <span className="details-name">{bot.name}</span>
       <span className="details-subtitle">
         {group ? (
-          `${bot.members.length} ${bot.members.length === 1 ? 'bot' : 'bots'}`
+          bot.members.length === 1 ? tr('1 bot') : fill(tr('{count} bots'), { count: String(bot.members.length) })
         ) : (
           <>
             <AgentIcon registry={store.agentRegistry(bot.backend)} size={12} />
@@ -206,8 +208,8 @@ function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => v
           <Action className="member-open press" title={tr("Open {name}'s own chat").replaceAll('{name}', () => bot.name)} onClick={() => store.setSelection(bot.id)}>
             <BotAvatar bot={bot} size={32} />
             <VStack as="span" gap={2} grow>
-              <span className="member-name">{bot.name}</span>
-              {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" className="member-name">{tr(bot.activity || 'Working…')}</Text> : null}
+              <Text tone="text" truncate>{bot.name}</Text>
+              {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" truncate>{tr(bot.activity || 'Working…')}</Text> : null}
             </VStack>
           </Action>
           {group.members.length > 1 && !group.conversation ? <IconButton title={tr('Remove {name} from the group').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => store.removeMember(group, bot.id)} /> : null}
@@ -218,7 +220,7 @@ function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => v
           <span className="member-add-icon">
             <Icon name="plus" size={16} color="var(--secondary)" />
           </span>
-          <Text tone="secondary" className="member-name">{tr(`Add Member`)}</Text>
+          <Text tone="secondary" grow>{tr(`Add Member`)}</Text>
         </Action>
       )}
     </div>

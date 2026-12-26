@@ -33,7 +33,7 @@ export function validate(graph: Graph, bots: (id: string) => BotState = () => 'o
   if (graph.strokes.length > MAX_STROKES) return problem('limit', 'This workflow has too many drawings')
   const ids = new Set<string>()
   for (const node of graph.nodes) {
-    if (ids.has(node.id)) return problem('duplicate', 'Two steps share an id')
+    if (ids.has(node.id)) return problem('duplicate', 'two steps share an id')
     ids.add(node.id)
     const point = checkPoint(node.at.x, node.at.y)
     if (point) return point
@@ -50,7 +50,7 @@ export function validate(graph: Graph, bots: (id: string) => BotState = () => 'o
   const seen = new Set<string>()
   const branches = new Map<string, number>()
   for (const edge of graph.edges) {
-    if (seen.has(edge.id)) return problem('duplicate', 'Two lines share an id')
+    if (seen.has(edge.id)) return problem('duplicate', 'two lines share an id')
     seen.add(edge.id)
     if (edge.from === edge.to) return problem('port', "A step can't connect to itself")
     const from = byId.get(edge.from)
@@ -75,7 +75,7 @@ export function validate(graph: Graph, bots: (id: string) => BotState = () => 'o
   }
   for (const stroke of graph.strokes) {
     if (!stroke.id || stroke.points.length > MAX_STROKE_POINTS) return problem('limit', 'A drawing has too many points')
-    if (stroke.brush !== 'pen' && stroke.brush !== 'marker') return problem('field', "A drawing's brush is pen or marker")
+    if (stroke.brush !== 'pen' && stroke.brush !== 'marker') return problem('field', "a drawing's brush is pen or marker")
     const width = checkSize(stroke.width)
     if (width) return width
     for (const point of stroke.points) {
@@ -100,7 +100,7 @@ function checkSize(value: number): GraphProblem | null {
 
 function checkFields(node: Node, bots: (id: string) => BotState): GraphProblem | null {
   const keys = Object.keys(node.fields)
-  if (keys.length > MAX_FIELD_KEYS) return problem('limit', 'A step has too many settings')
+  if (keys.length > MAX_FIELD_KEYS) return problem('limit', 'a step has too many settings')
   for (const key of keys) {
     if (key.length > MAX_KEY_LEN) return problem('field', 'unknown field')
     const value = node.fields[key]
@@ -123,7 +123,7 @@ function checkFields(node: Node, bots: (id: string) => BotState): GraphProblem |
     case 'note':
       return checkTone(fieldString(node.fields, 'tone'))
     case 'shape':
-      if (!(SHAPES as readonly string[]).includes(fieldString(node.fields, 'shape'))) return problem('field', 'Pick a shape')
+      if (!(SHAPES as readonly string[]).includes(fieldString(node.fields, 'shape'))) return problem('field', 'pick a shape')
       return checkTone(fieldString(node.fields, 'fill'))
     default:
       return null
@@ -132,14 +132,14 @@ function checkFields(node: Node, bots: (id: string) => BotState): GraphProblem |
 
 function checkTrigger(node: Node): GraphProblem | null {
   const kind = fieldString(node.fields, 'trigger')
-  if (kind !== 'manual' && kind !== 'schedule' && kind !== 'webhook') return problem('field', 'Pick how this workflow starts')
+  if (kind !== 'manual' && kind !== 'schedule' && kind !== 'webhook') return problem('field', 'pick how this workflow starts')
   if (kind === 'manual' || kind === 'webhook') {
-    if (node.schedule) return problem('schedule', 'Only a schedule trigger has a time')
+    if (node.schedule) return problem('schedule', 'only a schedule trigger has a time')
     return null
   }
   const schedule = node.schedule
   if (!schedule || schedule.type !== 'cron' || !schedule.expression.trim()) return problem('schedule', 'Pick when this workflow runs')
-  if (fieldString(node.fields, 'timezone') !== schedule.timeZone) return problem('schedule', "The time zone doesn't match the schedule")
+  if (fieldString(node.fields, 'timezone') !== schedule.timeZone) return problem('schedule', "the time zone doesn't match the schedule")
   if (schedule.expression.trim().split(/\s+/).length < 5) return problem('schedule', "That schedule isn't valid")
   return null
 }
@@ -164,28 +164,28 @@ function checkCondition(node: Node): GraphProblem | null {
       return problem('field', "That pattern isn't valid")
     }
   }
-  return problem('field', 'Pick how this condition matches')
+  return problem('field', 'pick how this condition matches')
 }
 
 function checkOutput(node: Node, bots: (id: string) => BotState): GraphProblem | null {
   const target = fieldString(node.fields, 'target')
   if (target === 'notify') return null
   if (target === 'chat') return checkBot(fieldString(node.fields, 'botId'), bots, true)
-  return problem('field', 'Pick where this step sends its result')
+  return problem('field', 'pick where this step sends its result')
 }
 
 function checkText(node: Node): GraphProblem | null {
   const font = node.fields.font
   const size = typeof font === 'number' ? font : 16
-  if (size < 8 || size > 96) return problem('field', 'Text size is between 8 and 96')
+  if (size < 8 || size > 96) return problem('field', 'text size is between 8 and 96')
   const align = fieldString(node.fields, 'align') || 'leading'
-  if (!(ALIGNS as readonly string[]).includes(align)) return problem('field', 'Pick how the text lines up')
-  if ('bold' in node.fields && typeof node.fields.bold !== 'boolean') return problem('field', 'Bold is on or off')
+  if (!(ALIGNS as readonly string[]).includes(align)) return problem('field', 'pick how the text lines up')
+  if ('bold' in node.fields && typeof node.fields.bold !== 'boolean') return problem('field', 'bold is on or off')
   return null
 }
 
 function checkTone(tone: string): GraphProblem | null {
-  if (tone && !(NOTE_TONES as readonly string[]).includes(tone)) return problem('field', 'Pick a color')
+  if (tone && !(NOTE_TONES as readonly string[]).includes(tone)) return problem('field', 'pick a color')
   return null
 }
 

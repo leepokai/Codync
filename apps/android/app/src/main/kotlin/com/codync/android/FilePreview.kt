@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.FilePreview
 import com.codync.android.core.LinkState
 import com.codync.android.core.SharedFile
+import com.codync.android.core.fill
 import com.codync.android.design.*
 
 /** A shared file to preview, with the message that shared it. */
@@ -80,7 +80,7 @@ internal data class PreviewTarget(val entryId: String, val file: SharedFile)
     when (val current = loader.shown) {
         is PreviewState.Loading -> PreviewNotice {
             Spinner(24.dp)
-            Caption(tr("{received} of {size}").replace("{received}", formatBytes(current.received)).replace("{size}", formatBytes(file.size)))
+            Caption(fill(tr("{received} of {size}"), "received" to tr(formatBytes(current.received)), "size" to tr(formatBytes(file.size))))
         }
         is PreviewState.Failed -> PreviewNotice {
             Headline(tr("Couldn't open the file"))

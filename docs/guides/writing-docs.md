@@ -3,7 +3,7 @@ description: Read before you add, split, move or lengthen a page in docs/, or wh
 ---
 # Writing docs
 
-An agent pays for every line it opens, so a page is one subject that somebody reads together. The sizes are the ones Anthropic publishes for Claude. `tools/repo-lint.mjs` checks what a tool can: `docs-pages` and `docs-links`.
+An agent pays for every line it opens, so a page is one subject that somebody reads together. The sizes are the ones Anthropic publishes for Claude. `tools/repo-lint.mjs` checks what a tool can: `docs-pages` and `docs-links`, and `manual-map` for a page in `features/`.
 
 ## The shape
 
@@ -14,6 +14,7 @@ An agent pays for every line it opens, so a page is one subject that somebody re
 5. **Over 100 lines, a page opens with its contents**, so that a reader who takes only the first lines sees all it holds. `node tools/docs-pages.mjs --contents <page>` writes them, and again after you add a section.
 6. **A page stands alone.** It names what it relies on with a link instead of "see above".
 7. **Every page is linked from the one above it**: a detail page from its overview, an overview from its area's `README.md`.
+8. **A new page in `features/` stands in the user manual's tables**, in the *Docs* of the manual page that tells users the same or with the reason none does ([pages and their sources](user-docs.md#pages-and-their-sources)). A detail page goes by its overview.
 
 **The index is the descriptions.** Nothing is generated: `git grep '^description:' -- docs/guides` lists an area, and [docs/README.md](../README.md) leads to each area's `README.md`.
 

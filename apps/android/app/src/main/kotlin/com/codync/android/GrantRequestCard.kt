@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +33,7 @@ internal val JsonObject.isGrantRequest: Boolean get() = text("actionKind") == GR
 
 /**
  * The Allow card on this computer for another computer's bot asking to use it (iOS `GrantRequestCard`, a `remoteGrant`
- * action): who asks for what ("lead on laptop asks to use this computer: files, shell"), what each grant gives, then
+ * action): who asks for what ("lead on laptop asks to use this computer: Files, Shell"), what each grant gives, then
  * Allow and Decline. Allow is confirmed first ([ConfirmationDialog]), since it lets that bot read files, run commands
  * or use the screen here; Decline answers at once.
  */
@@ -48,8 +47,8 @@ internal val JsonObject.isGrantRequest: Boolean get() = text("actionKind") == GR
     Column(Modifier.askingCard().padding(vertical = Space.s16, horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         // The rows run 8dp wider than the words, so their numbers line up under them, as on the choice card.
         Column(Modifier.padding(horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s6)) {
-            Text(d.text("title").orEmpty(), style = Type.headline, color = Palette.text)
-            d.text("detail")?.trim()?.takeIf(String::isNotEmpty)?.let { Text(it, style = Type.subheadline, color = Palette.secondary) }
+            Text(tr(d.text("title").orEmpty()), style = Type.headline, color = Palette.text)
+            d.text("detail")?.trim()?.takeIf(String::isNotEmpty)?.let { Text(tr(it), style = Type.subheadline, color = Palette.secondary) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             if (allow != null) GrantOption(1, "Allow", allow, answering, chosen) { confirming = true }

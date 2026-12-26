@@ -211,6 +211,7 @@ fn opened(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
     let wrapped =
         |text: String, style| md::wrap(&[Span::styled(text, style)], inner, &[], &[]).into_iter().map(|l| l.spans);
     let mut lines = whole_request(app, e, b, inner);
+    // interface-text-ok: what the command itself wrote
     for line in e.data["error"].as_str().unwrap_or_default().lines() {
         lines.extend(wrapped(line.replace('\t', "    "), t.secondary));
     }

@@ -5,7 +5,7 @@ use super::start::{self, Part};
 use super::{Kind, MAX_PLAN, Refused, refuse, tasks};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
-use crate::store::{BotConfig, EntryKind, Lane, now_ms};
+use crate::store::{BotConfig, now_ms};
 use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -20,6 +20,10 @@ pub const PLAN_ONLY: [&str; 2] = [SAVE, PROPOSE];
 /// Everything a plan thread's `chat` server lists and answers; anything else (a tool added later too) is refused.
 pub const IN_PLAN: [&str; 6] =
     [SAVE, PROPOSE, crate::chat::decision::TOOL, "list_artifacts", "dev_server_logs", "list_dev_servers"];
+
+/// What a plan thread's fork may call: as little as its thread, and what hands that something; the plan is its thread's.
+pub const IN_PLAN_SIDE: [&str; 5] =
+    [crate::chat::decision::TOOL, "list_artifacts", "dev_server_logs", "list_dev_servers", "report_conclusion"];
 
 /// Whether `name` is one of the plan tools.
 pub fn is_plan_tool(name: &str) -> bool {
@@ -96,8 +100,7 @@ fn save(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
     let title = args["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).or(heading).unwrap_or(&task.title);
     let title: String = title.chars().take(super::MAX_TITLE).collect();
     let plan = hub.store.save_plan(&cfg.id, &title, text, now_ms())?;
-    let data = json!({"text": format!("Plan saved · v{} · {title}", plan.version), "planDoc": {"version": plan.version, "title": title}});
-    hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.live_turn(&cfg.id), &data);
+    super::saved_notice(hub, cfg, plan.version, &title);
     if let Some(card) = task.start_card.as_deref() {
         start::supersede(hub, &bot, &task.id, card);
     }

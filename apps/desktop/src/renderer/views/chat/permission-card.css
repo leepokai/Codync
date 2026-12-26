@@ -25,23 +25,14 @@
 .request-line:hover {
   background: var(--field);
 }
-.request-line > * {
+.request-line > :not(.truncate, .truncate-whole) {
   flex: none;
-}
-.request-line > .truncate {
-  flex: 0 1 auto;
-  min-width: 0;
 }
 /* Marks differ in width; the words after them line up. */
 .request-line-mark {
   display: flex;
   justify-content: center;
   width: 16px;
-}
-/* Its words give way with an ellipsis; what stands out and the chevron stay beside them. */
-.request-line-end,
-.request-line-counts {
-  white-space: nowrap;
 }
 /* The run's own lines, under its line and tight together, each as wide as the run. */
 .request-run-list {
@@ -121,9 +112,6 @@ button.decision-option:hover:not(:disabled),
   opacity: 0.4;
 }
 /* An option can be 200 characters with no spaces, and an own answer longer: they wrap inside the card instead of widening it. */
-.decision-option-label {
-  flex: 1;
-}
 .decision-option-label,
 .decision-outcome {
   min-width: 0;

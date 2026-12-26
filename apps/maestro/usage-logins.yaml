@@ -1,12 +1,10 @@
 # Settings > Usage limits lists each login of an agent with login profiles under its name, with its own limits
 # (docs/features/usage-limits.md#login-profiles). The phone must already be signed in and paired with the host (a
-# worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), Claude Code must show in usage, and LOGIN_PROFILE is
-# the id of a signed-in account login profile of Claude Code there. Nothing here signs in: a test marks a made-up
-# one signed in in the sandbox host's own store, as apps/desktop/e2e/usage-logins.spec.ts does. Without
-# LOGIN_PROFILE the flow does nothing. Checked again, that login profile's own check fails (nothing is signed in), so
-# its limits stay, marked Out of date (docs/features/usage-limits.md#a-check-that-fails).
-#   LOGIN_PROFILE=<login profile id> node tools/maestro-run.mjs --flows usage-logins.yaml
-# maestro-run: -e LOGIN_PROFILE=<login profile id>
+# worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes). Nothing here signs in: usage-logins-setup.mjs marks a
+# made-up login profile of Claude Code signed in in the sandbox host's own store. Checked again, that login profile's
+# own check fails (nothing is signed in), so its limits stay, marked Out of date
+# (docs/features/usage-limits.md#a-check-that-fails).
+# maestro-run: setup usage-logins-setup.mjs
 # maestro-run: alone. It reads and writes Claude Code's usage, which is the host's, not the phone's: the other phone's flows
 # would change it under it, so tools/maestro-run.mjs runs it on one phone at a time with nothing beside it.
 appId: com.pokai.Codync.ios.dev
@@ -16,32 +14,28 @@ tags:
 - runScript: usage-logins.js
 - runFlow:
     when:
-      true: ${output.login != null}
+      platform: iOS
     commands:
-      - runFlow:
-          when:
-            platform: iOS
-          commands:
-            - launchApp:
-                appId: com.pokai.Codync.ios.dev
-      - runFlow:
-          when:
-            platform: Android
-          commands:
-            - launchApp:
-                appId: com.pokai.Codync.android.dev
-      - tapOn: "Settings"
-      - tapOn: "Usage limits.*"
-      - assertVisible: "Work"
-      - assertVisible: "91%.*"
-      - assertVisible: "40%.*"
-      - takeScreenshot: usage-logins
-      - runScript:
-          file: usage-logins.js
-          env:
-            STEP: stale
-      - extendedWaitUntil:
-          visible: "Out of date"
-          timeout: 120000
-      - assertVisible: "91%.*"
-      - takeScreenshot: usage-logins-out-of-date
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: "Settings"
+- tapOn: "Usage limits.*"
+- assertVisible: "Work"
+- assertVisible: "91%.*"
+- assertVisible: "40%.*"
+- takeScreenshot: usage-logins
+- runScript:
+    file: usage-logins.js
+    env:
+      STEP: stale
+- extendedWaitUntil:
+    visible: "Out of date"
+    timeout: 120000
+- assertVisible: "91%.*"
+- takeScreenshot: usage-logins-out-of-date

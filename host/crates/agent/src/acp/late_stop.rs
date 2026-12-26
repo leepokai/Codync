@@ -73,7 +73,7 @@ impl Acp {
         }
         if let Some(waiter) = self.pending.locked().remove(&stopped.id) {
             tracing::info!(session = stopped.session, "ended a stopped turn the agent didn't answer");
-            let _ = waiter.send(Ok(json!({"stopReason": StopReason::Cancelled.as_str()})));
+            let _ = waiter.answer.send(Ok(json!({"stopReason": StopReason::Cancelled.as_str()})));
         }
     }
 }

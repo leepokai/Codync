@@ -46,6 +46,12 @@ extension BotStore {
     /// An artifact viewer's message box keeps its own draft, apart from the chat's.
     static func artifactDraftKey(_ artifact: Artifact) -> String { "\(artifact.botId)/artifact/\(artifact.id)" }
 
+    /// Whether a message about it was left unsent, words or files.
+    func hasArtifactDraft(_ artifact: Artifact) -> Bool {
+        let key = Self.artifactDraftKey(artifact)
+        return !composerDraft(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !composerFiles(for: key).isEmpty
+    }
+
     /// Transfer to the outbox now; an eventual acknowledgement must not erase a newer draft.
     /// `draft`: whose draft it is (the chat's when nil). `replyTo`: the chat message it quotes. `thread`: the task's
     /// thread it goes to instead of the chat.

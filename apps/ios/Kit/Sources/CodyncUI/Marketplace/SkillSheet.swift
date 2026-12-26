@@ -43,9 +43,10 @@ struct SkillSheet: View {
                 if added {
                     Image(systemName: "checkmark")
                         .font(.subheadline.weight(.semibold))
+                        .fixedTextSize()
                         .foregroundStyle(Palette.secondary)
                         .frame(width: 32)
-                        .accessibilityLabel("Added")
+                        .accessibilityLabel(L10n.tr("Added"))
                 } else if adding {
                     Spinner()
                 } else {

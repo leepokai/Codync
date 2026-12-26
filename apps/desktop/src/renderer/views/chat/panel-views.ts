@@ -8,7 +8,7 @@ import type { PaneView } from './PanelPane'
 import { PLAN_VIEW } from './PlanPanel'
 
 /** The bot's own chat, a view only beside one of its threads. */
-export const SIDE_CHAT = { id: 'chat', label: 'Side chat', icon: 'bubble.left.and.bubble.right', key: 'h' }
+export const SIDE_CHAT: PaneView = { id: 'chat', label: 'Side chat', icon: 'bubble.left.and.bubble.right', key: 'h' }
 
 /** What the panel beside a conversation has: its views, and whether they are the ones every bot's panel shares. */
 export interface PanelKind {

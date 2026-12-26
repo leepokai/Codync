@@ -92,6 +92,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// The bot details sheet showed nothing: its scroll sat past the end of the page on screen (a short page picked
     /// while a long one was scrolled far down).
     case detailsPageOutOfView
+    /// An assistive technology scrolled a chat away from its newest message, and the chat still followed it: its
+    /// next layout takes it back down.
+    case chatScrollUndone
     case linkOpened(Link)
     /// No app opened a link the user tapped (iOS answered false).
     case linkOpenFailed(Link)
@@ -124,12 +127,18 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case devServerAction(DevServerUse)
     /// A voice note started from its beginning, or which step broke (`nil`: it played); never which note.
     case voiceNotePlayed(VoiceNoteFailure?)
-    /// Dictation's microphone took this long (ms) to deliver its first sound while the pill already ran: what was said
+    /// A dictation the message box showed is over: how, in which phase, and which engine heard it.
+    case dictationEnded(DictationEnd)
+    /// A press on the message box's Call button that began before Call was there, or just after it took another's place:
+    /// it started no call.
+    case callPressIgnored(replaced: CallReplaced)
+    /// Dictation's microphone took this long (ms) to deliver its first sound while the bar already ran: what was said
     /// meanwhile was lost.
     case dictationSoundLate(Int)
     /// On-device speech ended, or couldn't start: in what, which of Apple's recognizers heard it (nil: it didn't get that
-    /// far) and what went wrong (nil: nothing), both as CodyncSpeech names them.
-    case onDeviceSpeech(SpeechUse, engine: String?, failure: String?)
+    /// far) and what went wrong (nil: nothing), both as CodyncSpeech names them; and whether the recognizer never gave the
+    /// last words of something said in it.
+    case onDeviceSpeech(SpeechUse, engine: String?, failure: String?, lastWordsMissing: Bool = false)
     /// A language's speech model was downloaded, for the first dictation or call in that language: how it ended, after
     /// how many seconds.
     case speechModelDownload(engine: String, SpeechDownload, seconds: Int)
@@ -141,9 +150,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case conversationFindSearched(found: Bool)
     /// A quote at the top of a message was tapped: whether the quoted message was loaded and came into view.
     case quoteOpened(found: Bool)
-    /// A bot-to-bot row in a chat was tapped to open its conversation. `concluded`: it had settled, so it opened at its
-    /// conclusion (in place, with no conversation found).
+    /// A conversation opened from its capsule in a chat. `concluded`: that round had brought a conclusion or an outcome
+    /// (which shows in place, with no conversation found).
     case conversationOpened(found: Bool, concluded: Bool)
+    /// The line that stands for talks which brought nothing, the records a round began with, or the steps that led to an answer was opened.
+    case conversationUnfolded(ConversationFold, count: Int)
     /// A member's line about a task it started in a group was tapped: whether its thread was still there to open.
     case groupTaskOpened(found: Bool)
     /// A routine's line in the chat was tapped; `count`: how many runs it stands for.
@@ -176,6 +187,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none
     /// could be read; never names or content.
     case composerFilesPasted(PasteFrom, files: Int, failure: PasteFailure? = nil)
+    /// The message box over an artifact opened out of its button, or folded back into it: what did that, and whether it
+    /// held an unsent message then, never its words.
+    case artifactBoxToggled(open: Bool, by: ArtifactBoxToggle, draft: Bool)
     /// The message box's camera card opened (+ → Camera).
     case composerCameraOpened
     /// The camera card closed: a photo attached, cancelled, or why it took none (access off, no camera, a failure's
@@ -282,6 +296,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Which step of a Connect failed.
     public enum ConnectFailure: String, Sendable { case install, signIn = "sign_in", verify, other }
     public enum PasteFrom: String, Sendable { case field, menu }
+    /// What opened the message box over an artifact (its button, or a draft left in it) or folded it away (the box's own
+    /// button, or a message sent).
+    public enum ArtifactBoxToggle: String, Sendable { case button, draft, sent }
     public enum PasteFailure: String, Sendable { case unreadable, tooLarge = "too_large" }
     public enum DevServerUse: String, Sendable { case open, copy }
     public enum VoiceNoteFailure: String, Sendable { case load, playback }
@@ -307,6 +324,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
+    public enum ConversationFold: String, Sendable { case talks, records, steps }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
     /// `menu`: the + menu's Plan; `command`: `/plan` picked from the list, or sent bare.
@@ -316,6 +334,26 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
     public enum VoiceStuck: String, Sendable { case none, connecting, reconnecting, speaking }
     public enum VoiceFailure: String, Sendable { case none, microphone, connection, provider }
+    /// The button Call took the place of, in the message box.
+    public enum CallReplaced: String, Sendable { case interrupt, stop, send }
+    /// How a dictation into the message box ended (`dictation_ended`).
+    public struct DictationEnd: Equatable, Sendable {
+        /// `discarded`: its X. `interrupted`: another chat, a call, the camera or another app's audio.
+        public enum Outcome: String, Sendable { case stopped, sent, discarded, interrupted, failed }
+        public enum Phase: String, Sendable { case downloading, listening, transcribing }
+
+        let outcome: Outcome
+        let during: Phase
+        /// Who transcribed it; nil on device.
+        let provider: VoiceProvider?
+
+        public init(outcome: Outcome, during: Phase, provider: VoiceProvider?) {
+            self.outcome = outcome
+            self.during = during
+            self.provider = provider
+        }
+    }
+
     public enum SpeechUse: String, Sendable { case dictation, call }
     public enum SpeechDownload: Equatable, Sendable { case installed, cancelled, failed(String) }
     public enum Screen: String, Sendable {
@@ -523,6 +561,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .commandBubbleUnresolved: "command_bubble_unresolved"
         case .openChatBotDeleted: "open_chat_bot_deleted"
         case .detailsPageOutOfView: "details_page_out_of_view"
+        case .chatScrollUndone: "chat_scroll_undone"
         case .linkOpened: "link_opened"
         case .linkOpenFailed: "link_open_failed"
         case .voiceCallStarted: "voice_call_started"
@@ -540,6 +579,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .settingsUndoPreserved: "settings_undo_preserved"
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
+        case .dictationEnded: "dictation_ended"
+        case .callPressIgnored: "call_press_ignored"
         case .dictationSoundLate: "dictation_sound_late"
         case .onDeviceSpeech: "on_device_speech"
         case .speechModelDownload: "speech_model_download"
@@ -548,6 +589,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
         case .conversationOpened: "conversation_opened"
+        case .conversationUnfolded: "conversation_unfolded"
         case .groupTaskOpened: "group_task_opened"
         case .routineNoticeOpened: "routine_notice_opened"
         case .requestsOpened: "requests_opened"
@@ -562,6 +604,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
+        case .artifactBoxToggled: "artifact_box_toggled"
         case .composerCameraOpened: "composer_camera_opened"
         case .composerCameraClosed: "composer_camera_closed"
         case .draftFilesRestoreFailed: "draft_files_restore_failed"
@@ -584,9 +627,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return p
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .settingsUndoPreserved, .conversationFindOpened, .openChatBotDeleted,
-             .detailsPageOutOfView, .composerCameraOpened: return [:]
+             .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]
+        case let .conversationUnfolded(what, count): return ["what": .string(what.rawValue), "count": .int(count)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
@@ -663,11 +707,16 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["prompts": .int(prompts), "policy": .string("v2")]
         case .reviewLinkOpened: return ["source": .string("settings")]
         case let .devServerAction(use): return ["action": .string(use.rawValue)]
+        case let .dictationEnded(end):
+            return ["outcome": .string(end.outcome.rawValue), "during": .string(end.during.rawValue),
+                    "engine": .string(end.provider?.rawValue ?? "on_device")]
+        case let .callPressIgnored(replaced): return ["replaced": .string(replaced.rawValue)]
         case let .dictationSoundLate(delay): return ["delay_ms": .int(delay), "pill_shown": .bool(true)]
-        case let .onDeviceSpeech(use, engine, failure):
+        case let .onDeviceSpeech(use, engine, failure, lastWordsMissing):
             var p: [String: Analytics.Value] = ["use": .string(use.rawValue), "outcome": .string(failure == nil ? "done" : "failed")]
             p["engine"] = engine.map(Analytics.Value.string)
             p["error"] = failure.map(Analytics.Value.string)
+            if lastWordsMissing { p["last_words_missing"] = .bool(true) }
             return p
         case let .speechModelDownload(engine, outcome, seconds):
             var p: [String: Analytics.Value] = ["engine": .string(engine), "seconds": .int(seconds)]
@@ -692,6 +741,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
                                                 "outcome": .string(failure == nil ? "attached" : "failed")]
             p["error"] = failure.map { .string($0.rawValue) }
             return p
+        case let .artifactBoxToggled(open, by, draft):
+            return ["open": .bool(open), "by": .string(by.rawValue), "draft": .bool(draft)]
         case let .composerCameraClosed(outcome, lens):
             var p: [String: Analytics.Value] = ["outcome": .string(outcome.name), "lens": .string(lens.rawValue)]
             p["error"] = outcome.failure.map { .string($0.rawValue) }

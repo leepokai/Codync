@@ -21,10 +21,10 @@ class LeadBotTile : TileService() {
         val feed = WidgetStore.feed(this)
         val urgent = mostUrgentBot(feed.bots)
         val (label, state, symbol) = when {
-            feed.computerId == null -> Triple("Bots", "Connect a computer", "desktopcomputer")
-            urgent == null -> Triple("Bots", "All quiet", "moon.zzz.fill")
-            urgent.status == "needsYou" -> Triple(urgent.name, "Needs you", "hand.raised.fill")
-            else -> Triple(urgent.name, "Working", "ellipsis.bubble.fill")
+            feed.computerId == null -> Triple(translated("Bots"), translated("Connect a computer"), "desktopcomputer")
+            urgent == null -> Triple(translated("Bots"), translated("All quiet"), "moon.zzz.fill")
+            urgent.status == "needsYou" -> Triple(urgent.name, translated("Needs you"), "hand.raised.fill")
+            else -> Triple(urgent.name, translated("Working"), "ellipsis.bubble.fill")
         }
         tile.label = label
         tile.subtitle = state

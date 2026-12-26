@@ -296,6 +296,7 @@ fn is_cloud(computer: &str) -> bool {
 }
 
 /// `computer.network`: a computer named with its network, while this computer is in several.
+// interface-text-ok: an address
 fn qualified(computer: &str, network: &str) -> String {
     format!("{computer}.{network}")
 }
@@ -324,16 +325,23 @@ fn list(names: &[impl AsRef<str>]) -> String {
 /// ([ceilings](../../../docs/features/codync-network.md#ceilings-auto-and-ask)).
 pub const DEFAULT_ACCESS: codync_network::Access = codync_network::Access::Auto;
 
-/// Starts the node of every network this computer is in.
-pub async fn start(hub: &Arc<Hub>) {
-    api::follow_live(hub);
+/// Before any bot runs: what goes on from the last host is held by the networks' rules as they are now, which name this
+/// computer's bots by their address names. A network may take a while to come up ([`start`]).
+pub fn prepare(hub: &Hub) {
     if let Err(error) = saved::migrate(&hub.store, &crate::service::data_dir()) {
         tracing::warn!(error = format!("{error:#}"), "couldn't keep the network this computer was in");
     }
-    // Before any node takes its rules from the table.
     if let Err(error) = crate::access::migrate::run(hub) {
         tracing::warn!(error = format!("{error:#}"), "couldn't make the access rules from the settings before them");
     }
+    if !saved::load(&hub.store).is_empty() {
+        drop(offered_bots(hub));
+    }
+}
+
+/// Starts the node of every network this computer is in.
+pub async fn start(hub: &Arc<Hub>) {
+    api::follow_live(hub);
     for saved in saved::load(&hub.store) {
         let id = saved.id.clone();
         match boot(hub, &saved).await {
@@ -386,17 +394,22 @@ fn take_in(
     node: Node,
     inbox: tokio::sync::mpsc::Receiver<codync_network::Message>,
 ) -> Slot {
-    node.set_default_access(saved.default_access.unwrap_or(DEFAULT_ACCESS));
+    node.set_default_access(saved.default_now());
     if let Err(error) = node.set_rules(crate::access::network_rules(&hub.store, &saved.id)) {
         tracing::warn!(error = format!("{error:#}"), "couldn't apply the network's rules; none apply");
     }
     node.set_network_name(Some(saved.name.clone()));
     let (id, name, connector) = (saved.id.clone(), saved.name.clone(), saved.connector.clone());
     let slot = Slot { id, name, connector, node: Arc::new(node) };
-    hub.network.slots.locked().push(slot.clone());
+    let left = {
+        // In one step: an answer given before goes with what is left, one given after finds its network.
+        let mut slots = hub.network.slots.locked();
+        slots.push(slot.clone());
+        crate::chat::team::remote::left(hub, &slot)
+    };
     tokio::spawn(watch(hub.clone(), slot.id.clone(), slot.node.changes()));
     publish(hub);
-    tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), inbox));
+    tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), left, inbox));
     calls::serve(hub, &slot);
     tracing::info!(network = slot.name, computer = slot.node.name().as_deref().unwrap_or("(none yet)"), "network on");
     slot
@@ -498,17 +511,24 @@ mod tests {
         assert_eq!(split_computer(&qualified("desk", "home")), ("desk", Some("home")));
     }
 
-    /// Bots take other names: what a rule says about one holds at the address it is offered under from then on, also a
-    /// numbered one, which only offering them gives.
-    #[tokio::test]
-    async fn a_renamed_bot_is_offered_under_the_rules_it_had() {
-        use codync_network::{Access, Rule};
+    /// A hub in the network `home`, with nothing offered there yet; its node, and the folder that keeps it.
+    async fn hub_at_home() -> (Arc<Hub>, Arc<Node>, std::path::PathBuf) {
         let hub = crate::chat::calls::context::tests::hub();
         let folder = std::env::temp_dir().join(format!("codync-rules-{}", uuid::Uuid::new_v4()));
         let node = Node::start(&folder, &Connector::Private).await.unwrap().0;
         node.create("desk").unwrap();
         let (id, connector, node) = ("home".to_owned(), Connector::Private, Arc::new(node));
+        saved::save(&hub.store, &[saved::Saved::new(id.clone(), id.clone(), connector.clone())]).unwrap();
         hub.network.slots.locked().push(Slot { name: id.clone(), id, connector, node: node.clone() });
+        (hub, node, folder)
+    }
+
+    /// Bots take other names: what a rule says about one holds at the address it is offered under from then on, also a
+    /// numbered one, which only offering them gives.
+    #[tokio::test]
+    async fn a_renamed_bot_is_offered_under_the_rules_it_had() {
+        use codync_network::{Access, Rule};
+        let (hub, node, folder) = hub_at_home().await;
         let named = |names: [&str; 2]| {
             for (id, name) in ["a", "b"].into_iter().zip(names) {
                 hub.store.save_bot(&crate::chat::calls::context::tests::bot(id, name, "/tmp")).unwrap();
@@ -527,6 +547,38 @@ mod tests {
         let (offered, ruled) = named(["Writer", "Writer"]);
         assert_eq!(offered, ["writer", "writer-2"]);
         assert_eq!(ruled.iter().collect::<BTreeSet<_>>().len(), 2, "each its own: {ruled:?}");
+        node.shutdown().await;
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// A rule names a bot by its address, which the bot has also while no network offers it: before the first is up, and
+    /// while it is hidden.
+    #[tokio::test]
+    async fn a_rule_that_names_a_bot_holds_it_also_while_no_network_offers_it() {
+        use crate::chat::team::conversation::{Side, between, level};
+        use crate::store::{BotConfig, PeerRule};
+        use codync_network::{Access, Rule};
+        let (hub, node, folder) = hub_at_home().await;
+        let [al, bo] = [("a", "Al"), ("b", "Bo")].map(|(id, name)| {
+            let cfg = crate::chat::calls::context::tests::bot(id, name, "/tmp");
+            hub.store.save_bot(&cfg).unwrap();
+            cfg
+        });
+        let rules = [(Access::Ask, "bo"), (Access::Allow, "*")];
+        let rules = rules.map(|(access, to)| Rule::new(access, "*@laptop", to).unwrap());
+        crate::access::set_network(&hub.store, "home", &rules).unwrap();
+        let rule =
+            PeerRule::Computer { network: "home".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
+        let rev = Side::Peer { id: "rev@laptop", name: "Rev on laptop", rule: &rule };
+        let pages = [&al, &bo].map(|cfg| between(&hub, cfg, rev).unwrap());
+        let held = || [level(&hub, &pages[0], "a"), level(&hub, &pages[1], "b")];
+        assert_eq!(held(), [Access::Allow, Access::Ask], "nothing is offered yet");
+        publish(&hub);
+        assert_eq!(held(), [Access::Allow, Access::Ask], "offered");
+        hub.store.save_bot(&BotConfig { hidden: true, ..bo }).unwrap();
+        publish(&hub);
+        assert_eq!(hub.network.handle_of("b"), None, "hidden");
+        assert_eq!(held(), [Access::Allow, Access::Ask], "hidden");
         node.shutdown().await;
         let _ = std::fs::remove_dir_all(folder);
     }

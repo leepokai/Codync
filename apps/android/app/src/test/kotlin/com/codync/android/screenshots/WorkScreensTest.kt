@@ -20,6 +20,7 @@ class WorkScreensTest : Screens() {
     @Test fun `thread-told`() = screen { page(LinkPage.Threads); tap(CHART); tap("What it was told") }
     @Test fun `thread-model`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { page(LinkPage.Threads); tap(CHART); tap("Model") }
     @Test fun `thread-usage`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { page(LinkPage.Threads); tap(CHART); tap("Usage, Weekly · 47% used") }
+    @Test fun `task-words`() = screen { page(LinkPage.Threads); tap("Draft the 1.4 release notes") ; tap("Draft the 1.4 release notes") }
     @Test fun `thread-quotes`() = screen(twist = { answer("threadEntries", QUOTES) }) { page(LinkPage.Threads); tap(CHART) }
     @Test fun `thread-request`() = screen(twist = { tell("task-thread-chart", """{"talk": false, "source": {"kind": "request", "id": "relay"},
         "worktree": {"path": "/Users/demo/code/pace/.worktrees/chart", "branch": "feat/chart"}}""") }) { page(LinkPage.Threads); tap(CHART) }

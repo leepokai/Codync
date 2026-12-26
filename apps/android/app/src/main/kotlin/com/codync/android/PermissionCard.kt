@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,16 +39,18 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Under what a thread put in the chat (its approval or choice card, a file, a voice note, an artifact): that it comes
- * from the bot's work, and which task. Nothing for the chat's own.
+ * Under what came to the chat from elsewhere: a thread's approval or choice card, file, voice note or artifact says it is
+ * the bot's work, and which task; a choice card from a conversation says whom that is with. Nothing for the chat's own.
  */
 @Composable internal fun WorkThreadLine(entry: Entry, modifier: Modifier = Modifier) {
     if (LocalInThread.current != null) return
-    val title = (entry.data["thread"] as? JsonObject)?.let { (it["title"] as? JsonPrimitive)?.contentOrNull }?.takeIf(String::isNotEmpty) ?: return
+    fun named(of: String, by: String) = ((entry.data[of] as? JsonObject)?.get(by) as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotEmpty)
+    val task = named("thread", "title")
+    val name = task ?: named("page", "name") ?: return
     // A clock leads it, as the computer leads "Runs on" (iOS `Label(…, systemImage: "clock")`).
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-        Symbol("clock", size = 14.dp, tint = Palette.tertiary)
-        Text(tr("Work") + " · " + title, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Symbol(if (task != null) "clock" else "bubble.left.and.bubble.right", size = 14.dp, tint = Palette.tertiary)
+        Text(tr(if (task != null) "Work" else "Conversation") + " · " + name, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -112,7 +113,7 @@ internal val Entry.takesOwnWords: Boolean
             d.text("command")?.takeIf(String::isNotEmpty)?.let { CodeBox(it) }
             for (diff in diffs) DiffView(diff)
             d.toolParams?.let { ParamRows(it) }
-            d.requestText?.let { CodeBox(it) }
+            d.requestText?.let { CodeBox(d.inAppWords(it, translator())) }
             d.requestSummary?.takeIf { it.kind == "note" }?.let {
                 Text(fill(tr("Agent’s note: {note}"), "note" to it.text), style = Type.footnote, color = Palette.secondary)
             }
@@ -164,6 +165,11 @@ internal fun requestDetail(text: String?): String? {
 /** What a request's own text says beside the agent's note, which its card or line shows already. */
 internal val JsonObject.requestText: String?
     get() = requestDetail(text("detail")).takeUnless { text -> requestSummary?.let { it.kind == "note" && it.text == text } == true }
+
+/** [detail] as it is shown: one of Codync's own cards (`actionKind`) says it in the app's language, an agent's request
+ *  as it came. */
+internal fun JsonObject.inAppWords(detail: String, translate: (String) -> String): String =
+    if (text("actionKind") == null) detail else translate(detail)
 
 /** The domain a network card asks about and the bot it is for (`network`); null for any other request. */
 internal val JsonObject.networkRequest: Pair<String, String>?

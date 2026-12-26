@@ -19,7 +19,7 @@ on:
   pull_request:
     # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
     types: [opened, synchronize, reopened, labeled]
-    paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e*.yml", "tools/ci-e2e-summary.mjs", "tools/ci-burn-in.mjs", "tools/ci-desktop-host.sh", "packaging/cua-driver/**"]
+    paths: ["apps/desktop/**", "apps/ios/Kit/Sources/CodyncUI/Resources/ArtifactPage/**", "docs/reference/fixtures/artifact-pages.json", "host/**", ".github/workflows/desktop-e2e*.yml", "tools/ci-e2e-summary.mjs", "tools/ci-burn-in.mjs", "tools/ci-desktop-host.sh", "packaging/cua-driver/**"]
 
 # A newer push to the same PR supersedes the run in progress; another label's run (which runs nothing) has a group of its
 # own, so it never cancels one.

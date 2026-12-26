@@ -75,7 +75,7 @@ function Body({ model, askFolder }: { model: BotComputersModel; askFolder: (row:
   if (model.phase === 'failed') {
     return (
       <HStack gap={8} className="outlined-card other-computers-note">
-        <Text size="caption" tone="danger" grow role="alert">{model.error ?? ''}</Text>
+        <Text size="caption" tone="danger" grow role="alert">{tr(model.error ?? '')}</Text>
         <IconButton title="Try again" icon="arrow.clockwise" onClick={() => void model.load()} />
       </HStack>
     )
@@ -121,7 +121,7 @@ function ComputerCard({ model, row, askFolder }: { model: BotComputersModel; row
         <Text as="div" size="caption" tone="attention" className="other-computer-line">{fill(tr('Waiting for Allow on {computer}'), { computer: row.computer })}</Text>
       </Reveal>
       <Reveal show={!!refused}>
-        <Text as="div" size="caption" tone="danger" role="alert" className="other-computer-line">{refused ?? ''}</Text>
+        <Text as="div" size="caption" tone="danger" role="alert" className="other-computer-line">{tr(refused ?? '')}</Text>
       </Reveal>
     </VStack>
   )
@@ -155,7 +155,7 @@ function Grants({ model, row, ready, askFolder }: { model: BotComputersModel; ro
         {(grant?.folders ?? []).map((folder) => (
           <HStack key={folder} gap={6} className="other-computer-item">
             <Icon name="folder" size={11} color="var(--tertiary)" />
-            <Text size="caption" mono tone="text" truncate grow title={folder}>{folder}</Text>
+            <Text size="caption" mono tone="text" truncate grow>{folder}</Text>
             <IconButton title="Remove folder" icon="minus.circle" size={22} disabled={!ready} onClick={() => void model.change(foldersChange(row, folder, false))} />
           </HStack>
         ))}
@@ -187,7 +187,7 @@ function SandboxRow({ model, row, ready }: { model: BotComputersModel; row: Comp
   const detail = on
     ? tr("Its commands can change only its folders on {computer}; your credentials and Codync's data stay hidden.")
     : tr("Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold.")
-  const gaps = row.sandboxSupport === 'partial' && on && row.sandboxGaps ? fill(tr('Not held on {computer}: {reason}'), { ...name, reason: row.sandboxGaps }) : ''
+  const gaps = row.sandboxSupport === 'partial' && on && row.sandboxGaps ? tr(fill('Not held on {computer}: {reason}', { ...name, reason: row.sandboxGaps })) : ''
   return (
     <>
       <Reveal show={hasSandboxSwitch(row)}>

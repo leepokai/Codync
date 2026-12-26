@@ -45,13 +45,14 @@ const rank: Record<string, number> = { allow_once: 0, allow_conversation: 1, all
 /** Allow before deny, once before always. */
 export const sortedOptions = (options: PermissionOption[]) => [...options].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9))
 
-/** Under what a thread put in the chat (its approval or choice card, a file, an artifact): that it comes from the bot's
- * work, and which task. Nothing for the chat's own. */
+/** Under what came to the chat from elsewhere: a thread's approval or choice card, file or artifact says it is the bot's
+ * work, and which task; a choice card from a conversation says whom that is with. Nothing for the chat's own. */
 
 export function ThreadLine({ entry }: { entry: Entry }) {
   const tr = useTr()
-  const thread = entry.data.thread
-  return thread ? <Text as="div" size="caption" tone="tertiary" truncate className="thread-line">{tr('Work')} · {thread.title}</Text> : null
+  const { thread, page } = entry.data
+  const from = thread ? `${tr('Work')} · ${thread.title}` : page?.name ? `${tr('Conversation')} · ${page.name}` : null
+  return from ? <Text as="div" size="caption" tone="tertiary" truncate className="thread-line">{from}</Text> : null
 }
 
 /**
@@ -71,7 +72,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   const tr = useTr()
   const d = entry.data
   const pending = d.status === 'pending'
-  const { params, text } = requestSays(d)
+  const { params, text } = requestSays(d, tr)
   const options = sortedOptions(d.options ?? [])
   const cwd = d.cwd ? ` · ${d.cwd.split('/').filter(Boolean).pop() ?? d.cwd}` : ''
   // A remote tool runs on the computer it names, not this one.
@@ -92,7 +93,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           {/* What asks (its kind, or the server a tool comes from), then the request itself, then where it runs. */}
           <HStack gap={6}>
             <ToolMark data={d} size={12} fallback={requestIcon(d.toolKind, d.title)} />
-            <Text size="caption" tone="secondary" truncate grow>{source ?? permissionHeadline(d.toolKind)}</Text>
+            <Text size="caption" tone="secondary" truncate={source !== null} grow>{source ?? permissionHeadline(d.toolKind)}</Text>
           </HStack>
           <VStack gap={2}>
             {/* The command itself, below, says more than a title that repeats it. */}
@@ -110,7 +111,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           {d.summary?.kind === 'note' ? <Text as="div" size="caption" tone="secondary" className="selectable">{fill(tr('Agent’s note: {note}'), { note: d.summary.text })}</Text> : null}
         </VStack>
         {/* The answers as the choice card's numbered rows: allow before deny, once before always. */}
-        <AnswerRows options={options} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, trNow)} />
+        <AnswerRows options={options} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, tr)} />
       </VStack>
     </div>
   )
@@ -129,12 +130,12 @@ function GrantCard({ entry, answering, respond }: { entry: Entry; answering: str
         <VStack gap={8}>
           <HStack gap={6}>
             <Icon name="desktopcomputer" size={12} color="var(--secondary)" />
-            <Text size="caption" tone="secondary" truncate grow>{tr('Other computers')}</Text>
+            <Text size="caption" tone="secondary" grow>{tr('Other computers')}</Text>
           </HStack>
-          <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">{d.title ?? ''}</Text>
-          {d.detail ? <Text as="div" size="caption" tone="secondary" className="selectable grant-card-lines">{d.detail}</Text> : null}
+          <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">{tr(d.title ?? '')}</Text>
+          {d.detail ? <Text as="div" size="caption" tone="secondary" className="selectable grant-card-lines">{tr(d.detail)}</Text> : null}
         </VStack>
-        <AnswerRows options={sortedOptions(d.options ?? [])} answering={answering} respond={respond} label={(o) => grantOptionLabel(o, trNow)} />
+        <AnswerRows options={sortedOptions(d.options ?? [])} answering={answering} respond={respond} label={(o) => grantOptionLabel(o, tr)} />
       </VStack>
     </div>
   )
@@ -155,7 +156,7 @@ function NetworkCard({ entry, network, hostName, answering, respond }: {
         <VStack gap={8}>
           <HStack gap={6}>
             <Icon name="globe" size={12} color="var(--secondary)" />
-            <Text size="caption" tone="secondary" truncate grow>{tr('Sandbox')}</Text>
+            <Text size="caption" tone="secondary" grow>{tr('Sandbox')}</Text>
           </HStack>
           <VStack gap={2}>
             <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">
@@ -165,7 +166,7 @@ function NetworkCard({ entry, network, hostName, answering, respond }: {
             <ThreadLine entry={entry} />
           </VStack>
         </VStack>
-        <AnswerRows options={sortedOptions(entry.data.options ?? [])} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, trNow)} />
+        <AnswerRows options={sortedOptions(entry.data.options ?? [])} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, tr)} />
       </VStack>
     </div>
   )
@@ -188,7 +189,7 @@ function AnswerRows({ options, answering, respond, label }: {
           onClick={() => respond(o.optionId)}
         >
           <OptionBadge>{answering === o.optionId ? <Spinner size={12} /> : i + 1}</OptionBadge>
-          <Text size="body" tone="text" className="decision-option-label">{label(o)}</Text>
+          <Text size="body" tone="text" grow className="decision-option-label">{label(o)}</Text>
         </Action>
       ))}
     </VStack>
@@ -264,7 +265,7 @@ export function DiffView({ diff }: { diff: FileDiff }) {
 /** What a line says beside its words, only when it isn't the usual end: how a request stands out, or a run's counts. */
 function LineEnd({ text, state }: { text: string; state: RequestState }) {
   const tone = state === 'failed' ? 'danger' : state === 'denied' || state === 'never' ? 'text' : 'tertiary'
-  return <Text size="caption" tone={tone} className="request-line-end">{text}</Text>
+  return <Text size="caption" tone={tone} truncate="whole" className="request-line-end">{text}</Text>
 }
 
 /** One quiet line of the chat for what the agent did, which opens in place. */
@@ -308,7 +309,7 @@ function SettledRequest({ entry, hostName, result }: { entry: Entry; hostName: s
   const d = entry.data
   const line = requestLine(d, tr)
   const state = requestState(d)
-  const { params, text } = requestSays(d)
+  const { params, text } = requestSays(d, tr)
   const diffs = d.diffs ?? []
   // With no command and no change, its arguments are the request.
   const bare = !d.command && !diffs.length
@@ -330,6 +331,7 @@ function SettledRequest({ entry, hostName, result }: { entry: Entry; hostName: s
           {diffs.map((diff, i) => <DiffView key={i} diff={diff} />)}
           {bare && params ? <WholeBox><ParamRows params={params} /></WholeBox> : null}
           {bare && text ? <CodeBox text={text} /> : null}
+          {/* eslint-disable-next-line interface/text -- what the command itself wrote */}
           {d.error ? <CodeBox text={d.error} /> : null}
           <HStack gap={6} className="request-caption">
             <Text size="caption" tone="tertiary">{caption}</Text>
@@ -360,8 +362,8 @@ function DiffCounts({ diffs }: { diffs: FileDiff[] }) {
   const total = (of: 'added' | 'removed') => diffs.reduce((sum, diff) => sum + diff[of], 0)
   return (
     <HStack gap={6} className="request-line-counts">
-      <Text size="caption" mono tone="added">+{total('added')}</Text>
-      <Text size="caption" mono tone="removed">−{total('removed')}</Text>
+      <Text size="caption" mono tone="added" truncate="whole">+{total('added')}</Text>
+      <Text size="caption" mono tone="removed" truncate="whole">−{total('removed')}</Text>
     </HStack>
   )
 }

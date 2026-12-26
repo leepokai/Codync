@@ -37,7 +37,7 @@ class AgentSettingsTest {
             {"id":"or/gpt","name":"GPT-5.4","group":{"name":"OpenRouter","model":"GPT-5.4","label":"GPT-5.4 · OpenRouter"}},
             {"id":"or/glm","name":"GLM-5","group":{"name":"OpenRouter","model":"GLM-5","label":"GLM-5"}},
             {"id":"gpt","name":"GPT-5.4","group":{"name":"OpenAI","model":"GPT-5.4","label":"GPT-5.4 · OpenAI"}}],"currentModelId":"or/glm"}""")
-        val choices = catalog.options("gone")
+        val choices = catalog.options("gone") { it }
         assertEquals("a saved model the list lacks comes before the first provider", listOf(null, "gone", "auto", "or/gpt", "or/glm", "gpt"), choices.map { it.id })
         assertEquals(listOf("Default · GLM-5", "gone", "Auto", "GPT-5.4", "GLM-5", "GPT-5.4"), choices.map { it.name })
         assertEquals("GPT-5.4 · OpenAI", choices.last().label)
@@ -52,27 +52,27 @@ class AgentSettingsTest {
             {"id":"deep","name":"Deep Model","options":[{"id":"effort","name":"Effort","default":"medium",
               "values":[{"id":"low","name":"Low"},{"id":"medium","name":"Medium"},{"id":"high","name":"High"}]}]},
             {"id":"plain","name":"Plain Model"}]}""")
-        assertEquals("the saved level", "Deep Model · High", catalog.chipText(ThreadSetup.Model("deep", mapOf("effort" to "high")), "Default"))
-        assertEquals("no override: the agent's own level", "Deep Model · Medium", catalog.chipText(ThreadSetup.Model("deep"), "Default"))
-        assertEquals("a level the model no longer lists", "Deep Model · Medium", catalog.chipText(ThreadSetup.Model("deep", mapOf("effort" to "xhigh")), "Default"))
-        assertEquals("a model without effort", "Plain Model", catalog.chipText(ThreadSetup.Model("plain"), "Default"))
-        assertNull("the agent's default with no settings shown", catalog.chipText(ThreadSetup.Model(), "Default"))
-        assertEquals("before the list comes, the id", "deep", (null as AgentModels?).chipText(ThreadSetup.Model("deep", mapOf("effort" to "high")), "Default"))
+        assertEquals("the saved level", "Deep Model · High", catalog.chipText(ThreadSetup.Model("deep", mapOf("effort" to "high"))) { it })
+        assertEquals("no override: the agent's own level", "Deep Model · Medium", catalog.chipText(ThreadSetup.Model("deep")) { it })
+        assertEquals("a level the model no longer lists", "Deep Model · Medium", catalog.chipText(ThreadSetup.Model("deep", mapOf("effort" to "xhigh"))) { it })
+        assertEquals("a model without effort", "Plain Model", catalog.chipText(ThreadSetup.Model("plain")) { it })
+        assertNull("the agent's default with no settings shown", catalog.chipText(ThreadSetup.Model()) { it })
+        assertEquals("before the list comes, the id", "deep", (null as AgentModels?).chipText(ThreadSetup.Model("deep", mapOf("effort" to "high"))) { it })
         val withDefaults = catalog.copy(models = listOf(catalog.models[0].copy(id = "def", name = "Default (recommended)")) + catalog.models,
             defaultModelOptions = true)
         assertEquals("the agent's default shows its effort when the agent gives it settings", "Default · Low",
-            withDefaults.chipText(ThreadSetup.Model(null, mapOf("effort" to "low")), "Default"))
+            withDefaults.chipText(ThreadSetup.Model(null, mapOf("effort" to "low"))) { it })
     }
 
     @Test fun `agent default folds into one choice while an unknown saved model survives`() {
         val catalog = WireJson.decodeFromString<AgentModels>("""{"models":[{"id":"default-id","name":"Default (recommended)","description":"Agent choice"},{"id":"on-host","name":"Host model"}],"currentModelId":"on-host","future":true}""")
-        val choices = catalog.options("removed-model")
+        val choices = catalog.options("removed-model") { it }
         assertEquals(listOf(null, "on-host", "removed-model"), choices.map { it.id })
         assertEquals("Default (recommended)", choices.first().name)
         assertNull(catalog.normalize("default-id"))
         assertEquals("removed-model", catalog.normalize("removed-model"))
-        assertEquals("Default · Host model", catalog.copy(models = catalog.models.drop(1)).options(null).first().name)
-        assertEquals(listOf(ModelChoice(null, "Default")), AgentModels(emptyList()).options(null))
+        assertEquals("Default · Host model", catalog.copy(models = catalog.models.drop(1)).options(null) { it }.first().name)
+        assertEquals(listOf(ModelChoice(null, "Default")), AgentModels(emptyList()).options(null) { it })
         // The agent's own default reads as Default, and Default shows no settings unless the agent gives it some.
         assertEquals("", catalog.listValue("default-id"))
         assertEquals("on-host", catalog.listValue("on-host"))

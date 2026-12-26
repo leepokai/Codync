@@ -37,10 +37,12 @@ compaction may have dropped it or its instructions are rendered anew (`context::
 
 A publish in the bot's own chat, or in a routine run (whose lane is that chat, in the chat or in a task), also posts
 an artifact card there, and one from the bot's chat in a group posts it in that room, signed by the bot (`author`): a final `agent` entry with `{text: "Artifact: <title>", final: true, artifact: {id, title,
-updatedAt}}`. Older apps show the text. In a request from another bot the artifact is saved and in the bot's Library,
-but no card is posted (`card` in the answer says so), and the bot mentions it in its reply. The same goes for a card
-the bot's actor doesn't take within 10 s: the call takes it back, so it is never posted later, and the answer still
-names the saved artifact ([sent, not streamed](chat-messages.md#messages-are-sent-not-streamed)). Wherever its card went, the
+updatedAt}}`. Older apps show the text. Another bot's request is answered in the two bots' conversation, a room too, so
+its card goes there. Published in a workflow step, with no turn running or while the turn is being stopped, an artifact
+is saved and in the bot's Library, but no card is posted: `card` in the answer says so, and asks the bot to mention it
+in its reply. The same goes for a card the bot's actor doesn't take within 10 s: the call takes it back, so it is never
+posted later, and the answer still names the saved artifact
+([sent, not streamed](chat-messages.md#messages-are-sent-not-streamed)). Wherever its card went, the
 artifact is the bot's: in the bot's Library, its `entryId` its newest card (in the bot's chat or a group's). A quiet
 update refreshes the artifact's existing card from any chat and answers `quiet: true`, with no such hint.
 
@@ -83,46 +85,8 @@ All four clients show the same things; layout follows each platform.
   interactive, clipped to the card's corners, over a footer row with the artifact symbol (`chart.bar.doc.horizontal`),
   the title and "Artifact". It shows the newest version of that artifact (from `readArtifact`), whichever card it is.
   Tapping or clicking opens the viewer; the message menu still has Copy, Reply and reactions.
-- **Viewer**: the artifact full size in a web view of its own (scripts on, no access to the app, storage of its own; a
-  tapped web or mail link opens in the system browser, and other schemes go nowhere; the artifact sending itself or a
-  new window elsewhere without a tap goes nowhere, and a card opens nothing. The desktop app checks the tap in its main
-  process: a click or Return/Space in the window within a second, after the viewer loaded, opens one link; a
-  touchscreen tap in the artifact never reaches the main process, so it opens nothing).
-  - Header: close (`xmark`, "Close artifact"), the title in the middle (tapping it renames the artifact: "Rename
-    artifact", "Artifact title"), and a share action: desktop "Save as HTML" and "Open in browser"; iPhone and Android
-    the system share sheet with `<title>.html`. On the iPhone these sit in the sheet's system bar (`ModalHeader`: the
-    system Close, share as a system glass button); Android draws them as glass buttons at the same corners.
-    The artifact runs under the header, which blurs it there as it scrolls (the chat's soft scroll edge: the iPhone's
-    system bar, Android's `ScrollEdge` in a `GlassStage`, the desktop's `.scroll-edge`), and its page starts below the
-    header: the iPhone through the web view's content inset, Android and the desktop through what the viewer adds after
-    the page's doctype and any comments before it (`artifact-viewer-inset.ts`, mirrored by Android's
-    `ArtifactViewerInset.kt`; the card and the saved or shared file are unchanged): a top margin, and a script that moves
-    what the page pins to its top (`position: fixed`, or `sticky` against the page's own scroll, at `top: 0`) below the
-    header, as WebKit does by itself on the iPhone; a bar sticky inside its own scrolling box, or fixed inside a box that
-    holds it (a transform, a filter, containment), stays put. A box the page places from its window's top with no
-    positioned ancestor (`position: absolute`, such as a full-page `main` at `inset: 0`) moves down too. A page sized to the window (`html, body { height: 100% }`)
-    shrinks by the header so its bottom stays in view, and what the script writes goes back before each recheck, so a
-    later class, media query or the page's own value takes effect. Android draws the viewer's web view in a hardware
-    layer, since drawn straight into the blur's backdrop it left parts of the page unpainted.
-  - Desktop: the viewer takes focus when it opens, so `Tab` reaches its close key and `Escape` closes it back to the
-    chat. A field (the title being renamed, the message box) and the share menu keep `Escape` for themselves: there it
-    only cancels that, and the artifact stays open. Left open, it is there again when its conversation (a bot's chat, a
-    thread on the Threads page) comes back, with the panel beside it, at once and without taking the focus, until it is
-    closed or the app quits (`store/side-panels.ts`); its page loads again. What arrives in the conversation under it
-    stays unread until it closes. A thread shown as a tab of the details panel or beside a workflow keeps none: its
-    artifact closes when it leaves the view. The phones' viewer covers the whole screen and the terminal opens the browser, so
-    neither has one to bring back.
-  - Bottom: a message box, "Message about “<title>”", that sends a reply to the artifact's card (`entryId`) to its
-    bot. It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's. The box has its own space
-    below the page, not over it: on the desktop (`.artifact-layer` in `library.css`) the page gets shorter as the box
-    grows (more lines, attachments), so a button at the page's end, or one it pins to the bottom of its window, stays
-    clickable. The phones lay the box out below the page too (iPhone `safeAreaInset` in `ArtifactView.swift`, Android a
-    `Column` in `ArtifactViewer.kt`); that is read from the code, with such a page not yet checked on a device. The
-    viewer stays open; when the bot publishes the artifact again, it reloads. An artifact without a card has no
-    message box: there is nothing to reply to. The message goes to the
-    chat the viewer was opened from, quoting the card even when it is in another chat of the bot's (its own chat or a
-    group it is in, `replies::artifact_card_for`).
-  - Loading shows the shared spinner; a failure shows "Couldn't open the artifact" with the error.
+- **Viewer**: the artifact full size, over the whole chat: [its header, message button and box, and keys](artifacts/viewer.md),
+  and [how its page keeps clear of them](artifacts/page-script.md).
 - **Library**: the chat's artifacts and the files shared in it, grouped Today / Yesterday / This week (the last
   seven days) / Earlier. An artifact row is the artifact symbol and its title, opens the viewer, and its menu has
   Open, Rename artifact and the share action. A file the bot shared is its file symbol, name and size, and saves like
@@ -137,7 +101,7 @@ All four clients show the same things; layout follows each platform.
 
 Desktop: an artifact loads from `codync-artifact://<id>` (`apps/desktop/src/main/artifacts.ts`), its own origin, into
 a sandboxed frame: the chat window's content security policy would block an artifact's scripts in a `srcdoc` frame.
-What it opens goes to the browser by the Viewer's rule (`https`, `http` and `mailto` only): from the viewer only, after
+What it opens goes to the browser by [the viewer's rule](artifacts/viewer.md) (`https`, `http` and `mailto` only): from the viewer only, after
 a click or Return/Space; cards open nothing.
 
 Not yet: public links (Grok Bot's "Anyone with the link"), deleting or pinning an artifact, a group's own Library.

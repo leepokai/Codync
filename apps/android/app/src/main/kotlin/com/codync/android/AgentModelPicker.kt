@@ -2,6 +2,7 @@ package com.codync.android
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -41,6 +42,7 @@ import com.codync.android.core.selected
 import com.codync.android.core.settings
 import com.codync.android.core.showsFast
 import com.codync.android.design.*
+import com.kyant.shapes.Capsule
 
 private enum class PickerStage { Closed, Agents, Models, Settings }
 
@@ -70,6 +72,8 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
     unavailable: Set<Login> = emptySet(),
     /** Models not to be picked ("" the agent's default): the chain's other steps run them on this login. */
     taken: Set<String> = emptySet(),
+    /** Whether the chat runs on this step now: "In use", at the end of the summary or, where that would leave the names no room, under it. */
+    inUse: Boolean = false,
     agentDetails: @Composable () -> Unit = {}) {
     val models = rememberModelCatalog(state, load, backend, loginProfile, botId)
     val catalog = models.catalog
@@ -85,23 +89,26 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
     val value = catalog.listValue(selection)
     val selectedModel = catalog.selected(selection)
     val modelOptions = catalog.settings(selection)
-    val modelChoices = (catalog ?: AgentModels(emptyList())).options(selection)
+    val modelChoices = (catalog ?: AgentModels(emptyList())).options(selection, translator())
     val agentName = agents.firstOrNull { it.login == current }?.name ?: backend
-    val modelName = if (value.isEmpty()) "Default" else modelChoices.firstOrNull { it.id == value }?.label ?: value
+    val modelName = if (value.isEmpty()) tr("Default") else modelChoices.firstOrNull { it.id == value }?.label ?: value
     // The effort names the level in use, as its row does.
     val levels = modelOptions.mapNotNull { option ->
         if (option.isReasoning) option.values.getOrNull(option.restingLevel(options[option.id]))?.name
         else option.values.firstOrNull { it.id == (options[option.id] ?: option.default) }?.name
-    }
+    }.map { tr(it) }
     val permissions = setMode?.let { ModeChoice.choices(mode, models.modeCatalog).second.shownLabel() }
-    val summary = (listOf(agentName, modelName) + levels + listOfNotNull("Fast".takeIf { fastMode }, permissions)).joinToString(" · ")
+    val summary = (listOf(agentName, modelName) + levels + listOfNotNull(tr("Fast").takeIf { fastMode }, permissions)).joinToString(" · ")
     val unfold = tr(if (stage == PickerStage.Closed) "Collapsed" else "Expanded")
     Column(Modifier.fillMaxWidth().animateContentSize(Motion.layoutSize), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Row(Modifier.fillMaxWidth().clickable { open(if (stage == PickerStage.Closed) PickerStage.Models else PickerStage.Closed) }
             .semantics { stateDescription = unfold }.padding(vertical = Space.s8),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-            Crossfade(summary, Modifier.weight(1f), animationSpec = Motion.fade(), label = "Agent summary") { text ->
-                Text(text, style = Type.subheadline, color = Palette.text)
+            WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+                Crossfade(summary, animationSpec = Motion.fade(), label = "Agent summary") { text -> Text(text, style = Type.subheadline, color = Palette.text) }
+            }) {
+                if (inUse) Text(tr("In use"), Modifier.clip(Capsule()).background(Palette.accentFill).padding(horizontal = Space.s8, vertical = Space.s2),
+                    style = Type.caption.medium, color = Palette.onAccent)
             }
             Symbol(if (stage == PickerStage.Closed) "chevron.down" else "chevron.up", size = 12.dp, tint = Palette.secondary)
         }
@@ -143,7 +150,7 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                             if (choice.on) Symbol("checkmark", size = 12.dp, tint = Palette.text)
                         }
                     }
-                    if (choices.isEmpty()) Text("No results", style = Type.caption, color = Palette.secondary)
+                    if (choices.isEmpty()) Text(tr("No results"), style = Type.caption, color = Palette.secondary)
                     if (stage == PickerStage.Agents && addsLogin != null) Row(Modifier.fillMaxWidth().clickable { adding = true }
                         .padding(horizontal = Space.s6, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Add login profile…"), Modifier.weight(1f), style = Type.body, color = Palette.secondary)
@@ -170,9 +177,9 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                     }
                 } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(option.name, Modifier.weight(1f), style = Type.caption, color = Palette.secondary)
-                    val fallback = option.values.firstOrNull { it.id == option.default }?.name
-                    LinkButton("Default" + (fallback?.let { " · $it" } ?: "") + if (options[option.id] == null) " ✓" else "",
+                    Text(tr(option.name), Modifier.weight(1f), style = Type.caption, color = Palette.secondary)
+                    val fallback = option.values.firstOrNull { it.id == option.default }?.let { tr(it.name) }
+                    LinkButton(tr("Default") + (fallback?.let { " · $it" } ?: "") + if (options[option.id] == null) " ✓" else "",
                         style = Type.caption) { choose(selection, options - option.id) }
                 }
                 if (option.values.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -181,11 +188,11 @@ internal const val ABOUT_SUGGESTED = "Another login of the same agent picks up t
                 }
             }
             }
-            selectedModel?.optionsError?.let { Text(it, style = Type.caption, color = Palette.warning) }
-            models.failure?.let { Text(it, style = Type.caption, color = Palette.warning) }
-            if (setFast != null && catalog.showsFast(backend, fastMode, bot)) SwitchRow("Fast mode", bot?.fastModeRefusal.orEmpty(), fastMode, setFast)
+            selectedModel?.optionsError?.let { Text(tr(it), style = Type.caption, color = Palette.warning) }
+            models.failure?.let { Text(tr(it), style = Type.caption, color = Palette.warning) }
+            if (setFast != null && catalog.showsFast(backend, fastMode, bot)) SwitchRow("Fast mode", bot?.fastModeRefusal(translator()).orEmpty(), fastMode, setFast)
             PanelMenus(compaction, mode, models.modeCatalog, setMode)
-            if (setFast != null) Text("Changing the model starts a new agent session. Chat history is kept.", style = Type.caption, color = Palette.secondary)
+            if (setFast != null) Text(tr("Changing the model starts a new agent session. Chat history is kept."), style = Type.caption, color = Palette.secondary)
         }
     }
     if (store != null && addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true, startLogin = loginProfile.orEmpty()) }

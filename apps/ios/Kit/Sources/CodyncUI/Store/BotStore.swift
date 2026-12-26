@@ -425,7 +425,7 @@ public final class BotStore {
     /// Display name of an entry's author; one that isn't this computer's is the other side of a conversation.
     public func authorName(_ id: String?) -> String {
         id.flatMap { id in bots[id]?.name ?? conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name }
-            ?? "A deleted bot"
+            ?? L10n.tr("A deleted bot")
     }
 
     /// The model list `login` offers as this computer gave it last.

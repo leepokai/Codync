@@ -12,7 +12,7 @@ struct HandoffCardRow: View {
     var body: some View {
         if card.isDraft {
             VStack(alignment: .leading, spacing: Space.s10) {
-                Label(entry.data.text ?? "", systemImage: "arrow.triangle.branch")
+                Label(L10n.tr(entry.data.text ?? ""), systemImage: "arrow.triangle.branch")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
                 Disclosure(isExpanded: $expanded) {
@@ -40,7 +40,7 @@ struct HandoffCardRow: View {
             Disclosure(isExpanded: $expanded) {
                 carried
             } label: {
-                Label(entry.data.text ?? "", systemImage: "arrow.triangle.branch")
+                Label(L10n.tr(entry.data.text ?? ""), systemImage: "arrow.triangle.branch")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
             }
@@ -78,7 +78,7 @@ struct AgentSwitchRow: View {
     }
 
     private var line: some View {
-        Label(entry.data.text ?? "", systemImage: "arrow.turn.down.right")
+        Label(L10n.tr(entry.data.text ?? ""), systemImage: "arrow.turn.down.right")
             .font(.footnote)
             .foregroundStyle(Palette.secondary)
     }
@@ -93,11 +93,11 @@ struct ResendRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: Space.s10) {
+        WordsRow(spacing: Space.s10) {
             Label(line, systemImage: "clock.arrow.circlepath")
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
-            Spacer(minLength: Space.s8)
+        } beside: {
             if resend.state == .pending {
                 Button(L10n.tr("Cancel")) { model.cancelResend(entry.botId) }
                     .buttonStyle(.secondary)
@@ -266,7 +266,7 @@ struct HandoffEditorView: View {
             }
             CardForm {
                 CardSection(footer: "Your next message starts a fresh conversation that begins with this.") {
-                    TextField("What the new conversation should know", text: $text, axis: .vertical)
+                    TextField(L10n.tr("What the new conversation should know"), text: $text, axis: .vertical)
                         .lineLimit(10...24)
                         .font(.footnote.monospaced())
                 }

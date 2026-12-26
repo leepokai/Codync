@@ -103,7 +103,7 @@ pub(super) async fn server_metadata(issuer: &str) -> Result<Value> {
             return Ok(v);
         }
     }
-    bail!("{origin} doesn't describe how to sign in")
+    bail!("{origin} doesn't describe how to sign in.")
 }
 
 #[cfg(test)]

@@ -33,7 +33,7 @@ struct PairingView<Leading: View>: View {
                     Capsule().fill(step == .scan ? Palette.text : Palette.accentDim).frame(width: 18, height: 4)
                 }
                 .accessibilityElement()
-                .accessibilityLabel(step == .install ? "Step 1 of 2" : "Step 2 of 2")
+                .accessibilityLabel(L10n.fill(L10n.tr("Step {count} of {total}"), ["count": step == .install ? "1" : "2", "total": "2"]))
             } trailing: {
                 if inModal { IconButton("Close", systemImage: "xmark") { dismissModal() } }
             }
@@ -82,7 +82,7 @@ struct SkipSetupButton: View {
             Text(L10n.tr("Skip")).font(.headline).frame(maxWidth: .infinity, minHeight: 50)
         }
         .buttonStyle(.secondary)
-        .accessibilityHint("Pair a computer later from Manage computers.")
+        .accessibilityHint(L10n.tr("Pair a computer later from Manage computers."))
         .padding(.horizontal, Space.s24)
         .padding(.bottom, Space.s12)
     }
@@ -226,7 +226,7 @@ private struct CommandBlock: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.s8) {
-            Text(command)
+            Text(command) // interface-text-ok: a command to copy
                 .font(.footnote.monospaced())
                 .foregroundStyle(Palette.text)
                 .textSelection(.enabled)

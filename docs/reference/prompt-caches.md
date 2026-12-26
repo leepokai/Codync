@@ -77,9 +77,13 @@ prices, and no provider's figure: it backs the numbers above and no rule reads i
 - Compacting those chats from 100K on would have saved about $35 a week, more than from any other size: about $33 from
   75K, as more of the summaries are for chats nobody comes back to, and $23 from 200K. From 400K, a size people set
   for *Summarize long chats*, it would have saved nothing.
-- For threads it wouldn't pay. Most of their idle time was a wait for their own work in the background, when the agent
-  can't be restarted. The rest would have saved about $6.50 a week for some 300 summaries, nine in ten of them for a
-  thread nobody opened again. So only a bot's own chat is compacted while idle.
+- For threads it pays only while they wait for their own work in the background, most of their idle time: they are
+  compacted [beside it](../features/context-and-memory/compact-beside-work.md). The rest would have saved about $6.50 a
+  week for some 300 summaries, nine in ten of them for a thread nobody opened again.
+- From the same logs, not in `measured`: a wait for background work past an hour had the conversation written again,
+  $51.52 a week. Compacted from 100K on, those waits cost $25.27, and the calls after them $34.54 less, as they carry
+  less. From 200K: $29.82 and $27.73. A keep-warm request every 55 minutes would have cost $4.35, with no later call
+  cheaper.
 
 ## The file
 

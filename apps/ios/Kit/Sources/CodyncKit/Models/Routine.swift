@@ -43,7 +43,7 @@ public struct Routine: Codable, Identifiable, Hashable, Sendable {
     public var hasWebhook: Bool { triggers.contains { $0.type == "webhook" || $0.type == "event" } }
 
     /// A timeout as typed, in words: whole hours, else whole minutes, else seconds; anything else as typed.
-    public static func timeoutText(_ text: String, locale: Locale = .autoupdatingCurrent) -> String {
+    public static func timeoutText(_ text: String, locale: Locale = AppFormat.locale) -> String {
         guard let seconds = Int(text), seconds >= 0 else { return "\(text)s" }
         let unit: Duration.UnitsFormatStyle.Unit
         if seconds > 0, seconds % 3600 == 0 {

@@ -205,6 +205,7 @@ check(w.r.blocked === null && w.r.next.includes('gh pr merge'), `a clean run goe
 check(w.opts['e2e:1'].model === 'opus' && w.opts.docs.model === 'opus', 'the walk and docs run on Opus')
 check(w.prompts['e2e:1'].includes('connector-detail.spec.ts') && !w.prompts['e2e:1'].includes('whole Playwright suite'), 'light e2e names its specs')
 check(/web\/content\/docs/.test(w.prompts.docs) && /WhatsNew/.test(w.prompts.docs) && /--no-verify/.test(w.prompts.docs), 'the docs step covers the manual and What\'s New')
+check([w.prompts.docs, w.r.next].every((text) => /manual-behind/.test(text) && /Manual: N\/A: </.test(text)), `whoever opens the pull request or writes its docs knows what repo-lint asks: ${w.r.next}`)
 w = await flow({ change: 'fix' }, run(['apps/maestro/welcome.yaml'], { os: 'linux' }))
 check(/only the Android emulator/.test(w.prompts['e2e:1']) && !/only the iPhone simulator/.test(w.prompts['e2e:1']), 'a Linux walk names only the emulator')
 w = await flow({ change: 'fix' }, { ...small, e2e: { ...small.e2e, phone: undefined, maestro: ['smoke'] } })
@@ -238,13 +239,16 @@ check(w.calls.join() === 'plan,simplify' && w.r.unfinished.includes('simplify'),
 // `localReview` puts our own change through the local reviewer before its pull request.
 w = await flow({ change: 'x', localReview: true }, small)
 check(w.calls.join() === 'plan,e2e:1,commit,review,docs' && w.opts.review.model === 'fable', `localReview runs the local reviewer on our own change: ${w.calls}`)
-// A head the cloud Claude review skipped for lack of a usable token gets the local reviewer once, then is gated again.
+// A pull request the cloud Claude review could not be made for gets the local reviewer once, then is gated again.
 const skipped = { ...ready, claudeSkipped: true }
 w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, review: fixedOne })
 check(w.calls.join() === 'plan,e2e:1,gate:1,commit,review,e2e:2,gate:2,docs,merge' && w.r.pr.merged && w.r.review.fixed.length === 1, `a skipped Claude review is read locally, walked again and gated again: ${w.calls}`)
 check(/Claude did not review.*\/reviews|\/reviews.*Claude did not review/.test(w.opts['gate:1'].schema.properties.claudeSkipped.description) && w.opts['gate:1'].schema.required.includes('claudeSkipped'), 'the gate step is told how a skipped Claude review shows')
 w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, 'gate:2': skipped })
 check(w.calls.filter((c) => c === 'review').length === 1 && w.r.pr.merged, `the local reviewer runs once per run: ${w.calls}`)
+// Claude's one review stays missing on every later head: fixes pushed after that read bring no second one.
+w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, 'gate:2': { ...skipped, status: 'not_ready', findings: ['ci'] }, 'gate-fix:2': { applied: ['a fix'], rerun: [], findings: [], unrelated: [], needsUser: [], tests: 'ok' }, 'gate:3': skipped })
+check(w.calls.filter((c) => c === 'review').length === 1 && w.r.pr.merged, `later fixes are not read again: ${w.calls}`)
 w = await flow({ change: 'x', ship: true }, small, { 'gate:1': skipped, review: { ...nothing, needsUser: [{ summary: 'stale rings', evidence: 'e', options: 'A or B' }] } })
 check(!w.r.pr.merged && w.r.blocked?.includes('stale rings'), `a decision the local reviewer leaves holds the merge: ${w.r.blocked}`)
 w = await flow({ change: 'docs', ship: true }, run(['docs/a.md']), { 'gate:1': skipped })

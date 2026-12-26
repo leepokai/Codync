@@ -31,7 +31,9 @@ interface PlayedComputer {
 class PlayedComputers(private val computers: Map<String, PlayedComputer>) : AutoCloseable {
     private val sockets = CopyOnWriteArrayList<PlayedSocket>()
     private val before = HostConnector.dial
-    @Volatile private var plugged = true
+    /** Whether they are there; false once they went away ([unplug]). */
+    @Volatile var plugged = true
+        private set
 
     init {
         HostConnector.dial = { request ->

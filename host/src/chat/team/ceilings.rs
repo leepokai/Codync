@@ -3,6 +3,7 @@
 //! it, nothing is approved for it, and it calls only the host tools that read or answer the user.
 
 use crate::LockExt;
+use crate::access::holding;
 use crate::chat::own_action::Approved;
 use crate::store::{BotConfig, Store};
 use anyhow::{Result, bail};
@@ -71,33 +72,25 @@ pub struct Hold {
 impl Hold {
     pub const FREE: Self = Self { own: Access::Allow, said: Access::Allow, carried: Access::Allow, row: Access::Allow };
 
-    /// Clamps `Access::Deny` to `Access::Ask` so a message/thread hold never fails open as unheld.
-    const fn clamp_ceiling(access: Access) -> Access {
-        match access {
-            Access::Deny => Access::Ask,
-            other => other,
-        }
-    }
-
     /// Held by a message, report or question carried into a turn: messaging tools stay open and carry `access` on.
     pub const fn message(access: Access) -> Self {
-        Self { carried: Self::clamp_ceiling(access), ..Self::FREE }
+        Self { carried: holding(access), ..Self::FREE }
     }
 
     /// Held in a thread by its own app's words (`said`) and the others' messages it handles (`carried`).
     pub const fn thread(said: Access, carried: Access) -> Self {
-        let said = Self::clamp_ceiling(said);
-        Self { own: said, said, carried: Self::clamp_ceiling(carried), ..Self::FREE }
+        let said = holding(said);
+        Self { own: said, said, carried: holding(carried), ..Self::FREE }
     }
 
     /// Held by this computer's own row at `row` too.
     pub const fn with_row(self, row: Access) -> Self {
-        Self { row: Self::clamp_ceiling(row), ..self }
+        Self { row: holding(row), ..self }
     }
 
     /// Held by the thread's own level `own` too.
     pub fn under(self, own: Access) -> Self {
-        Self { own: crate::access::stricter(self.own, Self::clamp_ceiling(own)), ..self }
+        Self { own: crate::access::stricter(self.own, holding(own)), ..self }
     }
 
     /// The hold of a turn held to `self` once a message that holds one to `other` joined it.
@@ -123,6 +116,11 @@ impl Hold {
     /// What holds the turn another bot's answer held to `self` is read in: its level as a message's, and the row.
     pub fn of_answer(self) -> Self {
         Self::message(self.without_row()).with_row(self.row)
+    }
+
+    /// Whether a turn held to `self` may read words held to `at`: it is held as strictly.
+    pub fn reads(self, at: Access) -> bool {
+        crate::access::stricter(at, self.access()) == self.access()
     }
 
     /// Whether `self` is already at least as strict as `other` in every part: then a message requiring `other` may
@@ -244,11 +242,6 @@ impl Ceilings {
     pub fn passes_on(&self, bot: &str) -> Access {
         let held = self.held(bot);
         crate::access::stricter(held.said, held.carried)
-    }
-
-    /// The level what `bot`'s turn answers or reports goes back at ([`Hold::without_row`]).
-    pub fn answers_at(&self, bot: &str) -> Access {
-        self.held(bot).without_row()
     }
 
     /// Whether `bot` works under a ceiling.

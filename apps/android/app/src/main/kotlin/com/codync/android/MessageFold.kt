@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +30,8 @@ private val FoldedHeight = 128.dp
 @Composable fun MessageFold(expanded: Boolean, toggle: () -> Unit, content: @Composable () -> Unit) {
     val rowWillToggle = LocalRowWillToggle.current
     Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        Box(Modifier.animateContentSize(Motion.layoutSize).then(if (expanded) Modifier else Modifier.heightIn(max = FoldedHeight).clipToBounds().fadeOut())) {
+        Box(Modifier.animateContentSize(Motion.layoutSize).then(if (expanded) Modifier
+            else Modifier.heightIn(max = FoldedHeight).clipToBounds().fadeOut().wrapContentHeight(Alignment.Top, unbounded = true))) {
             content()
         }
         Row(Modifier.plainButton { rowWillToggle(); toggle() }.padding(vertical = Space.s4), horizontalArrangement = Arrangement.spacedBy(Space.s4),

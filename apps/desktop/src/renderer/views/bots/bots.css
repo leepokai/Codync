@@ -53,7 +53,6 @@ textarea.field-box {
 /* Fallbacks in the Agent card (Fallbacks.tsx). */
 .fallback-switch-back {
   flex: none;
-  white-space: nowrap;
 }
 /* The step the bot is on: the chosen-chip capsule. */
 .fallback-chip {
@@ -62,7 +61,6 @@ textarea.field-box {
   border-radius: var(--radius-pill);
   background: var(--chip-on);
   box-shadow: var(--chip-shadow);
-  white-space: nowrap;
   margin-top: var(--space-6);
 }
 .fallback-menu {
@@ -181,13 +179,6 @@ textarea.field-box {
 }
 .create-footer {
   padding: var(--space-12) var(--space-20) var(--space-20);
-}
-/* A long computer name (a cloud computer's) shortens; Cancel and Create stay whole. */
-.create-footer .choice-picker {
-  min-width: 0;
-}
-.create-footer .styled-button {
-  flex-shrink: 0;
 }
 .import-sheet {
   width: 480px;
@@ -331,14 +322,6 @@ textarea.field-box {
 button.member-row:hover {
   background: var(--bubble-agent);
 }
-.member-name {
-  flex: 1;
-  min-width: 0;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .member-add-icon {
   display: grid;
   place-items: center;
@@ -370,11 +353,6 @@ button.member-row:hover {
   gap: var(--space-6);
   color: var(--text);
 }
-/* A project's shared folders sheet: lined up with its title. */
-.shared-folders-body {
-  padding: var(--space-4) var(--space-20) var(--space-20);
-}
-
 /* Project agent settings: a group's files sit under its title. */
 .project-file-row {
   padding-left: var(--space-12);

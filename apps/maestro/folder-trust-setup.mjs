@@ -7,27 +7,15 @@
 import { chmodSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { until } from '../../tools/until.mjs'
+import { api, leavingNothing } from './setup-host.mjs'
 
-const [port, token] = process.argv.slice(2)
 const root = resolve(import.meta.dirname, '../..')
 const standIn = join(root, 'host/tests/fixtures/bin/cursor-agent')
-const api = async (method, body) => {
-  const res = await fetch(`http://127.0.0.1:${port}/api/${method}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error(`${method}: ${res.status} ${await res.text()}`)
-  return res.json()
-}
 const made = []
-const cleanUp = async () => {
+leavingNothing(async () => {
   for (const botId of made) await api('deleteBot', { botId }).catch(() => {})
   rmSync(standIn, { force: true })
-}
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => cleanUp().then(() => process.exit(0)))
-// A setup that fails leaves nothing behind either.
-process.on('uncaughtException', (error) => { console.error(error); cleanUp().then(() => process.exit(1)) })
+})
 
 writeFileSync(standIn, `#!/bin/sh\nexec python3 -X utf8 -u '${join(root, 'host/tests/fixtures/trust_agent.py')}' "$@"\n`)
 chmodSync(standIn, 0o755)

@@ -233,6 +233,7 @@ async fn run(hub: &Arc<Hub>, op: Op, network: &str, owner: &Owner, grant: Grant,
             match done {
                 Ok(Ok(answer)) => Outcome::Done(answer),
                 Ok(Err(error)) => error.into(),
+                // interface-text-ok: the agent that called gets it
                 Err(error) => Outcome::Failed(format!("the op stopped: {error}")),
             }
         }

@@ -107,7 +107,7 @@ struct AttachmentList: View {
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file))
+                Text(AppFormat.size(file.size))
                     .font(.caption2)
                     .foregroundStyle(Palette.tertiary)
             }

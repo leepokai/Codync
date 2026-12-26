@@ -5,14 +5,17 @@ env = {"PATH": "/usr/bin:/bin", "HOME": home + "/user", "CODYNC_HOME": home, "CO
 if os.name == "nt": env = {**os.environ, **{k: v for k, v in env.items() if k not in ("PATH", "SHELL")}}
 os.makedirs(home + "/user/claude", exist_ok=True)
 t = time.time(); p = subprocess.Popen([b, "serve", "--port", port, "--bind", "127.0.0.1"], env=env, stdout=open(home + "/out.log", "a"), stderr=subprocess.STDOUT)
-first = None; ok = None
+import json
+first = None; ok = None; alive = None
 while time.time() - t < limit and p.poll() is None:
     try:
-        urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2).read(); ok = time.time() - t; break
+        body = urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2).read()
+        alive = alive or time.time() - t
+        if not json.loads(body).get("starting"): ok = time.time() - t; break
     except urllib.error.HTTPError: first = first or time.time() - t
     except Exception: pass
     time.sleep(.05)
 cpu = "" if os.name == "nt" else subprocess.run(["ps", "-o", "time=", "-p", str(p.pid)], capture_output=True, text=True).stdout.strip()
 p.terminate(); p.wait()
 v = sqlite3.connect(home + "/codync.db").execute("select v from kv where k='schema'").fetchone()
-print(f"starting={first and round(first,2)} healthy={ok and round(ok,2)} cpu={cpu} exit={p.returncode} schema={v} load={0}")
+print(f"starting={first and round(first,2)} answers={alive and round(alive,2)} done={ok and round(ok,2)} cpu={cpu} exit={p.returncode} schema={v} load={0}")

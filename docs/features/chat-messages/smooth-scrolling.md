@@ -33,4 +33,16 @@ On the iPhone `.textSelection` roughly doubled what a long row cost as it scroll
 - Such plain text gives up a whole line when its row is a rounding error too low, which selectable text didn't. So
   `ConversationCell` keeps every row as high as its words.
 
+## Only its own rows are drawn again
+
+On the phones an open chat is drawn again only for its own rows: another bot's reply, or a step under the working line,
+changes nothing on the page.
+
+- **iPhone**: views read one bot or chat through `BotStore.bot(_:)`, `chat(_:)`, `messages(_:)` and `transcript(_:)`
+  (`ObservedByKey`), never `bots` or `entries` themselves.
+- **Android**: pages are handed the part of `AppState` they show, kept as the same object until it differs
+  (`PageState.kt`).
+
+## Counting it
+
 A chat that keeps drawing late as it scrolls is counted as `chat_scroll_stuttered`.

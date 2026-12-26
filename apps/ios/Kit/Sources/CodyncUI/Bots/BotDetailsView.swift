@@ -66,7 +66,7 @@ struct BotDetailsView: View {
         _tab = State(initialValue: request.tab)
     }
 
-    private var bot: Bot? { model.bots[botId] }
+    private var bot: Bot? { model.bot(botId) }
 
     var body: some View {
         // In the stack `.codyncSheet` gives it.

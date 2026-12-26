@@ -56,7 +56,7 @@ public struct ChatView: View {
     @State var pushedThread: PushedThread?
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
-    var bot: Bot? { model.bots[botId] }
+    var bot: Bot? { model.bot(botId) }
     /// The bot's work in the background, shown in its own chat only.
     private var work: WorkSections { WorkSections(bot.flatMap { $0.isGroup ? nil : $0.work } ?? []) }
 
@@ -82,7 +82,7 @@ public struct ChatView: View {
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                     Composer(botId: botId, replyingTo: $replyingTo,
-                             queued: model.chat(botId).hidingCalls().queue(working: busy),
+                             queued: model.messages(botId).hidingCalls().queue(working: busy),
                              onCall: !calling && bot != nil ? { calling = true } : nil,
                              onInterrupt: callSpeaking ? interruptCall : nil)
                     ConversationHeldCaption(conversation: bot, home: goHome ?? ownChat)
@@ -250,7 +250,7 @@ public struct ChatView: View {
     /// A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
     /// member's chat once the task left its work.
     private func openGroupTask(_ link: GroupTask) {
-        let target = GroupTask.target(found: model.task(link.task, of: link.bot), memberKnown: model.bots[link.bot] != nil)
+        let target = GroupTask.target(found: model.task(link.task, of: link.bot), memberKnown: model.bot(link.bot) != nil)
         guard let target else { return }
         switch target {
         case .thread(let task):
@@ -432,7 +432,7 @@ public struct ChatView: View {
 
     /// From a conversation opened on its own (a notification) to the bot's own chat; nil when another page opened it.
     private var ownChat: (() -> Void)? {
-        guard model.selection == botId, let home = bot?.members.first(where: { model.bots[$0] != nil }) else { return nil }
+        guard model.selection == botId, let home = bot?.members.first(where: { model.bot($0) != nil }) else { return nil }
         return { model.selection = home }
     }
 
@@ -651,6 +651,23 @@ struct IntroCard: View {
     }
 }
 
+/// The chat's working line. It reads the running turn's steps itself, so they don't draw the page again.
+private struct ChatWorkingRow: View {
+    let botId: String
+    @Environment(BotStore.self) private var model
+
+    var body: some View {
+        if let bot = model.bot(botId) {
+            // Each turn starts folded.
+            if bot.answering.isEmpty {
+                WorkingIndicator(now: WorkingNow(bot), steps: Entry.workingSteps(model.chat(botId))).id(bot.startedAt)
+            } else {
+                AnsweringRows(chat: bot, entries: model.chat(botId))
+            }
+        }
+    }
+}
+
 extension ChatView {
     public var body: some View {
         conversation
@@ -668,8 +685,10 @@ extension ChatView {
     /// Messages waiting behind the bot's work show above the composer instead. Routines' run lines show unless Show
     /// routine runs is off.
     var chatItems: [ChatItem] {
-        ChatItem.build(model.chat(botId).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns),
-                       steps: thinkingDetails && bot?.isGroup == true)
+        // Only what led to an answer needs the steps, which come in far more often than messages.
+        let steps = thinkingDetails && bot?.isGroup == true
+        return ChatItem.build((steps ? model.chat(botId) : model.messages(botId)).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns),
+                              steps: steps)
     }
 
     /// `shown`: the find's current match, whose message is highlighted and brought into view.
@@ -697,18 +716,8 @@ extension ChatView {
             }
         }
         // Offline, "working" is only what the computer last said; don't show it as live.
-        if let bot, working {
-            rows.append(ConversationRow("working", isStatus: true) {
-                // Each turn starts folded.
-                Group {
-                    if bot.answering.isEmpty {
-                        WorkingIndicator(now: WorkingNow(bot), steps: Entry.workingSteps(model.chat(botId))).id(bot.startedAt)
-                    } else {
-                        AnsweringRows(chat: bot, entries: model.chat(botId))
-                    }
-                }
-                .padding(.top, Space.s6)
-            })
+        if working {
+            rows.append(ConversationRow("working", isStatus: true) { ChatWorkingRow(botId: botId).padding(.top, Space.s6) })
         }
         // Pull to refresh reconnects, like Reconnect in the computer menu, until the link is back.
         let reveal = shown.map { ConversationReveal(id: $0.id, step: findReveal) } ?? revealed

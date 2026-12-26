@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -52,6 +53,8 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
     tab: AppTab, onTab: (AppTab) -> Unit, covered: Boolean, status: () -> Unit, usage: () -> Unit, chat: @Composable (AppState) -> Unit) {
     // The open chat, on whichever computer it lives (one at a time).
     val open = states.firstOrNull { it.selectedBot != null }
+    // What the lists and settings are drawn from: a bot's reply coming in changes nothing there.
+    val listed = rememberUnchanged(states.map(AppState::withoutRows))
     val workflowDetail = tab == AppTab.Workflows && states.any { it.workflow?.id != null }
     // A thread chat open over the Threads tab.
     var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
@@ -80,7 +83,11 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
     // The Bots tab's layout and, with Group by computer off, how its computers' bots interleave: Threads follows them too.
     var byComputer by remember { mutableStateOf(BotListLayout.byComputer(context)) }
     var mergedOrder by remember(app.contextId) { mutableStateOf(MergedBotOrder.load(context, app.contextId)) }
-    val threads = threadRoster(states.filter { it.computer.id in shownIds }, mergedOrder.takeUnless { byComputer }) { sectionOrders[SectionOrders.key(app.contextId, it)].orEmpty() }
+    // An open thread's page shows its rows; the list alone doesn't.
+    val threadStates = if (thread == null) listed else states
+    val threads by remember(threadStates, shownIds, byComputer, mergedOrder) { derivedStateOf {
+        threadRoster(threadStates.filter { it.computer.id in shownIds }, mergedOrder.takeUnless { byComputer }) { sectionOrders[SectionOrders.key(app.contextId, it)].orEmpty() }
+    } }
     // A notification's thread, opened over the Threads tab once its computer has it (a cold launch syncs first): from
     // the list (its older threads too), else straight from that computer, which the tab's filter may hide.
     val linked = app.threadLink?.let { link ->
@@ -93,8 +100,8 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
         thread = linked
         accounts.threadLinkOpened()
     }
-    val filter = ComputerFilter(states, hidden, { hidden = it; RosterComputers.setHidden(context, it) },
-        { for (state in states) if (state.computer.id in shownIds) accounts.store(state.computer.id)?.reconnect() }, manage)
+    val filter = remember(listed, hidden, shownIds, manage) { ComputerFilter(listed, hidden, { hidden = it; RosterComputers.setHidden(context, it) },
+        { for (state in listed) if (state.computer.id in shownIds) accounts.store(state.computer.id)?.reconnect() }, manage) }
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(when (tab) {
         AppTab.Bots -> AnalyticsScreen.Bots
         AppTab.Threads -> AnalyticsScreen.AllWork
@@ -147,7 +154,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
                 else if (open != null || app.removedChat) accounts.openBot(null)
             }) { entry ->
                 when {
-                    entry == "roster" -> BotListView(app, states, accounts, account, manage, newBot, newGroup, edit, extensions, barSpace,
+                    entry == "roster" -> BotListView(app, listed, accounts, account, manage, newBot, newGroup, edit, extensions, barSpace,
                         hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
                         mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
                     entry == REMOVED_CHAT -> RemovedComputer { accounts.openBot(null) }
@@ -158,14 +165,14 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
         }
         TabLayer(tab == AppTab.Threads) { ThreadsView(app, account, threads, filter, accounts, barSpace, thread) { thread = it } }
         TabLayer(tab == AppTab.Workflows) {
-            val shown = states.firstOrNull { it.workflow != null }
-                ?: states.firstOrNull { it.computer.id == app.currentComputerId }
-                ?: states.firstOrNull()
+            val shown = listed.firstOrNull { it.workflow != null }
+                ?: listed.firstOrNull { it.computer.id == app.currentComputerId }
+                ?: listed.firstOrNull()
             val store = shown?.let { accounts.store(it.computer.id) }
-            if (shown != null && store != null) WorkflowsView(app, account, shown, store, states, barSpace) { accounts.focusWorkflows(it) }
+            if (shown != null && store != null) WorkflowsView(app, account, shown, store, listed, barSpace) { accounts.focusWorkflows(it) }
             else EmptyState("workflow", "No computer yet", Modifier.fillMaxSize().statusBarsPadding())
         }
-        TabLayer(tab == AppTab.Settings) { SettingsView(app, states, accounts, barSpace, status, usage) }
+        TabLayer(tab == AppTab.Settings) { SettingsView(app, listed, accounts, barSpace, status, usage) }
     }
 }
 

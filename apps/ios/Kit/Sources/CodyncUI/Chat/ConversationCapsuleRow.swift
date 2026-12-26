@@ -17,7 +17,7 @@ struct ConversationCapsuleRow: View {
     @State private var shown = false
 
     var body: some View {
-        let page = link.id.flatMap { model.bots[$0] }
+        let page = link.id.flatMap(model.bot)
         let inPlace = page == nil ? link.words : nil
         VStack(spacing: Space.s10) {
             Button { tap(page) } label: { label(ConversationCapsule(link, page: page), opensPage: page != nil, unfolds: inPlace != nil) }
@@ -87,10 +87,10 @@ struct ConversationCapsuleRow: View {
         if capsule.failed {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger).accessibilityHidden(true)
         }
-        if link.group == true, let page = link.id.flatMap({ model.bots[$0] }) {
+        if link.group == true, let page = link.id.flatMap({ model.bot($0) }) {
             GroupAvatar(members: model.members(of: page), size: 18, animated: false).accessibilityHidden(true)
         }
-        switch link.mark(owner: owner, botName: { model.bots[$0]?.name }) {
+        switch link.mark(owner: owner, botName: { model.bot($0)?.name }) {
         case .thread: Image(systemName: "text.bubble").accessibilityHidden(true)
         case .bot(let id): PartyMark(bot: id)
         case nil: EmptyView()
@@ -131,7 +131,7 @@ private struct AskedMark: View {
         HStack(spacing: Space.s4) {
             if let bot = one.bot { PartyMark(bot: bot) }
             // One without a mark goes by its name.
-            if named || one.bot.flatMap({ model.bots[$0] }) == nil { Text(one.name).fontWeight(.semibold).foregroundStyle(Palette.text) }
+            if named || one.bot.flatMap({ model.bot($0) }) == nil { Text(one.name).fontWeight(.semibold).foregroundStyle(Palette.text) }
             if let state = one.stands { AnswerMark(state: state) }
         }
         .accessibilityElement(children: .ignore)
@@ -185,7 +185,7 @@ struct PartyMark: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        if let bot = model.bots[bot] { CharacterAvatar(bot: bot, size: 18, animated: false).accessibilityHidden(true) }
+        if let bot = model.bot(bot) { CharacterAvatar(bot: bot, size: 18, animated: false).accessibilityHidden(true) }
     }
 }
 

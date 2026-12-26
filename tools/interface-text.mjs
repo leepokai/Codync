@@ -89,7 +89,7 @@ const CLIENTS = [
       'host/src/chat/calls/context/**', ...['context', 'mod', 'project', 'session', 'speech', 'sweep'].map((name) => `host/src/chat/calls/${name}.rs`), 'host/src/chat/context.rs', 'host/src/chat/outbox.rs', 'host/src/chat/reactions.rs', 'host/src/chat/naming.rs', 'host/src/chat/lead.rs', 'host/src/chat/artifacts.rs',
       'host/src/chat/team/assistant/**', 'host/src/chat/team/control/**', 'host/src/chat/team/conclusion.rs', 'host/src/chat/team/conclusion/**',
       'host/src/chat/team/cloud_mail.rs', 'host/src/chat/team/directory.rs', 'host/src/chat/team/mailbox.rs', 'host/src/chat/team/ceilings.rs',
-      'host/src/chat/work/ask_chat.rs', 'host/src/chat/work/dispatch.rs', 'host/src/chat/work/external.rs', 'host/src/chat/work/overlap.rs', 'host/src/chat/work/peer.rs',
+      'host/src/chat/rounds/opening.rs', 'host/src/chat/work/ask_chat.rs', 'host/src/chat/work/dispatch.rs', 'host/src/chat/work/external.rs', 'host/src/chat/work/overlap.rs', 'host/src/chat/work/peer.rs',
       'host/src/chat/work/steer.rs', 'host/src/chat/work/tasks.rs', 'host/src/chat/work/thread_reply.rs', 'host/src/chat/work/worktree.rs',
       'host/src/chat/memory/mod.rs', 'host/src/chat/memory/projects.rs', 'host/crates/memory/src/dream/**', 'host/crates/memory/src/compaction.rs', 'host/crates/memory/src/files/**',
       'host/src/agent/fallback/carry.rs', 'host/src/agent/fallback/carry/**', 'host/src/agent/bot/fallback/home.rs', 'host/src/agent/bot/fallback/handoff.rs', 'host/src/routines/kept.rs', 'host/src/routines/progress.rs',

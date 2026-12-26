@@ -1,146 +1,30 @@
-//! A thread asks its bot a question (`ask_chat`): a message of their conversation
-//! (docs/features/conversations.md#who-talks-from-where). Asynchronous, as all talk between agents is
-//! (docs/architecture/conversation-runtime.md): the call hands the question over and returns at once. It goes to the
-//! bot's side session in the conversation the task came from (one of two bots'), else in the (bot, thread)
-//! conversation, opened when the bot handed the task out or here for a thread the user or an outside app started
-//! (`team::conversation::handed`). That side session, a fork of the bot's chat, answers from what it knows: its final
-//! message is the answer ([`answered`]), which reaches the thread as a message (`tell_thread`'s `now`), at its next
-//! step or as a turn of its own. A thread whose turn ends while its newest question is open waits for it: its task
-//! isn't over (`agent::bot` holds it, `Held::Question`). A thread may ask again before an answer came: the newest
-//! question is the one it waits for, and an earlier one's late answer still reaches it as words. What only the user
-//! can decide, the side session says so and the thread asks them itself (`request_decision`). An app's question
-//! carries the app's level, and the side session's turn is held to it (docs/plans/trust-domains.md); the bot's own
-//! chat never is. The bot's chat and the thread each show a capsule for it ([`add_rows`]).
+//! A thread asks its bot a question (`ask_chat`): a question on their page (docs/features/conversations.md#who-talks-from-where),
+//! or on the one its task came from when a fork handed it out there. The call returns at once, as all talk between
+//! agents does (docs/architecture/conversation-runtime.md). The bot's fork on that page answers from what it knows, in
+//! the round open there (`chat::rounds`): its final message is the answer, which reaches the thread as a message from
+//! its chat at its next step, or as a turn of its own ([`told`]). A thread whose turn ends while its newest question is
+//! open waits for it: its task isn't over (`agent::bot` holds it, `Held::Question`). It may ask again before an answer
+//! came: the newest question is the one it waits for, and an earlier one's late answer still reaches it as words. What
+//! only the user can decide, the fork says so and the thread asks them itself (`request_decision`). An app's question
+//! carries the app's level, and the fork's turn is held to it (docs/plans/trust-domains.md); the bot's own chat never is.
 
 use super::level as msg_level;
 use super::tasks::{self, Kind, Task};
 use super::tell::{self, Ended, Passed, Words};
 use super::thread::Refused;
-use super::{MAX_BRIEF, prompts};
-use crate::LockExt;
+use super::{MAX_BRIEF, external, prompts};
 use crate::access::{self, Level};
 use crate::analytics::{self, Event};
-use crate::chat::team::conclusion::outward as answer_of;
-use crate::chat::team::conversation::{self, Lead, Link};
-use crate::chat::team::{Hold, RequestStatus};
+use crate::chat::rounds::{self, Ask};
+use crate::chat::team::conversation::{self, Side};
+use crate::chat::team::{Hold, limit};
 use crate::hub::Hub;
-#[cfg(test)]
-use crate::prompt::Tag;
-use crate::store::{BotConfig, EntryKind, Lane};
+use crate::store::BotConfig;
+use crate::store::rounds::{Back, Lead, Levels, Question, State, Via};
 use anyhow::Result;
-use codync_network::Access;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
-
-/// A question a thread put to its bot, which the bot's side session's turn on it follows; the newest a thread asked is
-/// what its task waits on between turns (`Work::questions`, by thread).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Question {
-    thread: String,
-    /// The task it asked in.
-    task: String,
-    /// Tells it from the thread's next one.
-    id: String,
-    /// Its capsules, in the bot's chat and in the thread.
-    rows: Vec<String>,
-    /// Its message in the conversation, once it is there: where its answer's capsule opens.
-    message: Option<String>,
-}
-
-impl Question {
-    fn new(thread: &str, task: &str) -> Self {
-        Self {
-            thread: thread.to_owned(),
-            task: task.to_owned(),
-            id: uuid::Uuid::new_v4().to_string(),
-            rows: Vec::new(),
-            message: None,
-        }
-    }
-}
-
-/// Puts `task`'s question in `conversation` on show: a capsule in `owner`'s chat, and one in `thread`.
-fn add_rows(hub: &Hub, owner: &BotConfig, thread: &str, task: &Task, conversation: &str) -> Vec<String> {
-    let app = task.started_by.as_ref().map(|by| by.label.as_str());
-    let (asked_by, asked) = (format!("Asked by {}", task.title), format!("Asked {}", owner.name));
-    let lead = Some(Lead::Asked);
-    let here = Link { conversation, name: &task.title, incoming: true, lead, app, text: &asked_by };
-    let there = Link { conversation, name: &owner.name, incoming: false, lead, app: None, text: &asked };
-    [
-        conversation::link(hub, &owner.id, hub.store.max_turn(&owner.id) + 1, &here),
-        conversation::link(hub, thread, hub.store.max_turn(thread), &there),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
-}
-
-/// Writes `question` into `conversation` as `thread`'s words, kept at the level they carry: whoever reads them there
-/// later is held as far. Answers its entry id.
-fn say(hub: &Hub, conversation: &str, thread: &str, question: &str, carried: Access) -> Option<String> {
-    let mut data = json!({"text": question, "final": true, "author": thread});
-    if carried.is_ceiling() {
-        msg_level::stamp(&mut data, carried);
-    }
-    super::thread_reply::sign(hub, thread, &mut data);
-    let turn = hub.store.max_turn(conversation) + 1;
-    let said = hub.add_entry(&Lane::main(conversation), EntryKind::Agent, turn, &data);
-    if said.is_none() {
-        tracing::warn!(thread, "couldn't show a thread's question in its conversation");
-    }
-    said.map(|e| e.id)
-}
-
-/// Shows on its `rows` where a question stands; one that is over stays so.
-fn show(hub: &Hub, rows: &[String], status: RequestStatus) {
-    let over = |now| !matches!(now, RequestStatus::Queued | RequestStatus::Sent);
-    for row in rows {
-        conversation::mark(hub, row, status, over);
-    }
-}
-
-/// The side session's turn for `question` runs. A quick answer may be in already.
-pub fn taken(hub: &Hub, question: &Question) {
-    show(hub, &question.rows, RequestStatus::Sent);
-}
-
-/// The side session's turn for `question` never started, failed, was stopped or said nothing. Unless it is no longer
-/// the question its thread waits for, the thread stops waiting for an answer and hears why.
-pub fn unheard(hub: &Arc<Hub>, question: &Question) {
-    let thread = question.thread.as_str();
-    // Its capsules close whether or not a newer question replaced it as the one the thread waits for.
-    show(hub, &question.rows, RequestStatus::Failed);
-    let task = question.task.as_str();
-    let Some(bot) = hub.store.bot(thread).ok().flatten().map(|row| row.config.owner().to_owned()) else { return };
-    let close = || {
-        if close_open(hub, question) {
-            Ok(())
-        } else {
-            Err(Refused::error(REPLACED, "it waits for another".to_owned()))
-        }
-    };
-    let text = "Your chat's turn on your question was stopped, failed or ended without an answer, so no answer comes. \
-                Go on without it.";
-    let words = Words { text, now: true, passed: Passed::Told, ended: Ended::Refuse, hold: Hold::FREE, answers: None };
-    if let Err(error) = tell::tell_closing(hub, &bot, task, &words, close) {
-        if analytics::category(&error) != REPLACED {
-            tracing::warn!(task, error = format!("{error:#}"), "couldn't tell a thread its question wasn't heard");
-        }
-        return;
-    }
-    counted(hub, Event::ChatAnswered, Closed::Unanswered);
-}
-
-/// At host start: the questions the last process left open are gone with it, and their capsules say so.
-pub fn expire(hub: &Hub) {
-    match hub.store.open_asks() {
-        Ok(rows) => rows.into_iter().for_each(|row| show(hub, &[row.id], RequestStatus::Failed)),
-        Err(error) => {
-            crate::analytics::errors::host_error!(hub, "couldn't read the threads' open questions", error: &error);
-        }
-    }
-}
 
 /// How an `ask_chat` call came out: `chat_asked`'s `outcome`.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,11 +35,11 @@ enum Asked {
     Refused,
 }
 
-/// How an open question closed: `chat_answered`'s `outcome`.
+/// How the question a thread waited for closed: `chat_answered`'s `outcome`.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-enum Closed {
-    /// The bot's side session's answer reached the thread.
+pub(super) enum Closed {
+    /// The answer of its bot's fork reached the thread.
     Answered,
     /// Its task ended or was set aside first.
     Unanswered,
@@ -196,8 +80,8 @@ fn may_ask(owner: &BotConfig, task: &Task) -> bool {
     !owner.plain && task.kind == Kind::Work && task.source.own()
 }
 
-/// Puts `thread`'s question to its bot's side session in their conversation, open until it is answered or its task
-/// ends. A question asked before it was answered is replaced as the one the thread waits for.
+/// Puts `thread`'s question to its bot, open until it is answered or its task ends. It replaces an earlier one as the
+/// one the thread waits for.
 fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
     let invalid = |why: &str| Refused::error("invalid", why.to_owned());
     let question = args["question"].as_str().map(str::trim).filter(|q| !q.is_empty());
@@ -206,30 +90,45 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
         return Err(invalid(&format!("question is at most {MAX_BRIEF} bytes")));
     }
     let cfg = hub.store.bot(thread)?.map(|row| row.config).filter(BotConfig::is_thread);
-    let owner = cfg.as_ref().map(|cfg| hub.store.bot(cfg.owner())).transpose()?.flatten().map(|row| row.config);
-    let task = cfg.as_ref().and_then(|cfg| super::task_of(&hub.store, cfg));
-    let (Some(owner), Some(task)) = (owner, task) else { return Err(not_handed_out()) };
+    let Some(cfg) = cfg else { return Err(not_handed_out()) };
+    let owner = hub.store.bot(cfg.owner())?.map(|row| row.config);
+    let (Some(owner), Some(task)) = (owner, super::task_of(&hub.store, &cfg)) else { return Err(not_handed_out()) };
     if !may_ask(&owner, &task) {
         return Err(not_handed_out());
     }
     let hold = level(hub, thread, &owner, &task)?;
+    // One more round of the thread's chain, as any message (`team::hops`).
+    let hops = limit::hops(hub, thread).saturating_add(1);
+    limit::rounds(hub, &owner, hops).map_err(|why| Refused::error("rounds", why))?;
     // A task from a conversation asks there: that is where the bot knows what it was for. Any other asks in the
     // thread's own conversation with its bot.
-    let conversation = task.chat.group().filter(|g| conversation::get(&hub.store, &g.id).is_some());
-    let group = match conversation {
-        Some(group) => group.id.clone(),
-        None => conversation::handed(hub, &owner.id, thread, &task.id)?.id,
+    let page = task.chat.group().and_then(|group| conversation::get(&hub.store, &group.id));
+    let page = page.map_or_else(|| conversation::handed(hub, &owner.id, thread, &task.id), Ok)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let ask = Ask {
+        id: &id,
+        page: &page.id,
+        from: Side::Bot(&cfg),
+        to: Side::Bot(&owner),
+        name: &owner.name,
+        text: question,
+        via: Via::AskChat,
+        lead: Some(Lead::Words { prompt: prompts::question(&task, question) }),
+        back: Back::Own { bot: owner.id.clone(), thread: thread.to_owned(), task: task.id.clone() },
+        place: None,
+        serves: None,
+        hops,
+        levels: Levels::of_others(hold.without_row()),
+        waiter: Some(thread.to_owned()),
+        letter: None,
+        cap: None,
     };
-    let mut asked = Question::new(thread, &task.id);
-    hub.work.questions.locked().insert(thread.to_owned(), asked.clone());
-    asked.rows = add_rows(hub, &owner, thread, &task, &group);
-    if !keep_rows(hub, &asked) {
-        show(hub, &asked.rows, RequestStatus::Failed);
+    rounds::ask(hub, &ask)?;
+    // Its task may have ended meanwhile (`super::task_over`): then nobody waits for the answer.
+    if super::task_of(&hub.store, &cfg).is_none_or(|now| now.id != task.id) {
+        rounds::task_over(hub, thread);
         return Err(Refused::error("ended", "your task ended: nothing was asked".to_owned()));
     }
-    asked.message = say(hub, &group, thread, question, hold.without_row());
-    let prompt = prompts::question(&task, question);
-    crate::chat::group::speak::question(hub, &group, &owner.id, prompt, task.hops, hold, asked);
     msg_level::record_cross_domain(hub, task.started_by.as_ref(), None, "ask_chat", Level::of(hold.carried), "sent");
     Ok(())
 }
@@ -270,78 +169,77 @@ fn level(hub: &Hub, thread: &str, owner: &BotConfig, task: &Task) -> Result<Hold
     Ok(hold)
 }
 
-/// Whether `thread` has a question no one answered yet, to its chat, another thread or, from a routine's run, another
-/// bot (`thread_reply`): its task waits for the answer.
-pub fn waits(hub: &Hub, thread: &str) -> bool {
-    hub.work.questions.locked().contains_key(thread) || super::thread_reply::waits(hub, thread)
+/// Whether this computer's own row holds the bot's turn on what `thread` asks. Not an outside app's thread, which that
+/// app's own rules hold ([`level`]).
+pub fn is_under_own_row(hub: &Hub, thread: &str) -> bool {
+    let cfg = hub.store.bot(thread).ok().flatten().map(|row| row.config);
+    cfg.and_then(|cfg| external::of_thread(&hub.store, &cfg)).is_none()
 }
 
-/// Why [`unheard`] tells a thread nothing: the question isn't, or is no longer, the one it waits for.
+/// Why [`told`] tells a thread nothing: the question isn't the one it waits for any more.
 const REPLACED: &str = "replaced";
 
-/// Ends the wait of `question`'s thread, when this is still the question it waits for.
-fn close_open(hub: &Hub, question: &Question) -> bool {
-    let mut questions = hub.work.questions.locked();
-    let open = questions.get(&question.thread).is_some_and(|open| open.id == question.id);
-    if open {
-        questions.remove(&question.thread);
-    }
-    open
-}
+/// Said where no answer comes.
+const UNHEARD: &str = "Your chat's turn on your question was stopped, failed or ended without an answer, so no answer \
+                       comes. Go on without it.";
 
-/// `asked`, now with its capsules, stays the question its thread waits for, unless the thread asked a newer one meanwhile.
-/// False once nothing waits there: its task ended.
-fn keep_rows(hub: &Hub, asked: &Question) -> bool {
-    let mut questions = hub.work.questions.locked();
-    let Some(open) = questions.get_mut(&asked.thread) else { return false };
-    if open.id == asked.id {
-        *open = asked.clone();
-    }
-    true
-}
-
-/// The bot's side session answered `question` with `text`, its final message: the answer goes to the thread as words
-/// passed on, at its next step, at `held`, the level of the turn that answered (`Ceilings::answers_at`). It closes the
-/// thread's wait when this is still the question it waits for; an earlier question's late answer reaches it all the same.
-pub fn answered(hub: &Arc<Hub>, question: &Question, text: &str, held: Access) {
-    let thread = question.thread.as_str();
-    let Some(bot) = hub.store.bot(thread).ok().flatten().map(|row| row.config.owner().to_owned()) else { return };
-    let mut closed = false;
-    let close = || {
-        closed = close_open(hub, question);
-        Ok(())
+/// What became of `question`, which a thread asked `bot` for its task `task`, reaches it as words from its chat, at its
+/// next step: the answer, at the level of the turn that gave it, or, unless it asked again since, that none comes.
+pub fn told(hub: &Hub, bot: &str, task: &str, question: &Question) {
+    let Some(hub) = hub.me() else { return };
+    let answer = question.answer.as_deref().filter(|_| question.state == State::Answered);
+    let hold = if answer.is_some() { Hold::message(question.level()) } else { Hold::FREE };
+    let words = Words {
+        text: answer.unwrap_or(UNHEARD),
+        now: true,
+        passed: Passed::Told,
+        ended: Ended::Refuse,
+        hold,
+        question: None,
+        // Its capsule opens at the question. None for the host's own words, which are in no conversation.
+        answers: answer.map(|_| question.entry.as_str()),
     };
-    let answer = answer_of(text);
-    let hold = Hold::message(held);
-    let answers = question.message.as_deref();
-    let words = Words { text: &answer, now: true, passed: Passed::Told, ended: Ended::Refuse, hold, answers };
-    let told = tell::tell_closing(hub, &bot, &question.task, &words, close);
-    show(hub, &question.rows, if told.is_ok() { RequestStatus::Completed } else { RequestStatus::Failed });
-    if let Err(error) = told {
-        tracing::warn!(task = question.task, error = format!("{error:#}"), "couldn't give a thread its chat's answer");
+    // Under the box's lock, as the words go: it may have asked again meanwhile.
+    let mut newest = false;
+    let close = || {
+        newest = rounds::wait_over(&hub, &question.id)?;
+        if newest || answer.is_some() {
+            Ok(())
+        } else {
+            Err(Refused::error(REPLACED, "it waits for another".to_owned()))
+        }
+    };
+    if let Err(error) = tell::tell_closing(&hub, bot, task, &words, close) {
+        if analytics::category(&error) != REPLACED {
+            tracing::warn!(task, error = format!("{error:#}"), "couldn't tell a thread what its chat answered");
+        }
         return;
     }
-    if closed {
-        counted(hub, Event::ChatAnswered, Closed::Answered);
+    if newest {
+        let closed = if answer.is_some() { Closed::Answered } else { Closed::Unanswered };
+        counted(&hub, Event::ChatAnswered, closed);
     }
-    let by = tasks::load(&hub.store, &bot).into_iter().find(|t| t.id == question.task).and_then(|t| t.started_by);
-    msg_level::record_cross_domain(hub, None, by.as_ref(), "answer", Level::of(held), "sent");
-}
-
-/// `thread`'s task ended or was set aside: its open question goes unanswered.
-pub(super) fn forget(hub: &Hub, thread: &str) {
-    let Some(question) = hub.work.questions.locked().remove(thread) else { return };
-    show(hub, &question.rows, RequestStatus::Failed);
-    counted(hub, Event::ChatAnswered, Closed::Unanswered);
+    if answer.is_some() {
+        hub.work.carry(&question.asker, question.hops);
+        let by = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == task).and_then(|t| t.started_by);
+        msg_level::record_cross_domain(&hub, None, by.as_ref(), "answer", Level::of(question.level()), "sent");
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LockExt;
     use crate::chat::calls::context::tests::{bot, hub};
+    use crate::chat::rounds::End;
     use crate::chat::team::control::clients;
+    use crate::store::rounds::Reason;
+    use crate::store::{Lane, Limit, LimitKey};
+    use codync_network::Access;
 
+    /// `b1`, its threads and their tasks. No fork takes its turn: only what a question leaves behind is under test.
     fn boxed(hub: &Hub) {
+        hub.rounds.hold();
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
         hub.store.save_bot(&thread).expect("saved");
@@ -366,10 +264,6 @@ mod tests {
         clients::let_in(&hub.store, &["x"], &[]);
     }
 
-    fn waiting(hub: &Hub) {
-        hub.work.questions.locked().insert("thread-1".into(), Question::new("thread-1", "i1"));
-    }
-
     #[test]
     fn a_thread_on_work_asks_and_a_run_or_a_plan_never() {
         let hub = hub();
@@ -382,8 +276,8 @@ mod tests {
         assert_eq!(category("thread-r", "which?"), Some("not_handed_out"), "a routine's run");
         assert_eq!(category("thread-p", "which?"), Some("not_handed_out"), "a plan thread");
         assert_eq!(category("b1", "which?"), Some("not_handed_out"), "a bot's own chat");
-        waiting(&hub);
-        assert!(waits(&hub, "thread-1"), "its task waits for the answer");
+        put(&hub, "thread-1", &json!({"question": "which?"})).expect("asked");
+        assert!(rounds::waits(&hub, "thread-1"), "its task waits for the answer");
     }
 
     #[test]
@@ -413,142 +307,143 @@ mod tests {
         assert_eq!(refused.downcast_ref::<Refused>().map(|r| r.category), Some("denied"));
     }
 
-    #[test]
-    fn a_question_is_a_message_of_the_conversation_at_the_level_it_carries() {
-        let hub = hub();
-        boxed(&hub);
-        let said = |conversation: &str| {
-            let said = hub.store.messages_after(&Lane::main(conversation), 0, 10).expect("read");
-            said.last().expect("the question").data.clone()
-        };
-        let own = conversation::handed(&hub, "b1", "thread-1", "i1").expect("opened").id;
-        say(&hub, &own, "thread-1", "Which folder?", Access::Allow);
-        let first = said(&own);
-        assert_eq!((&first["text"], &first["author"]), (&json!("Which folder?"), &json!("thread-1")));
-        assert_eq!(first.get(msg_level::FIELD), None, "held by nothing");
-        say(&hub, &own, "thread-1", "And which file?", Access::Ask);
-        assert_eq!(said(&own)[msg_level::FIELD], "ask");
-        // No client lists a thread among the bots: the message says whose it is.
-        let from = &first[super::super::peer::FROM];
-        assert_eq!((&from["taskId"], &from["title"], &from["botId"]), (&json!("i1"), &json!("Docs"), &json!("b1")));
+    /// The questions `thread` asked, oldest first.
+    fn asked(hub: &Hub, thread: &str) -> Vec<Question> {
+        let mut open = hub.store.open_questions().expect("read");
+        open.retain(|q| q.asker == thread);
+        open
+    }
+
+    fn ends(hub: &Hub, question: &Question, end: &End) {
+        assert!(rounds::end(hub, &question.id, end), "it was open");
+    }
+
+    fn answer(text: &str) -> End {
+        End::Answered { text: text.into(), held: Levels::default(), shown: false }
+    }
+
+    fn told_by(hub: &Hub, task: &str) -> Vec<String> {
+        tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == task).expect("the task").relayed
     }
 
     #[tokio::test]
-    async fn a_question_the_chat_couldnt_start_on_closes_and_its_thread_hears_so() {
+    async fn a_question_is_a_message_of_the_conversation_at_the_level_it_carries() {
         let hub = hub();
         boxed(&hub);
-        let x = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "x").expect("task");
-        let owner = hub.store.bot("b1").expect("read").expect("b1").config;
-        let rows = add_rows(&hub, &owner, "thread-x", &x, "talk");
-        let status = || rows.iter().map(|row| hub.store.entry(row).expect("a row").data["conversation"].clone());
-        assert_eq!(rows.len(), 2, "one in the chat, one in the thread");
-        let chat = status().next().expect("the chat's");
+        put(&hub, "thread-1", &json!({"question": "Which folder?"})).expect("asked");
+        let page = conversation::handed(&hub, "b1", "thread-1", "i1").expect("opened");
+        let said = || {
+            let said = hub.store.messages_after(&Lane::main(&page.id), 0, 10).expect("read");
+            said.last().expect("the question").data.clone()
+        };
+        let first = said();
+        assert_eq!((&first["text"], &first["author"]), (&json!("Which folder?"), &json!("thread-1")));
+        assert_eq!(first.get(msg_level::FIELD), None, "held by nothing");
+        assert!(first["request"].is_null(), "it reads as the thread's words");
+        // No client lists a thread among the bots: the message says whose it is.
+        let from = &first[super::super::peer::FROM];
+        assert_eq!((&from["taskId"], &from["title"], &from["botId"]), (&json!("i1"), &json!("Docs"), &json!("b1")));
+        // The user's thread, handling an app's message, asks at that message's level.
+        hub.ceilings.hold("thread-1", Hold::message(Access::Ask));
+        put(&hub, "thread-1", &json!({"question": "And which file?"})).expect("asked");
+        assert_eq!(said()[msg_level::FIELD], "ask");
+    }
+
+    #[tokio::test]
+    async fn a_question_nobody_could_answer_closes_and_its_thread_hears_so() {
+        let hub = hub();
+        boxed(&hub);
+        for question in ["Which one?", "And this?"] {
+            put(&hub, "thread-x", &json!({"question": question})).expect("asked");
+        }
+        let [earlier, newest] = asked(&hub, "thread-x").try_into().expect("two");
+        let row = |q: &Question, at: usize| hub.store.entry(&q.links[at]).expect("a row").data["conversation"].clone();
+        assert_eq!(newest.links.len(), 2, "one in the thread, one in the chat");
+        let chat = row(&newest, 1);
         assert_eq!(
             (&chat["name"], &chat["lead"], &chat["incoming"]),
             (&json!("From X"), &json!("asked"), &json!(true))
         );
         assert_eq!(chat["app"]["label"], "App X");
-        let asked = Question { rows: rows.clone(), ..Question::new("thread-x", "x") };
-        let wait = asked.clone();
-        hub.work.questions.locked().insert("thread-x".into(), wait);
-        unheard(&hub, &Question::new("thread-x", "x"));
-        assert!(waits(&hub, "thread-x"), "an earlier question's turn leaves this one open");
-        unheard(&hub, &asked);
-        assert!(!waits(&hub, "thread-x"));
-        assert!(status().all(|row| row["status"] == "failed"));
+        ends(&hub, &earlier, &End::Passed);
+        assert!(rounds::waits(&hub, "thread-x"), "an earlier question's end leaves this one open");
+        assert!(hub.store.history("thread-x", i64::MAX, 5).expect("read").iter().all(|e| e.data["from"] != "host"));
+        ends(&hub, &newest, &End::failed(Reason::Error, "it broke"));
+        assert!(!rounds::waits(&hub, "thread-x"));
+        assert_eq!((&row(&newest, 0)["status"], &row(&newest, 1)["status"]), (&json!("failed"), &json!("failed")));
         let told = hub.store.history("thread-x", i64::MAX, 5).expect("read");
         assert!(told.iter().any(|e| e.data["text"].as_str().is_some_and(|t| t.contains("no answer comes"))));
-        // A late start or answer doesn't bring it back.
-        taken(&hub, &asked);
-        assert!(status().all(|row| row["status"] == "failed"));
-        // One without capsules closes all the same.
-        let own = Question::new("thread-1", "i1");
-        let wait = own.clone();
-        hub.work.questions.locked().insert("thread-1".into(), wait);
-        unheard(&hub, &own);
-        assert!(!waits(&hub, "thread-1"));
     }
 
-    /// A thread that asks again while its first question closes unheard goes on waiting for the second, and isn't told
-    /// that no answer comes.
-    #[tokio::test]
-    async fn a_question_asked_while_the_last_one_closes_unheard_stays_open() {
-        let hub = hub();
-        boxed(&hub);
-        let (first, second) = (Question::new("thread-1", "i1"), Question::new("thread-1", "i1"));
-        hub.work.questions.locked().insert("thread-1".into(), first.clone());
-        let (closing, handle) = (hub.clone(), tokio::runtime::Handle::current());
-        super::super::with_boxes_held(&hub, || {
-            let closes = std::thread::spawn(move || {
-                let _runtime = handle.enter();
-                unheard(&closing, &first);
-            });
-            // It is on its way to the thread, which the box's lock keeps it from.
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            hub.work.questions.locked().insert("thread-1".into(), second.clone());
-            closes
-        })
-        .join()
-        .expect("closed");
-        assert_eq!(hub.work.questions.locked().get("thread-1"), Some(&second), "it waits for the newer one");
-        assert!(hub.store.history("thread-1", i64::MAX, 5).expect("read").is_empty(), "and isn't told otherwise");
-    }
-
-    /// Two questions asked at once: the earlier one's capsules, shown late, don't make it the one the thread waits for.
-    #[test]
-    fn a_questions_late_capsules_leave_the_newer_question_open() {
-        let hub = hub();
-        let earlier = Question { rows: vec!["row-1".into()], ..Question::new("thread-1", "i1") };
-        let newer = Question::new("thread-1", "i1");
-        hub.work.questions.locked().insert("thread-1".into(), newer.clone());
-        assert!(keep_rows(&hub, &earlier), "its task goes on");
-        assert_eq!(hub.work.questions.locked().get("thread-1"), Some(&newer));
-        let shown = Question { rows: vec!["row-2".into()], ..newer };
-        assert!(keep_rows(&hub, &shown));
-        assert_eq!(hub.work.questions.locked().get("thread-1"), Some(&shown), "its own capsules are kept");
-        forget(&hub, "thread-1");
-        assert!(!keep_rows(&hub, &shown), "its task ended");
-    }
-
-    /// The side session's answer goes to the thread as words and closes its wait; an earlier question's late answer
+    /// The answer of its bot's fork goes to the thread as words and closes its wait; an earlier question's late answer
     /// reaches it all the same, and leaves the newest one open.
     #[tokio::test]
     async fn an_answer_reaches_its_thread_and_closes_only_its_own_question() {
         let hub = hub();
         boxed(&hub);
-        let x = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "x").expect("task");
-        let owner = hub.store.bot("b1").expect("read").expect("b1").config;
-        let shown =
-            || Question { rows: add_rows(&hub, &owner, "thread-x", &x, "talk"), ..Question::new("thread-x", "x") };
-        let (earlier, newest) = (shown(), shown());
-        let wait = newest.clone();
-        hub.work.questions.locked().insert("thread-x".into(), wait);
-        let status =
-            |q: &Question| hub.store.entry(&q.rows[0]).expect("the row").data["conversation"]["status"].clone();
-        answered(&hub, &earlier, " The staging one. ", Access::Allow);
-        assert!(waits(&hub, "thread-x"), "the newest question still waits");
-        assert_eq!(status(&earlier), json!("completed"));
-        answered(&hub, &newest, "Prod after all.", Access::Allow);
-        assert!(!waits(&hub, "thread-x"), "answered");
-        assert_eq!(status(&newest), json!("completed"));
-        let told = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "x").expect("task").relayed;
-        assert_eq!(told, ["The staging one.", "Prod after all."], "both passed on as words");
+        for question in ["Which one?", "Or prod?"] {
+            put(&hub, "thread-1", &json!({"question": question})).expect("asked");
+        }
+        let [earlier, newest] = asked(&hub, "thread-1").try_into().expect("two");
+        ends(&hub, &earlier, &answer("The staging one."));
+        assert!(rounds::waits(&hub, "thread-1"), "the newest question still waits");
+        ends(&hub, &newest, &answer("Prod after all."));
+        assert!(!rounds::waits(&hub, "thread-1"), "answered");
+        assert_eq!(told_by(&hub, "i1"), ["The staging one.", "Prod after all."], "both passed on as words");
     }
 
-    #[test]
-    fn an_answer_leaves_out_the_conclusion_meant_for_the_chat() {
-        let (open, close) = (Tag::Conclusion.open(), Tag::Conclusion.close());
-        assert_eq!(answer_of("Staging."), "Staging.");
-        assert_eq!(answer_of(&format!("Staging.\n\n{open}It asked which branch.{close}")), "Staging.");
-        assert_eq!(answer_of(&format!("{open} Staging. {close}")), "未附對外回覆", "all it said");
-        assert_eq!(answer_of(&format!("Staging. {open}unclosed")), format!("Staging. {open}unclosed"));
-    }
-
-    #[test]
-    fn an_open_question_goes_with_its_task() {
+    /// A thread's question to its chat is one more round of its chain, as any message is: the answer brings the thread
+    /// that far, and the bot's limit on rounds refuses the one past it.
+    #[tokio::test]
+    async fn a_threads_questions_count_towards_the_limit_on_rounds() {
         let hub = hub();
-        waiting(&hub);
-        forget(&hub, "thread-1");
-        assert!(!waits(&hub, "thread-1"));
+        boxed(&hub);
+        let mut owner = hub.store.bot("b1").expect("read").expect("b1").config;
+        owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
+        hub.store.save_bot(&owner).expect("saved");
+        hub.team.start_turn("thread-1", 2);
+        let ask = || put(&hub, "thread-1", &json!({"question": "Which one?"}));
+        for round in [3, 4] {
+            ask().expect("within the limit");
+            ends(&hub, &asked(&hub, "thread-1").remove(0), &answer("Staging."));
+            assert_eq!(limit::hops(&hub, "thread-1"), round);
+        }
+        let refused = ask().expect_err("past it");
+        assert_eq!(refused.downcast_ref::<Refused>().map(|refused| refused.category), Some("rounds"));
+    }
+
+    /// A thread whose turn ends as its answer comes finds the wait or the answer, never neither: it would report
+    /// without it. `work::finished` looks under the box's lock, so the wait ends under it, as the answer is posted.
+    #[tokio::test]
+    async fn the_wait_lasts_until_the_answer_is_posted() {
+        let hub = hub();
+        boxed(&hub);
+        put(&hub, "thread-1", &json!({"question": "Which one?"})).expect("asked");
+        let question = asked(&hub, "thread-1").remove(0);
+        let boxes = hub.work.boxes.locked();
+        let (answering, runtime) = (hub.clone(), tokio::runtime::Handle::current());
+        let answers = std::thread::spawn(move || {
+            let _runtime = runtime.enter();
+            rounds::end(&answering, &question.id, &answer("The staging one."))
+        });
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            assert!(rounds::waits(&hub, "thread-1"), "no answer is posted yet");
+        }
+        drop(boxes);
+        assert!(answers.join().expect("answered"));
+        assert!(!rounds::waits(&hub, "thread-1"));
+        assert_eq!(told_by(&hub, "i1"), ["The staging one."]);
+    }
+
+    #[tokio::test]
+    async fn an_open_question_goes_with_its_task() {
+        let hub = hub();
+        boxed(&hub);
+        put(&hub, "thread-1", &json!({"question": "Which one?"})).expect("asked");
+        assert!(rounds::task_over(&hub, "thread-1"), "it went unanswered");
+        assert!(!rounds::waits(&hub, "thread-1"));
+        assert!(asked(&hub, "thread-1").is_empty());
+        assert!(!rounds::task_over(&hub, "thread-1"), "said once");
     }
 }

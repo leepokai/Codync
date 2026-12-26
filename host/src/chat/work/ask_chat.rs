@@ -197,7 +197,7 @@ pub fn told(hub: &Hub, bot: &str, task: &str, question: &Question) {
         hold,
         question: None,
         // Its capsule opens at the question. None for the host's own words, which are in no conversation.
-        answers: answer.map(|_| question.entry.as_str()),
+        answers: answer.map(|_| question),
     };
     // Under the box's lock, as the words go: it may have asked again meanwhile.
     let mut newest = false;
@@ -357,20 +357,20 @@ mod tests {
             put(&hub, "thread-x", &json!({"question": question})).expect("asked");
         }
         let [earlier, newest] = asked(&hub, "thread-x").try_into().expect("two");
-        let row = |q: &Question, at: usize| hub.store.entry(&q.links[at]).expect("a row").data["conversation"].clone();
-        assert_eq!(newest.links.len(), 2, "one in the thread, one in the chat");
-        let chat = row(&newest, 1);
-        assert_eq!(
-            (&chat["name"], &chat["lead"], &chat["incoming"]),
-            (&json!("From X"), &json!("asked"), &json!(true))
-        );
+        let row = |home: &str| {
+            let of = crate::store::rounds::records::of_round(&newest.page, newest.round);
+            let record = hub.store.record(home, &of).expect("read").expect("one a round, however much is asked");
+            hub.store.entry(&record.capsule.expect("a capsule")).expect("a row").data["conversation"].clone()
+        };
+        let chat = row("b1");
+        assert_eq!((&chat["name"], &chat["state"]), (&json!("From X"), &json!("waiting")));
         assert_eq!(chat["app"]["label"], "App X");
         ends(&hub, &earlier, &End::Passed);
         assert!(rounds::waits(&hub, "thread-x"), "an earlier question's end leaves this one open");
         assert!(hub.store.history("thread-x", i64::MAX, 5).expect("read").iter().all(|e| e.data["from"] != "host"));
         ends(&hub, &newest, &End::failed(Reason::Error, "it broke"));
         assert!(!rounds::waits(&hub, "thread-x"));
-        assert_eq!((&row(&newest, 0)["status"], &row(&newest, 1)["status"]), (&json!("failed"), &json!("failed")));
+        assert_eq!((&row("thread-x")["state"], &row("b1")["state"]), (&json!("failed"), &json!("failed")));
         let told = hub.store.history("thread-x", i64::MAX, 5).expect("read");
         assert!(told.iter().any(|e| e.data["text"].as_str().is_some_and(|t| t.contains("no answer comes"))));
     }

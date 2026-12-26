@@ -70,7 +70,6 @@ fn badge_sql() -> String {
 /// Drops what bot `id` kept in the key-value table: its sessions' instructions and summaries, its place in its chains,
 /// its notes on itself.
 pub(super) fn drop_kept(c: &Connection, id: &str) -> Result<()> {
-    c.execute("DELETE FROM kv WHERE substr(k, 1, length(?1)) = ?1", [format!("conversation.cards.{id}.")])?;
     // Its dreaming bookmark, notices' revisions and the record of its moved memory.
     c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("memory.*{id}*")])?;
     // Its routine runs' sessions (see `run_session_key`).
@@ -260,7 +259,8 @@ impl Store {
         let row = c.query_row(
             &format!(
                 "SELECT kind, data, updated_at FROM entries WHERE bot_id = ?1 AND
-                   (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)) AND
+                   (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1)
+                     OR json_extract(data, '$.conversation.brought') = 1) AND
                    json_extract(data, '$.call') IS NULL AND {NOT_REMOVED}
                  ORDER BY seq DESC LIMIT 1"
             ),

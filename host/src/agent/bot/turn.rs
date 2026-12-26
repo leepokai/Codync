@@ -3,10 +3,10 @@
 use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
-use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Replies, Seg, SegKind};
+use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
 use crate::analytics::{self, AlertSkip, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
-use crate::chat::team::Hold;
+use crate::chat::team::{Hold, conclusion};
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::chat::{memory, rounds};
 use crate::hub::BotStatus;
@@ -127,13 +127,25 @@ impl Actor {
         for reminder in reminders {
             prompt = format!("{prompt}\n\n{reminder}");
         }
-        // Its box, so it can say what it is doing and place more work without asking. Where `EACH_TURN` goes: a
-        // custom command gets the message as written.
-        if own_chat
+        // What came of its talks and work since, whatever the turn is for.
+        if self.in_own_chat() && self.active_workflow.is_none() {
+            if self.relay.retrying_turn() {
+                // Another agent takes the turn on: it hears what the first one had.
+                conclusion::read_over(&self.hub, &self.cfg.id, false);
+            }
+            if let Some(taken) = conclusion::take(&self.hub, &self.cfg.id) {
+                prompt = format!("{prompt}\n\n{}", taken.prompt);
+                self.records = taken.ids;
+            }
+        }
+        // Its box and its open talks, so it can say what goes on and place more work without asking. Where `EACH_TURN`
+        // goes: a custom command gets the message as written.
+        if self.in_own_chat()
+            && self.active_workflow.is_none()
             && known
-            && let Some(lines) = work::lines(&self.hub, &self.cfg, "Your")
+            && let Some(lines) = work::going_on(&self.hub, &self.cfg, "Your", None)
         {
-            // Task titles are the bot's words: the box goes in as outside words.
+            // Task titles are the bot's words, a topic is a talk's: the list goes in as outside words.
             prompt = format!("{prompt}\n\n{}", NoteKind::EventBox.element().data(&lines));
         }
         Ok(prompt)
@@ -283,9 +295,9 @@ impl Actor {
         } else {
             self.relay_turn(&lane, entry_ids, text).await;
         }
-        // A reply turn is marked only once its prompt is out and its replies are heard (`queue`): a restart before that
-        // tells them again, and resuming as well would hand them over twice.
-        self.set_inflight(self.resumes() && self.replies != Some(Replies::Unheard));
+        // A turn on its records is marked only once its agent has them: a restart before that wakes the chat for them
+        // again, and resuming as well would tell them twice.
+        self.set_inflight(self.resumes() && !matches!(self.host_turn, Some(HostTurn::Records { .. })));
         // A message the host wrote in the user's place (`from: host`) isn't the user asking.
         let typed = |id: &&String| self.hub.store.entry(id).is_some_and(|e| e.data["from"] != "host");
         let message = if from_user { entry_ids.iter().rev().find(typed).cloned() } else { None };
@@ -420,6 +432,10 @@ impl Actor {
         let answer = acp.session(&sid).prompt(prompt).await?;
         work::round_started(&self.hub, &self.cfg);
         self.prompt_id = Some(answer.id());
+        if !self.records.is_empty() {
+            let running = self.resumes().then(|| self.inflight_row(true));
+            conclusion::reading(&self.hub, &self.cfg.id, &std::mem::take(&mut self.records), running.as_slice());
+        }
         self.prompt_sent = Some(sent);
         self.page_turn_began();
         self.keep_row().await;
@@ -629,7 +645,7 @@ impl Actor {
 
         if !sent.is_empty() {
             if self.side_hold().is_some() {
-                let (answer, _) = crate::chat::team::conclusion::messages(&sent);
+                let (answer, _) = conclusion::messages(&sent);
                 final_text = Some(answer);
             } else {
                 final_text = Some(sent.join("\n\n"));
@@ -742,8 +758,8 @@ impl Actor {
         self.keep_background_hold();
         self.turn = None;
         self.turn_carried = None;
-        self.replies = None;
-        let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
+        // One the user stopped had them too. One its agent didn't finish answered nobody: the next one reads them.
+        let host_turn = self.end_host_turn(self.stop_requested || done.is_ok() && stop_reason == "end_turn");
         self.set_inflight(false);
         // Move the actor row off the finished turn before the bot reads as idle, so a crash right after keeps it idle.
         self.sync_row();
@@ -1048,8 +1064,6 @@ impl Actor {
                 crate::chat::group::TurnKind::Exchange => TurnSource::Bot,
                 crate::chat::group::TurnKind::FollowUp => TurnSource::FollowUp,
             }
-        } else if self.replies.is_some() {
-            TurnSource::Bot
         } else {
             self.host_turn.map_or(TurnSource::User, HostTurn::source)
         }
@@ -1092,8 +1106,8 @@ const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
         None | Some(HostTurn::Opening | HostTurn::Own) => AlertSource::Reply,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
         Some(HostTurn::Watchdog) => AlertSource::Watchdog,
-        Some(HostTurn::Conclusions { work: true }) => AlertSource::Report,
-        Some(HostTurn::Conclusions { work: false }) => AlertSource::Continuation,
+        Some(HostTurn::Records { work: true }) => AlertSource::Report,
+        Some(HostTurn::Records { work: false }) => AlertSource::Continuation,
     }
 }
 

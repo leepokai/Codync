@@ -1,5 +1,6 @@
 import { Action } from '../../components/Primitives'
-import { RoundReports } from './ConclusionCards'
+import { ConclusionCard } from './ConclusionCards'
+import { RoundDivider } from './RoundDivider'
 import { HiddenThread, ThreadName } from './ThreadName'
 import { twoBots } from './conversation-state'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
@@ -73,7 +74,6 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
           {chat?.conversation ? <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text> : null}
           <UserBubble entry={entry} reply={reply} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
           <ReactionsRow entry={entry} />
-          <RoundReports entry={entry} />
         </VStack>
       )
     case 'agent':
@@ -89,7 +89,6 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent' : undefined}>
             <ReactionsRow entry={entry} />
           </VStack>
-          <RoundReports entry={entry} />
         </VStack>
       )
     case 'permission':
@@ -102,6 +101,8 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
     default:
       if (entry.kind === 'notice' && entry.data.decision) return <div className="chat-row group-start"><LiveDecision entry={entry} /></div>
       if (entry.data.connectionRequest) return <div className="chat-row group-start"><ConnectionRequestCard entry={entry} /></div>
+      if (entry.data.round) return <div className="chat-row notice"><RoundDivider round={entry.data.round} /></div>
+      if (entry.data.conclusion) return <div className="chat-row notice"><ConclusionCard conclusion={entry.data.conclusion} /></div>
       if (entry.data.newSession) return <div className="chat-row notice"><SessionDivider text={entry.data.text ?? 'New session'} /></div>
       if (entry.data.handoff) return <div className="chat-row notice"><HandoffNotice entry={entry} card={entry.data.handoff} /></div>
       if (entry.data.agentSwitch) {

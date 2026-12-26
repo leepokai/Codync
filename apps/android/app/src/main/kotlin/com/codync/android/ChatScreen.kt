@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -116,15 +115,13 @@ import kotlinx.coroutines.delay
     var find by remember(bot.id) { mutableStateOf<ConversationFind?>(null) }
     var findStep by remember(bot.id) { mutableIntStateOf(0) }
     val reveal = { id: String -> findStep++; revealed = id to findStep }
-    // The message the capsule that opened this conversation led to.
-    var ledTo by remember(bot.id) { mutableStateOf<String?>(null) }
     // A needs-you row (the details', or the view of all bots' work) asked for its card: brought into view once this chat
     // holds it, paged back for while the rows loaded don't (iOS `card(for:in:)`), again once a page the chat asked for
     // itself lands.
     val asked = state.cardRequest?.takeIf { it.first == bot.id }?.second
     val jump = state.conversationJump?.takeIf { it.first == bot.id }
     LaunchedEffect(jump, historyKey(bot.id) in state.busy) {
-        if (jump != null && historyKey(bot.id) !in state.busy) store.pageToExchange(bot.id, jump.second) { ledTo = it; reveal(it) }
+        if (jump != null && historyKey(bot.id) !in state.busy) store.pageToExchange(bot.id, jump.second) { reveal(it) }
     }
     val askedCard = asked?.let { task -> pendingCard(state.entries.filter { it.botId == bot.id }, task) }
     LaunchedEffect(askedCard?.id) { if (askedCard != null && store.takeCardRequest(bot.id, found = true)) { details = null; reveal(askedCard.id) } }
@@ -192,14 +189,12 @@ import kotlinx.coroutines.delay
             }
         }
     }) {
-        CompositionLocalProvider(LocalLedTo provides ledTo) {
-            Transcript(bot, state, store, connect, PaddingValues(start = Space.s16, end = Space.s16, top = top + GLASS_HEADER_HEIGHT + Space.s10,
-                bottom = with(density) { composerHeight.toDp() } + Space.s8), indicatorTop = top + GLASS_HEADER_HEIGHT, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
-                rewind = rewind, openSettings = { details = DetailsRequest.settings(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
-                openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
-                found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
-                openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) })
-        }
+        Transcript(bot, state, store, connect, PaddingValues(start = Space.s16, end = Space.s16, top = top + GLASS_HEADER_HEIGHT + Space.s10,
+            bottom = with(density) { composerHeight.toDp() } + Space.s8), indicatorTop = top + GLASS_HEADER_HEIGHT, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
+            rewind = rewind, openSettings = { details = DetailsRequest.settings(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
+            openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
+            found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
+            openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) })
     }
     NoticeDialog("Microphone access is off", micDenied, { micDenied = false },
         message = "Allow the microphone for Codync in Settings to talk to your bots.") {
@@ -347,7 +342,9 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
     // Pull to refresh reconnects, like Reconnect in the roster's computer menu, until the link is back.
     // Find's shown match, else the card or quoted message brought into view: its row, after the earlier-messages row when
     // there is one. `revealed` is an entry id, and a user row is keyed by its nonce.
-    val reveal = items.rowOf(found ?: revealed)?.let { ConversationReveal(items[it].id, it + if (more) 1 else 0, findStep) }
+    val reveal = items.rowOf(found ?: revealed)?.let {
+        ConversationReveal(items[it].id, it + if (more) 1 else 0, findStep, atTop = (items[it] as? ChatItem.Message)?.entry?.round != null)
+    }
     val rows = remember(items) { items.arriving() }
     ConversationList(list, rows, rev = entries.lastOrNull()?.rev, working = working,
         padding = padding, refresh = store::refreshConnection, indicatorTop = indicatorTop,
@@ -406,7 +403,8 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                         })
                 }
                 is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store)
-                is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entries, state, store)
+                is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entry, item.link, state, store)
+                is ChatItem.Talks -> MoreTalks(bot.id, item.entries, state, store)
             }
             } }
         }

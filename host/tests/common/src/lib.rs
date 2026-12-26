@@ -195,6 +195,11 @@ pub async fn eventually(what: &str, within: Duration, mut done: impl AsyncFnMut(
     }
 }
 
+/// Whether `prompt` is of a chat that was woken for what came of its talks and work (`team::conclusion`).
+pub fn wakes(prompt: &str) -> bool {
+    prompt.contains("<codync_note kind=\"report_due\"") && prompt.contains("<record with=")
+}
+
 /// Python as the test machine names it.
 pub fn python() -> &'static str {
     if cfg!(windows) { "python" } else { "python3" }

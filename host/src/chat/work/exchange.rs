@@ -5,7 +5,7 @@ use super::{Report, Task, level, thread_reply};
 use crate::{
     chat::team::{RequestStatus, conversation},
     hub::Hub,
-    store::{BotConfig, Entry, EntryKind, Lane},
+    store::{BotConfig, Entry, EntryKind, Lane, rounds::records::of_work},
 };
 use anyhow::Result;
 use codync_network::Access;
@@ -17,7 +17,8 @@ pub(super) fn incoming(hub: &Hub, thread: &BotConfig, task: &Task, data: &mut Va
     }
     let owner = thread.owner();
     let talk = conversation::handed(hub, owner, &thread.id, &task.id)?;
-    data["conversation"] = conversation::target(&talk.id, &hub.bot_name(owner), None, true, RequestStatus::Completed);
+    // Its bot's words, handed out or passed on: never one of the talks that brought nothing.
+    data["conversation"] = json!({"id": talk.id, "name": hub.bot_name(owner), "brought": true});
     Ok(Some(talk.id))
 }
 
@@ -71,28 +72,19 @@ pub(super) fn reported(hub: &Hub, group: &str, task: &Task, report: &Report) -> 
 
 /// The conversation of app `by` and the thread `thread` it started, which `task` opened, with a capsule in the thread
 /// that leads to it and follows the task. The thread is its side itself, as one its bot handed out is.
-fn with_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mut Task) -> Result<BotConfig> {
+fn with_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &Task) -> Result<BotConfig> {
     let talk = conversation::with_app(hub, thread, by, &task.id)?;
-    if task.capsule.is_none() {
-        let link = conversation::Link {
-            conversation: &talk.id,
-            name: &by.label,
-            incoming: true,
-            lead: None,
-            app: None,
-            text: &task.title,
-        };
-        task.capsule = conversation::link(hub, &thread.id, hub.store.max_turn(&thread.id), &link);
-        if let Some(row) = &task.capsule {
-            conversation::mark(hub, row, RequestStatus::Sent);
-        }
-    }
+    hub.change_rounds(|c| {
+        let to = json!({"id": talk.id, "name": by.label});
+        c.capsule(&thread.id, &of_work(&task.id), &talk.id, c.max_turn(&thread.id)?, &to)?;
+        c.show_work(&task.id, &task.title, task.status.as_work())
+    })?;
     Ok(talk)
 }
 
 /// App `by`'s message `entry` in the thread `thread` it started (`kind`: what started it, or more) is one of their
 /// conversation. A display copy: the thread has the words, so one that can't be kept is only logged.
-pub(super) fn app_wrote(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mut Task, kind: &str, entry: &Entry) {
+pub(super) fn app_wrote(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &Task, kind: &str, entry: &Entry) {
     let text = entry.data["text"].as_str().unwrap_or_default();
     let kept = with_app(hub, thread, by, task).and_then(|talk| {
         let author = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()).map_or("", |peer| &peer.id);

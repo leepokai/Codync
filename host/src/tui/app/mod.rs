@@ -49,7 +49,7 @@ mod whats_new;
 mod work;
 
 pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, pressed};
-pub use chat_items::{Item, Lead, group};
+pub use chat_items::{Item, Lead, Talks, group};
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
 pub use idle::{IdleChoices, IdlePart};
@@ -67,7 +67,7 @@ pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
 pub use sandbox::{Folder as SandboxFolder, network_label};
 pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
-pub use thread_items::{ThreadItem, picks};
+pub use thread_items::ThreadItem;
 pub use thread_keep::palette_label;
 pub use ui::{
     ACTIONS, Action, BothOn, COLOR_NAMES, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus,
@@ -206,9 +206,9 @@ pub struct App {
     pub find: Option<Find>,
     /// Chat lines showing their full text: a handoff (`o` on the picked line).
     pub unfolded: HashSet<String>,
-    /// Messages whose conclusions show whole, and the capsules that show theirs under them.
-    pub open_cards: HashSet<String>,
-    /// The capsule whose conversation was just opened, until the message it leads to is loaded and picked.
+    /// Lines opened in place: folded talks (`Talks::id`), a round's records, and what came of a talk with no page.
+    pub opened: HashSet<String>,
+    /// The capsule whose conversation was just opened, until the round it leads to is loaded and picked.
     pub led_to: Option<Lead>,
     /// Roster sections showing their label alone (`z`); this run only.
     pub folded: HashSet<String>,
@@ -354,7 +354,7 @@ impl App {
             came_from: None,
             find: None,
             unfolded: HashSet::new(),
-            open_cards: HashSet::new(),
+            opened: HashSet::new(),
             led_to: None,
             folded: HashSet::new(),
             hidden_open: false,

@@ -5,13 +5,13 @@ use ratatui::text::{Line, Span};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use super::super::app::{App, Bot, Click, Entry, Item, Kind, Status, group};
+use super::super::app::{App, Bot, Click, Entry, Item, Kind, Status, Talks};
 use super::super::l10n::{fill, keys, tr};
 use super::super::md::{self, truncate, width as w};
 use super::avatar::{Mood, large};
 use super::buffer::u;
 use super::chat::with_bg;
-use super::conversation::capsule;
+use super::conversation::{capsule, more_talks};
 use super::permission::{background_line, chosen_line, decided_line, decision_card, permission_card};
 use super::roster::plain;
 use super::style::{bot_color, spin, theme};
@@ -96,12 +96,13 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
         return out;
     }
     // A bot's messages arrive whole (Grok Bot's `send_message`); what it writes along the way isn't shown.
-    for item in group(&entries, super::super::routine_runs::shown()) {
+    for item in app.chat_items(&b.id) {
         match item {
             Item::Entry(e) => {
                 entry_lines(&mut out, app, b, e, width);
             }
-            Item::Conversation(run) => capsule(&mut out, app, &b.id, &b.id, &run, width),
+            Item::Conversation(e) => capsule(&mut out, app, &b.id, e, width),
+            Item::Talks(talks) => more_talks(&mut out, talks, width),
             Item::Runs { last, count } => {
                 gap(&mut out);
                 notice_line(&mut out, format!("{} ({count})", last.notice_text()), width);
@@ -208,16 +209,17 @@ pub(super) fn shared_entry_lines(
     out.lines
 }
 
-/// The lines of a conversation's capsule on the page of `owner`'s thread `thread`, as a chat draws one.
-pub(super) fn thread_capsule_lines(
-    app: &App,
-    thread: &str,
-    owner: &str,
-    run: &[&Entry],
-    width: usize,
-) -> Vec<Line<'static>> {
+/// The lines of the capsule `e` on the page of a thread of `owner`, as a chat draws one.
+pub(super) fn thread_capsule_lines(app: &App, owner: &str, e: &Entry, width: usize) -> Vec<Line<'static>> {
     let mut out = Built::default();
-    capsule(&mut out, app, thread, owner, run, width);
+    capsule(&mut out, app, owner, e, width);
+    out.lines
+}
+
+/// The line of folded talks on a thread's page, as a chat draws one.
+pub(super) fn thread_talks_lines(talks: Talks<'_>, width: usize) -> Vec<Line<'static>> {
+    let mut out = Built::default();
+    more_talks(&mut out, talks, width);
     out.lines
 }
 
@@ -319,8 +321,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
                 } else {
                     out.lines.extend(md::render(&start_of(e.text()), width, 1));
                 }
-                if folds && let Some(key) = fold_key(app, e, open) {
-                    notice_line(out, key, width);
+                if folds {
+                    notice_line(out, fold_key(open), width);
                 }
             }
             reactions(out, app, e);
@@ -350,6 +352,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
             out.messages.push((e.id.clone(), from, out.lines.len()));
         }
         Kind::Notice if e.is_silent_notice() => {}
+        Kind::Notice if e.is_round() => super::conversation::round_divider(out, app, e, width),
+        Kind::Notice if e.data["conclusion"].is_object() => super::conversation::conclusion_card(out, app, e, width),
         // Where the user started a new session: the lines above it stay, but its agent heard none of them.
         Kind::Notice if e.data["newSession"] == true => {
             gap(out);
@@ -449,7 +453,6 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
         }
         _ => {}
     }
-    super::conversation::cards(out, app, e, width);
 }
 
 /// The keys of a file or an artifact, under it.
@@ -539,17 +542,9 @@ pub(super) fn start_of(text: &str) -> String {
     }
 }
 
-/// The key under a long text of the row `e`: what `o` does next, none under one that shows whole while another of the
-/// row is still folded.
-pub(super) fn fold_key(app: &App, e: &Entry, open: bool) -> Option<String> {
-    let word = if !open {
-        "Show more"
-    } else if app.shows_all(e) {
-        "Show less"
-    } else {
-        return None;
-    };
-    Some(format!("o · {}", tr(word)))
+/// The key under a long text: what `o` does next.
+pub(super) fn fold_key(open: bool) -> String {
+    format!("o · {}", tr(if open { "Show less" } else { "Show more" }))
 }
 
 /// The full text a chat line folds away: a long message, what a handoff carries, or what an agent taking over was told.

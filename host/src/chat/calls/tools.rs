@@ -77,7 +77,7 @@ fn status(hub: &Hub, cfg: &BotConfig) -> Value {
         }
     }
     // What it works on away from the chat, and what waits.
-    if let Some(lines) = crate::chat::work::lines(hub, cfg, "Its").filter(|_| !cfg.is_group()) {
+    if let Some(lines) = crate::chat::work::going_on(hub, cfg, "Its", None).filter(|_| !cfg.is_group()) {
         out["background"] = lines.into();
     }
     out

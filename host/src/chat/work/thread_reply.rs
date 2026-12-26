@@ -4,8 +4,8 @@
 //! the run's start (`sources::watch`). The answer reaches it as a message at its next step, or as a turn of its own,
 //! held to the level it came with. One that comes once its task has ended (past a run's time limit, cut off by a
 //! restart) reopens it as a message does (`tell`'s `Reopens::Answer`). When the thread can't take it (stopped, or gone),
-//! the bot's chat does for work of the bot's own and its routines; a thread the user or an app started is theirs, so
-//! the answer stays in the conversation.
+//! its bot's fork with it does, for that bot's chat, where it is work of the bot's own or a routine's; a thread the user
+//! or an app started is theirs, so the answer stays in the conversation.
 
 use super::tasks::{self, Task};
 use super::tell::{self, Ended, Passed, Reopens, Words};
@@ -16,6 +16,7 @@ use crate::chat::rounds;
 use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
+use crate::store::rounds::Question;
 use crate::store::{BotConfig, Store};
 use anyhow::anyhow;
 use serde::{Deserialize, Serialize};
@@ -41,7 +42,7 @@ pub struct Asker {
     /// The outside app that started it, as `peer` names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<Value>,
-    /// Its bot's chat takes an answer the thread can't: work of the bot's own, or a routine's run.
+    /// Its bot's side takes an answer the thread can't, for its chat: work of the bot's own, or a routine's run.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub to_chat: bool,
 }
@@ -68,7 +69,7 @@ enum Went {
     Thread,
     /// Its task had ended: the answer reopened it.
     Reopened,
-    /// It couldn't take it: the answer went to the bot's chat.
+    /// It couldn't take it: a fork of its bot reads it for the bot's chat.
     Chat,
     /// It couldn't take it, and it isn't the chat's: the answer stays in the conversation.
     Nowhere,
@@ -139,10 +140,10 @@ fn on_task(cfg: &BotConfig, task: Task, to_chat: bool) -> Asker {
 
 /// Another bot's answer on its way to the thread that asked.
 pub struct Answer<'a> {
-    /// The question it answers, and that question's message in the conversation the answer is in too: none for the
-    /// host's own words, which aren't.
-    pub asked: &'a str,
-    pub message: Option<&'a str>,
+    /// The question it answers.
+    pub asked: &'a Question,
+    /// It is in their conversation too, unlike the host's own words.
+    pub shown: bool,
     pub text: &'a str,
     /// How far into its chain it is.
     pub hops: u8,
@@ -152,18 +153,18 @@ pub struct Answer<'a> {
     pub here: bool,
 }
 
-/// Hands `answer` to `asker`'s thread, which waited for it. False when the thread can't take it and its bot's chat
+/// Hands `answer` to `asker`'s thread, which waited for it. False when the thread can't take it and its bot's side
 /// should.
 pub fn answer(hub: &Arc<Hub>, asker: &Asker, answer: &Answer<'_>) -> bool {
-    let Answer { asked, message, text, hops, hold, here } = *answer;
+    let Answer { asked, shown, text, hops, hold, here } = *answer;
     let (bot, id) = (asker.bot_id.as_str(), asker.task_id.as_str());
     let hold = hold.of_answer();
     let task = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
     let thread = task.as_ref().and_then(|t| t.thread.clone());
     let passed = Passed::Replied { here };
     let ended = Ended::Reopen(Reopens::Answer(hops));
-    let words = Words { text, now: true, passed, ended, hold, question: None, answers: message };
-    let close = || rounds::wait_over(hub, asked).map(drop);
+    let words = Words { text, now: true, passed, ended, hold, question: None, answers: shown.then_some(asked) };
+    let close = || rounds::wait_over(hub, &asked.id).map(drop);
     let by = task.as_ref().and_then(|t| t.started_by.as_ref());
     let record = |outcome| super::level::record_cross_domain(hub, None, by, "answer", Level::of(hold.carried), outcome);
     let cfg = thread.as_deref().and_then(|t| hub.store.bot(t).ok().flatten()).map(|row| row.config);
@@ -241,7 +242,9 @@ mod tests {
 
     /// Answer `text` to the question `asked`, free of any level, one round into its chain.
     fn reply<'a>(asked: &'a str, text: &'a str) -> Answer<'a> {
-        Answer { asked, message: None, text, hops: 1, hold: Hold::FREE, here: true }
+        // Nothing of it reads the question but its id and, where the answer is shown on its page, that page.
+        let asked = Box::leak(Box::new(Question::for_test(asked, "rev")));
+        Answer { asked, shown: false, text, hops: 1, hold: Hold::FREE, here: true }
     }
 
     fn posted(hub: &Hub, thread: &str) -> Vec<Value> {
@@ -375,10 +378,14 @@ mod tests {
         hub.ceilings.note_modes(&thread, None);
         put_waiting(&hub, "q1", "thread-1");
         let talk = crate::chat::team::conversation::handed(&hub, "b1", "thread-1", "a").expect("opened");
-        let asked = hub.add_entry(&Lane::main(&talk.id), EntryKind::Agent, 1, &json!({"text": "look"})).expect("asked");
+        let asked = Question { page: talk.id.clone(), ..Question::for_test("q1", "rev") };
         let users = Asker { to_chat: false, ..asker("a") };
-        let secret =
-            Answer { message: Some(&asked.id), hold: Hold::message(Access::Ask), ..reply("q1", "Rev replied: secret") };
+        let secret = Answer {
+            asked: &asked,
+            shown: true,
+            hold: Hold::message(Access::Ask),
+            ..reply("q1", "Rev replied: secret")
+        };
         assert!(answer(&hub, &users, &secret));
         assert!(!waits(&hub, "thread-1"));
         assert_eq!(posted(&hub, "thread-1")[0].get("conversation"), None, "a capsule would say it read the answer");
@@ -396,8 +403,8 @@ mod tests {
     async fn an_answer_whose_conversation_is_gone_keeps_its_words_and_is_reported() {
         let hub = boxed("working");
         let talk = crate::chat::team::conversation::handed(&hub, "b1", "thread-r", "r").expect("opened");
-        let asked = hub.add_entry(&Lane::main(&talk.id), EntryKind::Agent, 1, &json!({"text": "look"})).expect("asked");
-        let to_asked = |text| Answer { message: Some(&asked.id), ..reply("q1", text) };
+        let asked = Question { page: talk.id.clone(), ..Question::for_test("q1", "rev") };
+        let to_asked = |text| Answer { asked: &asked, shown: true, ..reply("q1", text) };
         assert!(answer(&hub, &asker("r"), &to_asked("Rev replied: linked")));
         assert!(answer(&hub, &asker("r"), &reply("q2", "Rev replied: in no conversation")));
         hub.delete_bot(&talk.id).expect("deleted");
@@ -405,7 +412,7 @@ mod tests {
         assert!(answer(&hub, &asker("r"), &Answer { here: false, ..to_asked("Rev replied: gone too") }));
         // Its bot's own answer starts their conversation again, for a task its chat handed out.
         let chats = |task: &str| {
-            let (passed, ended, answers) = (Passed::Told, Ended::Refuse, Some(asked.id.as_str()));
+            let (passed, ended, answers) = (Passed::Told, Ended::Refuse, Some(&asked));
             let hold = Hold::FREE;
             let words = Words { text: "From the chat", now: false, passed, ended, hold, question: None, answers };
             tell::tell(&hub, "b1", task, &words).expect("told");

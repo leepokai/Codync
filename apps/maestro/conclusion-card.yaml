@@ -1,6 +1,6 @@
-# Two bots that settled (docs/features/conversations.md, desktop e2e/conversation.spec.ts): the capsule in the chat of the
-# one that answered is one line (whom with, what it was about, "Settled"), and opens their conversation at the conclusion,
-# unfolded however long it is; once the conversation is deleted, the same capsule shows the card in place. The phone must
+# A talk that is over (docs/features/conversations/records.md, desktop e2e/conversation.spec.ts): the capsule in the chat of
+# the one that asked is one line (whom with, what it was about, "Answered"), never the words; it opens their page at that
+# round, whose conclusion folds; once the page is deleted, the same capsule shows what came of it in place. The phone must
 # already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
 #   -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 appId: com.pokai.Codync.ios.dev
@@ -14,18 +14,21 @@ onFlowComplete:
 ---
 - runScript: conclusion-card.js
 - runFlow: subflows/bot-list.yaml
-- tapOn: "${output.receiver}.*"
+- tapOn: "${output.sender}.*"
 - extendedWaitUntil:
-    visible: ".*${output.sender}.*Review.*Settled.*"
+    visible: ".*${output.receiver}.*Review.*Answered.*"
     timeout: 30000
 - takeScreenshot: conclusion-capsule
-- tapOn: ".*${output.sender}.*Review.*Settled.*"
+- tapOn: ".*${output.receiver}.*Review.*Answered.*"
 - extendedWaitUntil:
-    visible: ".*Conclusion → ${output.receiver}.*"
+    visible: ".*→ ${output.sender}.*"
     timeout: 20000
 - waitForAnimationToEnd
-- assertVisible: "Show less"
 - takeScreenshot: conclusion-card
+- tapOn: "Show more"
+- extendedWaitUntil:
+    visible: "Show less"
+    timeout: 10000
 - tapOn: "Show less"
 - extendedWaitUntil:
     visible: "Show more"
@@ -34,20 +37,25 @@ onFlowComplete:
     text: "Back"
     index: 0
 - extendedWaitUntil:
-    visible: ".*${output.sender}.*Review.*Settled.*"
+    visible: ".*${output.receiver}.*Review.*Answered.*"
     timeout: 15000
 - runScript:
     file: conclusion-card.js
     env:
       DROP: "true"
-# Nothing to open any more: the card comes under its capsule, and goes again.
-- tapOn: ".*${output.sender}.*Review.*Settled.*"
+# Nothing to open any more: the words come under its capsule, and go again. The bot said the same words to the user, so
+# they are there once without it.
+- tapOn: ".*${output.receiver}.*Review.*Answered.*"
 - extendedWaitUntil:
-    visible: ".*Conclusion → ${output.receiver}.*"
+    visible:
+      text: "Report line 1:.*"
+      index: 1
     timeout: 15000
 - takeScreenshot: conclusion-in-place
 # By one of its words: on the iPhone the capsule's own name covers the card too, whose middle isn't the capsule.
-- tapOn: ".*Settled.*"
+- tapOn: ".*Answered.*"
 - extendedWaitUntil:
-    notVisible: ".*Conclusion → ${output.receiver}.*"
+    notVisible:
+      text: "Report line 1:.*"
+      index: 1
     timeout: 10000

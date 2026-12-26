@@ -27,14 +27,15 @@ async function working(page: Page, botId: string, title: string) {
 const ask = (page: Page, from: Row, to: string, text: string) =>
   api(page, 'chatCall', { botId: from.thread, name: 'send_message', arguments: { to, text } })
 
-/** Opens the conversation of `thread` whose capsule names `other`, beside the thread's page, and answers its side chat. */
-async function openTalk(page: Page, thread: string, other: string): Promise<Locator> {
+/** Opens the conversation of `thread` whose capsule names `other`, beside the thread's page, and answers its side chat.
+ * `sibling`: the other is a thread of the same bot, whose capsule has a thread's mark and not that bot's. */
+async function openTalk(page: Page, thread: string, other: string, sibling = false): Promise<Locator> {
   await openPage(page, 'Threads')
   await page.locator(`[data-thread-row="${thread}"]`).click()
   const capsule = page.locator('.detail:not([hidden]) .conversation-capsule:not(.side-panel *)', { hasText: other }).last()
   // It answers from an agent process of its own: 2 s, and past 20 s on a loaded Mac.
-  await expect(capsule).toContainText(/2 messages with|Settled/, { timeout: 60_000 })
-  await expect(capsule.locator('.party-mark')).toHaveCount(1)
+  await expect(capsule).toContainText('Answered', { timeout: 60_000 })
+  await expect(capsule.locator('.party-mark')).toHaveCount(sibling ? 0 : 1)
   await capsule.click()
   return sidePanel(page).locator('.side-chat').filter({ visible: true })
 }
@@ -66,7 +67,7 @@ test('two threads of one bot, a bot and its thread, and the thread of one bot wi
     await ask(page, a, `thread:${b.id}`, 'which of us changes the title first?')
 
     // Two threads of one bot: each by its title alone, their bot's avatar once in the title and over each message.
-    let talk = await openTalk(page, first, second)
+    let talk = await openTalk(page, first, second, true)
     await expect(speaker(talk, first)).toHaveText(first)
     await expect(speaker(talk, second)).toHaveText(second, { timeout: 60_000 })
     await expect(talk.locator('.author-label')).not.toContainText([/From thread/])
@@ -150,7 +151,7 @@ test("a title the host hides from the other thread shows nowhere on their page, 
     })
     const mine = await working(page, botId, secret)
     await ask(page, mine, `thread:${thread.taskId}`, 'what will you change?')
-    const talk = await openTalk(page, secret, launched)
+    const talk = await openTalk(page, secret, launched, true)
     const hidden = talk.locator('.author-label', { hasText: 'From another thread' }).first()
     await expect(hidden).toHaveText(`${owner}From another thread`)
     await expect(hidden.getByRole('button')).toHaveCount(0)

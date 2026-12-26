@@ -44,7 +44,6 @@ struct ChatRow: View {
                 if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary) }
                 UserBubble(entry: entry, reply: reply, selectText: selectText, openQuote: openQuote, rewind: rewind)
                 ReactionsRow(entry: entry)
-                RoundReports(entry: entry)
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.reactions)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.botReactions)
@@ -61,7 +60,6 @@ struct ChatRow: View {
                             openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
                 ReactionsRow(entry: entry)
                     .padding(.leading, chat?.isGroup == true ? AuthorLabel.face + Space.s8 : 0)
-                RoundReports(entry: entry)
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.reactions)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.botReactions)
@@ -87,6 +85,10 @@ struct ChatRow: View {
                 .padding(.top, Space.s12)
             } else if let request = entry.data.connectionRequest {
                 ConnectionRequestCard(entry: entry, request: request).padding(.top, Space.s12)
+            } else if let round = entry.data.round {
+                RoundDivider(round: round)
+            } else if let conclusion = entry.data.conclusion {
+                ConclusionCardView(conclusion: conclusion).padding(.vertical, Space.s6)
             } else if entry.data.newSession == true {
                 SessionDivider(text: entry.data.text ?? "New session").padding(.top, Space.s10)
             } else if let card = entry.data.handoff {

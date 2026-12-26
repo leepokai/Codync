@@ -606,7 +606,7 @@ fn member_prompt(
     ));
     out.push(String::new());
 
-    if let Some(work) = chats::work(hub, me) {
+    if let Some(work) = chats::work(hub, me, &group.id) {
         out.push(work);
         out.push(String::new());
     }
@@ -642,7 +642,7 @@ fn member_prompt(
 /// What a turn reads of a message held further than it: that it is there, never its words, which are for a turn held as
 /// strictly.
 // interface-text-ok: the agent reads it
-pub(super) const WITHHELD: &str =
+pub(in crate::chat) const WITHHELD: &str =
     "(A message held to a lower level by the user's access rules: this turn can't read it.)";
 
 /// `count` messages were only said to be there ([`WITHHELD`]).
@@ -656,7 +656,7 @@ pub(super) fn count_withheld(hub: &Hub, count: usize) {
 
 /// Whether a turn held by `reading` (none: a page's side reading its round, which holds it as strictly) may read the
 /// words of message `e`: held as strictly as the turn that wrote it ([`held_at`]).
-pub(super) fn covers(reading: Option<Hold>, e: &Entry) -> bool {
+pub(in crate::chat) fn covers(reading: Option<Hold>, e: &Entry) -> bool {
     reading.is_none_or(|hold| hold.reads(held_at(e)))
 }
 

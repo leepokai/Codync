@@ -3,7 +3,7 @@ import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isCut } from '../src/renderer/lib/cut-text.ts'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, jsonLines, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, jsonLines, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, shownTalks, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
 /** Why the background-work specs skip themselves on Windows. */
 const NO_BACKGROUND_SESSIONS = "Windows has no sessions to tell what a thread left running in the background (host/src/agent/bot/background_work.rs)."
@@ -208,7 +208,7 @@ test("a thread that asks another goes on with its answer, and the one asked work
     // Refactor answers from its side of their conversation, its own turn going on meanwhile.
     await expect.poll(() => statuses(page, botId!), { timeout: 20_000 }).toEqual({ Refactor: 'working', OAuth: 'done' })
     const thread = await openThread(details, row(details, 'Threads', 'Refactor'))
-    await expect(thread.locator('.conversation-capsule', { hasText: 'OAuth' })).toBeVisible()
+    await expect(await shownTalks(thread, 'OAuth')).toHaveCount(1)
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-peer'), '')
     await expect.poll(() => statuses(page, botId!), { timeout: 20_000 }).toEqual({ Refactor: 'done', OAuth: 'done' })
   } finally {
@@ -311,7 +311,7 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     await expect(chip).toContainText('e2e-thread-model-2')
     expect((await api<{ bot: { model?: string | null } }>(page, 'updateBot', { id: botId })).bot.model ?? null).not.toBe('e2e-thread-model-2')
     await page.keyboard.press('Escape')
-    await expect(thread.getByRole('button', { name: `From ${name}`, exact: true })).toBeVisible()
+    await expect(thread.locator('.conversation-capsule')).toHaveText(name)
     await expect(thread.locator('.work-thread-told')).toHaveCount(0)
     await expect(thread.locator('.transcript')).not.toContainText(HOLD)
     await expect(thread.getByRole('textbox', { name: 'Message this thread' })).toBeVisible()
@@ -1382,7 +1382,7 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     // In its thread they read as what it was told, not as the user's message waiting with Send now.
     const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Audit the repo'))
-    await expect(thread.getByRole('button', { name: `2 messages with ${name}`, exact: true })).toBeVisible()
+    await expect(thread.locator('.conversation-capsule')).toHaveText([name, name])
     await expect(thread.locator('.work-thread-quote', { hasText: 'and the tests' })).toHaveCount(0)
     await expect(thread.locator('.work-thread-mine', { hasText: 'and the tests' })).toHaveCount(0)
     await closeThread(details)
@@ -1630,7 +1630,7 @@ test('a bot with computer use and Manage the team takes routine runs as tasks in
 
     // Another bot's request is answered in their conversation, which the chat only has a row for: no task, no turn.
     await api(page, 'send', { botId: senderId, text: `MESSAGE ${botId}|check the build ${HOLD}` })
-    await expect.poll(async () => (await api<{ entries: { data: { conversation?: { status: string } } }[] }>(page, 'history', { botId, limit: 50 })).entries.find((e) => e.data.conversation)?.data.conversation?.status, { timeout: 20_000 }).toBe('sent')
+    await expect.poll(async () => (await api<{ entries: { data: { conversation?: { state: string } } }[] }>(page, 'history', { botId, limit: 50 })).entries.find((e) => e.data.conversation)?.data.conversation?.state, { timeout: 20_000 }).toBe('waiting')
     expect((await botState(page, botId)).work.map((t) => t.title)).toEqual(['Digest'])
 
     // Both go on while the chat answers.

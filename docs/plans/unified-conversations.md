@@ -354,7 +354,6 @@ lists without either (`notes`, `relayed`), and a stop doesn't say whose it was.
   thread's fork may only answer
 - **Words that go straight into a thread's session**: `now` and `intent` on `send_message`, `replace` on `steer_task`,
   and refusing new words while the user writes in that thread or while no thread is free
-- **Conclusions waiting for the round to settle**: joining a round's into one, and waking a home for every one
 - **Rooms' own path**: the 60-turn rollover (`chats::MAX_TURNS`), three late turns (`rooms::MAX_LATE_TURNS`), one answer
   each after a member speaks up, dropping reports and follow-ups when the user writes, and refusing `send_message` to a
   bot in a group (`work::tools::acting_as`)
@@ -362,7 +361,8 @@ lists without either (`notes`, `relayed`), and a stop doesn't say whose it was.
 - **The watchdog's turn in a chat**
 
 Gone with rounds: a question holding a round open until the work behind it is done, a page per floor, the drafts of a
-conclusion, and a restart that loses questions.
+conclusion, and a restart that loses questions. Gone with records: conclusions that wait for the round to settle, joining
+a round's into one, waking a home for every one, and an answer that goes straight into a chat.
 
 ## Decisions it replaces
 
@@ -388,7 +388,7 @@ thread](../features/work.md#talking-to-a-thread), and `replace` in [steering](..
 | # | Builds | Done when |
 |---|---|---|
 | 1 | **Built.** [**Rounds**](#1-rounds) on every page of two sides: one open round, questions with their state, longer work, the round's level, its opening, Stop and restart, the upgrade, the real-agent test tool | The circle above resolves, every restart point and the upgrade are tested, the old boundary code is gone |
-| 2 | [**Records**](#2-records): conclusions at once, the original words, the home's list, reading a page by its address. The capsule, the divider and the page's conclusion on every client | No bot's answer enters a chat directly, and no client draws a round twice |
+| 2 | **Built.** [**Records**](#2-records): conclusions at once, the original words, the home's list, reading a page by its address. The capsule, the divider and the page's conclusion on every client | No bot's answer enters a chat directly, and no client draws a round twice |
 | 3 | [**Threads and their work**](#3-threads-and-their-work): talk always with a thread's fork, `update_task`, `steer_task` without words; siblings, outside parties and the cloud connector. Titles that follow the work, and the brief with later words on every client | A thread's own session holds only what the user typed there, its work and what its forks brought home; no client shows an old title |
 | 4 | [**What comes back**](#4-what-comes-back): reports, a thread's questions, late answers, follow-ups, cards and the watchdog on one way in | `ask_chat`, `thread_reply` and `peer` are gone, and a bot limited to one thread never waits for itself |
 | 5 | [**Several recipients and groups**](#5-several-recipients-and-groups): lists in `to`, `group:<id>`, who answers the user, no @ between bots. Every client | The code only rooms used is gone; the user's own limits still hold |
@@ -404,21 +404,12 @@ they start with `agent/`, `routines/`, `store/` or `tui/`.
 stops and restarts a round and says whose turn it is, and `store/rounds.rs` holds the two tables. The old boundary code
 is gone. Every page of two sides moved at once, a thread's, an outside party's and another computer's too. Groups keep
 `group/rooms.rs` and `group/speak.rs` until 5. `ask_chat`, `thread_reply` and `peer` ask the new module until 3 and 4.
-**Clients:** none. The host works out `data.request.status` and the `conversation` row from the new tables until 2
-replaces them.
 
 **Decided while building it**, by the five rules, with the simplest answer that is the same everywhere: [the list, each with
 its reason](unified-conversations/rounds.md).
 
 **Until the later parts are built:**
 
-- A conclusion goes home once its round is over: all a fork submitted there as one, also when its turn failed or the
-  user stopped the round. Work holds no round, so a talk about a task and that task's report are two rounds, and a home
-  can hear of each: the forks' guidance keeps that to what the home needs. 2 makes them records it reads with its next
-  turn.
-- What a finished thread's fork hands on stays in the record, since a conclusion doesn't take up ended work again.
-- The clients show `passed` as completed, and a question that was stopped or whose task ended as cancelled, until 2
-  brings the one set of states.
 - A fork still can't show a card, and the watchdog still writes to the chat, until 4.
 - A changed name, description or About reaches a fork with its next round. The one added line comes with 5, where a page
   can change its members.
@@ -433,25 +424,15 @@ Its scenes are the ones the tools of now can play. Each later part adds its own.
 
 ### 2. Records
 
-- **New.** What a fork submits goes home at once and waits for the home's next turn, or wakes it with `now`. The opener
-  gets the original words when its fork submitted nothing. `search_history` takes `where` (`memory/tools.rs`). A home's
-  turn opens with one list of tasks and talks (`lines` in `work/tasks.rs`), which `work_status` returns too.
-- **Goes.** What a round keeps until it is over (`SideState::said` and `owed` in `store/rounds.rs`), the cards kept
-  beside a message in `team/conclusion/timeline.rs`, and `home`, `to_thread`, `take`, `read` and `restore` in
-  `team/conclusion.rs`.
-- **Wire.** `data.round`, `conversation.rounds` and the one set of states.
-- **Clients.** The capsule as [decided](#how-it-looks), the page's divider, and the conclusion where it was submitted:
+**Built.** How it works is in [records](../features/conversations/records.md): `store/rounds/records.rs` keeps them,
+`team/conclusion.rs` brings them home, and every client draws the capsule, the divider and the card from the same fields.
+What a round kept until it was over, the cards beside a message and the paths into a chat are gone.
 
-| Client | Files |
-|---|---|
-| Desktop | `ConversationCapsule.tsx`, `conversation-state.ts`, `ChatRows.tsx`, `ThreadChat.tsx`, `chat.css`, `shared/models.ts` |
-| iPhone | `ConversationCapsuleRow.swift`, `ChatRows.swift`, `ChatView.swift`, `ThreadChatView.swift`, `ConversationLink.swift`, `EntryData.swift` |
-| Android | `ConversationCapsuleRow.kt`, `ChatRows.kt`, `ChatScreen.kt`, `ThreadChat.kt`, `BotConversation.kt` |
-| Terminal | `tui/app/chat_items.rs`, `tui/app/model.rs`, `tui/view/transcript.rs` |
+**Decided while building it**: [the list, each with its reason](unified-conversations/records.md).
 
-- **Proof.** Each conclusion is read exactly once, by the next turn of any kind or at once with `now`, also when the
-  host dies in between. One round is one capsule in whatever order its events arrive. Playwright `conversation.spec.ts`
-  and Maestro `bot-conversation`, in light and dark.
+**Tested** with stand-in agents: each conclusion is read exactly once, by the next turn of any kind or at once with
+`now`, also when the host dies in between, no answer goes into a chat by itself, and one round is one capsule in whatever
+order its events arrive.
 
 ### 3. Threads and their work
 
@@ -509,19 +490,21 @@ Its scenes are the ones the tools of now can play. Each later part adds its own.
   hold.
 - `npm run build:demo` once, since the website's demo is built from the desktop app, and the parts of the site that
   picture a chat.
-- `minApp` and `minHost`, 2.66.0, `WhatsNew.md` of both phone apps, the PostHog dashboards.
+- `minApp` and every client's `minHost` to 2.66.0, `WhatsNew.md` of both phone apps, the PostHog dashboards. Neither can
+  rise before the version does: no build may ask for one newer than itself. An older host's capsules have `status` in
+  place of `state`, so a client that took it would fold a talk that still waits.
 - Every page this plan names is read once more against the code. The plan itself shrinks to what is still open.
 
 ## Analytics
 
 Built with rounds: `round_opened`, `round_settled` (in place of `conversation_settled`) and `question_ended` (its state
-and reason, whether it went through "under way"). New: `record_delivered` (`quiet`, `now`, `original`, `failed`),
+and reason, whether it went through "under way"). Built with records: `record_delivered` (`quiet`, `now`, `original`,
+`failed`), `now` on `conclusion_submitted`, `conversation_unfolded`, and `conclusion_lost` for real losses alone. New:
 `stray_mention` (a bot wrote @member and didn't message it), `group_answered` (how the first member was picked, how many
 passed, how many answered).
 `work_updated` replaces `work_told`: the task's state, whether a title came along, called by a chat or a fork, whether
 it follows a talk with that thread, and whether that talk already gave the thread a conclusion. `message_routed` gains
-the number of recipients, `conclusion_submitted` gains `now`, `thread_renamed` gains who did it. `conclusion_lost`
-counts only real losses. `chat_asked`, `chat_answered` and `group_message_bot_refused` go. `main_chat_held` stays at
+the number of recipients, `thread_renamed` gains who did it. `chat_asked`, `chat_answered` and `group_message_bot_refused` go. `main_chat_held` stays at
 zero.
 
 ## Real-agent tests

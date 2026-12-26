@@ -166,9 +166,11 @@ export type AnalyticsEvent =
   | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' | 'question' }
-  /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. `concluded`: the
-   *  row said it had settled, so it opened at its conclusion (in place, with no conversation found). */
+  /** A conversation opened, from its capsule in a chat or the bot's list of what it does. `concluded`: that round had
+   *  brought a conclusion or an outcome (which shows in place, with no conversation found). */
   | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean; concluded?: boolean }
+  /** The line that stands for talks which brought nothing, or for the records a round began with, was opened. */
+  | { event: 'conversation_unfolded'; what: 'talks' | 'records'; count: number }
   | { event: 'panel_tabs_dragged'; action: 'reorder' | 'pan'; outcome: 'changed' | 'unchanged' | 'cancelled' }
   | { event: 'group_task_opened'; found: boolean }
   /** A chat's `Planning · …` notice was clicked: whether its plan thread opened in the panel beside the chat (not once it is gone). */

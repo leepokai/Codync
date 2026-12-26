@@ -47,6 +47,7 @@ async fn a_follow_up_comes_back_to_the_side_that_set_it() {
         talk.ends(side, &turn, Ok(None), false);
         talk.hub.routines.send_due_follow_ups(&talk.hub, later()).unwrap();
         talk.runs(&page, Ok(Some("It builds.")));
+        talk.reads(&page, asker);
         assert!(talk.settles(&page));
         assert_eq!(talk.waiting("a"), 0);
     }

@@ -5,7 +5,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Entry, Folder, Kind, ThreadItem, WorkStatus, WorkTask, picks, tilde};
+use super::super::app::{App, Entry, Folder, Kind, ThreadItem, WorkStatus, WorkTask, tilde};
 use super::super::l10n::{self, fill, tr};
 use super::super::manage::{Fetched, PlanLink, ThreadSheet};
 use super::super::md::{self, truncate};
@@ -18,7 +18,7 @@ use super::set_cursor;
 use super::step::{push_nested, thread_user_step};
 use super::style::theme;
 use super::time::elapsed;
-use super::transcript::{shared_entry_lines, thread_capsule_lines};
+use super::transcript::{shared_entry_lines, thread_capsule_lines, thread_talks_lines};
 use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
 use crate::usage::{Level, Ring};
@@ -335,20 +335,19 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     let top = top + u(shown);
     hline(buf, inner.x, top, inner.width, t.dim.patch(t.panel));
     let items = app.thread_items(&s.bot, &s.thread);
-    let pickable = picks(&items);
     let keys = if talks && s.typing {
         Keys::Typing
     } else if s.link.is_some_and(|at| at < links.len()) {
         Keys::Link
-    } else if let Some(e) = pickable.iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
-        if e.capsule() {
-            Keys::Conversation
-        } else {
-            let opens = e.artifact().is_some();
-            Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
-        }
     } else {
-        Keys::Reading { lines: !pickable.is_empty() }
+        match items.iter().find(|item| item.is_picked(s.pick.as_deref())) {
+            Some(ThreadItem::Shared(e, _)) => {
+                let opens = e.artifact().is_some();
+                Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
+            }
+            Some(_) => Keys::Conversation,
+            None => Keys::Reading { lines: items.iter().any(|item| item.pick().is_some()) },
+        }
     };
     let keys = thread_keys(
         live,
@@ -419,21 +418,22 @@ fn detail_lines(
     let mut picked = None;
     for item in items {
         // As the chat draws them: what it put there, its conversations, and a plan thread's own card.
-        let (e, lines) = match item {
-            ThreadItem::Shared(e, b) => (*e, shared_entry_lines(app, b, e, sends_now.as_deref(), width)),
-            ThreadItem::Conversation(run) => (run[0], thread_capsule_lines(app, &s.thread, &s.bot, run, width)),
+        let lines = match item {
+            ThreadItem::Shared(e, b) => shared_entry_lines(app, b, e, sends_now.as_deref(), width),
+            ThreadItem::Conversation(e) => thread_capsule_lines(app, &s.bot, e, width),
+            ThreadItem::Talks(talks) => thread_talks_lines(*talks, width),
             ThreadItem::Own(e, depth) => {
                 let Some(b) = bot.filter(|_| e.kind == Kind::Decision) else {
                     own_lines(&mut out, app, s, e, *depth, width);
                     continue;
                 };
-                (*e, shared_entry_lines(app, b, e, sends_now.as_deref(), width))
+                shared_entry_lines(app, b, e, sends_now.as_deref(), width)
             }
         };
         if !out.is_empty() {
             out.push(Line::default());
         }
-        if s.pick.as_ref() == Some(&e.id) {
+        if item.is_picked(s.pick.as_deref()) {
             picked = Some(out.len());
         }
         out.extend(lines);
@@ -1091,41 +1091,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn what_another_side_answered_is_its_conversations_capsule_never_the_words() {
+    async fn a_threads_talks_show_as_capsules_never_their_words() {
         let mut app = test_app();
         bot(&mut app, &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "t", "talk": true}]));
-        // Its conversations: with another thread, and with its own bot's chat, which knows it by its title.
-        for (id, members, names) in [
-            ("x", json!(["t", "u"]), json!({"t": "Refactor", "u": "Fix login"})),
-            ("y", json!(["a", "t"]), json!({"a": "Fix login", "t": "Ada"})),
-        ] {
+        for id in ["x", "y"] {
             app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": id, "name": "A talk", "kind": "group",
-                "members": members, "conversation": {"level": "allow", "counterparts": names}}})));
+                "members": ["a", "t"], "conversation": {"level": "allow"}}})));
         }
         let mut seq = 0;
-        let mut entry = |kind: &str, data: serde_json::Value| {
+        let mut talk = |kind: &str, text: &str, link: serde_json::Value| {
             seq += 1;
+            let data = json!({"text": text, "from": "host", "conversation": link});
             app.on_msg(Msg::Event(
                 json!({"type": "threadEntry", "rev": seq, "thread": "t", "entry": {"id": format!("e{seq}"),
                 "botId": "t", "seq": seq, "rev": seq, "kind": kind, "turn": 1, "createdAt": seq, "data": data}}),
             ));
         };
-        let link = |id: &str, name: &str, incoming: bool, status: &str| {
-            json!({"id": id, "name": name, "incoming": incoming,
-            "status": status})
-        };
-        let answer = |id: &str, name: &str, status: &str| {
-            json!({"text": format!("{name} answered your message"),
-            "from": "host", "botReply": true, "status": "sent", "conversation": link(id, name, true, status)})
-        };
-        entry("notice", json!({"text": "Is auth.rs free?", "conversation": link("x", "Refactor", false, "completed")}));
-        entry("user", answer("x", "Refactor", "completed"));
-        entry(
-            "user",
-            json!({"text": "Your chat answered", "from": "host", "relay": true, "status": "sent",
-            "conversation": link("y", "Ada", true, "completed")}),
-        );
-        entry("user", answer("x", "Refactor", "failed"));
+        talk("notice", "", json!({"id": "x", "name": "Refactor", "bot": "a", "state": "answered"}));
+        talk("notice", "", json!({"id": "x", "name": "Refactor", "bot": "a", "state": "passed"}));
+        let brought =
+            json!({"id": "y", "name": "A", "bot": "a", "topic": "The branch", "state": "answered", "brought": true});
+        talk("user", "It answered: dev.", brought);
+        talk("notice", "", json!({"id": "x", "name": "Refactor", "bot": "a", "state": "failed", "brought": true}));
         let area = Rect::new(0, 0, 100, 30);
         let mut sheet =
             ThreadSheet { fetched: Fetched::Loaded, ..ThreadSheet::new("a".into(), "i".into(), "t".into()) };
@@ -1134,15 +1121,17 @@ mod tests {
             lines.iter().map(|line| line.trim().trim_matches('│').trim().to_owned()).collect::<Vec<_>>()
         };
         let lines = draw(&app, &sheet);
-        let capsules: Vec<&str> = lines.iter().map(String::as_str).filter(|line| line.contains('›')).collect();
-        assert_eq!(capsules[..3], ["· 2 messages with Refactor ›", "· From A Ada ›", "× From Refactor · Failed ›"]);
-        assert!(!lines.iter().any(|line| line.contains("answered")), "never the words: {lines:?}");
+        let rows: Vec<&str> = lines.iter().map(String::as_str).filter(|line| line.contains('›')).collect();
+        assert_eq!(rows[..3], ["2 more talks ›", "· A A · The branch · Answered ›", "× Refactor · Failed ›"]);
+        assert!(!lines.iter().any(|line| line.contains("It answered")), "never the words: {lines:?}");
 
         // Picked, `↵` opens it.
-        sheet.pick = Some("e1".into());
-        let lines = draw(&app, &sheet);
-        assert!(lines.iter().any(|line| line.starts_with("▌· 2 messages with Refactor")), "{lines:?}");
-        assert!(lines.iter().any(|line| line.starts_with("↵ open · tab/⇧tab next · esc")), "{lines:?}");
+        for (pick, starts) in [("e3", "▌· A A · The branch"), ("talks/e1", "▌  2 more talks")] {
+            sheet.pick = Some(pick.into());
+            let lines = draw(&app, &sheet);
+            assert!(lines.iter().any(|line| line.starts_with(starts)), "{lines:?}");
+            assert!(lines.iter().any(|line| line.starts_with("↵ open · tab/⇧tab next · esc")), "{lines:?}");
+        }
     }
 
     #[test]

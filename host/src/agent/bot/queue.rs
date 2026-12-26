@@ -6,7 +6,7 @@ use super::decisions::Picked;
 use super::opened_servers;
 use super::steer::Otherwise;
 use super::tools_change::{self, Apply, Change as ToolsChange};
-use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_PROMPT, Replies, Seg, StartedBy};
+use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_PROMPT, Seg, StartedBy};
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::analytics::RebaseCause;
@@ -92,16 +92,9 @@ impl Actor {
                     self.cancel_turn().await;
                 }
             }
-            Cmd::BotReply(reply) => {
-                // An answer that came as the host started is told again once that took up what the last one left.
-                let waits = |q: &Queued| matches!(q, Queued::BotReply(waiting) if waiting.id() == reply.id());
-                if !self.queue.iter().any(waits) && rounds::unheard(&self.hub, reply.id()) {
-                    self.enqueue(Queued::BotReply(reply), done_tx).await;
-                }
-            }
-            Cmd::Conclusions => {
-                if !self.queue.iter().any(|q| matches!(q, Queued::Conclusions)) {
-                    self.enqueue(Queued::Conclusions, done_tx).await;
+            Cmd::Records => {
+                if !self.queue.iter().any(|q| matches!(q, Queued::Records)) {
+                    self.enqueue(Queued::Records, done_tx).await;
                 }
             }
             Cmd::Prompt { text, call } => self.enqueue(Queued::Prompt { text, call }, done_tx).await,
@@ -408,10 +401,8 @@ impl Actor {
                 Queued::WorkflowStep(step) => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true);
                 }
-                // Conclusions are news the user still wants (a task's report among them): they wait in the store.
-                Queued::Conclusions => self.queue.push_back(queued),
-                // Its page keeps the outcome; a host restart doesn't bring back what the user stopped.
-                Queued::BotReply(reply) => rounds::heard(&self.hub, &[reply.id().to_owned()], &[]),
+                // What came of the bot's talks and work is news the user still wants.
+                Queued::Records => self.queue.push_back(queued),
                 Queued::User { entry_id, .. } => {
                     if let Some(message) = self.hub.store.entry(&entry_id) {
                         self.cancel_waiting(message);
@@ -522,9 +513,9 @@ impl Actor {
         }
         let main = Lane::main(&self.cfg.id);
         while self.turn.is_none() && self.in_place.is_none() && !self.queue.is_empty() {
-            // What the rest of the queue works on is the user's, or this computer's own: only bot replies, held
-            // reports/answers or restricted messages carry a ceiling. Don't retire a process here before the item's
-            // own access is known (a restricted Group, BotReply or thread sets it below).
+            // What the rest of the queue works on is the user's, or this computer's own: only what came back to
+            // a page or a thread and restricted messages carry a ceiling. Don't retire a process here before the item's
+            // own access is known (a restricted Group or thread sets it below).
             self.turn_carried = None;
             self.own_row = false;
             self.turn_hops = 0;
@@ -535,9 +526,9 @@ impl Actor {
                 Some(Queued::User { lane, text, .. }) if *lane == main && !self.is_compact(text) => {
                     Some(RebaseCause::Message)
                 }
-                Some(Queued::BotReply(_) | Queued::Watchdog(_) | Queued::FollowUp(_)) => Some(RebaseCause::NextTurn),
-                // A thread's end (its report is a conclusion) may also free the bot's own chat for it.
-                Some(Queued::Conclusions) => Some(RebaseCause::ThreadEnd),
+                Some(Queued::Watchdog(_) | Queued::FollowUp(_)) => Some(RebaseCause::NextTurn),
+                // A thread's end may also free the bot's own chat for it.
+                Some(Queued::Records) => Some(RebaseCause::ThreadEnd),
                 _ => None,
             };
             if let Some(cause) = returns
@@ -570,47 +561,15 @@ impl Actor {
                     }
                     continue;
                 }
-                Some(Queued::BotReply(_)) => {
-                    // Replies that came in while the bot worked are one turn, as the user's messages are, those a
-                    // network rule holds to the same level: a turn that can't start under a ceiling takes no other
-                    // bot's reply down with it.
-                    let mut replies: Vec<crate::chat::team::BotReply> = Vec::new();
-                    while let Some(Queued::BotReply(next)) = self.queue.front()
-                        && replies.first().is_none_or(|first| first.hold() == next.hold())
-                    {
-                        if let Some(Queued::BotReply(reply)) = self.queue.pop_front() {
-                            replies.push(reply);
-                        }
-                    }
-                    let hold = replies.first().map_or(crate::chat::team::Hold::FREE, crate::chat::team::BotReply::hold);
-                    self.turn_carried = Some(hold);
-                    self.own_row = replies.iter().any(crate::chat::team::BotReply::is_under_own_row);
-                    self.turn_hops = replies.iter().map(crate::chat::team::BotReply::hops).max().unwrap_or(0);
-                    self.replies = Some(Replies::Unheard);
-                    let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
-                    if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
-                        self.start_error(e, done_tx).await;
-                    }
-                    // Only once an agent has the prompt, the bot's own or the next in its list (or the turn failed
-                    // where the user sees it): a host restart before that tells them again. From then on a restart
-                    // resumes the turn: the one write that takes them also marks it running.
-                    let runs = self.turn.is_some();
-                    self.replies = runs.then_some(Replies::Heard);
-                    let running = (runs && self.resumes()).then(|| self.inflight_row(true));
-                    let ids: Vec<String> = replies.iter().map(|reply| reply.id().to_owned()).collect();
-                    rounds::heard(&self.hub, &ids, running.as_slice());
-                    continue;
-                }
-                Some(Queued::Conclusions) => {
+                Some(Queued::Records) => {
                     self.queue.pop_front();
-                    // Another turn took them, or none are left: nothing to read.
-                    let Some(taken) = crate::chat::team::conclusion::take(&self.hub, &self.cfg.id) else {
-                        continue;
-                    };
-                    self.conclusions = taken.keys;
-                    self.host_turn = Some(HostTurn::Conclusions { work: taken.work });
+                    // Another turn read them: what is left can wait.
+                    let taken = crate::chat::team::conclusion::take(&self.hub, &self.cfg.id);
+                    let Some(taken) = taken.filter(|taken| taken.wakes) else { continue };
+                    self.host_turn = Some(HostTurn::Records { work: taken.work });
                     self.turn_hops = taken.hops;
-                    if let Err(e) = self.start_turn(main.clone(), &[], &taken.prompt, false, done_tx).await {
+                    let prompt = crate::chat::team::conclusion::woken();
+                    if let Err(e) = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await {
                         self.start_error(e, done_tx).await;
                     }
                     continue;
@@ -772,7 +731,6 @@ impl Actor {
         self.relay.carried = None;
         self.turn = None;
         self.turn_carried = None;
-        self.replies = None;
         self.end_host_turn(false);
         memory::turns::drop_turn(&self.cfg.id);
         self.set_inflight(false);
@@ -796,21 +754,15 @@ impl Actor {
         self.hub.end_turn(&self.cfg.id);
     }
 
-    /// The host-started turn is over; what it was, for the turn's end to act on. `answered`: the agent ended it
-    /// with a reply of its own.
-    pub(super) fn end_host_turn(&mut self, answered: bool) -> Option<HostTurn> {
+    /// The turn is over: whether it `read` what it had of its records, or leaves that to the next one. Answers what the
+    /// host started it as, for the turn's end to act on.
+    pub(super) fn end_host_turn(&mut self, read: bool) -> Option<HostTurn> {
         let ended = self.host_turn.take();
-        match ended {
-            Some(HostTurn::FollowUp) => self.hub.routines.end_follow_up(&self.cfg.id),
-            // Read to its end, they are handed on; else they wait for the chat's next turn of conclusions, or a restart.
-            Some(HostTurn::Conclusions { .. }) => {
-                let keys = std::mem::take(&mut self.conclusions);
-                if answered {
-                    crate::chat::team::conclusion::read(&self.hub, &self.cfg.id, &keys);
-                }
-            }
-            Some(HostTurn::Opening | HostTurn::Watchdog | HostTurn::Own) | None => {}
+        if ended == Some(HostTurn::FollowUp) {
+            self.hub.routines.end_follow_up(&self.cfg.id);
         }
+        self.records.clear();
+        crate::chat::team::conclusion::read_over(&self.hub, &self.cfg.id, read);
         ended
     }
 
@@ -871,6 +823,8 @@ impl Actor {
         self.set_inflight(false);
         self.resume_chain(inflight.map_or(0, |turn| turn.hops));
         if self.session_id.is_none() {
+            // Its next turn reads what this one had of its records.
+            crate::chat::team::conclusion::read_over(&self.hub, &self.cfg.id, false);
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             return;
         }
@@ -912,7 +866,7 @@ impl Actor {
     }
 
     /// Whether a host restart resumes the turn starting now. A room turn isn't (the room that waited is gone). Nor is a call's
-    /// opening (the call is over). A reply turn is, and so is a follow-up, which is gone from the list by now. A held
+    /// opening (the call is over). A turn on its records is, and so is a follow-up, which is gone from the list by now. A held
     /// turn is resumed held (`Inflight::hold`), words from elsewhere included. Nor is a workflow step: its run doesn't
     /// outlive the host.
     pub(super) fn resumes(&self) -> bool {
@@ -1039,8 +993,12 @@ pub(super) mod turbo_tests {
         fixture.actor.conn.as_ref().and_then(|c| c.acp.pid()).expect("the fixture process has a pid")
     }
 
-    fn reply(access: Access) -> crate::chat::team::BotReply {
-        crate::chat::team::BotReply::with_access(access)
+    /// Something of a talk that wakes `actor`'s chat, held to `access`.
+    fn brings(actor: &Actor, access: Access) {
+        use crate::store::rounds::records::{How, News};
+        let news = News { hops: 1, ..News::new(How::Now, "Bo", "It builds.".into(), access) };
+        let home = &actor.cfg.id;
+        actor.hub.change_rounds(|c| c.bring(home, "p#1", "p", &json!({"id": "p"}), news)).expect("kept");
     }
 
     /// A turn on a report held to `access` in a room of the fixture's bot, and the room's wait for its end, without which
@@ -1122,10 +1080,36 @@ pub(super) mod turbo_tests {
         assert_eq!(hub.routines.follow_up_chain(&chat), None);
     }
 
-    /// Replies are heard once an agent has them, the bot's own or, with that one out of usage, the next in its list: a
+    /// A turn its agent didn't finish answered nobody: what it had of the records is there for the next one.
+    #[tokio::test]
+    async fn records_are_read_by_a_turn_that_ends_well_or_that_the_user_stopped() {
+        crate::agent::init_runtime();
+        for (reason, stopped, read) in [
+            ("end_turn", false, true),
+            ("refusal", false, false),
+            ("max_tokens", false, false),
+            ("cancelled", true, true),
+        ] {
+            let dir = fixture_dir("ends");
+            let cfg = turbo_cfg("ends", &dir, None, false);
+            let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+            let actor = &mut fixture.actor;
+            let (done_tx, _done_rx) = mpsc::unbounded_channel();
+            brings(actor, Access::Allow);
+            actor.queue.push_back(Queued::Records);
+            Box::pin(actor.next_in_queue(&done_tx)).await;
+            assert!(actor.turn.is_some(), "{reason}");
+            actor.stop_requested = stopped;
+            actor.finish_turn(&Ok(json!({"stopReason": reason})), None);
+            let left = crate::chat::team::conclusion::take(&actor.hub, &actor.cfg.id);
+            assert_eq!(left.is_none(), read, "{reason}");
+        }
+    }
+
+    /// Records are read once an agent has them, the bot's own or, with that one out of usage, the next in its list: a
     /// restart resumes the turn on whichever runs it.
     #[tokio::test]
-    async fn a_turn_on_replies_is_resumed_on_whichever_agent_runs_it() {
+    async fn a_turn_on_records_is_resumed_on_whichever_agent_runs_it() {
         crate::agent::init_runtime();
         let dir = fixture_dir("replies");
         let mut cfg = turbo_cfg("replies", &dir, None, false);
@@ -1138,7 +1122,8 @@ pub(super) mod turbo_tests {
         let actor = &mut fixture.actor;
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         let resumes = |actor: &Actor| Inflight::load(&actor.hub.store, &actor.cfg.id).is_some();
-        actor.queue.push_back(Queued::BotReply(reply(Access::Allow)));
+        brings(actor, Access::Allow);
+        actor.queue.push_back(Queued::Records);
         Box::pin(actor.next_in_queue(&done_tx)).await;
         assert!(actor.turn.is_some() && resumes(actor), "its agent has them");
 
@@ -1149,7 +1134,7 @@ pub(super) mod turbo_tests {
         };
         assert!(Box::pin(actor.fall_back(&limit.into(), &done_tx)).await, "the next agent takes it");
         assert!(actor.cfg.command.is_some() && resumes(actor), "the turn runs on the fallback");
-        assert!(matches!(actor.source(), crate::analytics::TurnSource::Bot), "it is still the replies' turn");
+        assert!(matches!(actor.source(), crate::analytics::TurnSource::Host), "it is still the records' turn");
     }
 
     /// The user's message starts a thread's count over, and a restart in the middle of its turn keeps that, however far
@@ -1231,28 +1216,23 @@ pub(super) mod turbo_tests {
         Box::pin(assert_request_boundary(Access::Auto)).await;
     }
 
-    async fn assert_reply_boundary(access: Access) {
+    /// A bot's own chat is never held: what a held talk brings it is framed as that party's, and leaves its Turbo on.
+    #[tokio::test]
+    async fn a_chat_reads_a_held_record_in_the_mode_it_has() {
         crate::agent::init_runtime();
-        let dir = fixture_dir("reply");
-        let cfg = turbo_cfg("turbo-reply", &dir, None, false);
+        let dir = fixture_dir("record");
+        let cfg = turbo_cfg("turbo-record", &dir, None, false);
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
+        brings(&fixture.actor, Access::Ask);
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.queue.push_back(Queued::BotReply(reply(access)));
+        fixture.actor.queue.push_back(Queued::Records);
         Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
-        wait_for_exit(old).await;
-        let log = wait_for_prompts(&fixture.log, 1, "restricted reply").await;
-        assert_restricted(&log, "a restricted bot reply");
-    }
-
-    #[tokio::test]
-    async fn a_reply_held_to_ask_retires_turbo_before_its_prompt() {
-        Box::pin(assert_reply_boundary(Access::Ask)).await;
-    }
-
-    #[tokio::test]
-    async fn a_reply_held_to_auto_retires_turbo_before_its_prompt() {
-        Box::pin(assert_reply_boundary(Access::Auto)).await;
+        let log = wait_for_prompts(&fixture.log, 1, "It builds.").await;
+        let read = json!(log).to_string();
+        assert!(read.contains("that party's words"), "{read}");
+        assert_eq!(pid(&fixture), old, "the same process");
+        assert_eq!(fixture.actor.hub.ceilings.held(&fixture.actor.cfg.id), crate::chat::team::Hold::FREE);
     }
 
     async fn assert_group_boundary(access: Access) {

@@ -236,7 +236,7 @@ fn work(hub: &Hub, cfg: &BotConfig, recent: &[Entry]) -> String {
     {
         lines.push(format!("Last failure: {}", spoken(failure.data["text"].as_str().unwrap_or_default(), 300)));
     }
-    lines.extend(crate::chat::work::lines(hub, cfg, "Its").filter(|_| !cfg.is_group()));
+    lines.extend(crate::chat::work::going_on(hub, cfg, "Its", None).filter(|_| !cfg.is_group()));
     lines.join("\n")
 }
 

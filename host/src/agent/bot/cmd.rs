@@ -77,10 +77,9 @@ pub enum Cmd {
         ask: super::RecallAsk,
         reply: tokio::sync::oneshot::Sender<std::result::Result<super::Recalled, super::RecallRefused>>,
     },
-    /// How a request this bot sent came out: a turn of its own, with any others that arrive meanwhile.
-    BotReply(crate::chat::team::BotReply),
-    /// Conclusions of its conversations wait for the bot's chat (`team::conclusion`): a turn of their own, never held.
-    Conclusions,
+    /// Records of the bot's chat should be read at once (`team::conclusion`): a turn of their own, never held, unless
+    /// another reads them first.
+    Records,
     /// A turn the host starts in the bot's own chat, with no message of the user's (the lead opening a call): its
     /// reply is that call's (`chat::calls`).
     Prompt {
@@ -219,8 +218,7 @@ pub(super) enum Queued {
         entry_id: String,
         text: String,
     },
-    BotReply(crate::chat::team::BotReply),
-    Conclusions,
+    Records,
     Prompt {
         text: String,
         call: Option<String>,
@@ -242,10 +240,9 @@ pub(super) enum HostTurn {
     /// The watchdog's look at a task that seems stuck (`Cmd::Watchdog`): the bot acts on it, which alerts like a
     /// reply, or passes. A restart doesn't resume it: the next look asks again if the task still seems stuck.
     Watchdog,
-    /// The conclusions of the bot's conversations (`Cmd::Conclusions`): the bot carries on with them, which alerts like a
-    /// reply. A restart doesn't resume it: they wait in the store until it read them. `work`: one carries a report of
-    /// the bot's own work, which alerts as a report the user waits for.
-    Conclusions { work: bool },
+    /// What came of the bot's talks and work (`Cmd::Records`): the bot carries on with it, which alerts like a reply.
+    /// `work`: some of it is of the bot's own work, which alerts as a report the user waits for.
+    Records { work: bool },
     /// One the agent began by itself in the bot's chat (`background_tasks`): about work it left in the background, or
     /// a message from another of the user's sessions. Alerts like a reply, unless it had nothing to say. No prompt to
     /// resume it with.
@@ -256,8 +253,8 @@ impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::Watchdog | Self::Conclusions { .. } | Self::Own => false,
-            Self::FollowUp => true,
+            Self::Opening | Self::Watchdog | Self::Own => false,
+            Self::FollowUp | Self::Records { .. } => true,
         }
     }
 
@@ -265,14 +262,14 @@ impl HostTurn {
     pub(super) fn alerts(self) -> bool {
         match self {
             Self::Opening => false,
-            Self::FollowUp | Self::Watchdog | Self::Conclusions { .. } | Self::Own => true,
+            Self::FollowUp | Self::Watchdog | Self::Records { .. } | Self::Own => true,
         }
     }
 
     /// What `turn_finished` reports as its source.
     pub(super) fn source(self) -> TurnSource {
         match self {
-            Self::Opening | Self::Conclusions { .. } => TurnSource::Host,
+            Self::Opening | Self::Records { .. } => TurnSource::Host,
             Self::FollowUp => TurnSource::FollowUp,
             Self::Watchdog => TurnSource::Watchdog,
             Self::Own => TurnSource::Agent,

@@ -6,9 +6,9 @@ description: Read when an answer between two bots or threads is late, lost or to
 ## Questions
 
 A question waits until its recipient answers, passes or can't, however many turns, further questions or tasks that
-takes. It ends once, and whoever asked hears it once, where they asked: a fork on the page it asked from, a chat, a
-thread or somebody outside. An answer that is held never reaches a private chat
-([why](../conversations.md#the-private-chat-is-never-held)): that bot's fork on the question's page reads it.
+takes. It ends once, and whoever asked hears it once: a thread or somebody outside where they asked, a bot through a
+fork, on the page it asked from or, for a chat, on the question's own. No answer goes into a chat by itself
+([records](records.md)).
 
 | It ends | When |
 | --- | --- |
@@ -34,7 +34,8 @@ the question it was made for, whatever its thread goes on with since.
 
 - A computer that is away, or hasn't answered within a day, and a coding agent's session, which reads its mail by
   itself, are the same: no turn left. After a week without an answer the question ends as `expired`.
-- A chat, a thread, an outside party and another computer hear only the final answer.
+- A thread, an outside party and another computer hear only the final answer. Of several questions a chat asked at once,
+  its fork reads each answer as it comes.
 - A thread that asks its own bot (`coordinator`) gets the bot's word as its turn ends, not the work that word led to.
 - What a fork says with `send_message` to whoever asked, without naming the question, while something it started still
   runs, counts as said so far.

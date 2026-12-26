@@ -1,7 +1,8 @@
-//! A thread page's rows: its own transcript, what it put in its bot's chat where that came, and the messages in a row
-//! in one conversation as that conversation's capsule.
+//! A thread page's rows: its own transcript, what it put in its bot's chat where that came, and its conversations.
 
-use super::chat_items::joins;
+use std::borrow::Cow;
+
+use super::chat_items::{Talks, fold_talks};
 use super::{App, Bot, Entry, Kind, nested, waiting_card};
 
 /// One row of a thread's page.
@@ -9,26 +10,31 @@ use super::{App, Bot, Entry, Kind, nested, waiting_card};
 pub enum ThreadItem<'a> {
     /// What it put in its bot's chat (`is_shared`), which that chat draws too.
     Shared(&'a Entry, &'a Bot),
-    /// Messages in a row in one conversation. Never empty, oldest first.
-    Conversation(Vec<&'a Entry>),
+    /// A capsule, as a chat has it.
+    Conversation(&'a Entry),
+    Talks(Talks<'a>),
     /// An entry of its own, so many calls deep.
     Own(&'a Entry, usize),
 }
 
 impl<'a> ThreadItem<'a> {
-    /// The entry `tab` picks the row by: none for a step of the thread's own.
-    fn pick(&self) -> Option<&'a Entry> {
+    /// What `tab` picks the row by: none for a step of the thread's own.
+    pub fn pick(&self) -> Option<Cow<'a, str>> {
         match self {
-            Self::Shared(e, _) => Some(e),
-            Self::Conversation(run) => run.first().copied(),
+            Self::Shared(e, _) | Self::Conversation(e) => Some(Cow::Borrowed(&e.id)),
+            Self::Talks(talks) => Some(Cow::Owned(talks.id())),
             Self::Own(..) => None,
         }
     }
-}
 
-/// What `tab` picks among a thread page's rows, oldest first: what it put in its bot's chat, and its conversations.
-pub fn picks<'a>(items: &[ThreadItem<'a>]) -> Vec<&'a Entry> {
-    items.iter().filter_map(ThreadItem::pick).collect()
+    fn talk(&self) -> Option<&'a Entry> {
+        if let Self::Conversation(e) = self { Some(e) } else { None }
+    }
+
+    /// Whether `pick` picks the row.
+    pub fn is_picked(&self, pick: Option<&str>) -> bool {
+        pick.is_some() && self.pick().as_deref() == pick
+    }
 }
 
 impl App {
@@ -53,14 +59,13 @@ impl App {
         entries.sort_by_key(|(e, _)| (waiting.is_some_and(|w| std::ptr::eq(w, *e)), e.created_at));
         let mut items = vec![];
         for ((e, chat), depth) in nested(&entries, |(e, _)| e) {
-            match (chat, items.last_mut()) {
-                (Some(b), _) => items.push(ThreadItem::Shared(e, b)),
-                (None, Some(ThreadItem::Conversation(run))) if joins(run, e) => run.push(e),
-                (None, _) if e.capsule() => items.push(ThreadItem::Conversation(vec![e])),
-                (None, _) => items.push(ThreadItem::Own(e, depth)),
-            }
+            items.push(match chat {
+                Some(b) => ThreadItem::Shared(e, b),
+                None if e.capsule() => ThreadItem::Conversation(e),
+                None => ThreadItem::Own(e, depth),
+            });
         }
-        items
+        fold_talks(items, &self.opened, ThreadItem::talk, ThreadItem::Talks)
     }
 }
 
@@ -82,38 +87,38 @@ mod tests {
         app
     }
 
-    /// The rows of `app`'s thread, a conversation's by how many messages it stands for.
+    /// The rows of `app`'s thread.
     fn rows(app: &App) -> Vec<String> {
         let row = |item: &ThreadItem<'_>| match item {
             ThreadItem::Shared(e, _) => format!("chat {}", e.id),
-            ThreadItem::Conversation(run) => format!("{} in {}", run.len(), run[0].conversation().unwrap_or_default()),
+            ThreadItem::Conversation(e) => format!("talk {}", e.id),
+            ThreadItem::Talks(talks) => format!("{} more", talks.count),
             ThreadItem::Own(e, _) => e.id.clone(),
         };
         app.thread_items("a", "t").iter().map(row).collect()
     }
 
     #[tokio::test]
-    async fn what_a_thread_asked_and_the_answer_in_a_row_are_one_capsule_picked_as_one() {
-        let link = |id: &str, incoming: bool| json!({"id": id, "name": "Refactor", "incoming": incoming, "status": "completed"});
-        let told = |id: &str| {
-            json!({"text": "Refactor replied: done", "from": "host", "botReply": true, "status": "sent",
-            "conversation": link(id, true), "conversationAnchor": "q"})
-        };
-        let app = app(&[
+    async fn a_threads_talks_are_capsules_and_those_that_brought_nothing_fold() {
+        let link =
+            |state: &str, brought: bool| json!({"id": "x", "name": "Refactor", "state": state, "brought": brought});
+        let mut app = app(&[
             ("user", json!({"text": "Fix login", "from": "host"})),
-            ("notice", json!({"text": "Is auth.rs free?", "conversation": link("x", false)})),
+            ("notice", json!({"text": "", "conversation": link("answered", false)})),
             // Waits over the composer, and what this app doesn't know draws nothing: neither comes between the two.
             ("user", json!({"text": "and the tests", "status": "queued"})),
             ("somethingNew", json!({})),
-            ("user", told("x")),
+            ("notice", json!({"text": "", "conversation": link("passed", false)})),
             ("tool", json!({"title": "cargo test"})),
-            ("user", told("x")),
-            ("user", told("y")),
-            // An answer stored without its conversation stays a row of its own.
-            ("user", json!({"text": "Refactor replied: done", "from": "host", "botReply": true})),
+            // What a round brought while the thread worked is told as words of the host's.
+            ("user", json!({"text": "Refactor: done", "from": "host", "conversation": link("answered", true)})),
+            // The entry a capsule moved on from.
+            ("notice", json!({"text": "", "removed": true, "conversation": link("waiting", false)})),
+            ("notice", json!({"text": "", "conversation": link("waiting", false)})),
         ]);
-        assert_eq!(rows(&app), ["e1", "2 in x", "e6", "1 in x", "1 in y", "e9"]);
-        let picked: Vec<&str> = app.pickable("a", "t").iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(picked, ["e2", "e7", "e8"], "a capsule by its first message, and no step");
+        assert_eq!(rows(&app), ["e1", "2 more", "e6", "talk e7", "talk e9"]);
+        assert_eq!(app.pickable("a", "t"), ["talks/e2", "e7", "e9"], "no step");
+        app.opened.insert("talks/e2".into());
+        assert_eq!(app.pickable("a", "t"), ["talks/e2", "e2", "e5", "e7", "e9"]);
     }
 }

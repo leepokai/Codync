@@ -1,13 +1,15 @@
 import { appFormat } from '../../../shared/app-format.ts'
 import { isChat, type Entry } from '../../../shared/models.ts'
-import { conversationOf, joinsCapsule } from './conversation-state.ts'
+import { foldsAway, linkOf } from './conversation-state.ts'
 import { settledAs } from './requests.ts'
 
 export type ChatItem =
   | { id: string; kind: 'separator'; date: number }
   | { id: string; kind: 'entry'; entry: Entry; groupStart: boolean }
-  /** What leads to one conversation in a row, as one capsule; `entry` is the first. */
-  | { id: string; kind: 'conversation'; entry: Entry; entries: Entry[] }
+  /** One round of a conversation, or work handed out, as its capsule. */
+  | { id: string; kind: 'conversation'; entry: Entry }
+  /** Talks in a row that are over and brought nothing here, as one line; `entry` is the first. */
+  | { id: string; kind: 'talks'; entry: Entry; entries: Entry[] }
   /** Approvals in a row that ended alike, as one line. */
   | { id: string; kind: 'requests'; entry: Entry; entries: Entry[] }
   /** One routine's runs in a row, as one counted line; `entry` is the latest (it has the routine's current name). */
@@ -34,8 +36,8 @@ const HOUR = 3_600_000
 
 /**
  * Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's messages
- * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row in
- * one conversation fold into one capsule, so do approvals in a row that ended alike, and one routine's runs
+ * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Talks in a row that
+ * brought nothing here fold into one line, so do approvals in a row that ended alike, and one routine's runs
  * in a row however far apart: the line stands where its latest run would, with that run's separator before it. A
  * separator's id is `sep-` and the id of the row after it (`rowIndex` finds that row once the separator is gone).
  */
@@ -59,7 +61,8 @@ export function buildChat(entries: Entry[]): ChatItem[] {
       continue
     }
     if (routine) dateBeforeLine = lastDate
-    if (previous?.kind === 'conversation' && joinsCapsule(previous.entries, e)) {
+    const link = linkOf(e)
+    if (link && previous?.kind === 'talks' && foldsAway(link)) {
       out[out.length - 1] = { ...previous, entries: [...previous.entries, e] }
       lastDate = e.createdAt
       continue
@@ -68,8 +71,8 @@ export function buildChat(entries: Entry[]): ChatItem[] {
       out.push({ id: `sep-${id}`, kind: 'separator', date: e.createdAt })
       lastAuthor = null
     }
-    if (conversationOf(e) !== null) {
-      out.push({ id, kind: 'conversation', entry: e, entries: [e] })
+    if (link) {
+      out.push(foldsAway(link) ? { id, kind: 'talks', entry: e, entries: [e] } : { id, kind: 'conversation', entry: e })
       lastAuthor = null
       lastDate = e.createdAt
       continue

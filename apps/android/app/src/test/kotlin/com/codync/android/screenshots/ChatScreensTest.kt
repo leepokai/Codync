@@ -15,6 +15,7 @@ import com.codync.android.core.VoiceState
 import com.codync.android.removeComputer
 import kotlinx.coroutines.flow.update
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.ShadowSpeechRecognizer
@@ -28,6 +29,7 @@ class ChatScreensTest : Screens() {
     @Test fun `chat-grant-allow`() = screen(twist = { tell("p5", GRANT) }) { chat("pacer"); tap("Allow") }
     @Test fun `chat-domain`() = screen(twist = { tell("p5", DOMAIN) }) { chat("pacer") }
     @Test fun `chat-work`() = screen { chat("scout") }
+    @Test fun `chat-work-large-text`() { RuntimeEnvironment.setFontScale(2f); screen(2600) { chat("scout") } }
     @Test fun `chat-notice`() = screen { chat("reviewer") }
     @Test fun `chat-files`() = screen(2600) { chat("atlas") }
     @Test fun `chat-cards`() = screen(3200) { chat("quill") }
@@ -57,9 +59,10 @@ class ChatScreensTest : Screens() {
         tell("l2", """{"data": {"text": "$LONG", "final": true, "author": "relay", "foldable": true}}""")
         tell("l4", """{"data": {"text": "The summary, read out.", "author": "relay", "final": true, "voiceNote": true,
             "files": [{"id": "00000000-0000-4000-8000-000000000005", "name": "summary.mp3", "size": 912384, "sha256": "${"b".repeat(64)}", "playsInChat": true}]}}""")
-        tell("l6", """{"data": {"text": "Relay moved to Codex.", "agentSwitch": {"carried": "The chat, its memory and its folder."}}}""")
-        tell("l7", """{"data": {"text": "Codex reached its usage limit.", "style": "error", "author": "relay", "addFallback": true,
-            "resend": {"at": 1781697900000, "state": "pending"}}}""")
+        tell("l7", """{"data": {"text": "Relay moved to Codex.", "agentSwitch": {"carried": "The chat, its memory and its folder."}}}""")
+        send("""{"type": "entry", "entry": {"id": "limit", "botId": "relay", "kind": "notice", "seq": 26, "rev": 26, "turn": 1,
+            "createdAt": 1781687400000, "updatedAt": 1781687400000, "data": {"text": "Codex reached its usage limit.", "style": "error",
+            "author": "relay", "addFallback": true, "resend": {"at": 1781697900000, "state": "pending"}}}}""")
     }) { chat("relay") }
     @Test fun `chat-voice-note`() = screen(twist = { tell("l2", talk(voiceNote = false)); tell("l4", talk(voiceNote = true)) }) {
         ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(95_000, 0) }

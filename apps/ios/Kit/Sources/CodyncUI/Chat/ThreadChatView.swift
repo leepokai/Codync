@@ -340,8 +340,10 @@ struct ThreadChatView: View {
                 PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
             }
             .padding(.top, Space.s12)
-        case .conversation(let entries):
-            ConversationCapsuleRow(owner: botId, entries: entries) { pushedChat = $0 }
+        case .conversation(let e, let link):
+            ConversationCapsuleRow(owner: botId, link: link, anchor: e.data.conversationAnchor) { pushedChat = $0 }
+        case .talks(let entries):
+            MoreTalks(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns:
             // Routine lines are written in the bot's chat alone.
             EmptyView()

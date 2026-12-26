@@ -485,7 +485,7 @@ button.bubble-quote:focus-visible {
   flex: none;
 }
 /* A conversation in one of its sides' chats: one centered capsule. */
-.conversation-settled {
+.conversation-row {
   max-width: 100%;
   margin: 0 auto;
   padding: var(--space-6) 0;
@@ -507,7 +507,7 @@ button.bubble-quote:focus-visible {
 .conversation-capsule.failed {
   color: var(--danger);
 }
-/* Too long for its line, what it was about gives way first, then the name; the rest is never cut. */
+/* Too long for its line, what it is about gives way first, then the name; the rest is never cut. */
 .conversation-capsule > :not(.truncate) {
   flex: none;
 }
@@ -535,8 +535,9 @@ button.bubble-quote:focus-visible {
 .conversation-sides > * {
   min-width: 0;
 }
-/* Without a page to open, what it settled on unfolds under it, across the chat. */
-.conversation-settled > .reveal {
+/* Without a page to open, what came of it unfolds under it, across the chat. */
+.conversation-row > .reveal,
+.fold-line > .reveal {
   width: 100%;
 }
 /* The side panel's conversation: its title in the frame's header, over the messages that fade out under it. */
@@ -588,15 +589,47 @@ button.bubble-quote:focus-visible {
 .conversation-speaker > :last-child {
   flex: none;
 }
-/* What an exchange came to, close under the message it ended with and apart from the next one. */
-.round-report {
+/* What a side handed on, where it did. */
+.conclusion-card {
   width: 100%;
   padding: var(--space-14);
-  margin: var(--space-6) 0 var(--space-14);
+  margin: var(--space-6) 0;
   border-radius: var(--radius-l);
   background: var(--field);
   overflow-wrap: anywhere;
 }
-.round-report-line {
+.conclusion-card-line {
   gap: var(--space-2) var(--space-8);
+}
+/* Where a round of a page begins: a hairline either side of what it is about. */
+.round-divider {
+  padding: var(--space-16) 0 var(--space-4);
+}
+.round-divider-line::before,
+.round-divider-line::after {
+  content: '';
+  flex: 1;
+  min-width: var(--space-16);
+  height: 1px;
+  background: var(--border);
+}
+/* Too long for its line, what it is about gives way; how it stands and its level are never cut. */
+.round-divider-title,
+.round-record {
+  min-width: 0;
+  max-width: 100%;
+}
+.round-divider-state {
+  flex: none;
+}
+/* One quiet line that opens to the rows it stands for. */
+.fold-line {
+  max-width: 100%;
+}
+.fold-line-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-10);
+  color: var(--secondary);
 }

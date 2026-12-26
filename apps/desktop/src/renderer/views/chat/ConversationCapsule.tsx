@@ -11,65 +11,77 @@ import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
-import { Conclusion } from './ConclusionCards'
-import { anchorOf, capsule, cardOf, otherSide, sideBot, sidesOf } from './conversation-state'
+import { capsuleState, linkOf, markOf, sidesOf } from './conversation-state'
+import { FoldLine } from './FoldLine'
 import { LevelMark } from './LevelMark'
+import { MarkdownText } from './Markdown'
 import { OpenBeside } from './panel-opener'
 import { PartyMark } from './PartyMark'
 
-/** A conversation in a chat or a thread of the bot `owner`, from the run of its messages there: who it is with, how it
- * stands and what it is held to, then what it was about; never what was said. Opens it, at the card of what it settled
- * on. One that settled with no conversation to open shows that card under it. */
-export function ConversationCapsule({ owner, entries }: { owner: string; entries: Entry[] }) {
+/** One round of a conversation, or work handed out, in a chat or a thread of the bot `owner`: who it is with, what it is
+ * about, how it stands and what it is held to; never what was said. Opens the page at that round. One with no page to
+ * open shows what came of it under it. */
+export function ConversationCapsule({ owner, entry }: { owner: string; entry: Entry }) {
   const tr = useTr()
   const store = useStore()
   const beside = useContext(OpenBeside)
   const [shown, setShown] = useState(false)
-  const id = entries.findLast((e) => e.data.conversation)?.data.conversation!.id ?? entries.at(-1)!.data.conclusion?.conversation
-  const conversation = id ? store.bots.get(id) : undefined
-  const { lead, count, name, app, topic, state, attention, failed, working, level, conclusion } = capsule(entries, conversation)
-  const other = conversation && otherSide(entries, conversation, owner)
-  const face = other && sideBot(conversation, other, store.bots)
-  const { label, place } = conversation?.conversation?.peer ?? {}
-  const inPlace = conversation ? null : conclusion
+  const link = linkOf(entry)!
+  const page = link.id ? store.bots.get(link.id) : undefined
+  const { words, attention, waiting, failed } = capsuleState(link, page)
+  const mark = markOf(link, owner, store.bots)
+  const { label, place } = page?.conversation?.peer ?? {}
+  const inPlace = page ? undefined : link.words
   return (
-    <VStack align="center" className="conversation-settled">
+    <VStack align="center" className="conversation-row">
       <Action
         className={failed ? 'press conversation-capsule failed' : 'press conversation-capsule'}
-        title={tr(!inPlace ? 'Open conversation' : shown ? 'Show less' : 'Show more')}
+        title={inPlace ? tr(shown ? 'Show less' : 'Show more') : page ? tr('Open conversation') : undefined}
         aria-expanded={inPlace ? shown : undefined}
         data-toggles-row={inPlace ? true : undefined}
-        disabled={conversation ? !beside : !inPlace}
+        disabled={page ? !beside : !inPlace}
         onClick={() => {
-          if (!inPlace || !shown) analytics.track({ event: 'conversation_opened', from: 'row', found: !!conversation, concluded: !!conclusion })
-          if (conversation) {
-            store.jumpToExchange(conversation.id, anchorOf(entries))
-            beside?.conversation(conversation.id)
+          if (!inPlace || !shown) analytics.track({ event: 'conversation_opened', from: 'row', found: !!page, concluded: !!link.brought })
+          if (page) {
+            store.jumpToExchange(page.id, entry.data.conversationAnchor)
+            beside?.conversation(page.id)
           } else setShown(!shown)
         }}
       >
         {failed ? <Icon name="exclamationmark.triangle.fill" size={10} color="var(--danger)" /> : null}
-        {face ? <PartyMark bot={face} size={18} /> : null}
-        {lead ? <Text size="footnote">{fill(tr(lead), { count: String(count) })}</Text> : null}
-        <Text size="footnote" weight="semibold" tone={failed ? 'danger' : 'text'} truncate>{label ?? name}</Text>
+        {mark === 'thread' ? <Icon name="text.bubble" size={12} color="var(--secondary)" /> : mark ? <PartyMark bot={mark} size={18} /> : null}
+        <Text size="footnote" weight="semibold" tone={failed ? 'danger' : 'text'} truncate>{label ?? link.name}</Text>
         {place ? <Text size="footnote" tone="secondary">{fill(tr('on {computer}'), { computer: place })}</Text> : null}
-        {app ? <Text size="footnote" tone="secondary">· {app}</Text> : null}
-        {topic ? <Text size="footnote" tone="text" truncate="first">· {topic}</Text> : null}
-        {working ? (
-          <span className="conversation-orb" role="img" aria-label={tr('Working')} title={tr('Working')}><ThinkingOrb size={13} color="var(--secondary)" /></span>
-        ) : state ? <Text size="footnote" tone={attention ? 'attention' : failed ? 'danger' : 'secondary'}>· {tr(state)}</Text> : null}
-        {attention ? <span className="conversation-orb"><ThinkingOrb state="listening" size={14} color="var(--warning)" /></span> : null}
-        <LevelMark level={level} />
-        {conversation ? <Icon name="chevron.right" size={10} color="var(--tertiary)" /> : null}
+        {link.app ? <Text size="footnote" tone="secondary">· {link.app.label}</Text> : null}
+        {link.topic ? <Text size="footnote" tone="text" truncate="first">· {link.topic}</Text> : null}
+        {words ? <Text size="footnote" tone={attention ? 'attention' : failed ? 'danger' : 'secondary'}>· {tr(words)}</Text> : null}
+        {waiting ? <span className="conversation-orb" aria-hidden><ThinkingOrb size={13} color="var(--secondary)" /></span> : null}
+        {attention ? <span className="conversation-orb" aria-hidden><ThinkingOrb state="listening" size={14} color="var(--warning)" /></span> : null}
+        <LevelMark level={link.level} />
+        {page ? <Icon name="chevron.right" size={10} color="var(--tertiary)" /> : null}
         {inPlace ? <span className={shown ? 'conversation-chevron open' : 'conversation-chevron'}><Icon name="chevron.down" size={10} color="var(--tertiary)" /></span> : null}
       </Action>
-      {inPlace ? <Reveal show={shown}><Conclusion card={cardOf(inPlace, failed)} /></Reveal> : null}
+      {inPlace ? <Reveal show={shown}><div className="conclusion-card"><MarkdownText text={inPlace} /></div></Reveal> : null}
     </VStack>
   )
 }
 
+/** Talks in a row that are over and brought nothing here: one line, which opens to their capsules. */
+export function MoreTalks({ owner, entries }: { owner: string; entries: Entry[] }) {
+  const tr = useTr()
+  const count = entries.length
+  return (
+    <FoldLine
+      label={count === 1 ? tr('1 more talk') : fill(tr('{count} more talks'), { count: String(count) })}
+      onOpen={() => analytics.track({ event: 'conversation_unfolded', what: 'talks', count })}
+    >
+      {entries.map((entry) => <ConversationCapsule key={entry.id} owner={owner} entry={entry} />)}
+    </FoldLine>
+  )
+}
+
 /** At the top of the conversation itself: both sides on one line, with as much room each, and what it is held to. What
- * each exchange was about is on its conclusion. */
+ * each round is about is on its divider. */
 export function ConversationHeader({ conversation }: { conversation: Bot }) {
   const store = useStore()
   const sides = sidesOf(conversation, store.bots)

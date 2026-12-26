@@ -1,11 +1,10 @@
 //! A page of two sides: the one conversation of a set of participants (`BotConfig::conversation`), a group's row whose
 //! members are its sides here, two bots, a bot and its thread, two threads, or one of them and an outside party (an app,
 //! a session, an agent elsewhere). The user reads and writes it like any group; what is said there runs in rounds
-//! (`chat::rounds`). Each question leaves a capsule in the chat or thread of each side here ([`capsules`]).
+//! (`chat::rounds`). Each round leaves one capsule in the chat or thread of each side here ([`placed`]).
 //!
 //! A thread an outside party started is itself its side of their conversation ([`with_app`]).
 
-use super::RequestStatus;
 use crate::LockExt;
 use crate::access::Level;
 use crate::access::Sender;
@@ -14,16 +13,12 @@ use crate::chat::rounds::Ask;
 use crate::chat::work::{self, external::StartedBy};
 use crate::hub::Hub;
 use crate::network::addresses::Addresses;
-use crate::store::rounds::{Back, Levels, Via};
-use crate::store::{BotConfig, BotKind, Conversation, EntryKind, Lane, Peer, PeerRule, Store};
+use crate::store::rounds::records::{of_round, stands};
+use crate::store::rounds::{Back, Levels, Question, Round, Via};
+use crate::store::{BotConfig, BotKind, Conversation, Peer, PeerRule, Store};
 use anyhow::{Result, anyhow};
-use codync_agent::acp::truncate;
 use codync_network::Access;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-
-/// What a link row in a bot's chat shows of the request.
-const LINK_BYTES: usize = 200;
 
 /// What holds `bot`'s fork in `conversation` now (docs/features/conversations.md#the-one-rule): the strictest of what the
 /// rules say now ([`rules`]), what was said in its open round, and this computer's own row, once it read something there
@@ -147,7 +142,7 @@ pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
     v["counterparts"] = Value::Object(counterparts);
     v["topic"] = hub
         .store
-        .kv_get(&format!("conversation.topic.{}", conversation.id))
+        .kv_get(&topic_key(&conversation.id))
         .map(Value::String)
         .or_else(|| {
             v["threads"]
@@ -549,68 +544,47 @@ pub fn of(store: &Store, bot: &str) -> Vec<String> {
     all(store).into_iter().filter(|c| c.members.iter().any(|m| m == bot)).map(|c| c.id).collect()
 }
 
-/// What a capsule says before the other side's name, where it isn't just a message.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum Lead {
-    /// A thread asked its bot (`work::ask_chat`).
-    Asked,
-    /// The bot handed the thread its task (`work::dispatch`).
-    HandedOut,
+/// Where the topic of conversation `page` is kept: what its newest conclusion was about.
+pub fn topic_key(page: &str) -> String {
+    format!("conversation.topic.{page}")
 }
 
-/// A capsule: the row in a chat or a thread that leads to a conversation (`data.conversation`). Who and how it stands,
-/// never what is said; the level is the conversation's own ([`wire`]), read as it is now.
-pub struct Link<'a> {
-    pub conversation: &'a str,
-    /// The other side, as this one may name it.
-    pub name: &'a str,
-    /// The other side began it.
-    pub incoming: bool,
-    pub lead: Option<Lead>,
-    /// The outside app whose thread the other side is.
-    pub app: Option<&'a str>,
-    /// What an app that draws no capsule shows.
-    pub text: &'a str,
-}
-
-impl Link<'_> {
-    /// Its entry's `data`.
-    fn data(&self) -> Value {
-        let mut to = target(self.conversation, self.name, self.app, self.incoming, RequestStatus::Queued);
-        if let Some(lead) = self.lead {
-            to["lead"] = json!(lead);
-        }
-        json!({"text": truncate(self.text, LINK_BYTES), "style": "info", "conversation": to})
-    }
-}
-
-/// A capsule's `data.conversation`: the conversation `id` it leads to, the other side's `name` (as this one may name it)
-/// and the outside `app` whose thread it is, whether that side began it, and how it stands.
-pub(crate) fn target(id: &str, name: &str, app: Option<&str>, incoming: bool, status: RequestStatus) -> Value {
-    let mut to = json!({"id": id, "name": name, "status": status, "incoming": incoming});
-    if let Some(app) = app {
-        to["app"] = json!({"label": app});
+/// What the capsule of `talk` in `me`'s chat or thread says of it (`data.conversation`): the page, the other side as
+/// `me` may name it, and the outside app whose thread that is. Who and how it stands, never what is said there; how it
+/// stands is the record's (`store::rounds::records`).
+pub fn capsule(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> Value {
+    let name = other_side(hub, talk, me).unwrap_or_else(|| talk.name.clone());
+    let mut to = json!({"id": talk.id, "name": name});
+    let peer = talk.conversation.as_ref().is_some_and(|c| c.peer.is_some());
+    let other = talk.members.iter().find(|m| !peer && **m != me.id);
+    if let Some(other) = other.and_then(|m| hub.store.bot(m).ok().flatten()).map(|row| row.config) {
+        marked(&mut to, Some(other.owner()), work::external::of_thread(&hub.store, &other).map(|by| by.label));
     }
     to
 }
 
-/// Puts `link` in `chat` (a bot's chat or a thread), on turn `turn`. Answers its entry id.
-pub fn link(hub: &Hub, chat: &str, turn: i64, link: &Link<'_>) -> Option<String> {
-    hub.add_entry(&Lane::main(chat), EntryKind::Notice, turn, &link.data()).map(|e| e.id)
+/// Whose mark a capsule shows: the other side's bot `bot`, or a thread's; none for one that isn't on this computer. And
+/// the outside `app` whose thread that is.
+fn marked(to: &mut Value, bot: Option<&str>, app: Option<String>) {
+    if let Some(bot) = bot {
+        to["bot"] = bot.into();
+    }
+    if let Some(app) = app {
+        to["app"] = json!({"label": app});
+    }
 }
 
-/// A capsule a question puts in a chat or a thread (`rounds::ask`).
-pub struct Capsule {
-    pub chat: String,
-    /// It opens that chat's next turn, where the asker's joins the one that asked.
+/// The capsule a question puts in the chat or thread of one of its sides (`rounds::ask`).
+pub struct Placed {
+    pub home: String,
+    /// It opens that home's next turn, where the asker's joins the one that asked.
     pub opens_turn: bool,
-    pub data: Value,
+    pub to: Value,
 }
 
-/// The capsules of `ask`: one for each side that is a bot or a thread here. A thread its bot asks about its finished
-/// work hears nothing of it, so it gets none.
-pub fn capsules(hub: &Hub, ask: &Ask<'_>) -> Vec<Capsule> {
+/// The capsules of `ask`, one for each side that is a bot or a thread here: put there unless their round has one. A
+/// thread its bot asks about its finished work hears nothing of it, so it gets none.
+pub fn placed(hub: &Hub, ask: &Ask<'_>) -> Vec<Placed> {
     // A thread the page isn't of (its own bot's fork elsewhere is asked) still has its own.
     let asker = match &ask.back {
         Back::Own { thread, .. } => Some(thread.clone()),
@@ -622,61 +596,92 @@ pub fn capsules(hub: &Hub, ask: &Ask<'_>) -> Vec<Capsule> {
         if incoming && ask.via == Via::Finished {
             return None;
         }
-        let chat = asker.clone().filter(|_| !incoming).unwrap_or_else(|| bot.id.clone());
-        let (name, app) = seen_from(hub, &chat, other);
-        let own = ask.via == Via::AskChat;
-        // interface-text-ok: the apps draw this capsule from its lead and name, in their own language
-        let asked = if incoming { format!("Asked by {name}") } else { format!("Asked {name}") };
-        let link = Link {
-            conversation: ask.page,
-            name: &name,
-            incoming,
-            lead: own.then_some(Lead::Asked),
-            app: app.as_deref(),
-            text: if own { &asked } else { ask.text },
-        };
-        Some(Capsule { data: link.data(), opens_turn: incoming, chat })
+        let home = asker.clone().filter(|_| !incoming).unwrap_or_else(|| bot.id.clone());
+        let (name, app) = seen_from(hub, &home, other);
+        let mut to = json!({"id": ask.page, "name": name});
+        marked(&mut to, if let Side::Bot(cfg) = other { Some(cfg.owner()) } else { None }, app);
+        Some(Placed { home, opens_turn: incoming, to })
     };
     [of(ask.from, ask.to, false), of(ask.to, ask.from, true)].into_iter().flatten().collect()
 }
 
-/// Makes `data`, the entry of an answer `thread` reads, the capsule of the conversation it was given in, which opens at
-/// `message`, the one it answers. False when that is gone: the answer is read nowhere else then.
-pub(crate) fn link_answer(hub: &Hub, thread: &str, message: &str, data: &mut Value) -> bool {
-    let Some(asked) = hub.store.entry(message) else { return false };
-    let Some(talk) = get(&hub.store, &asked.bot_id) else { return false };
+/// What `me` reads the page of `talk` by (`search_history`'s `where`): the address of the other side.
+pub fn address(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> Option<String> {
+    if let Some(peer) = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()) {
+        return Some(format!("bot:{}", peer.id));
+    }
+    let other = talk.members.iter().find(|m| **m != me.id)?;
+    let other = hub.store.bot(other).ok().flatten()?.config;
+    if !other.is_thread() {
+        return Some(format!("bot:{}", other.id));
+    }
+    if other.owner() != me.owner() {
+        return Some(format!("bot:{}", other.owner()));
+    }
+    work::conversation_task(&hub.store, &other).map(|(task, _)| format!("thread:{task}"))
+}
+
+/// A talk of a home that isn't over: a round is open there, or something asked there still waits.
+pub struct Talk {
+    pub page: String,
+    pub with: String,
+    /// What it is about, unless it is held: a topic may repeat what was said there.
+    pub topic: Option<String>,
+    pub state: &'static str,
+    /// What the home reads its page by ([`address`]).
+    pub at: Option<String>,
+}
+
+/// The talks of `me`, a bot or a thread, that aren't over.
+pub fn talks(hub: &Hub, me: &BotConfig) -> Vec<Talk> {
+    let rounds = hub.store.rounds_going_on().unwrap_or_else(|error| {
+        tracing::warn!(bot = %me.id, error = format!("{error:#}"), "couldn't list the open talks");
+        Vec::new()
+    });
+    let talk = |round: &Round| {
+        let talk = get(&hub.store, &round.page).filter(|talk| talk.members.contains(&me.id))?;
+        let asked = hub.store.questions_of(&round.page, round.n).unwrap_or_default();
+        let held = crate::access::stricter(round.level(), level(hub, &talk, &me.id)).is_ceiling();
+        Some(Talk {
+            with: other_side(hub, &talk, me).unwrap_or_else(|| "the user".to_owned()),
+            topic: round.topic.clone().filter(|_| !held),
+            state: stands(round, &asked).unwrap_or("open"),
+            at: address(hub, &talk, me),
+            page: talk.id,
+        })
+    };
+    rounds.iter().filter_map(talk).collect()
+}
+
+/// The conversations of `me` that `at` is the [`address`] of.
+pub fn at_address(hub: &Hub, me: &BotConfig, at: &str) -> Vec<BotConfig> {
+    let mut pages = all(&hub.store);
+    pages.retain(|page| page.members.contains(&me.id) && address(hub, page, me).as_deref() == Some(at));
+    pages
+}
+
+/// Makes `data`, the entry of the answer to `question` that `thread` reads, the capsule of the round it was asked in,
+/// once it is posted ([`answer_posted`]). False when that conversation is gone: the answer is read nowhere else then.
+pub(crate) fn link_answer(hub: &Hub, thread: &str, question: &Question, data: &mut Value) -> bool {
+    if get(&hub.store, &question.page).is_none() {
+        return false;
+    }
     let row = |id: &str| hub.store.bot(id).ok().flatten().map(|row| row.config);
-    // A question to its own bot reads as the thread's words, without a request (`store::rounds::Question::shown`).
-    let request = asked.data.get("request").filter(|request| request.is_object());
-    let answerer = match request {
-        Some(request) => request["to"].as_str().and_then(row),
-        None => row(thread).and_then(|cfg| row(cfg.owner())),
+    let recipient = row(&question.recipient);
+    let (name, app) = match &recipient {
+        Some(cfg) => seen_from(hub, thread, Side::Bot(cfg)),
+        None => (question.name.clone(), None),
     };
-    let peer = talk.conversation.as_ref().and_then(|c| c.peer.as_ref());
-    let (name, app) = match (&answerer, peer) {
-        (Some(cfg), _) => seen_from(hub, thread, Side::Bot(cfg)),
-        (None, Some(peer)) => (peer.name.clone(), None),
-        (None, None) => return false,
-    };
-    let stands = request.and_then(|request| serde_json::from_value(request["status"].clone()).ok());
-    let status = stands.unwrap_or(RequestStatus::Completed);
-    data["conversation"] = target(&talk.id, &name, app.as_deref(), true, status);
-    data["conversationAnchor"] = message.into();
+    data["conversation"] = json!({"id": question.page, "name": name, "state": question.state, "brought": true});
+    marked(&mut data["conversation"], recipient.as_ref().map(BotConfig::owner), app);
     true
 }
 
-/// Shows `status` on the capsule `row`.
-pub fn mark(hub: &Hub, row: &str, status: RequestStatus) {
-    let saved = hub.edit_entry(row, |e| {
-        let now: Option<RequestStatus> = serde_json::from_value(e.data["conversation"]["status"].clone()).ok();
-        if now.is_none_or(|now| now == status) {
-            return Ok(false);
-        }
-        e.data["conversation"]["status"] = json!(status);
-        Ok(true)
-    });
-    if let Err(error) = saved {
-        tracing::warn!(row, error = format!("{error:#}"), "couldn't show where a conversation stands");
+/// Entry `posted` of `thread` is the capsule of the round that `question` was asked in from now on ([`link_answer`]).
+pub(crate) fn answer_posted(hub: &Hub, thread: &str, question: &Question, posted: &str) {
+    let id = of_round(&question.page, question.round);
+    if let Err(error) = hub.change_rounds(|c| c.posted(thread, &id, &question.page, posted, &[])) {
+        tracing::warn!(thread, error = format!("{error:#}"), "couldn't make an answer its conversation's capsule");
     }
 }
 
@@ -824,32 +829,27 @@ mod tests {
             let question = rounds::ask(&hub, &asked).expect("asked");
             assert!(rounds::end(&hub, &question.id, end));
             let mut data = json!({"text": "this one"});
-            assert!(link_answer(&hub, "thread-1", &question.entry, &mut data));
-            assert_eq!((&data["text"], &data["conversationAnchor"]), (&json!("this one"), &json!(question.entry)));
+            let question = hub.store.question(&question.id).expect("read").expect("kept");
+            assert!(link_answer(&hub, "thread-1", &question, &mut data));
+            assert_eq!(data["text"], "this one");
             assert_eq!(
-                (&data["conversation"]["id"], &data["conversation"]["incoming"]),
+                (&data["conversation"]["id"], &data["conversation"]["brought"]),
                 (&json!(talk.id), &json!(true))
             );
             data["conversation"].clone()
         };
         let replied = End::Answered { text: "this one".into(), shown: false, held: Levels::default() };
         let bots = answered(Side::Bot(&bo), &replied);
-        assert_eq!((&bots["name"], &bots["status"], bots.get("app")), (&json!("Bo"), &json!("completed"), None));
+        assert_eq!((&bots["name"], &bots["state"], bots.get("app")), (&json!("Bo"), &json!("answered"), None));
         let siblings = answered(Side::Bot(&sibling), &End::failed(Reason::Stopped, "Recipient stopped."));
-        assert_eq!((&siblings["name"], &siblings["status"]), (&json!("Rate limits"), &json!("cancelled")));
+        assert_eq!((&siblings["name"], &siblings["state"]), (&json!("Rate limits"), &json!("failed")));
         assert_eq!(siblings["app"], json!({"label": "Cursor"}), "as its other capsules name it");
         let others = answered(away, &End::failed(Reason::Error, "It ended."));
-        assert_eq!((&others["name"], &others["status"]), (&json!("Rev on desk"), &json!("failed")));
-
-        // A question to its own bot is a plain message there.
-        let own = handed(&hub, "a", "thread-1", "t1").expect("made");
-        let question = json!({"text": "which branch?", "final": true, "author": "thread-1"});
-        let question = hub.add_entry(&Lane::main(&own.id), EntryKind::Agent, 1, &question).expect("asked").id;
-        let mut data = json!({"text": "main"});
-        assert!(link_answer(&hub, "thread-1", &question, &mut data));
-        assert_eq!(data["conversation"], target(&own.id, "Ada", None, true, RequestStatus::Completed));
+        assert_eq!((&others["name"], &others["state"]), (&json!("Rev on desk"), &json!("failed")));
 
         // Where the conversation is gone, the words are all there is.
+        let own = handed(&hub, "a", "thread-1", "t1").expect("made");
+        let question = Question { page: own.id.clone(), ..Question::for_test("q", "a") };
         hub.delete_bot(&own.id).expect("deleted");
         let mut data = json!({"text": "main"});
         assert!(!link_answer(&hub, "thread-1", &question, &mut data));

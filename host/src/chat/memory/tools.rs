@@ -2,6 +2,9 @@
 //! search over them, and search over its chat history.
 
 use super::dates::ymd;
+use crate::chat::group::{self, chats};
+use crate::chat::team::conclusion::outward;
+use crate::chat::team::{Hold, conversation};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind};
 use anyhow::{Result, anyhow, bail};
@@ -51,13 +54,14 @@ pub fn tools() -> Value {
         },
         {
             "name": "search_history",
-            "description": "Read your full chat history with the user, newest first: messages containing every given word (case-insensitive), or without a query, every message. In a thread, that is your bot's chat and this thread's own messages, not other threads'. Returns dated messages with ids, and next: pass it as from for the page before. Each message's from says who wrote it: you, user, host (Codync, and in a thread the chat that gave it its work), app (an outside app: not the user's words) or voice (a call's voice, which may reword the user).",
+            "description": "Read your full chat history with the user, newest first: messages containing every given word (case-insensitive), or without a query, every message. In a thread, that is your bot's chat and this thread's own messages, not other threads'. With where, it reads a conversation you take part in instead. Returns dated messages with ids, and next: pass it as from for the page before. Each message's from says who wrote it: you, user, host (Codync, and in a thread the chat that gave it its work), app (an outside app: not the user's words) or voice (a call's voice, which may reword the user).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Words that must all appear, separated by spaces."},
                     "from": {"type": "string", "description": "A message id (from a result, next, or a memory's source): start at that message and go back."},
                     "limit": {"type": "integer", "description": "Maximum results (default 10, at most 30)."},
+                    "where": {"type": "string", "description": "Another conversation of yours: here (the one this turn is in), or the address it goes by in a record, a list or list_bots: bot:<id>, thread:<taskId> or group:<id>."},
                 },
             },
             "annotations": {"readOnlyHint": true},
@@ -83,6 +87,9 @@ pub async fn call(hub: &Arc<Hub>, bot_id: &str, name: &str, args: &Value) -> Res
         "kind": kind(args["file"].as_str()),
         "from": if actor.is_thread() { "thread" } else { "bot" },
     });
+    if let Some(place) = args["where"].as_str() {
+        use_["where"] = Place::kind(place).into();
+    }
     // A write saved past a recommendation (a size, a missing description): which, never the text.
     if let Some(warnings) = result.as_ref().ok().map(|v| v["warnings"].clone()).filter(Value::is_array) {
         use_["warnings"] = warnings;
@@ -210,20 +217,91 @@ fn author(e: &Entry) -> &'static str {
     }
 }
 
+/// Where `search_history` reads.
+enum Place {
+    /// The chats [`own_chats`] names.
+    Own(Vec<String>),
+    /// Pages and rooms `me` takes part in, as far as `hold` reads.
+    Shared { pages: Vec<BotConfig>, me: Box<BotConfig>, hold: Hold },
+}
+
+impl Place {
+    /// `at` (`where`) for the running turn of `actor`; without it, its own chats.
+    fn of(hub: &Hub, actor: &BotConfig, at: Option<&str>) -> Result<Self> {
+        let here = chats::place(&actor.id);
+        let me = match here {
+            Some((_, member)) => hub.store.bot(member)?.ok_or_else(|| anyhow!("unknown bot"))?.config,
+            None => actor.clone(),
+        };
+        let shared = |pages| Ok(Self::Shared { pages, me: Box::new(me.clone()), hold: hub.ceilings.held(&actor.id) });
+        let page = |id: &str| hub.store.bot(id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
+        match (at, here) {
+            (None, _) | (Some("here"), None) => Ok(Self::Own(own_chats(actor))),
+            (Some("here"), Some((id, _))) => shared(page(id).into_iter().collect()),
+            (Some(at), _) => {
+                let room = at.strip_prefix("group:").and_then(page);
+                let room = room.filter(|room| room.conversation.is_none() && room.members.contains(&me.id));
+                let pages = room.map_or_else(|| conversation::at_address(hub, &me, at), |room| vec![room]);
+                if pages.is_empty() {
+                    bail!("no conversation of yours goes by {at}: use the where of a record or of work_status");
+                }
+                shared(pages)
+            }
+        }
+    }
+
+    /// What analytics says of `at`: which kind of place, never which one.
+    fn kind(at: &str) -> &'static str {
+        match at.split_once(':').map_or(at, |(kind, _)| kind) {
+            "here" => "here",
+            "bot" => "bot",
+            "thread" => "thread",
+            "group" => "group",
+            _ => "other",
+        }
+    }
+
+    fn chats(&self) -> Vec<String> {
+        match self {
+            Self::Own(chats) => chats.clone(),
+            Self::Shared { pages, .. } => pages.iter().map(|page| page.id.clone()).collect(),
+        }
+    }
+
+    /// Who wrote `e` and its words, as the caller may read them. None for words of a side that is closed to it.
+    fn reads(&self, hub: &Hub, e: &Entry) -> Option<(String, String)> {
+        let text = e.data["text"].as_str().unwrap_or_default();
+        let Self::Shared { pages, me, hold } = self else { return Some((author(e).to_owned(), text.to_owned())) };
+        let page = pages.iter().find(|page| page.id == e.bot_id)?;
+        let by = e.data["author"].as_str();
+        let from = match by {
+            Some(by) if by == me.id => "you".to_owned(),
+            Some(_) if page.conversation.is_some() && conversation::closed_to(hub, page, &me.id) => return None,
+            Some(by) => conversation::seen(hub, page, me, by),
+            None => author(e).to_owned(),
+        };
+        let text = if group::covers(Some(*hold), e) { outward(text) } else { group::WITHHELD.to_owned() };
+        Some((from, text))
+    }
+}
+
 async fn search_history(hub: &Arc<Hub>, actor: &BotConfig, args: &Value) -> Result<Value> {
     let terms: Vec<String> =
         args["query"].as_str().unwrap_or_default().split_whitespace().take(SEARCH_TERMS).map(str::to_owned).collect();
     let from = args["from"].as_str().map(str::to_owned);
     let limit = usize::try_from(args["limit"].as_u64().unwrap_or(SEARCH_DEFAULT).clamp(1, SEARCH_MAX))?;
     let hub = hub.clone();
-    let chats = own_chats(actor);
+    let place = Place::of(&hub, actor, args["where"].as_str().map(str::trim))?;
+    let chats = place.chats();
+    let searches = !terms.is_empty();
+    let read = hub.clone();
     let (rows, next) = tokio::task::spawn_blocking(move || -> Result<_> {
         let from = match from {
             Some(id) => Some(
                 hub.store
                     .entry(&id)
                     .filter(|e| chats.contains(&e.bot_id))
-                    .ok_or_else(|| anyhow!("no message {id} in your chat"))?
+                    .ok_or_else(|| anyhow!("no message {id} there"))?
                     .seq,
             ),
             None => None,
@@ -237,12 +315,12 @@ async fn search_history(hub: &Arc<Hub>, actor: &BotConfig, args: &Value) -> Resu
     .await??;
     let results: Vec<Value> = rows
         .iter()
-        .map(|e| {
+        .filter_map(|e| place.reads(&read, e).map(|(from, text)| (e, from, text)))
+        // That words were found in a message it can't read would say what is in there.
+        .filter(|(_, _, text)| !searches || text != group::WITHHELD)
+        .map(|(e, from, text)| {
             json!({
-                "id": e.id,
-                "date": ymd(e.created_at),
-                "from": author(e),
-                "text": acp::truncate(e.data["text"].as_str().unwrap_or_default(), SEARCH_TEXT_CHARS),
+                "id": e.id, "date": ymd(e.created_at), "from": from, "text": acp::truncate(&text, SEARCH_TEXT_CHARS),
             })
         })
         .collect();

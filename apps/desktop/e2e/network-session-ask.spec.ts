@@ -4,7 +4,7 @@ import { fixtureCommand } from './fixture-command.ts'
 import { api, attach } from './sandbox.ts'
 
 // A scripted agent: \`ASK <address> <message>\` lists the bots it can message (coding agents' sessions only) and messages
-// <address> through its team tools, replying with both results; a turn that brings its chat a conclusion says "Relayed: "
+// <address> through its team tools, replying with both results; a turn that brings its chat a record says "Relayed: "
 // and what it got.
 const askAgent = `import json,subprocess,sys
 servers=[]
@@ -27,7 +27,7 @@ for line in sys.stdin:
         servers=m["params"]["mcpServers"]; send({"jsonrpc":"2.0","id":m["id"],"result":{"sessionId":"s1"}})
     elif meth=="session/prompt":
         text=m["params"]["prompt"][0]["text"]; last=next((l for l in text.splitlines() if l.startswith("ASK ")),"")
-        if '<conclusion ' in text: say("Relayed: "+text)
+        if '<record ' in text: say("Relayed: "+text)
         elif last.startswith("ASK "):
             _,to,msg=last.split(" ",2)
             listed,=tools("team",[("list_bots",{"kind":"codex","query":to})])
@@ -68,15 +68,15 @@ test('a bot messages a coding agent session here by its address and gets its ans
     expect(inbox.letters).toContain(`id="${request}"`)
     expect(inbox.letters).toContain('is the API done?')
 
-    // The session answers it. Sessions here are at Auto, so the bot's fork reads the answer on their page and the chat
-    // gets it as a conclusion that names the level; the request's row reads done.
+    // The session answers it. The bot's fork reads the answer on their page, and the chat hears what came of it, at Auto,
+    // the level sessions here are held to; its capsule says so.
     const answered = await call<{ status: string }>('send_message', { to: `bot:${botId}`, text: 'yes, merged', replyTo: request })
     expect(answered.status).toBe('delivered')
     await page.locator('.roster-row', { hasText: name }).click()
     await expect(page.locator('.message.agent', { hasText: 'Relayed:' }).filter({ hasText: 'yes, merged' })).toBeVisible({ timeout: 20_000 })
-    await expect(page.locator('.transcript .conversation-settled').last()).toHaveText(`${address}· SettledAuto`)
-    const link = (await history()).find((e) => e.data.conversation)?.data.conversation as { id: string; status: string } | undefined
-    expect(link?.status).toBe('completed')
+    await expect(page.locator('.transcript .conversation-capsule')).toHaveText(`${address}· AnsweredAuto`)
+    const link = (await history()).find((e) => e.data.conversation)?.data.conversation as { id: string; state: string } | undefined
+    expect(link?.state).toBe('answered')
     const conversation = (await api<{ entries: Entry[] }>(page, 'history', { botId: link!.id, limit: 50 })).entries
     expect(JSON.stringify(conversation)).toContain('yes, merged')
   } finally {

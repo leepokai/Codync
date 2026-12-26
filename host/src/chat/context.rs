@@ -454,7 +454,7 @@ pub fn keep_list() -> String {
 }
 
 /// What the bot's own chat is told of its other conversations.
-const OWN_CHAT: &str = "You answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot reaches you in your conversation with that bot, a chat of its own that the user reads too, and a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message takes as quote and send_file as reply_to. In routines, send_message to user is unavailable: your final reply is the run's result, so write it for its reader. Replies to your own send_message to bot:<id> requests arrive as a turn of their own where you asked (this chat, when you asked here), a bot_reply tag each (its outcome says whether the bot replied or couldn't finish): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat.";
+const OWN_CHAT: &str = "You answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot reaches you in your conversation with that bot, a chat of its own that the user reads too, and a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message takes as quote and send_file as reply_to. In routines, send_message to user is unavailable: your final reply is the run's result, so write it for its reader. What becomes of your own send_message to bot:<id> requests reaches you by itself, in a record tag, once a copy of you has read the answer in your conversation with that bot: carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat.";
 
 /// The instructions of a chat of the bot's: its own (`conversations` [`OWN_CHAT`]), its chat in a group ([`GROUP`]) or
 /// its side of a conversation ([`rounds::PAGE`]).
@@ -809,7 +809,9 @@ mod tests {
         let store = store();
         let system = render(&store, &cfg("Reporter", "Report outcomes"));
         assert!(system.contains("a request from another bot reaches you in your conversation with that bot"));
-        assert!(system.contains("Replies to your own send_message to bot:<id> requests arrive as a turn of their own"));
+        assert!(system.contains(
+            "What becomes of your own send_message to bot:<id> requests reaches you by itself, in a record tag"
+        ));
         assert!(system.contains("These rules apply to the current turn"));
         assert!(system.contains("use list_bots and send_message to bot:<id> (ids like name@computer), not SSH"));
     }

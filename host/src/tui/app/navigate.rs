@@ -4,7 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 use super::{After, App, Entry, Focus, Item, Lead, Msg, Width, copy, group};
-use crate::analytics::reported::{ConversationFrom, Reported};
+use crate::analytics::reported::{ConversationFrom, Reported, Unfolded};
 
 impl App {
     /// `bot`'s chat on screen with the keys, at its newest message, `pick` picked (an entry's id).
@@ -26,15 +26,26 @@ impl App {
         self.came_from = from;
     }
 
-    /// `↵` on a capsule of the chat on screen, or a click on it; `entry`: one of its run.
+    /// The rows of `bot`'s chat, as it is drawn.
+    pub(in crate::tui) fn chat_items(&self, bot: &str) -> Vec<Item<'_>> {
+        group(&self.chat(bot), super::super::routine_runs::shown(), &self.opened)
+    }
+
+    /// `↵` on a capsule of the chat on screen, or a click on it.
     pub(in crate::tui) fn open_capsule(&mut self, entry: &str) {
-        let Some(bot) = self.selected.clone() else { return };
-        let lead = group(&self.chat(&bot), super::super::routine_runs::shown()).iter().find_map(|item| match item {
-            Item::Conversation(run) if run.iter().any(|e| e.id == entry) => Lead::of(run),
-            _ => None,
-        });
+        let Some(bot) = self.selected.as_deref() else { return };
+        let lead = self.lane(bot).into_iter().find(|e| e.id == entry && e.capsule()).map(Lead::of);
         if let Some(lead) = lead {
             self.follow(lead);
+        }
+    }
+
+    /// `↵` on a line that stands for rows it opens in place, or a click on it: they show under it, or fold again.
+    /// `count`: how many.
+    pub(in crate::tui) fn toggle_rows(&mut self, id: String, what: Unfolded, count: usize) {
+        if !self.opened.remove(&id) {
+            self.track(Reported::ConversationUnfolded { what, count: u32::try_from(count).unwrap_or(u32::MAX) });
+            self.opened.insert(id);
         }
     }
 
@@ -43,25 +54,25 @@ impl App {
         lead.conversation.as_ref().is_some_and(|id| self.bots.contains_key(id))
     }
 
-    /// Opens the conversation a capsule leads to, at the message it names. With none to open, what it settled on shows
-    /// under the capsule, or folds again.
+    /// Opens the conversation a capsule leads to, at its round. With none to open, what came of it shows under the
+    /// capsule, or folds again.
     pub(in crate::tui) fn follow(&mut self, lead: Lead) {
         let found = self.leads_away(&lead);
-        if !found && (!lead.concluded || self.open_cards.remove(&lead.entry)) {
+        if !found && (!lead.words || self.opened.remove(&lead.entry)) {
             return;
         }
-        self.track(Reported::ConversationOpened { from: ConversationFrom::Row, found, concluded: lead.concluded });
+        self.track(Reported::ConversationOpened { from: ConversationFrom::Row, found, concluded: lead.brought });
         if let Some(id) = lead.conversation.clone().filter(|_| found) {
             self.open_conversation(&id);
             self.led_to = Some(lead);
             self.reveal_led_to();
         } else {
-            self.open_cards.insert(lead.entry);
+            self.opened.insert(lead.entry);
         }
     }
 
-    /// Picks the message the capsule just opened leads to, what it settled on whole, once the older messages it may be
-    /// among are loaded.
+    /// Picks the divider of the round the capsule just opened leads to, at the top of the chat, once the older messages
+    /// it may be among are loaded.
     pub(super) fn reveal_led_to(&mut self) {
         let Some(lead) = self.led_to.take() else { return };
         let (Some(chat), Some(anchor)) = (&lead.conversation, &lead.anchor) else { return };
@@ -69,9 +80,6 @@ impl App {
             return;
         }
         if self.lane(chat).iter().any(|e| &e.id == anchor) {
-            if lead.concluded {
-                self.open_cards.insert(anchor.clone());
-            }
             self.pick = lead.anchor;
         } else if !self.history_complete(chat) {
             self.led_to = Some(lead);
@@ -201,8 +209,8 @@ impl App {
     /// `r`: moves the pick through the chat's messages (none picked: the newest).
     pub(super) fn step_pick(&mut self, d: isize) {
         let Some(id) = self.selected.clone() else { return };
-        let lane = self.chat(&id);
-        let picks: Vec<(String, bool)> = group(&lane, super::super::routine_runs::shown())
+        let picks: Vec<(String, bool)> = self
+            .chat_items(&id)
             .into_iter()
             .filter_map(|item| match item {
                 Item::Entry(e)
@@ -212,11 +220,13 @@ impl App {
                         || e.continues()
                         || e.adds_fallback()
                         || e.opens_sandbox()
-                        || e.plan_thread().is_some() =>
+                        || e.plan_thread().is_some()
+                        || e.is_round() =>
                 {
                     Some((e.id.clone(), e.is_message()))
                 }
-                Item::Conversation(run) => Some((run[0].id.clone(), false)),
+                Item::Conversation(e) => Some((e.id.clone(), false)),
+                Item::Talks(talks) => Some((talks.id(), false)),
                 Item::Entry(_) | Item::Runs { .. } => None,
             })
             .collect();
@@ -232,26 +242,33 @@ impl App {
         self.pick = Some(picks[i].0.clone());
     }
 
-    /// Whether a row that folds shows all it has: its text, and the conclusions on it.
-    pub(in crate::tui) fn shows_all(&self, e: &Entry) -> bool {
-        (!e.folds_text() || self.unfolded.contains(&e.id)) && (!e.folds_card() || self.open_cards.contains(&e.id))
-    }
-
-    /// `o` on a row of `bot`'s chat: what is still folded shows, else it folds again.
+    /// `o` on a row of `bot`'s chat: what is folded shows, or folds again.
     fn toggle_text(&mut self, bot: &str, e: Entry) {
         // On screen from its start, however long it is now.
         self.pick_drawn = None;
-        if self.shows_all(&e) {
-            self.unfolded.remove(&e.id);
-            self.open_cards.remove(&e.id);
+        if self.unfolded.remove(&e.id) {
             return;
         }
         // A call's own messages, which the loaded chat may not reach back to.
         if let Some(call) = e.call().filter(|c| e.kind == super::Kind::Notice && !self.call_entries.contains_key(*c)) {
             self.fetch_call(bot, call);
         }
-        self.open_cards.insert(e.id.clone());
         self.unfolded.insert(e.id);
+    }
+
+    /// `↵` on the picked line of folded talks, or on the picked divider of a round that began with earlier ones'
+    /// records. Whether it is one.
+    fn toggle_picked_fold(&mut self, bot: &str) -> bool {
+        let Some(pick) = self.pick.clone() else { return false };
+        let fold = self.chat_items(bot).into_iter().find_map(|item| match item {
+            Item::Talks(talks) if talks.id() == pick => Some((Unfolded::Talks, talks.count)),
+            Item::Entry(e) if e.id == pick && e.carries() > 0 => Some((Unfolded::Records, e.carries())),
+            _ => None,
+        });
+        if let Some((what, count)) = fold {
+            self.toggle_rows(pick, what, count);
+        }
+        fold.is_some()
     }
 
     /// Keys while a message is picked. Returns whether the key was used.
@@ -277,6 +294,7 @@ impl App {
                     self.open_sandbox(&id, &e);
                 }
             }
+            KeyCode::Enter if self.toggle_picked_fold(&id) => {}
             KeyCode::Enter if picked.as_ref().is_some_and(Entry::capsule) => {
                 if let Some(e) = picked {
                     self.open_capsule(&e.id);
@@ -451,9 +469,9 @@ mod tests {
         assert!(matches!(app.overlays.last(), Some(super::super::Overlay::Thread(s)) if s.task == "p"));
     }
 
-    /// Egan's chat with the capsule of a conversation that settled, and the conversation's page `c` with the message
-    /// whose card has what it settled on; `c`'s older messages aren't loaded unless `loaded`.
-    fn settled(app: &mut super::App, loaded: bool) {
+    /// Egan's chat with the capsule of a round with Owen, and the conversation's page `c` whose divider of that round is
+    /// `c-2`; `c`'s older messages aren't loaded unless `loaded`.
+    fn talked(app: &mut super::App, loaded: bool) {
         for (id, more) in [
             ("a", json!({"name": "Egan"})),
             ("c", json!({"name": "Egan ⇄ Owen", "kind": "group", "members": ["a"], "conversation": {}})),
@@ -468,90 +486,112 @@ mod tests {
         };
         app.on_msg(entry(
             "a",
-            "asked",
+            "talk",
             1,
             "notice",
-            json!({"text": "Messaged Owen", "conversationAnchor": "c-1",
-            "conversation": {"id": "c", "name": "Owen", "status": "completed"}}),
+            json!({"text": "", "conversationAnchor": "c-2",
+                "conversation": {"id": "c", "name": "Owen", "state": "answered", "brought": true, "words": "Yes."}}),
         ));
-        app.on_msg(entry(
-            "a",
-            "settled",
-            2,
-            "notice",
-            json!({"text": "Settled with Owen: Yes.",
-            "conversationAnchor": "c-2", "conclusion": {"conversation": "c", "from": "Owen", "text": "Yes."}}),
-        ));
-        let long = json!({"text": "Yes.", "final": true, "author": "b", "foldable": true,
-            "reports": [{"home": "a", "to": "Egan", "text": "Yes.", "through": 2, "foldable": true}]});
         if loaded {
             app.on_msg(entry("c", "c-1", 1, "agent", json!({"text": "Ready?", "final": true, "author": "a"})));
-            app.on_msg(entry("c", "c-2", 2, "agent", long));
+            app.on_msg(entry("c", "c-2", 2, "notice", divider()));
         }
         app.on_msg(entry("c", "c-9", 9, "agent", json!({"text": "Bye.", "final": true, "author": "a"})));
         app.show_chat("a", None);
     }
 
-    #[tokio::test]
-    async fn a_settled_capsule_opens_at_its_conclusion_with_that_card_whole() {
-        let mut app = test_app();
-        settled(&mut app, true);
-        app.step_pick(-1);
-        assert_eq!(app.pick.as_deref(), Some("asked"), "one capsule for its whole run");
-        app.on_key(KeyEvent::from(KeyCode::Enter));
-        let opened = |app: &super::App| {
-            let folded = (app.open_cards.contains("c-2"), app.unfolded.contains("c-2"));
-            (app.selected.clone(), app.pick.clone(), folded)
-        };
-        let there = (Some("c".to_owned()), Some("c-2".to_owned()), (true, false));
-        assert_eq!(opened(&app), there, "where it settled, not where it began");
-
-        // `o` shows the message above it too, then folds both.
-        app.on_key(KeyEvent::from(KeyCode::Char('o')));
-        assert_eq!(opened(&app).2, (true, true));
-        app.on_key(KeyEvent::from(KeyCode::Char('o')));
-        assert_eq!(opened(&app).2, (false, false));
+    fn divider() -> serde_json::Value {
+        json!({"text": "", "style": "round", "round": {"n": 2, "carries": [], "state": "answered"}})
     }
 
     #[tokio::test]
-    async fn a_conclusion_among_older_messages_is_picked_once_they_load() {
+    async fn a_capsule_opens_its_page_at_the_divider_of_its_round_by_key_and_by_click() {
         let mut app = test_app();
-        settled(&mut app, false);
-        app.open_capsule("asked");
+        talked(&mut app, true);
+        app.step_pick(-1);
+        assert_eq!(app.pick.as_deref(), Some("talk"));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        let opened = |app: &super::App| (app.selected.clone(), app.pick.clone());
+        let there = (Some("c".to_owned()), Some("c-2".to_owned()));
+        assert_eq!(opened(&app), there);
+
+        app.show_chat("a", None);
+        click(&mut app, |hit| matches!(hit, Click::Capsule(_)));
+        assert_eq!(opened(&app), there);
+    }
+
+    /// Draws the app and clicks what `on` takes.
+    fn click(app: &mut super::App, on: impl Fn(&Click) -> bool) {
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
+        terminal.draw(|frame| crate::tui::view::draw(frame, app)).expect("draw the chat");
+        let at = app.hits.clicks.iter().find(|(_, hit)| on(hit)).expect("it is drawn").0;
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: at.x,
+            row: at.y,
+            modifiers: KeyModifiers::NONE,
+        });
+    }
+
+    #[tokio::test]
+    async fn a_round_among_older_messages_is_picked_once_they_load() {
+        let mut app = test_app();
+        talked(&mut app, false);
+        app.open_capsule("talk");
         assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), None));
         assert!(app.history_busy.contains("c"), "it asks for them");
-        let older = json!({"id": "c-2", "botId": "c", "seq": 2, "kind": "agent", "turn": 2, "data": {"text": "Yes.",
-            "final": true}});
+        let older = json!({"id": "c-2", "botId": "c", "seq": 2, "kind": "notice", "turn": 2, "data": divider()});
         app.on_msg(Msg::Reply(super::After::History("c".into()), Ok(json!({"entries": [older]}))));
         assert_eq!(app.pick.as_deref(), Some("c-2"));
-        assert!(app.open_cards.contains("c-2") && app.led_to.is_none());
+        assert!(app.led_to.is_none());
 
         // Gone elsewhere before they came: that chat stays as it is.
         let mut app = test_app();
-        settled(&mut app, false);
-        app.open_capsule("asked");
+        talked(&mut app, false);
+        app.open_capsule("talk");
         app.show_chat("a", None);
         app.on_msg(Msg::Reply(super::After::History("c".into()), Ok(json!({"entries": []}))));
         assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("a"), None));
     }
 
     #[tokio::test]
-    async fn with_no_conversation_to_open_a_conclusion_opens_in_place_and_folds_again() {
+    async fn with_no_page_to_open_what_came_of_a_talk_opens_in_place_and_folds_again() {
         let mut app = test_app();
-        settled(&mut app, true);
+        talked(&mut app, true);
         app.bots.remove("c");
         app.step_pick(-1);
         for shown in [true, false, true] {
             app.on_key(KeyEvent::from(KeyCode::Enter));
             assert_eq!(app.selected.as_deref(), Some("a"), "still here");
-            assert_eq!(app.open_cards.contains("asked"), shown);
+            assert_eq!(app.opened.contains("talk"), shown);
         }
+    }
+
+    #[tokio::test]
+    async fn a_line_of_folded_talks_opens_and_folds_by_key_and_by_click() {
+        let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A"}})));
+        for (seq, id) in (1..).zip(["one", "two"]) {
+            let entry = json!({"id": id, "botId": "a", "seq": seq, "kind": "notice", "turn": seq,
+                "data": {"text": "", "conversation": {"id": "c", "name": "Owen", "state": "answered"}}});
+            app.on_msg(Msg::Event(json!({"type": "entry", "entry": entry})));
+        }
+        app.show_chat("a", None);
+        let rows = |app: &super::App| app.chat_items("a").len();
+        assert_eq!(rows(&app), 1);
+        app.step_pick(-1);
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(rows(&app), 3, "its capsules under it");
+        app.on_key(KeyEvent::from(KeyCode::Char('j')));
+        assert_eq!(app.pick.as_deref(), Some("one"));
+        click(&mut app, |hit| matches!(hit, Click::Fold { .. }));
+        assert_eq!(rows(&app), 1);
     }
 
     #[tokio::test]
     async fn a_long_message_a_thread_wrote_unfolds_with_o_and_opens_the_thread_with_a_capital() {
         let mut app = test_app();
-        settled(&mut app, true);
+        talked(&mut app, true);
         let work = json!([{"id": "t", "title": "Fix login", "status": "working", "thread": "thread-t"}]);
         app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "Egan", "work": work}})));
         let said = |id: &str, seq: i64, foldable: bool| {
@@ -572,49 +612,6 @@ mod tests {
         app.show_chat("c", Some("short".into()));
         app.on_key(KeyEvent::from(KeyCode::Char('o')));
         assert!(thread(&app), "nothing to unfold: the same key as before");
-    }
-
-    #[tokio::test]
-    async fn a_chats_capsule_opens_at_the_first_message_its_rows_name_by_key_and_by_click() {
-        let mut app = test_app();
-        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A"}})));
-        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "A ⇄ Fix login", "kind": "group",
-            "members": ["a", "thread-1"], "conversation": {"level": "allow"}}})));
-        // What the bot handed out names no message, what came of it names the report.
-        let handed = json!({"text": "Handed out Fix login", "conversation": {"id": "c", "name": "Fix login",
-            "lead": "handedOut", "incoming": false, "status": "completed"}});
-        let settled = json!({"text": "Settled with Fix login: Done.", "conversationAnchor": "report",
-            "conclusion": {"conversation": "c", "from": "Fix login", "text": "Done.", "level": "allow"}});
-        let said = |text: &str| json!({"text": text, "final": true});
-        for (chat, seq, id, kind, data) in [
-            ("c", 1, "report", "agent", said("Done.")),
-            ("c", 2, "later", "agent", said("And the tests pass.")),
-            ("a", 1, "handed", "notice", handed),
-            ("a", 2, "settled", "notice", settled),
-        ] {
-            let entry = json!({"id": id, "botId": chat, "seq": seq, "kind": kind, "turn": seq, "data": data});
-            app.on_msg(Msg::Event(json!({"type": "entry", "entry": entry})));
-        }
-        app.show_chat("a", None);
-        app.step_pick(-1);
-        assert_eq!(app.pick.as_deref(), Some("handed"), "one capsule, picked by its first message");
-        app.on_key(KeyEvent::from(KeyCode::Enter));
-        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")));
-
-        // A click on it as drawn does the same as the key.
-        app.show_chat("a", None);
-        app.open_cards.clear();
-        let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
-        terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the chat");
-        let capsule = app.hits.clicks.iter().find(|(_, hit)| matches!(hit, Click::Capsule(_))).expect("it").0;
-        app.on_mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: capsule.x,
-            row: capsule.y,
-            modifiers: KeyModifiers::NONE,
-        });
-        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")));
-        assert!(app.open_cards.contains("report"), "with its card whole");
     }
 
     #[tokio::test]

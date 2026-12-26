@@ -70,7 +70,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 
 | Tag | Holds | Trust |
 |---|---|---|
-| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, (`forked_chat`) that a conversation's session began as a copy of the bot's chat, and (`conversations`) how its chat takes a [conclusion](../features/conversations.md#conclusions) | ours |
+| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, (`forked_chat`) that a conversation's session began as a copy of the bot's chat, and (`conversations`) how a home reads its [records](../features/conversations/records.md) | ours |
 | `user_message id` (+ `replying_to`) | A user message in the bot's own chat (its skill notes, `replying_to`, `attachments` inside it), and the message it replies to; a `/side` question | data |
 | `task_brief title turn` | A task's brief as its thread is told it (`turn`: `first`, `next`, `resumed`, `earlier`, `opened`) | data (a bot wrote it) |
 | `user_words when` | The user's own words: that led to a task (`asked`), said since (`since`), written to its thread (`in_thread`, in a report), said on a call (`on_call`) | data |
@@ -79,7 +79,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `thread_question` `task title` | A thread asking its bot, in their conversation | data |
 | `thread_message thread title` | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot, heard by the receiver's side session in their conversation | data |
 | `bot_reply from request outcome`, `bot_request from via` | What became of a `send_message` to `bot:<id>` (`replied`, `passed`, `under_way`: its answer comes later, `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
-| `record round topic state` | An earlier [round](../features/conversations/questions.md#what-a-fork-reads): what was asked, what became of it, what each side handed on | data |
+| `record` | To a fork, an earlier [round](../features/conversations/questions.md#what-a-fork-reads) (`round topic state`); to a home, [what came of a talk](../features/conversations/records.md#how-a-home-reads-it) (`with topic where level as_it_came`) | data |
 | `group_chat name with` (+ `room_message id from`) | A group's room, one tag per line (`from`: `user`, a participant, `<name> (you)`) | data |
 | `outside_app name id` | A message from an outside app over MCP | data |
 | `attachments` | The files a message came with | data |
@@ -212,8 +212,4 @@ or connection note the chat shows is saved as written and tagged only on its way
 the message's `callWords`, not its text, and a later host entry a thread quotes where it happened (the report-due
 note, the next task's brief) saves its words as `text` and what the agent hears in `told`.
 
-A finished-task question uses `thread_message` in the answering fork. Its answer goes to the asking side as `bot_reply`. Only the asking conclusion enters the home prompt. A direct user turn in a thread uses `in_thread` and replies locally. See [routing](../features/conversations.md#sending-a-message).
-
-## Conversation submissions
-
-Private summaries come from the shared `report_conclusion` tool. The host still frames a delivered result with its source and level. Public answer text cannot create a private submission.
+A finished-task question uses `thread_message` in the answering fork. Its answer goes to the asking fork as `bot_reply`. A home reads only `record`s, which `report_conclusion` makes, never an answer's text. A direct user turn in a thread uses `in_thread` and replies locally. See [routing](../features/conversations.md#sending-a-message).

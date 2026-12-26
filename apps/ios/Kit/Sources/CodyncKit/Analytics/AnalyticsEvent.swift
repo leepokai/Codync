@@ -150,9 +150,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case conversationFindSearched(found: Bool)
     /// A quote at the top of a message was tapped: whether the quoted message was loaded and came into view.
     case quoteOpened(found: Bool)
-    /// A bot-to-bot row in a chat was tapped to open its conversation. `concluded`: it had settled, so it opened at its
-    /// conclusion (in place, with no conversation found).
+    /// A conversation opened from its capsule in a chat. `concluded`: that round had brought a conclusion or an outcome
+    /// (which shows in place, with no conversation found).
     case conversationOpened(found: Bool, concluded: Bool)
+    /// The line that stands for talks which brought nothing, or for the records a round began with, was opened.
+    case conversationUnfolded(ConversationFold, count: Int)
     /// A member's line about a task it started in a group was tapped: whether its thread was still there to open.
     case groupTaskOpened(found: Bool)
     /// A routine's line in the chat was tapped; `count`: how many runs it stands for.
@@ -320,6 +322,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
+    public enum ConversationFold: String, Sendable { case talks, records }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
     /// `menu`: the + menu's Plan; `command`: `/plan` picked from the list, or sent bare.
@@ -584,6 +587,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
         case .conversationOpened: "conversation_opened"
+        case .conversationUnfolded: "conversation_unfolded"
         case .groupTaskOpened: "group_task_opened"
         case .routineNoticeOpened: "routine_notice_opened"
         case .routineRunsShown: "routine_runs_shown"
@@ -623,6 +627,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
              .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]
+        case let .conversationUnfolded(what, count): return ["what": .string(what.rawValue), "count": .int(count)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]

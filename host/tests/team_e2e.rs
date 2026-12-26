@@ -127,7 +127,7 @@ impl Host {
             loop {
                 let sync = common::snapshot(&self.base, &self.token).await;
                 if sync["bots"].as_array().expect("bots is a list").iter().all(|b| b["status"] == "idle")
-                    && links(&sync).iter().all(|e| e["data"]["conversation"]["status"] == "completed")
+                    && links(&sync).iter().all(|e| e["data"]["conversation"]["state"] != "waiting")
                 {
                     return sync;
                 }
@@ -138,10 +138,10 @@ impl Host {
         completed.expect("team flow did not release its turns and notices")
     }
 
-    /// The prompts `bot`'s agent took in its chat and side sessions, leaving out the conclusions handed home.
+    /// The prompts `bot`'s agent took in its chat and side sessions, leaving out the turns its records woke its chat for.
     fn prompts(&self, bot: &str) -> Vec<Value> {
         let all = self.fixture_log(bot, "prompts.jsonl");
-        all.into_iter().filter(|p| !p.as_str().is_some_and(|p| p.starts_with("<conclusion"))).collect()
+        all.into_iter().filter(|p| !p.as_str().is_some_and(common::wakes)).collect()
     }
 
     fn fixture_log(&self, bot: &str, file: &str) -> Vec<Value> {
@@ -156,7 +156,7 @@ impl Host {
 /// The rows the bots' own chats hold for what they asked each other.
 fn links(sync: &Value) -> Vec<&Value> {
     let entries = sync["entries"].as_array().expect("entries is a list");
-    entries.iter().filter(|e| e["data"]["conversation"]["id"].is_string()).collect()
+    entries.iter().filter(|e| e["data"]["conversation"]["id"].is_string() && e["data"]["removed"] != true).collect()
 }
 
 fn finals(history: &Value) -> Vec<&str> {
@@ -204,18 +204,14 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
         .await;
     assert_eq!(relayed["data"]["text"], "Relayed: reply: PERMISSION review the changes");
     let sync = host.wait_finished().await;
-    // One row in each bot's own chat, both leading to the conversation, and the reviewer's side concluded home.
+    // One capsule in each bot's own chat, both leading to the conversation, and both brought something home.
     let rows = links(&sync);
-    let entries = sync["entries"].as_array().unwrap();
-    let settled: Vec<_> =
-        entries.iter().filter(|e| e["data"]["conclusion"]["conversation"] == conversation.as_str()).collect();
-    assert_eq!(settled.len(), 1);
-    assert_eq!(settled[0]["botId"], reviewer.as_str());
     assert_eq!(rows.len(), 2);
     for entry in &rows {
         assert_eq!(entry["kind"], "notice");
         assert_eq!(entry["data"]["conversation"]["id"], conversation.as_str());
-        assert_eq!(entry["data"]["conversation"]["status"], "completed");
+        assert_eq!(entry["data"]["conversation"]["state"], "answered");
+        assert_eq!(entry["data"]["conversation"]["brought"], true);
     }
     let said = host.call("history", json!({"botId": conversation})).await;
     assert_eq!(finals(&said), ["PERMISSION review the changes", "reply: PERMISSION review the changes"]);
@@ -230,7 +226,8 @@ async fn a_bot_messages_another_and_relays_its_reply_to_the_user() {
     assert_eq!(finals(&lead_history), ["Message queued", "Relayed: reply: PERMISSION review the changes"]);
     let prompts = host.prompts("lead");
     assert_eq!(prompts.len(), 2);
-    assert!(prompts[1].as_str().unwrap().contains("reviewer replied to your send_message request"));
+    let read = prompts[1].as_str().unwrap();
+    assert!(read.contains("reviewer replied to your send_message request") && read.contains("<group_chat"), "{read}");
 }
 
 /// A routine's run asks another bot: the answer comes back to the run's own thread, which waits for it, and the run's
@@ -344,15 +341,16 @@ async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
     assert!(!first.contains("<bot_profile"), "the copied history holds the profile: {first}");
 
     // A conclusion survives restart. The next exchange copies the home as it is when asked again.
-    let concluded = host.wait_for(&reviewer, |e| e["data"]["conclusion"].is_object()).await;
-    let conversation = &concluded["data"]["conclusion"]["conversation"];
+    let concluded = host.wait_for(&reviewer, |e| e["data"]["conversation"]["brought"] == true).await;
+    let conversation = &concluded["data"]["conversation"]["id"];
     host.restart().await;
     host.call("send", json!({"botId": reviewer, "text": "use the new deadline"})).await;
     host.wait_for(&reviewer, |e| e["data"]["text"] == "reply: use the new deadline").await;
     assert_eq!(host.forked("reviewer").len(), 1, "home turns do not fork");
     host.call("send", json!({"botId": lead, "text": format!("DELEGATE_REPORT {reviewer}")})).await;
     host.wait_for(&reviewer, |e| {
-        e["id"] != concluded["id"] && e["data"]["conclusion"]["conversation"] == *conversation
+        let to = &e["data"]["conversation"];
+        e["id"] != concluded["id"] && to["brought"] == true && to["id"] == *conversation
     })
     .await;
     host.wait_finished().await;
@@ -476,20 +474,12 @@ async fn a_bot_request_answers_the_sender_and_never_the_user() {
     host.wait_finished().await;
     for bot in [&lead, &reviewer] {
         let history = host.call("history", json!({"botId": bot})).await;
-        let notices: Vec<_> = history["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "notice").collect();
-        let kinds: Vec<_> = notices
-            .iter()
-            .map(|n| {
-                if n["data"]["conclusion"].is_object() {
-                    "conclusion"
-                } else {
-                    n["data"]["conversation"]["status"].as_str().unwrap()
-                }
-            })
-            .collect();
-        // The reviewer's side answered, so its conclusion goes home to its chat.
-        let expected = if bot == &reviewer { vec!["completed", "conclusion"] } else { vec!["completed"] };
-        assert_eq!(kinds, expected);
+        // The reviewer's side handed something on, and the lead's chat has the answer: one capsule each, at its newest spot.
+        let notices = history["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "notice");
+        let shown: Vec<_> =
+            notices.filter(|e| e["data"]["removed"] != true).map(|e| &e["data"]["conversation"]).collect();
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        assert_eq!((&shown[0]["state"], &shown[0]["brought"]), (&json!("answered"), &json!(true)));
         assert!(!history["entries"].as_array().unwrap().iter().any(|e| e["data"]["text"] == "Report for the user"));
         if bot == &reviewer {
             assert_eq!(finals(&history), ["Noted"]);
@@ -562,19 +552,19 @@ async fn message_ping_pong_has_no_hop_limit_and_pauses_near_the_usage_limit() {
     common::eventually("the chain went on past 90% with the brake off", FLOW, async || handoffs().await >= past + 2)
         .await;
     host.call("updateBot", json!({"id": first, "pauseNearLimit": true})).await;
-    let paused = host
-        .wait_for(&first, |e| {
-            e["kind"] == "agent" && e["data"]["text"].as_str().is_some_and(|s| s.contains("near its usage limit"))
-        })
-        .await;
-    assert!(paused["data"]["text"].as_str().unwrap().contains("Chain stopped"));
+    // Its fork is told on their page, and the user has the notice in `first`'s own chat.
+    let paused = host.wait_for(&first, |e| e["data"]["continueChain"] == true).await;
     let sync = host.wait_finished().await;
     let entries = sync["entries"].as_array().unwrap();
-    let completed = entries.iter().find(|e| e["id"] == paused["id"]).expect("completed pause entry");
-    assert_eq!(completed["data"]["final"], true, "a reply turn answers the user");
+    let told = |e: &&Value| {
+        let text = e["data"]["text"].as_str().unwrap_or_default();
+        e["kind"] == "agent" && text.contains("Chain stopped") && text.contains("near its usage limit")
+    };
+    assert_ne!(entries.iter().find(told).expect("the fork was told")["botId"], first.as_str());
     // The paused chain left the user one Continue notice, which sends `first` "Continue" as the user's message.
     let continues: Vec<_> = entries.iter().filter(|e| e["data"]["continueChain"] == true).collect();
     assert_eq!(continues.len(), 1, "one notice a paused chain");
+    assert_eq!(continues[0]["id"], paused["id"]);
     let sent = host.call("continueChain", json!({"entryId": continues[0]["id"]})).await;
     assert_eq!(sent["entry"]["kind"], "user");
     assert_eq!(sent["entry"]["data"]["text"], "Continue");

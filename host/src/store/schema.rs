@@ -1,5 +1,6 @@
 //! Opening the database: tables, pragmas and schema migrations.
 
+mod into_records;
 mod into_rounds;
 
 use super::Store;
@@ -10,7 +11,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 22;
+pub const SCHEMA: i64 = 23;
 
 /// The last step [`migrate`] takes an older database to. [`rounds`] comes after it, in the write that takes over the
 /// older host's records.
@@ -39,7 +40,7 @@ const IN_PLACE: i64 = 21;
 /// 20: a bot's guessed cache lifetime (`cache.life.<bot>`) goes; each session keeps its own TTL (`cache.<bot>.<session>`).
 /// 21: a mode that is one of pi's thinking levels goes, and so do pi's kept model lists (see [`thinking_levels_out`]).
 ///
-/// 22: see [`rounds`].
+/// 22 and 23: see [`rounds`].
 fn migrate(c: &Connection) -> Result<()> {
     let version = version(c)?;
     if version >= IN_PLACE {
@@ -120,9 +121,13 @@ pub(super) fn bring_up(c: &Connection) -> Result<()> {
 }
 
 /// 22: the pages of two sides run in rounds, one page for each pair (see [`into_rounds`]). Answers the pages whose files
-/// are with another one now.
+/// are with another one now. 23: what a round leaves behind is its record (see [`into_records`]).
 pub(super) fn rounds(tx: &Transaction<'_>) -> Result<Vec<String>> {
-    if version(tx)? >= 22 { Ok(Vec::new()) } else { into_rounds::migrate(tx) }
+    let moved = if version(tx)? < 22 { into_rounds::migrate(tx)? } else { Vec::new() };
+    if version(tx)? < 23 {
+        into_records::migrate(tx)?;
+    }
+    Ok(moved)
 }
 
 fn migrate_3(c: &Connection) -> Result<()> {
@@ -543,7 +548,8 @@ impl Store {
         c.execute_batch(&format!(
             "CREATE INDEX IF NOT EXISTS entries_recalled ON entries({recalled}) WHERE {recalled} IS NOT NULL;
              CREATE INDEX IF NOT EXISTS entries_waiting ON entries(bot_id, seq) WHERE {waiting};
-             CREATE INDEX IF NOT EXISTS entries_unread ON entries(bot_id, {content_rev}) WHERE {unread};
+             DROP INDEX IF EXISTS entries_unread;
+             CREATE INDEX IF NOT EXISTS entries_news ON entries(bot_id, {content_rev}) WHERE {unread};
              CREATE INDEX IF NOT EXISTS bots_thread_of ON bots({thread_of}) WHERE {thread_of} IS NOT NULL;"
         ))?;
         c.execute_batch(super::archive::TABLES)?;
@@ -552,6 +558,7 @@ impl Store {
         c.execute_batch(super::actions::TABLES)?;
         c.execute_batch(super::durable::TABLES)?;
         c.execute_batch(super::rounds::TABLES)?;
+        c.execute_batch(super::rounds::records::TABLES)?;
         // An older one waits for the host that will serve it: `codync-host install` or `reset-token` may open it here
         // while the host before goes on writing it.
         if version(&c)? == 0 {

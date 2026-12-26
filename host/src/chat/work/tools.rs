@@ -10,7 +10,7 @@ use super::worktree::PlaceChoice;
 use super::{MAX_BRIEF, MAX_TITLE, dispatch, recall, sources};
 use crate::LockExt;
 use crate::analytics::{self, Event};
-use crate::chat::team::Hold;
+use crate::chat::team::{Hold, conversation};
 use crate::hub::Hub;
 use crate::mcp::ChatOf;
 use crate::store::{BotConfig, now_ms};
@@ -50,8 +50,8 @@ pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
         return Ok(bot.to_owned());
     };
     if cfg.is_group_chat() {
-        let conversation = crate::chat::group::chats::group_id(&cfg.id)
-            .and_then(|group| crate::chat::team::conversation::get(&hub.store, group));
+        let conversation =
+            crate::chat::group::chats::group_id(&cfg.id).and_then(|group| conversation::get(&hub.store, group));
         if what == SEND && conversation.is_none() {
             analytics::capture(hub, Event::GroupMessageBotRefused, serde_json::Map::new());
             bail!(
@@ -156,7 +156,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "work_status",
-            "description": "From your chat: your event box, every task that is working or waiting, and those ended in the last day, with its status, what it does now, how long, and its result. Plan threads opened from this chat are listed too, with kind plan, the latest saved plan's planVersion and the tasks started from it (workStarted). From a thread: the other threads of your bot that are working now, one a line: id · title · branch. Send only to these with send_message to thread:<taskId>.",
+            "description": "From your chat: your event box, every task that is working or waiting, and those ended in the last day, with its status, what it does now, how long, and its result. Plan threads opened from this chat are listed too, with kind plan, the latest saved plan's planVersion and the tasks started from it (workStarted). From a thread: the other threads of your bot that are working now, one a line: id · title · branch. Send only to these with send_message to thread:<taskId>. talks lists your open talks with others: with whom, the topic, the state, and the where that search_history reads that conversation by.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true},
         }),
@@ -614,7 +614,13 @@ fn status(hub: &Hub, bot: &str) -> Result<Value> {
             row
         })
         .collect();
-    Ok(json!({"tasks": tasks}))
+    Ok(json!({"tasks": tasks, "talks": talks(hub, &cfg)}))
+}
+
+/// The open talks of `home`, a bot or a thread, as `work_status` lists them beside the tasks.
+pub(super) fn talks(hub: &Hub, home: &BotConfig) -> Vec<Value> {
+    let talks = conversation::talks(hub, home).into_iter();
+    talks.map(|t| json!({"with": t.with, "topic": t.topic, "state": t.state, "where": t.at})).collect()
 }
 
 #[cfg(test)]

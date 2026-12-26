@@ -11,8 +11,8 @@
 - **Work**: a bot hands long work to threads of its own through its event box, so its chat keeps answering; how the chat, its threads, the box, seats, locks and reports fit together is [below](#bots-threads-and-work), every rule in [docs/features/work.md](../features/work.md).
 - Bot discovery uses `team.list_bots`. The built-in [message router](../features/conversations.md#sending-a-message)
   validates `to` and `text` against the current session. A direct user turn in a thread replies there and creates
-  no coordinator turn. A delegated round has its own report. A finished-task query runs in a fork. Only
-  the asking side's conclusion is delivered home. The answering side retains its conclusion in history.
+  no coordinator turn. A delegated round has its own report. A finished-task query runs in a fork. No answer goes
+  into a chat by itself: a fork reads it and hands on what counts ([records](../features/conversations/records.md)).
 - **Talking between bots and threads is asynchronous**. A receipt acknowledges admission. Answers and failures
   arrive later. A caller can finish its turn immediately.
 - **Brakes**: anything Codync does on its own to keep usage or work from running away (slowing down, pausing, refusing) is off by default, sits in the bot's Settings under **Limits** (a group's in the group's, the session wake-up limit on the Network page) and is adjustable (a switch and the number it acts at): [usage brakes](../features/usage-limits.md#usage-brakes), with the limits that aren't brakes.
@@ -30,7 +30,7 @@ event box) are the [Names](file-structure.md#names) table's.
                          bot (BotConfig)
  user ──── send ───────▶ chat: actor + agent + main session ──▶ messages, cards, alerts
                            │ add_task                 ▲
-                           ▼                          │ conclusion (Cmd::Conclusions), one turn
+                           ▼                          │ records, read as a turn starts (Cmd::Records wakes)
  routine run ─────────▶ event box (kv work.<bot>) ────┤
                            │ dispatcher: maxThreads seats
                            ▼                          │
@@ -70,7 +70,7 @@ sessions, so a turn anywhere is keyed by a bot id:
 
 | Source | Waits for a seat | Its result | The user may write to its thread |
 | --- | --- | --- | --- |
-| The bot (`add_task`, from its own chat or its chat in a group) | Yes | For delegated rounds only (a direct follow-up to ended work stays in the thread), a report: its (bot, thread) conversation's, whose conclusion is a turn of the chat, or in a group, a turn of its chat there, where it speaks up (a conclusion of its own in its own chat when it left the group) | Yes |
+| The bot (`add_task`, from its own chat or its chat in a group) | Yes | For delegated rounds only (a direct follow-up to ended work stays in the thread), a report: its (bot, thread) conversation's, from which the chat hears what its fork hands on, or in a group, a turn of its chat there, where it speaks up (a record in its own chat when it left the group) | Yes |
 | A routine's run | Yes | The routine's message in the chat, with no turn of the bot's | No: read only |
 | The user (`startThread`) | No: starts at once | Stays in the thread | Yes |
 | An outside app over [MCP](../features/mcp-access.md) (`chat/work/external.rs`) | No: a user's thread, marked `startedBy`, its turns held to the app's level (`work::access_of`) | Read by the app (`thread_read`, `thread_wait`), reported nowhere | Yes |
@@ -133,5 +133,5 @@ every session. A [group](../features/groups-and-replies.md) has no agent of its 
 
 They run in [rounds](../features/conversations.md#rounds) (`chat/rounds/`), apart from a group's room turns: two tables
 say whose turn it is and what became of each question, so a new host goes on from there. Display copies of
-delegated instructions and reports are never read as messages. What a side session hands on goes to its home once
-the round is over ([conclusions](../features/conversations.md#conclusions)).
+delegated instructions and reports are never read as messages. What a side session hands on goes to its home's
+records, which its next turn reads ([records](../features/conversations/records.md)).

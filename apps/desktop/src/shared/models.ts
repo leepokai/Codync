@@ -604,50 +604,52 @@ export interface Conversation {
   threads: { id: string; taskId: string; title: string; botId: string }[]
 }
 
-/** notice: a message of a conversation, in a chat or thread that is one of its sides; its capsule opens it. */
+/** Where a round of a conversation, or work that was handed out, stands: one set of words on every client. */
+export type RoundState = 'waiting' | 'answered' | 'passed' | 'failed' | 'done' | 'stopped'
+
+/** notice: one round of a conversation, or work handed out, in a chat or thread that is a side of it: its capsule. */
 export interface ConversationLink {
-  id: string
-  /** The other side's name. */
+  /** The page it opens; null for work whose page is gone or never was. */
+  id: string | null
+  /** The other side's name; the title of handed out work. */
   name: string
-  /** queued | sent | completed | failed | cancelled */
-  status: string
-  /** The other side began it. */
-  incoming?: boolean
-  /** What it was when not just a message: a thread's question to its bot, or a task the bot handed out. */
-  lead?: 'asked' | 'handedOut'
+  /** The bot on this computer whose mark the other side shows (a thread's is its bot's). */
+  bot?: string
   /** The outside app whose thread the other side is. */
   app?: { label: string }
+  topic?: string | null
+  state?: RoundState
+  /** allow | auto | ask */
+  level?: string
+  /** Handed out work, not a talk. */
+  work?: boolean
+  /** It brought a conclusion or an outcome here: it lights the dot and stays out of the folded line. */
+  brought?: boolean
+  /** What came of it, when it has no page to open. */
+  words?: string
 }
 
-/** notice: what a conversation settled on, which its capsule says. `conversation` is empty for a report that came home alone. */
-export interface Conclusion {
-  conversation: string
-  from: string
-  /** Whose it is, as its card names them. */
-  to?: string | null
-  /** What it was about, when its side said. */
+/** notice: where a round of a page begins, as its divider says it. */
+export interface RoundInfo {
+  n: number
+  /** The rounds whose records it began with, oldest first. */
+  carries: { n: number; topic: string | null; state: RoundState | null }[]
   topic?: string | null
-  /** The words, cut short where the conversation's page has them all. */
+  state?: RoundState | null
+  level?: string
+  open?: boolean
+  /** A report opened it. */
+  work?: boolean
+}
+
+/** notice: what a side of a page handed on to its own chat or thread, where it did. */
+export interface Conclusion {
+  home: string
+  /** Its side, by name. */
+  to: string
+  topic?: string | null
   text: string
   level: string
-  /** The task it reports didn't finish. */
-  failed?: boolean
-}
-
-/** One side's conclusion of an exchange, on the message that exchange ended with. */
-export interface RoundReport {
-  /** `history`: kept here, never told to its side. */
-  delivery?: 'home' | 'history'
-  home: string
-  /** Its side, and the other one, by name. */
-  to?: string | null
-  from?: string | null
-  topic?: string | null
-  level?: string | null
-  text: string
-  /** The exchange: both sides' conclusions of one share it. */
-  through: number
-  failed?: boolean
   /** Long enough to fold. */
   foldable?: boolean
 }
@@ -749,11 +751,12 @@ export interface ToolLabel {
 }
 
 export interface EntryData {
-  conversationAnchor?: string
   conversation?: ConversationLink
+  /** The entry of its page a capsule opens at: its round's divider. */
+  conversationAnchor?: string
+  round?: RoundInfo
   conclusion?: Conclusion
   foldable?: boolean
-  reports?: RoundReport[]
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */

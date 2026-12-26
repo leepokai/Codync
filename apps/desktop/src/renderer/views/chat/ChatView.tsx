@@ -18,8 +18,7 @@ import { UpdateNeededCard } from '../UpdateNeededCard'
 import { buildChat, showingRoutineRuns, type ChatItem } from './chat-items'
 import { ChatLog } from './ChatLog'
 import { pairName } from './conversation-state'
-import { LedTo } from './ConclusionCards'
-import { ConversationCapsule, ConversationHeader, HeldCaption } from './ConversationCapsule'
+import { ConversationCapsule, ConversationHeader, HeldCaption, MoreTalks } from './ConversationCapsule'
 import { CallConversationView, CallLineRow } from '../call/CallRows'
 import { hidingCalls } from '@shared/calls'
 import { devServerSummary } from '@shared/dev-servers'
@@ -345,7 +344,6 @@ const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, 
     }
   }, [reveal])
   return (
-    <LedTo.Provider value={revealed}>
       <ChatLog
         items={all}
         fresh={() => chatOf(store.allEntries(botId))}
@@ -356,7 +354,6 @@ const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, 
         row={(item) => <Row item={item} chat={bot} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
         working={bot ? <WorkingTransition bot={bot} visible={live} steps={steps} /> : null}
       />
-    </LedTo.Provider>
   )
 })
 
@@ -365,7 +362,8 @@ function Row({ item, chat, onReply, onRewind, openRoutine, openAgent, openArtifa
     return <TimeSeparator date={item.date} />
   }
   if (item.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
-  if (item.kind === 'conversation') return <div className="chat-row notice"><ConversationCapsule owner={item.entry.botId} entries={item.entries} /></div>
+  if (item.kind === 'conversation') return <div className="chat-row notice"><ConversationCapsule owner={item.entry.botId} entry={item.entry} /></div>
+  if (item.kind === 'talks') return <div className="chat-row notice"><MoreTalks owner={item.entry.botId} entries={item.entries} /></div>
   const e = item.entry
   if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.entries.length : 1} open={() => openRoutine(e.data.routineId!)} />
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>

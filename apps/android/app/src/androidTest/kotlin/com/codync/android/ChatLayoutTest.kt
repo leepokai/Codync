@@ -21,21 +21,21 @@ import java.io.File
 class ChatLayoutTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun aRequestToAnotherBotIsOneLineThatLeadsToTheirConversation() {
+    @Test fun aRoundWithAnotherBotIsOneCapsuleThatNeverSaysWhatWasSaid() {
         assumeTrue(Build.PRODUCT.startsWith("sdk"))
         val store = previewStore()
         val dex = Bot("link-preview", "Dex"); val miles = Bot("miles-preview", "Miles")
         val both = Bot("conversation-preview", "Dex ⇄ Miles", kind = "group", members = listOf(dex.id, miles.id), conversation = BotConversation())
         val link = Entry("link", 1, dex.id, rev = 1, kind = "notice", createdAt = System.currentTimeMillis(), data = buildJsonObject {
             put("text", "Review the fix.")
-            put("conversation", buildJsonObject { put("id", both.id); put("name", miles.name); put("status", "sent") })
+            put("conversation", buildJsonObject { put("id", both.id); put("name", miles.name); put("bot", miles.id); put("topic", "The fix"); put("state", "waiting") })
         })
         val state = AppState(previewComputer, loading = false, selectedBot = dex.id, bots = listOf(dex, miles, both),
             connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct),
             historyEnd = mapOf(dex.id to HistoryEnd.Complete), entries = listOf(link))
         compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state, store, {}) } } }
         // The line reads as one label (its content description), like iOS's combined element.
-        compose.onNodeWithContentDescription("Messaged Miles Working").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Miles The fix Waiting").assertIsDisplayed()
         compose.onNode(hasText("Review the fix.", substring = true) or hasContentDescription("Review the fix.", substring = true)).assertDoesNotExist()
         if (InstrumentationRegistry.getArguments().getString("layoutSnapshots") == "true") {
             val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()

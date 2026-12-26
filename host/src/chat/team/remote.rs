@@ -123,14 +123,14 @@ pub(in crate::chat) fn look(hub: &Hub) {
             (Brings::Question, Went::Expired) => {
                 rounds::end(hub, &id, &End::failed(Reason::Expired, STAYED_AWAY));
             }
-            (Brings::Answer(question), _) => rounds::heard(hub, &[question], &[]),
+            (Brings::Answer(question), _) => rounds::heard(hub, &question),
         }
     }
     let old = now_ms() - AWAY_MS;
     for question in rounds::open_questions(hub) {
         if !question.waits() {
             if matches!(question.back, Back::Computer { .. }) && question.ended_at.is_some_and(|at| at <= old) {
-                rounds::heard(hub, &[question.id], &[]);
+                rounds::heard(hub, &question.id);
             }
         } else if leaves(&question) && question.asked_at <= old {
             if question.begun {
@@ -573,10 +573,10 @@ pub(super) async fn message(
     }
     let waits = if a_bot { "" } else { chat_waits(&question) };
     Ok(json!({
-        "requestId": id, "botId": address, "name": peer, "status": RequestStatus::Queued,
+        "requestId": id, "botId": address, "name": peer, "state": State::Waiting,
         // interface-text-ok: the bot that asked reads it
         "note": format!(
-            "{said} The reply comes back to you as a new turn where you asked: don't wait or poll for it.{waits}"
+            "{said} The reply comes back to you by itself: don't wait or poll for it.{waits}"
         ),
     }))
 }
@@ -640,17 +640,17 @@ pub(super) fn to_mailbox(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &Se
     let note = if to.kind == AgentKind::Cloud {
         let goes = super::cloud_mail::note(to);
         format!(
-            "{goes} If it answers, the reply comes back to you as a new turn where you asked: don't wait or poll for \
+            "{goes} If it answers, the reply comes back to you by itself: don't wait or poll for \
              it.{waits}"
         )
     } else {
         format!(
             "Left in that coding agent's inbox: it reads its mail itself, so an answer may take a while or not come. If \
-             it answers, the reply comes back to you as a new turn where you asked: don't wait or poll for it.{waits}"
+             it answers, the reply comes back to you by itself: don't wait or poll for it.{waits}"
         )
     };
     let to = super::cloud_mail::shown(to);
-    Ok(json!({"requestId": id, "botId": to, "status": RequestStatus::Queued, "note": note}))
+    Ok(json!({"requestId": id, "botId": to, "state": State::Waiting, "note": note}))
 }
 
 /// A session here answers `reply_to`: when that is a bot's request to it, the bot gets the answer
@@ -937,7 +937,9 @@ fn send_back(
             }
         }
         // It is there, or that computer won't ever take it.
-        rounds::heard(&hub, question.as_slice(), &[]);
+        if let Some(id) = &question {
+            rounds::heard(&hub, id);
+        }
     });
 }
 
@@ -953,7 +955,7 @@ async fn follow(hub: Weak<Hub>, to: Return, id: String, hops: u8, question: Opti
         let Ok(slot) = hub.network.slot(Some(&to.network)) else { return };
         let why = match slot.node.went(&id) {
             Some(Went::Refused(reason)) => Refused { computer: computer.clone(), reason }.to_string(),
-            Some(Went::Taken | Went::Expired) => return rounds::heard(&hub, question.as_slice(), &[]),
+            Some(Went::Taken | Went::Expired) => return question.iter().for_each(|id| rounds::heard(&hub, id)),
             // Taken back here, unless it went just now.
             None if !slot.node.reads_levels(computer) && slot.node.forget(&id) => too_old(computer),
             None => continue,
@@ -1032,7 +1034,7 @@ mod tests {
         rounds::stop(&hub, &question.page);
         assert_eq!(state(&hub, "q1"), (State::Failed, Some(Reason::Stopped)));
         let shown = hub.store.entry(&question.entry).expect("there").data;
-        assert_eq!(shown["request"]["status"], "cancelled");
+        assert_eq!(shown["request"]["state"], "stopped");
         assert!(!rounds::end(&hub, "q1", &End::Passed), "a late answer finds nothing to end");
     }
 

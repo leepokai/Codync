@@ -271,9 +271,8 @@ async fn stop_ends_a_round_and_the_work_it_handed_out_goes_on() {
     assert_eq!((&stopped["state"], &stopped["reason"]), (&json!("failed"), &json!("stopped")), "{stopped}");
 
     release(&host, &b);
-    hears(&host, &b, "Noted").await;
-    let concluded =
-        prompts(&host, &b).into_iter().find(|p| p.starts_with("<conclusion")).expect("its report came home");
+    hears(&host, &b, "Relayed: three nuggets").await;
+    let concluded = prompts(&host, &b).into_iter().find(|p| common::wakes(p)).expect("its report came home");
     assert!(concluded.contains("three nuggets"), "{concluded}");
     all_settled(&host).await;
     assert_eq!(finals(&host, &lead).await, ["Message queued", "Relayed: failed"], "nobody asks for it any more");
@@ -308,11 +307,41 @@ async fn a_fork_asks_a_session_on_about_its_answer_and_the_chat_that_asked_hears
     say(&host, &ada, &format!("DELEGATE {codex} Is it fixed?")).await;
     session_answers(&host, "Is it fixed?", "One is missing.").await;
     session_answers(&host, "Which one?", "The first.").await;
-    hears(&host, &ada, "Noted").await;
+    common::eventually("her chat hears", FLOW, async || prompts(&host, &ada).iter().any(|p| common::wakes(p))).await;
     all_settled(&host).await;
-    let heard: Vec<String> = prompts(&host, &ada).into_iter().filter(|p| p.starts_with("<conclusion")).collect();
+    let heard: Vec<String> = prompts(&host, &ada).into_iter().filter(|p| common::wakes(p)).collect();
     assert_eq!(heard.len(), 1, "{heard:#?}");
     assert!(heard[0].contains("One is missing.") && heard[0].contains("The first."), "{heard:#?}");
+}
+
+/// What a fork hands on is all its chat hears of a talk, never the other side's own words: with its next turn, whatever
+/// that is for, and once, also when the host died before it.
+#[tokio::test]
+async fn a_chat_reads_what_its_fork_handed_on_once_and_never_the_answer_itself() {
+    let mut host = Host::start().await;
+    let (lead, b) = (bot(&host, "Lead", "").await, bot(&host, "Bo", "").await);
+    script(&host, &b, &json!([{"when": "how many?", "say": "raw count 42"}]));
+    let hand_on = json!(["chat", "report_conclusion", {"text": "Enough of them.", "topic": "Stock"}]);
+    script(&host, &lead, &json!([{"when": "raw count 42", "calls": [hand_on]}]));
+    say(&host, &lead, &format!("DELEGATE {b} how many?")).await;
+    let waits = format!("SELECT data FROM records WHERE home = '{lead}' AND unread = 1");
+    common::eventually("it waits for a turn", FLOW, async || rows(&host, &waits).len() == 1).await;
+    all_settled(&host).await;
+
+    host.crash();
+    host.restart(|_| {}).await;
+    say(&host, &lead, "hello").await;
+    hears(&host, &lead, "reply: hello").await;
+    say(&host, &lead, "and again").await;
+    hears(&host, &lead, "reply: and again").await;
+    assert_eq!(rows(&host, &waits), [] as [Value; 0]);
+    let chat: Vec<String> = prompts(&host, &lead).into_iter().filter(|p| !p.contains("<group_chat")).collect();
+    assert!(!chat.iter().any(|p| common::wakes(p)), "nothing had to be read at once: {chat:#?}");
+    let read: Vec<&String> = chat.iter().filter(|p| p.contains("Enough of them.")).collect();
+    assert!(read.len() == 1 && read[0].contains("hello"), "{chat:#?}");
+    assert!(!chat.iter().any(|p| p.contains("raw count 42")), "{chat:#?}");
+    let shown = host.call("history", json!({"botId": lead})).await.to_string();
+    assert!(!shown.contains("raw count 42") && !shown.contains("Enough of them."), "{shown}");
 }
 
 /// What [`every_question_is_answered_after`] waits for: `chat` says `answer`.
@@ -336,8 +365,7 @@ async fn at_every_step(host: &Host) -> Vec<Awaits> {
     }
     hears(host, &page(host, &lead, &b).await, "then this").await;
     common::eventually("Bo 1 is at it", FLOW, async || prompts(host, &b).len() == 1).await;
-    awaits.push(Awaits { chat: lead.clone(), answer: "Relayed: one", holding: vec![b] });
-    awaits.push(Awaits { chat: lead, answer: "Relayed: reply: then this", holding: vec![] });
+    awaits.push(Awaits { chat: lead, answer: "Relayed: one\n\nreply: then this", holding: vec![b] });
 
     let (lead, b) = (bot(host, "Lead 2", "").await, bot(host, "Bo 2", "").await);
     let asking = json!({"when": "ask and go on", "calls": [asks(&b, "quick one")], "hold": true, "say": "went on"});
@@ -378,8 +406,8 @@ async fn at_every_step(host: &Host) -> Vec<Awaits> {
     common::eventually("Bo 5 is busy", FLOW, async || prompts(host, &b).len() == 1).await;
     say(host, &lead, &format!("DELEGATE {b} REPORT")).await;
     hears(host, &lead, "Relayed: Answer for the requesting bot").await;
-    let waits = "SELECT v FROM kv WHERE k LIKE 'conversation.conclusion.%'";
-    common::eventually("its conclusion waits", FLOW, async || rows(host, waits).len() == 1).await;
+    let waits = format!("SELECT data FROM records WHERE home = '{b}' AND unread = 1");
+    common::eventually("its conclusion waits", FLOW, async || rows(host, &waits).len() == 1).await;
     awaits.push(Awaits { chat: b.clone(), answer: "Noted", holding: vec![b] });
     awaits
 }
@@ -396,13 +424,16 @@ async fn every_question_is_answered_after(shims: &str, crash: bool) {
     for bot in awaits.iter().flat_map(|a| &a.holding) {
         release(&host, bot);
     }
-    for Awaits { chat, answer, .. } in &awaits {
-        hears(&host, chat, answer).await;
+    // The turn that goes on after a restart may bring it along with its own words.
+    let heard = async |awaited: &Awaits| {
+        finals(&host, &awaited.chat).await.iter().filter(|said| said.contains(awaited.answer)).count()
+    };
+    for awaited in &awaits {
+        common::eventually(awaited.answer, FLOW, async || heard(awaited).await > 0).await;
     }
     all_settled(&host).await;
-    for Awaits { chat, answer, .. } in &awaits {
-        let said = finals(&host, chat).await;
-        assert_eq!(said.iter().filter(|s| s == answer).count(), 1, "{said:?}");
+    for awaited in &awaits {
+        assert_eq!(heard(awaited).await, 1, "{:?}", finals(&host, &awaited.chat).await);
     }
     let refused = rows(&host, "SELECT data FROM entries WHERE kind = 'notice' AND data LIKE '%couldn''t answer here%'");
     assert!(refused.is_empty(), "a turn the next host takes up failed nobody: {refused:#?}");

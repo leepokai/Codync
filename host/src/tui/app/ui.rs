@@ -1,6 +1,6 @@
 //! The screen's state: panes, overlays and their forms, and where clicks land.
 
-use crate::analytics::reported::LevelPick;
+use crate::analytics::reported::{LevelPick, Unfolded};
 use crate::store::LimitKey;
 use ratatui::layout::Rect;
 use std::collections::BTreeMap;
@@ -648,8 +648,14 @@ pub enum Click {
     Composer,
     /// The working line: unfolds or folds the turn's steps.
     Steps,
-    /// A conversation's capsule, by the first entry of its run.
+    /// A conversation's capsule, by its entry.
     Capsule(String),
+    /// A line that stands for `count` rows it opens in place, by what `App::opened` has it under.
+    Fold {
+        id: String,
+        what: Unfolded,
+        count: usize,
+    },
     /// The thread whose question the chat's row tells of, by its bot and its task's id.
     ThreadAsk {
         bot: String,

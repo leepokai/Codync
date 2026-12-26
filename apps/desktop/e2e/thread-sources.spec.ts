@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, hostStore, openPage, sandbox, useEnglish, workAgent } from './sandbox.ts'
+import { api, attach, hostStore, openPage, openTalk, sandbox, useEnglish, workAgent } from './sandbox.ts'
 
 useEnglish()
 
@@ -99,9 +99,9 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     await expect(row).toHaveCount(0)
     await expect(page.locator('.transcript')).not.toContainText('Only here')
     await api(page, 'send', { botId, text: `ADD Keep redirect ${stamp}|CHATQ:Keep redirect?;` })
-    await expect(row).toContainText(`Keep redirect ${stamp}`)
-    await expect(row).toContainText('Done')
-    await expect(row.getByRole('img', { name: 'Working' })).toHaveCount(0)
+    // The work with its report. The question's talk brought the chat nothing, and folds away.
+    await expect(row).toHaveText([`Keep redirect ${stamp}· Done`], { timeout: 20_000 })
+    await expect(page.locator('.transcript .fold-line-toggle')).toHaveText('1 more talk')
     await page.screenshot({ path: test.info().outputPath('asked.png') })
     await row.click()
     // There the question is the thread's, under its own title; that leads on to the thread.
@@ -113,8 +113,8 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     await expect(talk).not.toContainText('A deleted bot')
     await page.screenshot({ path: test.info().outputPath('named.png') })
     await asker.click()
-    const incoming = page.getByRole('button', { name: `From ${name}`, exact: true })
-    await expect(incoming).toBeVisible()
+    const incoming = page.locator('.details-panel .thread-chat .conversation-capsule', { hasText: name }).first()
+    await expect(incoming).toHaveText(name)
     await incoming.click()
     await expect(page.locator('.details-panel .side-chat .transcript:visible')).toContainText('Keep redirect?')
   } finally {
@@ -143,14 +143,15 @@ test("a thread that asks another bot is named over its question in the bots' con
     await expect(thread).toContainText(title)
     await page.screenshot({ path: test.info().outputPath('asker.png') })
 
-    // From the other bot's chat too, where the thread isn't beside it.
+    // From the other bot's chat too, where the thread isn't beside it. Once answered, it has folded away there.
+    await expect(asked).toContainText('Answered', { timeout: 60_000 })
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: reviewer }).click()
-    await page.locator('.transcript .conversation-capsule', { hasText: title }).click()
+    await openTalk(page.locator('.transcript'), title, 'last')
     await thread.last().click()
     await expect(page.locator('.message.user', { hasText: title })).toBeVisible()
     // Its answer came as that conversation's capsule too, not as a quote.
-    await expect(page.locator('.transcript .conversation-capsule', { hasText: reviewer }).last()).toContainText(/From|2 messages with/)
+    await expect(page.locator('.transcript .conversation-capsule', { hasText: reviewer }).last()).toContainText('Answered')
     await expect(page.locator('.work-thread-quote')).toHaveCount(0)
   } finally {
     for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
@@ -179,7 +180,7 @@ test("what another thread or bot answers is their conversation's capsule, which 
     const ask = (to: string, text: string) => api(page, 'chatCall', { botId: asking.thread, name: 'send_message', arguments: { to, text } })
     const capsule = (name: string) => page.locator('.transcript .conversation-capsule', { hasText: name })
     // Each side answers from an agent process of its own, started for the question: 2 s, and past 20 s on a loaded Mac.
-    const answered = (name: string) => expect(capsule(name).last()).toContainText('2 messages with', { timeout: 60_000 })
+    const answered = (name: string) => expect(capsule(name).last()).toContainText('Answered', { timeout: 60_000 })
 
     await ask(`thread:${asked.id}`, 'what will you change?')
     await answered(sibling)
@@ -191,7 +192,7 @@ test("what another thread or bot answers is their conversation's capsule, which 
     await expect(page.locator('.work-thread-quote')).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('answered.png') })
 
-    // The words are there: the question it opens on, and the answer under it, once.
+    // The words are there: its round, the question it opens on, and the answer under it, once.
     const talk = page.locator('.details-panel .side-chat .transcript:visible')
     for (const [name, question, answer] of [
       [sibling, 'what will you change?', 'Heard thread: what will you change?'],
@@ -199,7 +200,7 @@ test("what another thread or bot answers is their conversation's capsule, which 
     ] as const) {
       await capsule(name).last().click()
       await expect(talk.getByText(question, { exact: true })).toBeInViewport()
-      await expect(talk.getByText(answer, { exact: true })).toHaveCount(1)
+      await expect(talk.locator('.message.agent').getByText(answer, { exact: true })).toHaveCount(1)
     }
   } finally {
     for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})

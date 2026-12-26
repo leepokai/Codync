@@ -364,7 +364,7 @@ async fn the_side_session_of_a_thread_an_app_didnt_start_answers_it() {
     let entries = host.call("threadEntries", json!({"botId": bot, "threadId": working["thread"], "limit": 50})).await;
     let entries = entries["entries"].as_array().expect("entries");
     let capsule = entries.iter().find(|e| e["data"]["conversation"]["name"] == "AppX").expect("a capsule");
-    assert_eq!(capsule["data"]["conversation"]["incoming"], true, "{capsule}");
+    assert_eq!(capsule["data"]["conversation"]["state"], "answered", "{capsule}");
     assert!(!entries.iter().any(|e| e["kind"] == "user" && e["data"]["mcp"]["client"] == client["id"]));
 
     // Once it ended it answers no more, and its own turn ran free to the end.
@@ -531,7 +531,7 @@ async fn a_host_restart_mid_held_turn_resumes_held_and_the_next_turn_runs_free()
 async fn question_rows(host: &Host, bot: &str) -> Vec<Value> {
     let history = host.call("history", json!({"botId": bot})).await;
     let entries = history["entries"].as_array().expect("entries is a list").iter();
-    entries.map(|e| e["data"]["conversation"].clone()).filter(|c| c["lead"] == "asked").collect()
+    entries.map(|e| e["data"]["conversation"].clone()).filter(|c| c["app"].is_object()).collect()
 }
 
 #[tokio::test]
@@ -570,7 +570,7 @@ async fn an_apps_thread_asks_the_chat_whose_side_is_held_to_the_app_and_the_chat
     let rows = question_rows(&host, &bot).await;
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["app"]["label"], "AppX", "{rows:?}");
-    assert_eq!(rows[0]["status"], "completed", "{rows:?}");
+    assert_eq!(rows[0]["state"], "answered", "{rows:?}");
     // The answer in the thread leads to the same conversation.
     let answer = told(&host, &bot, &done, "Chat: which database?").await;
     assert_eq!((&answer["conversation"]["id"], &answer["conversation"]["name"]), (&rows[0]["id"], &json!("Mika")));
@@ -664,7 +664,7 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
         let sides: Vec<Value> = prompts
             .lines()
             .map(json)
-            .filter(|p| p["text"].as_str().is_some_and(|t| !t.contains("<conclusion from=")))
+            .filter(|p| p["text"].as_str().is_some_and(|t| !t.contains("<record with=")))
             .map(|p| p["session"].clone())
             .collect();
         let modes = read("modes.jsonl");
@@ -748,8 +748,9 @@ async fn an_apps_thread_tells_a_bypass_thread_whose_side_session_alone_is_held()
     let asked = |t: &Value| t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains("Heard thread:"));
     task(&host, &bot, asks["taskId"].as_str().expect("a task id"), asked).await;
     std::fs::write(host.workspace(&bot).join("release-local"), "").expect("released");
-    let heard = |t: &Value| t["status"] == "done" && t["result"] == "Heard thread: what will you change?";
-    task(&host, &bot, &local, heard).await;
+    // The thread reads what its side handed it, and works on as free as before.
+    let done = task(&host, &bot, &local, |t| t["status"] == "done").await;
+    assert!(done["result"].as_str().unwrap_or_default().contains("Heard thread:"), "{done}");
     let side = session_modes(&host, &bot, "<thread_message");
     assert_eq!(side.last().map(String::as_str), Some("default"), "its side session held to the app's Ask: {side:?}");
     let own = session_modes(&host, &bot, "Local HOLD:local");
@@ -781,14 +782,13 @@ async fn a_rule_between_two_apps_closes_one_direction_and_its_answers() {
         host.call("setAccessRules", json!({"rows": rows})).await
     };
 
-    // No row: X's thread tells Y's, whose side session answers it at Ask; Y reads the conclusion once its own turn
-    // ends.
+    // No row: X's thread tells Y's, whose side session answers it at Ask.
     let theirs = launch(&token_y, "HOLD:first").await;
     task(&host, &bot, &id(&theirs), |t| t["status"] == "working").await;
     let asks = launch(&token_x, "PEERQ:AppY;").await;
     result(&asks, "Heard thread: what will you change?").await;
     std::fs::write(host.workspace(&bot).join("release-first"), "").expect("released");
-    result(&theirs, "Heard thread: what will you change?").await;
+    task(&host, &bot, &id(&theirs), |t| t["status"] == "done").await;
     let side = session_modes(&host, &bot, "<thread_message");
     assert_eq!(side.last().map(String::as_str), Some("default"), "Y's side session was held to Ask: {side:?}");
 
@@ -817,7 +817,7 @@ async fn a_rule_between_two_apps_closes_one_direction_and_its_answers() {
     let stop = host.refused("agentCall", call(&token_x, "thread_interrupt", theirs.clone())).await;
     assert!(stop.contains("mode_escalation_denied"), "{stop}");
     std::fs::write(host.workspace(&bot).join("release-second"), "").expect("released");
-    result(&theirs, "open this way").await;
+    task(&host, &bot, &id(&theirs), |t| t["status"] == "done").await;
 
     // Nor does X answer a card of Y's thread.
     let theirs = launch(&token_y, "ASK").await;

@@ -17,6 +17,9 @@ export const LIGHT_FILES = 3
 // The most changed lines of code (added + deleted) one pull request holds: docs/guides/after-code-change/splitting.md.
 export const SIZE_LIMIT = 1500
 
+// A file of unit tests, by its path alone.
+const UNIT_TESTS = /(\.test\.[cm]?[jt]sx?$|(^|\/|_)tests?\.rs$|\/src\/(.+\/)?tests\/[^/]+\.rs$|^host\/(crates\/[^/]+\/)?tests\/|Tests?\/[^/]+\.swift$|\/src\/(test|androidTest)\/)/
+
 // What a path is, first match wins. `full` names why it needs the full tier; `platforms: 'all'` adds Linux (Windows is CI's).
 // `specs: 'all'` reaches every view (the whole Playwright suite in the full tier, else the specs that name the path),
 // `'match'` the specs whose names match the path, `'none'` none.
@@ -46,7 +49,7 @@ export const RULES = [
     specs: 'all',
   },
   // The standard tier. Unit tests run with the code they test; they pick no app test of their own.
-  { area: 'unit-tests', test: /(\.test\.[cm]?[jt]sx?$|(^|\/|_)tests?\.rs$|\/src\/(.+\/)?tests\/[^/]+\.rs$|^host\/(crates\/[^/]+\/)?tests\/|Tests?\/[^/]+\.swift$|\/src\/(test|androidTest)\/)/ },
+  { area: 'unit-tests', test: UNIT_TESTS },
   { area: 'desktop-e2e', test: /^apps\/desktop\/e2e\/[^/]+\.spec\.ts$/, specs: 'self' },
   // The remote screen viewer, the layer it opens in (FadeLayer) and the stand-in screen helper its flow runs on.
   {
@@ -71,8 +74,9 @@ export const RULES = [
 ]
 // Files a tool writes or a translator fills: nobody reads their diff line by line.
 const GENERATED = /(^|\/)(package-lock\.json|Cargo\.lock|Package\.resolved|gradle\.lockfile|bun\.lock|project\.pbxproj)$|\/Languages\/|\/values[^/]*\/strings[^/]*\.xml$|^web\/public\/demo\/|(^|\/)fixtures\/|\.svg$/i
-// What the `docs` and `unit-tests` rules leave out: the user manual, the e2e suites, the Maestro flows, the tools' self-checks.
-const DOCS_AND_TESTS = /\.mdx$|^apps\/desktop\/e2e\/|^apps\/maestro\/|-test\.(mjs|py)$/
+// What the `docs` rule and UNIT_TESTS leave out: the user manual, the e2e suites, the Maestro flows, the tools' self-checks,
+// and the helpers and data in a folder of tests.
+const DOCS_AND_TESTS = /\.mdx$|^apps\/desktop\/e2e\/|^apps\/maestro\/|[-_]test\.(mjs|py)$|(^|\/)([^/]+-)?(tests?|Tests|testFixtures|test-support)\//
 const OTHER = { area: 'other', specs: 'all', phones: 'smoke' }
 
 // Words in a path that name no feature.
@@ -124,7 +128,9 @@ export const classify = (path) => {
  * makes a change fit; nor do generated files, translations and a version bump.
  */
 export const sizeOf = (files) => {
-  const code = files.filter((f) => !f.versionOnly && !GENERATED.test(f.path) && !DOCS_AND_TESTS.test(f.path) && !['docs', 'unit-tests'].includes(classify(f.path).area))
+  // By path, not by area: the first rule that matches a test file is often its folder's (`workers`, `wire`), not `unit-tests`.
+  const unread = (path) => [GENERATED, DOCS_AND_TESTS, UNIT_TESTS].some((r) => r.test(path)) || classify(path).area === 'docs'
+  const code = files.filter((f) => !f.versionOnly && !unread(f.path))
   const lines = code.reduce((n, f) => n + f.lines, 0)
   const largest = code.toSorted((a, b) => b.lines - a.lines).slice(0, 5).map((f) => `${f.path} (${f.lines})`)
   return { lines, limit: SIZE_LIMIT, over: lines > SIZE_LIMIT, largest }

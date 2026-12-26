@@ -18,11 +18,11 @@ description: Read before you write a change that may pass 1,500 lines of code, w
 
 ## The limit
 
-**1,500 changed lines of code, added and deleted together** (`SIZE_LIMIT` in `tools/after-code-change/plan.mjs`, counted by its `sizeOf()`). Of the 443 pull requests of ours merged into `dev` from 2026-12-14 to 12-26, half changed fewer than 120 such lines and nine in ten fewer than 1,140; 33 (7%) were over the limit, the largest at 14,000.
+**1,500 changed lines of code, added and deleted together** (`SIZE_LIMIT` in `tools/after-code-change/plan.mjs`, counted by its `sizeOf()`). Of the 459 pull requests of ours merged into `dev` from 2026-12-14 to 12-26, half changed at most 121 such lines and nine in ten at most 1,136; 35 (8%) were over the limit, the largest at 14,000.
 
 | Not counted | Why |
 | --- | --- |
-| Tests (unit, e2e, Maestro flows, the tools' self-checks) | A limit that counts them would be met by leaving them out. Tests inside a Rust source file do count: only whole files are told apart |
+| Tests (unit, e2e, Maestro flows, the tools' self-checks) wherever they are, and the helpers in a folder of tests | A limit that counts them would be met by leaving them out. Tests inside a Rust source file do count: only whole files are told apart |
 | `docs/`, the user manual, other Markdown (but not Markdown a program is built from) | The same |
 | Lock files, the Xcode project, language catalogs, fixtures, the site's built demo, SVGs | Written by a tool or a translator, not read line by line |
 | A version bump | Not part of the change |

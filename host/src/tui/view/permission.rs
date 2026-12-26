@@ -262,6 +262,10 @@ fn whole_request(out: &mut Built, app: &App, e: &Entry, b: &Bot, inner: usize) {
         let detail = if e.data["actionKind"].is_string() { tr(detail) } else { detail.into() };
         wrapped(out, &detail, t.secondary, "");
     }
+    // What the host says about it: that the agent didn't say which action of its script asks.
+    for line in e.data["note"].as_str().unwrap_or_default().lines() {
+        wrapped(out, &tr(line), t.text, "");
+    }
 }
 
 pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, width: usize) {
@@ -448,6 +452,10 @@ mod tests {
             "tool": {"title": "Tracker · Create issue"}, "input": {"title": "Relay test times out"}}));
         assert!(short.contains("title: Relay test times out"), "{short}");
         assert!(!short.contains("↑"), "a short one shows whole at a glance: {short}");
+
+        let script = card(json!({"status": "pending", "title": "execute", "arguments": {"code": "await run()"},
+            "options": [], "note": "First line.\nAnother."}));
+        assert!(["code: await run()", "First line.", "Another."].iter().all(|line| script.contains(line)), "{script}");
     }
 
     #[test]

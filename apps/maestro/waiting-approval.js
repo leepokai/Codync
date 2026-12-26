@@ -16,7 +16,7 @@ const api = (method, body) => {
 if (typeof CLEANUP !== 'undefined') {
   if (output.bot) api('deleteBot', { botId: output.bot.id })
 } else if (typeof SEND !== 'undefined') {
-  api('send', { botId: output.bot.id, text: 'go' })
+  api('send', { botId: output.bot.id, text: typeof TEXT === 'undefined' ? 'go' : TEXT })
 } else {
   const name = `Waiting approval ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {

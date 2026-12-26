@@ -52,6 +52,9 @@ mod queue;
 mod rebase;
 mod recall;
 mod rewind;
+mod script_call;
+pub(crate) use script_call::Scripts;
+pub use script_call::Told;
 mod session;
 mod side_turn;
 pub(crate) use side_turn::SideTurn;
@@ -203,6 +206,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        scripts: Scripts::default(),
         first_call: None,
         subagents: HashMap::new(),
         detached_before: None,
@@ -635,6 +639,8 @@ struct Actor {
     seg: Seg,
     #[handoff(durable)]
     tools: HashMap<String, String>,
+    #[handoff(derived = "not handed over: a card that lacks its script then says it doesn't show all of it")]
+    scripts: Scripts,
     /// The running turn's first model call, from an agent that tells each.
     #[handoff(derived = "not handed over: without it, a turn taken over shows nothing of its cache")]
     first_call: Option<codync_agent::events::ModelCall>,
@@ -1316,6 +1322,7 @@ for line in sys.stdin:
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
+            scripts: super::Scripts::default(),
             first_call: None,
             subagents: std::collections::HashMap::new(),
             detached_before: None,

@@ -12,6 +12,14 @@ use std::borrow::Cow;
 const SERVERS: [&str; 10] =
     ["chat", "team", "manage", "codync", "memory", "routines", "workflows", "connectors", "computer", "composio"];
 
+/// Codync's server and its tool in `action`, OpenCode's `<server>_<tool>`, the server as the agent knows it.
+pub fn own_server<'a>(action: &'a str, renamed: &'a Renamed) -> Option<(&'a str, &'a str)> {
+    SERVERS.into_iter().find_map(|server| {
+        let name = name_of(renamed, server);
+        Some((name, action.strip_prefix(name)?.strip_prefix('_')?))
+    })
+}
+
 /// How an agent writes a call of an MCP tool, when not as `mcp__<server>__<tool>`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spelling {

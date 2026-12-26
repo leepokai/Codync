@@ -1,7 +1,7 @@
 //! A request the agent sent the app (a permission, a question, …), answered once: by the app, or with what refuses it
 //! when the app drops it unanswered, so the agent never waits on a request no one holds.
 
-use super::{Failure, FailureKind, Writer};
+use super::{Failure, FailureKind, ScriptCall, Writer};
 use crate::events::ToolCall;
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -33,6 +33,12 @@ impl Request {
     /// Made on the runtime reading the agent.
     pub(super) fn new(id: Value, method: String, params: Value, writer: Weak<Writer>) -> Self {
         Self { id, method, params, writer, runtime: Handle::current(), answered: false }
+    }
+
+    /// Its JSON-RPC id, unlike any other request's that waits on the same agent process, and the same when the agent's
+    /// shim sends it again.
+    pub fn id(&self) -> &Value {
+        &self.id
     }
 
     pub fn method(&self) -> &str {
@@ -134,6 +140,8 @@ pub struct Permission {
     /// Why the adapter found no tool call for this approval to go on (`toolCall._meta.codync.unmatchedApproval`; Codync's
     /// Codex adapter only), so its card stands alone.
     pub unmatched: Option<UnmatchedApproval>,
+    /// The call it is about, when a script made it (OpenCode's Code Mode).
+    pub script: Option<ScriptCall>,
 }
 
 /// Why an approval went on no running tool call: the agent's request didn't name one, and none could be told apart.
@@ -178,6 +186,7 @@ impl Permission {
                 .map(|o| PermissionOption { id: text(o, "optionId"), name: text(o, "name"), kind: text(o, "kind") })
                 .collect(),
             unmatched: UnmatchedApproval::parse(&tool["_meta"]["codync"]["unmatchedApproval"]),
+            script: ScriptCall::parse(tool),
         }
     }
 

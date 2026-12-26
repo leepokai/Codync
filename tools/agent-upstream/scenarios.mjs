@@ -8,7 +8,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, put, SKILL, SKILL_WORD } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed, sleep } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
@@ -975,6 +975,73 @@ const mcpApproval = {
   },
 };
 
+/** OpenCode's Code Mode: each call a script makes asks by itself, on the script's own call (a row of opencode.md). Every
+ * card is about one of them, says which or that OpenCode doesn't, and its answer counts for that call alone: *Always
+ * allow* of an MCP tool still asks before the shell command after it. With `full_codemode` on, for its own tools too. */
+const SCRIPTS = {
+  // Settled, so a refused call doesn't end the script.
+  PAIR: 'const all = await Promise.allSettled([tools.demo.demo_echo({ text: "first" }), tools.demo.demo_echo({ text: "second" })]);\nreturn all.map((one) => one.value ?? "refused");',
+  FILES: 'await tools.write({ path: "made.txt", content: "made" });\nawait tools.edit({ path: "notes.txt", oldString: "alpha", newString: "beta" });\nreturn "changed";',
+  ALWAYS: 'await tools.demo.demo_echo({ text: "first" });\nawait tools.shell({ command: "printf two > two.txt" });\nreturn await tools.demo.demo_echo({ text: "third" });',
+};
+const scriptApproval = {
+  name: "script-approval",
+  agents: ["opencode"],
+  model: (request, { mark, after }) => doneWith(after) ?? toolCall(request, /^execute$/u, { code: SCRIPTS[mark.split("-").at(-1)] }),
+  async run(t, mark) {
+    const config = openCodeConfig(t.url, { ask: ["edit", "demo_*"], demo: t.home });
+    /** The script's cards, answered one after another with `kinds`; its reply and the bot's folder. */
+    const answered = async (script, kinds) => {
+      const bot = await t.bot();
+      writeFileSync(path.join(bot.cwd, "notes.txt"), "alpha\n");
+      // The MCP servers are up once a turn has run.
+      completed(await t.send(bot.id, "CODYNC-WARM: hello").done);
+      const sent = t.send(bot.id, `${mark}-${script}: run the script`);
+      const cards = [];
+      for (const kind of kinds) {
+        let card;
+        await t.until(async () => (card = (await t.history(bot.id)).find((e) => e.kind === "permission" && e.data.status === "pending" && !cards.some((c) => c.id === e.id))), `card ${cards.length + 1} of ${script}`);
+        cards.push(card);
+        await t.api("respondPermission", { entryId: card.id, optionId: card.data.options.find((o) => o.kind === kind).optionId });
+      }
+      const answer = await sent.done;
+      const entries = await t.history(bot.id);
+      completed(answer, entries);
+      const pressed = entries.filter((e) => e.kind === "permission" && e.data.status === "answered").length;
+      if (pressed !== kinds.length) throw new Error(`${script}: ${pressed} answered cards, not ${kinds.length}`);
+      return { cards: cards.map((c) => c.data), reply: answer.reply ?? "", cwd: bot.cwd };
+    };
+    /** How `card` says which call of `script` it is about: its `input`, or that OpenCode doesn't say. */
+    const says = (card, script, input) => {
+      if (card.note && card.arguments?.code === SCRIPTS[script]) return "unsaid";
+      const shown = JSON.stringify([card.command, card.arguments]);
+      if (!card.note && shown.includes(input) && !card.arguments?.code) return "said";
+      throw new Error(`a card of ${script} neither says ${input} nor that it isn't said: ${JSON.stringify(card)}`.slice(0, 900));
+    };
+    const pair = async () => {
+      const { cards, reply } = await answered("PAIR", ["allow_once", "reject_once"]);
+      if (!reply.includes('["echoed first","refused"]')) throw new Error(`allowed the first, refused the second: ${reply}`);
+      return [says(cards[0], "PAIR", "first"), says(cards[1], "PAIR", "second")];
+    };
+    try {
+      await t.restartHost({ OPENCODE_CONFIG_CONTENT: config });
+      const today = await pair();
+      await t.restartHost({ OPENCODE_CONFIG_CONTENT: config, OPENCODE_FLAGS: "full_codemode" });
+      const full = await pair();
+      const files = await answered("FILES", ["allow_once", "allow_once"]);
+      const changed = files.cards.map((card) => card.diffs.map((diff) => path.basename(diff.path)).join());
+      if (changed.join() !== "made.txt,notes.txt" || files.cards.some((card) => card.note)) throw new Error(`the changes on the cards: ${JSON.stringify(files.cards)}`.slice(0, 900));
+      const always = await answered("ALWAYS", ["allow_always", "reject_once"]).catch((e) => e);
+      if (always instanceof Error) throw new Error(`Always allow of the MCP tool let the command after it run unasked, or stopped it: ${always.message}`);
+      if (existsSync(path.join(always.cwd, "two.txt"))) throw new Error("the refused command ran");
+      const command = says(always.cards[1], "ALWAYS", "printf two");
+      return `MCP calls ${today}, with full_codemode ${full}; its command ${command}, its changes shown`;
+    } finally {
+      await t.restartHost();
+    }
+  },
+};
+
 /** On a test's host Codex gets the MCP servers Codync sends alone (`own_servers.rs`): the model is offered none of its
  * config's, and it starts, though one left out is in a file it doesn't load (a folder above the bot's). */
 const testHost = {
@@ -1210,6 +1277,7 @@ export const SCENARIOS = [
   mcp,
   mcpApproval,
   instructions,
+  scriptApproval,
   testHost,
   plan,
   warmPatch,

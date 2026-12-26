@@ -308,6 +308,9 @@ pub enum Event {
     /// An approval card stands alone: its agent didn't say which call it is about, and none could be told apart
     /// (`agent`, `reason`: `no_call`, `ambiguous`).
     ApprovalUnmatched,
+    /// A call a script made (OpenCode's Code Mode) asked for approval (`agent`, `told`: `call` / `change` / `action` /
+    /// `script`, how much of it the agent said).
+    ApprovalInScript,
     DecisionAsked,
     DecisionAnswered,
     /// The answer to a choice card waited for a turn of its own (`why`: `chat::decision::AnswerWait`).
@@ -1022,6 +1025,7 @@ impl Event {
             Self::PermissionAnswered => "permission_answered",
             Self::ApprovalCut => "approval_cut",
             Self::ApprovalUnmatched => "approval_unmatched",
+            Self::ApprovalInScript => "approval_in_script",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
             Self::DecisionAnswerWaited => "decision_answer_waited",

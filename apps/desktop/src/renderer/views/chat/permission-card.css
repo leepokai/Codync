@@ -56,6 +56,10 @@
 .permission-card-title {
   overflow-wrap: anywhere;
 }
+/* What the host says of a request, a line each. */
+.permission-card-note {
+  white-space: pre-line;
+}
 /* A request's arguments: name and value per row, the names in one column. */
 .param-rows {
   display: grid;

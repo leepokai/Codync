@@ -17,6 +17,25 @@ Rules: [README](README.md).
 | Its `plan` mode doesn't ask before shell commands: in a plan session 2.4.4 ran `touch touched.txt` without asking, so the mode alone doesn't keep it read only (2026-12-05) | None needed: plan threads and `/side` questions run only in the OS sandbox, which refuses the write whatever the mode allows | No issue opened yet | Its plan mode asks before every command |
 | Not a defect: its experimental `idle_compaction` (up to 2.6.6, gone since 2.6.7; off by default; `experimental.idle_compaction` or `OPENCODE_FLAGS`) is armed in its core runner at a turn's end, so it would compact an idle ACP session on its own, with the prompt and servers the session opened with (unverified by a run) | `host/crates/agent/src/idle_compaction.rs` (`keep_off`), `host/src/agent/idle_compaction.rs`: kept off for Codync's process (out of `OPENCODE_FLAGS`, `experimental.idle_compaction: false` merged into `OPENCODE_CONFIG_CONTENT`); the user's own value is read first and is the bot's *Compact while idle*, which Codync runs through OpenCode's `/compact` | none: by design | Keep while a version that has it may run: Codync compacts idle chats itself |
 
+## Code Mode approvals
+
+A script in Code Mode's `execute` calls MCP tools, and with `full_codemode` also `shell`, `read`, `edit` and `write`. Each call asks by itself. What the ACP request says (2.6.7, `packages/cli/src/acp/permission.ts`; the upstream check's `script-approval`, 2026-12-26):
+
+- **The script, not the call.** `toolCallId`, `name`, `title` (`execute`) and `rawInput` (`{code}`) are the script's, so the requests of two calls are the same but for their JSON-RPC id. They come one after another, the next once the last is answered. An `edit` or `write` also has its diff in `content`; a file read or a folder outside the project, its path in `locations`; a shell command or an MCP call, nothing.
+- **Always allow is the call's.** OpenCode saves the real action (an MCP tool, or a pattern of the shell command) for the project, not `execute`, so another action still asks. It just doesn't say which action that is.
+- **An answer can settle the next request too**: Reject refuses every call of the same message that waits, and Always allow lets the waiting ones it covers through. OpenCode still sends their requests, so a card shows whose answer changes nothing; it goes when the turn ends.
+
+Codync shows [what the agent says](../features/chat-messages/approval-cards.md#a-call-a-script-made). `host/crates/agent/src/acp/script_call.rs` reads both formats proposed for [anomalyco/opencode#67588](https://github.com/anomalyco/opencode/issues/67588), one function each; neither is merged (2026-12-26):
+
+| Proposal | The call |
+|---|---|
+| [#67581](https://github.com/anomalyco/opencode/pull/67581) | Beside the script's own fields: `_meta["opencode/codemode-permission"]` = `{requestID, action, input, mcp?: {server, tool}}`, and the same as text |
+| [#67595](https://github.com/anomalyco/opencode/pull/67595) | In their place: `toolCallId` is the request's own, `name` and `title` the action, `rawInput` its metadata, `_meta["opencode/parent-tool-call"]` the script's call |
+
+Neither says the command of a `shell` call: they send the permission's metadata, and shell's has none (its command is in `resources`, which ACP doesn't get). Codync's card then names the action and keeps the script and the note.
+
+`full_codemode` is off in releases and becomes the default for some models with [#75816](https://github.com/anomalyco/opencode/pull/75816) (open). `experimental.full_codemode` in OpenCode's config or `OPENCODE_FLAGS` turns it on or off. Drop `from_details` or `from_parent` once a release has the other, and the note once none of its requests lacks the call.
+
 ## Fork
 
 Checked 2026-11-15 for threads ([spikes](../archive/background-tasks-plan-2026-11-15.md#spikes)). OpenCode 1.19.5 (the installed `opencode acp`, model `opencode/big-pickle`; the registry's 2.3.0 was not on the computer and not tried) advertises `sessionCapabilities.fork: {}`, which the host reads (`host/crates/agent/src/acp/capabilities.rs`). `session/fork` from a second process, right after the first one's turn and while it still held the session, returned a new session that knew the chat; the original never saw what the fork was told after. The fork replays the chat's history as `session/update` before it answers (the host drops it, `drop_replay`). Cache: not shown. The fork's first turn read 1,792 of 82,200 input tokens from the cache, but so did the original's own second turn (1,792 of 82,381), while the fork's second read 82,176: on this free model the cache isn't hit reliably with or without a fork.

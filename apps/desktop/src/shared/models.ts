@@ -807,6 +807,9 @@ export interface EntryData {
   input?: Record<string, unknown>
   /** permission: the whole arguments, without what the card's command and changes already say (host 2.65.0+). */
   arguments?: Record<string, unknown>
+  /** permission: what the host says about the request, a line each, in English for the app to translate: that the agent
+   * didn't say which action of its script asks (host 2.66.0+). */
+  note?: string
   /** tool and permission: the agent's id for the call, so an approval finds the tool entry with what it returned. */
   toolCallId?: string
   /** tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the

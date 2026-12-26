@@ -32,7 +32,10 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "rm old-notes.txt"
     timeout: 20000
-- assertNotVisible: "The agent doesn't say which action in this script(.|\n)*"
+# The answered card above keeps its note, and a tall phone still shows it.
+- assertNotVisible:
+    text: "The agent doesn't say which action in this script(.|\n)*"
+    below: "rm old-notes.txt"
 - waitForAnimationToEnd
 - takeScreenshot: script-told
 - tapOn: "Reject"
@@ -45,13 +48,17 @@ onFlowComplete:
       SEND: "true"
       TEXT: "run the long script"
 - extendedWaitUntil:
-    visible: "The agent doesn't say which action in this script(.|\n)*"
+    visible: "Scroll to see all of it"
     timeout: 20000
-- assertVisible: "Scroll to see all of it"
+- assertVisible:
+    text: "The agent doesn't say which action in this script(.|\n)*"
+    below: "Scroll to see all of it"
 - assertNotVisible: "(.|\n)*doesn't show the whole script(.|\n)*"
 - waitForAnimationToEnd
 - takeScreenshot: script-long
-- tapOn: "Reject"
+- tapOn:
+    text: "Reject"
+    below: "Scroll to see all of it"
 - extendedWaitUntil:
     visible: "Answered: reject"
     timeout: 20000

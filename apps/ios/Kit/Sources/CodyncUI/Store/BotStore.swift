@@ -371,7 +371,7 @@ public final class BotStore {
     /// The first host that goes without a lead on request (`removeLead`).
     static let removeLeadHost = "2.66.0"
 
-    /// "Remove as lead agent" (`removeLead`) shows from host 2.66.0, the first that goes without a lead on request.
+    /// "Remove as lead agent" (`removeLead`) shows only on a host that has it.
     public var supportsLeadRemoval: Bool {
         hostSupported && hostVersion.map { !AppVersion.isBelow($0.version, Self.removeLeadHost) } ?? false
     }

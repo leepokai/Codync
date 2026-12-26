@@ -2,8 +2,7 @@
 # takes it away and leaves the computer without a lead, and Make lead agent is back. A computer has one lead, so run one
 # phone at a time (`--phones ios`, then `--phones android`). The phone must already be signed in and paired with the host
 # (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState
-# undoes that; the flow makes its own bot there and leaves
-# that computer without a lead:
+# undoes that; the flow makes its own bot there and leaves that computer without a lead:
 #   node tools/maestro-run.mjs --phones ios --flows lead-agent.yaml
 appId: com.pokai.Codync.ios.dev
 tags:

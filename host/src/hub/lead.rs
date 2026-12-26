@@ -25,12 +25,12 @@ impl Hub {
     pub(crate) fn remove_lead(&self, id: &str) -> Result<()> {
         let changed = {
             let _g = self.emit_lock.locked();
-            let mut cfg = self.live_bots()?.into_iter().find(|b| b.id == id).ok_or_else(|| anyhow!("unknown bot"))?;
-            if !cfg.lead {
+            let mut row = self.store.bot(id)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
+            if !row.config.lead {
                 return Ok(());
             }
-            cfg.lead = false;
-            self.save_roles(vec![cfg])?
+            row.config.lead = false;
+            self.save_roles(vec![row.config])?
         };
         self.emit_roles(&changed);
         Ok(())
@@ -42,13 +42,9 @@ impl Hub {
         }
     }
 
-    fn live_bots(&self) -> Result<Vec<BotConfig>> {
-        Ok(self.store.bots()?.into_iter().filter(|r| !r.deleted).map(|r| r.config).collect())
-    }
-
     /// Sets `id`'s lead flag and clears every other live bot's; returns the bots that changed. Under `emit_lock`.
     fn save_lead(&self, id: &str) -> Result<Vec<String>> {
-        let bots = self.live_bots()?;
+        let bots: Vec<BotConfig> = self.store.bots()?.into_iter().filter(|r| !r.deleted).map(|r| r.config).collect();
         let mut target = bots.iter().find(|b| b.id == id).cloned().ok_or_else(|| anyhow!("unknown bot"))?;
         if target.is_group() {
             bail!("a group can't be the lead");

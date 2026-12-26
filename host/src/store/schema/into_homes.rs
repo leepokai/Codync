@@ -5,6 +5,7 @@
 //! - what its words hold a round by is kept under the thread, not under its task;
 //! - the answers a thread was given are words passed on, as all that comes home is, which its task kept none of.
 
+use super::SAID;
 use super::into_rounds::{pairs, tasks};
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -13,8 +14,10 @@ use std::collections::HashMap;
 
 pub(super) fn migrate(tx: &Transaction<'_>) -> Result<()> {
     tx.execute(
-        "UPDATE entries SET data = json_set(json_remove(data, '$.botReply'), '$.relay', json('true'), '$.kept', 0)
-         WHERE instr(data, '\"botReply\"') > 0 AND json_valid(data) AND json_extract(data, '$.botReply') = 1",
+        &format!(
+            "UPDATE entries SET data = json_set(json_remove(data, '$.botReply'), '$.relay', json('true'), '$.kept', 0)
+             WHERE {SAID} AND json_valid(data) AND json_extract(data, '$.botReply') = 1"
+        ),
         [],
     )?;
     tx.execute("INSERT INTO kv(k, v) VALUES('schema', '25') ON CONFLICT(k) DO UPDATE SET v = '25'", [])?;

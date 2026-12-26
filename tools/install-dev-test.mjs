@@ -78,10 +78,10 @@ test('direct install checks the alternate SSH and SCP route before handing off t
   stub('bin/scp', 'event "scp $7"; echo ok >"$8"')
   stub('tools/install-dev.sh', 'event "install $*"; exit 11')
   const events = join(dir, 'events')
-  const run = (args, sshStatus = 0) => {
+  const run = (args, sshStatus = 0, installer = 'install-dev-direct.sh') => {
     writeFileSync(events, '')
     const env = { PATH: `${dir}/bin:${process.env.PATH}`, EVENTS: events, SSH_STATUS: String(sshStatus), TMPDIR: dir }
-    const result = spawnSync(join(dir, 'tools/install-dev-direct.sh'), args, { env, timeout: 10_000 })
+    const result = spawnSync(join(dir, 'tools', installer), args, { env, timeout: 10_000 })
     return [result.status, readFileSync(events, 'utf8').trim().split('\n')]
   }
   const check = ['ssh mac-mini-direct', 'scp mac-mini-direct:/etc/shells']
@@ -89,10 +89,7 @@ test('direct install checks the alternate SSH and SCP route before handing off t
   assert.deepEqual(run([]), [11, [...check, 'install --direct']])
   assert.deepEqual(run([], 55), [55, [check[0]]])
   assert.deepEqual(run(['--typo']), [2, ['']])
-  const env = { PATH: `${dir}/bin:${process.env.PATH}`, EVENTS: events, SSH_STATUS: '0', TMPDIR: dir }
-  writeFileSync(events, '')
-  assert.equal(spawnSync(join(dir, 'tools/install-dev-mac-mini.sh'), ['--check'], { env }).status, 0)
-  assert.equal(readFileSync(events, 'utf8'), 'ssh mac-mini\nscp mac-mini:/etc/shells\n')
+  assert.deepEqual(run(['--check'], 0, 'install-dev-mac-mini.sh'), [0, ['ssh mac-mini', 'scp mac-mini:/etc/shells']])
 })
 
 const installed = installDev()

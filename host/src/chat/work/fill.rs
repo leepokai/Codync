@@ -193,7 +193,7 @@ fn fill_in(main: &Path, new: &Path, path: &Path, stage: Stage) -> std::io::Resul
     let (above, name) = split(path)?;
     let to = folder_in(new, above, true)?;
     match stage {
-        Stage::Link => link(&main.join(path), &to, name, &new.join(path)),
+        Stage::Link => link(&main.join(path), true, &to, name, &new.join(path)),
         Stage::Include => {
             let home = dirs::home_dir().unwrap_or_default();
             let private = crate::sandbox::private_paths(&home).iter().map(|p| real(p)).collect();
@@ -232,7 +232,8 @@ impl Copying<'_> {
         }
         let kind = dir.symlink_metadata(name)?.file_type();
         if kind.is_symlink() {
-            return link(&leads_to(self.top, from, dir.read_link_contents(name)?), to, name, at);
+            let target = leads_to(self.top, from, dir.read_link_contents(name)?);
+            return link(&target, from.is_dir(), to, name, at);
         }
         if kind.is_file() {
             return copy_file(dir, to, name);
@@ -279,25 +280,58 @@ fn leads_to(top: &Path, from: &Path, target: PathBuf) -> PathBuf {
     if within { target } else { full }
 }
 
-/// Links `name` in the open folder `folder` (`_at` is its path) to `to`.
+/// Links `name` in the open folder `folder` (`_at` is its path) to `to`, a folder or not (`_to_folder`).
 #[cfg(unix)]
-fn link(to: &Path, folder: &Dir, name: &Path, _at: &Path) -> std::io::Result<()> {
+fn link(to: &Path, _to_folder: bool, folder: &Dir, name: &Path, _at: &Path) -> std::io::Result<()> {
     folder.symlink_contents(to, name)
 }
 
-/// Links `at` to `to`. Needs Developer Mode or the right to make links; without it, a failure counted like any other.
+/// Links `at` to `to`. A link to a folder is a kind of its own here: the caller says so (`to_folder`), since a relative
+/// `to` starts at the link, not at the host's working folder. Needs Developer Mode or the right to make links; without
+/// it, a failure counted like any other.
 #[cfg(windows)]
-fn link(to: &Path, _folder: &Dir, _name: &Path, at: &Path) -> std::io::Result<()> {
-    if to.is_dir() { std::os::windows::fs::symlink_dir(to, at) } else { std::os::windows::fs::symlink_file(to, at) }
+fn link(to: &Path, to_folder: bool, _folder: &Dir, _name: &Path, at: &Path) -> std::io::Result<()> {
+    if to_folder { std::os::windows::fs::symlink_dir(to, at) } else { std::os::windows::fs::symlink_file(to, at) }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
 
     #[test]
+    fn a_relative_link_to_a_folder_opens_as_a_folder_in_the_new_worktree() {
+        #[cfg(unix)]
+        use std::os::unix::fs::symlink as symlink_dir;
+        #[cfg(windows)]
+        use std::os::windows::fs::symlink_dir;
+        let base = std::env::temp_dir().join(format!("codync-fill-{}", uuid::Uuid::new_v4()));
+        let [main, new] = ["main", "new"].map(|name| base.join(name));
+        std::fs::create_dir_all(main.join("editor/themes")).expect("a folder");
+        std::fs::create_dir_all(&new).expect("a folder");
+        std::fs::write(main.join("editor/themes/dark"), "d").expect("a file");
+        match symlink_dir("themes", main.join("editor/current")) {
+            Ok(()) => {}
+            // Windows without Developer Mode or the right to make links (ERROR_PRIVILEGE_NOT_HELD).
+            Err(error) if cfg!(windows) && error.raw_os_error() == Some(1314) => {
+                let _ = std::fs::remove_dir_all(base);
+                return;
+            }
+            Err(error) => panic!("linked: {error}"),
+        }
+
+        let failed = place(&main, &new, &[PathBuf::from("editor")], &[], &main.join("info/exclude"));
+        assert!(failed.is_empty(), "{failed:?}");
+        let current = new.join("editor/current");
+        assert_eq!(std::fs::read_link(&current).expect("still a link"), PathBuf::from("themes"));
+        assert_eq!(std::fs::read_dir(&current).expect("opens as a folder").count(), 1);
+        assert_eq!(std::fs::read_to_string(current.join("dark")).expect("through the link"), "d");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn what_became_a_link_after_it_was_looked_at_is_not_followed() {
+        use std::os::unix::fs::symlink;
         let base = std::env::temp_dir().join(format!("codync-fill-{}", uuid::Uuid::new_v4()));
         let [main, new, outside] = ["main", "new", "outside"].map(|name| base.join(name));
         for dir in [&main, &new, &outside] {

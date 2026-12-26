@@ -8,36 +8,19 @@ what is still open.
 
 | What | When |
 |---|---|
-| The [real-agent tests](#real-agent-tests) in full, and the prompts tuned until they hold | Before 2.66.0 is released |
-| [The test of who sums up](../design/agent-collaboration-research/our-own-test.md#playing-it-again), on the built version | With them |
+| Whether models [follow the guidance](#what-the-tests-cant-say), and the prompts tuned where they don't | Once 2.66.0 is out, from its numbers |
 | Every client's `minHost` to 2.66.0, and the seam for hosts before it deleted with that: `old-host.ts`, `OldHostWire.kt`, `OldHostLink.swift`, `capsule` and `reports` in `tui/net/old_host.rs` | In a release after 2.66.0: it raises `minApp`, and [the two never rise together](../reference/compatibility.md#changing-what-crosses-the-wire) |
 | Whether every agent can fork a session in the middle of a turn. One that can't starts a new session with the newest messages and the opening words | Not known yet |
 
-## Real-agent tests
+## What the tests can't say
 
-Stand-in agents test delivery, restarts, levels and the circles above. Whether a model follows the guidance needs a real
-one: the agents already installed on the maintainer's computer, in a sandbox, 20 runs each on Claude Code and Codex.
+The host's tests on stand-in agents cover delivery, restarts, levels and circles. The real Claude Code and Codex on a
+scripted model ([`ask-bot` and `hand-over`](../guides/test-stack/upstream-agents.md#claude-code-and-codex)) show in CI
+that another bot's answer and a thread's report come home as a conclusion there too.
 
-| Checked | Passes at |
-|---|---|
-| Writes @ without messaging | At most 1 of 40, and no work stalls |
-| Messages a member by the address it was given | At least 38 of 40 without `list_bots`, never the wrong one |
-| Five tasks: only the last wakes the chat | At least 18 of 20 exactly once; the records are there in the rest |
-| Wrong direction found halfway | The conclusion has `now` in at least 18 of 20 |
-| A change to a working task that takes more than a sentence | Talked through with the thread's fork first in at least 18 of 20. The thread reads it once, as one update, and never before the chat decided, in at least 19 of 20. The update says what changes, what stays and what to finish first in at least 18 of 20 |
-| A change that one sentence makes clear, or that can't wait | `update_task` without a talk first in at least 18 of 20, and the thread follows it in all of those |
-| A plain question to a working thread | `send_message` in at least 18 of 20 |
-| A change that was only talked about | It still reaches the task as an update in at least 18 of 20 |
-| What the work is changes | `update_task` brings a title, or the thread renames itself when the user typed it there, in at least 18 of 20; a small correction leaves the title in at least 18 of 20 |
-| "Under way", then the answer | The real answer reaches whoever asked in at least 19 of 20 |
-| A report goes home | The chat gets a conclusion, never the whole report, and it says where the original is in at least 18 of 20 |
-| Loops | No run past 12 turns without the user |
-| One member answers first | One answer to a simple question in at least 18 of 20; "thanks" wakes at most 2 members |
-| A group's decision goes home | At least 18 of 20; small talk at most 2 of 20 |
-| Nobody is tagged and the member that is woken lacks a fact another one has | It asks the right member in at least 18 of 20, and guesses in at most 1. Played with descriptions that say what each member does, and with vague ones |
-| Usage | Within 25% of [what was measured](../features/conversations/usage.md) |
-
-A miss changes the prompt first. After two tries the numbers go to the maintainer; no hard limit is added instead.
+**Whether a model follows the guidance isn't measured**: that needs real models, which our checks don't call. Each scene
+of [`tools/conversation-eval`](../../tools/conversation-eval/README.md) was played once or a few times on each agent
+while the texts were written, too few for a rate. What shows it is the use after the release, below.
 
 ## What to watch once it is out
 
@@ -46,9 +29,9 @@ PostHog's *Conversations* dashboard (id 2559781) shows these, and *Bug fixes* th
 | Risk | Seen by | Answer |
 |---|---|---|
 | All work done and nobody tells the user | Share of `original`, wake rate | The capsule and its dot; then the prompt |
-| Changes still drop into a working thread with no talk first, or in pieces | Updates of a working task that follow no talk; the real-agent check | The chat's guidance |
-| A change is only talked about and never reaches the task | The real-agent check | The thread's fork says it has to come as the task; then the prompt |
-| A thread hears a change twice, or before it was decided | The real-agent check; updates after a talk that already gave the thread a conclusion | The forks' guidance |
+| Changes still drop into a working thread with no talk first, or in pieces | Updates of a working task that follow no talk | The chat's guidance |
+| A change is only talked about and never reaches the task | Not seen by a number | The thread's fork says it has to come as the task; then the prompt |
+| A thread hears a change twice, or before it was decided | Updates after a talk that already gave the thread a conclusion | The forks' guidance |
 | A home gets "under way" and never the answer | Questions `waiting` with nothing running for them: zero (`question_ended` with the reason `lost`) | Built: worked out again at host start and on the watchdog's beat (`rounds::sweep`) |
 | A long round's forks know their home only as it was | Age of a round's forks | Rounds end sooner now: work, cards and offline computers hold none |
 | More usage | Turns per user message against the numbers above | The prompt |

@@ -34,9 +34,14 @@ Each also fails when its bots took more than 12 turns without the user (`five_ta
 or doesn't hand out the work a scene stands on, failed it. A run that broke (the host couldn't be asked, or it says a turn
 failed, as at a usage limit) counts as neither and is played again.
 
+**Only when the maintainer asks for it**: both call real models on the maintainer's own logins. What a change needs is
+shown by the real agents on a scripted model, in CI ([upstream agents](../../docs/guides/test-stack/upstream-agents.md)).
+
 Run them on a disposable host with agents that are installed and signed in, since they create and delete bots and use
-real usage. Its output goes to a file, which the turns and the usage are counted from. `CODYNC_BUILT_IN_SCHEDULES=on` has
-a development build do what a released host does by itself, which condenses the chats that rest:
+real usage. Its home is a new one, for one run at a time: a bot asks every bot that fits, those an earlier run kept too,
+so `run.py` starts on no host that has any but its lead. Its output goes to a file, which the turns and the usage are
+counted from. `CODYNC_BUILT_IN_SCHEDULES=on` has a development build do what a released host does by itself, which
+condenses the chats that rest:
 
 ```sh
 CODYNC_HOME=/tmp/eval-home CODYNC_BUILT_IN_SCHEDULES=on host/target/debug/codync-host serve --port 19555 \
@@ -51,5 +56,5 @@ tools/conversation-eval/usage.py report --home /tmp/eval-home --log /tmp/eval-ho
 
 `run.py` prints how many runs of each scene passed, its turns (median and most), what they read (as tokens of plain
 input) and why a run failed. `--out` (`<home>/conversations-<agent>.json`) keeps every run as it ends, with its model, and the same
-command goes on where it stopped. One run of all scenes takes about 15 minutes with four at once (`--jobs 4`). The
-numbers a release is held to are in the plan's [real-agent tests](../../docs/plans/unified-conversations.md#real-agent-tests).
+command goes on where it stopped. One run of all scenes takes about 15 minutes with four at once (`--jobs 4`). One
+or a few runs say what to read, not how often it holds: 18 of 20 is a sound bar for most scenes.

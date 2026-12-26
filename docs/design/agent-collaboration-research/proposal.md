@@ -57,4 +57,4 @@ Considered instead:
 | 2. Records, 3. Threads and their work | None. One writer per task is what the research asks for |
 | 4. What comes back | None. Conclusions only is right for the home, as long as they say what was ruled out and how sure it is |
 | 5. Several recipients and groups | The table and the three points. The first is an exception to *one speaker at a time on a page* ([What stays different](../../features/conversations/why.md#what-stays-different)). |
-| 6. Release | [Our own test](our-own-test.md#playing-it-again) is played again on the built version, with the [real-agent tests](../../plans/unified-conversations.md#real-agent-tests) |
+| 6. Release | None. [Our own test](our-own-test.md#playing-it-again) can be played again on the built version when the maintainer asks: it calls real models |

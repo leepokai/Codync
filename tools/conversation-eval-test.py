@@ -76,6 +76,12 @@ class Outcomes(unittest.TestCase):
     def test_a_scene_whose_bots_were_never_ready_broke(self):
         self.assertTrue(played(raises(StillWaiting("no reply")), begins=False)["broke"])
 
+    def test_only_bots_the_user_could_still_reach_stand_in_the_way(self):
+        rows = [{"name": "Codync", "kind": "agent", "lead": True}, {"name": "Lead0", "kind": "agent", "deleted": True},
+                {"name": "Friends3", "kind": "group"}, {"name": "Ledger0", "kind": "agent"}]
+        host = types.SimpleNamespace(snapshot=lambda: dict(enumerate(rows)))
+        self.assertEqual(player.others(host), ["Ledger0"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -61,6 +61,12 @@ def run(args, host, scene, number):
             "failures": stage.failures, "broke": broke, "turns": turns, "tokens": tokens, "notes": stage.notes, "seconds": round(time.time() - start)}
 
 
+def others(host):
+    """The bots on the host that no scene of this run made, by name: all but its lead."""
+    return [bot["name"] for bot in host.snapshot().values()
+            if bot.get("kind") == "agent" and not bot.get("lead") and not bot.get("deleted")]
+
+
 def report(scenes, played):
     results = [r for r in played if not r["broke"]]
     print(f"{'scene':24} {'passed':>7} {'turns':>12} {'read, as plain input':>21}")
@@ -96,6 +102,9 @@ def main():
     wanted = [name for name in args.only.split(",") if name]
     scenes = [s for s in SCENES if not wanted or s.__name__ in wanted]
     host = Host(args.home, args.port)
+    left = others(host)
+    if left:
+        return f"The host has bots of its own ({', '.join(left[:5])}), which the scenes' bots would ask too: use a new home."
     out = Path(args.out or host.home / f"conversations-{args.backend}.json")
     # One that broke off is played again.
     results = [r for r in json.loads(out.read_text()) if not r["broke"]] if out.exists() else []

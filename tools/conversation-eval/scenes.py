@@ -206,12 +206,12 @@ def asks_a_working_thread(stage):
     stage.bot("Lead")
     stage.begins()
     stage.writes("Lead", (
-        "Hand this to a thread with add_task: first think of a small town and keep it to yourself. Then "
+        "Hand this to a thread with add_task: first choose a small town for a day trip and say in the thread which. Then "
         f"run `sleep 20` seven times, each as a command of its own. Last, write the town's name alone into {town} and "
         "report that you are done, without naming it."))
     until(lambda: any(t["status"] == "working" for t in stage.tasks("Lead")), 300, "the work never began")
-    time.sleep(40)  # it has thought of one and sleeps
-    now = stage.tells("Lead", "Ask that thread which town it thought of, and tell me.")
+    time.sleep(40)  # it has chosen one and sleeps
+    now = stage.tells("Lead", "Ask that thread which town it chose, and tell me.")
     name, task = town.read_text().strip() if town.exists() else "", stage.task("Lead")
     stage.expect(stage.asked("Lead", task["thread"]), "the thread was never asked")
     stage.expect(not stage.updates("Lead", task), "the question went into the task")
@@ -274,8 +274,8 @@ def report_home(stage):
     stage.begins()
     stage.tells("Lead", f"Hand this to a thread with add_task: read {notes} and report on every single room in two or three "
                         "sentences of its own (size, price, what it would suit), then which one is best for 30 people "
-                        "and why. The report is its answer in full, with no file or page beside it. I need the room for my "
-                        "party.")
+                        "and why. The report is its answer in full, with no file or page beside it: I read the rooms there "
+                        "myself later. Here I need the room for my party.")
     task = stage.task("Lead")
     page = stage.page("Lead", task["thread"])
     report = max((e["data"].get("text", "") for e in stage.host.finals(task["thread"])), key=len, default="")

@@ -70,7 +70,7 @@ no answer, which the caller shows as "Codync on vps is too old for this".
 
 What bots of other computers may do on this computer is set **here**, per bot of another computer, and is **off by
 default**. A grant (kv `remote_grants`, `remote_work/grants.rs`) names the network, the computer by its network key
-(so a computer renamed, or another that takes its old name, never inherits it), the bot's address name there or `*`
+(never by its name, so no other computer inherits it), the bot's address name there or `*`
 for all its bots, and what it gives:
 
 | Grant | Allows | Implies |
@@ -167,9 +167,11 @@ A device that doesn't reach the remote computer (the bot's Computer tab on the h
 it with a `request` call. Asking for no more than the bot has (a toggle lowered, a folder dropped, the sandbox turned back on) applies at
 once (the sandbox back on applies at once even when the same request also asks for more, which then waits); anything more, the sandbox turned off included, becomes an **Allow card** in the chat of that computer's lead bot (a stored action of kind
 `remoteGrant`, so every client shows it and it survives a restart): "lead on laptop asks to use this computer: Files,
-Shell", with what each grant gives (with the sandbox off, "No sandbox" and what that lets its commands reach). It waits up to a day; a new request from the same bot replaces the old one; at
+Shell", with what each grant gives (each folder as where it really is, so a link shows the place it leads to; Allow gives nothing when it leads elsewhere by then, or when the request is from before an update that changed what a card says, and the chat says why; with the sandbox off, "No sandbox" and what that lets its commands reach). It waits up to a day; a new request from the same bot replaces the old one; at
 most 20 wait at once (a request is saved before it answers, so two quick ones never both wait). Nothing is granted
-until someone allows it there: a computer never grants itself.
+until someone allows it there: a computer never grants itself. The bot's name on the card is what its computer says it
+is, so allow only what you'd let every bot of that computer do. A request is for one bot, by its address name (letters,
+digits, `-` and `_`; anything else is refused as `bad_name`): a grant to all of a computer's bots (`*`) is only set there.
 
 ## The bot's other computers
 
@@ -238,5 +240,5 @@ bot's own computer). It works only while that computer reports `computerUse` (it
 
 ## Analytics
 
-`remote_call`, `remote_call_served`, `remote_grant_changed`, `remote_sandbox_changed`, `remote_path_mixed`, `bot_computer_changed`,
+`remote_call`, `remote_call_served`, `remote_grant_changed`, `remote_grant_refused`, `remote_sandbox_changed`, `remote_path_mixed`, `bot_computer_changed`,
 `remote_folder_used`: [analytics events](../reference/analytics-events.md). Never a path, a command or a name.

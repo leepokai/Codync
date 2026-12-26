@@ -204,14 +204,24 @@ impl Roster {
         self.members.get(id).map_or_else(|| id.fmt_short().to_string(), |m| m.name.clone())
     }
 
-    /// `name`, or the first of `name-2`, `name-3`… no other computer has.
+    /// `name`, or the first of `name-2`, `name-3`… no other computer has or had: a rule on any member's computer may
+    /// still name one that was removed, and is about that computer, not the next one that asks for its name.
     pub fn free_name(&self, name: &str, for_id: &EndpointId) -> String {
-        let taken = |n: &str| self.find(n).is_some_and(|id| id != *for_id);
+        let had = |n: &str| {
+            self.log.iter().any(|s| match &s.change {
+                Change::Owner { id, name } | Change::Admit { id, name } => id != for_id && name.eq_ignore_ascii_case(n),
+                _ => false,
+            })
+        };
+        let taken = |n: &str| had(n) || self.find(n).is_some_and(|id| id != *for_id);
         if !taken(name) {
             return name.into();
         }
-        // One more number than there are members: one of them is free.
-        (2..=self.members.len() + 2).map(|n| format!("{name}-{n}")).find(|n| !taken(n)).expect("a number is free")
+        // One more number than there are names: one of them is free.
+        (2..=self.log.len() + self.members.len() + 2)
+            .map(|n| format!("{name}-{n}"))
+            .find(|n| !taken(n))
+            .expect("a number is free")
     }
 
     /// Takes in another member's copy: the entries that verify. Returns whether anything changed.

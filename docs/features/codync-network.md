@@ -45,8 +45,8 @@ The account's Codync Cloud computers are listed there too, with the same **Add t
 join on their own). A cloud computer takes `network*` calls only at itself, so the invite goes another way: this
 computer's host (`networkInviteCloud`, loopback only) makes it, seals it with the network's connector to the cloud
 computer's box key (`crypto::seal_invite`, bound to its computer id) and hands it to the Codync cloud
-(`POST /v1/host/network-invites`), which can't read it and only gives it to that computer in its
-`/v1/host/state` (`networkInvites`). The cloud computer opens it, joins (`remote::network_invites`), and says how it went
+(`POST /v1/host/network-invites`), which takes it only from the user's own computers, can't read it and only gives it to
+that computer in its `/v1/host/state` (`networkInvites`). The cloud computer opens it, joins (`remote::network_invites`), and says how it went
 (`POST /v1/host/network-invites/{id}`); the invite is dropped then (or once it expires after an hour), so the button
 works again. The invite is never logged.
 
@@ -73,8 +73,8 @@ and use it both ways, so a computer whose firewall lets in only what it started 
 letters, with any connector ([design](../design/codync-network.md#how-two-computers-reach-each-other)). A computer that moves to another network signs
 where it is again and tells the others, so it stays reachable without a restart. A computer's name defaults to its host
 name; a taken name gets a number (`laptop-2`), also when two admins admit the same name before their copies meet
-(the later admission gets the number, on every copy). No computer's name changes when another is removed; one
-admitted after a removal can take the freed name.
+(the later admission gets the number, on every copy). No computer's name changes when another is removed. A
+removed one's name counts as taken (`laptop` rejoins as `laptop-2`): [names](../design/codync-network.md#addresses).
 
 ## Several networks
 

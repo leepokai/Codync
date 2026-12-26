@@ -1321,6 +1321,70 @@ async fn a_remote_grants_sandbox_is_on_until_that_computer_turns_it_off() {
     assert_eq!(own["sandbox"], "on", "{grants}");
 }
 
+/// A removed computer's name stays its own: the next one that asks for it gets a number, and a name that isn't one
+/// (`*`, or one with a line break) joins nothing.
+#[tokio::test]
+async fn a_computer_joins_under_a_name_of_its_own_that_shows_whole() {
+    let (desk, laptop, next) = (Host::start().await, Host::start().await, Host::start().await);
+    desk.call("networkCreate", json!({"name": "desk", "connector": "private"})).await;
+    let invite = async || desk.call("networkInvite", json!({})).await["invite"].as_str().expect("invite").to_owned();
+    let join = |invite: String, name: &str| json!({"invite": invite, "name": name, "connector": "private"});
+    laptop.call("networkJoin", join(invite().await, "laptop")).await;
+    desk.call("networkRemove", json!({"computer": "laptop"})).await;
+
+    for name in ["*", "lap\ntop"] {
+        let why = next.refused("networkJoin", join(invite().await, name)).await;
+        assert!(why.contains("only characters that show"), "{name:?}: {why}");
+    }
+    assert_eq!(next.call("networkStatus", json!({})).await["joined"], false);
+
+    let joined = next.call("networkJoin", join(invite().await, "laptop")).await;
+    assert_eq!(joined["networks"][0]["computer"], "laptop-2", "{joined}");
+}
+
+/// A request for a folder that is a link: the card names the place it leads to, and Allow gives that place, or nothing
+/// once the link leads elsewhere.
+#[cfg(unix)]
+#[tokio::test]
+async fn allowing_a_linked_folder_gives_the_place_its_card_named_or_nothing() {
+    let (desk, laptop, reviewer, lead) = two_computers().await;
+    desk.call("setLead", json!({"botId": reviewer})).await;
+    let base = dunce::canonicalize(&desk.home).expect("real");
+    let (real, other, link) = (base.join("real"), base.join("other"), base.join("link"));
+    for dir in [&real, &other] {
+        std::fs::create_dir_all(dir).expect("made the folder");
+    }
+    let lead_to = |place: &std::path::Path| {
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(place, &link).expect("linked");
+    };
+    let ask = json!({"botId": lead, "computer": "desk", "on": true, "files": true, "folders": [link]});
+    let real_text = real.to_string_lossy().into_owned();
+
+    lead_to(&real);
+    laptop.call("setBotComputer", ask.clone()).await;
+    let card = desk.card().await;
+    let said = card["data"].to_string();
+    assert!(said.contains(&real_text) && !said.contains(&*link.to_string_lossy()), "{said}");
+
+    lead_to(&other);
+    desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    // Its card's chat says why nothing was given.
+    let refused = |e: &Value| e["kind"] == "notice" && e["data"].to_string().contains("leads somewhere else now");
+    desk.wait_for(&reviewer, refused).await;
+    let grants = desk.call("remoteGrants", json!({})).await;
+    assert_eq!(grants["grants"], json!([]), "nothing was given: {grants}");
+
+    lead_to(&real);
+    laptop.call("setBotComputer", ask).await;
+    let card = desk.card().await;
+    desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    common::eventually("the grant", Duration::from_secs(20), async || {
+        desk.call("remoteGrants", json!({})).await["grants"][0]["folders"] == json!([real_text])
+    })
+    .await;
+}
+
 /// The sandbox switch on a computer that runs the sandbox: on, a command of the bot's can't write outside its folder;
 /// off, it can; back on, the command left running without it stops. Unix shell commands (Windows: its own VM checks).
 #[cfg(unix)]

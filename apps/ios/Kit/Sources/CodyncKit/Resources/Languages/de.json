@@ -20,6 +20,8 @@
   "Apple": "Apple",
   "Applies to Usage in the app and in widgets.": "Gilt für die Nutzung in der App und in Widgets.",
   "Approved for an earlier install of Codync. Revoke it, then ask again.": "Zugelassen für eine frühere Installation von Codync. Widerrufen Sie es und fragen Sie dann erneut.",
+  "A folder in this request leads somewhere else now than the card said, so nothing was given. The bot has to ask again.": "Ein Ordner in dieser Anfrage führt jetzt woandershin, als die Karte angab, deshalb wurde nichts freigegeben. Der Bot muss erneut anfragen.",
+  "Codync was updated after this request was made, so nothing was given. The bot has to ask again.": "Codync wurde nach dieser Anfrage aktualisiert, deshalb wurde nichts freigegeben. Der Bot muss erneut anfragen.",
   "Ask again": "Erneut anfragen",
   "Ask for access": "Zugriff anfragen",
   "Ask one of your account's computers for access, or pair one with its code.": "Bitten Sie einen der Computer Ihres Kontos um Zugriff oder koppeln Sie einen mit dem zugehörigen Code.",

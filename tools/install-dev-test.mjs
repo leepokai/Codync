@@ -72,13 +72,13 @@ test('direct install checks the alternate SSH and SCP route before handing off t
   const dir = mkdtempSync(join(tmpdir(), 'codync-direct-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   for (const folder of ['bin', 'tools']) mkdirSync(join(dir, folder))
-  for (const name of ['install-dev-direct.sh', 'install-dev-mac-mini.sh']) copyFileSync(join(repo, 'tools', name), join(dir, 'tools', name))
+  for (const name of ['install-dev-hy-2.sh', 'install-dev-mac-mini.sh']) copyFileSync(join(repo, 'tools', name), join(dir, 'tools', name))
   const stub = (file, body) => writeFileSync(join(dir, file), `#!/bin/sh\n${LIB}${body}\n`, { mode: 0o755 })
   stub('bin/ssh', 'event "ssh $7"; exit "$SSH_STATUS"')
   stub('bin/scp', 'event "scp $7"; echo ok >"$8"')
   stub('tools/install-dev.sh', 'event "install $*"; exit 11')
   const events = join(dir, 'events')
-  const run = (args, sshStatus = 0, installer = 'install-dev-direct.sh') => {
+  const run = (args, sshStatus = 0, installer = 'install-dev-hy-2.sh') => {
     writeFileSync(events, '')
     const env = { PATH: `${dir}/bin:${process.env.PATH}`, EVENTS: events, SSH_STATUS: String(sshStatus), TMPDIR: dir }
     const result = spawnSync(join(dir, 'tools', installer), args, { env, timeout: 10_000 })

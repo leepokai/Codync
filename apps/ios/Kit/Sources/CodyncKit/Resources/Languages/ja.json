@@ -21,6 +21,7 @@
   "Applies to Usage in the app and in widgets.": "アプリとウィジェットでの使用に適用されます。",
   "Approved for an earlier install of Codync. Revoke it, then ask again.": "Codync の以前のインストールが承認されました。取り消してから、もう一度質問してください。",
   "A folder in this request leads somewhere else now than the card said, so nothing was given. The bot has to ask again.": "このリクエストのフォルダの行き先がカードの表示と変わったため、何も許可されていません。Bot からもう一度リクエストしてください。",
+  "Codync was updated after this request was made, so nothing was given. The bot has to ask again.": "このリクエストのあとに Codync が更新されたため、何も許可されていません。Bot からもう一度リクエストしてください。",
   "Ask again": "もう一度質問してください",
   "Ask for access": "アクセスを要求する",
   "Ask one of your account's computers for access, or pair one with its code.": "アカウントのコンピューターの 1 つにアクセスを要求するか、コンピューターの 1 つをそのコードとペアリングします。",

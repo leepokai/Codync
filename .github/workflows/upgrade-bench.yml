@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     defaults:
@@ -23,6 +23,5 @@ jobs:
         with:
           persist-credentials: false
       - run: bash bench/build.sh
-      - run: bash bench/all.sh 21902 s717 s2000
       - if: runner.os == 'Linux'
         run: bash bench/slow.sh

@@ -33,7 +33,7 @@ pub struct Reader {
     started: HashSet<String>,
     /// The context the main agent's latest model call sent, in tokens; none from a compaction until the next call.
     context: Option<u64>,
-    /// A compaction ended, and the next model call says what it left.
+    /// A compaction ended, here or before the session was reopened, and the next model call says what it left.
     measures: bool,
     /// Compactions reported so far, for the id of the one under way.
     compactions: u32,
@@ -67,8 +67,9 @@ impl Reader {
 
     /// A reader for a session whose transcript already holds `compactions` compactions, so the next one's id follows
     /// theirs (`claude-<n>`, as a replay of that transcript numbers them) instead of repeating one the client saw.
+    /// Its first model call is reported, as Codync reopens a session it compacted before that call.
     pub fn after(compactions: u32) -> Self {
-        Self { compactions, ..Self::default() }
+        Self { compactions, measures: compactions > 0, ..Self::default() }
     }
 
     /// The record for one line, already parsed as JSON.

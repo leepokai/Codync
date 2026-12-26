@@ -606,10 +606,15 @@ fn claudes_first_model_call_after_a_compaction_says_what_it_left() {
         let events = reader.read(json!({"type": "stream_event", "event": start})).events;
         events.into_iter().filter_map(|e| if let Event::Usage(u) = e { u.used } else { None }).collect::<Vec<_>>()
     };
-    assert!(call(&mut reader, 169_000).is_empty());
+    assert_eq!(call(&mut reader, 169_000), [0; 0]);
     reader.read(json!({"type": "system", "subtype": "compact_boundary"}));
     assert_eq!(call(&mut reader, 154_000), [154_000]);
-    assert!(call(&mut reader, 160_000).is_empty(), "the rest is told as the turn ends");
+    assert_eq!(call(&mut reader, 160_000), [0; 0], "the rest is told as the turn ends");
+
+    // Codync stops Claude Code after a compaction of its own: the reopened session's first call says it.
+    let mut reopened = claude::Reader::after(1);
+    assert_eq!(call(&mut reopened, 50_000), [50_000]);
+    assert_eq!(call(&mut reopened, 110_000), [0; 0]);
 }
 
 #[test]

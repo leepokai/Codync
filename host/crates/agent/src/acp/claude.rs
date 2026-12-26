@@ -63,7 +63,12 @@ const MIN_COMPACT_WINDOW: u64 = 100_000;
 
 /// Claude Code compacts this far under its `autoCompactWindow`, keeping the room for its reply (by its code; 200k
 /// compacted at 169k, 300k at 269k in #1626).
-pub const COMPACT_ROOM: u64 = 33_000;
+const COMPACT_ROOM: u64 = 33_000;
+
+/// How far under a size of `tokens` Claude Code compacts; none for one [`set_compact_window`] doesn't give it.
+pub fn compact_room(tokens: u64) -> Option<u64> {
+    (tokens >= MIN_COMPACT_WINDOW).then_some(COMPACT_ROOM)
+}
 
 /// Whether a turn's `error` is Claude Code giving up because its context filled up again right after each compaction.
 pub fn compaction_thrashed(error: &str) -> bool {
@@ -75,7 +80,7 @@ pub fn compaction_thrashed(error: &str) -> bool {
 /// of the sources before it); one larger than the model's window is held to it. Under Claude Code's minimum it is
 /// left out, and Claude Code keeps the user's.
 pub fn set_compact_window(settings: &mut Value, tokens: u64) {
-    if tokens >= MIN_COMPACT_WINDOW {
+    if compact_room(tokens).is_some() {
         settings["autoCompactWindow"] = tokens.into();
     }
 }

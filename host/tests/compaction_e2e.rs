@@ -98,6 +98,42 @@ async fn a_size_too_small_for_what_a_summary_leaves_is_raised_and_named_when_cla
     assert_eq!(shown["compaction"], 200_000, "the user's choice stays as they set it");
 }
 
+/// Claude Code tells its window only as a turn ends: a size raised in a session's first turn waits for it, as the window
+/// may hold no larger one.
+#[tokio::test]
+async fn a_size_is_raised_once_the_window_is_known_to_hold_a_larger_one() {
+    let host = Host::start().await;
+    let raised = async |window: u64| {
+        let bot = host.fixture_bot("New", "instructions_agent.py", "claude").await;
+        host.call("updateBot", json!({"id": bot, "compaction": 200_000})).await;
+        host.reply(&bot, "COMPACT_NOW USAGE 154000 SIZE 0").await;
+        assert!(!says_raised(&host, &bot).await, "the window isn't known yet");
+        host.reply(&bot, &format!("USAGE 160000 SIZE {window}")).await;
+        host.reply(&bot, "go on").await;
+        says_raised(&host, &bot).await
+    };
+    assert!(!raised(200_000).await, "200k is all this window holds");
+    assert!(raised(1_000_000).await);
+}
+
+/// Claude Code takes no size under 100k, so its own compactions don't come from one.
+#[tokio::test]
+async fn a_size_claude_code_does_not_take_is_never_raised() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Small", "instructions_agent.py", "claude").await;
+    host.call("updateBot", json!({"id": bot, "compaction": 50_000})).await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    host.reply(&bot, "COMPACT_NOW USAGE 30000 SIZE 1000000").await;
+    host.reply(&bot, "go on").await;
+    assert!(!says_raised(&host, &bot).await);
+    assert!(host.requests(&bot, "session/load").is_empty(), "the agent isn't started again");
+}
+
+/// Whether the chat says that its size was raised.
+async fn says_raised(host: &Host, bot: &str) -> bool {
+    host.call("history", json!({"botId": bot})).await.to_string().contains("A summary still left about")
+}
+
 /// A gateway's Responses stream announces itself before the model answers, so the adapter reports zero use; an agent
 /// that never reports compactions must not have that zero read as one (issue #496).
 #[tokio::test]
@@ -474,7 +510,12 @@ fn minutes_ago(minutes: u64) -> u128 {
 /// A turn that leaves `used` tokens in use, then `minutes` with nobody there: once the host has recorded the turn, its
 /// end is moved back in that record.
 async fn left_alone(host: &Host, bot: &str, used: u64, minutes: u64) {
-    host.reply(bot, &format!("USAGE {used} SIZE 1000000")).await;
+    left_alone_after(host, bot, &format!("USAGE {used} SIZE 1000000"), used, minutes).await;
+}
+
+/// [`left_alone`], after the message `text`.
+async fn left_alone_after(host: &Host, bot: &str, text: &str, used: u64, minutes: u64) {
+    host.reply(bot, text).await;
     common::eventually("the turn is recorded", Duration::from_secs(10), async || {
         let c = conversation(&host.home, bot);
         c["used"] == used && c["lastTurn"].as_u64().is_some_and(|at| u128::from(at) > minutes_ago(1))
@@ -540,6 +581,22 @@ async fn an_idle_chat_is_compacted_once_at_the_users_own_time_and_size() {
     left_alone(&host, &bot, 30_000, 600).await;
     reaches_agent(&host, &bot, "much later").await;
     assert_eq!(compactions(&host, &bot), 1, "{:?}", host.prompts(&bot));
+}
+
+/// The agent is due to start again with a larger size, which the compaction's own start brings: it doesn't hold it.
+#[tokio::test]
+async fn an_idle_chat_whose_size_was_raised_is_still_compacted() {
+    let host = host_with_its_clock().await;
+    let bot = claude_bot(&host, "instructions_agent.py", "claude").await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &bot).await;
+    let settings = json!({"id": bot, "compaction": 200_000, "idleCompactionAfter": 120, "idleCompactionSize": 80_000});
+    host.call("updateBot", settings).await;
+
+    left_alone_after(&host, &bot, "COMPACT_NOW USAGE 154000 SIZE 1000000", 154_000, 130).await;
+    assert!(says_raised(&host, &bot).await);
+    common::eventually("the idle chat is compacted", Duration::from_secs(20), async || compactions(&host, &bot) == 1)
+        .await;
 }
 
 /// The recommended time follows the most exact source there is: what the provider's pages say until a turn of the chat

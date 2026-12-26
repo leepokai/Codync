@@ -10,13 +10,13 @@ use super::background_tasks::own_turn_wait;
 use super::cache_ttl::Turn;
 use super::fallback::context_window;
 use super::rebase::Rebase;
-use super::{Actor, Adapter, Conn, Done, NoticeStyle, Queued};
+use super::{Actor, Adapter, Conn, Done, FreeRestart, NoticeStyle, Queued};
 use crate::agent::fallback::login;
 use crate::analytics::{CompactionFailure, RebaseCause};
 use crate::chat::{context, handoff, memory};
 use crate::store::{BotConfig, EntryKind, Store, now_ms};
 use codync_agent::acp::StopReason;
-use codync_agent::acp::claude::COMPACT_ROOM;
+use codync_agent::acp::claude::compact_room;
 use codync_agent::events::{Compaction, CompactionState};
 use codync_mem::compaction::{self as rules, Cache, Conversation, Decision, Threshold};
 use serde_json::{Value, json};
@@ -242,9 +242,11 @@ impl Actor {
             return;
         }
         let mut c = self.conversation(sid);
-        // What a compaction left is known now: by its turn's end the context has filled up again.
-        let left = c.left(used);
-        if left {
+        // What a compaction left is known now: by its turn's end the context has filled up again. The window, without
+        // which no size is raised, comes only at that end in a session's first turn.
+        let news = c.left(used) || (c.after.is_some() && c.size != size);
+        if news {
+            c.size = size;
             self.raise_compact_size(&mut c);
         }
         // A turn's readings are recorded as it ends (`after_turn`); at rest nothing else would.
@@ -252,7 +254,7 @@ impl Actor {
         if at_rest {
             c.usage(used, size);
         }
-        if at_rest || left {
+        if at_rest || news {
             self.save_conversation(sid, &c);
         }
     }
@@ -262,8 +264,8 @@ impl Actor {
     /// turn brings.
     fn raise_compact_size(&mut self, c: &mut Conversation) {
         let Some(chosen) = agent_compact_at(&self.cfg).filter(|_| self.adapter() == Adapter::Claude) else { return };
-        let Some(raised) = c.raise(chosen, COMPACT_ROOM) else { return };
-        self.restart_when_free = true;
+        let Some(raised) = compact_room(c.agent_size(chosen)).and_then(|room| c.raise(chosen, room)) else { return };
+        self.restart_when_free.get_or_insert(FreeRestart::LargerSize);
         crate::analytics::compact_size_raised(&self.hub, &self.cfg.backend, chosen, raised);
         let (left, chosen, raised) = (thousands(c.after.unwrap_or_default()), thousands(chosen), thousands(raised));
         let text = format!(
@@ -286,11 +288,12 @@ impl Actor {
             Err(error) if codync_agent::acp::claude::compaction_thrashed(&error.to_string()) => error,
             done => return done,
         };
-        let sized = agent_compact_at(&self.cfg);
+        let raised = self.turn_session.as_deref().and_then(|sid| self.raised_size(sid));
+        // One too small to be given to Claude Code isn't why.
+        let sized = agent_compact_at(&self.cfg).filter(|chosen| compact_room(raised.unwrap_or(*chosen)).is_some());
         let reason = if sized.is_some() { CompactionFailure::SizeTooSmall } else { CompactionFailure::Thrashing };
         crate::analytics::context_compaction_failed(&self.hub, &self.cfg.backend, reason);
         let Some(chosen) = sized else { return Err(error) };
-        let raised = self.turn_session.as_deref().and_then(|sid| self.raised_size(sid));
         let chosen = thousands(chosen);
         Err(error.context(match raised.map(thousands) {
             Some(raised) => format!(

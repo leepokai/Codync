@@ -112,14 +112,14 @@ impl Conversation {
 
     /// Raises the size an agent compacts at by itself, `room` tokens before it, where the last compaction left the
     /// context above 60% of that: it would summarize again every few calls and get nowhere. The new size, if there is a
-    /// larger one in the window.
+    /// larger one in the window; none while the window isn't known.
     pub fn raise(&mut self, chosen: u64, room: u64) -> Option<u64> {
         let (after, size) = (self.after?, self.agent_size(chosen));
-        if after * 100 < size.saturating_sub(room) * THRASH_PERCENT {
+        if self.size == 0 || after * 100 < size.saturating_sub(room) * THRASH_PERCENT {
             return None;
         }
         let needed = (after * 100 / THRASH_PERCENT + room).div_ceil(threshold::STEP) * threshold::STEP;
-        let raised = if self.size > 0 { needed.min(self.size) } else { needed };
+        let raised = needed.min(self.size);
         if raised <= size {
             return None;
         }
@@ -395,6 +395,8 @@ mod tests {
         let mut small = Conversation { size: 200_000, ..left(154_000) };
         assert_eq!(small.raise(200_000, 33_000), None, "no larger size in this window");
         assert_eq!(small.agent_size(200_000), 200_000);
+        let mut unknown = Conversation { size: 0, ..left(154_000) };
+        assert_eq!(unknown.raise(200_000, 33_000), None, "the window isn't known yet");
     }
 
     #[test]

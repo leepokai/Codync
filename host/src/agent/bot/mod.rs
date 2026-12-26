@@ -239,7 +239,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         refusal_mentions_limit: false,
         end_turn_mentions_limit: false,
         restart_before_turn: false,
-        restart_when_free: false,
+        restart_when_free: None,
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
@@ -271,6 +271,15 @@ pub(crate) enum Instructions {
 /// Which adapter answered `initialize`, where Codync treats it apart from the others (Codex's `/compact` keep-list is
 /// in `CODEX_CONFIG`).
 pub(crate) use codync_agent::acp::Adapter;
+
+/// Why the agent starts again before the next turn that finds no work of its own in the background.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FreeRestart {
+    /// It was taken over from the last host (`adopt`), which set it up; no rebase runs on it before that.
+    Adopted,
+    /// Its session gets a larger size to compact at (`raise_compact_size`); a rebase starts it again with that too.
+    LargerSize,
+}
 
 /// Whether a turn checks that Codync's MCP servers still run under the agent: OpenCode 2.x drops them from its
 /// sessions once it has been idle a while (#508, `Actor::servers_dropped`).
@@ -775,10 +784,9 @@ struct Actor {
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_before_turn: bool,
     /// As `restart_before_turn`, unless the agent runs work in the background then, which a restart would end; the
-    /// turn after checks again. Set when the agent was taken over from the last host (`adopt`), which set it up, and
-    /// when its session gets a larger size to compact at (`raise_compact_size`).
+    /// turn after checks again.
     #[handoff(derived = "set as the agent is taken over")]
-    restart_when_free: bool,
+    restart_when_free: Option<FreeRestart>,
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_after_turn: bool,
@@ -1370,7 +1378,7 @@ for line in sys.stdin:
             refusal_mentions_limit: false,
             end_turn_mentions_limit: false,
             restart_before_turn: false,
-            restart_when_free: false,
+            restart_when_free: None,
             restart_after_turn: false,
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),

@@ -48,8 +48,8 @@ impl Startup {
     }
 
     /// This host, on computer `computer` and up since `since`, brings the database of the one before up to date.
-    pub fn upgrading(&self, computer: &str, since: Instant) {
-        let _ = self.1.set(Upgrade { since, computer: computer.to_owned() });
+    pub fn upgrading(&self, computer: String, since: Instant) {
+        let _ = self.1.set(Upgrade { since, computer });
     }
 
     /// What an updater reads of a host whose upgrade takes long. The desktop app (`?app=true`) waits for `starting`.
@@ -112,7 +112,7 @@ mod tests {
     async fn an_updater_hears_from_a_host_whose_upgrade_takes_long() {
         let health = async |since: Instant, query: &str| {
             let startup = Startup::default();
-            startup.upgrading("mac", since);
+            startup.upgrading("mac".to_owned(), since);
             let url = serve(&startup).await;
             reqwest::get(format!("{url}/health{query}")).await.expect("an answer")
         };

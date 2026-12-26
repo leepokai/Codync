@@ -691,7 +691,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let (store, host_id, token) = open_store()?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;
     // The port is this host's now, so no older host still reads or writes what this takes over.
-    let upgraded = upgrade(&store, || startup.upgrading(&identity.computer_id(), up_since))?;
+    let upgraded = upgrade(&store, || startup.upgrading(identity.computer_id(), up_since))?;
     write_token_file(&token)?;
     let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
     // Looked up now, so the first client already reads the real answer.

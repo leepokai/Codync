@@ -347,8 +347,9 @@ pub(crate) fn prepare(
         }
     }
     // They skip a missing readable folder too: made now, so a file sent while the agent runs is in its reach.
-    let uploads = crate::chat::uploads::data_root(&cfg.id);
-    std::fs::create_dir_all(&uploads).with_context(|| format!("creating {}", uploads.display()))?;
+    for uploads in policy::sent_files(cfg) {
+        std::fs::create_dir_all(&uploads).with_context(|| format!("creating {}", uploads.display()))?;
+    }
     // An outside app's thread writes its folder: the refusal is about folders the agent writes besides it.
     if let Some(reason) = launch_refusal(&cfg.cwd, &policy::writable_roots(&cfg.backend, env)) {
         bail!("The sandbox can't hold the agent here ({reason}), so it didn't start.");

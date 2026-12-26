@@ -186,8 +186,7 @@ pub(crate) fn build(
     // A plan thread reads its bot's memory and its own folder (a thread's worktree is in the data folder).
     policy.readable.push(PathBuf::from(&cfg.cwd));
     policy.readable.push(data.join("bots").join(cfg.owner()));
-    // The files sent to this thread, not another's.
-    policy.readable.push(crate::chat::uploads::data_root(&cfg.id));
+    policy.readable.extend(sent_files(cfg));
     policy.readable.push(crate::chat::memory::files::folder(None));
     let cwd = PathBuf::from(&cfg.cwd);
     policy.readable.extend(git_dir(&cwd));
@@ -203,6 +202,14 @@ pub(crate) fn build(
         Profile::Off | Profile::PlanReadOnly | Profile::SideReadOnly => {}
     }
     policy
+}
+
+/// Where the files `cfg`'s prompts name are: those sent to this thread, and for a bot's chat in a group those sent to
+/// that group; never another thread's or group's.
+pub(super) fn sent_files(cfg: &BotConfig) -> impl Iterator<Item = PathBuf> {
+    std::iter::once(cfg.id.as_str())
+        .chain(crate::chat::group::chats::group_id(&cfg.id))
+        .map(crate::chat::uploads::data_root)
 }
 
 /// Opens `folder` for writing in `policy`, and the `.git` its commits go to (a worktree's is a file, its common one
@@ -447,6 +454,18 @@ mod tests {
             assert!(!policy.writable.contains(&own), "{profile:?}: it only reads them");
             assert!(!policy.readable.iter().any(|r| other.starts_with(r)), "{profile:?}: another thread's stay hidden");
         }
+    }
+
+    #[test]
+    fn a_bots_chat_in_a_group_reads_the_files_sent_to_that_group_and_no_other() {
+        let id = crate::chat::group::chats::id("group-1", "bot-1");
+        let mut cfg = crate::chat::calls::context::tests::bot(&id, "Mika", "/Users/me/project");
+        cfg.thread_of = Some("bot-1".into());
+        let [own, other] = ["group-1", "group-2"].map(crate::chat::uploads::data_root);
+        let policy = build(Profile::Bot, &cfg, &[], None, &[]);
+        assert!(policy.readable.contains(&own), "the files sent to its group");
+        assert!(!policy.writable.contains(&own), "it only reads them");
+        assert!(!policy.readable.iter().any(|r| other.starts_with(r)), "another group's stay hidden");
     }
 
     #[test]

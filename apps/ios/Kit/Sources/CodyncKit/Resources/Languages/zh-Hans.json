@@ -430,6 +430,7 @@
   "Manage computers": "管理电脑",
   "Model": "模型",
   "This agent doesn't advertise a model list. Leave Default or enter a model ID.": "这个 agent 没有提供模型列表。留着「默认」，或自己填一个模型 ID。",
+  "Pick a model to switch to {name}.": "选一个模型，就会切换到 {name}。",
   "Changing the model starts a new agent session. Chat history is kept.": "更换模型会新开一个 agent 会话。聊天记录会保留。",
   "Loading available models": "正在加载可用模型",
   "Notes": "笔记",

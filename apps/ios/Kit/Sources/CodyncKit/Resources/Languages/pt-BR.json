@@ -430,6 +430,7 @@
   "Manage computers": "Gerenciar computadores",
   "Model": "Modelo",
   "This agent doesn't advertise a model list. Leave Default or enter a model ID.": "Este agente não disponibiliza uma lista de modelos. Deixe em Padrão ou digite o ID de um modelo.",
+  "Pick a model to switch to {name}.": "Escolha um modelo para mudar para {name}.",
   "Changing the model starts a new agent session. Chat history is kept.": "Alterar o modelo inicia uma nova sessão do agente. O histórico da conversa é mantido.",
   "Loading available models": "Carregando modelos disponíveis",
   "Notes": "Notas",

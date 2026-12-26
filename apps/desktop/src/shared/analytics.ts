@@ -234,6 +234,9 @@ export type AnalyticsEvent =
   /** A row of a text field's right-click menu was picked: which, never the text. `failed`: the field was gone, or the
    * dictionary refused the word. */
   | { event: 'text_menu_used'; action: TextMenuAction; outcome: 'done' | 'failed' }
+  /** Another agent's or login's models were looked at in a conversation's model panel: one was picked, or the panel closed
+   * without a change (#1605: looking alone used to switch). */
+  | { event: 'agent_browsed'; outcome: 'picked' | 'left' }
   /** Linux: the spelling dictionary's download failed (its first failure), or worked on a later try. */
   | { event: 'spelling_dictionary_download'; outcome: 'failed' | 'recovered' }
   /** The message box over an artifact opened out of its button, or folded back into it: what did that, and whether it held

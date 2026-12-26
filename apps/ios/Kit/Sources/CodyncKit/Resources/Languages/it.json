@@ -200,6 +200,7 @@
   "Cancel request": "Annulla richiesta",
   "Cannot read this image.": "Impossibile leggere questa immagine.",
   "Changes are made on a computer: in Codync's settings there, or with codync-host network.": "Le modifiche si fanno su un computer: lì nelle impostazioni di Codync, oppure con codync-host network.",
+  "Pick a model to switch to {name}.": "Scegli un modello per passare a {name}.",
   "Changing the model starts a new agent session. Chat history is kept.": "Cambiare il modello avvia una nuova sessione dell'agente. La cronologia della chat viene conservata.",
   "Character": "Personaggio",
   "Chat": "Chat",

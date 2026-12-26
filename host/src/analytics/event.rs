@@ -782,6 +782,8 @@ pub enum Event {
     MessageCopied,
     /// A row of a desktop text field's right-click menu was picked (#846).
     TextMenuUsed,
+    /// Another agent's models were looked at in a conversation's model panel, and one was picked or not (#1605).
+    AgentBrowsed,
     SpellingDictionaryDownload,
     /// The message box over an artifact opened out of its button on the desktop, or folded back into it.
     ArtifactBoxToggled,
@@ -1246,6 +1248,7 @@ impl Event {
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",
             Self::TextMenuUsed => "text_menu_used",
+            Self::AgentBrowsed => "agent_browsed",
             Self::SpellingDictionaryDownload => "spelling_dictionary_download",
             Self::ArtifactBoxToggled => "artifact_box_toggled",
             Self::PanelSplit => "panel_split",

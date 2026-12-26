@@ -112,6 +112,8 @@ import Testing
     #expect(try json(.detailsPageOutOfView) == "{}")
     #expect(AnalyticsEvent.detailsPageOutOfView.name == "details_page_out_of_view")
     #expect(try json(.chatScrollUndone) == "{}")
+    #expect(try json(.agentBrowsed(.left)) == #"{"outcome":"left"}"#)
+    #expect(AnalyticsEvent.agentBrowsed(.left).name == "agent_browsed")
     #expect(AnalyticsEvent.chatScrollUndone.name == "chat_scroll_undone")
     #expect(AnalyticsEvent.imagePreviewAction(.zoom, from: .viewer).name == "image_preview_action")
     #expect(try json(.connectorDetailOpened(.chat, state: .needsRuntime)) == #"{"from":"chat","state":"needs_runtime"}"#)

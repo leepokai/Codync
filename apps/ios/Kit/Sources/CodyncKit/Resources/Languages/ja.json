@@ -430,6 +430,7 @@
   "Manage computers": "コンピュータの管理",
   "Model": "モデル",
   "This agent doesn't advertise a model list. Leave Default or enter a model ID.": "このエージェントはモデル リストを宣伝しません。デフォルトのままにするか、モデル ID を入力します。",
+  "Pick a model to switch to {name}.": "モデルを選ぶと {name} に切り替わります。",
   "Changing the model starts a new agent session. Chat history is kept.": "モデルを変更すると、新しいエージェント セッションが開始されます。チャット履歴は保存されます。",
   "Loading available models": "利用可能なモデルをロードしています",
   "Notes": "メモ",

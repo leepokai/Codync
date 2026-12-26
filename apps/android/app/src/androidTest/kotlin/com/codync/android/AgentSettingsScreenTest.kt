@@ -44,6 +44,24 @@ class AgentSettingsScreenTest {
         assertEquals("host-model", selected)
     }
 
+    @Test fun anotherAgentIsOnlyLookedAtUntilOneOfItsModelsIsPicked() {
+        val picks = mutableListOf<Pair<Login, String?>>()
+        val seats = listOf(LoginSeat(Login("codex"), "Codex"), LoginSeat(Login("opencode"), "OpenCode"))
+        compose.setContent { Hosted {
+            ModelPanel(online, store, "codex", null, null, emptyMap(), { _, _ -> error("the running agent's model changed") }, fast = null, setFast = null,
+                bot = null, seats = seats, pickModel = { login, model -> picks += login to model.id },
+                load = listing { AgentModels(listOf(AgentModel("$it-model", "$it model"))) })
+        } }
+        compose.waitUntil { showing("codex model") }
+        compose.onNodeWithText("Codex").performClick()
+        compose.onNodeWithText("OpenCode").performClick()
+        compose.waitUntil { showing("opencode model") }
+        compose.onNodeWithText("Pick a model to switch to OpenCode.").assertIsDisplayed()
+        assertEquals("looking switches nothing", emptyList<Pair<Login, String?>>(), picks)
+        compose.onNodeWithText("opencode model").performClick()
+        assertEquals(listOf<Pair<Login, String?>>(Login("opencode") to "opencode-model"), picks)
+    }
+
     @Test fun aLateCancelledModelDiscoveryCannotReplaceAnotherAgentsCatalog() {
         var backend by mutableStateOf("old")
         val started = AtomicBoolean(false); val returned = AtomicBoolean(false)

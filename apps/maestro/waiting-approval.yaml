@@ -45,6 +45,8 @@ onFlowComplete:
       BOT: "${output.bot.name}"
 # Answered, with the reply read in its open chat, it leaves the badge.
 - tapOn: "${output.bot.name}.*"
+# The chat slides in first.
+- waitForAnimationToEnd
 - tapOn: "Reject"
 - assertNotVisible: "Allow"
 - assertVisible: "Reject"

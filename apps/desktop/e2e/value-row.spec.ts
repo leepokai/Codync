@@ -12,10 +12,14 @@ const drawn = () => [...document.querySelectorAll('.e2e-value-row .value-row')].
     const text = range.getBoundingClientRect()
     // An ellipsis cuts the text at its box.
     const right = element.classList.contains('truncate') ? element.getBoundingClientRect().right : text.right
-    return { left: text.left, right }
+    return { left: text.left, right, top: text.top, bottom: text.bottom }
   }
   const label = [...row.firstElementChild!.children].map(box)
-  return { labelRight: Math.max(...label.map((l) => l.right)), value: box(row.querySelector('.value-row-text')!), rowRight: row.getBoundingClientRect().right }
+  return {
+    label: { right: Math.max(...label.map((l) => l.right)), bottom: Math.max(...label.map((l) => l.bottom)) },
+    value: box(row.querySelector('.value-row-text')!),
+    rowRight: row.getBoundingClientRect().right,
+  }
 })
 
 /** How many lines a text takes: its element is one box however often the text wraps. */
@@ -46,7 +50,8 @@ for (const width of [520, 360]) {
       await expect(rows).toHaveCount(5)
       await expect(rows.first()).toContainText(path)
       for (const row of await page.evaluate(drawn)) {
-        expect(row.labelRight).toBeLessThanOrEqual(row.value.left)
+        // Beside its label, or on the lines under it where that leaves too little room.
+        if (row.value.top < row.label.bottom - 0.5) expect(row.label.right).toBeLessThanOrEqual(row.value.left)
         expect(row.value.right).toBeLessThanOrEqual(row.rowRight + 0.5)
       }
       // The button after a cut path keeps its place and size, and the label its line.

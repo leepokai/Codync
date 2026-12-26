@@ -101,8 +101,9 @@ impl Event {
             }),
             "compaction_update" => Self::Compaction(Compaction {
                 id: u["compactionId"].as_str().unwrap_or_default().to_owned(),
-                done: u["status"] == "completed",
+                state: CompactionState::parse(u["status"].as_str()),
                 summary: Some(content_text(&u["summary"])).filter(|s| !s.trim().is_empty()),
+                error: crate::acp::text(&u["error"]),
             }),
             "config_option_update" => Self::ConfigOptions(u.clone()),
             "current_mode_update" => Self::ModeChanged { mode: u["currentModeId"].as_str().map(str::to_owned) },
@@ -252,14 +253,45 @@ pub struct ModelCall {
     pub cached_for: Option<Duration>,
 }
 
-/// A compaction of a session's context, under way or done.
+/// A compaction of a session's context.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Compaction {
     pub id: String,
-    pub done: bool,
+    pub state: CompactionState,
     /// The summary the context became, when the agent says it (Claude's adapter, once done).
     pub summary: Option<String>,
+    /// Why it failed, when the agent says it.
+    pub error: Option<String>,
+}
+
+/// How far a compaction is (ACP's `CompactionStatus`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CompactionState {
+    #[default]
+    Running,
+    Done,
+    /// It failed or was cancelled: the context is as it was.
+    Failed,
+}
+
+impl CompactionState {
+    pub(crate) fn parse(status: Option<&str>) -> Self {
+        match status {
+            Some("completed") => Self::Done,
+            Some("failed" | "cancelled") => Self::Failed,
+            _ => Self::Running,
+        }
+    }
+
+    /// ACP's word for it.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "in_progress",
+            Self::Done => "completed",
+            Self::Failed => "failed",
+        }
+    }
 }
 
 /// A `/` command the agent offers, as it names it.

@@ -2,15 +2,16 @@
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use super::super::app::{App, Bot, Click, Entry, Item, Kind, Status, group};
-use super::super::l10n::{fill, tr};
+use super::super::app::{App, Bot, Click, Entry, Item, Kind, Status, Talks};
+use super::super::l10n::{fill, keys, tr};
 use super::super::md::{self, truncate, width as w};
 use super::avatar::{Mood, large};
 use super::buffer::u;
 use super::chat::with_bg;
-use super::conversation::capsule;
+use super::conversation::{asks, capsule, led_to_it, more_talks};
 use super::permission::{background_line, chosen_line, decided_line, decision_card, permission_card};
 use super::roster::plain;
 use super::style::{bot_color, spin, theme};
@@ -32,6 +33,21 @@ pub(super) struct Built {
     pub(super) sends_now: Option<String>,
 }
 
+impl Built {
+    /// Says over the rest that older messages load.
+    pub(super) fn say_older_load(&mut self, width: usize) {
+        let says = Span::styled(format!("↑ {}", tr("Loading earlier messages")), theme().dim);
+        let mut says = md::wrap(&[says], width, &[Span::raw(" ")], &[Span::raw("   ")]);
+        says.push(Line::default());
+        let by = says.len();
+        self.lines.splice(0..0, says);
+        let buttons = self.buttons.iter_mut().map(|(line, ..)| line);
+        let messages = self.messages.iter_mut().flat_map(|(_, from, to)| [from, to]);
+        let texts = self.texts.iter_mut().flat_map(|(from, to)| [from, to]);
+        buttons.chain(messages).chain(texts).for_each(|line| *line += by);
+    }
+}
+
 /// A folder trust card's line (`market::folder_trust`): what it asks, then the keys that answer it, or its answer.
 fn folder_trust_line(e: &Entry) -> Option<String> {
     let request = &e.data["connectionRequest"];
@@ -39,7 +55,7 @@ fn folder_trust_line(e: &Entry) -> Option<String> {
         return None;
     }
     let state = match request["status"].as_str() {
-        Some("pending") => format!("y {} · n {}", tr("trusts"), tr("not now")),
+        Some("pending") => keys("y trust · n not now"),
         Some("ready") => tr("Trusted").into_owned(),
         Some("declined") => tr("Not trusted").into_owned(),
         other => other.unwrap_or_default().to_owned(),
@@ -79,16 +95,15 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
         intro(&mut out, app, b, width);
         return out;
     }
-    if !app.history_complete(&b.id) {
-        out.lines.push(Line::from(Span::styled(" ↑ older messages load when you scroll up", t.dim)));
-    }
     // A bot's messages arrive whole (Grok Bot's `send_message`); what it writes along the way isn't shown.
-    for item in group(&entries, super::super::routine_runs::shown()) {
+    for item in app.chat_items(&b.id) {
         match item {
             Item::Entry(e) => {
                 entry_lines(&mut out, app, b, e, width);
             }
-            Item::Conversation(run) => capsule(&mut out, app, &b.id, &b.id, &run, width),
+            Item::Conversation(e) => capsule(&mut out, app, &b.id, e, width),
+            Item::Talks(talks) => more_talks(&mut out, talks, width),
+            Item::Steps(line) => led_to_it(&mut out, app, &line, width),
             Item::Runs { last, count } => {
                 gap(&mut out);
                 notice_line(&mut out, format!("{} ({count})", last.notice_text()), width);
@@ -98,19 +113,28 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     // A turn in flight: who's on it and what they're doing.
     // A message doesn't end the turn: the bot may send several.
     if app.shows_activity(b) {
-        super::activity::activity(&mut out, app, b, &entries, width, super::super::details::enabled());
+        let shows = if b.answering.is_empty() { super::activity::activity } else { super::activity::answering };
+        shows(&mut out, app, b, &entries, width, super::super::details::enabled());
     } else if let Some(group) = b.away().filter(|_| b.busy()) {
         // Busy in a group it's in.
         let place = app.author_name(Some(group));
         gap(&mut out);
         let line = if b.status == Status::NeedsYou {
-            Span::styled(format!(" ◆ Needs you in {place} · ! opens it"), t.amber)
+            Span::styled(format!(" ◆ {} · {place} · {}", tr("Needs you"), keys("! open")), t.amber)
         } else {
-            Span::styled(format!(" {} Working in {place}", spin(app)), t.secondary)
+            let line = fill(&tr("Working · {title}"), &[("title", &place)]);
+            Span::styled(format!(" {} {line}", spin(app)), t.secondary)
         };
         out.lines.push(Line::from(line));
     }
     out
+}
+
+/// Who of a group answers the user.
+pub(super) fn who_answers() -> Cow<'static, str> {
+    tr(
+        "The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.",
+    )
 }
 
 /// An empty chat: who this is and how it works.
@@ -131,14 +155,13 @@ fn intro(out: &mut Built, app: &App, b: &Bot, width: usize) {
     let (meta, hello) = if b.group {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
         (
-            format!("group · {}", names.join(", ")),
-            "Everyone answers in turn unless you @mention someone. Each bot works in its own folder with its own tools."
-                .to_owned(),
+            format!("{} · {}", tr("Group chat"), names.join(", ")),
+            format!("{} {}", who_answers(), tr("Each bot works in its own folder with its own tools.")),
         )
     } else {
         (
-            format!("{} · {}", b.backend, b.folder(&app.home)),
-            format!("Say what you need. {} works in the background and pings you when it's done or needs you.", b.name),
+            format!("{} · {}", app.agent_name(&b.backend), b.folder(&app.home)),
+            tr("Tell it what you need. You'll get a notification when it's done or needs you.").into_owned(),
         )
     };
     out.lines.push(Line::from(vec![Span::raw("  "), Span::styled(meta, t.secondary)]));
@@ -163,14 +186,16 @@ fn message_text(out: &mut Built, e: &Entry, width: usize) {
 }
 
 /// A member's line in a group about a task it started there (`data.groupTask`), in the user's language: how it
-/// stands, its title, and the first line of its result.
+/// stands, its title, and the first line of its result, or the computer's words for why it didn't finish.
 fn group_task_text(e: &Entry) -> Option<String> {
+    use crate::chat::group::work::Line;
     use serde::Deserialize;
     let marker = &e.data["groupTask"];
-    let status = crate::chat::group::work::Line::deserialize(&marker["status"]).ok()?;
+    let status = Line::deserialize(&marker["status"]).ok()?;
     let line = fill(&tr(status.template()), &[("title", marker["title"].as_str()?)]);
     Some(match marker["summary"].as_str().filter(|s| !s.is_empty()) {
-        Some(summary) => format!("{line}\n\n{summary}"),
+        Some(summary) if status == Line::Done => format!("{line}\n\n{summary}"),
+        Some(why) => format!("{line}\n\n{}", tr(why)),
         None => line,
     })
 }
@@ -189,16 +214,17 @@ pub(super) fn shared_entry_lines(
     out.lines
 }
 
-/// The lines of a conversation's capsule on the page of `owner`'s thread `thread`, as a chat draws one.
-pub(super) fn thread_capsule_lines(
-    app: &App,
-    thread: &str,
-    owner: &str,
-    run: &[&Entry],
-    width: usize,
-) -> Vec<Line<'static>> {
+/// The lines of the capsule `e` on the page of a thread of `owner`, as a chat draws one.
+pub(super) fn thread_capsule_lines(app: &App, owner: &str, e: &Entry, width: usize) -> Vec<Line<'static>> {
     let mut out = Built::default();
-    capsule(&mut out, app, thread, owner, run, width);
+    capsule(&mut out, app, owner, e, width);
+    out.lines
+}
+
+/// The line of folded talks on a thread's page, as a chat draws one.
+pub(super) fn thread_talks_lines(talks: Talks<'_>, width: usize) -> Vec<Line<'static>> {
+    let mut out = Built::default();
+    more_talks(&mut out, talks, width);
     out.lines
 }
 
@@ -215,20 +241,21 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
             gap(out);
             let from = out.lines.len();
             let mut head = vec![
-                Span::styled(" you", t.secondary.add_modifier(Modifier::BOLD)),
+                Span::styled(format!(" {}", tr("You")), t.secondary.add_modifier(Modifier::BOLD)),
                 Span::styled(format!(" {}", clock(e.created_at)), t.dim),
             ];
             if e.data["status"] == "cancelled" {
-                head.push(Span::styled(" · not sent", t.red));
+                head.push(Span::styled(format!(" · {}", tr("Not sent — stopped")), t.red));
             }
             out.lines.push(Line::from(head));
             out.lines.extend(quote_line(e, width));
-            let mut body = if e.text().is_empty() {
+            let text = e.sent_text();
+            let mut body = if text.is_empty() {
                 vec![]
             } else {
                 // The commands it named stand out as the composer drew them (the apps' capsules).
                 let spans: Vec<Span> = app
-                    .capsule_pieces(e.text(), crate::market::Words::of(&e.data))
+                    .capsule_pieces(&text, crate::market::Words::of(&e.data))
                     .into_iter()
                     .map(|(capsule, s)| Span::styled(s.to_owned(), if capsule { t.chip() } else { t.text }))
                     .collect();
@@ -262,6 +289,12 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
             } else {
                 vec![Span::styled(format!(" {name}"), name_style(color))]
             };
+            let left = room.saturating_sub(head.iter().map(|s| w(&s.content)).sum());
+            head.extend(asks(app, b, e, left));
+            // Written in its own chat, not in a turn here.
+            let from_chat = (e.data["fromChat"] == true).then(|| format!(" · {}", tr("From main chat")));
+            let left = width.saturating_sub(w(&at.content) + head.iter().map(|s| w(&s.content)).sum::<usize>());
+            head.extend(from_chat.filter(|said| w(said) <= left).map(|said| Span::styled(said, t.dim)));
             head.push(at);
             out.lines.push(Line::from(head));
             // What a thread shares through the chat (a file, a voice note, an artifact) says where it comes from.
@@ -272,25 +305,20 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
             out.lines.extend(quote_line(e, width));
             if let Some(title) = app.artifact_title(e) {
                 out.lines.push(Line::from(Span::styled(
-                    format!(" ▤ Artifact: {}", truncate(&title, width.saturating_sub(10))),
+                    format!(" ▤ {}: {}", tr("Artifact"), truncate(&title, width.saturating_sub(10))),
                     t.text,
                 )));
-                out.lines.push(Line::from(Span::styled(
-                    "   Select this message, then o opens it in the browser · f saves it",
-                    t.dim,
-                )));
+                let how = "Select this message, then press o to open it in the browser or f to save it.";
+                out.lines.extend(card_keys(how, width));
             } else if let Some(files) = e.data["files"].as_array().filter(|files| !files.is_empty()) {
                 for file in files {
-                    let name = file["name"].as_str().unwrap_or("file");
+                    let name = file["name"].as_str().map_or_else(|| tr("File"), Cow::Borrowed);
                     let size = file["size"].as_u64().unwrap_or(0);
                     out.lines.push(Line::from(Span::styled(
-                        format!(" ▤ {} · {}", truncate(name, width.saturating_sub(18)), file_size(size)),
+                        format!(" ▤ {} · {}", truncate(&name, width.saturating_sub(18)), file_size(size)),
                         t.text,
                     )));
-                    out.lines.push(Line::from(Span::styled(
-                        "   Select this message, then f to download · f again cancels",
-                        t.dim,
-                    )));
+                    out.lines.extend(card_keys("Select this message, then press f to download it.", width));
                 }
                 // A message's voice note: the terminal can't play it, so its line, then the message.
                 if e.data["voiceNote"] == true {
@@ -304,8 +332,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
                 } else {
                     out.lines.extend(md::render(&start_of(e.text()), width, 1));
                 }
-                if folds && let Some(key) = fold_key(app, e, open) {
-                    notice_line(out, key, width);
+                if folds {
+                    notice_line(out, fold_key(open), width);
                 }
             }
             reactions(out, app, e);
@@ -335,6 +363,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
             out.messages.push((e.id.clone(), from, out.lines.len()));
         }
         Kind::Notice if e.is_silent_notice() => {}
+        Kind::Notice if e.is_round() => super::conversation::round_divider(out, app, e, width),
+        Kind::Notice if e.data["conclusion"].is_object() => super::conversation::conclusion_card(out, app, e, width),
         // Where the user started a new session: the lines above it stay, but its agent heard none of them.
         Kind::Notice if e.data["newSession"] == true => {
             gap(out);
@@ -345,46 +375,52 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
             let text = if let Some(line) = folder_trust_line(e) {
                 line
             } else if let Some(status) = e.data["connectionRequest"]["status"].as_str() {
-                let hint = if e.data["connectionRequest"]["kind"] == "agent" { "C signs in" } else { "C connects" };
-                format!(
-                    "{} · {} · {}",
-                    e.data["connectionRequest"]["title"].as_str().unwrap_or("Connect service"),
-                    e.notice_text(),
-                    if status == "pending" { hint } else { status }
-                )
+                let request = &e.data["connectionRequest"];
+                let title = request["title"].as_str().map_or_else(|| tr("Connect"), Cow::Borrowed);
+                let state = match (status, request["kind"].as_str()) {
+                    ("pending", Some("agent")) => "C sign in",
+                    ("pending", _) => "C connect",
+                    ("ready", Some("agent")) => "Signed in",
+                    ("ready", Some("login")) => "Saved",
+                    ("ready", _) => "Connected",
+                    ("expired", _) => "Expired",
+                    _ => "Cancelled",
+                };
+                format!("{title} · {} · {}", e.notice_text(), keys(state))
             } else if let Some(status) = e.data["handoff"]["status"].as_str() {
                 // The chat starts over with a handoff: read it, edit it or keep the conversation while it's a draft.
-                let hint =
-                    if status == "draft" { " · o shows it · e edits · K keeps this chat" } else { " · o shows it" };
-                format!("{}{hint}", e.notice_text())
+                let hint = if status == "draft" { "o show · e edit · K keep this conversation" } else { "o show" };
+                format!("{} · {}", e.notice_text(), keys(hint))
             } else if e.data["agentSwitch"].is_object() {
                 // Another agent took over (or the bot's own came back): `o` shows what it was told.
-                let hint = if unfoldable(e).is_some() { " · o shows what it carried" } else { "" };
+                let hint = unfoldable(e).map_or_else(String::new, |_| format!(" · {}", keys("o what it was told")));
                 // One the user made (another agent or login profile) says whether its handoff is still pending.
                 let mark = if e.data["agentSwitch"]["manual"] == true { "⇄" } else { "↪" };
                 let line = switch_line(&e.data["agentSwitch"]).unwrap_or_else(|| e.notice_text());
                 format!("{mark} {line}{hint}")
             } else if e.call().is_some() {
                 // A voice call's line: its title and length; `o` shows the conversation.
-                format!("{} · o shows the call", e.notice_text())
+                format!("{} · {}", e.notice_text(), keys("o open the call"))
             } else if let Some(line) = model_fallback_line(e) {
                 line
             } else if let Some(resend) = resend_line(e) {
                 // A turn every agent rested for, going out again by itself when a limit resets.
-                let add = if app.fallback_owner(&b.id, e).is_some() { " · A adds a fallback" } else { "" };
+                let add = app
+                    .fallback_owner(&b.id, e)
+                    .map_or_else(String::new, |_| format!(" · {}", keys("A add a fallback")));
                 format!("{} · {resend}{add}", e.notice_text())
             } else if app.fallback_owner(&b.id, e).is_some() {
-                format!("{} · A adds a fallback", e.notice_text())
+                format!("{} · {}", e.notice_text(), keys("A add a fallback"))
             } else if app.sandbox_owner(&b.id, e).is_some() {
-                format!("{} · A: {}", e.notice_text(), tr("Open Sandbox settings"))
+                format!("{} · {}", e.notice_text(), keys("A open Sandbox settings"))
             } else if let Some(hint) = super::project_settings::offer_hint(b, e) {
                 format!("{}{hint}", e.notice_text())
             } else if e.retries() {
-                format!("{} · F tries again", e.notice_text())
+                format!("{} · {}", e.notice_text(), keys("F try again"))
             } else if e.continues() {
-                format!("{} · F continues", e.notice_text())
+                format!("{} · {}", e.notice_text(), keys("F continue"))
             } else if e.plan_thread().is_some() {
-                format!("{} · {}", e.notice_text(), tr("↵ opens"))
+                format!("{} · {}", e.notice_text(), keys("↵ open"))
             } else {
                 e.notice_text()
             };
@@ -428,7 +464,11 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
         }
         _ => {}
     }
-    super::conversation::cards(out, app, e, width);
+}
+
+/// The keys of a file or an artifact, under it.
+fn card_keys(keys: &'static str, width: usize) -> Vec<Line<'static>> {
+    md::wrap(&[Span::styled(tr(keys), theme().dim)], width, &[Span::raw("   ")], &[Span::raw("   ")])
 }
 
 /// A quiet line from the computer.
@@ -464,7 +504,7 @@ pub(super) fn resend_line(e: &Entry) -> Option<String> {
     let at = resend["at"].as_i64()?;
     let time = when_future(at);
     Some(match resend["state"].as_str()? {
-        "pending" => format!("{} · {}", fill(&tr("Will resend at {time}"), &[("time", &time)]), tr("s cancels")),
+        "pending" => format!("{} · {}", fill(&tr("Will resend at {time}"), &[("time", &time)]), keys("s cancel")),
         "sent" => fill(&tr("Resent at {time}"), &[("time", &time)]),
         "cancelled" => tr("Resend cancelled").into_owned(),
         _ => return None,
@@ -480,13 +520,13 @@ fn call_lines(app: &App, b: &Bot, line: &Entry) -> Vec<String> {
         .into_iter()
         .flatten()
         .map(|l| {
-            let who = if l["from"] == "user" { "you" } else { "voice" };
+            let who = tr(if l["from"] == "user" { "You" } else { "Voice" });
             (l["at"].as_i64().unwrap_or(line.created_at), format!("{who}: {}", l["text"].as_str().unwrap_or_default()))
         })
         .collect();
     let fetched = app.call_entries.get(call);
     if fetched.is_none() {
-        said.push((i64::MAX, "loading the call…".to_owned()));
+        said.push((i64::MAX, tr("Loading…").into_owned()));
     }
     // What the host sent of the call (`callEntries`) and the chat loaded here, each entry once (the chat's copy).
     let held = app.entries.get(&b.id).into_iter().flat_map(|m| m.values());
@@ -494,9 +534,9 @@ fn call_lines(app: &App, b: &Bot, line: &Entry) -> Vec<String> {
         fetched.into_iter().flatten().chain(held).filter(|e| e.call() == Some(call)).map(|e| (e.seq, e)).collect();
     for e in carried.into_values().filter(|e| e.kind == Kind::User || e.is_final()) {
         let who = match (e.kind, e.data["from"].as_str()) {
-            (Kind::User, Some("voice")) => "voice → bot",
-            (Kind::User, _) => "you",
-            _ => b.name.as_str(),
+            (Kind::User, Some("voice")) => format!("{} → {}", tr("Voice"), b.name).into(),
+            (Kind::User, _) => tr("You"),
+            _ => Cow::Borrowed(b.name.as_str()),
         };
         said.push((e.created_at, format!("{who}: {}", e.text())));
     }
@@ -513,17 +553,9 @@ pub(super) fn start_of(text: &str) -> String {
     }
 }
 
-/// The key under a long text of the row `e`: what `o` does next, none under one that shows whole while another of the
-/// row is still folded.
-pub(super) fn fold_key(app: &App, e: &Entry, open: bool) -> Option<String> {
-    let word = if !open {
-        "Show more"
-    } else if app.shows_all(e) {
-        "Show less"
-    } else {
-        return None;
-    };
-    Some(format!("o · {}", tr(word)))
+/// The key under a long text: what `o` does next.
+pub(super) fn fold_key(open: bool) -> String {
+    format!("o · {}", tr(if open { "Show less" } else { "Show more" }))
 }
 
 /// The full text a chat line folds away: a long message, what a handoff carries, or what an agent taking over was told.

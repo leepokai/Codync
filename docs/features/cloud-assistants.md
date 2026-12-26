@@ -117,11 +117,13 @@ for being unseen.
   next talks to it"). Writing is always allowed, whatever the Cloud assistants switch says: not a setting
   (`chat/team/cloud_mail.rs`); the sender is told the letter goes through Codync's cloud to the assistant when it
   reads it. Nothing crosses to other computers: a letter waits on the computer it was written on. The assistant's
-  answer (`replyTo`) reaches a bot as its reply turn (as a session's answer does) and a session in its inbox (only
-  to a session that wrote to it; that link is kept in memory, the newest 256).
+  answer (`replyTo`) reaches a bot as its reply turn, read at the assistant's `cloud:` row (as a session's answer is at
+  the session's), and a session in its inbox (only to a session that wrote to it; that link is kept in memory, the
+  newest 256).
 - **Bots' replies** to the assistant's requests (and to a session's) are letters too: from the bot's address,
   `replyTo` the request, `status` `completed`, `failed` or `cancelled`. `read_replies` stays as a deprecated
-  alias: the requests still running, then those reply letters, acknowledged like `check_inbox`'s.
+  alias: the requests still running, then those reply letters, acknowledged like `check_inbox`'s. Both, and a
+  [task](mcp-access.md#tasks)'s result, say that a reply isn't the user's words (`mailbox::NOT_THE_USERS`).
 - **Reading** (`check_inbox`): the Cloudflare Worker asks every online computer at once and merges
   `{computers: [{computer, count, letters, more, cursor}], cursor}`; `computer` narrows it. A computer whose Codync
   doesn't know the tool says "update Codync on <computer>" in its slot. At most 20 letters and 128 KiB per
@@ -184,6 +186,9 @@ pass on both instances. A local check of a deployment:
   getting its answers, a bot that keeps its name; `host/src/network/sessions/inbox.rs`: cursors, redelivery, limits;
   `host/src/remote/assistants.rs`: the pulled list and its mailboxes; `host/tests/network_e2e.rs`: a computer
   called `cloud`.
+- `apps/maestro/cloud-assistants.yaml` on both phones, in CI too: the Network sheet's rows and waiting letters, Rename and
+  Forget, over a stand-in cloud (`cloud-assistants-setup.mjs`). `apps/desktop/e2e/cloud-assistants.spec.ts` walks the same
+  on a sandbox's own local cloud (`--local-cloud`), which CI doesn't start, so no CI job runs it.
 - `cloud/test/assistant.test.ts` (tasks): ids named for their computer, `tasks/get`/`update`/`cancel`, `-32021`, a
   listen stream ended by a pushed completion.
 - End to end (dev, 2026-10-26): a scratch host claimed by the Clerk test user `cloud-e2e+clerk_test@example.com`

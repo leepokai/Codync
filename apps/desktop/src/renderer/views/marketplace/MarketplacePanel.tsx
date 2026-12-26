@@ -69,6 +69,7 @@ export function ConnectorsPanel({ catalog, query, isAdded, onAddConnector, onOpe
       <MarketRow
         title={tr('Custom connector')}
         subtitle={tr('Any MCP server: a command or a URL')}
+        own
         added={false}
         addLabel="New"
         icon={<TileIcon name="point.3.connected.trianglepath.dotted" />}
@@ -121,6 +122,7 @@ export function SkillsPanel({ skills, loading, query, isAdded, busySkill, onWrit
       <MarketRow
         title={tr('Your own skill')}
         subtitle={tr('Write instructions a bot can follow')}
+        own
         added={false}
         addLabel="New"
         icon={<TileIcon name="square.and.pencil" />}
@@ -166,7 +168,7 @@ function AgentCard({ backend, onClick }: { backend: Backend; onClick: () => void
   return (
     <Action className="agent-card" title={backend.name} onClick={onClick}>
       <AgentTile registry={backend.registry ?? backend.id} icon={24} tile={40} />
-      <VStack as="span" align="flex-start" gap={2} shrink>
+      <VStack as="span" align="flex-start" gap={2}>
         <Text size="subheadline" weight="semibold" tone="text" truncate className="agent-card-line">{backend.name}</Text>
         <HStack as="span" gap={6} className="agent-card-line">
           {install?.state === 'running' ? <ThinkingOrb size={11} color="var(--secondary)" />

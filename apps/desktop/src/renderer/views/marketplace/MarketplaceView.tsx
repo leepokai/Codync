@@ -114,7 +114,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   const header = (
     <div className="market-heading">
       {/* Everything here lives on one computer: which, in a capsule beside the title, its menu the others. */}
-      <HStack gap={10} shrink className="market-heading-titles">
+      <HStack gap={10}>
         <Icon name={pageIcon('extensions')} size={26} weight="medium" />
         <Text size="title" weight="semibold" tone="text">{tr(`Extensions`)}</Text>
         {computer ? (
@@ -125,7 +125,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
             fill="var(--field)"
           />
         ) : (
-          <span className="choice-picker market-computer"><ComputerBadge computer={store.computer} size={16} /><span className="choice-label">{store.hostName}</span></span>
+          <span className="choice-picker market-computer"><ComputerBadge computer={store.computer} size={16} /><Text truncate grow>{store.hostName}</Text></span>
         )}
       </HStack>
       <Spacer />
@@ -183,7 +183,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
 
   const page = (
     <div className="market-page">
-      <div className="market-frame">
+      <ScrollPage className="market-frame">
         {header}
         {searchField}
         <ExtensionTabs selection={section} onChange={setSection} />
@@ -219,7 +219,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
             />
           )}
         </MarketPanel>
-      </div>
+      </ScrollPage>
     </div>
   )
 
@@ -292,11 +292,13 @@ function InstalledView({ back }: { back: () => void }) {
             {plugins.installedConnectors.length ? (
               <MarketSection title="Connectors">
                 <ItemGrid>
-                  {plugins.installedConnectors.map((c) => (
-                    <ItemRow
+                  {plugins.installedConnectors.map((c) => {
+                    const todo = c.needsReconnect ? tr('Reconnect so bots can use it') : needsSignIn(c) ? tr('Sign in so bots can use it') : c.canSignIn ? tr('Sign in instead of using a saved token') : null
+                    return <ItemRow
                       key={c.id}
                       title={c.name}
-                      subtitle={c.needsReconnect ? tr('Reconnect so bots can use it') : needsSignIn(c) ? tr('Sign in so bots can use it') : c.canSignIn ? tr('Sign in instead of using a saved token') : (c.command ?? c.url ?? c.description)}
+                      subtitle={todo ?? c.command ?? c.url ?? c.description}
+                      own={todo !== null}
                       icon={c.kind === 'composio' ? <AppLogo url={c.logo} name={c.name} /> : <ServiceLogo name={c.name} registryName={c.registryName} />}
                       onOpen={opens ? () => setViewing({ connector: c, reconnect: false }) : undefined}
                       trailing={(
@@ -309,7 +311,7 @@ function InstalledView({ back }: { back: () => void }) {
                         </HStack>
                       )}
                     />
-                  ))}
+                  })}
                 </ItemGrid>
               </MarketSection>
             ) : null}

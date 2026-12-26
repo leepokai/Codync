@@ -3,8 +3,7 @@ import { useRef, useState } from 'react'
 import { Icon } from '../../components/Icon'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
 import { Text } from '../../components/Text'
-import type { AppLanguage } from '../../../shared/l10n'
-import { useAppLanguage } from '../../lib/use-language'
+import { useIntlLocale } from '../../lib/use-language'
 import type { WorkflowVersion } from './workflow'
 
 /** The shown workflow's title, whose menu holds its version history and actions. */
@@ -21,8 +20,7 @@ export function WorkflowTitleMenu({ title, versions, previewId, pinned, onRename
   onPreview: (version: WorkflowVersion) => void
   onShowCurrent: () => void
 }) {
-  const language = useAppLanguage()
-  const system = typeof navigator === 'undefined' ? 'en' : navigator.language
+  const locale = useIntlLocale()
   const button = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const items = (): MenuItem[] => [
@@ -31,7 +29,7 @@ export function WorkflowTitleMenu({ title, versions, previewId, pinned, onRename
       submenu: [
         { title: 'Current canvas', detail: 'In effect', detailBeside: true, selected: previewId === null, action: onShowCurrent },
         ...versions.map((version) => ({
-          title: versionWhen(version.createdAt, language, system), verbatim: true, detail: versionKind(version.kind), detailBeside: true,
+          title: versionWhen(version.createdAt, locale), verbatim: true, detail: versionKind(version.kind), detailBeside: true,
           selected: version.id === previewId, action: () => onPreview(version),
         })),
       ],
@@ -68,8 +66,7 @@ function versionKind(kind: WorkflowVersion['kind']) {
   return 'Autosaved'
 }
 
-function versionWhen(at: number, language: AppLanguage, system: string) {
-  const locale = language === 'zh' ? 'zh-CN' : language === 'zh-Hant' ? 'zh-TW' : language === 'system' ? system : language === 'en' ? undefined : language
+function versionWhen(at: number, locale: string) {
   const date = new Date(at)
   const day = date.toLocaleDateString(locale, { month: 'long', day: 'numeric' })
   const time = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })

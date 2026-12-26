@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +44,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
     openApp: (String, ComposioApp) -> Unit, install: (String, MarketConnector) -> Unit) {
     val request = entry.data["connectionRequest"]?.let { runCatching { WireJson.decodeFromJsonElement<ConnectionRequest>(it) }.getOrNull() }
     if (request == null || request.botId != entry.botId && state.bots.none { it.id == request.botId }) {
-        Text("This connection request needs a newer app.", style = Type.body, color = Palette.secondary); return
+        Text(tr("This connection request needs a newer app."), style = Type.body, color = Palette.secondary); return
     }
     val scope = rememberCoroutineScope()
     var value by remember(entry.id) { mutableStateOf("") }
@@ -95,23 +94,25 @@ import kotlinx.serialization.json.decodeFromJsonElement
         .padding(horizontal = Space.s16, vertical = Space.s14), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
             RequestLogo(request, state)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            WordsRow(Modifier.weight(1f), gap = Space.s14, words = {
                 Text(request.title, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // A folder trust card's text names the folder and what trusting it loads: never cut.
-                if (entry.text.isNotBlank()) Text(entry.text, style = Type.subheadline, color = Palette.secondary,
+                // An agent's sign-in and a folder's trust are the computer's own cards; on another the bot says why it
+                // asks. A folder trust card's text names the folder and what trusting it loads: never cut.
+                if (entry.text.isNotBlank()) Text(if (folderTrust || request.kind == "agent") tr(entry.text) else entry.text, style = Type.subheadline, color = Palette.secondary,
                     maxLines = if (folderTrust) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-            }
-            // A pending folder trust card answers in its own row below.
-            if (pending && !folderTrust) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-                if (working) Spinner()
-                PrimaryButton(tr(when (request.kind) { "agent" -> "Sign in"; "login" -> "Save"; else -> "Connect" }),
-                    enabled = !working && request.canConnect && state.actualConnection is com.codync.android.core.LinkState.Ready &&
-                        (request.kind !in listOf("secret", "login") || value.isNotEmpty()), action = ::connect)
-            } else if (!pending) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-                if (request.status == "ready") Symbol("checkmark", size = 14.dp, tint = Palette.secondary)
-                Text(tr(if (folderTrust) folderTrustStatus(request.status) else if (request.status == "expired") "Expired"
-                    else if (request.status != "ready") "Cancelled" else when (request.kind) { "agent" -> "Signed in"; "login" -> "Saved"; else -> "Connected" }),
-                    style = Type.subheadline, color = Palette.secondary)
+            }) {
+                // A pending folder trust card answers in its own row below.
+                if (pending && !folderTrust) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+                    if (working) Spinner()
+                    PrimaryButton(tr(when (request.kind) { "agent" -> "Sign in"; "login" -> "Save"; else -> "Connect" }),
+                        enabled = !working && request.canConnect && state.actualConnection is com.codync.android.core.LinkState.Ready &&
+                            (request.kind !in listOf("secret", "login") || value.isNotEmpty()), action = ::connect)
+                } else if (!pending) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+                    if (request.status == "ready") Symbol("checkmark", size = 14.dp, tint = Palette.secondary)
+                    Text(tr(if (folderTrust) folderTrustStatus(request.status) else if (request.status == "expired") "Expired"
+                        else if (request.status != "ready") "Cancelled" else when (request.kind) { "agent" -> "Signed in"; "login" -> "Saved"; else -> "Connected" }),
+                        style = Type.subheadline, color = Palette.secondary)
+                }
             }
         }
         WorkThreadLine(entry)
@@ -120,13 +121,13 @@ import kotlinx.serialization.json.decodeFromJsonElement
         if (pending && request.kind == "login") {
             Box(Modifier.pill(Palette.bubbleAgent)) { PlainInput(username, { username = it }, "Username or email") }
             Box(Modifier.pill(Palette.bubbleAgent)) { PlainInput(value, { value = it }, "Password or op:// reference", secret = true) }
-            Text("Saved securely on this computer. The bot types it into the sign-in page but never sees it.", style = Type.caption, color = Palette.secondary)
+            Text(tr("Saved securely on this computer. The bot types it into the sign-in page but never sees it."), style = Type.caption, color = Palette.secondary)
         } else if (pending && request.kind == "secret") {
-            Text("${request.field ?: "Credential"} · ${request.location.orEmpty()}", style = Type.caption, color = Palette.secondary)
+            Text("${request.field ?: tr("Credential")} · ${request.location.orEmpty()}", style = Type.caption, color = Palette.secondary)
             Box(Modifier.pill(Palette.bubbleAgent)) { PlainInput(value, { value = it }, "Credential or op:// reference", secret = true) }
-            Text("Saved securely on this computer. Never added to the conversation.", style = Type.caption, color = Palette.secondary)
+            Text(tr("Saved securely on this computer. Never added to the conversation."), style = Type.caption, color = Palette.secondary)
         }
-        error?.let { Text(it, style = Type.footnote, color = Palette.danger) }
+        error?.let { Text(tr(it), style = Type.footnote, color = Palette.danger) }
     }
     CodyncSheet(agent, { agent = null }) { AgentSheet(it, state, store, recheck = request.loginProfile == null, openLoginProfile = request.loginProfile) }
 }

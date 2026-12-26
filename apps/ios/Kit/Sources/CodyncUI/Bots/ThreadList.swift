@@ -166,7 +166,7 @@ public struct ThreadList: View {
             .rowFrame()
         }
         .buttonStyle(.plain)
-        .accessibilityValue(isFolded ? "Collapsed" : "Expanded")
+        .accessibilityValue(L10n.tr(isFolded ? "Collapsed" : "Expanded"))
         .accessibilityIdentifier(mark.map { "heading-\($0.accessibilityID)" } ?? "heading")
         .onChange(of: mark, initial: true) { if let heading { HeadingMarkReport.report(heading.mark, from: heading.from, store: store) } }
         if !isFolded {
@@ -194,7 +194,7 @@ public struct ThreadList: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(.isHeader)
-                .accessibilityValue(plansFolded ? "Collapsed" : "Expanded")
+                .accessibilityValue(L10n.tr(plansFolded ? "Collapsed" : "Expanded"))
                 if !plansFolded { rows(plans, in: "group/\(group.key)/plans", indent: Self.indent, planMark: false, label: named) }
                 // A small gap sets its other threads apart below.
                 if !group.threads.isEmpty { Color.clear.frame(height: 8) }

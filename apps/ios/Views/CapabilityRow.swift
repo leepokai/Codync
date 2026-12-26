@@ -1,4 +1,5 @@
 import CodyncKit
+import CodyncUI
 import SwiftUI
 
 /// One thing a computer can do, how it is, and under them why it isn't ready.
@@ -24,9 +25,11 @@ struct CapabilityRow: View {
         VStack(alignment: .leading, spacing: Space.s4) {
             HStack(spacing: Space.s12) {
                 Image(systemName: systemImage).font(.system(size: 17)).frame(width: Self.icon)
-                Text(L10n.tr(title))
-                Spacer(minLength: Space.s8)
-                if let value { Text(L10n.tr(value)).foregroundStyle(Palette.secondary) }
+                WordsRow {
+                    Text(L10n.tr(title))
+                } beside: {
+                    if let value { Text(L10n.tr(value)).foregroundStyle(Palette.secondary) }
+                }
                 if chevron {
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
                 }

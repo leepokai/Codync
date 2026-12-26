@@ -19,10 +19,12 @@ struct ConversationRow {
     }
 }
 
-/// A row to bring to the middle of the list, or to its start when it is taller: each new `step` scrolls to it again (find's next match).
+/// A row to bring to the middle of the list, or to its start when it is taller or read `fromStart`: each new `step`
+/// scrolls to it again (find's next match).
 struct ConversationReveal: Equatable {
     let id: String
     let step: Int
+    var fromStart = false
 }
 
 extension EnvironmentValues {
@@ -119,7 +121,7 @@ private struct ConversationCollection: UIViewRepresentable {
             view.keyboardDismissMode = .interactive
             view.allowsSelection = false
             view.delegate = self
-            if #available(iOS 26, *) { view.topEdgeEffect.style = .soft }
+            view.topEdgeEffect.style = .soft
             // Only the empty collection background; hosted rows arbitrate their own taps.
             let tap = UITapGestureRecognizer(target: view, action: #selector(ConversationCollectionView.dismissComposerKeyboard))
             tap.cancelsTouchesInView = false
@@ -143,7 +145,7 @@ private struct ConversationCollection: UIViewRepresentable {
             dataSource = UICollectionViewDiffableDataSource(collectionView: view) { view, indexPath, id in
                 view.dequeueConfiguredReusableCell(using: cell, for: indexPath, item: id)
             }
-            view.toggledRowResized = { [weak self] in self?.setFollowing($0) }
+            view.followingChanged = { [weak self] in self?.setFollowing($0) }
             self.view = view
             return view
         }
@@ -214,10 +216,11 @@ private struct ConversationCollection: UIViewRepresentable {
             // Already where it would be brought (a row by the end can't reach the middle): nothing moves,
             // and a list at the end keeps following.
             let frame = view.layoutAttributesForItem(at: path)?.frame
-            if let frame, abs(view.revealOffset(of: frame) - view.contentOffset.y) < 1 { return }
+            if let frame, abs(view.revealOffset(of: frame, fromStart: reveal.fromStart) - view.contentOffset.y) < 1 { return }
             view.cancelScrollingToEnd()
             setFollowing(false)
-            view.scrollToItem(at: path, at: frame.map(view.revealPosition) ?? .centeredVertically, animated: !reduceMotion)
+            let position = frame.map { view.revealPosition(of: $0, fromStart: reveal.fromStart) } ?? .centeredVertically
+            view.scrollToItem(at: path, at: position, animated: !reduceMotion)
             if reduceMotion { settle() }
         }
 
@@ -388,29 +391,18 @@ struct JumpToLatest: View {
     var body: some View {
         ZStack {
             if visible {
-                jumpButton
+                Button(L10n.tr("Jump to latest"), systemImage: "arrow.down", action: action)
+                    .labelStyle(.iconOnly)
+                    // design-value-ok: its symbol's size, the only thing it shows
+                    .font(.system(size: 18, weight: .medium))
+                    .controlSize(.large)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
                     .help(L10n.tr("Jump to latest"))
                     .padding(.bottom, Space.s10)
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: visible)
-    }
-
-    @ViewBuilder private var jumpButton: some View {
-        if #available(iOS 26, *) {
-            Button(L10n.tr("Jump to latest"), systemImage: "arrow.down", action: action)
-                .labelStyle(.iconOnly)
-                // design-value-ok: its symbol's size, the only thing it shows
-                .font(.system(size: 18, weight: .medium))
-                .controlSize(.large)
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-        } else {
-            Button(L10n.tr("Jump to latest"), systemImage: "arrow.down", action: action)
-                .labelStyle(.iconOnly)
-                .buttonStyle(IconButtonStyle())
-                .glass(in: Circle())
-        }
     }
 }

@@ -100,7 +100,7 @@ function ToolRow({ data }: { data: EntryData }) {
   const [expanded, setExpanded] = useState(false)
   const params = toolParams(data)
   const hasBody = !!data.output || !!data.diffs?.length || !!params
-  const title = toolTitle(data, tr) ?? data.title ?? 'Tool'
+  const title = toolTitle(data, tr) ?? data.title ?? tr('Tool')
   const subagent = subagentLine(data.subagent, tr)
   const computer = toolComputer(data)
   const label = (
@@ -129,7 +129,7 @@ function ToolRow({ data }: { data: EntryData }) {
   return (
     <Disclosure expanded={expanded} onToggle={() => setExpanded((x) => !x)} label={label}>
       <VStack gap={8}>
-        {params ? <ParamRows params={params} clamp={false} /> : null}
+        {params ? <ParamRows params={params} /> : null}
         {(data.diffs ?? []).map((diff, i) => <DiffView key={i} diff={diff} />)}
         {data.output ? <CodeBox text={data.output} /> : null}
       </VStack>

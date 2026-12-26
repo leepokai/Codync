@@ -24,7 +24,7 @@ import { multiView } from '@shared/panel-layout'
 import { buildChat, type ChatItem } from './chat-items'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { SideChat } from './ChatView'
-import { ConversationCapsule } from './ConversationCapsule'
+import { ConversationCapsule, MoreTalks } from './ConversationCapsule'
 import { DetailsPanel } from './DetailsPanel'
 import { OpenBeside, panelOpener } from './panel-opener'
 import { panelKind } from './panel-views'
@@ -37,8 +37,8 @@ import { useReading } from './reading'
 import { closeTerminal } from './TerminalTab'
 import { RequestRun } from './PermissionCard'
 import { ThreadRunOptions } from './RunOptions'
-import { workingSteps } from './steps'
 import { StopWorkDialog } from './WorkDialogs'
+import { TaskWordsSheet } from './TaskWordsSheet'
 import { useDoubleEsc } from './double-esc'
 import { rewindable } from '@shared/rewind'
 import { RewindDialog, type RewindTarget } from './RewindDialog'
@@ -85,7 +85,6 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const { entries, told, rest, fetched, failed, error, retry } = useThreadEntries(thread, task)
   const chatOf = () => buildChat(told ? [told, ...rest] : rest)
   const all = useMemo(chatOf, [told, rest])
-  const steps = useMemo(() => workingSteps(entries), [entries])
   const live = isLive(task) && !store.isOffline
   // The bot as the working line reads it, with the thread's own activity and time.
   const working = useMemo<Bot>(
@@ -115,6 +114,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   // On screen, the thread is read: its row's dot goes on every device. Not while its panel covers it.
   useReading(store, threadId, panel.reading)
   const [stopping, setStopping] = useState(false)
+  const [readingWords, setReadingWords] = useState(false)
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   // The user's messages to a thread they can write to offer going back to them, on a computer that rewinds.
   const rewinds = task.talk && store.hostSupported
@@ -150,9 +150,8 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const row = (it: ChatItem) => {
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
     if (it.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
-    if (it.kind === 'conversation') {
-      return <div className="chat-row notice"><ConversationCapsule owner={bot.id} entries={it.entries} /></div>
-    }
+    if (it.kind === 'conversation') return <div className="chat-row notice"><ConversationCapsule owner={bot.id} entry={it.entry} /></div>
+    if (it.kind === 'talks') return <div className="chat-row notice"><MoreTalks owner={bot.id} entries={it.entries} /></div>
     const e = it.entry
     const start = it.kind === 'entry' && it.groupStart
     const cls = start ? 'chat-row group-start' : 'chat-row'
@@ -163,11 +162,11 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     if (isTold(e)) return <ToldQuote entry={e} />
     if (e.data.planDoc) {
       const version = e.data.planDoc.version
-      return <div className="chat-row notice"><PlanNotice icon="doc.text" text={e.data.text ?? ''} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>
+      return <div className="chat-row notice"><PlanNotice icon="doc.text" text={tr(e.data.text ?? '')} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>
     }
     if (e.data.planWork?.length) {
       const [first] = e.data.planWork
-      return <div className="chat-row notice"><PlanNotice icon="arrow.triangle.branch" text={e.data.text ?? ''} open={first ? () => openTask(first) : undefined} /></div>
+      return <div className="chat-row notice"><PlanNotice icon="arrow.triangle.branch" text={tr(e.data.text ?? '')} open={first ? () => openTask(first) : undefined} /></div>
     }
     if (e.kind === 'user') {
       return (
@@ -184,15 +183,15 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
 
   const ownFolder = bot.managedWorkspace && !task.worktree && task.folder === bot.cwd
   const agent = agentOf(task, bot) ?? bot.backend
-  const fromGroup = groupLine(task, tr, !!(task.group && store.bots.get(task.group.id)?.conversation))
+  // Who started it: an outside app, or the group or conversation a bot was answering in.
+  const origin = [startedByLine(task, tr), groupLine(task, tr, !!(task.group && store.bots.get(task.group.id)?.conversation))].filter((line) => line !== null)
   // What the thread is (its state, since when, who started it) leads; what a click reaches (its pull request, the plan
   // usage ring, the plan) ends the row, as at the phones' top right.
   const lead = <>
     <WorkDot mark={WORK_MARK[task.status]} />
     <Text size="body" tone="secondary">{tr(workStatusWord(task.status))}</Text>
     {task.startedAt !== null ? <Timer since={task.startedAt} until={task.endedAt ?? undefined} /> : null}
-    {startedByLine(task, tr) ? <Text size="caption" tone="tertiary">{startedByLine(task, tr)}</Text> : null}
-    {fromGroup ? <Text size="caption" tone="tertiary">{fromGroup}</Text> : null}
+    {origin.map((line) => <Text key={line} size="caption" tone="tertiary" truncate="first">{line}</Text>)}
   </>
   const trail = <>
     {pr ? <PullChip pr={pr} /> : null}
@@ -213,16 +212,18 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
       <PageFrame className="conversation" inert={panel.covered}
         header={<>
           {bar.title ? createPortal(<>
-            <div className="title-pill" title={task.title}>
-              <HStack as="span" gap={8} className="thread-title">
-                {bot.plain ? <AgentIcon registry={store.agentRegistry(agent)} size={18} /> : <BotAvatar bot={bot} size={22} animated={false} />}
-                <Text size="body" weight="medium" tone="text" truncate>{task.title}</Text>
-              </HStack>
-            </div>
-            <HStack as="span" gap={6} className="window-bar-status">{lead}{trail}</HStack>
+            <Action className="title-pill" aria-label={tr('{name}, view details').replaceAll('{name}', () => task.title)} title={[task.title, ...origin].join('\n')} onClick={() => setReadingWords(true)}>
+              {bot.plain ? <AgentIcon registry={store.agentRegistry(agent)} size={18} /> : <BotAvatar bot={bot} size={22} animated={false} />}
+              <Text size="body" weight="medium" tone="text" truncate>{task.title}</Text>
+              <span className="title-pill-chevron">
+                <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />
+              </span>
+            </Action>
+            <span className="window-bar-status">{lead}{trail}</span>
           </>, bar.title) : (
             <HStack gap={6} className="thread-chat-status">
               {lead}
+              <IconButton title="Details" icon="info.circle" size={24} onClick={() => setReadingWords(true)} />
               <Spacer />
               {trail}
             </HStack>
@@ -280,7 +281,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
           row={row}
           working={<>
             {failed ? <ThreadReadFailed error={error} retry={retry} /> : null}
-            <WorkingTransition bot={working} visible={live} steps={steps} />
+            <WorkingTransition bot={working} visible={live} entries={entries} />
           </>}
         />
       </PageFrame>
@@ -306,6 +307,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
       </Sheet>
       <StopWorkDialog botId={bot.id} taskId={stopping ? task.id : null} onClose={() => setStopping(false)} />
+      <TaskWordsSheet bot={bot} task={readingWords ? task : null} onClose={() => setReadingWords(false)} />
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
     </OpenBeside.Provider>

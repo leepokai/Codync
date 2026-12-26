@@ -29,6 +29,7 @@ const RETRY_WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(
 /// A provider that asks for a longer wait isn't asked again: the person hears so now.
 const LONGEST_WAIT: Duration = Duration::from_secs(5);
 /// Speech to text: keep the speaker's language and script, and coding terms as written.
+// interface-text-ok: the speech model reads it
 const TRANSCRIBE_HINT: &str = "Keep the speaker's language and script. Keep code, file and product names as written.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,7 +115,7 @@ pub async fn refresh_loop(hub: std::sync::Arc<crate::hub::Hub>) {
 /// Model ids and voices go into provider requests: letters, digits, `-`, `.`, `_`.
 fn checked(s: &str) -> Result<&str> {
     let ok = !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c));
-    if ok { Ok(s) } else { bail!("`{s}` isn't a model or voice name") }
+    if ok { Ok(s) } else { bail!("“{s}” isn't a model or voice name.") }
 }
 
 /// A request nobody answered: too late (`timeout`), or the connection failed (`unreachable`).
@@ -480,6 +481,7 @@ fn spoken_names(store: &Store) -> Vec<String> {
     names
 }
 
+// interface-text-ok: the speech model reads it
 fn names_hint(names: &[String]) -> String {
     format!("Names that may come up: {}.", names.join(", "))
 }
@@ -504,6 +506,7 @@ pub async fn transcribe(store: &Store, p: Provider, model: &str, audio: &str) ->
                         .as_bytes(),
                 );
             };
+            // interface-text-ok: the transcription model reads it
             field("prompt", &format!("{TRANSCRIBE_HINT} {}", names_hint(&names)));
             // Only gpt-transcribe takes keywords; the older models reject the field.
             if model.starts_with("gpt-transcribe") {
@@ -527,6 +530,7 @@ pub async fn transcribe(store: &Store, p: Provider, model: &str, audio: &str) ->
         }
         Provider::Gemini => {
             let body = json!({"contents": [{"parts": [
+                // interface-text-ok: the speech model reads it
                 {"text": format!("Transcribe this audio exactly as spoken. {TRANSCRIBE_HINT} {} Reply with the transcript only; reply with nothing if there is no speech.", names_hint(&names))},
                 {"inlineData": {"mimeType": "audio/wav", "data": audio}},
             ]}]});

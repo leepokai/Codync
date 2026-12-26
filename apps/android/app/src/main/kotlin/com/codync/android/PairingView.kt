@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -34,7 +33,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +58,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -87,7 +86,8 @@ private enum class ComputerOS { Mac, Linux }
     BackHandler(step == Step.Scan) { step = Step.Install }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ScreenHeader({ if (step == Step.Scan) BackButton { step = Step.Install } else leading() }, {
-            Row(Modifier.semantics(mergeDescendants = true) { contentDescription = if (step == Step.Install) "Step 1 of 2" else "Step 2 of 2" },
+            val label = fill(tr("Step {count} of {total}"), "count" to if (step == Step.Install) "1" else "2", "total" to "2")
+            Row(Modifier.semantics(mergeDescendants = true) { contentDescription = label },
                 horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Box(Modifier.size(18.dp, 4.dp).clip(Capsule()).background(Palette.text))
                 Box(Modifier.size(18.dp, 4.dp).clip(Capsule()).background(if (step == Step.Scan) Palette.text else Palette.accentDim))
@@ -152,13 +152,16 @@ private enum class ComputerOS { Mac, Linux }
                 Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                     if (shown == ComputerOS.Mac) {
                         Hint("Install with Homebrew")
+                        // interface-text-ok: a command to copy
                         CommandBlock("brew install --cask leepokai/codync/codync", records = OutboundLink.InstallCommand)
                         Hint("or download the Mac app")
                         CommandBlock("https://github.com/leepokai/Codync/releases/latest/download/codync-macos.dmg", records = OutboundLink.InstallCommand)
                     } else {
                         Hint("Run the installer")
+                        // interface-text-ok: a command to copy
                         CommandBlock("curl -fsSL https://raw.githubusercontent.com/leepokai/Codync/main/packaging/install.sh | sh\ncodync-host install", records = OutboundLink.InstallCommand)
                         Hint("or install with Homebrew")
+                        // interface-text-ok: a command to copy
                         CommandBlock("brew install leepokai/codync/codync-host\ncodync-host install", records = OutboundLink.InstallCommand)
                     }
                     Text(tr(if (shown == ComputerOS.Mac) "Open Codync and it sets up the host on its own."
@@ -246,13 +249,13 @@ private enum class ComputerOS { Mac, Linux }
             Text(tr("Scan the pairing code"), style = PAGE_TITLE, color = Palette.text)
             Text(tr(if (os == ComputerOS.Mac) "On your Mac, click Codync in the menu bar, then Pair phone. The same code pairs this phone."
                 else "On your computer, run this in a terminal:"), style = Type.body, color = Palette.secondary)
-            if (os == ComputerOS.Linux) CommandBlock("codync-host pair")
+            if (os == ComputerOS.Linux) CommandBlock("codync-host pair") // interface-text-ok: a command to copy
         }
         // The camera, right on the page: no extra sheet between the instruction and the scan.
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedRectangle(Radius.xl))) {
-            key(attempt) { QrViewfinder({ pair(it) }, Modifier.fillMaxSize()) { message -> if (message != null) error = message } }
+        Box(Modifier.clip(RoundedRectangle(Radius.xl))) {
+            key(attempt) { QrViewfinder({ pair(it) }, Modifier.fillMaxWidth()) { message -> if (message != null) error = message } }
             val dim by animateFloatAsState(if (state.pairing) 1f else 0f, Motion.fade(), label = "Pairing")
-            if (dim > 0f) Column(Modifier.fillMaxSize().graphicsLayer { alpha = dim }.background(Palette.background)
+            if (dim > 0f) Column(Modifier.matchParentSize().graphicsLayer { alpha = dim }.background(Palette.background)
                 .padding(Space.s24), Arrangement.spacedBy(Space.s16, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                 Spinner(28.dp)
                 // A computer in no account asks its user first: the same code on both says it's this phone.

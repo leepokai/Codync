@@ -8,6 +8,7 @@ import { ModalHeader, SheetPage } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { usePref } from '../../lib/prefs'
+import { useFetched } from '../../lib/use-fetched'
 import { useStore } from '../../store/context'
 import { useScreenViewed } from '../../store/analytics'
 import { SavedField } from './CommitField'
@@ -28,7 +29,10 @@ export function VoiceChatSettingsView({ showsHeader = true }: { showsHeader?: bo
   const [engine, setEngine] = usePref(voice.engine)
   const [rate, setRate] = usePref(voice.rate)
   const [language, setLanguage] = usePref(voice.language)
-  const languages = useMemo(() => voice.languageOptions(window.codync.speech.locales()), [])
+  const { fetched: heard } = useFetched(() => window.codync.speech.languages(language), [])
+  const languages = useMemo(() => voice.languageOptions(heard?.ids ?? (language ? [language] : [])), [heard, language])
+  /** The saved language, or how the list has it (`zh_TW` is `zh-TW`); the system's when nothing hears it anymore. */
+  const pickedLanguage = !heard || !language || heard.ids.includes(language) ? language : (heard.picked ?? '')
   const provider = voice.isVoiceProvider(engine) ? engine : null
   const [dictationEngine] = usePref(voice.dictationEngine)
   /** Dictation on another provider than calls still needs that provider's key and speech-to-text model. */
@@ -68,7 +72,7 @@ export function VoiceChatSettingsView({ showsHeader = true }: { showsHeader?: bo
                   ]
                 : [
                     <ValueRow key="language" label="Language" detail="The language you speak in calls.">
-                      <ChoicePicker selection={language} options={languages} onChange={setLanguage} />
+                      <ChoicePicker selection={pickedLanguage} options={languages} onChange={setLanguage} />
                     </ValueRow>,
                     <ValueRow key="rate" label="Reading speed">
                       <ChoicePicker
@@ -184,7 +188,7 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
       } catch (e) {
         if (cancelled) return
         setSaved(false)
-        return setResult({ ok: false, text: errorText(e) })
+        return setResult({ ok: false, text: tr(errorText(e)) })
       }
       if (cancelled) return
       setSaved(configured)
@@ -213,7 +217,7 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
       await work(client)
       return true
     } catch (e) {
-      setResult({ ok: false, text: errorText(e) })
+      setResult({ ok: false, text: tr(errorText(e)) })
       return false
     } finally {
       busyRef.current = false
@@ -282,20 +286,20 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
         // The key is on the computer: say so, and offer test / replace / remove.
         <div className="settings-row">
           <Icon name="key.fill" size={13} color="var(--secondary)" />
-          <VStack grow className="settings-stack">
+          <VStack grow="words" className="settings-stack">
             <Text tone="text" truncate>{tr(`Key saved`)}</Text>
             <Text size="caption" tone="tertiary" truncate>{tr('Stays on {name}').replaceAll('{name}', () => store.hostName)}</Text>
           </VStack>
           {busy ? (
             <Spinner />
           ) : (
-            <>
+            <HStack gap={10}>
               <IconButton title="Test key" icon="checkmark.seal" onClick={test} />
               {canEditKey ? <>
                 <IconButton title="Replace key" icon="pencil" onClick={() => { setReplacing(true); setResult(null) }} />
                 <IconButton title="Remove key" icon="trash" onClick={remove} />
               </> : null}
-            </>
+            </HStack>
           )}
         </div>
       ) : !canEditKey ? (

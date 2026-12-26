@@ -141,7 +141,7 @@ struct InstalledConnectorSheet: View {
                 Text(L10n.tr(message)).foregroundStyle(Palette.danger).textSelection(.enabled)
             }
             if let at = last.at {
-                Text(at.formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(Palette.secondary)
+                Text(AppFormat.ago(at)).font(.caption).foregroundStyle(Palette.secondary)
             }
         }
     }

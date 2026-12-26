@@ -16,7 +16,7 @@ import { promisify } from 'node:util'
 
 const { version, sha256 } = JSON.parse(readFileSync(join(import.meta.dirname, 'maestro.json'), 'utf8'))
 const RELEASE = `https://github.com/mobile-dev-inc/Maestro/releases/download/cli-${version}/maestro.zip`
-/** Where this computer keeps its Maestro versions, and the runs' queue (maestro-queue.mjs). */
+/** Where this computer keeps its Maestro versions, and the runs' queue (work-queue.mjs). */
 export const maestroCache = () => join(homedir(), '.cache/codync-maestro')
 /** A version no run has used for this long goes when another one is installed. */
 const UNUSED_DAYS = 30

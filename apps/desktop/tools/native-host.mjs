@@ -9,6 +9,7 @@ import { copyFileSync, mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { takeHeavyTurn } from '../../../tools/work-queue.mjs'
 
 if (!['darwin', 'win32'].includes(process.platform)) process.exit(0)
 const env = process.argv[2]
@@ -36,6 +37,8 @@ const signDevHost = (file) => {
     console.log(`host: keeping the ad hoc signature (${String(e.stderr ?? e.message).trim()})`)
   }
 }
+// Its turn with this computer's other heavy work; the place is free again when this process ends.
+await takeHeavyTurn('host build')
 mkdirSync(out, { recursive: true })
 if (process.platform === 'win32') {
   const target = process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc'

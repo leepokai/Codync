@@ -175,14 +175,14 @@ pub async fn browse_skills(store: &crate::store::Store) -> Result<Value> {
 pub async fn skill_details(store: &crate::store::Store, b: &Value) -> Result<Value> {
     const MAX: usize = 256 * 1024;
     let mut markdown = if let Some(id) = b["id"].as_str() {
-        let s = skills(store).into_iter().find(|s| s.id == id).ok_or_else(|| anyhow!("Unknown skill"))?;
+        let s = skills(store).into_iter().find(|s| s.id == id).ok_or_else(|| anyhow!("unknown skill"))?;
         let md = tokio::fs::read_to_string(s.dir().join("SKILL.md")).await.context("reading the skill")?;
         body(&md).to_owned()
     } else {
         let source = b["source"].as_str().ok_or_else(|| anyhow!("`id` or `source` is required"))?;
         let catalog = catalog().await?;
         let s = catalog.as_array().into_iter().flatten().find(|s| s["source"] == source);
-        s.ok_or_else(|| anyhow!("Unknown skill"))?["body"].as_str().unwrap_or_default().to_owned()
+        s.ok_or_else(|| anyhow!("unknown skill"))?["body"].as_str().unwrap_or_default().to_owned()
     };
     if markdown.len() > MAX {
         let mut end = MAX;
@@ -252,7 +252,7 @@ fn reserve_download(store: &crate::store::Store, id: &str) -> Result<Option<Valu
     let _guard = SKILLS_LOCK.locked();
     match skills(store).into_iter().find(|s| s.id == id) {
         Some(s) if s.source == SKILLS_REPO => Ok(Some(s.public())),
-        Some(s) => bail!("The skill {} written in Codync has the id {id}: remove it to add this one", s.name),
+        Some(s) => bail!("The skill {} written in Codync has the id {id}. Remove it to add this one.", s.name),
         None => {
             std::fs::create_dir_all(skills_dir().join(id))?;
             Ok(None)
@@ -325,7 +325,7 @@ pub fn update_custom_skill(
     body: &str,
 ) -> Result<Skill> {
     update_skills(store, |all| {
-        let s = all.iter_mut().find(|s| s.id == id).ok_or_else(|| anyhow!("There's no skill with the id {id}"))?;
+        let s = all.iter_mut().find(|s| s.id == id).ok_or_else(|| anyhow!("there's no skill with the id {id}"))?;
         if s.written_by.as_deref() != Some(bot) {
             bail!("{} wasn't saved by you: only skills you saved can be changed", s.name);
         }

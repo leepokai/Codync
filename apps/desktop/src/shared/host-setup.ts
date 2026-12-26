@@ -89,9 +89,9 @@ export function hostProblem(facts: HostFacts): SetupProblem | null {
   if (!hash) return notResponding('hash_unreadable', "Couldn't read this app's host to check the one that's running.")
   const build = buildMismatch(probe.health, { hash, path }, facts.windows)
   if (!build) return null
-  const running = probe.health.binaryPath ? ` (${probe.health.binaryPath})` : ''
+  const running = probe.health.binaryPath ?? '?'
   return {
-    ...notResponding('other_build', `Another build of the host${running} is running, not this app's, and it couldn't be replaced. Quit it, then try again.`),
+    ...notResponding('other_build', `Another build of the host (${running}) is running, not this app's, and it couldn't be replaced. Quit it, then try again.`),
     mismatch: build,
   }
 }

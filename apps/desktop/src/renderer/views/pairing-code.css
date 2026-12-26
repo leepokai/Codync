@@ -1,5 +1,9 @@
-/* PairingCode: the pairing window and the Computers page's pairing sheet. */
+/* PairingCode: the pairing window and the Computers page's pairing sheet. The window keeps its size, and the sheet is no
+   taller than its window: what a larger text leaves no room for is a scroll away. */
 .pairing {
+  --edge-end: var(--space-16);
+  height: 100%;
+  overflow-y: auto;
   padding: var(--space-16);
 }
 /* White in both schemes, so cameras read the code. */

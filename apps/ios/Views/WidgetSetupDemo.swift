@@ -21,7 +21,8 @@ struct WidgetSetupDemo: View {
             TimelineView(.animation(paused: !running)) { context in
                 let t = time(at: context.date)
                 VStack(spacing: 14) {
-                    DemoPhone(t: t)
+                    // A drawing: its words are as large as the phone in it.
+                    DemoPhone(t: t).fixedTextSize()
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(L10n.tr("How to add the Codync widget"))
                         .accessibilityValue(L10n.tr(Self.step(at: t).text))
@@ -173,7 +174,8 @@ private struct DemoPhone: View {
             homeScreen
             editButtons
             editMenu
-            gallery
+            // Below the phone's edge there is nothing to draw.
+            if sheet > 0 { gallery }
             finger
             statusBar
         }
@@ -217,12 +219,7 @@ private struct DemoPhone: View {
 
     private var homeScreen: some View {
         VStack(spacing: 0) {
-            BotsWidgetCard(bots: Bot.widgetPreview, wide: true)
-                .padding(12)
-                .frame(width: 164 / 0.62, height: Self.widgetHeight / 0.62)
-                .background(Color(white: 0.11), in: RoundedRectangle(cornerRadius: 22 / 0.62, style: .continuous))
-                .scaleEffect(0.62)
-                .frame(width: 164, height: Self.widgetHeight)
+            widget(on: Color(white: 0.11))
                 .scaleEffect(0.9 + 0.1 * placed, anchor: .top)
                 .rotationEffect(.degrees(jiggle * 1.2 * sin(t * 30 + 5)))
                 .opacity(placed)
@@ -244,6 +241,17 @@ private struct DemoPhone: View {
         .padding(.top, 58)
         .frame(width: Self.size.width, height: Self.size.height)
         .scaleEffect(1 - 0.04 * sheet)
+    }
+
+    /// The Bots widget as small as the phone drawn here, laid out as wide as a real one: its words have the room they need.
+    private func widget(on fill: Color) -> some View {
+        let scale = 0.46
+        return BotsWidgetCard(bots: Bot.widgetPreview, wide: true)
+            .padding(16)
+            .frame(width: 164 / scale, height: Self.widgetHeight / scale)
+            .background(fill, in: RoundedRectangle(cornerRadius: 22 / scale, style: .continuous))
+            .scaleEffect(scale)
+            .frame(width: 164, height: Self.widgetHeight)
     }
 
     private func icon(_ app: (String, Color), index: Int, label: Bool = true) -> some View {
@@ -376,12 +384,7 @@ private struct DemoPhone: View {
                 .font(.system(size: 8)).foregroundStyle(.white.opacity(0.6))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
-            BotsWidgetCard(bots: Bot.widgetPreview, wide: true)
-                .padding(12)
-                .frame(width: 164 / 0.62, height: Self.widgetHeight / 0.62)
-                .background(Color(white: 0.2), in: RoundedRectangle(cornerRadius: 22 / 0.62, style: .continuous))
-                .scaleEffect(0.62)
-                .frame(width: 164, height: Self.widgetHeight)
+            widget(on: Color(white: 0.2))
                 .padding(.top, 8)
             HStack(spacing: 4) {
                 ForEach(0..<3) { i in Circle().fill(.white.opacity(i == 1 ? 0.9 : 0.3)).frame(width: 4, height: 4) }

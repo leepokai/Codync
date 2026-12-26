@@ -91,8 +91,8 @@ of the + (`Motion.layout`). iPhone: `CameraCard` + `CameraCapture` (AVFoundation
 state and photo handoff in CodyncKit's `ComposerCamera.swift`; Android: `CameraCard.kt` (CameraX `Preview` +
 `ImageCapture`) and `ComposerCamera.kt`. Both are in the bot's box and a thread's box where it takes files.
 
-- Controls along the bottom, over the picture: Back (closes with no photo), the shutter, and "…" (the system menu on
-  iPhone, `DropdownMenu` on Android) with Front camera / Back camera where the device has both, and Flash (Auto, On,
+- Controls along the bottom, over the picture: Back, or Android's own (no photo), the shutter, and "…" (the system menu
+  on iPhone, `DropdownMenu` on Android) with Front camera / Back camera where the device has both, and Flash (Auto, On,
   Off) where the lens has one.
 - The shutter takes one photo and closes the card with it among the box's files, named `camera-<seconds>.jpg`: upright
   for how the phone was held (the EXIF turn applied), at most 4096 pixels on its long side, JPEG at 0.85 quality, as a

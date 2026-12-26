@@ -11,7 +11,7 @@ struct FolderTrustActions: View {
             if model.answering[entry.id] != nil {
                 Spinner(size: 14).transition(.opacity)
             } else {
-                HStack(spacing: Space.s10) {
+                WrapLayout(spacing: Space.s10) {
                     Button(L10n.tr("Trust")) { model.answerFolderTrust(entry, trust: true) }
                         .buttonStyle(PrimaryButtonStyle())
                     Button(L10n.tr("Not now")) { model.answerFolderTrust(entry, trust: false) }

@@ -4,12 +4,15 @@ use crate::hub::Dot;
 use crate::store::{Badge, Limit, LimitKey, Scale};
 use serde::Deserialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::agent::bot::CommandSource;
 use crate::agent::fallback::Reason;
 
+use super::super::l10n::{fill, tr};
 use super::model::{Mark, Status};
+use super::parties::{Answering, Party};
 use super::project_settings::ProjectSettings;
 use super::sandbox::BotSandbox;
 use super::tilde;
@@ -156,14 +159,19 @@ pub struct Bot {
     /// The one mark its row shows: amber while a card waits, else white while something is unread.
     pub dot: Option<Dot>,
     pub last_message: String,
+    /// The user wrote it: it begins with "You: ".
+    pub last_mine: bool,
     pub last_at: i64,
     /// A group chat: several bots and the user, no agent of its own.
     pub group: bool,
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
-    pub counterparts: std::collections::HashMap<String, String>,
-    /// A conversation's sides that are threads, which no list shows, with the bot and the title of each.
-    pub threads: std::collections::HashMap<String, (String, String)>,
+    /// A conversation's sides in order, each named as the others may see it (a title the host hides never shows).
+    pub sides: Vec<Party>,
+    /// Who has a turn in the group now, or is still to answer there.
+    pub answering: Vec<Answering>,
+    /// The bot of each of a conversation's sides that is a thread, which no list shows.
+    pub threads: std::collections::HashMap<String, String>,
     /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
     pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
@@ -254,6 +262,7 @@ fn strs(v: &Value) -> Vec<String> {
 /// A model an agent offers (`agentModels`), with its own settings.
 pub struct AgentModel {
     pub id: String,
+    /// Empty for the agent's own default ([`Self::title`]).
     pub name: String,
     pub options: Vec<ModelOption>,
     pub options_error: Option<String>,
@@ -289,6 +298,11 @@ impl ModelOption {
 }
 
 impl AgentModel {
+    /// What the model is called.
+    pub fn title(&self) -> Cow<'_, str> {
+        if self.name.is_empty() { tr("Default") } else { Cow::Borrowed(&self.name) }
+    }
+
     pub fn parse(v: &Value) -> Option<Self> {
         let pair = |v: &Value| {
             let id = v["id"].as_str()?.to_owned();
@@ -322,24 +336,13 @@ impl AgentModel {
 impl Bot {
     /// The bot of the side `id` of this conversation: itself, or a thread's.
     pub fn side_bot<'a>(&'a self, id: &'a str) -> &'a str {
-        self.threads.get(id).map_or(id, |(bot, _)| bot)
+        self.threads.get(id).map_or(id, String::as_str)
     }
 
     /// Whether the sides are of two bots, so a thread's title alone doesn't say whose it is. A group's members always are.
     pub fn two_bots(&self) -> bool {
         let first = self.members.first().map(|m| self.side_bot(m));
         !self.conversation || self.peer.is_some() || self.members.iter().any(|m| Some(self.side_bot(m)) != first)
-    }
-
-    /// Both sides of a conversation, named as each may be seen by the other (a title the host hides never shows). None
-    /// for a host before 2.65, which only names the pair. `name`: a bot's of this computer.
-    pub fn sides(&self, name: impl Fn(&str) -> Option<String>) -> Option<[String; 2]> {
-        let first = self.members.first()?;
-        if let Some((_, peer)) = &self.peer {
-            let own = name(first).or_else(|| self.threads.get(first).map(|(_, title)| title.clone()))?;
-            return Some([own, peer.clone()]);
-        }
-        Some([self.counterparts.get(self.members.get(1)?)?.clone(), self.counterparts.get(first)?.clone()])
     }
 
     /// An agent bot unless its agent said it has no Fast mode (an unknown one may: its first
@@ -369,7 +372,7 @@ impl Bot {
 
     /// Where it works, as the header shows it.
     pub fn folder(&self, home: &str) -> String {
-        self.work_folder().map_or_else(|| "own folder".to_owned(), |folder| tilde(folder, home))
+        self.work_folder().map_or_else(|| tr("Own folder").into_owned(), |folder| tilde(folder, home))
     }
 
     /// Whether `project` is one of its projects in a git repository.
@@ -386,19 +389,10 @@ impl Bot {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|t| {
-                    Some((
-                        t["id"].as_str()?.to_owned(),
-                        (t["botId"].as_str()?.to_owned(), t["title"].as_str()?.to_owned()),
-                    ))
-                })
+                .filter_map(|t| Some((t["id"].as_str()?.to_owned(), t["botId"].as_str()?.to_owned())))
                 .collect(),
-            counterparts: v["conversation"]["counterparts"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
-                .collect(),
+            sides: Party::all(&v["conversation"]["sides"]),
+            answering: v["answering"].as_array().into_iter().flatten().filter_map(Answering::parse).collect(),
             description: s("description"),
             color: v["avatarColor"].as_str().unwrap_or("blue").to_owned(),
             shape: v["avatarShape"].as_str().unwrap_or("blob").to_owned(),
@@ -498,6 +492,7 @@ impl Bot {
             waiting: v["waiting"].as_i64().unwrap_or(0),
             dot: chat_dot(v),
             last_message: s("lastMessage"),
+            last_mine: v["lastMine"] == true,
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
             conversation: v["conversation"].is_object(),
@@ -569,6 +564,14 @@ impl Bot {
     /// The other chat (a group) the running turn talks in, if it isn't this bot's own.
     pub fn away(&self) -> Option<&str> {
         self.working_chat.as_deref().filter(|c| *c != self.id)
+    }
+
+    /// Its newest message as the roster shows it: the user's own says so in the terminal's language.
+    pub fn last_line(&self) -> String {
+        match self.last_message.strip_prefix("You: ").filter(|_| self.last_mine) {
+            Some(text) => fill(&tr("You: {text}"), &[("text", text)]),
+            None => self.last_message.clone(),
+        }
     }
 
     /// What its chat shows: the chat's own status.
@@ -705,5 +708,14 @@ mod tests {
         assert_eq!([read("needsYou"), read("needsInput")], [Some(Status::NeedsYou); 2]);
         assert_eq!([read("failed"), read("error")], [Some(Status::Failed); 2]);
         assert_eq!([read("idle"), read("working"), read("napping")], [Some(Status::Idle), Some(Status::Working), None]);
+    }
+
+    #[test]
+    fn the_roster_says_who_wrote_the_last_message_in_the_terminals_language() {
+        crate::tui::l10n::set_language("zh-Hant");
+        let line = |bot: Value| Bot::parse(&bot).unwrap().last_line();
+        let mine = json!({"id": "b", "name": "Ada", "lastMessage": "You: Fix {text}", "lastMine": true});
+        assert_eq!(line(mine), "你：Fix {text}");
+        assert_eq!(line(json!({"id": "b", "name": "Ada", "lastMessage": "You: hi"})), "You: hi", "a bot's own words");
     }
 }

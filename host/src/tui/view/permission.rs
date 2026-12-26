@@ -4,7 +4,7 @@ use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 
 use super::super::app::{App, Bot, Click, Entry, tilde};
-use super::super::l10n::{fill, tr};
+use super::super::l10n::{self, fill, tr};
 use super::super::md::{self, truncate, width as w};
 use super::buffer::u;
 use super::style::{spin, theme};
@@ -82,7 +82,6 @@ fn option_keys(opts: &[(String, String, String)]) -> Vec<String> {
 pub(super) fn decision_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, width: usize) {
     let t = theme();
     let answering = app.answering.get(&e.id);
-    let question = e.data["question"].as_str().unwrap_or_default();
     let bw = width.saturating_sub(1).max(20);
     let inner = bw.saturating_sub(4);
     card_head(out, &format!(" ◆ {} ", truncate(&b.name, inner.saturating_sub(4))), bw);
@@ -90,7 +89,7 @@ pub(super) fn decision_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, widt
     if let Some(from) = &from {
         card_row(out, vec![Span::styled(truncate(from, inner), t.dim)], inner);
     }
-    for l in md::wrap(&[Span::styled(question.to_owned(), t.text.add_modifier(Modifier::BOLD))], inner, &[], &[]) {
+    for l in md::wrap(&[Span::styled(e.question(), t.text.add_modifier(Modifier::BOLD))], inner, &[], &[]) {
         card_row(out, l.spans, inner);
     }
     card_row(out, vec![], inner);
@@ -99,7 +98,11 @@ pub(super) fn decision_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, widt
         let number = format!("F{}", i + 1);
         let key = format!(" {} ", if answering == Some(option) { spin(app) } else { number.as_str() });
         let suggested = recommended == Some(i);
-        let label = if suggested { format!("{option} · {} ", tr("Suggested")) } else { format!("{option} ") };
+        let mut label = e.choice_label(option);
+        if suggested {
+            label = format!("{label} · {}", tr("Suggested"));
+        }
+        label.push(' ');
         let style = if answering.is_some_and(|a| a != option) {
             t.dim.patch(t.btn)
         } else if suggested || i == 0 {
@@ -157,34 +160,36 @@ fn card_foot(out: &mut Built, bw: usize) {
 /// agent hasn't read the answer, that it will, with the key that hands it over now when `S` does (`Built::sends_now`).
 pub(super) fn chosen_line(out: &mut Built, e: &Entry) {
     let t = theme();
-    let question = e.data["question"].as_str().unwrap_or_default();
     let (g, gs, what) = match (Status::of(&e.data), e.data["selected"].as_str()) {
         (Some(Status::Answered), Some(chosen)) if e.data["forUser"].is_object() => {
-            ("✓", t.green, format!("{chosen} · {}", tr("Answered for you")))
+            ("✓", t.green, format!("{} · {}", e.choice_label(chosen), tr("Answered for you")))
         }
-        (Some(Status::Answered), Some(chosen)) => ("✓", t.green, chosen.to_owned()),
+        (Some(Status::Answered), Some(chosen)) => ("✓", t.green, e.choice_label(chosen)),
         _ if e.data["askedAgain"] == true => ("·", t.dim, tr("Asked again below").into_owned()),
         _ => ("·", t.dim, tr("No answer — the bot moved on").into_owned()),
     };
     out.lines.push(Line::from(vec![
         Span::styled(format!(" {g} "), gs),
         Span::styled(what, t.secondary),
-        Span::styled(format!(" · {}", truncate(question, 60)), t.dim),
+        Span::styled(format!(" · {}", truncate(&e.question(), 60)), t.dim),
         Span::styled(format!(" · {}", clock(e.created_at)), t.dim),
     ]));
     if e.answer_waits() {
         let sends = out.sends_now.as_ref() == Some(&e.id);
-        let key = if sends { format!(" · {}", tr("S sends now")) } else { String::new() };
+        let key = if sends { format!(" · {}", l10n::keys("S send now")) } else { String::new() };
         let waits = format!("   ↳ {}{key}", tr("The bot reads it once this turn ends"));
         out.lines.push(Line::from(Span::styled(waits, t.dim)));
     }
 }
 
-/// Where what a background thread posts in the chat (a card, a file, an artifact) comes from: `Work ·
-/// <its task's title>`; none for the chat's own.
+/// Where what came to the chat from elsewhere is from: `Work · <its task's title>` for what a thread posts there (a card, a
+/// file, an artifact), `Conversation · <whom it is with>` for a choice card from one; none for the chat's own.
 pub(super) fn background_line(e: &Entry) -> Option<String> {
-    let thread = e.data["thread"]["title"].as_str()?;
-    Some(format!("{} · {thread}", tr("Work")))
+    if let Some(thread) = e.data["thread"]["title"].as_str() {
+        return Some(format!("{} · {thread}", tr("Work")));
+    }
+    let with = e.data["page"]["name"].as_str()?;
+    Some(format!("{} · {with}", tr("Conversation")))
 }
 
 /// What a tool call or approval is shown as: its label's sentence, else the agent's own title.
@@ -211,77 +216,89 @@ fn remote_computer(data: &serde_json::Value) -> Option<&str> {
     remote.then(|| data["input"]["computer"].as_str()).flatten().filter(|c| !c.trim().is_empty())
 }
 
+/// The lines of a request a small terminal still shows together with its answers; a longer one says above them that
+/// it goes on.
+const MOST_AT_A_GLANCE: usize = 10;
+
+/// The whole request a card asks about, wrapped, never cut: its command, each file's change, its arguments and its own
+/// text. It is what the answer is about.
+fn whole_request(out: &mut Built, app: &App, e: &Entry, b: &Bot, inner: usize) {
+    let t = theme();
+    let home = app.home.as_str();
+    let wrapped = |out: &mut Built, text: &str, style, first: &'static str| {
+        let rest = " ".repeat(w(first));
+        let marks = [vec![Span::styled(first, t.dim)], vec![Span::raw(rest)]];
+        for line in md::wrap(&[Span::styled(text.replace('\t', "    "), style)], inner, &marks[0], &marks[1]) {
+            card_row(out, line.spans, inner);
+        }
+    };
+    if let Some(cmd) = e.data["command"].as_str().filter(|c| !c.is_empty()) {
+        wrapped(out, cmd, t.bold, "$ ");
+        let cwd = tilde(e.data["cwd"].as_str().unwrap_or(&b.cwd), home);
+        wrapped(out, &fill(&tr("in {path}"), &[("path", &cwd)]), t.dim, "  ");
+    }
+    for d in e.data["diffs"].as_array().into_iter().flatten() {
+        wrapped(out, &tilde(d["path"].as_str().unwrap_or_default(), home), t.bold, "");
+        let stat = format!("+{} −{}", d["added"].as_u64().unwrap_or(0), d["removed"].as_u64().unwrap_or(0));
+        card_row(out, vec![Span::styled(stat, t.secondary)], inner);
+        for l in d["patch"].as_str().unwrap_or_default().lines() {
+            let style = match l.chars().next() {
+                Some('+') => t.added,
+                Some('-') => t.removed,
+                _ => t.secondary,
+            };
+            wrapped(out, l, style, "");
+        }
+    }
+    if e.data[NETWORK].is_object() {
+        wrapped(out, &tr("Not on its allowlist"), t.secondary, "");
+        return;
+    }
+    // A card from before 2.65.0 has only `input`.
+    let arguments = e.data["arguments"].as_object().or_else(|| e.data["input"].as_object());
+    for (name, value) in arguments.into_iter().flatten() {
+        let value = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+        wrapped(out, &format!("{name}: {value}"), t.secondary, "");
+    }
+    if let Some(detail) = e.data["detail"].as_str().filter(|d| !d.trim().is_empty()) {
+        // One of Codync's own cards says it in the terminal's language, an agent's request as it came.
+        let detail = if e.data["actionKind"].is_string() { tr(detail) } else { detail.into() };
+        wrapped(out, &detail, t.secondary, "");
+    }
+}
+
 pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, width: usize) {
     let t = theme();
     if e.is_grant_request() {
         return grant_card(out, app, e, width);
     }
-    let home = app.home.as_str();
     // The option whose answer is on its way: it spins, the others dim.
     let answering = app.answering.get(&e.id);
     let bw = width.saturating_sub(1).max(20);
     let inner = bw.saturating_sub(4);
     let title = shown_tool_title(&e.data, "Use a tool");
     let template = tr("{name} wants to: {title}");
-    let room = inner.saturating_sub(w(&fill(&template, &[("name", &b.name), ("title", "")])) + 4);
-    let head = format!(" ◆ {} ", fill(&template, &[("name", &b.name), ("title", &truncate(&title, room))]));
+    let name = truncate(&b.name, inner / 2);
+    let room = inner.saturating_sub(w(&fill(&template, &[("name", &name), ("title", "")])) + 4);
+    let head = format!(" ◆ {} ", fill(&template, &[("name", &name), ("title", &truncate(&title, room))]));
     card_head(out, &head, bw);
     if let Some(from) = background_line(e) {
         card_row(out, vec![Span::styled(truncate(&from, inner), t.dim)], inner);
     }
-    if let Some(cmd) = e.data["command"].as_str().filter(|c| !c.is_empty()) {
-        for (i, l) in md::wrap(&[Span::styled(cmd.to_owned(), t.bold)], inner.saturating_sub(2), &[], &[])
-            .into_iter()
-            .take(6)
-            .enumerate()
-        {
-            let mut c = vec![Span::styled(if i == 0 { "$ " } else { "  " }, t.dim)];
-            c.extend(l.spans);
-            card_row(out, c, inner);
-        }
-        let cwd = tilde(e.data["cwd"].as_str().unwrap_or(&b.cwd), home);
-        let template = tr("in {path}");
-        let room = inner.saturating_sub(w(&fill(&template, &[("path", "")])) + 2);
-        let row = fill(&template, &[("path", &truncate(&cwd, room))]);
-        card_row(out, vec![Span::styled(format!("  {row}"), t.dim)], inner);
-    }
-    for d in e.data["diffs"].as_array().into_iter().flatten().take(3) {
-        let path = tilde(d["path"].as_str().unwrap_or_default(), home);
-        let stat = format!("+{} −{}", d["added"].as_u64().unwrap_or(0), d["removed"].as_u64().unwrap_or(0));
-        let p = truncate(&path, inner.saturating_sub(w(&stat) + 2));
-        let pad = inner.saturating_sub(w(&p) + w(&stat));
-        card_row(
-            out,
-            vec![Span::styled(p, t.bold), Span::raw(" ".repeat(pad)), Span::styled(stat, t.secondary)],
-            inner,
-        );
-        let patch = d["patch"].as_str().unwrap_or_default();
-        let n = patch.lines().count();
-        for l in patch.lines().take(6) {
-            let s = if l.starts_with('+') {
-                t.added
-            } else if l.starts_with('-') {
-                t.removed
-            } else {
-                t.secondary
-            };
-            let body = truncate(l, inner);
-            let padded = format!("{body}{}", " ".repeat(inner.saturating_sub(w(&body))));
-            card_row(out, vec![Span::styled(padded, s)], inner);
-        }
-        if n > 6 {
-            card_row(out, vec![Span::styled(format!("… {} more lines", n - 6), t.dim)], inner);
+    let asked = out.lines.len();
+    // What the head has no room for: an answer is never about half a sentence. A command follows whole anyway.
+    if w(&title) > room && e.data["command"] != title.as_str() {
+        for line in md::wrap(&[Span::styled(title, t.bold)], inner, &[], &[]) {
+            card_row(out, line.spans, inner);
         }
     }
-    if e.data[NETWORK].is_object() {
-        card_row(out, vec![Span::styled(tr("Not on its allowlist").into_owned(), t.secondary)], inner);
-    } else if let Some(detail) =
-        e.data["detail"].as_str().filter(|d| !d.trim().is_empty() && e.data["command"].is_null())
-    {
-        // As the apps show it: wrapped, up to the length a team change's card is held to.
-        let detail: String = detail.chars().take(crate::chat::own_action::MAX_CARD_DETAIL).collect();
-        for l in md::wrap(&[Span::styled(detail, t.secondary)], inner, &[], &[]) {
-            card_row(out, l.spans, inner);
+    whole_request(out, app, e, b, inner);
+    let shown = out.lines.len() - asked;
+    if shown > MOST_AT_A_GLANCE {
+        let above = fill(&tr("{count} lines above: scroll up to see all of it"), &[("count", &shown.to_string())]);
+        card_row(out, vec![], inner);
+        for line in md::wrap(&[Span::styled(format!("↑ {above}"), t.amber)], inner, &[], &[]) {
+            card_row(out, line.spans, inner);
         }
     }
     card_row(out, vec![], inner);
@@ -301,7 +318,7 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
             out.buttons.push((li, 3, u(inner), Click::Option { entry: e.id.clone(), option: id.clone() }));
         }
     }
-    card_row(out, vec![Span::styled(tr("N reject + say why").into_owned(), t.dim)], inner);
+    card_row(out, vec![Span::styled(l10n::keys("N reject and say why"), t.dim)], inner);
     card_foot(out, bw);
 }
 
@@ -313,12 +330,11 @@ fn grant_card(out: &mut Built, app: &App, e: &Entry, width: usize) {
     let bw = width.saturating_sub(1).max(20);
     let inner = bw.saturating_sub(4);
     card_head(out, &format!(" ◆ {} ", tr("Other computers")), bw);
-    let title = e.data["title"].as_str().unwrap_or_default().to_owned();
-    for l in md::wrap(&[Span::styled(title, t.bold)], inner, &[], &[]) {
+    let words = |key: &str| tr(e.data[key].as_str().unwrap_or_default()).into_owned();
+    for l in md::wrap(&[Span::styled(words("title"), t.bold)], inner, &[], &[]) {
         card_row(out, l.spans, inner);
     }
-    let detail = e.data["detail"].as_str().unwrap_or_default();
-    for l in md::wrap(&[Span::styled(detail.to_owned(), t.secondary)], inner, &[], &[]) {
+    for l in md::wrap(&[Span::styled(words("detail"), t.secondary)], inner, &[], &[]) {
         card_row(out, l.spans, inner);
     }
     card_row(out, vec![], inner);
@@ -380,7 +396,7 @@ mod tests {
         let app = crate::tui::app::test_app();
         let bot = Bot::parse(&json!({"id": "lead", "name": "Lead"})).expect("a bot with an id parses");
         let card = |action_kind: &str| {
-            let data = json!({"title": "lead on laptop asks to use this computer: files, shell", "toolKind": "other",
+            let data = json!({"title": "lead on laptop asks to use this computer: Files, Shell", "toolKind": "other",
                 "command": null, "diffs": [], "action": "a1", "actionKind": action_kind, "status": "pending",
                 "detail": "Files: reads and changes files in /srv/app.\nShell: runs commands on this computer as you.",
                 "options": [{"optionId": "allow", "name": "", "kind": "allow_once"},
@@ -401,6 +417,40 @@ mod tests {
         assert_eq!(buttons, 2);
         let (other, _) = card("devServer");
         assert!(other.contains("Lead wants to"), "another action's card stays an approval: {other}");
+    }
+
+    #[tokio::test]
+    async fn a_waiting_card_shows_the_whole_request_and_says_when_it_goes_on_above() {
+        use serde_json::json;
+        let app = crate::tui::app::test_app();
+        let bot = Bot::parse(&json!({"id": "a", "name": "Ada"})).expect("a bot with an id parses");
+        let card = |data: serde_json::Value| {
+            let entry = json!({"id": "p", "botId": "a", "seq": 1, "kind": "permission", "data": data});
+            let (_, e) = Entry::parse(&entry).expect("an entry parses");
+            let mut out = Built::default();
+            permission_card(&mut out, &app, &e, &bot, 60);
+            out.lines.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")
+        };
+        let command = (1..=30).map(|n| format!("echo step-{n}")).collect::<Vec<_>>().join("\n");
+        let long = card(json!({"status": "pending", "title": command, "command": command, "options": []}));
+        assert!((1..=30).all(|n| long.contains(&format!("echo step-{n}"))), "{long}");
+        let above = |count: &str| fill(&tr("{count} lines above: scroll up to see all of it"), &[("count", count)]);
+        assert!(long.contains(&above("31")), "its command and its folder: {long}");
+
+        let wide = format!("+{}END", "x".repeat(200));
+        let patch = (1..=20).map(|n| format!("+line-{n}")).chain([wide]).collect::<Vec<_>>().join("\n");
+        let diffs: Vec<_> = (1..=4)
+            .map(|n| json!({"path": format!("/srv/app/file-{n}.txt"), "added": 21, "removed": 0, "patch": patch}))
+            .collect();
+        let change = card(json!({"status": "pending", "title": "Edit", "diffs": diffs, "options": []}));
+        assert!((1..=4).all(|n| change.contains(&format!("file-{n}.txt"))), "every file: {change}");
+        assert_eq!(change.matches("line-20").count(), 4, "every line: {change}");
+        assert_eq!(change.matches("END").count(), 4, "to the end of each line: {change}");
+
+        let short = card(json!({"status": "pending", "title": "Create issue", "options": [],
+            "tool": {"title": "Tracker · Create issue"}, "input": {"title": "Relay test times out"}}));
+        assert!(short.contains("title: Relay test times out"), "{short}");
+        assert!(!short.contains("↑"), "a short one shows whole at a glance: {short}");
     }
 
     #[test]
@@ -440,7 +490,7 @@ mod tests {
         };
         assert_eq!(lines(json!({}), Some("d")).len(), 1, "the agent has it");
         let waits = lines(json!({"answerWaits": "agent"}), Some("d"));
-        assert_eq!(waits[1], "   ↳ The bot reads it once this turn ends · S sends now");
+        assert_eq!(waits[1], "   ↳ The bot reads it once this turn ends · S send now");
         let behind = lines(json!({"answerWaits": "agent"}), Some("a queued message"));
         assert_eq!(behind[1], "   ↳ The bot reads it once this turn ends", "S sends that message first");
     }
@@ -493,7 +543,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_threads_choice_card_says_where_it_comes_from_and_takes_no_typed_answer() {
+    async fn a_choice_card_from_elsewhere_says_where_it_comes_from_and_takes_no_typed_answer() {
         use serde_json::json;
         let app = crate::tui::app::test_app();
         let bot = Bot::parse(&json!({"id": "a", "name": "Ada"})).expect("a bot with an id parses");
@@ -516,6 +566,8 @@ mod tests {
         assert!(thread[1].contains("Work · Fix login"), "{thread:?}");
         assert!(thread[2].contains("Squash or merge?"), "{thread:?}");
         assert!(!thread.iter().any(|l| l.contains("Something else")), "only a pick answers a thread's card");
+        let (page, _) = card(json!({"page": {"id": "c", "side": "a", "name": "Bo", "card": "d0"}, "ownWords": false}));
+        assert!(page[1].contains("Conversation · Bo"), "{page:?}");
         assert_eq!((own_buttons, thread_buttons), (2, 2), "the options are pressed as on any card");
     }
 

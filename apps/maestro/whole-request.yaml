@@ -1,0 +1,34 @@
+# A waiting approval card shows the whole request, with nothing to open first: a command of 60 lines and a change of 120
+# each scroll to their last line inside the card, and say so. Both phones, already paired to the isolated dev host, in
+# English.
+# Env: HOST_PORT, HOST_TOKEN and FAKE_AGENT (absolute path to host/tests/fixtures/long_request_agent.py). No production
+# endpoint or clearState.
+#   node tools/maestro-run.mjs --tags whole-request   (passes -e FAKE_AGENT="$PWD/host/tests/fixtures/long_request_agent.py")
+appId: com.pokai.Codync.ios.dev
+tags:
+  - whole-request
+onFlowComplete:
+  - runScript:
+      file: waiting-approval.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: waiting-approval.js
+- runFlow: subflows/bot-list.yaml
+- runScript:
+    file: waiting-approval.js
+    env:
+      SEND: "true"
+- extendedWaitUntil:
+    visible: ".*Needs approval.*"
+    timeout: 60000
+- tapOn: "${output.bot.name}.*"
+- extendedWaitUntil:
+    visible: "Scroll to see all of it"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: whole-request
+- tapOn: "Allow"
+- extendedWaitUntil:
+    visible: "Answered: allow"
+    timeout: 20000

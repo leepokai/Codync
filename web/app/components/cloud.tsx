@@ -7,13 +7,14 @@ const providers = [
   { name: "Boat", detail: "EU · boat_…9abc", picked: true },
   { name: "InstaBox", detail: "US · ibk_…ifua", picked: false },
   { name: "E2B", detail: "US · Free plan available", picked: false },
+  { name: "boxd", detail: "EU · $5 free to start", picked: false },
 ];
 
 export function CloudPanel() {
   return (
     <div
       role="img"
-      aria-label="A cloud computer named Research, asleep, with its bot Relay, running on Boat in the EU; InstaBox and E2B in the US are the other providers"
+      aria-label="A cloud computer named Research, asleep, with its bot Relay, running on Boat in the EU; InstaBox and E2B in the US and boxd in the EU are the other providers"
       className="flex flex-col gap-6"
     >
       <div className="flex flex-col gap-2">

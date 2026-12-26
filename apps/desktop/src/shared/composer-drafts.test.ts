@@ -44,6 +44,19 @@ test('deleting a bot removes its draft, but preserves other bots', () => {
   assert.equal(drafts.get('other'), 'keep')
 })
 
+test("what was pasted goes with the draft's next message, once, or with its deleted bot", () => {
+  const drafts = new ComposerDrafts(storage(), 'drafts')
+  drafts.addPasted('bot', ['from a page'])
+  drafts.addPasted('bot', ['from a mail'])
+  drafts.addPasted('bot/artifact/a', ['about the artifact'])
+  drafts.addPasted('other', ['keep'])
+  assert.deepEqual(drafts.takePasted('bot'), ['from a page', 'from a mail'])
+  assert.deepEqual(drafts.takePasted('bot'), [])
+  drafts.removeBot('bot')
+  assert.deepEqual(drafts.takePasted('bot/artifact/a'), [])
+  assert.deepEqual(drafts.takePasted('other'), ['keep'])
+})
+
 test('malformed or unavailable persistence does not destroy editable in-memory text', () => {
   const disk = { getItem: () => '{bad', setItem: () => { throw new Error('full') } }
   const drafts = new ComposerDrafts(disk, 'drafts')

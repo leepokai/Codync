@@ -22,6 +22,12 @@ enum Request {
         return ToolLabels.title(d).map { ($0, d.remoteComputer, false) } ?? name(d.title ?? "")
     }
 
+    /// The agent's own title for a request, on its card; nil when it only says the command again.
+    static func ownTitle(_ d: EntryData) -> String? {
+        let title = name(d.title ?? "").name
+        return title.isEmpty || title == d.command?.trimmingCharacters(in: .whitespaces) ? nil : title
+    }
+
     /// How a network card reads in a line; nil for any other request.
     static func networkTitle(_ d: EntryData) -> String? {
         d.network.map { L10n.fill(L10n.tr("Connect to {host}"), ["host": $0.host]) }
@@ -99,13 +105,15 @@ enum Request {
         }
     }
 
-    /// A request's detail as worth showing: without the Markdown fence agents wrap it in, nil when it is empty.
-    static func detail(_ text: String?) -> String? {
-        var bare = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    /// A request's detail as worth showing: without the Markdown fence agents wrap it in, nil when it is empty. One of
+    /// Codync's own cards (`actionKind`) says it in the app's language.
+    static func detail(_ d: EntryData) -> String? {
+        var bare = (d.detail ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if bare.hasPrefix("```"), bare.hasSuffix("```"), let open = bare.firstIndex(of: "\n") {
             bare = String(bare[bare.index(after: open)...].dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return ["", "{}", "[]"].contains(bare) ? nil : bare
+        guard !["", "{}", "[]"].contains(bare) else { return nil }
+        return d.actionKind == nil ? bare : L10n.tr(bare)
     }
 
     /// "<server>-<tool>: <tool>"
@@ -139,7 +147,7 @@ struct RequestLine: View {
                 Group {
                     if let data { ToolMark(data: data, fallback: icon, size: 14) } else { Image(systemName: icon).foregroundStyle(Palette.secondary) }
                 }
-                .font(.caption).frame(width: 16)
+                .font(.caption).fixedTextSize().frame(width: 16)
                 Text(name).font(literal ? .subheadline.monospaced() : .subheadline).foregroundStyle(Palette.text).lineLimit(1)
                 if let source { Text(source).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1) }
                 Spacer(minLength: Space.s8)
@@ -155,7 +163,7 @@ struct RequestLine: View {
         }
         .buttonStyle(RowStyle())
         .padding(.horizontal, -Space.s8)
-        .accessibilityValue(expanded.map { $0 ? "Expanded" : "Collapsed" } ?? "")
+        .accessibilityValue(expanded.map { L10n.tr($0 ? "Expanded" : "Collapsed") } ?? "")
     }
 }
 

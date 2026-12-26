@@ -72,10 +72,9 @@ terminal (an install, a sign-in), and a turn, or a thread whose task waits betwe
 - **whatever the agent does**: for a plan thread's, for one whose bot's
   [network is limited](../features/codync-sandbox.md#a-bots-network), on Linux for one in
   [Codync's sandbox](../features/codync-sandbox.md), and on a cloud computer for one holding keeper grants;
-- **as long as it runs**: a group's turn, a workflow step's, one in a conversation with a bot on another computer, an
-  answer to another of the bot's threads, one the agent began by itself about work it left in the background, one the
-  host began (a call's opening, the watchdog's look, a conversation's conclusions; a follow-up's does go on), one with
-  a switch waiting for its end (another agent, model or folder), and a compaction;
+- **as long as it runs**: a workflow step's, one the agent began by itself about work it left in the background, a
+  call's opening, one with a switch waiting for its end (another agent, model or folder), and a compaction, but not one
+  [beside running work](../features/context-and-memory/compact-beside-work.md);
 - **for a moment**: until a turn's prompt is out, while the agent takes in a message sent into it, and until it answers
   a stop.
 
@@ -255,7 +254,7 @@ version.
 
 Both workflows (`host.yml`, `release-desktop.yml`) run for a `vMAJOR.MINOR.PATCH` tag and publish
 without the *latest* mark (`host.yml` also publishes `dev` to the
-[dev release channel](development.md#dev-release-channel)); `release-gate.yml` sets it and updates the Homebrew tap (secret
+[dev release channel](development/releases.md#dev-release-channel)); `release-gate.yml` sets it and updates the Homebrew tap (secret
 `TAP_TOKEN`). Keep the host Cargo version, `apps/desktop/package.json` and the marketing
 version aligned before tagging; the desktop workflow fails when the app and host versions
 differ. The host workflow refuses a tag/version mismatch. Existing clients without this

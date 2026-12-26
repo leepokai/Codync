@@ -2,9 +2,9 @@
    and message box, with what the thread runs on in a row over the box. */
 
 /* What a conversation runs on, a quiet chip in the message box's row that opens its choices. */
+/* Names give way before the app's own word for one (`truncate="whole"`). */
 .thread-option {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 0 1e6 auto;
   display: flex;
   align-items: center;
   gap: var(--space-6);
@@ -13,7 +13,10 @@
   color: var(--secondary);
   transition: background-color var(--hover);
 }
-.thread-option > :not(.truncate) {
+.thread-option:has(> .truncate-whole) {
+  flex-shrink: 1;
+}
+.thread-option > :not(.truncate, .truncate-whole) {
   flex: none;
 }
 .thread-option:not(:disabled, .static):hover,
@@ -42,21 +45,19 @@
 .thread-chat .work-thread-read-only {
   padding-top: var(--space-4);
 }
-/* The thread's status, after its title in the window's bar. */
+/* The thread's status, after its title in the window's bar. Its parts share the title's row, so who started the thread
+   gives way first, then the title; the rest of the status keeps its room. */
 .window-bar-status {
-  flex: none;
-  padding: 0 var(--space-8);
+  display: contents;
 }
-
-/* In the window's bar: a long title ends in "…" inside its tab, and the status beside it keeps its room. */
-.window-bar .title-pill:has(> .thread-title) {
-  min-width: 0;
-  overflow: hidden;
+.window-bar-status > :first-child {
+  margin-left: var(--space-8);
 }
-.thread-title {
-  min-width: 0;
+.window-bar-status > :last-child {
+  margin-right: var(--space-8);
 }
-.window-bar-status {
+.window-bar-status > :not(.truncate-first),
+.thread-chat-status > :not(.truncate-first, .spacer) {
   flex: none;
 }
 

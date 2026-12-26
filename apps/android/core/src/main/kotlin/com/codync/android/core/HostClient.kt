@@ -18,7 +18,7 @@ data class Bot(
     val name: String = "",
     val kind: String = "agent",
     val members: List<String> = emptyList(),
-    /** Set on a conversation between two bots, a `group` the lists don't show; null for any other chat. */
+    /** Set on a conversation between bots or threads, a `group` the lists don't show; null for any other chat. */
     val conversation: BotConversation? = null,
     val description: String = "",
     val avatarColor: String = "blue",
@@ -102,10 +102,14 @@ data class Bot(
     val startedAt: Long? = null,
     val workingChat: String? = null,
     val lastMessage: String? = null,
+    /** The user wrote [lastMessage]: it begins with "You: ". False from an older host. */
+    val lastMine: Boolean = false,
     val lastAt: Long = 0,
     @Serializable(with = BotStatusSerializer::class)
     val status: String = "idle",
     val activity: String = "",
+    /** Who answers in the group or on the page now, and who comes after them; empty for a bot's own chat. */
+    val answering: List<Answering> = emptyList(),
     val backend: String = "",
     val pinned: Boolean = false,
     /** The computer's lead bot: the host makes the first, and the user may pick another (`setLead`) or delete it. Placed in the roster like any bot, never hidden. */
@@ -223,9 +227,9 @@ data class Bot(
     /** An agent bot unless its agent said it has no Fast mode, or one that has it on (so it can be turned off). */
     val fastModeShown: Boolean get() = kind != "group" && (fastMode || fastModeSupport != "unsupported")
 
-    /** Why Fast mode isn't in effect, when the agent turned it off itself. */
-    val fastModeRefusal: String? get() = if (fastMode && fastModeSupport == "refused")
-        "The agent turned it off: ${fastModeIssue ?: "not available"}. Switch it off and on to try again." else null
+    /** Why Fast mode isn't in effect, when the agent turned it off itself, looked up with [tr]. */
+    fun fastModeRefusal(tr: (String) -> String): String? = if (fastMode && fastModeSupport == "refused")
+        tr(fill("The agent turned it off: {reason}. Switch it off and on to try again.", "reason" to (fastModeIssue ?: "not available"))) else null
 
     /** A group's bots, in member order, from [bots]. */
     fun memberBots(bots: List<Bot>): List<Bot> = members.mapNotNull { id -> bots.firstOrNull { it.id == id } }

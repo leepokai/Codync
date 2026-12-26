@@ -18,10 +18,14 @@ import { MarkdownText } from '../chat/Markdown'
 import { textCopyItem } from '../chat/use-image-actions'
 import './call.css'
 
-/** A voice call's line in the chat: its title (written once the call ends) and length; it opens the call. */
+/** A call's title: what was talked about, as the bot words it once the call ends. Until then the computer calls it "Voice chat". */
+const callTitle = (line: Entry | undefined, tr: (text: string) => string) =>
+  (line?.data.text && line.data.text !== 'Voice chat' ? line.data.text : tr('Voice chat'))
+
+/** A voice call's line in the chat: its title and length; it opens the call. */
 export function CallLineRow({ entry, open }: { entry: Entry; open: () => void }) {
   const tr = useTr()
-  const title = tr(entry.data.text || 'Voice chat')
+  const title = callTitle(entry, tr)
   return (
     <Action className="press call-line-row" onClick={open} title={tr('Open the call')} aria-label={`${title}${callLength(entry.data.callSeconds)}`}>
       <Icon name="waveform" size={10} color="var(--secondary)" />
@@ -52,11 +56,11 @@ export function CallConversationView({ botId, lineId }: { botId: string; lineId:
   }, [messages.length])
   return (
     <div className="bot-conversation">
-      <ModalHeader title={tr(line?.data.text || 'Voice chat')} />
+      <ModalHeader title={callTitle(line, tr)} />
       <ScrollPage className="bot-conversation-scroll" ref={scroller}>
         <VStack className="bot-conversation-rows">
           {line ? <CallHeader botId={botId} line={line} /> : null}
-          {error ? <Text as="div" size="footnote" tone="danger" className="call-note">{error}</Text> : null}
+          {error ? <Text as="div" size="footnote" tone="danger" className="call-note">{tr(error)}</Text> : null}
           {fetched === null && !error && call ? <div className="call-note" aria-label={tr('Loading the call')}><Spinner /></div> : null}
           {!error && fetched !== null && messages.length === 0 ? <Text as="div" size="footnote" tone="tertiary" className="call-note">{tr('Nothing was said on this call.')}</Text> : null}
           {messages.map((m, i) => (

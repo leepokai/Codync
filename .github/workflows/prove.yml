@@ -1,7 +1,7 @@
 name: Prove
 
 # A `fix:` pull request shows that its tests fail without its fix (tools/pr-prove.mjs,
-# docs/guides/test-stack/prove-check.md). pull_request with a read-only token and no secrets, so a fork's runs too.
+# docs/guides/test-stack/ci-jobs.md#the-prove-check). pull_request with a read-only token and no secrets, so a fork's runs too.
 # The script is the base's copy, so a pull request can't edit what judges it; one that edits this file or that script
 # is never counted as proven (tools/pr-gate.py). `edited`: the title and the `Prove: N/A` line decide the result.
 on:

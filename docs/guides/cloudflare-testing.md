@@ -31,7 +31,7 @@ there.
 
 - **A worktree sandbox picks by itself**: `npm run dev` gives the sandbox its own local cloud when the branch changes
   `cloud/` against `origin/dev` (committed or not; not on Windows yet), and leaves the dev cloud off otherwise; `--local-cloud` and `--cloud`
-  choose one outright ([worktree sandboxes](dev-app.md#worktree-sandboxes)). The local cloud keeps its D1 and device
+  choose one outright ([worktree sandboxes](dev-app/worktree-sandboxes.md)). The local cloud keeps its D1 and device
   certificate key in the sandbox folder, so pairings and the sandbox's account outlast a restart; it has no cloud
   computers unless started by hand with a provider key (`npm run cloud:stack`, [cloud computer testing](cloud-computer-testing.md)).
 - **Never from a branch, never by hand**: `npm run deploy:dev`, `wrangler d1 migrations apply codync-dev --remote` or

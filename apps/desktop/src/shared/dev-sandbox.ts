@@ -22,7 +22,7 @@ export function sandboxCloudMode(o: { cloud?: boolean; localCloud?: boolean; cha
 export function devClerkSecretKey(fromEnv: string | undefined, envFile: string | undefined) {
   const raw = fromEnv ?? /^CODYNC_CLERK_SECRET_KEY=(.+)$/m.exec(envFile ?? '')?.[1] ?? ''
   const key = raw.trim().replace(/^["']|["']$/g, '')
-  if (key && !key.startsWith('sk_test_')) throw new Error('CODYNC_CLERK_SECRET_KEY must be the development instance key (sk_test_...).')
+  if (key && !key.startsWith('sk_test_')) throw new Error('CODYNC_CLERK_SECRET_KEY must be the development instance key (sk_test_...)')
   return key || null
 }
 

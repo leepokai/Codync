@@ -340,7 +340,7 @@ export function NoBotAvatar({ size = 40 }: { size?: number }) {
   // The system's empty-person mark: a conversation with no one's bot in it, only the agent.
   return (
     <span aria-hidden className="no-bot-avatar" style={{ width: size, height: size }}>
-      <Icon name="app.dashed" size={size} color="var(--secondary)" />
+      <Icon name="app.dashed" size={size} color="var(--secondary)" scaled={false} />
     </span>
   )
 }

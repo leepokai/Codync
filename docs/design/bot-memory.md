@@ -441,7 +441,7 @@ doubles the write cost on API billing.
 | Trigger | When | Why |
 |---|---|---|
 | **End of turn** | `used ≥ min(0.75 × size, 200k)` when a turn ends, leaving room for the summary (about 20k tokens) | The cache is hot, so reading the history costs ≈1/10. Nothing stalls mid-task. |
-| **Rebase** (was *Idle*) | At rest, main lane only, when either has come ([warm patch and rebase](../plans/cold-rebase.md#the-rule)): a warm patch other than memory waits, and the cache is at `warm_for` − 5 min (`warm_for` ≥ 30 min, read at most an hour) or past `cold_after`; or `used` is past the idle size, at the bot's *Idle time* (recommended: that same moment before the cache expires, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
+| **Rebase** | At rest, main lane only, when either has come ([warm patch and rebase](../plans/cold-rebase.md#the-rule)): a warm patch other than memory waits, and the cache is at `warm_for` − 5 min (`warm_for` ≥ 30 min, read at most an hour) or past `cold_after`; or `used` is past the idle size, at the bot's *Idle time* (recommended: that same moment, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings; one [beside its work](../features/context-and-memory/compact-beside-work.md) only compacts. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
 | **Rollover** | Any of: (1) returning with a cold cache and `used ≥ 100k`; (2) away ≥ 8 hours with ≥ 3 compactions; (3) the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
 | **Safety net** | A single turn fills the window | The harness's own auto-compaction |
 
@@ -482,9 +482,10 @@ and gets the default: no compaction or rollover from the host.
 Agents other than Claude Code and Codex: ACP has no compact request, so the host prompts the command the agent lists
 for it (`compact`, then `compress`, then `summarize`; Kilo's unlisted `/compact`), as a hidden turn like Claude's.
 Without `compaction_update`, a fall in context use shows it, and a command turn that shows neither is counted as one
-anyway, so the loop guard holds (`context_compaction_failed`, `unconfirmed`); the usage it reported before is dropped,
+anyway, so the loop guard holds (`context_compaction_failed`, `unconfirmed`), but not on Kimi Code, which
+[answers before it is done](../upstream-agents/kimi-code.md) (`unfinished`); the usage it reported before is dropped,
 so its next, lower report settles that compaction instead of reading as a second one. An agent that lists no such
-command (Gemini CLI, whose `/compress` works only in its terminal; Antigravity; Droid) gets a handoff card when the
+command (Gemini CLI, whose `/compress` works only in its terminal; Droid) gets a handoff card when the
 end-of-turn trigger fires (reason `long`), not offered again in a conversation the user kept over one until the
 setting changes, and the idle and cold rollovers as usual. Agents that report no
 `usage_update` at all (Cursor, Grok Build, which reports use in its own extension, Auggie, DeepSeek TUI) have no
@@ -511,8 +512,8 @@ therefore still rolls over sooner than needed. A compaction Claude Code reports 
   "conversations being compacted over and over" in 2.1.301.
 - One issue reported 211 compactions in a single session.
 
-Group rooms and routines are never compacted early. Most are not revisited, so the cost isn't spent ahead
-of time.
+Group rooms and routines are never compacted early, but for a routine's thread beside its own work: most are not
+revisited.
 
 **Before a host-initiated compaction:**
 
@@ -532,8 +533,9 @@ How the keep-list is passed:
 The keep-list:
 
 - **Verbatim:** the last user request, and every "don't / 不要".
-- **Exact identifiers:** paths, URLs and ids (OpenClaw keeps "exact opaque identifiers").
-- **Kept:** decisions with reasons, pending tasks with the next step, and who said what in rooms.
+- **Exact identifiers:** paths, URLs, ids (OpenClaw keeps "exact opaque identifiers"), worktree, branch and PR.
+- **Kept:** each background job with its id and what to do when it ends, decisions with reasons, pending tasks with
+  the next step, and who said what in rooms.
 - **Left out:** what Codync's `codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`
   and `warm_patch` tags hold, because the host gives them again after the summary
   (`chat::context::keep_list`, built from `prompt::Tag`). Guidance, not a guarantee: the profile sent again still
@@ -719,7 +721,7 @@ ACP status as of 2026-10:
 - The mirror is open, marked 0.x with an unstable API, and 0.1.0 is on crates.io (2026-10-18; the core only, the
   proxy comes later). It ships with the Codync release that changes it: a pull request into `main` that changes
   the crate must raise its `version`, and the push to `main` publishes it with trusted publishing
-  ([codync-mem releases](../guides/development.md#codync-mem-releases)).
+  ([codync-mem releases](../guides/development/releases.md#codync-mem-releases)).
 - **Flip later.** When outside users send PRs, the API stops changing with host changes for a few months, or the
   proxy gains users:
   - stop the sync and develop in the mirror;

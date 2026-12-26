@@ -1,4 +1,4 @@
-// One Maestro process of maestro-run.mjs (docs/guides/test-stack/maestro/several-runs.md): what it needs to share nothing
+// One Maestro process of maestro-run.mjs (docs/guides/test-stack/maestro.md#several-runs-at-once): what it needs to share nothing
 // with those beside it, its run to the end, and the end of one that a killed runner left behind.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
@@ -44,9 +44,10 @@ const NEVER_UP = /iOS driver not ready in time|Android driver did not start up i
 
 /**
  * Runs `maestro <args>` to its end, its lines starting with `mark`; resolves to whether everything `passed` and whether
- * its driver came `up` at all. `signal` stops it with SIGTERM, on which it takes its driver off the phone.
+ * its driver came `up` at all. `heard` gets each line. `signal` stops it with SIGTERM, on which it takes its driver off
+ * the phone.
  */
-export function runMaestro(bin, args, mark, signal) {
+export function runMaestro(bin, args, mark, signal, heard) {
   // Stopped while its phone was made ready: the abort event is over, so the listener below would never hear of it.
   signal.throwIfAborted()
   const home = maestroHome()
@@ -57,6 +58,7 @@ export function runMaestro(bin, args, mark, signal) {
       createInterface({ input: child[out] }).on('line', (line) => {
         process[out].write(`${mark}${line}\n`)
         if (NEVER_UP.test(line)) up = false
+        heard(line)
       })
     }
     let killer

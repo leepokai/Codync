@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +53,7 @@ internal data class AgentStepShown(
     val rest = bot?.restOf(step.login)
     val shown = rest ?: bot?.restOf(step.login, step.model)
     return AgentStepShown(step.login, seat, command?.takeIf { step.backend == "custom" && it.isNotEmpty() } ?: model, fast, rest != null,
-        shown?.shortLine(RelativeTime.clock(shown.until))?.let { fill(tr(it.key), it.values) }, shown?.let { tr(it.line(RelativeTime.clock(it.until))) })
+        shown?.shortLine(appFormat().clock(shown.until))?.let { fill(tr(it.key), it.values) }, shown?.let { tr(it.line(appFormat().clock(it.until))) })
 }
 
 /**

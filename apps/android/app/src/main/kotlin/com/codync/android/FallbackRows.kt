@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +26,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -148,11 +146,12 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
     val accounts = choices.map { it.step.login }.distinct().associateWith { login ->
         if (backends.none { it.id == login.backend && it.stepLoginIds.size > 1 }) null else seatOf(state, login).account
     }
+    val names = choices.map { it.step.backend }.distinct().associateWith { backendName(state, it) }
     val unknown = tr("Model list not loaded")
     val default = tr("Default")
     fun item(choice: FallbackChoice, note: String?, divider: Boolean): MenuItem {
         val step = choice.step
-        return MenuItem(backendName(state, step.backend), verbatim = true, divider = divider, enabled = !choice.unknown,
+        return MenuItem(names.getValue(step.backend), verbatim = true, divider = divider, enabled = !choice.unknown,
             detail = listOfNotNull(note, accounts[step.login]).joinToString(" · ").ifEmpty { null },
             logo = { AgentIcon(agentRegistry(state, step.backend), 20.dp) }) { add(step, !choice.suggested) }
     }

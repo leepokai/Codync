@@ -1,7 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { join, resolve } from 'node:path'
-import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, frames } from './sandbox.ts'
+import { api, artifactBot, attach, frames } from './sandbox.ts'
 
 // Shared through the real host/MCP path, so the host stamps what can be previewed.
 test('a shared PDF or text file opens in the app, its content never run', async () => {
@@ -10,10 +8,7 @@ test('a shared PDF or text file opens in the app, its content never run', async 
   const name = `File preview ${Date.now()}`
   let botId: string | undefined
   try {
-    const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
-    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
-    })
+    const bot = await artifactBot(page, name)
     botId = bot.id
     await api(page, 'send', { botId, text: 'share-previews' })
     await page.locator('.roster-row', { hasText: name }).click()

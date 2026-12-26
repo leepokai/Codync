@@ -11,6 +11,9 @@ export const chatWindowMinWidth = railWidth + sidebarMinWidth + detailMinWidth +
 // chat-window.css repeats it (.chat-window).
 export const chatWindowMinHeight = 500
 
+/** The pairing window's page: a code, how it is used and when it ends. */
+export const pairingWindow = { width: 340, height: 420 }
+
 /** A width and height, in the window's points (the page's CSS pixels: the app has no page zoom). */
 export type Size = readonly [width: number, height: number]
 

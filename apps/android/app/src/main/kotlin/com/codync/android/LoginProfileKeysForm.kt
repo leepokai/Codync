@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentBackend
@@ -64,7 +64,7 @@ import kotlinx.coroutines.launch
     fun edit(index: Int, change: (KeyRow) -> KeyRow) { rows = rows.mapIndexed { at, row -> if (at == index) change(row) else row } }
     val toSave = rows.keysToSave(removed)
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        ScreenHeader({ BackButton(back) }, { Text(profile.name ?: tr("API key"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }) {
+        ScreenHeader({ BackButton(back) }, { HeaderTitle(profile.name ?: tr("API key"), TextAlign.Center) }) {
             if (busy) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Spinner() }
             else IconButton("Save", "checkmark", enabled = toSave.isNotEmpty()) { run { store.setLoginProfileKeys(profile.id, vars = toSave); back() } }
         }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,12 +58,12 @@ import androidx.compose.ui.semantics.semantics
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s32)) {
         CardSection("Instructions", fold = "bot.instructions") { instructionsRow(draft, change) }
         val modes = rememberModelCatalog(state, store::agentModels, draft.step.backend, draft.step.loginProfile, bot?.id)
+        // Where Codync summarizes the bot's chat (the host sends a choice) or it has a cache switch.
+        val compaction = compactionControl(draft, bot, backendName(state, bot?.backend ?: draft.backend), change)
         CardSection("Agent", fold = "bot.agent") {
             agentSettingsRows(state, store, draft.step, { change(draft.copy(model = it.model, modelOptions = it.modelOptions)) }, bot,
                 { change(draft.withAgent(it)) }, AgentPanelPlace.Agent,
-                RunControls(draft.fastMode ?: false, { change(draft.copy(fastMode = it)) }, draft.mode, { change(draft.copy(mode = it)) }, modes,
-                    // Where Codync summarizes the bot's chat (the host sends a choice) or it has a cache switch.
-                    compactionControl(draft, bot, backendName(state, bot?.backend ?: draft.backend), change)),
+                RunControls(draft.fastMode ?: false, { change(draft.copy(fastMode = it)) }, draft.mode, { change(draft.copy(mode = it)) }, modes, compaction),
                 CommandField(draft.command.orEmpty()) { change(draft.copy(command = it)) }, draft.fallbacks.orEmpty())
         }
         // Only from a host that has fallbacks (its bots say).
@@ -99,7 +98,7 @@ import androidx.compose.ui.semantics.semantics
     CodyncSheet(folders, { folders = false }) {
         // With projects, as on the iPhone: from the default project, else the computer's home.
         val start = if (state.botProjects) draft.projects?.firstOrNull() else draft.cwd.ifEmpty { null }
-        FolderPicker(start ?: state.hello?.get("home")?.jsonPrimitive?.contentOrNull, online, state.computerName, store::listDirs, store::selectWorkspace) {
+        FolderPicker(start ?: state.hello?.get("home")?.jsonPrimitive?.contentOrNull, online, state.hostName, store::listDirs, store::selectWorkspace) {
             change(if (state.botProjects) draft.withProject(it) else draft.copy(cwd = it)); folders = false
         }
     }
@@ -125,7 +124,8 @@ import androidx.compose.ui.semantics.semantics
 private fun CardRows.avatarRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, picking: Boolean, toggle: () -> Unit) {
     row {
         val icon = draft.id?.let { state.icons["bot:$it"] }
-        Box(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { contentDescription = "Edit Bot avatar" }) {
+        val label = tr("Edit Bot avatar")
+        Box(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { contentDescription = label }) {
             ValueRow("Avatar") {
                 Box(Modifier.size(40.dp).clip(RoundedRectangle(Radius.tile(40.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                     CharacterAvatar(draft.avatarShape, draft.avatarColor, 28.dp, customImage = icon?.dataUrl, customTinted = icon?.tinted == true)
@@ -152,7 +152,7 @@ private fun CardRows.instructionsRow(draft: BotDraft, change: (BotDraft) -> Unit
 
 private fun CardRows.createdByRow(state: AppState, bot: Bot?) {
     val creator = bot?.createdBy ?: return
-    row { ValueRow("Created by", "${state.bots.firstOrNull { it.id == creator }?.name ?: "A bot"} · ${RelativeTime.calendarDay(bot.createdAt)}") }
+    row { ValueRow("Created by", "${state.bots.firstOrNull { it.id == creator }?.name ?: tr("A bot")} · ${appFormat().date(bot.createdAt)}") }
 }
 
 private fun CardRows.computerRow(state: AppState, online: Boolean) = row {
@@ -188,7 +188,7 @@ private fun CardRows.workspaceRows(state: AppState, draft: BotDraft, change: (Bo
                     MenuItem("Own folder", selected = draft.cwd.isEmpty()) { change(draft.copy(cwd = "")) },
                     MenuItem("Choose project folder…", selected = draft.cwd.isNotEmpty(), action = chooseFolder),
                 ) }, label = "Workspace") {
-                    MenuValueLabel(if (draft.cwd.isEmpty()) tr("Own folder") else draft.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { "/" })
+                    ChoicePill(if (draft.cwd.isEmpty()) tr("Own folder") else draft.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { "/" })
                 }
             }
             // The folder as the computer has it saved: a new bot has none yet, and an older host doesn't say.

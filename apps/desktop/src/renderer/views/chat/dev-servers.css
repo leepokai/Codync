@@ -1,9 +1,4 @@
-/* A bot's dev servers: its port in the title, and one line each in the inspector, with its actions out of sight until the row is hovered. */
-.title-pill-port {
-  flex: none;
-  white-space: nowrap;
-}
-
+/* A bot's dev servers: one line each in the inspector, with its actions out of sight until the row is hovered. */
 .dev-server-row {
   padding-right: var(--space-8);
 }
@@ -21,7 +16,7 @@
   font-size: var(--text-body);
   text-align: left;
 }
-/* The name takes the free space but keeps 80px; a server on many ports cuts its ports instead (the phones' rule). */
+/* The name takes the free space but keeps 80px; a server on many ports cuts its ports instead. */
 .dev-server-open .dev-server-name {
   flex: 1;
   min-width: 80px;

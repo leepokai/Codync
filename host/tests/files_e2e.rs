@@ -52,6 +52,8 @@ impl Host {
     }
 }
 
+/// The bot's history once `expected_files` files are in it with their reply, and the turn is over: a host stopped after
+/// the reply shows but before the turn's end is saved resumes it, and the agent shares its files again.
 async fn ready(host: &Host, bot: &str, expected_files: usize) -> Vec<Value> {
     let waited = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
@@ -60,6 +62,7 @@ async fn ready(host: &Host, bot: &str, expected_files: usize) -> Vec<Value> {
             let files = entries.iter().filter(|e| e["data"]["files"].is_array()).count();
             if files == expected_files
                 && entries.iter().any(|e| e["data"]["text"] == "The files are ready." && e["data"]["final"] == true)
+                && common::bot(&common::snapshot(&host.base, &host.token).await, bot)["status"] == "idle"
             {
                 return entries.clone();
             }
@@ -333,4 +336,28 @@ async fn files_only_turns_finish_without_duplicate_text_and_input_uploads_still_
     })
     .await;
     waited.unwrap();
+}
+
+/// A bot's launch folder (its Claude Code's in the Codync sandbox) goes with it; an id no bot has names no folder.
+#[tokio::test]
+async fn a_delete_removes_the_folders_of_a_bot_there_was_only() {
+    let host = Host::start().await;
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/file_agent.py");
+    let created = host.call("createBot", json!({"name":"Goes", "backend":"custom", "command":common::python_agent(&agent), "connectors":[], "notify":false})).await;
+    let bot = created["bot"]["id"].as_str().unwrap();
+    let launch = host.home.join("launch");
+    let (own, other) = (launch.join(bot), launch.join("other"));
+    for folder in [&own, &other] {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join("instructions.md"), "text").unwrap();
+    }
+    let elsewhere = host.home.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    for id in ["", ".", "..", "other", "../elsewhere", &elsewhere.to_string_lossy()] {
+        host.call("deleteBot", json!({"botId":id})).await;
+    }
+    host.call("deleteBot", json!({"botId":bot})).await;
+    // Deleted last, so what the others would have removed is gone by then too.
+    common::eventually("the bot's folder goes", Duration::from_secs(20), async || !own.exists()).await;
+    assert!(other.join("instructions.md").exists() && elsewhere.exists() && host.home.join("codync.db").exists());
 }

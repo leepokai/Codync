@@ -37,14 +37,7 @@ struct AgentSettingsRows: View {
         }
         .codyncSheet(isPresented: $open) { panel }
         if let mode {
-            // The value goes under the label where a line can't hold both.
-            ViewThatFits(in: .horizontal) {
-                ValueRow("Permissions") { ModeMenu(mode: mode, catalog: models.modeCatalog, outlined: true) }
-                VStack(alignment: .leading, spacing: Space.s10) {
-                    Text(L10n.tr("Permissions")).foregroundStyle(Palette.text)
-                    ModeMenu(mode: mode, catalog: models.modeCatalog, outlined: true)
-                }
-            }
+            ValueRow("Permissions") { ModeMenu(mode: mode, catalog: models.modeCatalog, outlined: true) }
             // Only Permissions belong to one bot (Antigravity's Turbo), so only their row asks for its own list.
             .task(id: models.key(store, backend: step.backend, loginProfile: step.loginProfile, botId: bot?.id)) {
                 await loadModes()
@@ -74,7 +67,7 @@ struct AgentSettingsRows: View {
 
     private var notes: [(text: String, tone: Color)] {
         var notes: [(text: String, tone: Color)] = []
-        if let hint = store.hello?.backends.first(where: { $0.id == step.backend && !$0.available })?.installHint { notes.append((hint, Palette.warning)) }
+        if let hint = store.hello?.backends.first(where: { $0.id == step.backend && !$0.available })?.installHint { notes.append((L10n.tr(hint), Palette.warning)) }
         if let rest = bot?.rest(of: step.login) { notes.append((L10n.tr(rest.line), Palette.secondary)) }
         // Only the chat's and the threads' agents keep a session to start anew.
         if fast != nil { notes.append((L10n.tr("Changing the model starts a new agent session. Chat history is kept."), Palette.secondary)) }
@@ -91,18 +84,7 @@ private struct FallbackReason: View {
     @Environment(BotStore.self) private var store
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: Space.s10) {
-                reason.lineLimit(1)
-                Spacer(minLength: 0)
-                back
-            }
-            VStack(alignment: .leading, spacing: Space.s8) {
-                reason
-                back
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        WordsRow(spacing: Space.s10) { reason } beside: { back }
         // In line with the agent's name, past its logo.
         .padding(.leading, Space.s24 + Space.s12)
     }
@@ -127,7 +109,6 @@ private struct FallbackReason: View {
     private var back: some View {
         Button(L10n.tr("Switch back")) { store.switchBack(bot.id) }
             .buttonStyle(.compactSecondary)
-            .fixedSize()
             .disabled(store.isOffline)
     }
 }

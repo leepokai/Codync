@@ -68,9 +68,9 @@ Each stage ships on its own (reviewed, then merged into `dev`), all clients toge
 
 ### 3. One engine state machine
 
-Shipped in 2.26.0 ([phases and recovery](../features/voice-call.md#phases-and-recovery)). Not covered: the desktop's
-on-device engine on a device change (the speech helper owns its microphone), and OpenAI's WebRTC transport isn't
-replayed end to end in the iPhone and desktop tests (its events are).
+Shipped in 2.26.0 ([phases and recovery](../features/voice-call.md#phases-and-recovery)); on a device change the
+desktop's speech helper restarts its own microphone. Not covered: OpenAI's WebRTC transport isn't replayed end to end in
+the iPhone and desktop tests (its events are).
 
 - Every client's engines share the phases: connecting → ready (the provider confirmed the session and the microphone
   is delivering audio) → listening / speaking, with the connecting line until ready.

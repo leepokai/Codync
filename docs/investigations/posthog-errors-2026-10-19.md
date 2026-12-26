@@ -23,7 +23,7 @@ richer error detail is proposed in [error tracking detail](../plans/error-tracki
   comes out, so a frame's line and column map to source.
 - **iPhone frames** (`Codync + <offset>`, the offset into the binary's text segment; from 2.19.2
   PostHog symbolicates them, see [iPhone crash tracing](../guides/iphone-crash-tracing.md)): the dSYM of
-  that version comes from its Xcode Cloud run ([iOS releases](../guides/development.md#ios-releases-xcode-cloud)).
+  that version comes from its Xcode Cloud run ([iOS releases](../guides/development/phone-releases.md#ios-releases-xcode-cloud)).
   With the App Store Connect API: `GET /v1/ciProducts/<iOS product>/buildRuns?sort=-number` (the
   commit message names the version) → `/v1/ciBuildRuns/<id>/actions` → `/v1/ciBuildActions/<id>/artifacts`;
   the `ARCHIVE` artifact's `downloadUrl` (`/v1/ciArtifacts/<id>`) is a zipped `.xcarchive` with

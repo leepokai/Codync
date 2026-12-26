@@ -1,9 +1,11 @@
 import { createContext, useContext, useEffect } from 'react'
+import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import type { ThreadRef } from '../../store/bot-store'
 import { useStore } from '../../store/context'
 import { usePlugins } from '../marketplace/plugins'
 import { isGroup, type Entry } from '@shared/models'
+import { sentText } from './requests'
 import { CommandIcon } from './CommandIcon'
 import { capsuleShows, sentPieces } from './command-capsules'
 import { capsules as capsulesOf, chatCommands, slashCommands } from './slash-commands'
@@ -22,7 +24,8 @@ const unresolvedReported = new Set<string>()
 export function SentText({ entry, botId = entry.botId }: { entry: Entry; botId?: string }) {
   const store = useStore()
   const inThread = useContext(InThread)
-  const text = entry.data.text ?? ''
+  const tr = useTr()
+  const text = sentText(entry.data, tr)
   // A command with no bot to read it from shows as text: what this bubble once did in a thread (its entry carries the
   // thread's id). Counted once per message, so a later version shows whether it still happens.
   const unresolved = text.startsWith('/') && !store.bots.has(botId)
@@ -45,9 +48,10 @@ export function CommandText({ botId, text, written }: { botId: string; text: str
   const store = useStore()
   const inThread = useContext(InThread)
   const plugins = usePlugins(store)
+  const tr = useTr()
   const bot = store.bots.get(botId) ?? null
   const members = bot && isGroup(bot) ? store.members(bot) : []
-  const capsules = capsulesOf(chatCommands(slashCommands(bot, '', plugins.installedSkills, members, store.hasPlanThreads), inThread !== null))
+  const capsules = capsulesOf(chatCommands(slashCommands(bot, '', plugins.installedSkills, members, store.hasPlanThreads), inThread !== null), tr)
   return (
     <span data-find-text>
       {sentPieces(text, capsules, written).map((piece, i) => {

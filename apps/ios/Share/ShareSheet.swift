@@ -42,8 +42,8 @@ struct ShareSheet: View {
         case let .sending(sent, total) where total > 0:
             VStack(alignment: .leading, spacing: Space.s6) {
                 Text(L10n.tr("Uploading {sent} of {total}")
-                    .replacingOccurrences(of: "{sent}", with: sent.formatted(.byteCount(style: .file)))
-                    .replacingOccurrences(of: "{total}", with: total.formatted(.byteCount(style: .file))))
+                    .replacingOccurrences(of: "{sent}", with: AppFormat.size(sent))
+                    .replacingOccurrences(of: "{total}", with: AppFormat.size(total)))
                 UploadBar(fraction: Double(sent) / Double(total))
             }
             .font(.footnote)
@@ -124,7 +124,7 @@ private struct FileRow: View {
                 Group {
                     switch file.content {
                     case let .ready(outgoing):
-                        Text(outgoing.data.count.formatted(.byteCount(style: .file))).foregroundStyle(Palette.secondary)
+                        Text(AppFormat.size(outgoing.data.count)).foregroundStyle(Palette.secondary)
                     case .tooLarge:
                         Text(L10n.tr("Larger than 100 MB")).foregroundStyle(Palette.danger)
                     case .unreadable:

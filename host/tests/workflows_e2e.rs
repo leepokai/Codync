@@ -154,6 +154,29 @@ async fn a_step_whose_agent_cant_start_fails_and_leaves_its_bot_free() {
     host.reply(&bot, "again").await;
 }
 
+/// A failed step says why in words every app can translate: the agent's own error, or what cut its turn short. It used to
+/// say "The agent didn't finish (error)" and "(refusal)".
+#[tokio::test]
+async fn a_failed_step_says_what_went_wrong_not_a_code() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let bot = json!({"name": "Solo", "backend": "custom", "command": common::fixture_command("relay_agent.py", "solo"),
+        "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let failing = host.workspace(&bot).join("solo.error.json");
+    std::fs::write(&failing, json!({"code": -32603, "message": "No space left on device"}).to_string()).unwrap();
+    let step = run_step(&host, &bot).await;
+    let ended = ended_step(&host, &step["id"]).await;
+    let said = ended["error"].as_str().unwrap_or_default();
+    assert!(said.starts_with("The agent failed: ") && said.contains("No space left on device"), "{ended}");
+    std::fs::remove_file(failing).unwrap();
+    std::fs::write(host.workspace(&bot).join("solo.refusal"), "").unwrap();
+    let step = run_step(&host, &bot).await;
+    assert_eq!(ended_step(&host, &step["id"]).await["error"], "The agent declined to continue.");
+}
+
 /// A step goes to the next agent in its bot's list when the bot's own can't start, as a message does.
 #[tokio::test]
 async fn a_step_whose_agent_cant_start_goes_to_its_bots_next_agent() {
@@ -173,6 +196,48 @@ async fn a_step_whose_agent_cant_start_goes_to_its_bots_next_agent() {
         (Some("done"), Some("standin answered")),
         "{ended}"
     );
+}
+
+/// A script step whose reply misses its schema is asked again with that reply and what was wrong with it: the agent that
+/// gave it may have run out since, and the bot's next one never saw the step.
+#[tokio::test]
+async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was_wrong() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let agent = |name: &str| common::fixture_command("relay_agent.py", name);
+    let bot = json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let folder = host.workspace(&bot);
+    std::fs::create_dir_all(&folder).expect("the bot's folder");
+    for (file, holds) in [("primary.last", ""), ("primary.says", "Three files."), ("standin.says", r#"{"count":3}"#)] {
+        std::fs::write(folder.join(file), holds).expect("write the flag file");
+    }
+    let script = r#"export const meta = { name: "Count", description: "", phases: [{ title: "Count" }] }
+export default async function ({ agent, phase }) {
+  phase("Count")
+  const got = await agent("BOT", "Count the files", { schema: { type: "object", properties: { count: { type: "number" } } } })
+  return "found " + got.count
+}
+"#;
+    let created = host.call("createWorkflow", json!({"title": "Count", "script": script.replace("BOT", &bot)})).await;
+    let run = host.call("startWorkflowRun", json!({"id": created["workflow"]["id"], "requestId": "count-1"})).await;
+    let run = run["run"]["id"].as_str().expect("id is a string").to_owned();
+    let mut detail = Value::Null;
+    common::eventually("the run ends", Duration::from_secs(30), async || {
+        detail = host.call("workflowRun", json!({"runId": run})).await;
+        detail["run"]["status"] != "running"
+    })
+    .await;
+    assert_eq!((&detail["run"]["status"], &detail["run"]["output"]), (&json!("done"), &json!("found 3")), "{detail}");
+    let log = host.log(&bot, "standin.jsonl");
+    let prompt = log.iter().find(|r| r["method"] == "session/prompt").expect("the next agent got a prompt");
+    let text = prompt["params"]["prompt"][0]["text"].as_str().expect("text is a string");
+    for told in ["Count the files", "Three files.", "It isn't JSON alone", "\"count\""] {
+        assert!(text.contains(told), "{told:?} isn't in {text}");
+    }
 }
 
 #[tokio::test]

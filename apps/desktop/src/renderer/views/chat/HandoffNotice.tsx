@@ -14,11 +14,13 @@ import { Field } from '../marketplace/pieces'
 import './handoff.css'
 import { useTr } from '../../lib/use-language'
 
-function Line({ icon, text }: { icon: string; text?: string }) {
+/** The computer's line about a handoff or a switch, in the app's language. */
+function Line({ icon, text = '' }: { icon: string; text?: string }) {
+  const tr = useTr()
   return (
     <span className="handoff-line">
       <Icon name={icon} size={11} />
-      <span>{text}</span>
+      <span>{tr(text)}</span>
     </span>
   )
 }

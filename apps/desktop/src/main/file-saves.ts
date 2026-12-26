@@ -4,13 +4,13 @@ import type { SharedFile } from '../shared/models'
 import { saveName, validateSharedFile } from '../shared/files'
 import { FileSink } from './file-sink'
 
-export function registerFileSaves() {
+export function registerFileSaves(tr: (text: string) => string) {
   const saves = new Map<string, { owner: number; sink: FileSink; dispose: () => void }>()
   ipcMain.handle('files:begin', async (event, meta: SharedFile) => {
     validateSharedFile(meta)
     const window = BrowserWindow.fromWebContents(event.sender)
     if (!window) throw new Error('Window closed')
-    const result = await dialog.showSaveDialog(window, { defaultPath: saveName(meta.name), buttonLabel: 'Save' })
+    const result = await dialog.showSaveDialog(window, { defaultPath: saveName(meta.name), buttonLabel: tr('Save') })
     if (result.canceled || !result.filePath || event.sender.isDestroyed()) return null
     const id = randomUUID()
     const sink = await FileSink.create(result.filePath, meta, id)

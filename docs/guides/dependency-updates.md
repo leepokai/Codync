@@ -141,9 +141,9 @@ on `main` is one the `to-dev` job didn't move: move it by hand first):
    `{"change": "<the bump, what moved and what the release notes say changed; the flows that use it>", "localReview": true}`,
    with `"atLeast": "standard"` when it reaches shipped code, so the walk runs on the affected client. It walks it,
    waits for CI, Greptile and Codex, settles their findings and merges with a merge commit once
-   [the gate](clean-code.md#into-dev-through-a-pull-request) passes (5/5 when it touches `.github/` or another
+   [the gate](clean-code/pull-requests.md#into-dev-through-a-pull-request) passes (5/5 when it touches `.github/` or another
    sensitive path; no score while
-   [Greptile is out of credits](clean-code.md#when-greptile-is-out-of-credits), when the local reviewer is what reads it). A title over 72 characters is retitled by the gate step (`gh pr edit --title`).
+   [Greptile is out of credits](clean-code/pull-requests.md#when-greptile-is-out-of-credits), when the local reviewer is what reads it). A title over 72 characters is retitled by the gate step (`gh pr edit --title`).
 7. **Leave the rest to Dependabot.** After a merge it rebases its other open pull requests itself. One we pushed to it
    no longer touches: never comment `@dependabot recreate` or `rebase` on it (that drops our commits); merge
    `origin/dev` into it instead.
@@ -206,7 +206,7 @@ scratch home folder only; like any build through `tools/xcodebuild.sh`, the test
 it isn't there yet. `kit.yml` runs it before the iPhone tests.
 
 **In CI, Xcode itself checks on release pull requests into `main`, at night and by hand**, when `kit.yml` and
-`ios-e2e.yml` run ([an accepted trade-off](test-stack/macos.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev)). A pull request into `dev` gets the pin check and `tools/trust-swift-plugins-test.py`; a new plugin
+`ios-e2e.yml` run ([an accepted trade-off](test-stack/ci-jobs.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev)). A pull request into `dev` gets the pin check and `tools/trust-swift-plugins-test.py`; a new plugin
 in a package shows only when Xcode builds it. So build a package bump on a Mac before it merges, and run the Xcode
 test there after a change to `tools/trust-swift-plugins.py`.
 

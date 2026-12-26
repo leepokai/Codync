@@ -63,7 +63,7 @@ how much. All of it runs in the VM as `pr`, and only a folder directly in `/home
 `untrusted-vm.py` makes is deleted (a symlink there is never followed).
 
 **What is left.** Once the maintainer approves, the code runs on this Mac as before (tests still get an
-[empty home](../test-stack/host-tests/temporary-home.md), which keeps them off `~` but not off an absolute path). In
+[empty home](../test-stack/host-tests.md#tests-never-see-the-real-home), which keeps them off `~` but not off an absolute path). In
 the VM, the code can still use the internet, so it could fetch more code or send out what is in the VM, which is
 only the PR's own files. Cargo and npm caches in the VM are shared between PRs, so one PR could tamper with a later
 PR's run in the VM (not with this Mac); its results are evidence, the CI run on GitHub is the second opinion.

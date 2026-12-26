@@ -52,7 +52,7 @@ The work is split into packages, in the order to build them. Each one ships on i
 - **The crate**: a change to `host/crates/network` raises its 0.x version (minor for API additions) once per release.
   `network-crate.yml` checks that, then mirrors the crate to `leepokai/codync-network` and publishes it. Merge
   `dev → main` with a merge commit, never a squash: the mirror only fast-forwards
-  ([crate releases](../guides/development.md#crate-releases)).
+  ([crate releases](../guides/development/releases.md#crate-releases)).
 - **Release**: a minor bump of the app version (feature). Write the iPhone and Android WhatsNew sections when a phone
   app changes.
 - **Docs** in the same change: the feature doc, the design doc's "Next" list, the user manual (`teamwork.mdx`

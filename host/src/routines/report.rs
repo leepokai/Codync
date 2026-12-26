@@ -3,7 +3,7 @@
 //! never holds up the others.
 use super::{EntryKind, Hub, Lane, LockExt, Result, Routines, Run, Status, Store, json, retry, setup};
 use crate::agent::bot::NoticeStyle;
-use crate::remote::push::{AlertKind, AlertSource};
+use crate::remote::push::{AlertKind, AlertSource, Words};
 use std::{collections::HashSet, sync::Mutex};
 
 /// The runs whose last try at telling their outcome failed: tried every second, but logged and counted once.
@@ -37,12 +37,14 @@ impl Outcome {
                 Self::Silent
             };
         }
-        let failure =
-            format!("Routine could not finish: {}", run.detail.as_deref().unwrap_or("inspect its run history"));
+        let failure = match run.detail.as_deref() {
+            Some(detail) => format!("Routine could not finish: {detail}"),
+            None => "Routine could not finish. Look at its run history.".to_owned(),
+        };
         match run.retry_at {
             Some(at) => {
                 let note = retry::retry_note(at - run.finished_at.unwrap_or(at));
-                Self::Notice { text: format!("{failure}. {note}"), style: NoticeStyle::Info, alert: None }
+                Self::Notice { text: format!("{failure}\n{note}"), style: NoticeStyle::Info, alert: None }
             }
             None => Self::Notice { text: failure, style: NoticeStyle::Error, alert: Some(AlertKind::Failed) },
         }
@@ -79,22 +81,23 @@ impl Routines {
             return Ok(());
         }
         let alert = match Outcome::of(run) {
-            Outcome::Replied(text) => Some((text, AlertKind::Done)),
+            Outcome::Replied(text) => Some((text, AlertKind::Done, false)),
             Outcome::Notice { text, style, alert } => {
                 let data = json!({"text": text, "style": style, "routineId": run.routine_id, "runId": run.id,
                     "retry": run.retryable});
                 let id = super::result_notice_id(&run.id);
                 let (_, added) = hub.add_entry_once(&id, &Lane::main(&run.bot_id), EntryKind::Notice, 0, &data)?;
-                alert.filter(|_| added).map(|kind| (text, kind))
+                alert.filter(|_| added).map(|kind| (text, kind, true))
             }
             Outcome::Silent => None,
         };
         self.settle_run(&hub.store, &run.id)?;
         // The chat may have been muted or deleted while the notice and the acknowledgement were written.
-        if let Some((text, kind)) = alert
+        if let Some((text, kind, ours)) = alert
             && let Some(bot) = hub.store.bot(&run.bot_id)?.filter(|b| !b.deleted).map(|b| b.config)
         {
-            crate::remote::push::notify(hub, &bot, None, &bot.name, &text, kind, AlertSource::Routine, None);
+            let (name, text) = (Words::Theirs(&bot.name), Words::of(&text, ours));
+            crate::remote::push::notify(hub, &bot, None, name, text, kind, AlertSource::Routine, None);
         }
         Ok(())
     }

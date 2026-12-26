@@ -35,9 +35,12 @@ async fn entry(host: &Host, bot: &str, found: impl Fn(&Value) -> bool) -> Value 
 async fn through_card(host: &Host, bot: &str, command: &str, option: &str, check: impl Fn(&str)) -> String {
     host.call("send", json!({"botId": bot, "text": start_through_agent(command)})).await;
     let card = entry(host, bot, |e| {
-        e["kind"] == "permission" && e["data"]["status"] == "pending" && e["data"]["title"] == "Start a dev server"
+        e["kind"] == "permission" && e["data"]["status"] == "pending" && e["data"]["title"] == "Start dev server: web"
     })
     .await;
+    let label =
+        json!({"server": "chat", "name": "start_dev_server", "title": "Start dev server: web", "icon": "devServer"});
+    assert_eq!(card["data"]["tool"], label, "every app reads a labeled title in its language");
     check(card["data"]["detail"].as_str().expect("detail is a string"));
     host.call("respondPermission", json!({"entryId": card["id"], "optionId": option})).await;
     let reply =

@@ -9,24 +9,24 @@ use crate::agent::fallback::Reason;
 use crate::store::Fallback;
 use crate::tui::l10n::{fill, tr};
 
-/// A step's agent, login and model: "Claude Code (Work) · default".
+/// A step's agent, login and model: "Claude Code (Work) · Default".
 pub(in crate::tui) fn step_label(app: &App, f: &Fallback) -> String {
     let agent = app.agent_name(&f.backend);
     let agent = f
         .login_profile
         .as_deref()
         .map_or(agent.clone(), |id| format!("{agent} ({})", app.login_profile_name(&f.backend, id)));
-    format!("{agent} · {}", f.model.as_deref().unwrap_or("default"))
+    format!("{agent} · {}", f.model.as_deref().map_or_else(|| tr("Default"), Cow::Borrowed))
 }
 
-/// Fallback `i` of `bot`'s chain: "1 Codex · gpt-5.5 (in use)", "2 Claude Code (Work) · default (Usage resets 15:00)".
+/// Fallback `i` of `bot`'s chain: "1 Codex · gpt-5.5 (In use)", "2 Claude Code (Work) · Default (Usage resets 15:00)".
 /// `chat`: of the chat's own chain, whose step the bot is on (Thread settings' threads each run their own).
 pub(in crate::tui) fn step_item(app: &App, bot: Option<&Bot>, i: usize, f: &Fallback, chat: bool) -> String {
     let login_profile = f.login_profile.as_deref();
     let item = format!("{} {}", i + 1, step_label(app, f));
     // By its place: two steps on one login, on two models, are two steps.
     if chat && bot.is_some_and(|b| b.agent_step.is_some() && b.step == Some(i + 1)) {
-        format!("{item} (in use)")
+        format!("{item} ({})", tr("In use"))
     } else if let Some(note) = bot.and_then(|b| rest_note(b, &f.backend, login_profile)) {
         format!("{item} ({note})")
     } else {

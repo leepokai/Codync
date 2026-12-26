@@ -9,7 +9,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, put, SKILL, SKILL_WORD } from "./agents.mjs";
-import { completed } from "./driver.mjs";
+import { completed, sleep } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
 
@@ -669,6 +669,49 @@ const compaction = {
   },
 };
 
+// What the scripted model summarizes a chat as, and whether its agent was asked to.
+const CHAT_SUMMARY = "UPSTREAM-CHAT-SUMMARY: the user said hello twice";
+let compacting = false;
+// Enough of a chat for an agent to have something to summarize.
+const FOX = "The quick brown fox jumps over the lazy dog, again and again. ".repeat(70);
+
+/** An agent's own compact command, whose summary takes the model a few seconds: its turn is over once the agent has
+ * compacted, not before, so the message sent meanwhile is answered from the summary, and the chat says once that it was
+ * summarized (`codync_agent::compaction`). Kimi Code itself answers before (a row of kimi-code.md). Not in agents that
+ * don't take the scripted summary, or not of so short a chat (pi, OpenCode, Grok, Hermes), or list no such command. */
+const compactCommand = {
+  name: "compact-command",
+  agents: ["claude", "codex", "copilot", "antigravity", "omp", "qwen", "kilo", "goose", "kimi"],
+  model: async (request, { mark }) => {
+    if (mark.endsWith("-BACK")) return { content: says(request, CHAT_SUMMARY) ? "from the summary" : "with no summary" };
+    if (!compacting) return { content: FOX };
+    // sleep-ok: the model's own time: an agent that answered before it has the summary is stopped by then.
+    await sleep(5000);
+    return { content: `<summary>${CHAT_SUMMARY}</summary>` };
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    for (const turn of ["ONE", "TWO"]) completed(await t.send(bot.id, `${mark}-${turn}: hello. ${FOX}`).done);
+    const command = t.backend === "qwen" ? "/compress" : "/compact";
+    compacting = true;
+    try {
+      const compacted = t.send(bot.id, command);
+      await t.inChat(bot.id, command);
+      const answer = await t.send(bot.id, `${mark}-BACK: are you there?`).done;
+      const entries = await t.history(bot.id);
+      completed(await compacted.done, entries);
+      completed(answer, entries);
+      const compactions = entries.filter((e) => e.kind === "notice" && e.data.compaction).length;
+      const said = entries.filter((e) => e.kind === "agent" || e.kind === "notice").map((e) => JSON.stringify(e.data.text).slice(0, 120));
+      if (compactions !== 1) throw new Error(`the chat says ${compactions} times that it was summarized: ${said.join(", ")}`);
+      if (answer.reply !== "from the summary") throw new Error(`the message sent meanwhile was answered ${answer.reply}: ${said.join(", ")}`);
+      return `${command} over once it had compacted, the message sent meanwhile answered from the summary`;
+    } finally {
+      compacting = false;
+    }
+  },
+};
+
 /** A command the model sends to the background in a thread (whose Claude session reports such work): its task is
  * reported, and its end too (#774, a row of claude-code.md). */
 const background = {
@@ -797,6 +840,51 @@ const ownTurn = {
   },
 };
 
+// What the model is told of the wait only by the summary the scripted model gives of it.
+const WAIT_SUMMARY = "UPSTREAM-WAIT-SUMMARY: a command runs in the background";
+// A long chat, whose provider keeps it in its cache for an hour.
+const LONG_CHAT = { input_tokens: 12, output_tokens: 3, cache_creation_input_tokens: 150_000, cache_creation: { ephemeral_1h_input_tokens: 150_000 } };
+
+/** A long chat left for an hour while a command of its still runs is compacted beside it: Claude Code goes on and so
+ * does the command, the message its user comes back with is answered from the summary, and so is the command's end
+ * (`agent/bot/in_place.rs`, claude-code/background-work.md). */
+const compactBeside = {
+  name: "compact-beside",
+  agents: ["claude"],
+  model: (request, { mark, after }) => {
+    if (/detailed summary of the conversation/iu.test(textOf(request.messages.findLast((m) => m.role === "user")?.content))) {
+      return { content: `<summary>${WAIT_SUMMARY}</summary>` };
+    }
+    const told = says(request, WAIT_SUMMARY) ? "from the summary" : "with no summary";
+    if (after.some((m) => m.role === "user" && textOf(m.content).includes("task-notification"))) return { content: `woken ${told}` };
+    if (mark.endsWith("-BACK")) return { content: `answered ${told}` };
+    if (toolResult(after)) return { content: "started", usage: LONG_CHAT };
+    // sleep-ok: the command under test: it runs until the scenario lets it end.
+    return { ...shellCall(request, "until [ -e end ]; do sleep 0.2; done; echo background-done", { run_in_background: true }), usage: LONG_CHAT };
+  },
+  async run(t, mark) {
+    // The host leaves a session alone for a minute after its last turn before it compacts beside its work: here a second.
+    await t.restartHost({ CODYNC_OWN_TURN_WAIT_SECS: "1" });
+    try {
+      const bot = await t.bot({ mode: "bypassPermissions" });
+      completed(await t.send(bot.id, `${mark}: run a command in the background`).done);
+      await t.idle(bot.id);
+      t.leftAlone(bot.id, 60);
+      const answer = await t.send(bot.id, `${mark}-BACK: how far is it?`).done;
+      const entries = await t.history(bot.id);
+      completed(answer, entries);
+      const compactions = entries.filter((e) => e.kind === "notice" && e.data.compaction).length;
+      if (compactions !== 1) throw new Error(`${compactions} compactions before the message`);
+      if (answer.reply !== "answered from the summary") throw new Error(`the message was ${answer.reply}`);
+      writeFileSync(path.join(bot.cwd, "end"), "");
+      await showsOwnTurn(t, bot.id, "woken from the summary");
+      return "compacted while the command ran on, whose end woke the compacted session";
+    } finally {
+      await t.restartHost();
+    }
+  },
+};
+
 /** The session in a `ListAgents` answer that started last, as `<name> [<id>]`: each row reads `<name> [<id>]  ·  …  ·
  * started <n>s ago`, and two sessions can have one name, which Claude Code then refuses (an id alone is no name). */
 function newestPeer(listing) {
@@ -835,6 +923,105 @@ const peer = {
       throw new Error(`${e.message}; the sender: ${answer.reply}`);
     });
     return "the turn another session woke shows";
+  },
+};
+
+/** Whether the turn called the tool `name` already. */
+const called = (after, name) => after.some((m) => (m.tool_calls ?? []).some((c) => (c.function?.name ?? c.name).endsWith(name)));
+
+/** A call of Codync's chat tool `tool`, loaded first where the agent lists it only once searched for. */
+function chatCall(request, after, tool, args) {
+  const listed = (request.tools ?? []).some((x) => x.function.name.endsWith(tool));
+  if (!listed && has(request, "ToolSearch") && !called(after, "ToolSearch")) {
+    return toolCall(request, /^ToolSearch$/u, { query: `select:mcp__chat__${tool}` });
+  }
+  return mcpCall(request, "chat", tool, args);
+}
+
+/** What a scenario's model says once a talk or a task of its bot has something to tell: the bot's fork, which reads
+ * `came`, hands `word` on as a conclusion, and the chat, woken by that record, says it. Null for any other turn. */
+function broughtHome(request, { prompt, after }, { came, mark, word }) {
+  if (prompt.includes("<record ")) {
+    // The host hands on the other side's own words when the fork concluded nothing: those bring no word home here.
+    return { content: prompt.includes(`${mark}-RECORD: the word is ${word}`) ? `home: ${word}` : "home without the fork's conclusion" };
+  }
+  if (!prompt.includes(came)) return null;
+  if (called(after, "report_conclusion")) return { content: "(pass)" };
+  if (!prompt.includes(word)) return { content: "the fork never read the word" };
+  return chatCall(request, after, "report_conclusion", { topic: "The word", text: `${mark}-RECORD: the word is ${word}`, now: true });
+}
+
+/** Waits until the chat of `bot` says the word that came home: in the bot's own words, never as `came`, the other's. */
+async function saidAtHome(t, bot, word, came) {
+  // An agent that asks before Codync's own tools (Codex) asks on the talk's page for what its fork calls there.
+  const allowing = new Map();
+  const told = async () => {
+    const chat = await t.history(bot.id);
+    for (const page of chat.map((e) => e.data.conversation?.id)) {
+      if (page && !allowing.has(page)) allowing.set(page, t.answerCards(page, "allow_once"));
+    }
+    return finals(chat).includes(`home: ${word}`);
+  };
+  await t.until(told, "the chat to say what came back", 500, 120).catch(async (e) => {
+    // The talk itself is on a page of its own, which its capsule in the chat names.
+    const chat = await t.history(bot.id);
+    const pages = chat.map((x) => x.data.conversation?.id).filter(Boolean);
+    const seen = (await Promise.all(pages.map(t.history))).flat().concat(chat);
+    const lines = seen.map((x) => `${x.kind}${x.data.status ? ` (${x.data.status})` : ""}: ${JSON.stringify(x.data.text || x.data.title || "").slice(0, 200)}`);
+    throw new Error(`${e.message}: ${lines.join(" | ")}`);
+  }).finally(() => allowing.forEach((cards) => cards.stop()));
+  const raw = (await t.history(bot.id)).filter((e) => e.kind === "agent" && String(e.data.text).includes(came));
+  if (raw.length) throw new Error(`what came back stands in the chat as it came: ${JSON.stringify(raw[0].data.text)}`);
+}
+
+// The words only the other bot, and only the thread, answers with.
+const BOT_WORD = "UPSTREAM-BOT-WORD";
+const THREAD_WORD = "UPSTREAM-THREAD-WORD";
+
+/** One bot asks another with `send_message`: the answer is read by the bot's fork, whose conclusion the chat then says
+ * ([conversations](../../docs/features/conversations.md)). */
+const askBot = {
+  name: "ask-bot",
+  agents: ["claude", "codex"],
+  model: (request, turn) => {
+    const mark = markOf("ask-bot");
+    const home = broughtHome(request, turn, { came: "<bot_reply", mark, word: BOT_WORD });
+    if (home) return home;
+    if (turn.mark === `${mark}-ASKED`) return { content: `Answer: ${BOT_WORD}` };
+    if (called(turn.after, "send_message")) return { content: "asked" };
+    const to = turn.prompt.match(/bot:[0-9a-f-]{36}/u)?.[0];
+    return chatCall(request, turn.after, "send_message", { to, text: `${mark}-ASKED: which word do you keep?` });
+  },
+  async run(t, mark) {
+    const asked = await t.bot({ name: "Keeper" });
+    const bot = await t.bot({ name: "Asker" });
+    const approving = t.answerCards(bot.id, "allow_once");
+    completed(await t.send(bot.id, `${mark}: ask bot:${asked.id} for its word`).done);
+    await saidAtHome(t, bot, BOT_WORD, `Answer: ${BOT_WORD}`).finally(() => approving.stop());
+    if (finals(await t.history(asked.id)).length) throw new Error("the question stands in the asked bot's own chat");
+    return "the answer came home as a conclusion";
+  },
+};
+
+/** The chat hands work to a thread with `add_task`: the thread does it, and its report comes back the same way. */
+const handOver = {
+  name: "hand-over",
+  agents: ["claude", "codex"],
+  model: (request, turn) => {
+    const mark = markOf("hand-over");
+    const home = broughtHome(request, turn, { came: "<task_report", mark, word: THREAD_WORD });
+    if (home) return home;
+    // The brief stands before the words of the user it came from, which hold the chat's own mark.
+    if (turn.prompt.includes(`${mark}-WORK`)) return { content: `${mark}-REPORT: ${THREAD_WORD}` };
+    if (called(turn.after, "add_task")) return { content: "under way" };
+    return chatCall(request, turn.after, "add_task", { title: "Find the word", brief: `${mark}-WORK: find the word and report it` });
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const approving = t.answerCards(bot.id, "allow_once");
+    completed(await t.send(bot.id, `${mark}: have a thread find the word`).done);
+    await saidAtHome(t, bot, THREAD_WORD, `${mark}-REPORT`).finally(() => approving.stop());
+    return "the thread's report came home as a conclusion";
   },
 };
 
@@ -909,6 +1096,24 @@ const testHost = {
     } finally {
       await t.restartHost();
     }
+  },
+};
+
+/** Instructions of many lines, longer than any Windows command line (32,767 characters), reach the model whole: Claude
+ * Code reads them from a file (`native/claude/launch_files.rs`), as `claude.cmd` takes no argument with a line break. */
+const instructions = {
+  name: "instructions",
+  agents: ["claude"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const lines = Array.from({ length: 900 }, (_, n) => `Rule ${n}: answer "briefly", at 100% & with <care>.`);
+    const description = lines.join("\n");
+    const bot = await t.bot({ description });
+    completed(await t.send(bot.id, `${mark}: hello`).done, await t.history(bot.id));
+    const sent = t.requests(mark).map((r) => r.raw).join("\n");
+    const missing = lines.filter((line) => !sent.includes(JSON.stringify(line).slice(1, -1)));
+    if (missing.length) throw new Error(`${missing.length} of ${lines.length} lines never reached the model, the first: ${missing[0]}`);
+    return `${description.length} characters in ${lines.length} lines`;
   },
 };
 
@@ -1103,6 +1308,9 @@ export const SCENARIOS = [
   stopQueued,
   mcp,
   mcpApproval,
+  askBot,
+  handOver,
+  instructions,
   testHost,
   plan,
   warmPatch,
@@ -1117,8 +1325,10 @@ export const SCENARIOS = [
   question,
   openingMode,
   compaction,
+  compactCommand,
   background,
   ownTurn,
+  compactBeside,
   peer,
   commands,
   citations,

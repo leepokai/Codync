@@ -117,14 +117,18 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     const row = el.querySelector(`[data-entry-id="${CSS.escape(revealing.entryId)}"]`)
     // What unfolds in it is measured whole: one still growing seems to end the chat, which would then be followed down.
     row?.getAnimations({ subtree: true }).forEach((moving) => { if (moving instanceof CSSTransition) moving.finish() })
+    // Where a round begins, it is read from there.
+    const round = !!row?.querySelector('.round-divider')
     row?.scrollIntoView({ block: 'center' })
-    if (row && topOf(el, row) < el.scrollTop) row.scrollIntoView({ block: 'start' })
+    if (row && (round || topOf(el, row) < el.scrollTop)) row.scrollIntoView({ block: 'start' })
     if (!atEnd(el)) setFollowing(false)
   }, [revealing])
 
   // A chat too short to scroll pages on its own until it fills the view, as long as each page brings something: one
   // that brought nothing (failed, or a host that has no more) stops it until the reader asks again.
   const filling = useRef(true)
+  // Until then the button that asks takes no room, so nothing moves when it leaves; one that failed is the reader's to press.
+  const [fits, setFits] = useState(true)
   const showEarlier = async (asked = true) => {
     if (loadingEarlier) return
     if (asked) filling.current = true
@@ -133,7 +137,10 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     let at = start
     if (at === 0) {
       const anchor = list[0]
-      if (!(await loadOlder())) filling.current = false
+      if (!(await loadOlder())) {
+        filling.current = false
+        setFits(false)
+      }
       list = fresh()
       const found = anchor ? rowIndex(list, anchor.id) : -1
       if (anchor && found < 0) earlierPageLostRow(anchor.kind)
@@ -155,6 +162,7 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
+    if (el.clientHeight > 0 && el.scrollHeight > el.clientHeight) setFits(false)
     const was = firstRow.current
     const moved = was?.row.isConnected ? was.row.offsetTop - was.at : 0
     if (followingRef.current) keepEnd()
@@ -207,7 +215,7 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
       >
         <div className="transcript-content">
           {more ? (
-            <Action className="load-earlier" disabled={loadingEarlier} onClick={() => void showEarlier()}>
+            <Action className={fits ? 'load-earlier quiet' : 'load-earlier'} disabled={loadingEarlier} onClick={() => void showEarlier()}>
               {loadingEarlier ? <Spinner size={14} /> : tr('Load earlier messages')}
             </Action>
           ) : null}

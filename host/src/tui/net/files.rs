@@ -2,6 +2,7 @@ use super::Client;
 use crate::chat::files::{CHUNK_SIZE, SharedFile};
 use crate::chat::uploads::MAX_FILE;
 use crate::tui::app::Msg;
+use crate::tui::l10n::{fill, keys, tr};
 use anyhow::{Result, anyhow, ensure};
 use base64::Engine as _;
 use serde_json::{Value, json};
@@ -10,6 +11,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt as _;
 use tokio::sync::{Notify, mpsc::UnboundedSender};
+
+/// What a download says when the file on the computer isn't the one it began with.
+const CHANGED: &str = "The download was truncated or changed. Retry the download.";
 
 pub struct Download {
     pub id: String,
@@ -52,7 +56,7 @@ impl Client {
         let (client, progress) = (self.clone(), tx.clone());
         Download::spawn(tx, move |id| async move {
             let path = save(&client, &entry, &file, &id, &progress).await?;
-            Ok(format!("Saved {}", path.display()))
+            Ok(saved(&path))
         })
     }
 }
@@ -61,7 +65,7 @@ async fn save(client: &Client, entry: &str, meta: &SharedFile, id: &str, tx: &Un
     crate::chat::files::name(&meta.name)?;
     ensure!(
         meta.size <= MAX_FILE && meta.sha256.len() == 64 && meta.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
-        "invalid file metadata"
+        tr("Invalid file metadata.")
     );
     let dir = downloads()?;
     let partial = Partial(dir.join(format!(".codync-{id}.partial")));
@@ -71,14 +75,14 @@ async fn save(client: &Client, entry: &str, meta: &SharedFile, id: &str, tx: &Un
     loop {
         let result = client.call("readFile", &json!({"entryId": entry, "fileId": meta.id, "offset": offset})).await;
         let response = result.map_err(|e| anyhow!(e))?;
-        ensure!(response["size"].as_u64() == Some(meta.size), "file size changed");
+        ensure!(response["size"].as_u64() == Some(meta.size), tr(CHANGED));
         let data = decode_chunk(&response, meta.size, offset)?;
         file.write_all(&data).await?;
         hash.update(&data);
         offset += data.len() as u64;
         let _ = tx.send(Msg::FileDownload {
             id: id.to_owned(),
-            status: Ok(format!("Downloading {}: {offset}/{} bytes · f cancels", meta.name, meta.size)),
+            status: Ok(progress(&meta.name, offset, meta.size)),
             done: false,
         });
         if offset == meta.size {
@@ -86,7 +90,7 @@ async fn save(client: &Client, entry: &str, meta: &SharedFile, id: &str, tx: &Un
         }
     }
     let digest: String = crate::chat::files::digest_hex(&hash.finalize());
-    ensure!(digest == meta.sha256, "file integrity check failed; press f to retry");
+    ensure!(digest == meta.sha256, tr("The file integrity check failed. Retry the download."));
     file.sync_all().await?;
     drop(file);
     place(&partial, &dir, &meta.name).await
@@ -94,18 +98,26 @@ async fn save(client: &Client, entry: &str, meta: &SharedFile, id: &str, tx: &Un
 
 /// One `readFile` or `readArtifact` chunk of a `size`-byte file: exactly the bytes from `offset` on.
 pub(super) fn decode_chunk(response: &Value, size: u64, offset: u64) -> Result<Vec<u8>> {
-    let encoded = response["data"].as_str().ok_or_else(|| anyhow!("invalid chunk"))?;
-    ensure!(encoded.len() <= CHUNK_SIZE / 3 * 4, "chunk too large");
+    let invalid = || anyhow!(tr("The computer returned an invalid file chunk."));
+    let encoded = response["data"].as_str().filter(|data| data.len() <= CHUNK_SIZE / 3 * 4).ok_or_else(invalid)?;
     let data = base64::engine::general_purpose::STANDARD.decode(encoded)?;
-    ensure!(
-        data.len() as u64 == (size - offset).min(CHUNK_SIZE as u64),
-        "download truncated or changed; press f to retry"
-    );
+    ensure!(data.len() as u64 == (size - offset).min(CHUNK_SIZE as u64), tr(CHANGED));
     Ok(data)
 }
 
+/// How far the download of `name` is, and the key that stops it.
+pub(super) fn progress(name: &str, done: u64, size: u64) -> String {
+    let percent = done.saturating_mul(100) / size.max(1);
+    let downloading = fill(&tr("Downloading {name}…"), &[("name", name)]);
+    format!("{downloading} {percent}% · {}", keys("f cancel"))
+}
+
+pub(super) fn saved(path: &std::path::Path) -> String {
+    format!("{}: {}", tr("Saved"), path.display())
+}
+
 pub(super) fn downloads() -> Result<PathBuf> {
-    dirs::download_dir().or_else(dirs::home_dir).ok_or_else(|| anyhow!("No Downloads folder"))
+    dirs::download_dir().or_else(dirs::home_dir).ok_or_else(|| anyhow!(tr("Couldn't prepare the download.")))
 }
 
 /// Links a complete file in `dir` as `name` (or `name (2)`…), never replacing one created meanwhile.
@@ -118,5 +130,5 @@ pub(super) async fn place(partial: &Partial, dir: &std::path::Path, name: &str) 
             Err(error) => return Err(error.into()),
         }
     }
-    Err(anyhow!("No available filename in Downloads"))
+    Err(anyhow!(tr("Couldn't save the file to Downloads.")))
 }

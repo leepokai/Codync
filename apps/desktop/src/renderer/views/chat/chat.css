@@ -21,12 +21,12 @@
   background: var(--background);
 }
 
+/* A title's picture and words are the pill's own items, so a long one ends in "…" inside it. */
 .title-pill {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-8);
   padding: var(--space-6) var(--space-12) var(--space-6) var(--space-8);
   background: var(--chrome-fill);
   border-radius: var(--radius-pill);
@@ -36,6 +36,7 @@
 }
 .title-pill-chevron {
   display: flex;
+  flex: none;
   width: 0;
   margin-left: calc(-1 * var(--space-8));
   overflow: hidden;
@@ -50,9 +51,6 @@
 .title-pill.hidden-by-call {
   opacity: 0;
   transform: translateY(-8px);
-}
-.title-pill-subtitle {
-  color: var(--secondary);
 }
 
 .transcript-frame {
@@ -87,6 +85,11 @@
   padding: var(--space-12) 0;
   font-size: var(--text-caption);
   color: var(--secondary);
+}
+.load-earlier.quiet {
+  height: 0;
+  padding: 0;
+  visibility: hidden;
 }
 .transcript-intro {
   padding-top: var(--space-40);
@@ -339,7 +342,7 @@ button.bubble-quote:focus-visible {
   /* A column stretches the row to the pill's width, so a long activity truncates. */
   flex-direction: column;
   width: fit-content;
-  max-width: var(--agent-bubble-max);
+  max-width: min(100%, var(--agent-bubble-max));
   padding: var(--space-12);
   border-radius: var(--radius-xl);
   background: var(--bubble-agent);
@@ -482,7 +485,7 @@ button.bubble-quote:focus-visible {
   flex: none;
 }
 /* A conversation in one of its sides' chats: one centered capsule. */
-.conversation-settled {
+.conversation-row {
   max-width: 100%;
   margin: 0 auto;
   padding: var(--space-6) 0;
@@ -497,7 +500,6 @@ button.bubble-quote:focus-visible {
   border-radius: var(--radius-pill);
   background: var(--field);
   color: var(--secondary);
-  white-space: nowrap;
 }
 .conversation-capsule:hover:enabled {
   background: var(--field);
@@ -505,16 +507,9 @@ button.bubble-quote:focus-visible {
 .conversation-capsule.failed {
   color: var(--danger);
 }
-/* Too long for its line, what it was about gives way first, then the name; the rest is never cut. */
-.conversation-capsule > * {
+/* Too long for its line, what it is about gives way first, then the name; the rest is never cut. */
+.conversation-capsule > :not(.truncate) {
   flex: none;
-}
-.conversation-capsule > .conversation-name {
-  flex: 0 1 auto;
-  min-width: 1.5em;
-}
-.conversation-capsule > .conversation-topic {
-  flex: 0 9999 auto;
 }
 .conversation-chevron {
   display: flex;
@@ -540,8 +535,9 @@ button.bubble-quote:focus-visible {
 .conversation-sides > * {
   min-width: 0;
 }
-/* Without a page to open, what it settled on unfolds under it, across the chat. */
-.conversation-settled > .reveal {
+/* Without a page to open, what came of it unfolds under it, across the chat. */
+.conversation-row > .reveal,
+.fold-line > .reveal {
   width: 100%;
 }
 /* The side panel's conversation: its title in the frame's header, over the messages that fade out under it. */
@@ -587,21 +583,100 @@ button.bubble-quote:focus-visible {
 .conversation-speaker {
   max-width: 100%;
 }
+/* Whom a message asks, and who a capsule of several leads to: each name gives way, never how its answer stands. */
+.asked-side,
+.capsule-side {
+  min-width: 0;
+}
+.capsule-several {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-width: 0;
+}
+.asked-side > :not(.truncate),
+.capsule-side > :not(.truncate),
+.capsule-several > :not(.capsule-side) {
+  flex: none;
+}
+.answer-mark {
+  display: flex;
+  flex: none;
+}
+/* The marks of a page of three or more, each over the edge of the one before. */
+.party-marks {
+  display: flex;
+  flex: none;
+}
+.party-marks > :not(:first-child) {
+  margin-left: calc(-1 * var(--space-6));
+}
+/* Who is answering: a name and what it does, on one line until its steps unfold. */
+.answering-name {
+  flex: 0 1 auto;
+  max-width: 45%;
+  height: 40px;
+}
+.answering-next {
+  line-height: 40px;
+}
+.working-room {
+  flex: 1;
+  min-width: 0;
+}
 .conversation-speaker > .author-label {
   min-width: 0;
 }
 .conversation-speaker > :last-child {
   flex: none;
 }
-/* What an exchange came to, close under the message it ended with and apart from the next one. */
-.round-report {
+/* What a side handed on, where it did. */
+.conclusion-card {
   width: 100%;
   padding: var(--space-14);
-  margin: var(--space-6) 0 var(--space-14);
+  margin: var(--space-6) 0;
   border-radius: var(--radius-l);
   background: var(--field);
   overflow-wrap: anywhere;
 }
-.round-report-line {
+.conclusion-card-line {
   gap: var(--space-2) var(--space-8);
+}
+/* Where a round of a page begins: a hairline either side of what it is about. */
+.round-divider {
+  padding: var(--space-16) 0 var(--space-4);
+}
+.round-divider-line::before,
+.round-divider-line::after {
+  content: '';
+  flex: 1;
+  min-width: var(--space-16);
+  height: 1px;
+  background: var(--border);
+}
+/* Too long for its line, what it is about gives way; how it stands and its level are never cut. */
+.round-divider-title,
+.round-record {
+  min-width: 0;
+  max-width: 100%;
+}
+.round-divider-state {
+  flex: none;
+}
+/* One quiet line that opens to the rows it stands for. */
+.fold-line {
+  max-width: 100%;
+}
+.fold-line.leading > .fold-line-toggle {
+  padding-left: 0;
+}
+.fold-line.leading > .reveal {
+  max-width: var(--agent-bubble-max);
+}
+.fold-line-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-10);
+  color: var(--secondary);
 }

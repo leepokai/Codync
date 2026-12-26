@@ -41,7 +41,7 @@ with three accounts' subscription tokens tried in order (`CLAUDE_CODE_OAUTH_TOKE
 `CLAUDE_CODE_OAUTH_TOKEN_PERSONAL` and `CLAUDE_CODE_OAUTH_TOKEN_PERSONAL_SCHOOL` on Fable: [the tokens](../reference/secrets.md)), so it
 uses Claude subscriptions instead of API billing. A public repository's workflow gets no secrets on a fork's pull request.
 Built: findings carry a severity and are ranked (P1, P2 for other wrong behavior, pre-existing, at most 3 nits, the nits
-as lines of the review's summary, never threads), reviews after the first post P1s only, and a light change gets no Claude review; each P1 is checked on the settling agent's computer, by a test or a reproduction where it can run one
+as lines of the review's summary, never threads), a light change gets no Claude review, and since 2026-12-25 a pull request is reviewed [once, when it opens](../guides/pr-loops.md#claude-reviews-once-when-the-pull-request-opens); each P1 is checked on the settling agent's computer, by a test or a reproduction where it can run one
 ([how](../guides/after-code-change/reviewers.md#the-reviewers)). Not yet: parallel finders by angle for the full tier.
 
 **Not used: the hosted [Code Review](https://code.claude.com/docs/en/code-review).** It is for Team
@@ -75,7 +75,7 @@ How it works: [deploying from CI](../guides/environments-and-deployment/deployin
 
 ## Release follow-up in CI
 
-How it works: [after the merge](../guides/development.md#after-the-merge). CI does what the release
+How it works: [after the merge](../guides/development/releases.md#after-the-merge). CI does what the release
 agent polled for after a release pull request merges (back-merging `main` into `dev`, deleting the
 release branch, opening an issue for a failed release run), and the release workflow's mechanical
 steps move to cheaper models.

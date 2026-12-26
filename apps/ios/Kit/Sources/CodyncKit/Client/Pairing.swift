@@ -60,7 +60,7 @@ public struct Pairing: Hashable, Sendable {
             cloud = u
         }
         guard !urls.isEmpty || cloud != nil else { throw .invalid }
-        let name = q["name"].flatMap { $0.isEmpty ? nil : $0 } ?? "My computer"
+        let name = q["name"].flatMap { $0.isEmpty ? nil : $0 } ?? "My computer" // interface-text-ok: kept as its name, until it gives its own
         return Pairing(computer: Computer(id: id, name: name, signKey: sk, urls: urls, cloud: cloud), code: code)
     }
 

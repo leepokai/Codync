@@ -91,15 +91,15 @@ public struct ProviderWidgetCard: View {
         // A new timeline entry rolls the numbers and fills the ticks instead of swapping.
         .animation(Motion.activityPhase, value: provider)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(provider.name) usage")
+        .accessibilityLabel("\(provider.name), \(L10n.tr("Usage"))")
         .accessibilityValue(accessibleUsage)
     }
 
     private var accessibleUsage: String {
         let windows = layout == .small ? provider.tightest.map { [$0] } ?? [] : Array(provider.limits.prefix(layout == .large ? 4 : 2))
         return windows.map { window in
-            "\(window.title), \(Int(window.percent.rounded())) percent used" +
-                (window.resetsShort(now: date).map { ", \($0)" } ?? "")
+            "\(L10n.tr(window.title)), \(window.usedText)" +
+                (window.resetsShort(now: date).map { ", \(L10n.resetLine($0))" } ?? "")
         }.joined(separator: "; ")
     }
 }
@@ -135,8 +135,8 @@ public struct UsageTicks: View {
             }
         }
         .frame(height: height)
-        .accessibilityLabel("Usage")
-        .accessibilityValue("\(Int((percent.isFinite ? percent : 0).rounded())) percent")
+        .accessibilityLabel(L10n.tr("Usage"))
+        .accessibilityValue(L10n.fill(L10n.tr("{percent}% used"), ["percent": "\(Int((percent.isFinite ? percent : 0).rounded()))"]))
     }
 }
 
@@ -189,7 +189,7 @@ public struct BotsWidgetCard: View {
                 HStack {
                     summary
                     Spacer()
-                    Text(L10n.tr("\(bots.count) total · \(working) working"))
+                    Text(L10n.fill(L10n.tr("{total} total · {count} working"), ["total": "\(bots.count)", "count": "\(working)"]))
                         .font(.caption2).foregroundStyle(Palette.secondary)
                 }
                 Divider()

@@ -48,6 +48,7 @@ grok-build 1.0.117, kilo 7.8.32, opencode 2.6.5, pi-acp 0.0.36, qwen-code 0.30.8
 | Grok Build | [grok-build.md](grok-build.md) |
 | Hermes | [hermes.md](hermes.md) |
 | Kilo | [kilo.md](kilo.md) |
+| Kimi Code | [kimi-code.md](kimi-code.md) |
 | fast-agent | [fast-agent.md](fast-agent.md) |
 | Minion Code | [minion-code.md](minion-code.md) |
 | Mistral Vibe | [mistral-vibe.md](mistral-vibe.md) |

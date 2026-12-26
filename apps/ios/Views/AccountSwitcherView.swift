@@ -18,8 +18,8 @@ struct AccountSwitcherButton: View {
                     .foregroundStyle(Palette.secondary)
             }
         }
-        .accessibilityLabel("Switch account")
-        .accessibilityValue(account.email ?? "Local pairing")
+        .accessibilityLabel(L10n.tr("Switch account"))
+        .accessibilityValue(account.email ?? L10n.tr("Local pairing"))
     }
 }
 
@@ -95,7 +95,7 @@ struct AccountSwitcherView: View {
         .tracked(.screenViewed(.account))
         .onChange(of: account.userID) { _, _ in withAnimation(Motion.layout) { addingAccount = false } }
         .codyncSheet(isPresented: $pairing) { PairingView(inModal: true) }
-        .confirmation("Sign out of \(account.email ?? "this account")?", isPresented: $confirmSignOut,
+        .confirmation(account.email.map { L10n.fill(L10n.tr("Sign out of {name}?"), ["name": $0]) } ?? "Sign out of this account?", isPresented: $confirmSignOut,
                       message: "This iPhone stops getting the account's notifications and keeps its computers, so signing back in needs no scan. To take it off them, use Start over in Settings instead.") {
             [DialogAction("Sign out", destructive: true) { Task { await app.signOut() } }]
         }
@@ -164,7 +164,7 @@ struct AccountSwitcherView: View {
                     }
                     .buttonStyle(PressScale())
                     .disabled(account.isBusy)
-                    .accessibilityLabel("Add account")
+                    .accessibilityLabel(L10n.tr("Add account"))
                 }
             }
             .padding(.horizontal, Space.s4)

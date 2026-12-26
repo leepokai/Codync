@@ -76,8 +76,10 @@ export function CustomConnectorSheet() {
       <CardForm>
         <CardSection footer={footer}>
           <SegmentedChoice selection={mode} onChange={setMode} options={[{ id: 'command', label: tr('Command') }, { id: 'url', label: tr('URL') }, { id: 'config', label: tr('Config') }]} />
+          {/* eslint-disable-next-line interface/text -- what to paste, as JSON */}
           {mode === 'config' ? <Field value={config} onChange={setConfig} placeholder={'{ "mcpServers": { … } }'} lines={[6, 16]} mono /> : null}
           {mode !== 'config' ? <Field value={name} onChange={setName} placeholder="Name" /> : null}
+          {/* eslint-disable-next-line interface/text -- a command to type */}
           {mode !== 'config' ? <Field value={target} onChange={setTarget} placeholder={mode === 'url' ? 'https://example.com/mcp' : 'npx -y @scope/server'} mono /> : null}
         </CardSection>
         {mode === 'url' ? (

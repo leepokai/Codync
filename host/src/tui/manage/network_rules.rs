@@ -202,7 +202,11 @@ impl App {
         let mut rules: Vec<Value> = n.rules().to_vec();
         // The default is the row after the last rule.
         let on_default = at >= rules.len() && n.network_default().is_some();
-        let last = if n.network_default().is_some() { rules.len() } else { rules.len().saturating_sub(1) };
+        let rows = rules.len() + usize::from(n.network_default().is_some());
+        let mut to = at;
+        if n.scroll.rows_key(&mut to, rows, k) {
+            return Step::Rules(to);
+        }
         match k.code {
             KeyCode::Left | KeyCode::Right | KeyCode::Char('h' | 'l' | 'd') if on_default => {
                 let by = match k.code {
@@ -217,8 +221,6 @@ impl App {
                 return Step::Rules(at);
             }
             KeyCode::Esc | KeyCode::Char('q' | 'w') => return Step::List,
-            KeyCode::Down | KeyCode::Char('j') => return Step::Rules((at + 1).min(last)),
-            KeyCode::Up | KeyCode::Char('k') => return Step::Rules(at.saturating_sub(1)),
             KeyCode::Char('n') => return Step::NewRule(RuleForm::default()),
             KeyCode::Char('x') if at < rules.len() => {
                 rules.remove(at);

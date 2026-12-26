@@ -188,10 +188,10 @@ impl Channel {
             return if owner.is_some() { Err(IN_AN_ACCOUNT.to_owned()) } else { Ok(None) };
         };
         if let Some(owner) = owner.as_ref().filter(|o| o.user_id != account.user_id) {
-            let whose =
-                owner.email.as_deref().map_or_else(|| "another".into(), |e| format!("{}'s", certificate::masked(e)));
-            return Err(format!(
-                "This computer is in {whose} account. Move it to your account in Codync on that computer, or sign in with that account."
+            let email = owner.email.as_deref().map(certificate::masked);
+            return Err(email.map_or_else(
+                || "This computer is in another account. Move it to your account in Codync on that computer, or sign in with that account.".into(),
+                |email| format!("This computer is in {email}'s account. Move it to your account in Codync on that computer, or sign in with that account."),
             ));
         }
         Ok(owner)

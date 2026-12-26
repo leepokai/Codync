@@ -3,37 +3,36 @@
 use super::fast_mode::Listing;
 use super::own_tool::Spelling;
 use super::tool_entry::{
-    HubNames, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
+    HubNames, STEP_TEXT, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
 };
+use super::tool_label::ToolLabel;
 use super::turn::tool_open;
-use super::{Actor, Adapter, Reacted, Seg, SegKind};
+use super::{Actor, Adapter, NETWORK, Reacted, Seg, SegKind, approval_request};
 use crate::agent::elicitation::Declined;
 use crate::agent::project_settings;
 use crate::analytics::{Citations, CitedVia};
 use crate::hub::BotStatus;
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, ToolCall, Update};
+use codync_agent::events::{CompactionState, Event, ToolCall, Update};
 use codync_agent::native::codex::citations;
 use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 /// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd` and held to
-/// `held`: pending, with the agent's own options (`chat::side` posts a side agent's this way too).
-pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str, held: codync_network::Access) -> Value {
+/// `held`: pending, with the agent's own options. [`approval_request::complete`] adds the rest of the request.
+pub(super) fn permission_card(permission: &Permission, title: &str, cwd: &str, held: codync_network::Access) -> Value {
     let tool = &permission.tool;
-    let mut detail = json!({"output": "", "diffs": []});
-    merge_tool_content(&mut detail, tool.content.as_deref());
     let mut card = json!({
         "title": title,
         // The call it asks for: once allowed, its tool entry holds what it returned.
         "toolCallId": tool.id,
         "toolKind": tool.kind.as_deref().unwrap_or("other"),
         "command": permission.command,
-        "detail": detail["output"],
-        "diffs": detail["diffs"],
+        "detail": "",
+        "diffs": [],
         "cwd": cwd,
         "options": permission.options.iter().map(|o| json!({"optionId": o.id, "name": o.name, "kind": o.kind})).collect::<Vec<_>>(),
         "status": "pending",
@@ -119,20 +118,17 @@ impl Actor {
             return;
         }
         crate::analytics::agent_tools_missing(&self.hub, &self.cfg.backend, why);
-        let (cause, fix) = match why {
-            ToolsMissing::Off => (
-                "its built-in MCP support is turned off, or another Pi extension replaced it",
-                "turn on mcp under Built-in in pi config, or remove the extension that adds its own /mcp, \
-                 then start a new session",
-            ),
-            ToolsMissing::Unsupported => {
-                ("this version of Pi can't be given MCP servers", "update Pi, then start a new session")
+        let fix = match why {
+            ToolsMissing::Off => {
+                "Its built-in MCP support is turned off, or another Pi extension replaced it. Turn on mcp under Built-in \
+                 in pi config, or remove the extension that adds its own /mcp, then start a new session."
             }
-            ToolsMissing::Unconnected => ("it couldn't connect to Codync's MCP servers", "start a new session"),
+            ToolsMissing::Unsupported => {
+                "This version of Pi can't be given MCP servers. Update Pi, then start a new session."
+            }
+            ToolsMissing::Unconnected => "It couldn't connect to Codync's MCP servers. Start a new session.",
         };
-        let text = format!(
-            "Pi is running without Codync's tools (memory, routines, files, connectors): {cause}. To fix it, {fix}."
-        );
+        let text = format!("Pi is running without Codync's tools (memory, routines, files, connectors).\n{fix}");
         self.notice(&text, super::NoticeStyle::Info);
     }
 
@@ -184,7 +180,7 @@ impl Actor {
                 let call = *call;
                 self.flush_pending_limit_notice();
                 self.last_chunk_unrecognized_limit = false;
-                self.unheard.clear();
+                self.agent_spoke();
                 self.close_seg();
                 let tool_id = call.id;
                 let mut data = json!({
@@ -196,7 +192,7 @@ impl Actor {
                     "diffs": [],
                     "locations": call.locations.unwrap_or_default(),
                 });
-                merge_tool_content(&mut data, call.content.as_deref());
+                merge_tool_content(&mut data, call.content.as_deref(), STEP_TEXT);
                 merge_subagent(&mut data, call.parent, call.subagent);
                 self.mark_made_by(&mut data, call.made_by);
                 self.label_tool(&mut data, call.input.as_ref(), true);
@@ -247,15 +243,19 @@ impl Actor {
                 let chats = self.session_id.as_deref() == Some(sid);
                 if let Some(conn) = self.conn.as_mut() {
                     conn.reports_compaction = true;
-                    if !compaction.done && at_rest {
-                        conn.own_compaction = Some(Instant::now());
-                    } else if compaction.done && chats {
+                    match compaction.state {
+                        CompactionState::Running if at_rest => conn.own_compaction = Some(Instant::now()),
                         // Not a workflow step's, in a session of its own: the chat's may still run then.
-                        conn.own_compaction = None;
+                        CompactionState::Done | CompactionState::Failed if chats => conn.own_compaction = None,
+                        _ => {}
                     }
                 }
+                if let Some(asked) = self.asked_in(sid) {
+                    asked.told = Some(compaction.state);
+                }
+                self.note_not_compacted(&compaction);
                 // Claude's adapter carries the summary on one of its completed updates.
-                if compaction.done {
+                if compaction.state == CompactionState::Done {
                     self.compacted(sid, &compaction.id, compaction.summary);
                 }
             }
@@ -301,7 +301,7 @@ impl Actor {
         if let Some(locations) = call.locations {
             e.data["locations"] = locations;
         }
-        merge_tool_content(&mut e.data, call.content.as_deref());
+        merge_tool_content(&mut e.data, call.content.as_deref(), STEP_TEXT);
         merge_subagent(&mut e.data, call.parent, call.subagent);
         self.mark_made_by(&mut e.data, call.made_by);
         self.label_tool(&mut e.data, call.input.as_ref(), true);
@@ -324,20 +324,24 @@ impl Actor {
             return;
         }
         let tool = &permission.tool;
-        let title = tool
-            .title
-            .clone()
-            .filter(|t| !t.is_empty())
-            .or_else(|| {
-                let eid = self.tools.get(&tool.id)?;
-                self.hub.store.entry(eid)?.data["title"].as_str().map(str::to_owned)
-            })
-            .unwrap_or_else(|| "Use a tool".into());
+        let title = tool.title.clone().filter(|t| !t.is_empty()).or_else(|| {
+            let eid = self.tools.get(&tool.id)?;
+            self.hub.store.entry(eid)?.data["title"].as_str().map(str::to_owned)
+        });
+        let unnamed = title.is_none();
+        let title = title.unwrap_or_else(|| ToolLabel::UNNAMED.into());
         let held = self.hub.ceilings.access(&self.cfg.id);
         let mut data = permission_card(&permission, &title, &self.cfg.cwd, held);
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);
+        let running = self.tools.get(&tool.id).and_then(|id| self.hub.store.entry(id)).map(|e| e.data);
+        if approval_request::complete(&mut data, tool, running.as_ref()) {
+            crate::analytics::approval_cut(&self.hub, &self.cfg.backend);
+        }
+        if unnamed && data["tool"].is_null() {
+            data["tool"] = json!(ToolLabel::unnamed());
+        }
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
         if let Some(card) = self.show_card(&shown, data) {
             if let Some(why) = permission.unmatched {
@@ -380,6 +384,16 @@ impl Actor {
         let loose = crate::remote_work::requests::is_request(kind);
         anyhow::ensure!(loose || self.turn.is_some(), "no turn is running, so nobody would wait on its approval card");
         let mut data = approval_card(title, detail);
+        if let Some((server, name, icon)) = crate::actions::Kind::parse(kind).map(crate::actions::Kind::tool) {
+            // Labeled as the agent's own call is: every app reads the title in its language, with the feature's symbol.
+            data["tool"] = json!(ToolLabel {
+                server: server.to_owned(),
+                name: name.to_owned(),
+                title: title.to_owned(),
+                icon,
+                site: None,
+            });
+        }
         data["action"] = action.into();
         data["actionKind"] = kind.into();
         if loose {
@@ -484,6 +498,9 @@ impl Actor {
     /// Posts an approval card where the user is and tells them it needs them. Its id.
     pub(super) fn show_card(&mut self, title: &str, data: Value) -> Option<String> {
         self.close_seg();
+        // A call Codync has a sentence for, or its sandbox's own question, reads in the app's language, the agent's own
+        // title as it wrote it.
+        let labeled = data["tool"].is_object() || data[NETWORK].is_object();
         let card = self.add_for_user(EntryKind::Permission, data);
         let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
         let target = self.alert_target(chat);
@@ -497,8 +514,8 @@ impl Actor {
             &target,
             // A group chat's card is its bot's, who asks in the room.
             (!self.cfg.in_box()).then_some(self.author()),
-            &format!("{} needs you", self.cfg.name),
-            title,
+            Words::Ours(&format!("{} needs you", self.cfg.name)),
+            Words::of(title, labeled),
             AlertKind::NeedsInput,
             AlertSource::Card,
             None,
@@ -546,7 +563,7 @@ impl Actor {
         self.close_seg();
         let saved = self.add(EntryKind::Agent, turn, data);
         if self.cfg.in_box() && !crate::chat::work::direct(&self.hub, &self.cfg) {
-            // A local bubble cannot replace a separate report owed to the coordinator.
+            // A local bubble cannot replace the report its bot waits for.
             saved.ok_or_else(|| anyhow::anyhow!("couldn't save the message"))?;
             self.last_text = None;
         } else {
@@ -591,7 +608,8 @@ impl Actor {
         anyhow::ensure!(!self.stop_requested, "the user stopped you: send nothing until they write again");
         data["author"] = self.cfg.id.as_str().into();
         self.add_between_turns(EntryKind::Agent, &data).ok_or_else(|| anyhow::anyhow!("couldn't save the message"))?;
-        push::notify(&self.hub, &self.cfg, None, &self.cfg.name, text, AlertKind::Done, AlertSource::Reply, None);
+        let (name, text) = (Words::Theirs(&self.cfg.name), Words::Theirs(text));
+        push::notify(&self.hub, &self.cfg, None, name, text, AlertKind::Done, AlertSource::Reply, None);
         Ok(())
     }
 
@@ -642,20 +660,37 @@ impl Actor {
                     self.last_text = Some(e.id.clone());
                     self.turn_notes.push(e.id.clone());
                 }
-                self.seg =
-                    Seg::Open { kind, entry_id: e.id, buf: text.to_owned(), flushed: Instant::now(), dirty: false };
+                self.seg = Seg::Open {
+                    kind,
+                    entry_id: e.id,
+                    buf: text.to_owned(),
+                    flushed: Instant::now(),
+                    dirty: false,
+                    parted: false,
+                };
             }
             return;
         }
-        if let Seg::Open { buf, dirty, .. } = &mut self.seg {
+        if let Seg::Open { buf, dirty, parted, .. } = &mut self.seg {
+            if std::mem::take(parted) {
+                buf.push_str("\n\n");
+            }
             buf.push_str(text);
             *dirty = true;
         }
     }
 
+    /// A turn the agent began by itself joined the running one, or ended while that goes on: both speak in one message,
+    /// each in a paragraph of its own.
+    pub(super) fn part_text(&mut self) {
+        if let Seg::Open { parted, .. } = &mut self.seg {
+            *parted = true;
+        }
+    }
+
     /// Appends ordinary reply text to the turn's buffer and visible segment.
     pub(super) fn record_text(&mut self, text: &str) {
-        self.unheard.clear();
+        self.agent_spoke();
         if self.agent_text.len() < AGENT_TEXT_KEPT {
             self.agent_text.push_str(text);
         }
@@ -740,7 +775,7 @@ mod tests {
 
     #[test]
     fn codyncs_own_approval_options_have_no_names_so_clients_label_them_in_their_language() {
-        let card = approval_card("Start a dev server", "npm run dev");
+        let card = approval_card("Start dev server: site", "npm run dev");
         let options: Vec<_> =
             card["options"].as_array().expect("two options").iter().map(|o| (&o["name"], &o["kind"])).collect();
         assert_eq!(options, [(&"".into(), &"allow_once".into()), (&"".into(), &"reject_once".into())]);

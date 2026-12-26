@@ -1,5 +1,6 @@
 import { Action } from '../../components/Primitives'
 import { useRef, useState } from 'react'
+import { appFormat } from '@shared/app-format'
 import { Button, IconButton, Switch } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
@@ -8,7 +9,7 @@ import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { WorkflowTip } from './WorkflowTip'
 import { WorkflowTitleMenu } from './WorkflowTitleMenu'
-import { progressOf, runClock, runWhen, type Graph, type RunSummary, type WorkflowStep, type WorkflowVersion } from './workflow'
+import { progressOf, type Graph, type RunSummary, type WorkflowStep, type WorkflowVersion } from './workflow'
 
 export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore, followLive, viewing, versions, previewId, previewLabel, pinned, notice, scripted, canUndo, canRedo, onUndo, onRedo, onRename, onDuplicate, onDelete, onPin, onEnabled, onRun, onStop, onLatest, onRunOpen, onOlder, onLoadVersions, onPreview, onShowCurrent, onRestore, onScript, onShowHistory }: {
   title: string
@@ -65,7 +66,7 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
   ]
   return (
     <div className="workflow-hud">
-      <HStack gap={8}>
+      <HStack gap={8} className="workflow-hud-line">
         {title ? <IconButton title="Undo" icon="arrow.uturn.backward" disabled={!canUndo} onClick={onUndo} /> : null}
         {title ? <IconButton title="Redo" icon="arrow.uturn.forward" disabled={!canRedo} onClick={onRedo} /> : null}
         {title ? (
@@ -116,7 +117,7 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
         {title && !previewLabel ? (
           <WorkflowTip label={live ? 'Stop' : 'Run workflow'} below>
             <Button className="workflow-run-now" label={live ? 'Stop' : 'Run workflow'} onClick={live ? onStop : onRun}>
-              {live ? tr('Stop') : <><Icon name="play.fill" size={12} /><span className="workflow-hud-label">{tr('Run workflow')}</span></>}
+              <Icon name={live ? 'stop.fill' : 'play.fill'} size={12} /><span className="workflow-hud-label">{tr(live ? 'Stop' : 'Run workflow')}</span>
             </Button>
           </WorkflowTip>
         ) : null}
@@ -143,12 +144,12 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
 
 function runWhenLabel(startedAt: number, tr: (text: string) => string) {
   const started = new Date(startedAt)
-  const time = started.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-  return started.toDateString() === new Date().toDateString() ? tr('Today {time}').replaceAll('{time}', time) : runWhen(startedAt)
+  const time = started.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) // app-format-ok: digits, the same in every language
+  return started.toDateString() === new Date().toDateString() ? tr('Today {time}').replaceAll('{time}', time) : appFormat.monthDayTime(startedAt)
 }
 
 function runDetail(run: RunSummary, tr: (text: string) => string) {
   const seconds = Math.max(0, (run.endedAt ?? Date.now()) - run.startedAt) / 1000
-  const duration = seconds < 60 ? tr('{seconds} s').replaceAll('{seconds}', seconds.toFixed(3)) : runClock(run.startedAt, run.endedAt)
+  const duration = seconds < 60 ? tr('{seconds} s').replaceAll('{seconds}', seconds.toFixed(3)) : appFormat.length(seconds)
   return `${runWhenLabel(run.startedAt, tr)} · ${duration}`
 }

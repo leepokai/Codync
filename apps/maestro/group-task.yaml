@@ -36,13 +36,16 @@ onFlowComplete:
     timeout: 60000
 - tapOn: ${output.group}
 - extendedWaitUntil:
-    visible: "Started: ${output.title}"
-    timeout: 30000
-- extendedWaitUntil:
     visible: "Relayed: .*"
     timeout: 60000
 - assertNotVisible: "Finished: ${output.title}"
 - takeScreenshot: group-task-lines
+# What the member said and handed its own chat may fill the screen below it.
+- scrollUntilVisible:
+    element: "Started: ${output.title}"
+    direction: UP
+    centerElement: true
+    timeout: 30000
 - tapOn: "Started: ${output.title}"
 - extendedWaitUntil:
     visible: "From group ${output.group}"

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -101,7 +100,7 @@ private enum class AccessPhase { Renew, Asking, Code, Approved, Failed, Ended }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                                 Spinner()
-                                Text(tr("Waiting for approval…"), style = Type.subheadline, color = Palette.secondary)
+                                Text(tr("Waiting for approval…"), Modifier.weight(1f, fill = false), style = Type.subheadline, color = Palette.secondary)
                                 IconButton("Cancel request", "xmark.circle.fill") { store.cancelAccess(computer.computerId); dismiss() }
                             }
                         }
@@ -127,7 +126,7 @@ private enum class AccessPhase { Renew, Asking, Code, Approved, Failed, Ended }
 
 /** The pending access request over the tabs: approve on that computer, or cancel. A cloud computer approves by itself. */
 @Composable internal fun AccessBanner(ticket: AccessTicket, name: String, cloud: Boolean = false, cancel: () -> Unit) {
-    Row(Modifier.padding(horizontal = Space.s16).fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent)
+    Row(Modifier.padding(horizontal = Space.s16).fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent).keepsTaps()
         .padding(start = Space.s14, end = Space.s6, top = Space.s8, bottom = Space.s8), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Spinner(16.dp)

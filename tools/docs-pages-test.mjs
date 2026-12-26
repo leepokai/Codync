@@ -145,6 +145,13 @@ try {
   for (const line of ['web/x.ts:1: docs/guides/tests.md#gone: no such heading', 'web/x.ts:1: docs/guides/gone.md: no such file',
     'docs/README.md:4: guides/tests.md#thrice: no such heading', 'docs/README.md:4: gone.md: no such file',
     'docs/guides/orphan.md: docs/README.md has no link to it']) check(broken.includes(line), `reports "${line}": ${broken}`)
+  // Detail pages are one level deep.
+  write('docs/guides/tests/one/deep.md', `${head}# Deep\n`)
+  check(found('docs-pages').join().includes('docs/guides/tests/one/deep.md: a detail page has no pages below it'), `flags a second level: ${found('docs-pages')}`)
+  write(LONG_PAGES, 'docs/guides/tests/one/deep.md\n')
+  check(found('docs-pages').join().includes('has no pages below it'), `the list is no exception: ${found('docs-pages')}`)
+  rmSync(join(repo, LONG_PAGES))
+  rmSync(join(repo, 'docs/guides/tests'), { recursive: true })
   // A detail page belongs in the overview its folder is named after.
   write('docs/guides/tests/one.md', `${head}# One\n`)
   check(found('docs-links').includes('docs/guides/tests/one.md: docs/guides/tests.md has no link to it'), `a detail page needs its overview's link: ${found('docs-links')}`)

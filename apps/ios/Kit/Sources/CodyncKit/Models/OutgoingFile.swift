@@ -31,7 +31,7 @@ public struct OutgoingFile: Identifiable, Sendable {
         guard ["heic", "heif", "tif", "tiff", "bmp"].contains(ext) || (ext.isEmpty && ImageData.isImage(data)),
               let jpeg = ImageData.jpeg(data) else { return OutgoingFile(name: name, data: data) }
         let base = (name as NSString).deletingPathExtension
-        return OutgoingFile(name: (base.isEmpty ? "image" : base) + ".jpg", data: jpeg)
+        return OutgoingFile(name: (base.isEmpty ? "image" : base) + ".jpg", data: jpeg) // interface-text-ok: a file's name
     }
 
     /// A name for a file that came without one (pasted or dragged image data).

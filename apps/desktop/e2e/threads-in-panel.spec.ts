@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, openPage, rosterRow, setViewport, sidePanel, typeMessage, useEnglish, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, openPage, openTalk, rosterRow, setViewport, sidePanel, typeMessage, useEnglish, withPrefs, workBot } from './sandbox.ts'
 
 useEnglish()
 
@@ -89,7 +89,7 @@ test('from a chat, each thread and conversation deeper opens as a tab beside the
     await asker(page, second).click()
     await expect(shownTab(page)).toHaveText(second)
     await expect(middle.locator('.message', { hasText: 'PEERQ' }).first().or(middle.locator('.conversation-capsule').first())).toBeVisible()
-    await expect(page.locator('.window-bar .thread-title')).toHaveText(first)
+    await expect(page.locator('.window-bar .title-pill')).toHaveText(first)
     // The thread in the middle is there already: its name opens no second copy.
     const beside = await tabs(page)
     expect(beside).not.toContain(first)
@@ -118,7 +118,7 @@ test("another bot's thread, and a group member's, open beside the chat they are 
 
     // In the other bot's chat: the thread is not this bot's.
     await rosterRow(page, answers).click()
-    await page.locator('.transcript .conversation-capsule').first().click({ timeout: 30_000 })
+    await openTalk(page.locator('.transcript'), title)
     await asker(page, title).click()
     await expect(shownTab(page)).toHaveText(title)
     await expect(sidePanel(page).locator('.thread-chat')).toBeVisible()

@@ -1,8 +1,0 @@
----
-description: Read when a test is listed as not burned in, or a burn-in job stopped early or took long.
----
-# Burn-in: limits, result and cost
-
-- **Limits**: tests are weighed (a spec by its `test(` calls, a flow as one) and split over at most 4 desktop jobs (12 tests each) and 4 Android ones (3 flows each), new tests first; Playwright spreads a spec's repeats over the jobs, so `work.spec.ts` (33 tests) takes 3. What doesn't fit, a helper left to the suite and a flow CI can't run are listed under **Not burned in** in the plan's job summary (the `host` or `android-build` job), never dropped in silence. A desktop burn-in stops itself after 45 minutes, or after ten failures (a test that hangs the app fails every one after it), and reports what it ran.
-- **Result**: one failed run fails the job, and its summary lists each test that failed with how many of its runs did; a test that skipped itself every run (System Events on Linux, a spec that needs an account in a fork's run) is named as not burned in. It is a test failure like any other: `tools/pr-gate.py` never lists it in `infra_failing`, so it isn't rerun to green but fixed. A pull request that changes no test, or a release into `main` (its tests were burned in on their way into `dev`), gets no burn-in job: no extra time.
-- **Cost**: a burn-in job runs beside the shards, on the host and app the run already built, so it adds to the run's wall time only when it takes longer than they do: a spec took 1 to 10 minutes (the shards about 12), a job of two to four flows 21 to 35 (the shards 20 to 50). Only `work.spec.ts`, or many tests at once, takes longer than the shards.

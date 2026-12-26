@@ -42,6 +42,7 @@ pub fn view(hub: &Hub) -> Value {
             }
             for (id, _) in &apps {
                 if !list.iter().any(|r| r.who() == id && r.to == ANY) {
+                    // interface-text-ok: an app's id
                     let from = format!("app:{id}");
                     let level = super::level(&rows, &super::Sender::App(id.clone()), &[]);
                     list.push(Row::new(from.as_str(), ANY, level));

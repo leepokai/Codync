@@ -44,24 +44,17 @@ struct ChatRow: View {
                 if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary) }
                 UserBubble(entry: entry, reply: reply, selectText: selectText, openQuote: openQuote, rewind: rewind)
                 ReactionsRow(entry: entry)
-                RoundReports(entry: entry)
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.reactions)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.botReactions)
             .padding(.top, groupStart ? Space.s12 : Space.s4)
         case "agent":
             VStack(alignment: .leading, spacing: Space.s4) {
-                if chat?.isGroup == true, groupStart {
-                    HStack(spacing: Space.s8) {
-                        AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, owned: chat?.hasTwoBots ?? true, openAsker: openAsker)
-                        if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary).fixedSize() }
-                    }
-                }
+                if let chat, chat.isGroup, groupStart { MessageHead(chat: chat, entry: entry, openAsker: openAsker) }
                 AgentBubble(entry: entry, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
                             openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
                 ReactionsRow(entry: entry)
                     .padding(.leading, chat?.isGroup == true ? AuthorLabel.face + Space.s8 : 0)
-                RoundReports(entry: entry)
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.reactions)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: entry.data.botReactions)
@@ -87,6 +80,10 @@ struct ChatRow: View {
                 .padding(.top, Space.s12)
             } else if let request = entry.data.connectionRequest {
                 ConnectionRequestCard(entry: entry, request: request).padding(.top, Space.s12)
+            } else if let round = entry.data.round {
+                RoundDivider(round: round)
+            } else if let conclusion = entry.data.conclusion {
+                ConclusionCardView(conclusion: conclusion).padding(.vertical, Space.s6)
             } else if entry.data.newSession == true {
                 SessionDivider(text: entry.data.text ?? "New session").padding(.top, Space.s10)
             } else if let card = entry.data.handoff {
@@ -127,14 +124,14 @@ struct SessionDivider: View {
     var body: some View {
         HStack(spacing: Space.s10) {
             rule
-            Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.tertiary).fixedSize()
+            Text(L10n.tr(text)).font(.footnote).foregroundStyle(Palette.tertiary).multilineTextAlignment(.center).layoutPriority(1)
             rule
         }
         .accessibilityElement(children: .combine)
     }
 
     private var rule: some View {
-        Rectangle().fill(Palette.border).frame(height: 1)
+        Rectangle().fill(Palette.border).frame(minWidth: Space.s16, minHeight: 1, maxHeight: 1)
     }
 }
 
@@ -149,6 +146,119 @@ struct TimeSeparator: View {
             .frame(maxWidth: .infinity)
             .padding(.top, Space.s16)
             .padding(.bottom, Space.s6)
+    }
+}
+
+/// Over a bot's message in a group and on a page: who wrote it, whom it asks, each with how its answer stands until it is
+/// there, and when.
+private struct MessageHead: View {
+    let chat: Bot
+    let entry: Entry
+    let openAsker: ((_ bot: String, _ task: String) -> Void)?
+
+    var body: some View {
+        let asked = chat.asked(by: entry.data)
+        if asked.isEmpty {
+            HStack(spacing: Space.s8) { author; when }
+        } else {
+            WrapLayout(spacing: Space.s8, lineSpacing: Space.s4, fill: .greedy) {
+                author
+                HStack(spacing: Space.s8) {
+                    Text(verbatim: "→").font(.subheadline).foregroundStyle(Palette.tertiary).accessibilityHidden(true)
+                    if let first = asked.first { AskedName(one: first) }
+                }
+                ForEach(asked.dropFirst()) { AskedName(one: $0) }
+                when
+            }
+        }
+    }
+
+    private var author: some View {
+        AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, owned: chat.hasTwoBots, openAsker: openAsker)
+    }
+
+    private var when: some View {
+        HStack(spacing: Space.s8) {
+            if entry.data.fromChat == true { Text(L10n.tr("From main chat")).foregroundStyle(Palette.tertiary) }
+            Text(entry.date, style: .time).foregroundStyle(Palette.secondary)
+        }
+        .font(.caption)
+        .lineLimit(1)
+        .layoutPriority(1)
+    }
+}
+
+/// One a message asks, by its mark and its name in its color.
+private struct AskedName: View {
+    let one: Asked
+    @Environment(BotStore.self) private var model
+
+    var body: some View {
+        let bot = one.bot.flatMap { model.bots[$0] }
+        HStack(spacing: Space.s4) {
+            if let bot { PartyMark(bot: bot.id) }
+            Text(one.name)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary)
+                .lineLimit(1)
+            if let state = one.stands, state != .answered { AnswerMark(state: state) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// What led to the answer above it, as one line that opens in place.
+struct StepsLine: View {
+    let steps: [Entry]
+
+    var body: some View {
+        FoldLine(label: steps.count == 1 ? L10n.tr("1 step") : L10n.fill(L10n.tr("{count} steps"), ["count": "\(steps.count)"]),
+                 opened: .conversationUnfolded(.steps, count: steps.count), leading: true) {
+            ForEach(Entry.nested(steps), id: \.entry.id) { StepRow(entry: $0.entry).nested($0.depth) }
+        }
+        .padding(.trailing, Space.s40)
+    }
+}
+
+/// Who is answering in the group or on the page `chat`, a row each, and whoever goes last and sums up, from the start.
+struct AnsweringRows: View {
+    let chat: Bot
+    let entries: [Entry]
+    @AppStorage(ThinkingDetails.storageKey) private var details = false
+    @Environment(BotStore.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            ForEach(chat.answering) { one in
+                // Beside its name, or under it where the text is large.
+                let line = typeSize >= .xLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s4)) : AnyLayout(HStackLayout(alignment: .top, spacing: Space.s8))
+                line {
+                    name(one)
+                    if one.working {
+                        WorkingIndicator(now: WorkingNow(one), steps: details ? Entry.steps(of: one, in: entries) : []).id(one.startedAt)
+                    } else {
+                        Text(L10n.tr(one.sumsUp ? "Sums up at the end" : "Waiting"))
+                            .font(.footnote)
+                            .foregroundStyle(Palette.tertiary)
+                            .frame(minHeight: 44)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func name(_ one: Answering) -> some View {
+        let bot = one.bot.flatMap { model.bots[$0] }
+        return HStack(spacing: Space.s8) {
+            if let bot { CharacterAvatar(bot: bot, size: AuthorLabel.face, animated: false) }
+            Text(one.name)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary)
+                .lineLimit(1)
+        }
+        .frame(minHeight: 44)
     }
 }
 
@@ -201,14 +311,14 @@ struct QuoteLine: View {
 
     private var line: some View {
         Label {
-            Text(L10n.tr("“\(MessagePreview.text(text))”")).lineLimit(1)
+            Text(verbatim: "“\(MessagePreview.text(text))”").lineLimit(1)
         } icon: {
             Image(systemName: "text.bubble")
         }
         .font(.subheadline)
         .foregroundStyle(Palette.secondary)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Replying to \(text)")
+        .accessibilityLabel(L10n.fill(L10n.tr("Replying to {text}"), ["text": text]))
     }
 }
 
@@ -238,7 +348,7 @@ struct UserBubble: View {
     private var text: some View {
             VStack(alignment: .leading, spacing: Space.s4) {
                 if let quote = entry.data.replyTo { QuoteLine(text: quote.text, open: openQuote.map { open in { open(quote.id) } }) }
-                if let text = entry.data.text, !text.isEmpty {
+                if let text = entry.data.sentText(), !text.isEmpty {
                     let commands = SlashCommands.sent(entry, in: thread, model: model)
                     words(text, marks: SlashCommands.capsuleWords(text, commands: commands, later: entry.data.userWrote), commands: commands)
                 }
@@ -292,8 +402,8 @@ struct UserBubble: View {
                 Text(L10n.tr("Waiting for the computer to come online")).foregroundStyle(Palette.tertiary)
                 Button(L10n.tr("Cancel"), systemImage: "xmark.circle") { model.cancelQueued(entry) }
                     .labelStyle(.iconOnly)
-                    .help("Don't send")
-                    .accessibilityLabel("Don't send")
+                    .help(L10n.tr("Don't send"))
+                    .accessibilityLabel(L10n.tr("Don't send"))
             }
             .buttonStyle(.plain)
             .font(.caption2)
@@ -461,13 +571,29 @@ struct ContinueChainRow: View {
     }
 }
 
-/// The bot's current activity and elapsed time; with thinking details on (Settings), a tap unfolds the turn's steps.
+/// What a turn does right now, since when, and whether it waits for the user.
+struct WorkingNow {
+    let activity: String
+    let startedAt: Int64?
+    let needsYou: Bool
+
+    init(_ bot: Bot) {
+        (activity, startedAt, needsYou) = (bot.activity, bot.startedAt, bot.needsYou)
+    }
+
+    init(_ one: Answering) {
+        (activity, startedAt, needsYou) = (one.activity ?? "", one.startedAt, one.needsYou == true)
+    }
+}
+
+/// A turn's current activity and elapsed time; with thinking details on (Settings), a tap unfolds its steps.
 struct WorkingIndicator: View {
-    let bot: Bot
+    let now: WorkingNow
     let steps: [Entry]
     @AppStorage(ThinkingDetails.storageKey) private var details = false
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var open: Bool { details && expanded }
 
@@ -482,7 +608,7 @@ struct WorkingIndicator: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(L10n.tr(open ? "Hide steps" : "Show steps"))
-                .accessibilityValue(open ? "Expanded" : "Collapsed")
+                .accessibilityValue(L10n.tr(open ? "Expanded" : "Collapsed"))
             } else {
                 status
             }
@@ -504,16 +630,20 @@ struct WorkingIndicator: View {
 
     private var status: some View {
         HStack(spacing: Space.s8) {
-            ThinkingOrb(state: bot.needsYou ? .listening : .working, size: 16, color: bot.needsYou ? Palette.warning : Palette.secondary)
-            Text(L10n.tr(bot.activity.isEmpty ? "Working…" : bot.activity))
-                .font(.subheadline)
-                .foregroundStyle(bot.needsYou ? Palette.warning : Palette.secondary)
-                .lineLimit(1)
-                .frame(maxWidth: open ? .infinity : nil, alignment: .leading)
-            if let started = bot.startedAt {
-                Text(Date(milliseconds: started), style: .timer)
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(Palette.tertiary)
+            ThinkingOrb(state: now.needsYou ? .listening : .working, size: 16, color: now.needsYou ? Palette.warning : Palette.secondary)
+            // The time beside what it does, or under it where the text is large and would leave that no room.
+            let words = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s4)) : AnyLayout(HStackLayout(spacing: Space.s8))
+            words {
+                Text(L10n.tr(now.activity.isEmpty ? "Working…" : now.activity))
+                    .font(.subheadline)
+                    .foregroundStyle(now.needsYou ? Palette.warning : Palette.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: open ? .infinity : nil, alignment: .leading)
+                if let started = now.startedAt {
+                    Text(Date(milliseconds: started), style: .timer)
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(Palette.tertiary)
+                }
             }
             if details {
                 Image(systemName: "chevron.right")
@@ -566,7 +696,7 @@ struct ReactionsRow: View {
             .map { (emoji: $0.emoji, bots: $0.bots.compactMap { model.bots[$0] }) }
             .filter { !$0.bots.isEmpty }
         if !mine.isEmpty || !theirs.isEmpty {
-            HStack(spacing: Space.s4) {
+            WrapLayout(spacing: Space.s4, fill: .greedy) {
                 ForEach(mine, id: \.self) { emoji in
                     Button { model.react(entry, emoji) } label: {
                         Text(emoji)
@@ -577,8 +707,8 @@ struct ReactionsRow: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(PressScale())
-                    .help("Remove \(emoji)")
-                    .accessibilityLabel("Remove reaction \(emoji)")
+                    .help(L10n.fill(L10n.tr("Remove reaction {emoji}"), ["emoji": emoji]))
+                    .accessibilityLabel(L10n.fill(L10n.tr("Remove reaction {emoji}"), ["emoji": emoji]))
                     .transition(.scale.combined(with: .opacity))
                 }
                 ForEach(theirs, id: \.emoji) { group in
@@ -592,7 +722,8 @@ struct ReactionsRow: View {
                     .padding(.vertical, Space.s4)
                     .background(Palette.surface, in: Capsule())
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(group.bots.map(\.name).joined(separator: ", ")) reacted \(group.emoji)")
+                    .accessibilityLabel(L10n.fill(L10n.tr("{names} reacted {emoji}"),
+                                                   ["names": group.bots.map(\.name).joined(separator: ", "), "emoji": group.emoji]))
                     .transition(.scale.combined(with: .opacity))
                 }
             }
@@ -604,7 +735,7 @@ struct ReactionsRow: View {
 /// elsewhere in the chat skips it.
 extension ChatRow: @MainActor Equatable {
     static func == (a: Self, b: Self) -> Bool {
-        a.entry == b.entry && a.groupStart == b.groupStart && a.chat?.isGroup == b.chat?.isGroup
+        a.entry == b.entry && a.groupStart == b.groupStart && a.chat?.isGroup == b.chat?.isGroup && a.chat?.sides == b.chat?.sides
             && a.chat?.isWorking == b.chat?.isWorking && (a.reply == nil) == (b.reply == nil)
             && (a.rewind == nil) == (b.rewind == nil)
     }

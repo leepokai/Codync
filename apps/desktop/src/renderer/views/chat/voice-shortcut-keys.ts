@@ -7,11 +7,32 @@ const KEY_WAIT_MS = 2000
 /** The voice input shortcut's latest tap for the chat window's composer. */
 let pendingKey: { key: VoiceKey; at: number } | null = null
 const keyTakers = new Set<() => void>()
+/** What opens a composer folded away into a button. */
+const unfolders = new Set<() => void>()
 
 /** The chat window got a tap of the voice input shortcut (the island is off). */
 export function queueVoiceKey(key: VoiceKey) {
   pendingKey = { key, at: Date.now() }
   for (const take of keyTakers) take()
+  for (const unfold of unfolders) offerPending(unfold)
+}
+
+/** A double tap no composer took yet: the one that opens for it takes it as it mounts. */
+function offerPending(unfold: () => void) {
+  if (pendingKey?.key === 'double' && Date.now() - pendingKey.at <= KEY_WAIT_MS) unfold()
+}
+
+/** While a composer is folded away, `unfold` opens it for the voice input shortcut. */
+export function useVoiceKeyUnfolds(folded: boolean, unfold: () => void) {
+  const latest = useRef(unfold)
+  latest.current = unfold
+  useEffect(() => {
+    if (!folded) return
+    const open = () => latest.current()
+    unfolders.add(open)
+    offerPending(open)
+    return () => void unfolders.delete(open)
+  }, [folded])
 }
 
 /**

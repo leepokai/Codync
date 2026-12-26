@@ -29,9 +29,9 @@ pub fn method(executable: &Path) -> Method {
 pub fn require_standalone(executable: &Path) -> Result<()> {
     match method(executable) {
         Method::Standalone => Ok(()),
-        Method::AppBundle => bail!("this host belongs to the Codync app; update the app from Settings > Updates"),
+        Method::AppBundle => bail!("This host belongs to the Codync app. Update the app in Settings > Updates."),
         Method::Homebrew => bail!(
-            "this host belongs to Homebrew; run `brew upgrade leepokai/codync/codync-host`, then `codync-host install`"
+            "This host belongs to Homebrew. Run `brew upgrade leepokai/codync/codync-host`, then `codync-host install`."
         ),
         Method::Development => bail!("this is a development build; rebuild it instead of replacing it with a release"),
     }

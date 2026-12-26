@@ -172,10 +172,10 @@ test("the Maestro runner finds either of the sandbox's phones, or says how to st
   assert.match(devices('--phones', 'ios,android').stdout, /--device UDID-A test [^\n]*\n[^\n]*--device emulator-5554 test/)
   assert.match(devices('--phones', 'windows').stderr, /No phone windows: --phones takes ios,android/)
   assert.match(devices('--phones', '').stderr, /No phone to run on/)
-  writeFileSync(join(mac.home, 'ios.json'), '[]')
+  mac.setDevices('ios', [])
   assert.match(devices('--phones', 'ios').stderr, new RegExp(`No running iPhone simulator "Codync ${name}": \`node tools/ios-simulator.mjs start ${name}\` boots it`))
   // In CI too: another emulator that runs is never taken for it.
-  writeFileSync(join(mac.home, 'android.json'), JSON.stringify([{ name: 'test', serial: 'emulator-5554', on: true }]))
+  mac.setDevices('android', [{ name: 'test', serial: 'emulator-5554', on: true }])
   assert.match(mac.run('tools/maestro-run.mjs', ['--tags', 'smoke', '--dry-run', '--phones', 'android'], { CI: 'true' }).stderr, /No running Android emulator/)
 })
 

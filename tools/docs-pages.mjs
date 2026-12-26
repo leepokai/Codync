@@ -26,6 +26,8 @@ const MAY_GROW = new Set([
   'docs/reference/compatibility.md', // A raised `MIN_APP` or `MIN_HOST`.
 ])
 const PAGES = ['docs/**/*.md']
+/** The folders above a detail page, `docs/<area>/<page>/<topic>.md`: a page further down is out of its overview's sight. */
+const DEEPEST = 3
 
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u
 /**
@@ -43,7 +45,8 @@ export const estimateTokens = (text) => {
 }
 
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n/
-const bodyTokens = (text) => estimateTokens(text.replace(FRONTMATTER, ''))
+export const withoutFrontmatter = (text) => text.replace(FRONTMATTER, '')
+const bodyTokens = (text) => estimateTokens(withoutFrontmatter(text))
 
 /** What is wrong with a page's description, or nothing. */
 const descriptionProblem = (text) => {
@@ -74,6 +77,8 @@ export const docsPages = (src) => {
   const list = listed(src.exists(LONG_PAGES) ? src.read(LONG_PAGES) : '')
   const findings = src.list(PAGES).flatMap((file) => {
     const text = src.read(file)
+    // Whatever its size, so a page on the list is no exception.
+    if (file.split('/').length - 1 > DEEPEST) return [`${file}: a detail page has no pages below it: merge this one into it, or move it up beside it`]
     const problems = [descriptionProblem(text)].filter(Boolean)
     // Sizes and contents only of a page the change touches: two changes that each pass can add up to too much on dev,
     // and that is for the next one to the page to settle, not for everyone's check.
@@ -106,7 +111,7 @@ const anchorOf = (heading) => heading
   .replaceAll(' ', '-')
 
 /** The lines of a page outside its code blocks, as `[line number, text]`. */
-const proseLines = (text) => {
+export const proseLines = (text) => {
   let fence
   return text.split('\n').flatMap((line, i) => {
     const mark = line.match(/^\s*(```+|~~~+)/)?.[1]
@@ -119,7 +124,7 @@ const proseLines = (text) => {
 }
 
 /** A page's headings outside its code blocks, a repeated anchor numbered the way GitHub does. */
-const headingsOf = (text) => {
+export const headingsOf = (text) => {
   const seen = new Map()
   return proseLines(text).flatMap(([number, line]) => {
     const [, marks, title] = line.match(/^(#{1,6})\s+(.*?)\s*#*$/) ?? []
@@ -169,7 +174,7 @@ export const withContents = (text) => {
 }
 
 /** The relative links of a page, as `[line number, target]`. */
-const linksOf = (text) => proseLines(text).flatMap(([number, line]) =>
+export const linksOf = (text) => proseLines(text).flatMap(([number, line]) =>
   [...line.replace(/`[^`]*`/g, '').matchAll(/\]\(([^)\s]+)(?: "[^"]*")?\)/g)]
     .map(([, target]) => [number, target])
     .filter(([, target]) => !/^([a-z][a-z+.-]*:|\/|<)/i.test(target)))

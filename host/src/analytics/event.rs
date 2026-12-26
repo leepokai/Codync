@@ -88,6 +88,8 @@ pub enum Event {
     PanelTabsDragged,
     /// A bot's way into a conversation with another bot was clicked.
     ConversationOpened,
+    /// Folded talks, or the records a round began with, were opened in place.
+    ConversationUnfolded,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
     RoutineNoticeOpened,
     /// A chat's `Planning · …` notice opened its plan thread (in the panel beside the chat, or on Threads).
@@ -254,7 +256,8 @@ pub enum Event {
     /// An agent that runs either on its own CLI or on the registry build started for a bot, a one-shot, the model
     /// list or a sign-in (Antigravity: `agy acp` or the `antigravity-acp` build): `agent`, `server`
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
-    /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)). Usage readings aren't counted.
+    /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)), and `cli_moved` when the
+    /// `agy` checked before had been replaced, removed or put behind another. Usage readings aren't counted.
     AgentServerStarted,
     /// A Turbo-mode Antigravity launch, for a bot's own turns or a side question (`work`: `bot`/`side`), started,
     /// failed, or was refused before prompt dispatch (`outcome`: `started`/`failed`/`refused`; `error` or `reason`,
@@ -300,6 +303,8 @@ pub enum Event {
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
     PermissionAnswered,
+    /// A request was too big for its approval card, which says how much it leaves out (`agent`).
+    ApprovalCut,
     /// An approval card stands alone: its agent didn't say which call it is about, and none could be told apart
     /// (`agent`, `reason`: `no_call`, `ambiguous`).
     ApprovalUnmatched,
@@ -344,6 +349,9 @@ pub enum Event {
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
+    /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
+    /// step failed).
+    WorkflowStepMismatched,
     /// A run of a canvas ended with no step but its trigger (`source`: `workflows::model::RunSource`).
     WorkflowRunEmpty,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
@@ -353,11 +361,17 @@ pub enum Event {
     ChainContinued,
     /// `send_message` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
     BotMessageSent,
-    /// A request a bot here was asked ended (`how`: `reply`, `passed`, `failed`, `cancelled`).
-    BotRequestEnded,
+    /// A turn held by somebody's words sent `send_message` to an agent nothing can hold to a level (`to`: `session`,
+    /// `cloud`, `elsewhere`): it went, since they were that agent's own (`outcome` `asked_back`), or it didn't
+    /// (`refused`). `agent`: the sending bot's agent.
+    BotMessageHeld,
+    /// What one side of a conversation asked another ended (`state`: `answered`, `passed`, `failed`; `reason`: why it
+    /// failed, `store::rounds::Reason`, of which `lost` must stay zero (Bug fixes dashboard); `underWay`: work was left
+    /// between it and its answer for a while) (`chat::rounds`).
+    QuestionEnded,
     /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,
-    /// A message (`send_message` to a bot, `tell_thread` between threads, `add_task`, a letter from another computer) was
+    /// A message (`send_message` to a bot or between threads, `add_task`, a letter from another computer) was
     /// refused because its chain already went as far as the receiving bot's `limits.conversationRounds` (`limit`).
     ConversationRoundsLimited,
     /// The user wrote in two bots' conversation.
@@ -369,22 +383,25 @@ pub enum Event {
     /// A conversation between two sides opened (`kind`: `bot_bot`; `other`: `local`, `computer`, `app`, `session`,
     /// `cloud`; `level`: what its first side session runs at) (`team::conversation::between`).
     ConversationStarted,
-    /// A conversation settled and a side handed its conclusion home (`kind`, `level`, `conclusion`: `written`,
-    /// `original`) (`team::conclusion`).
-    ConversationSettled,
+    /// A round of a conversation opened (`kind`; `by`: what its first turn is for, `store::rounds::Cause`; `level`)
+    /// (`chat::rounds`).
+    RoundOpened,
+    /// A round was over (`kind`, `level`; `turns`: its sides'; `how`: `settled`, `stopped`; `topic`: whether a side named
+    /// what it was about; `conclusions`: what its sides handed home; `originals`: what went home as it came, since its
+    /// side handed on nothing of it).
+    RoundSettled,
     /// Private report submission (outcome only, no text, topic, task or identity).
     ConclusionSubmitted,
-    /// A thread shows an answer's words, not their conversation's capsule: the conversation is gone (`from`: `chat`,
-    /// `here`, `elsewhere`) (`work::tell`).
-    AnswerUnlinked,
     /// Source delivery couldn't be recorded in the conversation.
     ExchangeRecordFailed,
     /// A thread's message in a conversation went out without the thread's name, which the clients read as a deleted bot.
     ThreadMessageUnnamed,
-    /// A home session read the conclusions handed to it (`home`: `chat`, `thread`; `level`).
-    ConclusionRead,
-    /// A conversation settled and handed nothing home (`kind`; `why`: `nothing_said`, `home_ended`): must stay rare
-    /// (Bug fixes dashboard).
+    /// Something of a conversation went to the chat that opened it (`home`: `chat`, `thread`; `how`: `quiet`, read when
+    /// that works next; `now`, which wakes it; `original`, in the words it came in, since the side handed on nothing;
+    /// `failed`, no side could read it; `level`) (`store::rounds::records`).
+    RecordDelivered,
+    /// What a chat hadn't read of its conversations went with it (`why`: `home_deleted`; `work`): must stay rare (Bug
+    /// fixes dashboard).
     ConclusionLost,
     /// A turn of a bot's own chat (not a side session, a group's chat or a thread) started held below Allow (`level`;
     /// `source`: what started it): that chat is never held, so this must stay zero (Bug fixes dashboard).
@@ -421,6 +438,9 @@ pub enum Event {
     /// More of a bot's work took seats than its `maxThreads` (`cause`: `reopened`, the user wrote to a thread that had
     /// ended; `dispatch`, a dispatcher pass seated work past it, the bug fixed in 2.55.0), with how many past it (`over`).
     WorkOverCeiling,
+    /// Something came for a task that only waited for it, and others had its place by then: it is first in line for the
+    /// next one (`agent`).
+    WorkWaitsForSeat,
     /// The usage guard held a task back near its agent's usage limit, or the user started one anyway (`action`,
     /// `agent`).
     UsageGuard,
@@ -540,13 +560,17 @@ pub enum Event {
     /// A working task's thread was found in no phase: nothing would ever move it, a bug (`agent`, `found_by`: `idle`,
     /// `sweep`, `watchdog`).
     ThreadPhaseInvalid,
-    /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), `now` and `reply`.
+    /// An agent's `send_message` finished (`destination`, `outcome`).
     MessageRouted,
-    WorkTold,
-    /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
+    /// A task was given new words (`update_task`, `thread_update`): what they did (`state`: `waiting` | `working` |
+    /// `ended`) or why not (`error`), who gave them (`by`: `chat` | `fork` | `app`), whether a new title came along
+    /// (`title`: `none` | `set` | `users`, which stays), whether the bot and the thread had talked since its last words
+    /// (`talked`) and the thread was handed something of that itself (`concluded`), and `kind`.
+    WorkUpdated,
+    /// A thread sent another thread of its bot a message (`send_message` there), or was refused.
     ThreadMessaged,
     /// A message crossed trust domains (`from`, `to`: `local` | `app` | `session` | `cloud`; `via`: `tell` |
-    /// `ask_chat` | `message_bot` | `answer` | `thread_send` (an outside party's `send_message` to a thread); `level`;
+    /// `message_bot` | `thread_send` (an outside party's `send_message` to a thread); `level`;
     /// `outcome`: `sent` | `refused` | `cant_hold`).
     CrossDomainMessage,
     /// A thread was told its changes would conflict with another thread's (`files`).
@@ -555,14 +579,6 @@ pub enum Event {
     ThreadOverlapFailed,
     /// A `send` named a thread by its own id, not its bot and task (`taskId`): refused as an unknown bot.
     ThreadMessageMisrouted,
-    /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
-    ChatAsked,
-    /// A thread's open `ask_chat` question closed (`outcome`): its bot's side session's answer reached it, or no answer
-    /// came (its task ended, or the side session's turn failed or said nothing).
-    ChatAnswered,
-    /// Another bot answered a routine run's `send_message` request (`outcome`): it went to the run, reopened it, or, as
-    /// the run couldn't take it, to the bot's chat.
-    RunReplied,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
     WorktreeFillFailed,
     /// A worktree whose task was over, untouched or merged, couldn't be removed (`reason`: `locked`, `unlink`, `move`,
@@ -572,6 +588,9 @@ pub enum Event {
     /// Programs a thread left running in its worktree (a sandbox, a dev server started through its shell) were
     /// stopped (`count`; `when`: `task_end`, `removal`) (`work::leftovers`).
     OrphanDevServersStopped,
+    /// An app opened a task's details (`taskWords`): what it was handed out with and what was said since (`kind`,
+    /// `status`, `later`: how many times).
+    TaskWordsShown,
     /// A bot's `recall_task` finished (`outcome`), looking up one task, a query or the latest (`by`).
     WorkRecalled,
     /// Threads that last ended longer ago than the user keeps them were deleted (`count`, `days`) (`work::archive`).
@@ -600,20 +619,25 @@ pub enum Event {
     /// The watchdog found one of a bot's own tasks looking stuck (`signal`) and woke the bot, reminded the user of a
     /// card, or let it be (`action`, `reason`) (`chat::work::watch`).
     WatchdogFlagged,
-    /// A group's room turn stopped at the group's `limits.groupRounds` or `groupReplies` (`limit`, `at`).
+    /// What a fork's look at a turn that seems stuck came to (`outcome`: `told` its home, `fine`, or, with nothing handed
+    /// on, its last words (`said`), that it `acted`, or that nobody looked (`failed`)).
+    WatchdogLooked,
+    /// Nobody more got a turn in a group since the user wrote: its `limits.groupRounds` or `groupReplies` was reached
+    /// (`limit`, `at`).
     GroupTurnLimited,
-    /// A member spoke up in a group by itself (`chat::group::speak`): `why` (`report`, `followUp`), `outcome`
-    /// (`spoke`, `silent`, `failed`, `dropped`, `left`), `fellBack` (a report that went to the bot's own chat
-    /// instead), `asked` (the members its words @-mentioned, each asked once).
-    GroupSpoke,
+    /// Everybody asked to answer a message of the user's on a page had their turn (`chat::rounds::panel`).
+    GroupAnswered,
+    /// A bot's words on a page name another one there with @, which wakes nobody (`chat::rounds`).
+    StrayMention,
     /// A turn in a room was shown that messages held further than it are there, not their words (`count`)
-    /// (`group::member_prompt`).
+    /// (`chat::group::count_withheld`).
     RoomWordsWithheld,
-    /// A bot called `send_message` to a bot in a group chat, which refused it (it @-mentions there instead).
-    GroupMessageBotRefused,
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
     /// (`work`: `dream`, `check_in`; the watchdog's wait is `watchdog_flagged` with `reason: near_limit`).
     BackgroundWaited,
+    /// A one-shot job moved past the first agent of its bot's list (`work`, `agent`: that first one, `to`: who
+    /// answered, `outcome`).
+    JobFellBack,
     /// A bot's `start_dev_server` ended (`outcome`).
     DevServerStarted,
     /// A dev server ended (`by`).
@@ -673,8 +697,16 @@ pub enum Event {
     FileShared,
     /// A voice note played from its start, or failed to (`outcome`).
     VoiceNotePlayed,
+    /// A dictation a message box showed is over (`outcome`, `during`, `engine`).
+    DictationEnded,
+    /// A press meant for the button Call took the place of started no call (`replaced`).
+    CallPressIgnored,
     /// Dictation's open microphone delivered its first sound late (`delay_ms`, `pill_shown`).
     DictationSoundLate,
+    /// On-device speech ended, or couldn't start, in a dictation or a call (`use`, `engine`, `outcome`, `error`).
+    OnDeviceSpeech,
+    /// A language's speech model was downloaded for it (`engine`, `outcome`, `error`, `seconds`).
+    SpeechModelDownload,
     /// A shared PDF or text file shown in the app, or why it couldn't be (`kind`, `outcome`).
     FilePreviewOpened,
     /// A bot's `send_message` or `send_file` with `reply_to` (`tool`), quoted or sent without it (`outcome`).
@@ -739,6 +771,9 @@ pub enum Event {
     MessageCopied,
     /// A row of a desktop text field's right-click menu was picked (#846).
     TextMenuUsed,
+    SpellingDictionaryDownload,
+    /// The message box over an artifact opened out of its button on the desktop, or folded back into it.
+    ArtifactBoxToggled,
     /// The desktop's details panel was split into two panes or joined, and took the conversation's place or gave
     /// it back; a page was opened in its Browser tab.
     PanelSplit,
@@ -756,6 +791,8 @@ pub enum Event {
     MarkdownMarkerShown,
     /// A desktop settled approval line's outcome ran past the line.
     ApprovalOutcomeOverflow,
+    /// A text of the desktop's window ran past the button or title it stands on.
+    TextOverflow,
     BotDragRefused,
     /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
     HiddenSectionToggled,
@@ -887,6 +924,7 @@ impl Event {
             Self::PanelTabsDragged => "panel_tabs_dragged",
             Self::GroupTaskOpened => "group_task_opened",
             Self::ConversationOpened => "conversation_opened",
+            Self::ConversationUnfolded => "conversation_unfolded",
             Self::RoutineNoticeOpened => "routine_notice_opened",
             Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",
@@ -983,6 +1021,7 @@ impl Event {
             Self::SessionReset => "session_reset",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
+            Self::ApprovalCut => "approval_cut",
             Self::ApprovalUnmatched => "approval_unmatched",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
@@ -1005,11 +1044,13 @@ impl Event {
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
+            Self::WorkflowStepMismatched => "workflow_step_mismatched",
             Self::WorkflowRunEmpty => "workflow_run_empty",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
-            Self::BotRequestEnded => "bot_request_ended",
+            Self::BotMessageHeld => "bot_message_held",
+            Self::QuestionEnded => "question_ended",
             Self::BotRequestStoppedStarting => "bot_request_stopped_starting",
             Self::ConversationRoundsLimited => "conversation_rounds_limited",
             Self::ConversationMessaged => "conversation_messaged",
@@ -1017,11 +1058,11 @@ impl Event {
             Self::ConversationStarted => "conversation_started",
             Self::ConversationTurn => "conversation_turn",
             Self::ConclusionSubmitted => "conclusion_submitted",
-            Self::AnswerUnlinked => "answer_unlinked",
             Self::ExchangeRecordFailed => "exchange_record_failed",
             Self::ThreadMessageUnnamed => "thread_message_unnamed",
-            Self::ConversationSettled => "conversation_settled",
-            Self::ConclusionRead => "conclusion_read",
+            Self::RoundOpened => "round_opened",
+            Self::RoundSettled => "round_settled",
+            Self::RecordDelivered => "record_delivered",
             Self::ConclusionLost => "conclusion_lost",
             Self::MainChatHeld => "main_chat_held",
             Self::BotMessageQueueFull => "bot_message_queue_full",
@@ -1037,6 +1078,7 @@ impl Event {
             Self::WorkSteered => "work_steered",
             Self::WorkStartedLate => "work_started_late",
             Self::WorkOverCeiling => "work_over_ceiling",
+            Self::WorkWaitsForSeat => "work_waits_for_seat",
             Self::UsageGuard => "usage_guard",
             Self::WorktreesTidied => "worktrees_tidied",
             Self::BotProjectAdded => "bot_project_added",
@@ -1081,18 +1123,16 @@ impl Event {
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::MessageRouted => "message_routed",
-            Self::WorkTold => "work_told",
+            Self::WorkUpdated => "work_updated",
             Self::ThreadMessaged => "thread_messaged",
             Self::CrossDomainMessage => "cross_domain_message",
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
             Self::ThreadOverlapFailed => "thread_overlap_failed",
             Self::ThreadMessageMisrouted => "thread_message_misrouted",
-            Self::ChatAsked => "chat_asked",
-            Self::ChatAnswered => "chat_answered",
-            Self::RunReplied => "run_replied",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
             Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
+            Self::TaskWordsShown => "task_words_shown",
             Self::WorkRecalled => "work_recalled",
             Self::ThreadsDeleted => "threads_deleted",
             Self::OlderThreadsListed => "older_threads_listed",
@@ -1108,11 +1148,13 @@ impl Event {
             Self::ThreadOptionsSet => "thread_options_set",
             Self::ThreadRenamed => "thread_renamed",
             Self::WatchdogFlagged => "watchdog_flagged",
+            Self::WatchdogLooked => "watchdog_looked",
             Self::GroupTurnLimited => "group_turn_limited",
-            Self::GroupSpoke => "group_spoke",
+            Self::GroupAnswered => "group_answered",
+            Self::StrayMention => "stray_mention",
             Self::RoomWordsWithheld => "room_words_withheld",
-            Self::GroupMessageBotRefused => "group_message_bot_refused",
             Self::BackgroundWaited => "background_waited",
+            Self::JobFellBack => "job_fell_back",
             Self::DevServerStarted => "dev_server_started",
             Self::DevServerStopped => "dev_server_stopped",
             Self::DevServerAction => "dev_server_action",
@@ -1149,7 +1191,11 @@ impl Event {
             Self::VoiceNoteSent => "voice_note_sent",
             Self::FileShared => "file_shared",
             Self::VoiceNotePlayed => "voice_note_played",
+            Self::DictationEnded => "dictation_ended",
+            Self::CallPressIgnored => "call_press_ignored",
             Self::DictationSoundLate => "dictation_sound_late",
+            Self::OnDeviceSpeech => "on_device_speech",
+            Self::SpeechModelDownload => "speech_model_download",
             Self::FilePreviewOpened => "file_preview_opened",
             Self::BotQuoted => "bot_quoted",
             Self::BotSendWithdrawn => "bot_send_withdrawn",
@@ -1182,6 +1228,8 @@ impl Event {
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",
             Self::TextMenuUsed => "text_menu_used",
+            Self::SpellingDictionaryDownload => "spelling_dictionary_download",
+            Self::ArtifactBoxToggled => "artifact_box_toggled",
             Self::PanelSplit => "panel_split",
             Self::PanelMaximized => "panel_maximized",
             Self::PreviewOpened => "preview_opened",
@@ -1191,6 +1239,7 @@ impl Event {
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",
             Self::ApprovalOutcomeOverflow => "approval_outcome_overflow",
+            Self::TextOverflow => "text_overflow",
             Self::BotDragRefused => "bot_drag_refused",
             Self::HiddenSectionToggled => "hidden_section_toggled",
             Self::BotUnhidden => "bot_unhidden",

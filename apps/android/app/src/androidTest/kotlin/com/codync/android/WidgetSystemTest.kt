@@ -98,7 +98,7 @@ class WidgetSystemTest {
             }
             WidgetStore.retire(context, owner)
             runBlocking { CodyncWidgets.update(context) }
-            waitFor(frame, "Connect a computer in Codync.")
+            waitFor(frame, "Open Codync to pair with your computer.")
             assertFalse(texts(frame).contains("Daily"))
         } finally {
             instrumentation.uiAutomation.dropShellPermissionIdentity()

@@ -1,7 +1,5 @@
-import { test, expect, type Page } from '@playwright/test'
-import { join, resolve } from 'node:path'
-import { fixtureCommand } from './fixture-command.ts'
-import { animationsDone, api, attach, openDetails, openPage, rosterRow, setViewport, sidePanel, taskRow, withPrefs } from './sandbox.ts'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { animationsDone, api, artifactBot, attach, openDetails, openPage, rosterRow, setViewport, shoot, sidePanel, taskRow, withPrefs } from './sandbox.ts'
 
 // Each conversation keeps the artifact open over it, as it was left, while the app runs (`store/side-panels.ts`).
 
@@ -18,15 +16,6 @@ async function show(page: Page, name: string) {
   await expect(page.locator('.window-bar-title')).toContainText(name)
 }
 
-/** A bot on the scripted agent that publishes `Weekly report` for a message with `make-artifact` and ends with `Done.`. */
-async function artifactBot(page: Page, name: string) {
-  const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/artifact_agent.py')
-  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-    name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
-  })
-  return bot.id
-}
-
 /** Runs `check` on new bots in a window of 1300 x 800, and deletes them. */
 async function withBots(names: string[], check: (page: Page, ids: string[], resize: (width: number) => Promise<void>) => Promise<void>) {
   const { browser, page } = await attach()
@@ -37,7 +26,7 @@ async function withBots(names: string[], check: (page: Page, ids: string[], resi
     await setViewport(cdp, 1300, 800)
     // Only a focused window reads.
     await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-    for (const name of names) ids.push(await artifactBot(page, name))
+    for (const name of names) ids.push((await artifactBot(page, name)).id)
     await openPage(page, 'Bots')
     await check(page, ids, (width) => setViewport(cdp, width, 800))
   } finally {
@@ -56,6 +45,18 @@ async function openArtifact(page: Page, botId: string) {
   await expect(heading(page)).toHaveText('Weekly report')
 }
 
+/** How opaque the artifact was over the half second after a click on `opener`: `['1']` when it was there at once. */
+const opacitiesAfterClick = (opener: Locator) => opener.evaluate(async (row: HTMLElement) => {
+  row.click()
+  const seen = new Set<string>()
+  for (const end = performance.now() + 500; performance.now() < end;) {
+    await new Promise(requestAnimationFrame)
+    const artifact = document.querySelector('.detail:not([hidden]) .artifact-layer')
+    if (artifact) seen.add(getComputedStyle(artifact).opacity)
+  }
+  return [...seen]
+})
+
 test('a bot keeps its artifact open through another bot, and closed once closed', async ({}, info) => {
   const [a, b] = twoNames('Kept artifact')
   await withBots([a, b], async (page, [id]) => {
@@ -65,19 +66,9 @@ test('a bot keeps its artifact open through another bot, and closed once closed'
     await expect(layer(page)).toHaveCount(0)
 
     // Back on A it is there at once, without fading in again.
-    const opacities = await rosterRow(page, a).evaluate(async (row: HTMLElement) => {
-      row.click()
-      const seen = new Set<string>()
-      for (const end = performance.now() + 500; performance.now() < end;) {
-        await new Promise(requestAnimationFrame)
-        const artifact = document.querySelector('.detail:not([hidden]) .artifact-layer')
-        if (artifact) seen.add(getComputedStyle(artifact).opacity)
-      }
-      return [...seen]
-    })
-    expect(opacities).toEqual(['1'])
+    expect(await opacitiesAfterClick(rosterRow(page, a))).toEqual(['1'])
     await expect(heading(page)).toHaveText('Weekly report')
-    await page.screenshot({ path: info.outputPath('a-still-open.png') })
+    await shoot(page.locator('body'), info.outputPath('a-still-open.png'))
 
     // It leaves the keyboard to the list: the arrows pass over A and back to B.
     await show(page, b)
@@ -116,7 +107,38 @@ test('the artifact and the panel beside it come back together', async ({}, info)
     await expect(heading(page)).toHaveText('Weekly report')
     const [artifact, panel] = [await layer(page).boundingBox(), await sidePanel(page).boundingBox()]
     expect(artifact!.x + artifact!.width).toBeLessThanOrEqual(panel!.x + 1)
-    await page.screenshot({ path: info.outputPath('artifact-and-panel.png') })
+    await shoot(page.locator('body'), info.outputPath('artifact-and-panel.png'))
+  })
+})
+
+test("an artifact opened from the Library in another's place has a message box of its own", async ({}, info) => {
+  const name = `Artifact in place ${Date.now()}`
+  await withBots([name], async (page, [id]) => {
+    await show(page, name)
+    for (const text of ['make-artifact', 'bottom-artifact']) await api(page, 'send', { botId: id, text })
+    const library = await openDetails(page, 'Library')
+    const row = (title: string) => library.locator('.library-row-open', { hasText: title })
+    const button = (title: string) => layer(page).getByRole('button', { name: `Message about “${title}”`, exact: true })
+    const field = layer(page).locator('.composer-input')
+    await row('Weekly report').click()
+    await button('Weekly report').click()
+    await field.fill('Shorter, please')
+
+    // The other one shows its button, there at once, and takes the keyboard.
+    expect(await opacitiesAfterClick(row('Bottom report'))).toEqual(['1'])
+    await expect(layer(page).locator('iframe').contentFrame().locator('main')).toHaveText('Bottom report')
+    await expect(field).toHaveCount(0)
+    await expect(layer(page)).toBeFocused()
+    await shoot(page.locator('body'), info.outputPath('another-in-its-place.png'))
+    await button('Bottom report').click()
+    await expect(field).toBeFocused()
+    await expect(field).toHaveAttribute('data-value', '')
+
+    // The first one's message is still in its own box.
+    await row('Weekly report').click()
+    await expect(heading(page)).toHaveText('Weekly report')
+    await expect(field).toHaveAttribute('data-value', 'Shorter, please')
+    await expect(layer(page)).toBeFocused()
   })
 })
 

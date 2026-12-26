@@ -14,9 +14,15 @@ if (typeof CLEANUP !== 'undefined') {
   if (output.bot) api('deleteBot', { botId: output.bot.id })
   if (output.skill) api('removeSkill', { id: output.skill.id })
 } else if (typeof VERIFY !== 'undefined') {
-  const sent = api('history', { botId: output.bot.id }).entries.filter((e) => e.kind === 'user').map((e) => e.data.text)
   const want = `/${output.skill.id} merge these files and say which pages were blank`
-  if (sent[sent.length - 1] !== want) throw new Error(`sent ${JSON.stringify(sent)}, not ${JSON.stringify(want)}`)
+  // The phone's box can be empty again before the host has the message.
+  for (let tries = 0; ; tries++) {
+    const sent = api('history', { botId: output.bot.id }).entries.filter((e) => e.kind === 'user').map((e) => e.data.text)
+    if (sent[sent.length - 1] === want) break
+    if (tries === 60) throw new Error(`sent ${JSON.stringify(sent)}, not ${JSON.stringify(want)}`)
+    const until = Date.now() + 500
+    while (Date.now() < until) {} // the script has no sleep; a busy wait of at most 30 s
+  }
 } else {
   const run = Math.random().toString(36).slice(2, 6)
   const skill = api('installSkill', { name: `Chip Skill ${run}`, description: 'Checks the chip', instructions: 'Say hi.' }).skill

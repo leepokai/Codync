@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.compose.ui.graphics.Color
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -54,6 +55,30 @@ class PermissionCardTest {
         assertEquals("«Allowed for this conversation»", permissionOutcomeLabel(card, tr))
         assertEquals("a.com" to "Shop", card.networkRequest)
         assertEquals(null, answered("once").networkRequest)
+    }
+
+    @Test fun `a card's title shows unless it only says the command again`() {
+        val card = { title: String, command: String? ->
+            JsonObject(mapOf("title" to JsonPrimitive(title), "command" to (command?.let(::JsonPrimitive) ?: JsonNull)))
+        }
+        assertEquals("ls -la", card("`ls -la`", null).ownTitle)
+        assertEquals(null, card("`ls -la`", "ls -la").ownTitle)
+        assertEquals("List the folder", card("List the folder", "ls -la").ownTitle)
+    }
+
+    @Test fun `a request's own text shows without its fence, and not when it is empty`() {
+        assertEquals("ls", requestDetail("```sh\nls\n```"))
+        assertEquals("Needs the network", requestDetail(" Needs the network "))
+        assertEquals(null, requestDetail("```json\n{}\n```"))
+        assertEquals(null, requestDetail(null))
+    }
+
+    @Test fun `a change shows every line, in its color`() {
+        val lines = (1..120).joinToString("\n") { "+line $it" } + "\n-gone\n same"
+        val patch = coloredPatch(lines + "\n", Color.Green, Color.Red)
+        assertEquals(lines, patch.text)
+        assertEquals(120, patch.spanStyles.count { it.item.color == Color.Green })
+        assertEquals(1, patch.spanStyles.count { it.item.color == Color.Red })
     }
 
     @Test fun `a card asked again after a host restart points to its new card`() {

@@ -102,8 +102,8 @@ single time. Around daylight-saving changes (tested in `America/New_York`, and `
 ### Schedules croner can no longer read
 
 A few forms croner 3 took are rejected by croner 5, such as a month or weekday name in the wrong field
-(`0 9 * * jan`) or a bare `L` in the weekday field; the editors and `save_routine` refuse them as
-"invalid cron expression". At host start, `Routines::restore` pauses an enabled routine with a stored cron that
+(`0 9 * * jan`) or a bare `L` in the weekday field; the editors and `save_routine` refuse them with
+"This isn't a valid cron expression: …". At host start, `Routines::restore` pauses an enabled routine with a stored cron that
 no longer reads (or whose time zone is unknown, or that has no future occurrence): it turns the routine off, sets
 its last error to "Its schedule no longer reads as a cron expression. Edit its schedule to turn it back on.",
 and `routines::report_paused` posts that as an error notice ("Paused routine: <name> · …", with its
@@ -115,7 +115,7 @@ edited. The start-up pause leaves the routine's pending runs as they are, unlike
 ## Progress note
 
 Every run starts in a session of its own, so a routine done in parts ("ten issues an hour until the backlog is
-empty"), or one that mustn't report the same thing twice, would know nothing of its last run. Each routine
+empty"), or one that mustn't report the same thing twice, can't count on knowing what its last run did. Each routine
 therefore keeps one progress note (`host/src/routines/progress.rs`): where its runs stand and what is left.
 
 - **Read:** every run's prompt carries the whole note after the instruction (`(none yet)` at first), marked as
@@ -146,9 +146,9 @@ A run is a task in the bot's [box](work.md#other-sources): it waits for a free t
 `maxThreads` and a thread works it, so the chat stays free and a bot's routines may run side by side. When a thread takes
 it, the "Routine · <name>" notice goes into the chat and takes a turn there; the run's trace is the thread's
 transcript (the task's details), and its reply, which is the result, is posted in the chat as the bot's message in
-that turn when the run ends. Nothing of it is a turn of the bot's own. The thread starts in a new session that knows
-only the run's prompt (no fork of the chat's session, nothing of the chat), with the
-bot's instructions and memory; what it writes to memory is checked as a routine's turn is (it only adds). The `routines` tools reach
+that turn when the run ends. Nothing of it is a turn of the bot's own. The thread's session is a new one for each run
+and begins as any thread's does, [as a fork of the chat's](work.md#how-a-threads-session-begins) or told the chat so
+far, with the bot's instructions and memory; what it writes to memory is checked as a routine's turn is (it only adds). The `routines` tools reach
 the bot's routines from it, so `save_progress` and `follow_up` work as before, and `send_message`, `send_file`,
 `request_decision` and `add_task` are refused as before. The run's task can be stopped (the run is cancelled),
 dropped while it waits, and tried again (the routine runs again) from the bot's Details; pausing or deleting the
@@ -244,16 +244,13 @@ host checks the run's turn (its thread's) for a tool call whose ACP kind isn't `
 ### Runs and other bots
 
 A run may ask another bot with `send_message` to `bot:<id>` (it acts as its bot), as [every thread may](work.md#asking-another-bot), and the answer comes back to the run's thread,
-not the bot's chat (`work::thread_reply`, analytics `run_replied`). While the run works, the answer reaches its next
-step; a run that ended without waiting for it (its last message was its result) is reopened in the same session by
-the answer, as a message to it reopens it, and what it comes to then is reported to the bot's chat
-(`sources::run_over`). A run waiting on its answer counts as asking: it isn't nudged as finished meanwhile. The wait
-counts toward the run's time limit, from its start: a run past it ends timed out, and an answer that comes after
-reopens it as above. The answer is quoted in the thread as words passed on by Codync, framed as another bot's answer,
-never the user's. Its round counts toward **Limit conversation rounds** as a chat's reply turn does: a request the run
+not the bot's chat (`Back::to`, analytics `record_delivered`). While the run works, the answer reaches its next
+step, else a turn of its own. A run waiting on its answer isn't over, and isn't nudged as finished meanwhile. The wait
+counts toward the run's time limit, from its start: a run past it ends timed out. An answer that comes once the run is
+over takes nothing up again: its thread reads it if the user writes there. The answer reaches the thread as words
+passed on by Codync, framed as another bot's answer, never the user's. Its round counts toward **Limit conversation rounds** as a chat's reply turn does: a request the run
 sends after it is one more round. An answer from another computer under `auto` or
-`ask` comes to the run too, whose turn on it is held to that ceiling. A run that was
-stopped, or whose thread is gone, leaves the answer to the chat. A request to a session, an agent on another
+`ask` comes to the run too, whose turn on it is held to that ceiling. A request to a session, an agent on another
 computer that isn't a Codync bot, or an assistant isn't waited on (it may never answer); its answer, when it comes,
 reaches the run too, and leaves the run waiting for the others (each wait is kept by its request's id). A host restart
 keeps the wait of a run that resumes for each request to a bot here still open.

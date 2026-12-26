@@ -94,10 +94,7 @@ impl Environment {
     }
 
     pub fn require_release_updates(self) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self == Self::Main,
-            "Codync Dev does not install production updates; rebuild the development app"
-        );
+        anyhow::ensure!(self == Self::Main, "a development build does not install production updates; rebuild it");
         Ok(())
     }
 }

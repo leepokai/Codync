@@ -17,6 +17,8 @@ const DETACHED = /\bgateway run\b.*--idle-exit|hermes_cli\/process_supervisor\.s
 
 /** Ends what an agent detached on purpose to outlive the host (Hermes's gateway), found by the check's own HOME. */
 export async function stopDaemons(home) {
+  // The Windows job runs Claude Code alone, which detaches none.
+  if (process.platform === "win32") return;
   const { stdout } = await run("ps", ["axeww", "-o", "pid=,command="], PS);
   for (const line of stdout.split("\n").filter((l) => l.includes(` HOME=${home} `))) {
     try {
@@ -46,6 +48,7 @@ export async function stopHost(host) {
 
 /** Every process running, with its pid, parent pid and command line. */
 export async function processTable() {
+  if (process.platform === "win32") return windowsTable();
   const { stdout } = await run("ps", ["-eo", "pid=,ppid=,command="], PS);
   return stdout.split("\n").filter(Boolean).map((line) => {
     const [pid, ppid, ...command] = line.trim().split(/\s+/u);
@@ -53,13 +56,25 @@ export async function processTable() {
   });
 }
 
-/** Every process under `root` in `table`. */
-function descendants(table, root) {
-  const found = [];
-  for (let parents = new Set([root]); parents.size; ) {
-    const children = table.filter((p) => parents.has(p.ppid));
-    found.push(...children);
-    parents = new Set(children.map((c) => c.pid));
-  }
-  return found;
+async function windowsTable() {
+  const script = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{n='Started';e={$_.CreationDate.Ticks}} | ConvertTo-Json -Compress";
+  const { stdout } = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], PS);
+  return JSON.parse(stdout).map((p) => ({ pid: p.ProcessId, ppid: p.ParentProcessId, command: p.CommandLine ?? "", started: p.Started ?? 0 }));
+}
+
+/**
+ * Every process under `root` in `table`. Windows keeps a dead parent's pid on its children and gives the pid out again,
+ * so there (`started`) a process older than its parent isn't its child: the table could otherwise go round in circles.
+ */
+export function descendants(table, root) {
+  const found = new Set();
+  const under = (parent) => {
+    for (const p of table) {
+      if (p.ppid !== parent.pid || p.pid === root || found.has(p) || p.started < parent.started) continue;
+      found.add(p);
+      under(p);
+    }
+  };
+  under(table.find((p) => p.pid === root) ?? { pid: root });
+  return [...found];
 }

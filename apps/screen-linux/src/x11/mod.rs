@@ -83,7 +83,7 @@ impl X11 {
     /// The whole X screen, sized live (a VNC client may resize it).
     pub fn display(&self, id: Option<u32>) -> Result<Display> {
         if id.is_some_and(|id| id != 0) {
-            bail!("no such display");
+            bail!("That display isn't connected anymore.");
         }
         let root = self.conn.get_geometry(self.root)?.reply()?;
         Ok(Display {

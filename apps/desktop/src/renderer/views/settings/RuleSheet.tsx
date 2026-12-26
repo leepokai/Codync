@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Network, NetworkRule } from '@shared/network'
 import { CardSection, ChoiceList, ChoicePicker, IconButton, Reveal, Spinner, Switch, ValueRow } from '../../components/Controls'
-import { ModalHeader, useDismiss } from '../../components/Overlay'
+import { ModalHeader, SheetBody, useDismiss } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ANY, beforeCeilings, levelsFor } from '../../lib/network-copy'
@@ -68,11 +68,11 @@ export function RuleSheet({ store, net }: { store: BotStore; net: Network }) {
     <VStack className="network-sheet">
       <ModalHeader
         icon="list.bullet"
-        title="Add rule"
+        title={tr('Add rule')}
         subtitle={net.name}
         trailing={busy ? <Spinner /> : <IconButton title="Add rule" icon="checkmark" onClick={() => void save()} />}
       />
-      <VStack gap={16} className="network-sheet-body">
+      <SheetBody gap={16}>
         <CardSection>
           <ChoiceList selection={access} options={accessChoices} onChange={setAccess} />
         </CardSection>
@@ -97,9 +97,9 @@ export function RuleSheet({ store, net }: { store: BotStore; net: Network }) {
           <Switch on={first} onChange={setFirst}>Put it first</Switch>
         </CardSection>
         <Reveal show={problem !== null}>
-          <Text size="caption" tone="danger">{problem}</Text>
+          <Text size="caption" tone="danger">{problem && tr(problem)}</Text>
         </Reveal>
-      </VStack>
+      </SheetBody>
     </VStack>
   )
 }

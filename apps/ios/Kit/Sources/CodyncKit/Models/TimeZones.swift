@@ -5,7 +5,7 @@ public enum TimeZones {
     /// "GMT+8", "GMT-4", "GMT+5:30" right now; empty for an unknown zone.
     public static func offset(_ zone: String) -> String {
         guard let timeZone = TimeZone(identifier: zone) else { return "" }
-        return Date.now.formatted(Date.FormatStyle(timeZone: timeZone).timeZone(.localizedGMT(.short)))
+        return Date.now.formatted(Date.FormatStyle(locale: AppFormat.locale, timeZone: timeZone).timeZone(.localizedGMT(.short)))
     }
 
     /// Zones matching the query, best first: the name starts with it, then each word starts a word,

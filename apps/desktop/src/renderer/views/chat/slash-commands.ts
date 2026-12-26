@@ -140,12 +140,17 @@ export function offeredAt(commands: SlashCommand[], place: SlashPlace): SlashCom
   }
 }
 
+/** A command's title and detail as shown: Codync's words in the app's language, an agent's as the agent gives them (the phones' `shownTitle`). */
+export function shownWords({ action, title, detail }: SlashCommand, tr: (text: string) => string): { title: string; detail: string } {
+  return action.kind === 'agent' ? { title, detail } : { title: tr(title), detail: tr(detail) }
+}
+
 /**
  * The capsule each of `commands` draws as, by name: its symbol and title, and where it acts (`CapsuleReach`).
  */
-export function capsules(commands: SlashCommand[]): Map<string, Capsule> {
+export function capsules(commands: SlashCommand[], tr: (text: string) => string): Map<string, Capsule> {
   const reach = (c: SlashCommand): Capsule['reach'] => !isSkill(c) ? 'start' : c.action.kind === 'skill' ? 'codync' : 'agentSkill'
-  return new Map(commands.map((c) => [c.name, { icon: c.icon, title: c.title, detail: c.detail, reach: reach(c) }]))
+  return new Map(commands.map((c) => [c.name, { icon: c.icon, ...shownWords(c, tr), reach: reach(c) }]))
 }
 
 /**

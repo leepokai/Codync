@@ -235,7 +235,7 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
   never opens a sign-in. Paired with a `--cdp` sandbox, Android's half runs on the stand-in Devin and the iPhone's on
   the first real agent.
 - **A real agent's sign-in, only when the maintainer asks**: `e2e/login-profiles-real.spec.ts` with
-  `CODYNC_E2E_REAL_LOGINS=1` ([real login tests](../guides/test-stack/real-agents/logins.md)). Repeated automated
+  `CODYNC_E2E_REAL_LOGINS=1` ([real login tests](../guides/test-stack/real-agents.md#real-login-tests)). Repeated automated
   sign-ins can get an account banned by its provider.
 
 ## Not built

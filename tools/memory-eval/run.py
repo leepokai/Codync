@@ -17,54 +17,23 @@ import json
 import re
 import sys
 import time
-import urllib.error
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from eval_host import Host  # noqa: E402
 
 
-class Host:
-    def __init__(self, home, port):
-        self.base = f"http://127.0.0.1:{port}/api"
-        self.token = (Path(home) / "token").read_text().strip()
-
-    def call(self, method, body, timeout=300):
-        req = urllib.request.Request(f"{self.base}/{method}", data=json.dumps(body).encode(),
-                                     headers={"Authorization": f"Bearer {self.token}",
-                                              "content-type": "application/json"})
-        try:
-            return json.loads(urllib.request.urlopen(req, timeout=timeout).read().decode())
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(f"{method}: {e.read().decode()}") from e
-
-    def finals(self, bot):
-        return [e for e in self.call("history", {"botId": bot})["entries"]
-                if e["kind"] == "agent" and e["data"].get("final")]
-
-    def say(self, bot, message, wait=300):
-        """Sends a message (text, or {text, pasted}) and returns the bot's reply."""
-        body = message if isinstance(message, dict) else {"text": message}
-        before = len(self.finals(bot))
-        self.call("send", {"botId": bot, "clientNonce": f"eval-{time.time_ns()}", **body})
-        deadline = time.time() + wait
-        while time.time() < deadline:
-            time.sleep(1)
-            finals = self.finals(bot)
-            if len(finals) > before:
-                return finals[-1]["data"].get("text", "")
-        raise TimeoutError(f"no reply to {body['text'][:40]!r}")
-
-    def settle_dreams(self, bot, before, wait=90):
-        """Waits for dreaming to log a run after a new session, or for it to stay quiet."""
-        deadline = time.time() + wait
-        while time.time() < deadline:
-            time.sleep(3)
-            if len(self.call("memory", {"botId": bot})["dreams"]) > before:
-                time.sleep(3)  # its file notes follow the run
-                return True
-        return False
+def settle_dreams(host, bot, before, wait=90):
+    """Waits for dreaming to log a run after a new session, or for it to stay quiet."""
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        time.sleep(3)
+        if len(host.call("memory", {"botId": bot})["dreams"]) > before:
+            time.sleep(3)  # its file notes follow the run
+            return True
+    return False
 
 
 def dates(text, today):
@@ -98,7 +67,7 @@ def run_case(host, case, backend, today, keep):
                 host.say(bot, message)
             dreams = len(host.call("memory", {"botId": bot})["dreams"])
             host.call("newSession", {"botId": bot})
-            host.settle_dreams(bot, dreams)
+            settle_dreams(host, bot, dreams)
         reply = host.say(bot, case["probe"])
         view = host.call("memory", {"botId": bot})
         entries = [e["text"] for layer in ("yours", "bot") for e in view[layer]["entries"] if e["state"] == "active"]

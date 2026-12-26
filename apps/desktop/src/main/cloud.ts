@@ -117,7 +117,7 @@ export async function cloudRequest(account: AccountService, method: string, path
   try {
     token = await account.sessionToken()
   } catch (error) {
-    return { ok: false, error: { status: 401, code: 'signedOut', message: error instanceof Error ? error.message : 'Sign in again.' } }
+    return { ok: false, error: { status: 401, code: 'signedOut', message: error instanceof Error ? error.message : 'Sign in again to reach your account.' } }
   }
   return cloudCall(base, token, method, path, body, signed ? user.userId : null)
 }

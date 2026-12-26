@@ -148,6 +148,8 @@ export interface Bot {
   status: BotStatus | string
   activity: string
   startedAt?: number | null
+  /** A group or a conversation: who is answering there now, or still to. */
+  answering: Answering[]
   workingChat?: string | null
   /** Its box (`work.ts`): the live and waiting tasks in dispatch order, then those ended in the last day; none from
    * a host before the box. */
@@ -206,6 +208,8 @@ export interface Bot {
    * from a host before dots, read from `unread` and `waiting`. */
   dot: Dot | null
   lastMessage?: string | null
+  /** The user wrote `lastMessage`: it begins with "You: ". False from an older host. */
+  lastMine: boolean
   lastAt: number
 }
 
@@ -221,7 +225,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
-    conversation: raw.conversation ? { topic: raw.conversation.topic, counterparts: raw.conversation.counterparts, peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
+    conversation: raw.conversation ? { topic: raw.conversation.topic, sides: raw.conversation.sides, peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
     avatarColor: raw.avatarColor ?? 'blue',
@@ -295,6 +299,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     status: botStatus(raw.status),
     activity: raw.activity ?? '',
     startedAt: raw.startedAt ?? null,
+    answering: raw.answering ?? [],
     workingChat: raw.workingChat ?? null,
     work: normalizeWork(raw.work),
     maxThreads: normalizeMaxThreads(raw.maxThreads),
@@ -320,6 +325,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     waiting: raw.waiting ?? 0,
     dot: chatDot(raw),
     lastMessage: raw.lastMessage ?? null,
+    lastMine: raw.lastMine ?? false,
     lastAt: raw.lastAt ?? createdAt,
   }
 }
@@ -593,7 +599,8 @@ export interface ConnectionRequest {
  * `peer` is the other side when it isn't on this computer, `label` its name apart from `place`, the computer it is on. */
 export interface Conversation {
   topic?: string | null
-  counterparts?: Record<string, string>
+  /** Who talks there, in order, each named as the others may see it (a title the host hides never shows). */
+  sides?: Party[]
   peer: { id: string; name: string; label?: string; place?: string } | null
   /** The level its side session here runs at now: allow | auto | ask. */
   level: string | null
@@ -601,50 +608,72 @@ export interface Conversation {
   threads: { id: string; taskId: string; title: string; botId: string }[]
 }
 
-/** notice: a message of a conversation, in a chat or thread that is one of its sides; its capsule opens it. */
+/** A side of a conversation or a member of a group, as a page names it; `bot` is the bot on this computer whose mark it has. */
+export interface Party { id: string; name: string; bot?: string }
+
+/** One that was asked and how its answer stands; no `state` for a side that wasn't asked. */
+export interface Asked extends Omit<Party, 'name'> { name?: string; state?: RoundState }
+
+/** One with a turn in a group or a conversation now (`working`), or still to answer there. */
+export interface Answering extends Party {
+  working: boolean
+  /** It answers last, once it has read the others. */
+  sumsUp: boolean
+  activity?: string
+  startedAt?: number | null
+  needsYou?: boolean
+}
+
+/** Where a round of a conversation, or work that was handed out, stands: one set of words on every client. */
+export type RoundState = 'waiting' | 'answered' | 'passed' | 'failed' | 'done' | 'stopped'
+
+/** notice: one round of a conversation, or work handed out, in a chat or thread that is a side of it: its capsule. */
 export interface ConversationLink {
-  id: string
-  /** The other side's name. */
+  /** The page it opens; null for work whose page is gone or never was. */
+  id: string | null
+  /** The other side's name; the title of handed out work. */
   name: string
-  /** queued | sent | completed | failed | cancelled */
-  status: string
-  /** The other side began it. */
-  incoming?: boolean
-  /** What it was when not just a message: a thread's question to its bot, or a task the bot handed out. */
-  lead?: 'asked' | 'handedOut'
+  /** The bot on this computer whose mark the other side shows (a thread's is its bot's). */
+  bot?: string
+  /** Each of the others on a page of three or more. */
+  with?: Asked[]
+  /** The page is a group the user made: `name` is the group's. */
+  group?: boolean
   /** The outside app whose thread the other side is. */
   app?: { label: string }
+  topic?: string | null
+  state?: RoundState
+  /** allow | auto | ask */
+  level?: string
+  /** Handed out work, not a talk. */
+  work?: boolean
+  /** It brought a conclusion or an outcome here: it lights the dot and stays out of the folded line. */
+  brought?: boolean
+  /** What came of it, when it has no page to open. */
+  words?: string
 }
 
-/** notice: what a conversation settled on, which its capsule says. `conversation` is empty for a report that came home alone. */
-export interface Conclusion {
-  conversation: string
-  from: string
-  /** Whose it is, as its card names them. */
-  to?: string | null
-  /** What it was about, when its side said. */
+/** notice: where a round of a page begins, as its divider says it. */
+export interface RoundInfo {
+  n: number
+  /** The rounds whose records it began with, oldest first. */
+  carries: { n: number; topic: string | null; state: RoundState | null }[]
   topic?: string | null
-  /** The words, cut short where the conversation's page has them all. */
+  state?: RoundState | null
+  level?: string
+  open?: boolean
+  /** A report opened it. */
+  work?: boolean
+}
+
+/** notice: what a side of a page handed on to its own chat or thread, where it did. */
+export interface Conclusion {
+  home: string
+  /** Its side, by name; none when the host doesn't say. */
+  to?: string | null
+  topic?: string | null
   text: string
   level: string
-  /** The task it reports didn't finish. */
-  failed?: boolean
-}
-
-/** One side's conclusion of an exchange, on the message that exchange ended with. */
-export interface RoundReport {
-  /** `history`: kept here, never told to its side. */
-  delivery?: 'home' | 'history'
-  home: string
-  /** Its side, and the other one, by name. */
-  to?: string | null
-  from?: string | null
-  topic?: string | null
-  level?: string | null
-  text: string
-  /** The exchange: both sides' conclusions of one share it. */
-  through: number
-  failed?: boolean
   /** Long enough to fold. */
   foldable?: boolean
 }
@@ -746,11 +775,12 @@ export interface ToolLabel {
 }
 
 export interface EntryData {
-  conversationAnchor?: string
   conversation?: ConversationLink
+  /** The entry of its page a capsule opens at: its round's divider. */
+  conversationAnchor?: string
+  round?: RoundInfo
   conclusion?: Conclusion
   foldable?: boolean
-  reports?: RoundReport[]
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
@@ -799,6 +829,8 @@ export interface EntryData {
   tool?: ToolLabel
   /** tool and permission: the call's arguments, secrets hidden and long values cut by the host. */
   input?: Record<string, unknown>
+  /** permission: the whole arguments, without what the card's command and changes already say (host 2.65.0+). */
+  arguments?: Record<string, unknown>
   /** tool and permission: the agent's id for the call, so an approval finds the tool entry with what it returned. */
   toolCallId?: string
   /** tool: whether it's the bot's own bookkeeping (composing its message, keeping its memory), left out of the
@@ -817,6 +849,10 @@ export interface EntryData {
   network?: NetworkRequest
   /** An additive notice card; older clients still display its text. Its `status` is a `DecisionStatus`. */
   decision?: boolean
+  /** A bot's message that asks others there: whom, each with how it stands. */
+  request?: { to: Asked[] }
+  /** A bot wrote it in a group from its own chat, not in a turn there. */
+  fromChat?: boolean
   /** What the bot asks the user to choose (`request_decision`). */
   question?: string
   /** decision: the choices, in the order the bot offered them. */
@@ -825,6 +861,9 @@ export interface EntryData {
   recommended?: number | null
   /** decision: `false` when only an option answers it (an agent's own question); missing: own words answer it too. */
   ownWords?: boolean
+  /** decision: a bot's side put it up in a conversation: that conversation's id. In the bot's own chat it is the copy of
+   * that card, and `name` is whom the conversation is with. */
+  page?: { id: string; name?: string }
   /** decision: answered, but the agent hasn't read the answer yet: why (the host's word for it; the card only says that it
    * waits). */
   answerWaits?: string
@@ -864,10 +903,8 @@ export interface EntryData {
    * the outside app that started it, `titleHidden`: `title` is the host's stand-in and isn't shown. agent, in a
    * conversation between bots: the author's thread that asked, `botId` the bot whose work it is. */
   fromThread?: { taskId: string; title: string; botId?: string; ended?: boolean; titleHidden?: boolean; app?: { label: string } }
-  /** user, in a thread: the chat passed it on. */
+  /** user, in a thread: the chat passed it on, or an answer to what the thread asked came back. */
   relay?: boolean
-  /** user, in a thread: another bot's answer to what the thread asked it. */
-  botReply?: boolean
   /** user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); none when it wasn't. */
   held?: string
   /** user: the outside app that wrote it over MCP (host `work::external`). */
@@ -884,6 +921,9 @@ export interface EntryData {
   planContext?: string
   /** notice in a plan thread: the version a save made (`Plan saved · v3 · …`), which it opens. */
   planDoc?: { version: number; title: string }
+  /** decision: the computer asks it itself (a plan's card): its choices, and its question up to the first blank line, are
+   * Codync's words, not a bot's. user: the computer wrote its text (a connection's setup is done). */
+  ours?: boolean
   /** decision in a plan thread: its start card, for the plan's `version`. */
   planStart?: { version: number; parts?: unknown[] }
   /** notice in a plan thread: the working threads it started (`Working · … started`). */

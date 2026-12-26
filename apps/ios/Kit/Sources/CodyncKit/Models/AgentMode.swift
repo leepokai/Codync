@@ -7,7 +7,7 @@ public struct AgentMode: Decodable, Hashable, Sendable {
     /// Codync's id for the agent's Auto mode, whatever the agent calls it: new bots start there.
     public static let auto = "auto"
     /// Codync's own modes, for an agent without modes: ask about every request, or approve them all.
-    public static let ask = "ask"
+    public static let ask = "ask" // interface-text-ok: the mode's id; people read "Ask me"
     public static let approveAll = "approveAll"
 
     public let id: String

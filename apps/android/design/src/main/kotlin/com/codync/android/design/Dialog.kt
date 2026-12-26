@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,7 +71,7 @@ class DialogAction(val title: String, val destructive: Boolean = false, val enab
                 Column(Modifier.widthIn(max = 320.dp).fillMaxWidth()
                     .graphicsLayer { val s = 0.96f + 0.04f * shown.value; scaleX = s; scaleY = s; shadowElevation = 24f; shape = RoundedRectangle(Radius.xl); clip = true }
                     .background(Palette.bubbleAgent).keepsTaps()
-                    .semantics { paneTitle = spokenTitle }.padding(Space.s20),
+                    .semantics { paneTitle = spokenTitle }.verticalScroll(rememberScrollState()).padding(Space.s20),
                     verticalArrangement = Arrangement.spacedBy(Space.s14), horizontalAlignment = Alignment.CenterHorizontally) {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.s6), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(tr(title), style = Type.headline, color = Palette.text, textAlign = TextAlign.Center)

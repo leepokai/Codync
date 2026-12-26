@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,7 +15,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
@@ -50,13 +48,7 @@ internal fun CardRows.projectRows(bot: Bot?, draft: BotDraft, worktreeFill: Bool
         val mode = draft.worktreeMode ?: WorktreeMode.SideBySide
         ValueRow("Worktree mode", detail = mode.detail) {
             DropdownMenu({ WorktreeMode.entries.map { MenuItem(it.title, selected = it == mode, detail = it.detail) { change(draft.copy(worktreeMode = it)) } } },
-                label = "${tr("Worktree mode")}: ${tr(mode.title)}") {
-                Row(Modifier.outline().pill(Color.Transparent), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-                    Text(tr(mode.title), style = Type.body, color = Palette.text, maxLines = 1)
-                    Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
-                }
-            }
+                label = "${tr("Worktree mode")}: ${tr(mode.title)}") { ChoicePill(tr(mode.title)) }
         }
     }
     // A new bot has no folder until it's created.
@@ -68,14 +60,15 @@ internal fun CardRows.projectRows(bot: Bot?, draft: BotDraft, worktreeFill: Bool
     actions: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol(if (git) "arrow.triangle.branch" else "folder", size = 16.dp, tint = Palette.secondary)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        WordsRow(Modifier.weight(1f), gap = Space.s10, words = {
             Text(folderName(path), style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(path, style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }) {
+            actions()
+            if (isDefault) Text(tr("Default"), style = Type.caption, color = Palette.secondary)
+            else IconButton("Make default", "star", action = makeDefault)
+            IconButton("Remove project", "minus.circle", action = remove)
         }
-        actions()
-        if (isDefault) Text(tr("Default"), style = Type.caption, color = Palette.secondary)
-        else IconButton("Make default", "star", action = makeDefault)
-        IconButton("Remove project", "minus.circle", action = remove)
     }
 }
 

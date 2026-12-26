@@ -61,7 +61,7 @@ async fn the_next_agent_carries_the_turn_on_and_the_bot_goes_back() {
     let switch = &line["data"]["agentSwitch"];
     assert_eq!((switch["from"].as_str(), switch["to"].as_str()), (Some("custom"), Some("codex")));
     assert_eq!(switch["reason"], "usageLimit");
-    assert_eq!(line["data"]["text"], "Custom command reached its usage limit (resets in 1 h). Codex carried on.");
+    assert_eq!(line["data"]["text"], "Custom command reached its usage limit (resets in 1 hour). Codex carried on.");
     assert!(switch["carried"].as_str().is_some_and(|c| c.contains("partway through this turn")), "{switch}");
     let prompt = last_prompt(&host, &bot, "standin");
     assert!(prompt.contains("Custom command reached its usage limit partway through this turn"), "{prompt}");
@@ -104,10 +104,10 @@ async fn the_next_agent_carries_the_turn_on_and_the_bot_goes_back() {
     let failed = wait_for(&host, &bot, "failure", |e| e["data"]["style"] == "error").await;
     let text = failed["data"]["text"].as_str().unwrap();
     assert!(
-        text.contains("No agent in this bot's list could answer: Custom command reached its usage limit"),
+        text.contains("No agent in this bot's list could answer:\nCustom command: Usage limit (resets in "),
         "{text}"
     );
-    assert!(text.contains("Codex reached its usage limit (resets in 1 h)"), "{text}");
+    assert!(text.contains("\nCodex: Usage limit (resets in 1 hour)"), "{text}");
 }
 
 /// #783: the chat says the next agent carried on only once it started; a start that fails says so instead.
@@ -141,7 +141,7 @@ async fn a_next_agent_that_cant_start_is_not_said_to_carry_on() {
     let reply = wait_for(&host, &bot, "reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
     assert_eq!(reply["data"]["text"], "standin answered");
     let history = host.call("history", json!({"botId": bot})).await;
-    let line = "Custom command reached its usage limit (resets in 1 h). Codex carried on.";
+    let line = "Custom command reached its usage limit (resets in 1 hour). Codex carried on.";
     assert_eq!(switches(&history), vec![json!(line)], "{history}");
 }
 
@@ -165,7 +165,10 @@ async fn a_move_past_an_agent_that_cant_start_is_told_once_from_the_first_agent(
     let entries = history["entries"].as_array().expect("entries is a list");
     let lines: Vec<_> = entries.iter().filter(|e| e["data"]["agentSwitch"].is_object()).collect();
     assert_eq!(lines.len(), 1, "{history}");
-    assert_eq!(lines[0]["data"]["text"], "Custom command reached its usage limit (resets in 1 h). Codex carried on.");
+    assert_eq!(
+        lines[0]["data"]["text"],
+        "Custom command reached its usage limit (resets in 1 hour). Codex carried on."
+    );
     assert_eq!(lines[0]["data"]["agentSwitch"]["from"], "custom");
 }
 
@@ -206,7 +209,7 @@ async fn a_move_past_a_resting_agent_keeps_its_reason_while_the_next_one_starts(
     std::fs::write(&go, "").expect("write the test file");
 
     let line = wait_for(&host, second, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
-    assert_eq!(line["data"]["text"], "Custom command reached its usage limit (resets in 1 h). Codex carried on.");
+    assert_eq!(line["data"]["text"], "Custom command reached its usage limit (resets in 1 hour). Codex carried on.");
     let switch = &line["data"]["agentSwitch"];
     assert_eq!(switch["reason"], "usageLimit");
     assert!(switch["resetsAt"].is_number(), "{switch}");
@@ -478,6 +481,44 @@ async fn an_agent_back_in_a_new_session_hears_the_conversation_unless_the_user_s
     assert!(!last.contains("<handoff>") && !last.contains("Fix the login tests"), "{last}");
 }
 
+/// An agent started again because it refused the message as busy, then out of usage: the next agent takes the message,
+/// in a new session told the conversation when it can't reopen its own.
+#[tokio::test]
+async fn an_agent_started_again_that_runs_out_hands_over_to_one_whose_session_is_gone() {
+    let host = Host::start().await;
+    let bot =
+        json!({"name": "Relay", "backend": "custom", "command": agent("primary"), "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
+    host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
+    let folder = host.workspace(&bot);
+    // The fallback answers once, so it has a session to go back to.
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    host.reply(&bot, "Fix the login tests").await;
+    std::fs::remove_file(folder.join("primary.limit")).unwrap();
+    host.call("switchBack", json!({"botId": bot})).await;
+    host.reply(&bot, "Thanks").await;
+
+    std::fs::write(folder.join("primary.stuck"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "Stop this one"})).await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !last_prompt(&host, &bot, "primary").contains("Stop this one") {
+        assert!(Instant::now() < deadline, "the agent never got the message");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    host.call("stop", json!({"botId": bot})).await;
+    wait_for(&host, &bot, "stop", |e| e["data"]["stopReason"] == "cancelled").await;
+    std::fs::remove_file(folder.join("primary.stuck")).unwrap();
+
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    std::fs::write(folder.join("standin.noload"), "").unwrap();
+    host.reply(&bot, "And the signup tests").await;
+    let last = last_prompt(&host, &bot, "standin");
+    assert!(last.contains("And the signup tests") && last.contains("Fix the login tests"), "{last}");
+    let new = host.log(&bot, "standin.jsonl").iter().filter(|r| r["method"] == "session/new").count();
+    assert_eq!(new, 2, "its old session is gone, so a new one took the message");
+}
+
 #[tokio::test]
 async fn a_recap_for_an_agent_whose_window_is_known_reaches_back_to_the_users_earlier_words() {
     let host = Host::start().await;
@@ -654,7 +695,7 @@ async fn one_providers_refusal_rests_its_model_and_not_the_login() {
     host.call("updateBot", json!({"id": refused, "fallbacks": []})).await;
     host.call("send", json!({"botId": refused, "text": "Again"})).await;
     let failed = wait_for(&host, &refused, "failure", |e| e["data"]["style"] == "error").await;
-    assert!(failed["data"]["text"].as_str().unwrap().contains("the provider gateway refused"), "{failed}");
+    assert!(failed["data"]["text"].as_str().unwrap().contains("The provider gateway refused"), "{failed}");
 }
 
 /// How `CodeBuddy`'s CLI (`WorkBuddy`'s) says it's signed out: a refusal with the error in its meta.
@@ -1458,6 +1499,26 @@ async fn antigravity_end_turn_individual_quota_falls_back_with_reset_duration() 
 }
 
 #[tokio::test]
+async fn antigravity_out_of_its_third_party_quota_falls_back_and_rests_until_the_reset() {
+    let host = Host::start().await;
+    let bot = json!({
+        "name": "AgyClaude", "backend": "antigravity", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}],
+    });
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    std::fs::write(host.workspace(&bot).join("primary.agy_quota"), "Third-party quota reached.").unwrap();
+
+    host.reply(&bot, "Check PR status").await;
+    let reply = wait_for(&host, &bot, "a final reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "standin answered", "{reply}");
+    let line = wait_for(&host, &bot, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    assert_eq!(line["data"]["agentSwitch"]["reason"], "usageLimit", "{line}");
+    let resting = &bot_value(&host, &bot).await["resting"][0];
+    assert_eq!(resting["until"], line["data"]["agentSwitch"]["resetsAt"], "{resting}");
+    assert!(resting["until"].is_i64(), "the notice's reset time: {resting}");
+}
+
+#[tokio::test]
 async fn antigravity_mid_turn_individual_quota_hands_over_work_without_leaking_notice() {
     let host = Host::start().await;
     let bot = json!({
@@ -1571,4 +1632,28 @@ async fn antigravity_thread_mid_turn_quota_falls_back_to_codex_instead_of_finish
     let standin_log = std::fs::read_to_string(proj.join("standin.jsonl")).expect("codex ran");
     assert!(standin_log.contains("CI checks still running."), "{standin_log}");
     assert!(!standin_log.contains("Individual quota reached"), "{standin_log}");
+}
+
+/// A turn the host starts in the bot's chat with no message of the user's (here a follow-up the bot set) moves to the
+/// next agent too, which hears what it was about.
+#[tokio::test]
+async fn a_follow_up_out_of_usage_moves_to_the_next_agent() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
+    host.call("updateBot", json!({"id": bot, "fallbacks": fallbacks})).await;
+    host.reply(&bot, "Watch the build").await;
+    let note = json!({"minutes": 1, "note": "Check the build"});
+    host.call("routineCall", json!({"botId": bot, "name": "follow_up", "arguments": note})).await;
+    std::fs::write(host.workspace(&bot).join("primary.limit"), "").expect("write the flag file");
+    // It came due while the computer was off.
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's store");
+        let due = "UPDATE kv SET v = json_set(v, '$.follow_ups[0].at', 0) WHERE k = 'routines.v1'";
+        assert_eq!(db.execute(due, []).expect("write the host's store"), 1);
+    })
+    .await;
+    wait_for(&host, &bot, "the fallback's reply", |e| e["data"]["text"] == "standin answered").await;
+    let heard = last_prompt(&host, &bot, "standin");
+    assert!(heard.contains("Check the build") && heard.contains("Watch the build"), "{heard}");
 }

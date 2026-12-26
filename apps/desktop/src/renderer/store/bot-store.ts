@@ -43,6 +43,7 @@ import { BotSync, sleep } from './bot-sync'
 import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
 import { canRecall, canRecallStopped, refusalText, stopNotice, type RecallAnswer } from '@shared/recall'
 import { refilled } from '@shared/rewind'
+import { parseTaskWords, type TaskWords } from '@shared/task-words'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
 
@@ -641,7 +642,7 @@ export class BotStore extends BotSync {
       id: a.id, name: a.name, size: a.size, uploaded: true, data: attachmentCache.get(a.id) ?? new Uint8Array(),
     }))
     if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
-    if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
+    if (res.pasted?.length) this.composerDrafts.addPasted(draftKey, res.pasted)
     if (res.replyTo && !thread) restoreReply?.(res.replyTo)
     this.lastRecall = { draftKey, at: Date.now(), text, via }
   }
@@ -673,13 +674,6 @@ export class BotStore extends BotSync {
       this.refill(res, { draftKey, via: 'key', restoreReply })
     })
     return true
-  }
-
-  /** What was pasted into recalled messages now in draft `key`, taken for its next send. */
-  takeRecalledPasted(key: string): string[] {
-    const pasted = this.recalledPasted.get(key) ?? []
-    this.recalledPasted.delete(key)
-    return pasted
   }
 
   /** Takes back a queued message (`unqueue`): gone at once, back if the computer refuses. */
@@ -954,6 +948,11 @@ export class BotStore extends BotSync {
     this.mergeThread(threadId, entries)
     this.changed()
     return entries
+  }
+
+  /** What `taskId` was handed out with and what was said about it since; `opened`: its details have just been opened. */
+  async taskWords(botId: string, taskId: string, opened: boolean): Promise<TaskWords> {
+    return parseTaskWords(await (await this.ready()).call('taskWords', { botId, taskId, opened }))
   }
 
   /** Plan thread `taskId`'s plan: the latest, or `version`, with every version listed. */

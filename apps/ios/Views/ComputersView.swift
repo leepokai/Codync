@@ -64,7 +64,7 @@ struct ComputersView: View {
         .codyncSheet(item: $access) { target in
             AccessRequestView(computer: target.computer, pending: accounts.pendingAccess[target.id])
         }
-        .confirmation(L10n.tr("Remove {name}?").replacingOccurrences(of: "{name}", with: confirmForget?.name ?? "computer"),
+        .confirmation(L10n.fill(L10n.tr("Remove {name}?"), ["name": confirmForget?.name ?? ""]),
                       isPresented: Binding(get: { confirmForget != nil }, set: { if !$0 { confirmForget = nil } }),
                       message: "Its bots and conversations stay on that computer. You can pair again any time.") {
             // Taken now: the system dialog clears `confirmForget` before it runs the action.
@@ -73,7 +73,7 @@ struct ComputersView: View {
                 if let c = target { Task { await app.removeComputer(c.id) } }
             }]
         }
-        .confirmation("Revoke this iPhone's access to \(confirmRevoke?.name ?? "the computer")?",
+        .confirmation(L10n.fill(L10n.tr("Revoke this iPhone's access to {name}?"), ["name": confirmRevoke?.name ?? ""]),
                       isPresented: Binding(get: { confirmRevoke != nil }, set: { if !$0 { confirmRevoke = nil } }),
                       message: "You can ask for access again; the computer will show a new code to confirm.") {
             // Taken now: the system dialog clears `confirmRevoke` before it runs the action.
@@ -200,7 +200,7 @@ private struct ComputerRows: View {
             if let hosting = store.cloudHosting { CloudHostingLine(hosting) }
             connectionDetail
             if store.isUnreachable, let ask {
-                Button(accounts.pendingAccess[store.computer.id] == nil ? "Ask for access" : "Show code", action: ask)
+                Button(L10n.tr(accounts.pendingAccess[store.computer.id] == nil ? "Ask for access" : "Show code"), action: ask)
                     .buttonStyle(.secondary)
             }
         }
@@ -259,7 +259,7 @@ private struct ComputerRows: View {
     }
 
     private var connectionDetail: some View {
-        Text(L10n.tr(detail)).font(.footnote)
+        Text(detail).font(.footnote)
             .foregroundStyle(store.isUnreachable ? Palette.warning : Palette.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -268,10 +268,11 @@ private struct ComputerRows: View {
     private var showsNetwork: Bool { store.network?.hasContent == true }
 
     private var detail: String {
-        guard store.connection == .online else { return accounts.statusText(store) }
+        guard store.connection == .online else { return L10n.tr(accounts.statusText(store)) }
         let count = store.roster.count
-        let route = RelayCopy.detailSuffix(route: store.hostRoute, cloud: store.computer.cloud)
-        return "\(count) bot\(count == 1 ? "" : "s")\(route)"
+        let bots = L10n.fill(L10n.tr(count == 1 ? "1 bot" : "{count} bots"), ["count": "\(count)"])
+        let route = store.hostRoute.map { L10n.tr(RelayCopy.routeLabel($0, cloud: store.computer.cloud)) }
+        return [bots, route].compactMap(\.self).joined(separator: " · ")
     }
 }
 
@@ -333,7 +334,7 @@ private struct SwatchPanel: View {
                         }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(swatch.label)
+                .accessibilityLabel(L10n.tr(swatch.label))
                 .accessibilityAddTraits(selected == swatch.id ? .isSelected : [])
             }
         }
@@ -395,20 +396,12 @@ private struct ComputerNotificationsRow: View {
             // one that said it has none gets the switch, since it ignores the level.
             if allowed == true, store.hello?.notificationLevels == true || (store.hello == nil && !level.fitsSwitch) {
                 VStack(alignment: .leading, spacing: Space.s4) {
-                    let picker = ChoicePicker(selection: Binding(get: { level }, set: { app.setNotificationLevel(store.computer.id, $0) }),
-                                              options: NotificationLevel.allCases.map { ($0, $0.label) }, detail: \.detail)
-                        .accessibilityIdentifier("computer.notificationLevel")
-                    // A long level name doesn't fit beside the title: the menu moves under it rather than breaking the word.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: Space.s12) {
-                            RowLabel("Push notifications", systemImage: "bell").fixedSize()
-                            Spacer(minLength: 0)
-                            picker.fixedSize()
-                        }
-                        VStack(alignment: .trailing, spacing: Space.s8) {
-                            RowLabel("Push notifications", systemImage: "bell").frame(maxWidth: .infinity, alignment: .leading)
-                            picker
-                        }
+                    WordsRow {
+                        RowLabel("Push notifications", systemImage: "bell")
+                    } beside: {
+                        ChoicePicker(selection: Binding(get: { level }, set: { app.setNotificationLevel(store.computer.id, $0) }),
+                                     options: NotificationLevel.allCases.map { ($0, $0.label) }, detail: \.detail)
+                            .accessibilityIdentifier("computer.notificationLevel")
                     }
                     Text(L10n.tr(level.detail))
                         .font(.footnote)

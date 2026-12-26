@@ -107,7 +107,7 @@ test('titles and a copied workflow get new ids', () => {
   const joined = splitJoinedInputs('Input 1:\nfirst\n\nInput 2:\nsecond')
   assert.deepEqual(joined, [{ label: 'Input 1', body: 'first' }, { label: 'Input 2', body: 'second' }])
   assert.equal(nodeTitle(node('p', 'prompt', { text: '' })), 'Prompt')
-  assert.equal(copyTitle('Weekly'), 'Copy of Weekly')
+  assert.equal(copyTitle('Copy of {title}', 'Weekly'), 'Copy of Weekly')
   const original = graph([makeNode('trigger', { x: 80, y: 80 })])
   const copy = cloneGraphNewIds(original, () => 'new')
   assert.notEqual(copy.nodes[0]?.id, original.nodes[0]?.id)

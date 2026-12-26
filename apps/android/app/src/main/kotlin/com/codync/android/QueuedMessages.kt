@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +65,7 @@ internal val AppState.supportsQueueActions: Boolean
     AnimatedVisibility(entries.isNotEmpty(), modifier, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
         // A long queue scrolls, so every row stays in reach and the chat keeps its room.
-        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).animateContentSize(Motion.layoutSize),
+        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface).keepsTaps().animateContentSize(Motion.layoutSize),
             horizontalAlignment = Alignment.CenterHorizontally) {
             if (scroll.canScrollForward || scroll.canScrollBackward) {
                 val count = "${tr("Queued")} · ${shown.size}"

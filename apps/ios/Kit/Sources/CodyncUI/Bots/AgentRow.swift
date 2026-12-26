@@ -25,7 +25,7 @@ struct AgentRow: View {
                         HStack(spacing: Space.s8) {
                             name.lineLimit(1)
                             Spacer(minLength: 0)
-                            standing
+                            standing.lineLimit(1)
                         }
                         HStack(spacing: Space.s4) {
                             if let account = agent.seat.account {
@@ -80,9 +80,8 @@ struct AgentRow: View {
                 .padding(.horizontal, Space.s8)
                 .padding(.vertical, Space.s2)
                 .background(Palette.bubbleUser, in: Capsule())
-                .fixedSize()
         } else if let rest = agent.rest {
-            Text(verbatim: rest).font(.caption).foregroundStyle(Palette.tertiary).fixedSize()
+            Text(verbatim: rest).font(.caption).foregroundStyle(Palette.tertiary)
         }
     }
 }

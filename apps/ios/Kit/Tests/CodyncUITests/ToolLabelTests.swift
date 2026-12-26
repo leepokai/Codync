@@ -18,6 +18,13 @@ import Testing
         #expect(params.map(\.value) == ["3", #"["a"]"#, "Fix login"])
     }
 
+    /// An approval card's whole arguments, and none when its command says it all.
+    @Test func aCardsWholeArgumentsComeBeforeTheShortenedOnes() throws {
+        let whole = try decode(#"{"input":{"body":"cut…"},"arguments":{"body":"all of it"}}"#)
+        #expect(whole.toolParams?.map(\.value) == ["all of it"])
+        #expect(try decode(#"{"input":{"command":"ls"},"arguments":{}}"#).toolParams == nil)
+    }
+
     @Test func aLabelFromANewerHostStillDecodes() throws {
         let d = try decode(#"{"tool":{"title":"Brand new","icon":"hologram","extra":1},"input":"not an object"}"#)
         #expect(d.tool?.server == "")

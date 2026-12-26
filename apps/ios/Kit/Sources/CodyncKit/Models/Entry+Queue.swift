@@ -4,7 +4,7 @@ public extension Entry {
     /// A message of the user's waiting behind the bot's work: the computer hasn't given it to the agent yet.
     var isQueued: Bool { kind == "user" && data.status == "queued" }
 
-    /// Whether the views list it: not a message taken back (`unqueue`), nor an option pressed on a choice card that the
+    /// Whether the views list it: not a message taken back (`unqueue`) or a capsule that moved, nor an option pressed on a choice card that the
     /// agent hasn't read yet, which only its card shows (`answerWaits`).
     var isShown: Bool { data.removed != true && !(isQueued && data.from == "decision") }
 }

@@ -4,6 +4,7 @@
 
 use super::config::{self, Config};
 use super::launch::{self, Start};
+use super::launch_files::{self, Files};
 use super::process::{Out, Process, Refused};
 use super::{Reader, tool_call};
 use crate::acp::{AUTH_REQUIRED, NO_ANSWER};
@@ -39,11 +40,11 @@ const START_FAILURE_WAIT: Duration = Duration::from_secs(2);
 pub enum Tasks {
     #[default]
     None,
-    /// The turns it begins by itself (`async_task_*` of that kind): a prompt ends with its own turn, and one of
-    /// Claude Code's own that follows is a task of its own.
+    /// The work it runs in the background and the turns it begins by itself (`async_task_*`): a prompt ends with its
+    /// own turn, and one of Claude Code's own that follows is a task of its own.
     OwnTurns,
-    /// Those and the work it runs in the background: a prompt goes on with the turn Claude Code owes for work that
-    /// ended unheard.
+    /// The same, but a prompt goes on with the turn Claude Code owes for work that ended unheard, and what a subagent
+    /// it left running says is a turn of its own.
     All,
 }
 
@@ -84,6 +85,8 @@ struct Turn {
 struct Waiting {
     /// The prompt's message.
     message: String,
+    /// It asks for a compaction Claude Code hasn't begun: a turn of its own that it owed goes first.
+    compacts: bool,
     answer: oneshot::Sender<Ended>,
 }
 
@@ -132,6 +135,14 @@ impl Turn {
         id
     }
 
+    /// At a `result` [`take_waiting`](Self::take_waiting) left the prompt waiting at: the turn that ended was one Claude
+    /// Code began by itself as the prompt was sent, when its words passed for the prompt's answer. Its task's id, unless
+    /// it was told as it began.
+    fn untold_own(&mut self) -> Option<String> {
+        let unread = self.waiting.as_ref().is_some_and(|w| self.unread.contains(&w.message));
+        (unread && self.own.is_none()).then(|| self.begin_own())
+    }
+
     /// The turn of its own Claude Code owes for background work that ended unheard: the one that ran goes on, or a
     /// new one begins.
     fn owe_own(&mut self) -> Owed {
@@ -168,7 +179,11 @@ impl Session {
         let cwd = params["cwd"].as_str().map(PathBuf::from).ok_or_else(|| RpcError::new(INVALID_PARAMS, "no cwd"))?;
         let env = launch::env(params);
         let bypass = bypass_allowed(&env);
-        let (process, mut rx) = Process::spawn(bin, &launch::args(id, start, params, bypass), &env, &cwd)?;
+        let mut args = launch::args(id, start, params, bypass);
+        let (files, named) = Files::write(&launch_files::dir(), id, &launch::files(params, bypass))
+            .map_err(|e| RpcError::kind("launch_files", format!("Claude Code didn't start: {e:#}")))?;
+        args.extend(named);
+        let (process, mut rx) = Process::spawn(bin, &args, files, &env, &cwd).map_err(not_started)?;
         let init = match process.control(json!({"subtype": "initialize"})).await {
             Ok(init) => init,
             Err(e) => {
@@ -219,7 +234,7 @@ impl Session {
     /// Runs one turn on `prompt` (ACP content blocks) and answers as `session/prompt` does.
     pub async fn prompt(&self, prompt: &Value) -> Result<Value, RpcError> {
         if self.ended.load(Ordering::Acquire) {
-            return Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended"));
+            return Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended."));
         }
         let uuid = uuid::Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
@@ -230,7 +245,8 @@ impl Session {
             if turn.early_cancel.take().is_some_and(|at| at.elapsed() < CANCEL_CROSSING) {
                 return Ok(json!({"stopReason": "cancelled"}));
             }
-            turn.waiting = Some(Waiting { message: uuid.clone(), answer: tx });
+            let compacts = crate::compaction::asked(prompt);
+            turn.waiting = Some(Waiting { message: uuid.clone(), compacts, answer: tx });
             turn.cancelled = false;
             turn.unread.insert(uuid.clone());
             if let Err(e) = self.process.send_user(&uuid, super::prompt::content(prompt)).await {
@@ -244,7 +260,7 @@ impl Session {
             Ok(Ended::Exited(why)) => {
                 Err(RpcError::new(INTERNAL_ERROR, format!("The Claude Code session has ended: {why}")))
             }
-            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended")),
+            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended.")),
         }
     }
 
@@ -388,18 +404,23 @@ impl Session {
             }
             return;
         }
-        // What a subagent it left running says is no turn of Claude Code's own, whose end would never come.
-        let own_words = self.tasks == Tasks::All || line["parent_tool_use_id"].is_null();
-        if own_words && matches!(line["type"].as_str(), Some("assistant" | "stream_event")) {
-            self.own_turn_began().await;
+        // What a `/` command prints is no answer of the model's.
+        if matches!(line["type"].as_str(), Some("assistant" | "stream_event")) && line["local_command_source"].is_null()
+        {
+            self.spoke(&line).await;
         }
         let mode = line["permissionMode"].as_str().map(str::to_owned);
         let record = reader.read(line);
         for event in record.events {
             match event {
                 Event::TurnEnded(end) => self.turn_ended(end, &record.native, reader.take_unheard()).await,
-                Event::Task(_) if self.tasks != Tasks::All => {}
+                Event::Task(task) => self.report(task).await,
                 event => {
+                    if matches!(event, Event::Compaction(_))
+                        && let Some(waiting) = &mut self.turn.lock().await.waiting
+                    {
+                        waiting.compacts = false;
+                    }
                     if let Some(update) = to_acp::update(&event) {
                         self.send(update).await;
                     }
@@ -411,11 +432,17 @@ impl Session {
         }
     }
 
-    /// Claude Code is working with no prompt waiting: a turn it began by itself, reported as a task.
-    async fn own_turn_began(&self) {
+    /// `line` is a model's: with no prompt it can belong to, Claude Code began a turn by itself, reported as a task.
+    async fn spoke(&self, line: &Value) {
+        let subagent = !line["parent_tool_use_id"].is_null();
+        // In a chat, what a subagent it left running says is no turn of Claude Code's own, whose end would never come.
+        if subagent && self.tasks != Tasks::All {
+            return;
+        }
         let id = {
             let mut turn = self.turn.lock().await;
-            if turn.waiting.is_some() || turn.own.is_some() {
+            let prompted = turn.waiting.as_ref().is_some_and(|w| subagent || !w.compacts);
+            if prompted || turn.own.is_some() {
                 turn.owed = None;
                 return;
             }
@@ -432,12 +459,17 @@ impl Session {
     async fn turn_ended(self: &Arc<Self>, end: TurnEnd, result: &Value, unheard: bool) {
         self.fast_mode_reported(result).await;
         let unheard_done = unheard && self.tasks == Tasks::All && end.outcome == TurnOutcome::Completed;
-        let (waiting, own, owed) = {
+        let (waiting, untold, own, owed) = {
             let mut turn = self.turn.lock().await;
             let waiting = turn.take_waiting();
+            let untold = turn.untold_own();
             let goes_on = unheard_done && waiting.as_ref().is_none_or(|(_, cancelled)| !cancelled);
-            if goes_on { (waiting, None, Some(turn.owe_own())) } else { (waiting, turn.own.take(), None) }
+            let (own, owed) = if goes_on { (None, Some(turn.owe_own())) } else { (turn.own.take(), None) };
+            (waiting, untold, own, owed)
         };
+        if let Some(id) = untold {
+            self.task(id, own_turn_started()).await;
+        }
         if let Some(id) = own {
             let ended = if end.outcome == TurnOutcome::Failed { TaskEnd::Failed } else { TaskEnd::Completed };
             // Why it failed, as a prompt's answer says it: the host moves to another agent on it.
@@ -484,11 +516,8 @@ impl Session {
             let error = Some(json!({"code": -32603, "message": "Claude Code exited"}));
             self.report(Task { id, change: TaskChange::Ended(TaskEnd::Failed), error }).await;
         }
-        let lost = reader.lose_running();
-        if self.tasks == Tasks::All {
-            for id in lost {
-                self.task(id, TaskChange::Ended(TaskEnd::Lost)).await;
-            }
+        for id in reader.lose_running() {
+            self.task(id, TaskChange::Ended(TaskEnd::Lost)).await;
         }
     }
 
@@ -544,6 +573,7 @@ impl Session {
         let answer = match request["subtype"].as_str() {
             Some("can_use_tool") => self.permission(request).await,
             Some("elicitation") => self.elicitation(request).await,
+            // interface-text-ok: Claude Code reads it
             other => Err(format!("{} is not supported", other.unwrap_or("this request"))),
         };
         if let Err(e) = self.process.answer(request_id, answer).await {
@@ -722,6 +752,19 @@ async fn start_error(start: Start<'_>, id: &str, e: &anyhow::Error, rx: &mut mps
     RpcError::new(INTERNAL_ERROR, format!("Claude Code didn't start: {e:#}"))
 }
 
+/// The answer to a session whose Claude Code the system didn't start: its own category when the command line is what it
+/// refused (a line break in an argument to a `.cmd`, or more than it takes), which no user can fix.
+fn not_started(e: anyhow::Error) -> RpcError {
+    use std::io::ErrorKind::{ArgumentListTooLong, InvalidFilename, InvalidInput};
+    match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
+        // `InvalidFilename` is what Windows answers to a command line past its limit.
+        Some(ArgumentListTooLong | InvalidFilename | InvalidInput) => {
+            RpcError::kind("launch_arguments", format!("Claude Code didn't start: {e:#}"))
+        }
+        _ => e.into(),
+    }
+}
+
 /// The `/` commands Claude Code's `initialize` answer lists, as `available_commands_update`.
 fn commands(init: &Value) -> Value {
     let listed: Vec<Value> = init["commands"]
@@ -762,6 +805,7 @@ fn permission_options(tool: &str, request: &Value) -> Vec<Value> {
 }
 
 /// Claude Code's answer to `can_use_tool` for the option picked (`None`: the request was cancelled).
+// interface-text-ok: Claude Code reads it
 fn permission_answer(picked: Option<&str>, input: &Value, request: &Value) -> Value {
     let allow = |updates: Option<Value>| {
         let mut answer = json!({"behavior": "allow", "updatedInput": input});
@@ -787,10 +831,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_command_line_the_system_refused_has_a_category_of_its_own() {
+        let kind = |error: std::io::Error| {
+            not_started(anyhow::Error::from(error).context("starting claude.cmd")).data.map(|d| d["errorKind"].clone())
+        };
+        let batch = std::io::Error::new(std::io::ErrorKind::InvalidInput, "batch file arguments are invalid");
+        assert_eq!(kind(batch), Some(json!("launch_arguments")));
+        assert_eq!(kind(std::io::ErrorKind::ArgumentListTooLong.into()), Some(json!("launch_arguments")));
+        // What Windows answers to a command line past its limit (ERROR_FILENAME_EXCED_RANGE).
+        #[cfg(windows)]
+        assert_eq!(kind(std::io::Error::from_raw_os_error(206)), Some(json!("launch_arguments")));
+        assert_eq!(kind(std::io::ErrorKind::NotFound.into()), None);
+    }
+
+    #[test]
     fn a_cancelled_turn_ends_at_its_result_with_messages_claude_code_never_read() {
         let mut turn = Turn::default();
         let (tx, _rx) = oneshot::channel();
-        turn.waiting = Some(Waiting { message: "prompt".to_owned(), answer: tx });
+        turn.waiting = Some(Waiting { message: "prompt".to_owned(), compacts: false, answer: tx });
         turn.unread.extend(["prompt".to_owned(), "steered".to_owned()]);
         assert!(turn.take_waiting().is_none(), "an unread message is still part of the turn");
         turn.cancelled = true;
@@ -803,7 +861,7 @@ mod tests {
     fn an_interrupt_that_dequeued_the_prompts_message_ends_its_wait() {
         let mut turn = Turn::default();
         let (tx, _rx) = oneshot::channel();
-        turn.waiting = Some(Waiting { message: "m1".to_owned(), answer: tx });
+        turn.waiting = Some(Waiting { message: "m1".to_owned(), compacts: false, answer: tx });
         turn.unread.insert("m1".to_owned());
         turn.cancelled = true;
         assert!(turn.take_dequeued(&json!({})).is_none(), "a running turn ends at its result");

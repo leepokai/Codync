@@ -8,13 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +28,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -45,6 +46,13 @@ import com.kyant.shapes.RoundedRectangle
         content()
     }
 }
+
+/** A row's label, then the ⓘ that says more about it, which keeps its place beside a label of several lines. */
+@Composable internal fun RowScope.LabelWithInfo(label: String, about: String, gap: Dp = Space.s4, open: () -> Unit) =
+    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+        Text(label, Modifier.weight(1f, fill = false), style = Type.body, color = Palette.text)
+        IconButton(about, "info.circle", action = open)
+    }
 
 /** A rounded input box (`fieldBox`): a plain field on the ground color, or on the card color in an outlined card. */
 @Composable internal fun FieldBox(text: String, onChange: (String) -> Unit, prompt: String, minLines: Int = 1, maxLines: Int = 1,
@@ -72,12 +80,12 @@ import com.kyant.shapes.RoundedRectangle
 @Composable internal fun AvatarPicker(shape: String, color: String, chooseShape: (String) -> Unit, chooseColor: (String) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
         ChoiceGrid {
-            for (option in AvatarPalette.shapes) Box(Modifier.choice(option == shape, "$option shape") { chooseShape(option) }.ring(option == shape)) {
+            for (option in AvatarPalette.shapes) Box(Modifier.choice(option == shape, fill(tr("{shape} shape"), "shape" to tr(option))) { chooseShape(option) }.ring(option == shape)) {
                 CharacterAvatar(option, color, 40.dp)
             }
         }
         ChoiceGrid {
-            for ((id, hex) in AvatarPalette.colors) Box(Modifier.choice(id == color, id.replaceFirstChar(Char::uppercase)) { chooseColor(id) }.ring(id == color)) {
+            for ((id, hex) in AvatarPalette.colors) Box(Modifier.choice(id == color, tr(id.replaceFirstChar(Char::uppercase))) { chooseColor(id) }.ring(id == color)) {
                 Box(Modifier.size(28.dp).clip(Capsule()).background(Color(hex)))
             }
         }

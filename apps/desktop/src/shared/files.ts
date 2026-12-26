@@ -24,7 +24,7 @@ export async function readSharedFile(file: SharedFile, read: (offset: number) =>
     bytes.set(chunk, offset)
     offset += chunk.length
   } while (offset < file.size)
-  if ((await sha256Hex(bytes)) !== file.sha256) throw new Error('The file failed its integrity check')
+  if ((await sha256Hex(bytes)) !== file.sha256) throw new Error('The file integrity check failed. Retry the download.')
   return bytes
 }
 
@@ -36,6 +36,6 @@ export async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string>
 export function decodeFileChunk(chunk: { data: string; size: number }, size: number, offset: number): Uint8Array {
   if (chunk.size !== size || typeof chunk.data !== 'string' || chunk.data.length > Math.ceil(FILE_CHUNK_SIZE / 3) * 4) throw new Error('Invalid download response')
   const bytes = Uint8Array.from(atob(chunk.data), (v) => v.charCodeAt(0))
-  if (bytes.length !== Math.min(FILE_CHUNK_SIZE, size - offset)) throw new Error('Download was truncated or changed')
+  if (bytes.length !== Math.min(FILE_CHUNK_SIZE, size - offset)) throw new Error('The download was truncated or changed. Retry the download.')
   return bytes
 }

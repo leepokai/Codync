@@ -1,12 +1,17 @@
 /* The Extensions sheet's layout: the section chips and one section, whose list scrolls. */
-/* Header, search and chips stay put, one section fills the rest. */
+/* Header, search and chips stay put, one section fills the rest; in a window too low for that, all of it scrolls. */
 .market-frame {
+  --edge-gap: var(--space-20);
+  --edge-end: var(--space-20);
   height: 100%;
-  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-20);
   padding: var(--space-32) var(--space-32) var(--space-20);
+}
+.market-frame > * {
+  flex: none;
 }
 .market-tabs {
   display: flex;
@@ -20,7 +25,6 @@
   background: var(--bubble-agent);
   color: var(--text);
   font-size: var(--text-body);
-  white-space: nowrap;
   transition: background-color var(--hover), color var(--hover), transform var(--press);
 }
 .market-tab:active {
@@ -30,10 +34,10 @@
   background: var(--text);
   color: var(--background);
 }
-.market-panel {
-  flex: 1;
+.market-frame > .market-panel {
+  flex: 1 0 0;
   min-width: 0;
-  min-height: 0;
+  min-height: calc(200px * var(--scale));
   display: flex;
   flex-direction: column;
   gap: var(--space-12);

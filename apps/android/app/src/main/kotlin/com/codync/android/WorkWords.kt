@@ -2,6 +2,7 @@ package com.codync.android
 
 import com.codync.android.core.Bot
 import com.codync.android.core.GroupTask
+import com.codync.android.core.GroupTaskStatus
 import com.codync.android.core.SourceKind
 import com.codync.android.core.GroupChat
 import com.codync.android.core.ThreadAwaiting
@@ -53,11 +54,12 @@ internal fun capsuleLabel(work: List<WorkTask>, tr: (String) -> String): Capsule
 /** What the capsule over a thread's composer says after `Background ·`, and since when (the oldest piece began). */
 internal data class BackgroundLabel(val text: String, val since: Long)
 
-/** The capsule while [task]'s thread's agent runs work in the background: what the one piece does, or the names of several; null while nothing runs there. */
-internal fun backgroundLabel(task: WorkTask): BackgroundLabel? {
+/** The capsule while [task]'s thread's agent runs work in the background: what the one piece does, or the names of several; null while nothing runs there.
+ *  Work its agent gives no name has the host's words for one. */
+internal fun backgroundLabel(task: WorkTask, tr: (String) -> String): BackgroundLabel? {
     val first = task.background.firstOrNull() ?: return null
-    val text = if (task.background.size == 1) listOfNotNull(first.name.takeIf(String::isNotEmpty), first.activity).joinToString(" · ")
-        else task.background.joinToString(", ") { it.name }
+    val text = if (task.background.size == 1) listOfNotNull(tr(first.name).takeIf(String::isNotEmpty), first.activity).joinToString(" · ")
+        else task.background.joinToString(", ") { tr(it.name) }
     return BackgroundLabel(text, first.startedAt)
 }
 
@@ -109,12 +111,13 @@ internal fun groupLine(task: WorkTask, tr: (String) -> String, bots: List<Bot> =
 }
 
 /** A member's line about its task in a group, as its bubble shows it: how the task stands (the template translated first,
- *  then the title, which is content), and what it reported under it. */
+ *  then the title, which is content), and under it what it reported, or the computer's words for why it didn't finish. */
 internal fun groupTaskLines(link: GroupTask, tr: (String) -> String): Pair<String, String?> =
-    fill(tr(link.status.template), "title" to link.title) to link.summary
+    fill(tr(link.status.template), "title" to link.title) to
+        if (link.status == GroupTaskStatus.Done) link.summary else link.summary?.let(tr)
 
 /** Why a waiting task waits; [clock] writes when one waiting for a limit to reset goes on. */
-internal fun waitText(task: WorkTask, tr: (String) -> String, clock: (Long) -> String = RelativeTime::clock): String {
+internal fun waitText(task: WorkTask, tr: (String) -> String, clock: (Long) -> String): String {
     if (task.cutIn) return tr("Was cut in on; starts again")
     val wait = task.wait ?: return tr(WorkStatus.Waiting.title)
     return when (wait.kind) {
@@ -156,11 +159,11 @@ internal fun phaseWords(task: WorkTask): String? = when (task.phase) {
     ThreadPhase.Turn, null -> null
 }
 
-/** A task's second line: why it waits, what its thread does, or how it ended (a failed or stopped one says why). */
-internal fun taskLine(task: WorkTask, tr: (String) -> String): String = when (task.status) {
-    WorkStatus.Waiting -> waitText(task, tr)
+/** A task's second line: why it waits ([waitText]), what its thread does, or how it ended (a failed or stopped one says why). */
+internal fun taskLine(task: WorkTask, tr: (String) -> String, clock: (Long) -> String): String = when (task.status) {
+    WorkStatus.Waiting -> waitText(task, tr, clock)
     WorkStatus.Working -> tr(phaseWords(task) ?: task.activity.ifEmpty { task.status.title })
-    WorkStatus.Failed, WorkStatus.Stopped -> task.result.ifEmpty { tr(task.status.title) }
+    WorkStatus.Failed, WorkStatus.Stopped -> tr(task.result.ifEmpty { task.status.title })
     WorkStatus.Done -> tr(if (task.planOpen) "Planning" else task.status.title)
     WorkStatus.NeedsYou -> tr(task.status.title)
 }

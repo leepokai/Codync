@@ -3,7 +3,6 @@ package com.codync.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +47,7 @@ internal fun CardRows.agentSettingsRows(state: AppState, store: AppStore, step: 
         var open by remember { mutableStateOf(false) }
         val shown = agentStepShown(state, store, step, bot, run?.fast == true, command?.command)
         val short = if (bot == null || away == null) null
-            else fallbackShort(away.login, bot.login, bot.model, bot.headRest(), away.headBack, tr("Default"), RelativeTime::clock)
+            else fallbackShort(away.login, bot.login, bot.model, bot.headRest(), away.headBack, tr("Default"), appFormat()::clock)
         val detail = short?.detail?.let { fill(tr(it.key), it.values) }
         Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
             // The line under it says why; the row keeps only when a usage limit resets, its own model's included.
@@ -68,7 +67,7 @@ internal fun CardRows.agentSettingsRows(state: AppState, store: AppStore, step: 
         }
     }
     if (run != null) row {
-        BesideOrUnder(start = { Text(tr("Permissions"), style = Type.body, color = Palette.text) }) {
+        WordsRow(words = { Text(tr("Permissions"), style = Type.body, color = Palette.text) }) {
             ModeMenu(run.mode, run.modes.modeCatalog, outlined = true, setMode = run.setMode)
         }
     }
@@ -77,8 +76,8 @@ internal fun CardRows.agentSettingsRows(state: AppState, store: AppStore, step: 
 /** Under the panel's settings: how to install the agent when it isn't, until when its login rests and, for an agent with a
  *  session to start anew ([startsAnew]: the chat's and the threads'), what changing the model does. */
 @Composable private fun agentNotes(state: AppState, login: Login, bot: Bot?, startsAnew: Boolean): List<Pair<String, Color>> = listOfNotNull(
-    agentBackends(state).firstOrNull { it.id == login.backend && !it.available }?.installHint?.takeIf(String::isNotBlank)?.let { it to Palette.warning },
-    bot?.restOf(login)?.let { tr(it.line(RelativeTime.clock(it.until))) to Palette.secondary },
+    agentBackends(state).firstOrNull { it.id == login.backend && !it.available }?.installHint?.takeIf(String::isNotBlank)?.let { tr(it) to Palette.warning },
+    bot?.restOf(login)?.let { tr(it.line(appFormat().clock(it.until))) to Palette.secondary },
     (tr("Changing the model starts a new agent session. Chat history is kept.") to Palette.secondary).takeIf { startsAnew },
 )
 
@@ -92,9 +91,9 @@ internal fun CardRows.agentSettingsRows(state: AppState, store: AppStore, step: 
         else fill(tr("Using {to}"), mapOf("to" to if (step.login != bot.login) name(step.login, step.agent == bot.backend)
             else step.model?.let { state.modelLists[modelListKey(step.agent, step.loginProfile)]?.chipName(it) ?: it } ?: default))
     // The phrase is translated before its names go in: a login profile named "Work while traveling" stays whole.
-    val sentence = bot.stepBannerPhrase(name, RelativeTime::clock, default = default)?.let { fill(tr(it.key), it.values) }.orEmpty()
+    val sentence = bot.stepBannerPhrase(name, appFormat()::clock, default = default)?.let { fill(tr(it.key), it.values) }.orEmpty()
     // In line with the agent's name, past its logo.
-    BesideOrUnder(Modifier.padding(start = Space.s24 + Space.s12), start = {
+    WordsRow(Modifier.padding(start = Space.s24 + Space.s12), gap = Space.s8, words = {
         Text(listOfNotNull(reason, detail).joinToString(" · "), Modifier.semantics { contentDescription = sentence },
             style = Type.footnote, color = Palette.secondary)
     }) {

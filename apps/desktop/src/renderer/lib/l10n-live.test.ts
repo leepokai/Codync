@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { trNow } from './tr-now.ts'
+import { languageName, trNow } from './tr-now.ts'
 import { fill } from '../../shared/fill.ts'
 import { stepBannerPhrase } from '../../shared/fallbacks.ts'
 import { normalizeBot } from '../../shared/models.ts'
@@ -80,4 +80,14 @@ test('the update card names its action in the saved language', () => {
   assert.equal(trNow('Update now'), 'Обновить сейчас')
   lang = 'en'
   assert.equal(trNow('Update now'), 'Update now')
+})
+
+test("a language on-device speech hears goes by its name, in either way it's saved", () => {
+  const names = (saved: string) => {
+    lang = saved
+    return ['zh-TW', 'zh_TW', 'ks-IN', 'mul-IN', 'not a language'].map(languageName)
+  }
+  assert.deepEqual(names('en'), ['Chinese (Taiwan)', 'Chinese (Taiwan)', 'Kashmiri (India)', 'Multiple languages (India)', 'not a language'])
+  assert.deepEqual(names('zh-Hant').slice(2, 4), ['喀什米爾文（印度）', '多種語言（印度）'])
+  lang = 'en'
 })

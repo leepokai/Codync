@@ -192,7 +192,7 @@ catch security risks on their own, so a risk you notice is handled before anythi
 - **Say it plainly.** Report what the risk was, who could have used it and how, and what you did, in words someone who
   isn't a security expert follows.
 - **Lint before prose.** When a scanner or lint rule could catch the same risk next time, add or tighten that rule in
-  the same change ([lint rules](clean-code.md#lint-rules)).
+  the same change ([lint rules](clean-code/lint-rules.md)).
 
 What counts: secrets or tokens that could reach git, logs, clients, analytics or the relay; workflows with write
 permissions, `secrets.*` or triggers (`pull_request_target`) they don't need, or unpinned actions; outside text

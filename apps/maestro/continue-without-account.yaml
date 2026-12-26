@@ -1,6 +1,6 @@
 # Going on without an account leads to pairing, directly (docs/plans/optional-sign-in.md).
 # Clearing the app's state keeps the iPhone's sign-in in the simulator's Keychain: tools/maestro-run.mjs empties it
-# first (`xcrun simctl keychain <device> reset`; docs/guides/test-stack/maestro/sign-in.md).
+# first (`xcrun simctl keychain <device> reset`; docs/guides/test-stack/maestro.md#sign-in-and-first-run-in-flows).
 appId: com.pokai.Codync.ios.dev
 tags:
   - smoke

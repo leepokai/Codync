@@ -233,6 +233,15 @@ impl Host {
         self.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot answers the new bot").to_owned()
     }
 
+    /// A bot running `tests/fixtures/team_agent.py` that can work at every level: its agent lists a mode for each.
+    pub async fn able_bot(&self, name: &str) -> String {
+        let bot = self.fixture_bot(name, "team_agent.py", "").await;
+        let modes = [json!({"id": "bypassPermissions", "name": "Bypass"}), json!({"id": "default", "name": "Default"})];
+        let listed = json!({"modes": {"currentModeId": "bypassPermissions", "availableModes": modes}});
+        std::fs::write(self.workspace(&bot).join("modes.json"), listed.to_string()).expect("write the agent's modes");
+        bot
+    }
+
     /// The bot every new host makes by itself, put on `tests/fixtures/<fixture>` with `args`. A test whose host keeps its
     /// own clock (`CODYNC_BUILT_IN_SCHEDULES=on`) does this first, or that bot's check-in could start a real agent.
     pub async fn scripted_lead(&self, fixture: &str, args: &str) -> String {
@@ -250,7 +259,16 @@ impl Host {
         lead
     }
 
-    /// Sends `text` and waits for the bot's reply.
+    /// Waits until a task in `bot`'s box is as `is` says (`what`, in words).
+    pub async fn task(&self, bot: &str, what: &str, is: impl Fn(&Value) -> bool) {
+        super::eventually(what, Duration::from_secs(30), async || {
+            super::bot(&self.snapshot().await, bot)["work"].as_array().is_some_and(|tasks| tasks.iter().any(&is))
+        })
+        .await;
+    }
+
+    /// Sends `text` and waits for the bot's reply, and for its turn to be over: the reply shows a little before the
+    /// turn's end is saved, and a host stopped in between resumes the turn.
     pub async fn reply(&self, bot: &str, text: &str) {
         let finals = |history: &Value| {
             history["entries"]
@@ -266,7 +284,7 @@ impl Host {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             let history = self.call("history", json!({"botId": bot})).await;
-            if finals(&history) > before {
+            if finals(&history) > before && super::bot(&self.snapshot().await, bot)["status"] != "working" {
                 return;
             }
             assert!(Instant::now() < deadline, "{bot} didn't answer {text:?}: {history}");
@@ -281,11 +299,7 @@ impl Host {
 
     /// The JSON lines a fixture agent logged to `file` in a bot's workspace (none before it started).
     pub fn log(&self, bot: &str, file: &str) -> Vec<Value> {
-        let log = std::fs::read_to_string(self.workspace(bot).join(file));
-        log.unwrap_or_default()
-            .lines()
-            .map(|l| serde_json::from_str::<Value>(l).expect("a fixture agent logs JSON lines"))
-            .collect()
+        super::json_lines(&self.workspace(bot).join(file))
     }
 
     /// The requests a fixture agent (`instructions_agent.py`, `steer_agent.py`) logged in a bot's workspace.

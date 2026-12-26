@@ -52,10 +52,10 @@ async fn register(endpoint: &str, redirect_uris: &[String]) -> Result<Registrati
         |r| format!("{status}: {}", r.chars().take(REASON_MAX).collect::<String>()),
     );
     if !status.is_client_error() {
-        bail!("couldn't register the sign-in ({reason})");
+        bail!("The server couldn't register the sign-in ({reason}).");
     }
     if !about_redirect {
-        bail!("refused the registration ({reason})");
+        bail!("The server refused the registration ({reason}).");
     }
     Ok(Registration::RedirectRefused(reason))
 }
@@ -79,12 +79,12 @@ pub(super) async fn register_client(
                 );
             }
             if wanted.len() == 1 {
-                bail!("refused the registration ({first})");
+                bail!("The server refused the registration ({first}).");
             }
             match register(endpoint, std::slice::from_ref(&loopback)).await? {
                 Registration::Client(id, secret) => (id, secret, vec![loopback]),
                 Registration::RedirectRefused(second) => {
-                    bail!("refused the registration ({first}); with only the loopback redirect URI: {second}")
+                    bail!("The server refused the registration ({first}; with only the loopback address: {second}).")
                 }
             }
         }

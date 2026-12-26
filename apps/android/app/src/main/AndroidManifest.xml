@@ -45,15 +45,15 @@
         </service>
         <service android:name=".VoiceService" android:exported="false"
             android:foregroundServiceType="microphone|mediaPlayback" android:stopWithTask="false" />
-        <receiver android:name=".BotsWidgetReceiver" android:exported="true" android:label="Bots">
+        <receiver android:name=".BotsWidgetReceiver" android:exported="true" android:label="@string/bots">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_bots" />
         </receiver>
-        <receiver android:name=".TeamWidgetReceiver" android:exported="true" android:label="Team">
+        <receiver android:name=".TeamWidgetReceiver" android:exported="true" android:label="@string/team">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_team" />
         </receiver>
-        <receiver android:name=".ProviderWidgetReceiver" android:exported="true" android:label="Provider usage">
+        <receiver android:name=".ProviderWidgetReceiver" android:exported="true" android:label="@string/provider_usage">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_provider" />
         </receiver>
@@ -66,11 +66,11 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_codex" />
         </receiver>
-        <receiver android:name=".UsageWidgetReceiver" android:exported="true" android:label="Usage limits">
+        <receiver android:name=".UsageWidgetReceiver" android:exported="true" android:label="@string/usage_limits">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_usage" />
         </receiver>
-        <service android:name=".LeadBotTile" android:exported="true" android:label="Bots"
+        <service android:name=".LeadBotTile" android:exported="true" android:label="@string/bots"
             android:icon="@drawable/sf_ellipsis_bubble_fill" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>

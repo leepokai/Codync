@@ -1,6 +1,7 @@
 ---
-description: Read when a test needs an agent the host knows by name, for its sheet, sign-in or login profiles.
+description: Read before you test a screen that needs a coding agent, or when a run fails because it refused to download a real one.
 ---
+
 # Stand-in agents
 
 Some screens need an agent the host knows by name: an agent's sheet in Extensions, its sign-in terminal, its [login profiles](../../features/login-profiles.md). A scripted agent on a custom command (the `echoBot` kind) can't reach them, and the real agents on the computer must not be signed in and out by a test: repeated automated sign-ins can get an account banned by its provider. So an e2e sandbox runs stand-ins of real agents' CLIs.
@@ -15,5 +16,39 @@ The one stand-in kept there is `host/tests/fixtures/bin/devin`, for the Devin CL
 
 | When you | Read |
 |---|---|
-| Need which specs and flows run on one, or bring their own | [What runs on them](stand-ins/specs.md) |
-| See a run fail for a refused real agent | [No real agent downloads](stand-ins/no-downloads.md) |
+| Need which specs and flows run on one, or bring their own | [What runs on them](#what-runs-on-the-stand-in-agents) |
+| See a run fail for a refused real agent | [No real agent downloads](#no-real-agent-downloads), [no message to one installed](#no-message-to-an-installed-agent) |
+
+## What runs on the stand-in agents
+
+**What runs on it.** `e2e/login-profiles.spec.ts` (with `fallback-resend.spec.ts` and `agent-switch-sign-in.spec.ts`, through `signedInAccount` and `finishStandInSignIn`), in the whole suite every time: Add account opens the sign-in terminal and leaving it signs nothing in; the row's Sign in finishes the sign-in and the row reads Signed in; a bot on the login profile answers from it; the bot's settings move it back to the default login and its fallbacks follow; an API key login profile gets its keys from its sign-in card and its key form; and each login profile is removed once no bot uses it; a bot moved off a signed-out login profile from its model chip has its sign-in card cancelled.
+
+`e2e/many-models.spec.ts` gives a login profile 1,200 models: the model panel lists them all, and one whose settings weren't read in time is picked and answers.
+
+`e2e/model-providers.spec.ts` has an API key login profile list models of two providers (`STAND_IN_PROVIDERS`): each provider heads its own, and the chip names the provider only where the name alone doesn't tell.
+
+A spec that needs a stand-in asks for it with `standInAgent` (`e2e/sandbox.ts`), which skips the spec on Windows (`NO_STAND_INS`), and elsewhere checks the agent's `path` in `hello` is the script and fails with the command to start the sandbox when it isn't.
+
+**Stand-ins a spec brings.** Two specs write a stand-in of their own into `host/tests/fixtures/bin` and remove it when they end: `e2e/folder-trust.spec.ts` a `cursor-agent` (`host/tests/fixtures/trust_agent.py`; `apps/maestro/folder-trust-setup.mjs` does the same for the phones' flow), and `e2e/side-question-turbo.spec.ts` an `agy` (`host/tests/fixtures/turbo_agent.py`), on which an Antigravity bot's `/side` question asks nothing in Turbo and asks on a card in Default. The second waits until the host finds its `agy` before it makes a bot, and skips where the OS sandbox can't hold the agent.
+
+**Phones.** A phone paired with a `--cdp` sandbox (as `after-code-change` pairs them) sees the stand-in Devin as installed too. The Maestro flow `apps/maestro/login-profiles.yaml` (tag `agents`) gives each phone an agent whose accounts sign in in a terminal: the iPhone the first in the host's list, which is a real agent on the computer (Claude Code when it is installed), and Android the last, which in such a sandbox is the stand-in Devin. The flow adds its login profiles through the host API and never opens a sign-in, so neither half signs an account in; the iPhone's half still runs on the real agent's CLI.
+
+**Not on a stand-in.** `e2e/usage-logins.spec.ts` (the limits per login) runs the computer's real Claude Code, and skips itself without it: the host reads the default login's limits with `claude -p /usage`, and runs the CLI's own checks on an empty throwaway login profile, which the spec marks signed in through the host's store. It never opens a sign-in.
+
+## No real agent downloads
+
+**No real agent downloads.** A `--cdp` sandbox's host refuses every real agent's registry build (Download, npm or uvx) and install script (`CODYNC_REFUSE_REAL_AGENTS`, set by `dev.mjs` to `refused-real-agents.log` in the sandbox folder; `host/crates/agent/src/real_agents.rs`): a build counts as not on the computer, and starting one fails with an error naming the agent and is noted in that file. The host waits for the append to finish before returning the refusal so the reporter can read it immediately. A log error warns and still blocks the install.
+
+The run's reporter (`e2e/real-agent-guard.ts`) then fails the whole run, naming each spec and agent (`e2e/thread-settings.spec.ts:8 › …: kimi-code registry build`), even when the spec itself passed.
+
+A spec that needs an agent Codync knows by name (Kimi Code's sign-in card, a Factory Droid fallback) gives its bot a scripted agent's command (`fixtureCommand`) or a stand-in: a bot with its own command runs that, and a new bot's sign-in check never starts the agent's CLI or downloads its build ([agent sign-in](../../features/connector-credentials.md)).
+
+CI's desktop sandboxes refuse too, and its phones' host (`tools/ci-e2e-host.sh`) runs on a runner with no agent to refuse; the [upstream agents](upstream-agents.md) check starts its own hosts, without the variable, and installs what it runs.
+
+## No message to an installed agent
+
+A `--cdp` sandbox's host starts no agent CLI installed on the computer to work on anything: a bot's or thread's turn, a side question, a background job (naming, dreaming). Only a bot's own command and the stand-ins in `CODYNC_PATH_FIRST`'s folders start (`real_agents::check_cli`, asked by `resolve_candidate` in `host/src/agent/bot/launch.rs`, which every one of those goes through). It reads the command about to run, not where the host looked the CLI up, so a stale lookup can't send a test's words to the account a person is signed in to. A refusal is an error in the bot's chat, a line `<agent> installed CLI` in `refused-real-agents.log`, and a failed run. `host/tests/stand_in_agents_e2e.rs` checks it. A CI runner has no agents installed, so there such a spec sees an agent that isn't set up instead: this fails only where there is one.
+
+So a spec or flow whose bot gets a message gives it a scripted agent's command or a stand-in. A thread without a bot names its agent and has no command, so it runs on the stand-in Devin (`apps/maestro/thread-own-folder.js`). The checks that give an agent nothing to do still start the installed CLI: a chat has the installed CLI read the model list ([what a real agent on a test host reaches](real-agents.md#what-a-real-agent-on-a-test-host-reaches)).
+
+**The phones' flows.** `tools/maestro-run.mjs` starts no flow on a sandbox without `--cdp`, whose host would send the flow's messages to the real accounts. On a `--cdp` one it fails the run when the host refused an agent, naming the flow, even when every flow passed, since many never look at the answer (`tools/maestro-real-agents.mjs`); the runs after it still go, and the command exits non-zero at the end. `--results` still notes such a flow as passed. A refusal goes to the flow that ends next, so with two phones on one host it can be the other phone's. A refused Install doesn't count: `agent-install.yaml` taps one. A bare `maestro test` checks neither. On a CI runner, with no agent installed, only a flow that waits for its bot's answer fails.

@@ -23,9 +23,22 @@ export function mustBeOurs(phone, device) {
   if (!isOurs(phone, device)) throw new Error(`${device} isn't a worktree ${phone.kind} (${phone.prefix}<name>).`)
 }
 
+/** Boots the phone when it is this computer's turn: a boot is heavy, a phone that runs already isn't. */
+async function boot(phone, device, options) {
+  if (phone.serialOf(device)) return phone.start(device, options)
+  // Only here, for no other command needs the queue's database.
+  const { takeHeavyTurn } = await import('./work-queue.mjs')
+  const turn = await takeHeavyTurn(`the boot of ${device}`)
+  try {
+    return await phone.start(device, options)
+  } finally {
+    turn.leave()
+  }
+}
+
 async function answer(phone, command, device, options) {
   switch (command) {
-    case 'start': return phone.start(device, options)
+    case 'start': return boot(phone, device, options)
     case 'serial': return phone.serialOf(device) ?? ''
     case 'stop': return await phone.stop(device) ? `stopped ${device}` : `${device} isn't running`
     case 'delete': return await phone.remove(device) ? `deleted ${device}` : `no ${device}`

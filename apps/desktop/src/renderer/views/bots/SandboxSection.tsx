@@ -25,7 +25,7 @@ export function SandboxSection({ bot, sandbox }: { bot: Bot; sandbox: BotSandbox
     if (online) store.refreshBotSandbox(bot)
     // Not for each new `bot`, which every answer is.
   }, [store, online, bot.id, bot.backend, bot.mode, bot.loginProfile])
-  const phrase = ({ text, values }: Phrase) => (values ? fill(tr(text), values) : tr(text))
+  const phrase = ({ text, values }: Phrase) => tr(values ? fill(text, values) : text)
   return (
     <CardSection title={<HStack gap={6}>{tr('Sandbox')}<BetaTag /></HStack>} fold="bot.sandbox">
       <VStack gap={10}>
@@ -81,9 +81,9 @@ function FolderRow({ folder, saving, onRemove }: { folder: SandboxFolder; saving
   return (
     <HStack gap={8} className="fade-in">
       <IconSlot width={18} tone="secondary"><Icon name="folder" size={14} /></IconSlot>
-      <VStack gap={2} align="flex-start" grow shrink>
+      <VStack gap={2} align="flex-start" grow>
         <Text truncate>{folder.kind === 'own' ? tr("Bot's folder") : lastPathComponent(folder.path)}</Text>
-        <Text size="caption" tone="secondary" truncate title={folder.path}>{folder.path}</Text>
+        <Text size="caption" tone="secondary" truncate>{folder.path}</Text>
         {folder.refused ? <Text size="caption" tone="attention">{tr(folder.refused)}</Text> : null}
       </VStack>
       {folder.kind === 'added'
@@ -161,7 +161,7 @@ function TypedList({ title, add, remove, icon, items, saving, placeholder, hint,
       {items.map((it) => (
         <HStack key={it} gap={8} className="fade-in">
           <IconSlot width={18} tone="secondary"><Icon name={icon} size={14} /></IconSlot>
-          <Text truncate grow title={it}>{it}</Text>
+          <Text truncate grow>{it}</Text>
           <IconButton title={remove} icon="minus.circle" size={24} disabled={saving} onClick={() => onRemove(it)} />
         </HStack>
       ))}

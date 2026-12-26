@@ -178,11 +178,16 @@ pub enum Reported {
     /// The way into two bots' conversation was opened in the desktop app or the terminal.
     ConversationOpened {
         from: ConversationFrom,
-        /// Whether the conversation was still there and opened; without it, a settled one's conclusion opens in place.
+        /// Whether the conversation was still there and opened; without it, what came of it opens in place.
         found: bool,
-        /// Its row said it had settled, so it opened at its conclusion.
+        /// Something was brought home from the round its capsule stands for.
         #[serde(default)]
         concluded: bool,
+    },
+    /// A line that stands for rows of conversations it opens in place was opened, in any app.
+    ConversationUnfolded {
+        what: Unfolded,
+        count: u32,
     },
     /// A routine's line in the chat was opened (desktop click).
     RoutineNoticeOpened {
@@ -294,11 +299,43 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<VoiceNoteFailure>,
     },
-    /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the recording pill already ran, so
+    /// A dictation a message box showed is over; `during` is the last phase it showed.
+    DictationEnded {
+        outcome: DictationOutcome,
+        during: DictationPhase,
+        engine: DictationEngine,
+    },
+    /// A press on the composer's Call button that began before Call was there, or just after it took `replaced`'s place, so
+    /// it started no call.
+    CallPressIgnored {
+        replaced: CallReplaced,
+    },
+    /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the dictation bar already ran, so
     /// what was said meanwhile was lost.
     DictationSoundLate {
         delay_ms: u64,
         pill_shown: bool,
+    },
+    /// On-device speech ended, or couldn't start (macOS); without `engine` it didn't get as far as a language.
+    OnDeviceSpeech {
+        #[serde(rename = "use")]
+        used_in: SpeechUse,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        engine: Option<SpeechEngine>,
+        /// The recognizer never gave the last words of something said in it; left out when it gave them all.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        last_words_missing: bool,
+        outcome: SpeechOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<SpeechFailure>,
+    },
+    /// A language's speech model was downloaded, for the first dictation or call in it (macOS).
+    SpeechModelDownload {
+        engine: SpeechEngine,
+        outcome: SpeechModelOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<SpeechFailure>,
+        seconds: u64,
     },
     FilePreviewOpened {
         kind: PreviewKind,
@@ -333,6 +370,18 @@ pub enum Reported {
     TextMenuUsed {
         action: TextMenuAction,
         outcome: TextMenuOutcome,
+    },
+    /// The desktop's spelling dictionary (Linux) couldn't be downloaded, or came on a later try. Before 2.65.0 there was
+    /// no later try until the app was opened again.
+    SpellingDictionaryDownload {
+        outcome: SpellingDictionaryOutcome,
+    },
+    /// The message box over an artifact opened out of its button on the desktop, or folded back into it.
+    ArtifactBoxToggled {
+        open: bool,
+        by: ArtifactBoxToggle,
+        /// It held an unsent message then, never which.
+        draft: bool,
     },
     /// `codync-host network setup` for one agent: what it did to that agent's config.
     NetworkSetup {
@@ -386,6 +435,11 @@ pub enum Reported {
     /// that didn't give way with an ellipsis, fixed in 2.65.0; it stays at 0. Never the request or outcome text.
     ApprovalOutcomeOverflow {
         row: ApprovalRow,
+    },
+    /// A text of the desktop's window ran past the button or title it stands on, as the pointer came to it (once per
+    /// app session and part), fixed in 2.65.0; it stays at 0. Never the text.
+    TextOverflow {
+        part: TextPart,
     },
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
@@ -934,6 +988,16 @@ pub enum CopiedPart {
     Other,
 }
 
+/// How a spelling dictionary's download went (`Reported::SpellingDictionaryDownload`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpellingDictionaryOutcome {
+    Failed,
+    Recovered,
+    #[serde(other)]
+    Other,
+}
+
 /// A row of a text field's right-click menu (`Reported::TextMenuUsed`): a spelling suggestion, Add to dictionary, or an
 /// editing command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -955,6 +1019,20 @@ pub enum TextMenuAction {
 pub enum TextMenuOutcome {
     Done,
     Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// What opened the message box over an artifact (`Reported::ArtifactBoxToggled`: its button, a draft left in it, the voice
+/// input shortcut) or folded it away (the box's own button, Escape, a message sent).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactBoxToggle {
+    Button,
+    Draft,
+    VoiceKey,
+    Escape,
+    Sent,
     #[serde(other)]
     Other,
 }
@@ -1008,6 +1086,17 @@ pub enum PasteFailure {
 pub enum PastedText {
     Kept,
     Lost,
+    #[serde(other)]
+    Other,
+}
+
+/// What a text ran out of (`text_overflow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextPart {
+    /// A title between the buttons of a bar.
+    Title,
+    Button,
     #[serde(other)]
     Other,
 }
@@ -1077,6 +1166,113 @@ pub enum VoiceFailure {
     Microphone,
     Connection,
     Provider,
+    #[serde(other)]
+    Other,
+}
+
+/// The button Call took the place of, in a message box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallReplaced {
+    Interrupt,
+    Stop,
+    Send,
+    #[serde(other)]
+    Other,
+}
+
+/// How a dictation into a message box ended. `Discarded`: its X. `Interrupted`: another chat, a call, the box went away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationOutcome {
+    Stopped,
+    Sent,
+    Discarded,
+    Interrupted,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationPhase {
+    Downloading,
+    Listening,
+    Transcribing,
+    #[serde(other)]
+    Other,
+}
+
+/// Who wrote a dictation down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DictationEngine {
+    OnDevice,
+    Openai,
+    Gemini,
+    #[serde(other)]
+    Other,
+}
+
+/// What on-device speech was for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechUse {
+    Dictation,
+    Call,
+    #[serde(other)]
+    Other,
+}
+
+/// Which of Apple's recognizers hears the words (`apps/speech-apple`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechEngine {
+    SpeechTranscriber,
+    DictationTranscriber,
+    /// Before macOS 26.
+    SpeechRecognizer,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechOutcome {
+    Done,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// How a speech model's download ended; `Cancelled`: nobody waited for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechModelOutcome {
+    Installed,
+    Cancelled,
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why on-device speech couldn't start, or gave up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeechFailure {
+    MicrophoneAccess,
+    Microphone,
+    Language,
+    Offline,
+    Download,
+    Recognition,
+    /// Before macOS 26: Speech Recognition isn't allowed.
+    SpeechAccess,
+    /// Before macOS 26: Siri and Dictation are both off.
+    DictationOff,
+    /// This build has no speech helper, or it can't run.
+    Unavailable,
     #[serde(other)]
     Other,
 }
@@ -1194,6 +1390,7 @@ pub enum CloudProvider {
     Boat,
     Instabox,
     E2b,
+    Boxd,
     #[default]
     #[serde(other)]
     Other,
@@ -1249,6 +1446,20 @@ pub enum ConversationFrom {
     Row,
     /// Its line in the bot's work.
     Work,
+    #[serde(other)]
+    Other,
+}
+
+/// What a folded line of conversations opened to (`conversation_unfolded`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unfolded {
+    /// Talks that are over and brought nothing, in a chat or thread.
+    Talks,
+    /// The earlier rounds' records a round began with, on its page.
+    Records,
+    /// What led to an answer, in a group or on a page.
+    Steps,
     #[serde(other)]
     Other,
 }
@@ -1511,8 +1722,37 @@ mod tests {
                 Event::VoiceNotePlayed,
             ),
             (
+                json!({"event": "dictation_ended", "app": "desktop", "outcome": "discarded", "during": "transcribing", "engine": "openai"}),
+                Event::DictationEnded,
+            ),
+            (
+                json!({"event": "dictation_ended", "app": "desktop", "outcome": "sent", "during": "listening", "engine": "on_device"}),
+                Event::DictationEnded,
+            ),
+            (json!({"event": "call_press_ignored", "app": "desktop", "replaced": "stop"}), Event::CallPressIgnored),
+            (
                 json!({"event": "dictation_sound_late", "app": "desktop", "delay_ms": 900, "pill_shown": false}),
                 Event::DictationSoundLate,
+            ),
+            (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "call", "engine": "speech_transcriber", "outcome": "done"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "call", "engine": "speech_recognizer", "last_words_missing": true, "outcome": "done"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "on_device_speech", "app": "desktop", "use": "dictation", "outcome": "failed", "error": "microphone_access"}),
+                Event::OnDeviceSpeech,
+            ),
+            (
+                json!({"event": "speech_model_download", "app": "desktop", "engine": "dictation_transcriber", "outcome": "installed", "seconds": 9}),
+                Event::SpeechModelDownload,
+            ),
+            (
+                json!({"event": "speech_model_download", "app": "desktop", "engine": "speech_transcriber", "outcome": "failed", "error": "download", "seconds": 30}),
+                Event::SpeechModelDownload,
             ),
             (
                 json!({"event": "file_preview_opened", "app": "desktop", "kind": "pdf", "outcome": "failed", "error": "content"}),
@@ -1548,6 +1788,10 @@ mod tests {
             (
                 json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": false, "concluded": true}),
                 Event::ConversationOpened,
+            ),
+            (
+                json!({"event": "conversation_unfolded", "app": "desktop", "what": "talks", "count": 3}),
+                Event::ConversationUnfolded,
             ),
             (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),
             (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),
@@ -1626,6 +1870,18 @@ mod tests {
                 Event::TextMenuUsed,
             ),
             (
+                json!({"event": "spelling_dictionary_download", "app": "desktop", "outcome": "recovered"}),
+                Event::SpellingDictionaryDownload,
+            ),
+            (
+                json!({"event": "artifact_box_toggled", "app": "desktop", "open": true, "by": "voice_key", "draft": false}),
+                Event::ArtifactBoxToggled,
+            ),
+            (
+                json!({"event": "artifact_box_toggled", "app": "desktop", "open": false, "by": "escape", "draft": true}),
+                Event::ArtifactBoxToggled,
+            ),
+            (
                 json!({"event": "network_setup", "app": "cli", "agent": "codex", "outcome": "added"}),
                 Event::NetworkSetup,
             ),
@@ -1650,6 +1906,7 @@ mod tests {
                 json!({"event": "approval_outcome_overflow", "app": "desktop", "row": "grouped"}),
                 Event::ApprovalOutcomeOverflow,
             ),
+            (json!({"event": "text_overflow", "app": "desktop", "part": "title"}), Event::TextOverflow),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
@@ -1720,6 +1977,10 @@ mod tests {
             (
                 json!({"event": "cloud_computer_imported", "app": "desktop", "outcome": "imported", "provider": "e2b"}),
                 Event::CloudComputerImported,
+            ),
+            (
+                json!({"event": "cloud_computer_created", "app": "desktop", "outcome": "created", "provider": "boxd"}),
+                Event::CloudComputerCreated,
             ),
             (json!({"event": "cloud_bots_moved", "app": "cli", "outcome": "export_failed"}), Event::CloudBotsMoved),
             (

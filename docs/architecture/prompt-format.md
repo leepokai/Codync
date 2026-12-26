@@ -10,7 +10,7 @@ where outside words start and end, which the older bracket notes (`[Codync: …]
 
 The rule is checked: `tools/repo-lint.mjs`'s `prompt-format` check fails an old bracket header or quote mark, or a
 Codync tag written by hand, anywhere in the host, its crates or the fake agents in `host/tests/fixtures/` outside
-`host/src/prompt/` ([lint rules](../guides/clean-code.md#lint-rules)).
+`host/src/prompt/` ([lint rules](../guides/clean-code/lint-rules.md)).
 
 ## Writing prompt text
 
@@ -70,15 +70,17 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 
 | Tag | Holds | Trust |
 |---|---|---|
-| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, (`forked_chat`) that a conversation's session began as a copy of the bot's chat, and (`conversations`) what other bots asked it in [their conversations](../features/bot-collaboration.md) since its chat last heard, the requests' own words as data | ours |
+| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, (`forked_chat`) that a conversation's session began as a copy of the bot's chat, and (`conversations`) how a home reads its [records](../features/conversations/records.md) | ours |
 | `user_message id` (+ `replying_to`) | A user message in the bot's own chat (its skill notes, `replying_to`, `attachments` inside it), and the message it replies to; a `/side` question | data |
 | `task_brief title turn` | A task's brief as its thread is told it (`turn`: `first`, `next`, `resumed`, `earlier`, `opened`) | data (a bot wrote it) |
 | `user_words when` | The user's own words: that led to a task (`asked`), said since (`since`), written to its thread (`in_thread`, in a report), said on a call (`on_call`) | data |
-| `passed_on` (`ask="true"`) | What the bot's chat passed on to a thread (the bot's words, not the user's), or asks it | data |
+| `passed_on` | New words for a thread's task (`update_task`): its bot's, not the user's | data |
 | `task_report task title outcome` | What a thread reported when its task ended (`finished`, `failed`; `reported`, `none` for what a new session is told) | data |
 | `thread_question` `task title` | A thread asking its bot, in their conversation | data |
-| `thread_message thread title` | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot, heard by the receiver's side session in their conversation | data |
-| `bot_reply from request outcome`, `bot_request from via` | Another bot's reply to `send_message` to `bot:<id>` (`replied`, `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
+| `thread_message thread title` (+ `app`, `level`) | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot, heard by the receiver's side session in their conversation | data |
+| `bot_reply from request outcome`, `bot_request from via` | What became of a `send_message` to `bot:<id>` (`replied`, `passed`, `under_way`: its answer comes later, `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
+| `conclusion` | A block an agent writes in its answer for its own side alone, cut out before anyone else reads it | data |
+| `record` | To a fork, an earlier [round](../features/conversations/questions.md#what-a-fork-reads) (`round topic state`); to a home, [what came of a talk](../features/conversations/records.md#how-a-home-reads-it) (`with topic where level as_it_came`) | data |
 | `group_chat name with` (+ `room_message id from`) | A group's room, one tag per line (`from`: `user`, a participant, `<name> (you)`) | data |
 | `outside_app name id` | A message from an outside app over MCP | data |
 | `attachments` | The files a message came with | data |
@@ -102,7 +104,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 The `codync_note` kinds are `NoteKind` in `host/src/prompt/note.rs`: `each_turn`, `event_box`, `skill`, `artifact`, `voice_call`, `login`,
 `connection`, `task_rules`, `cut_in`, `report_due`, `picked_up`, `in_thread`, `worktree`, `remote_folder` (where a
 thread works on another computer), `task_reports`,
-`bot_replies`, `network`, `overlap`, `restart`.
+`bot_replies`, `network`, `overlap`, `restart`, `new_chat`, `forked_chat`, `conversations`.
 
 Names the harnesses read themselves are never used, and `host/src/prompt/tests.rs` checks the list against them:
 Claude Code's `system-reminder`, `task-notification`, `command-name`, `command-message`, `local-command-stdout`,
@@ -128,12 +130,13 @@ frames its own text in one place:
 
 A session's prefix (the agent's tools, then its system prompt, then its history) is never rewritten while it lasts,
 so every turn reads it from the prompt cache. What changes is said after it, as a message. The one exception is the
-[rebase](../plans/cold-rebase.md#the-rebase) of a bot's own chat, Codync's every compaction: the history is folded into
-a summary anyway, so the session starts over from fresh instructions and tools. A thread or group chat never has one.
+[rebase](../plans/cold-rebase.md#the-rebase) of a bot's own chat, Codync's every compaction but one
+[beside running work](../features/context-and-memory/compact-beside-work.md): the history is folded into a summary
+anyway, so the session starts over from fresh instructions and tools. A thread or group chat never has one.
 
 - **Frozen instructions**: a session's instructions are rendered once (`context::resolve`) and kept for its life, the
-  agent's own compactions included, until a rebase; what changed later reaches it as an update block (`agent_profile_update`, a `warm_patch`, a
-  `codync_note kind="instructions"`). Claude Code keeps the system prompt a session recorded anyway: measured with
+  agent's own compactions included, until a rebase; what changed later reaches it as a
+  `warm_patch`. Claude Code keeps the system prompt a session recorded anyway: measured with
   2.1.349, `--resume` and `--resume --fork-session` ignore a new `--append-system-prompt`.
 - **A fork copies its source to the byte** (`Actor::conversation_start`, `context::fork`): the bot's chat in a group
   (a room or a [two-bot conversation](../features/bot-collaboration.md#how-a-conversations-session-begins)) forks the
@@ -161,9 +164,9 @@ a summary anyway, so the session starts over from fresh instructions and tools. 
   listings of its own bot's servers (`mcp::listed::listing`). A tool list over several pages (`nextCursor`) is kept
   whole. A server the chat hasn't listed yet and a project's HTTP server (the agent reaches it directly, so no relay
   records it) answer with no tools there.
-- **Exceptions, which start a new session** (`analytics::SessionStart`, the `session_started` event): a thread on
-  another agent, model or login than its chat (`other_agent`); an agent that can't fork, or a session on a fallback
-  agent (`unsupported`); a chat with no session yet (`no_source`); a fork the agent refused (`failed`). A workflow's step always starts new, to keep its context clean and its own. The chat's
+- **Exceptions, which start a new session** (`analytics::SessionStart`, the `session_started` event) and are told their
+  home's chat ahead of their first message: [when, and what they hear](../features/agent-fallback/session-that-cant-fork.md).
+  A workflow's step always starts new, to keep its context clean and its own. The chat's
   own rollover (a [handoff](../features/agent-fallback.md)) starts a new session too, its handoff in the first
   message.
 
@@ -210,8 +213,4 @@ or connection note the chat shows is saved as written and tagged only on its way
 the message's `callWords`, not its text, and a later host entry a thread quotes where it happened (the report-due
 note, the next task's brief) saves its words as `text` and what the agent hears in `told`.
 
-A finished-task question uses `thread_message` in the answering fork. Its answer goes to the asking side as `bot_reply`. Only the asking conclusion enters the home prompt. A direct user turn in a thread uses `in_thread` and replies locally. See [routing](../features/conversations.md#sending-a-message).
-
-## Conversation submissions
-
-Private summaries come from the shared `report_conclusion` tool. The host still frames a delivered result with its source and level. Public answer text cannot create a private submission.
+A finished-task question uses `thread_message` in the answering fork. Its answer goes to the asking fork as `bot_reply`. A home reads only `record`s, which `report_conclusion` makes, never an answer's text. A direct user turn in a thread uses `in_thread` and replies locally. See [routing](../features/conversations.md#sending-a-message).

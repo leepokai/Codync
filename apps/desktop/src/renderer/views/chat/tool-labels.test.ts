@@ -20,6 +20,9 @@ test('a labeled call reads as its sentence, translated; an unlabeled one keeps i
 test('arguments become name and value rows', () => {
   assert.deepEqual(toolParams({ input: { title: 'Fix', n: 2, apiKey: '••••' } }), [['title', 'Fix'], ['n', '2'], ['apiKey', '••••']])
   assert.equal(toolParams({ input: {} }), null)
+  // An approval card's whole arguments, and none when its command says it all.
+  assert.deepEqual(toolParams({ input: { body: 'cut…' }, arguments: { body: 'all of it' } }), [['body', 'all of it']])
+  assert.equal(toolParams({ input: { command: 'ls' }, arguments: {} }), null)
   assert.equal(toolParams({}), null)
 })
 

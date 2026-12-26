@@ -189,6 +189,7 @@ impl Actor {
 
     /// A file message: the card, with its name and size for a reader without one.
     fn post_file(&mut self, snapshot: &Snapshot, quote: Option<Value>) -> Result<String> {
+        // interface-text-ok: a file by its name and size, for a reader without its card
         let text = format!("{} ({} bytes)", snapshot.meta.name, snapshot.meta.size);
         let data = with_quote(json!({"text": text, "final": true, "files": [snapshot.meta]}), quote);
         self.add_for_user(EntryKind::Agent, data).ok_or_else(|| anyhow!("couldn't save the file message"))?;

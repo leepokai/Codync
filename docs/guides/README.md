@@ -10,6 +10,7 @@ description: Read to find the guide for a job such as building, testing, reviewi
 | Want faster builds in a new worktree | [Build cache](build-cache.md), [Xcode build cache](xcode-build-cache.md) |
 | Write or refactor code | [Clean code](clean-code.md), [host logging levels](logging.md) |
 | Finish and land a change | [After code change](after-code-change.md), [pull request loops](pr-loops.md) |
+| Plan a change that may pass 1,500 lines of code | [Splitting a large change](after-code-change/splitting.md) |
 | Test a change, or find why a test failed | [Test stack](test-stack.md) |
 | See what a change does to the screens | [UI screenshots](ui-screenshots.md) |
 | Work beside other agents, commit, open a pull request | [Working together](working-together.md) |

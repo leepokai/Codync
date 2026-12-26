@@ -83,7 +83,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
 
 - **`manual-map`**, on every run: each manual page has a row, each page of `docs/features/` is followed or left out with a
   reason, and nothing the tables name is gone.
-- **`manual-behind`**, on a pull request into `dev`: it changes what a followed page says, and none of the manual pages that
+- **`manual-behind`**, on a pull request into `dev` (or into [the part before it](after-code-change/splitting.md#a-chain-of-pull-requests)): it changes what a followed page says, and none of the manual pages that
   follow it. Each docs page is asked about by itself. The finding names it, the sections and the manual pages to read: the
   whole page, against everything the pull request changes. The sentence that differs only says where to look (#1535, as
   first opened, changed one label the manual had right already, and left the same manual page describing a row it had

@@ -32,11 +32,11 @@ The number of files has no limit: a rename touches many and is quick to read.
 ## When you hear about it
 
 1. **Before you write**: a change that could pass the limit is [cut first](#cutting-a-change), in its plan.
-2. **While you write**: from 1,000 lines on, each commit prints how many lines the branch has. It never refuses the commit.
+2. **While you write**: from 1,000 lines on, each commit prints how many lines the branch has. It never refuses the commit. Files git doesn't track yet count too, so a stray one makes the number too high.
 3. **At the plan of `after-code-change`**: over the limit the workflow stops there, before anything is walked. `node tools/after-code-change/plan.mjs` prints the count (`size`) at any time.
 4. **On the pull request**: `pr-size` in the *Repository lint* check fails, so the gate doesn't pass.
 
-A release into `main`, `main` merged back into `dev` and Dependabot's pull requests aren't measured: they carry what was reviewed elsewhere.
+A release into `main`, `main` merged back into `dev` and Dependabot's pull requests aren't measured: they carry what was reviewed elsewhere. The check knows them by the branch's name (`release/…`, `dependabot/…`, or `back-merge` anywhere in it), so give no other branch such a name.
 
 ## Cutting a change
 
@@ -65,14 +65,14 @@ When you go on writing before a part is merged, the next part starts from that p
 | Diff that reviewers and `pr-size` read | Its own lines | Its own lines, the part before being in `dev` |
 | CI's fast checks | Run | Run again, against `dev` |
 | Claude, Greptile, `Prove`, the screenshots | Don't run (they run into `dev`) | Run |
-| The slow jobs (the final run) | Don't run | Run, at [the final gate](../pr-loops.md#the-outer-loop-final-gate) |
+| The slow jobs (the final run) | Deferred | Run, at [the final gate](../pr-loops.md#the-outer-loop-final-gate) |
 | `tools/pr-gate.py` | Never passes (`base_problem`) | The whole gate, nothing left out |
 
 So a waiting part is a preview, and its reviews start when its turn comes. One part goes through `after-code-change` at a time:
 
 1. The part before is merged. Its merge step points the next pull request at `dev` **before** it deletes the merged branch; by hand: `gh pr edit <n> --base dev`. In the other order GitHub closes the next pull request, and it opens again only once the deleted branch is pushed back (tried 2026-12-26).
 2. In the next part's worktree: `git fetch origin dev`, `git merge origin/dev`.
-3. Run `after-code-change`. Its push runs every check and reviewer against `dev`. The gate refuses a head whose checks started before the base changed, so this push can't be skipped: pointing a pull request at `dev` alone runs only the checks that read its title and description.
+3. Run `after-code-change`. Its push runs every check and reviewer against `dev`. The gate refuses a head whose checks started before the base changed, so this push can't be skipped: pointing a pull request at `dev` alone runs only the checks that read its title and description. When `dev` was merged in already and there is nothing to push, an empty commit (`git commit --allow-empty`) starts them.
 
 A finding in an earlier part is fixed in that part, then merged into the later ones: never a fix in part 3 for a bug in part 1.
 

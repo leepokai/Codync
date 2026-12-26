@@ -15,7 +15,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::SetOnce;
 use tower::ServiceExt;
@@ -26,6 +26,10 @@ pub struct Startup(Arc<SetOnce<Router>>, Arc<OnceLock<Upgrade>>);
 
 /// How long a host that upgrades is up before `/health` answers for it: half of what those updaters wait.
 const HELD: Duration = Duration::from_secs(15);
+
+/// This run of the host, `process` in a `starting` answer: the updater tells a host that is slow from one that ends on the
+/// way and is started again (`update::install::runs`).
+static PROCESS: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().to_string());
 
 /// The database is being brought up to date.
 struct Upgrade {
@@ -59,7 +63,8 @@ impl Startup {
             return None;
         }
         let mut health = json!({
-            "ok": true, "starting": true, "computerId": upgrade.computer, "version": env!("CARGO_PKG_VERSION"),
+            "ok": true, "starting": true, "process": *PROCESS,
+            "computerId": upgrade.computer, "version": env!("CARGO_PKG_VERSION"),
         });
         let peer = request.extensions().get::<ConnectInfo<SocketAddr>>();
         if peer.is_some_and(|ConnectInfo(peer)| is_loopback(peer.ip())) {
@@ -73,7 +78,8 @@ impl Startup {
             if let Some(health) = self.long_upgrade(&request) {
                 return axum::Json(health).into_response();
             }
-            return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({ "starting": true }))).into_response();
+            return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({ "starting": true, "process": *PROCESS })))
+                .into_response();
         }
         // A caller that hangs up meanwhile drops this: what it asked for is never done behind its back.
         let api = self.0.wait().await.clone();
@@ -104,7 +110,7 @@ mod tests {
         let res = reqwest::get(format!("{url}/health?app=true")).await.expect("an answer while starting");
         assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
         let body: Value = res.json().await.expect("a JSON body");
-        assert_eq!(body, json!({ "starting": true }));
+        assert_eq!(body, json!({ "starting": true, "process": *PROCESS }));
     }
 
     /// The updater of an older host gives up after 30 s, and puts that host back.
@@ -126,6 +132,7 @@ mod tests {
         let body: Value = res.json().await.expect("a JSON body");
         assert_eq!((&body["computerId"], &body["version"]), (&json!("mac"), &json!(env!("CARGO_PKG_VERSION"))));
         assert!(body["starting"] == true && body.get("binaryHash").is_some(), "{body}");
+        assert_eq!(body["process"], *PROCESS, "the same host as the one that answered 503");
     }
 
     #[tokio::test]

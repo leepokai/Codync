@@ -287,14 +287,23 @@ const NEW: (&str, &str, Option<&str>) = ("9.9.9", "h", Some("mac"));
 /// A host that says it is starting until `ready` is set, and then runs as [`NEW`]: its port, and what ends it. As one
 /// whose upgrade takes long, it says so in a success (`api::Startup`).
 async fn starting_until(ready: std::sync::Arc<AtomicBool>) -> (u16, tokio::task::AbortHandle) {
-    let health = move || {
+    serve_health(move || {
         let (version, hash, computer) = NEW;
         let mut health = serde_json::json!({"version": version, "binaryHash": hash, "computerId": computer});
         if !ready.load(Ordering::SeqCst) {
             health["starting"] = true.into();
+            health["process"] = "first".into();
         }
-        async move { axum::Json(health) }
-    };
+        health
+    })
+    .await
+}
+
+/// A host whose `/health` answers `health`: its port, and what ends it.
+async fn serve_health(
+    health: impl Fn() -> serde_json::Value + Clone + Send + Sync + 'static,
+) -> (u16, tokio::task::AbortHandle) {
+    let health = move || std::future::ready(axum::Json(health()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
     let port = listener.local_addr().expect("its address").port();
     let app = axum::Router::new().route("/health", axum::routing::get(health));
@@ -327,4 +336,15 @@ async fn the_updater_gives_up_on_a_host_whose_upgrade_ends_it() {
     let waits = still_waiting(port).await;
     host.abort();
     waits.await.expect("no panic").expect_err("the old host goes back");
+}
+
+/// The service starts a host that ends while it starts again and again, and each one says it is starting.
+#[tokio::test]
+async fn the_updater_gives_up_on_a_host_that_starts_over_and_over() {
+    let started = std::sync::Arc::new(AtomicUsize::new(0));
+    let restarts = move || serde_json::json!({"starting": true, "process": started.fetch_add(1, Ordering::SeqCst)});
+    let (port, _) = serve_health(restarts).await;
+    let waits = install::runs(port, NEW, Duration::from_millis(600), Duration::from_mins(1));
+    let gave_up = tokio::time::timeout(Duration::from_secs(10), waits).await.expect("not until the longest wait");
+    gave_up.expect_err("the old host goes back");
 }

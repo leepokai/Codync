@@ -57,7 +57,9 @@ It stages beside the installed executable, keeps a rollback copy, stops the old
 service, atomically replaces the binary and starts the service with its existing
 configuration. Health must report the expected version, binary fingerprint and
 computer identity within 30 seconds, or within 30 seconds of the last time the new
-host said it is still starting (20 minutes at most). Startup failure restores and restarts the
+host said it is still starting (20 minutes at most). Only the first process that says so
+(`process` in its answer) gets longer: when it ends and the service starts another, the
+updater waits 30 seconds from its last answer. Startup failure restores and restarts the
 previous binary. Data is preserved; this is binary rollback, not database rollback
 or recovery from power loss during installation.
 
@@ -67,8 +69,8 @@ The new host brings the database up to date before it serves (`Store::take_over`
 a gigabyte takes seconds on an SSD and can take minutes on a slow disk. An updater of 2.64.3 or older waits only
 30 seconds and doesn't know `starting`, and it is already installed, so the new host makes up for it (`api::Startup`):
 
-- For its first 15 seconds up `/health` answers `503 {"starting": true}`. An upgrade that fails ends the host, and the
-  updater restores the old one.
+- For its first 15 seconds up `/health` answers `503 {"starting": true, "process": …}`. An upgrade that
+  fails ends the host, and the updater restores the old one.
 - After that it answers a success with its version, fingerprint and computer, `starting` beside them, so the
   updater is content. An upgrade that fails later has no old host to go back to: the service starts the new one again,
   which goes on from the last whole step.

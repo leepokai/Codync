@@ -49,7 +49,7 @@ an unreadable one on every check, so a passing lock (an update, antivirus) doesn
 with Try again, and report it as `host_setup_failed` with the check that failed as its `reason`
 ([analytics events](../reference/analytics-events.md)). The host's port answers from the moment the host binds it
 (`host/src/api/startup.rs`): until its API is ready (store, bots, network) `/health` gets `503` and
-`{"starting": true}`, while every other request waits for the API, so a call made across a restart (an agent's, an
+`{"starting": true, …}`, while every other request waits for the API, so a call made across a restart (an agent's, an
 app's) is answered late, never refused. It waits as long as its caller does (20 s for most of the desktop app's calls);
 one given up on before the API is ready is dropped, never made. The app reads `starting` as a host still starting, not
 one that doesn't answer: the window stays on "Starting the host…", such checks don't count toward the six, and no

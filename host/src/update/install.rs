@@ -85,7 +85,8 @@ async fn verify_running(port: u16, version: &str, hash: &str, identity: Option<&
     runs(port, (version, hash, identity), SILENT, STARTING).await
 }
 
-/// [`verify_running`], waiting `silent` and `starting` at most.
+/// [`verify_running`], waiting `silent` and `starting` at most. Only the first process that says it is starting is waited for
+/// longer than `silent`: the service starts a host that ends on the way again and again, and each one says so.
 pub(super) async fn runs(
     port: u16,
     (version, hash, identity): (&str, &str, Option<&str>),
@@ -94,10 +95,13 @@ pub(super) async fn runs(
 ) -> Result<()> {
     let limit = tokio::time::Instant::now() + starting;
     let mut deadline = tokio::time::Instant::now() + silent;
+    let mut first = None;
     loop {
         let answer = answer(port).await;
-        if answer.as_ref().is_some_and(|(_, health)| health["starting"] == true) {
-            deadline = limit.min(tokio::time::Instant::now() + silent);
+        if let Some((_, health)) = answer.as_ref().filter(|(_, health)| health["starting"] == true) {
+            if first.get_or_insert_with(|| health["process"].clone()) == &health["process"] {
+                deadline = limit.min(tokio::time::Instant::now() + silent);
+            }
         } else if let Some((true, health)) = answer
             && health["version"] == version
             && health["binaryHash"] == hash

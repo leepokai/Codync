@@ -6,6 +6,7 @@
 // `agents` limits a scenario to the agents it applies to (by backend); without it every agent runs it, and an agent
 // known not to pass it says so in accepted.json (`known`). They run in SCENARIOS' order.
 
+import { createServer } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, put, SKILL, SKILL_WORD } from "./agents.mjs";
@@ -1044,28 +1045,64 @@ const citations = {
   },
 };
 
-/** The provider's stream drops partway through a reply (#1592): Claude Code keeps what came and adds an "API Error: …
+/** An Anthropic Messages server whose every answer breaks: a streamed one says `PARTIAL`, then an `error` event, as a
+ * provider or a gateway that fails partway sends it (aimock only drops the connection); any other is an HTTP 500. */
+const PARTIAL = "The first half of the answer.";
+async function brokenProvider() {
+  const seen = [];
+  const error = { type: "error", error: { type: "api_error", message: "Internal server error" } };
+  const events = [
+    { type: "message_start", message: { id: "msg_partial", type: "message", role: "assistant", model: "claude", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: PARTIAL } },
+    error,
+  ];
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const streams = body.includes('"stream":true');
+    seen.push(`${request.url} ${streams ? "stream" : "whole"}`);
+    if (!streams) return response.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify(error));
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${server.address().port}`, seen, close: () => server.close() };
+}
+
+/** The provider fails partway through a reply (#1592): Claude Code keeps what came and adds an "API Error: Server error
  * mid-response" message of its own. In a thread, the partial reply stays, the task fails with that error instead of
  * passing the cut reply off as its result, and nothing is left running. */
 const midResponse = {
   name: "mid-response",
   agents: ["claude"],
-  latency: { chunkSize: 20, truncateAfterChunks: 8, interruptWith: "reset" },
-  model: () => ({ content: LONG_TEXT }),
+  model: () => ({ content: "ok" }),
   async run(t, mark) {
-    const bot = await t.bot();
-    const { taskId } = await t.api("startThread", { botId: bot.id, text: `${mark}: write a long answer` });
-    const row = async () => (await t.state(bot.id))?.work?.find((task) => task.id === taskId);
-    let task;
-    await t.until(async () => (task = await row())?.endedAt, "the thread's task to end", 1000, 150).catch(async (error) => {
-      throw new Error(`${error.message}: ${JSON.stringify(await row())}`);
-    });
-    const { entries } = await t.api("threadEntries", { botId: bot.id, threadId: task.thread });
-    const said = JSON.stringify(entries.map((e) => [e.kind, e.data.style ?? e.data.final ?? null, textOf(e.data.text).slice(0, 200)]));
-    if (task.status !== "failed") throw new Error(`the task ended ${task.status} (${task.result}): ${said}`);
-    if (entries.some((e) => e.kind === "agent" && /API Error/u.test(textOf(e.data.text)))) throw new Error(`the error reads as the agent's words: ${said}`);
-    if (!entries.some((e) => e.kind === "agent" && LONG_TEXT.startsWith(textOf(e.data.text).trim().slice(0, 40)))) throw new Error(`the partial reply is gone: ${said}`);
-    return `failed with ${JSON.stringify(task.result)} after ${t.requests(mark).length} requests: ${said}`.slice(0, 600);
+    const provider = await brokenProvider();
+    try {
+      await t.restartHost({ ANTHROPIC_BASE_URL: provider.url });
+      const bot = await t.bot();
+      const { taskId } = await t.api("startThread", { botId: bot.id, text: `${mark}: write a long answer` });
+      const row = async () => (await t.state(bot.id))?.work?.find((task) => task.id === taskId);
+      const said = async (task) => {
+        const { entries } = await t.api("threadEntries", { botId: bot.id, threadId: task.thread });
+        return entries.map((e) => [e.kind, e.data.style ?? e.data.final ?? null, textOf(e.data.text).slice(0, 200)]);
+      };
+      let task;
+      await t.until(async () => (task = await row())?.endedAt, "the thread's task to end", 1000, 240).catch(async (error) => {
+        const now = await row();
+        throw new Error(`${error.message}: ${JSON.stringify([now.status, now.activity, now.phase])} ${JSON.stringify(await said(now))} ${JSON.stringify(provider.seen)}`);
+      });
+      const entries = await said(task);
+      const all = `${JSON.stringify(entries)} ${JSON.stringify(provider.seen)}`;
+      if (task.status !== "failed") throw new Error(`the task ended ${task.status} (${task.result}): ${all}`);
+      if (entries.some(([kind, , text]) => kind === "agent" && text.includes("API Error"))) throw new Error(`the error reads as the agent's words: ${all}`);
+      if (!entries.some(([kind, , text]) => kind === "agent" && text.includes(PARTIAL))) throw new Error(`the partial reply is gone: ${all}`);
+      return `failed with ${task.result}: ${all}`;
+    } finally {
+      provider.close();
+      await t.restartHost();
+    }
   },
 };
 

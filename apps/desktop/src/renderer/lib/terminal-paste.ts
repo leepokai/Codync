@@ -1,4 +1,4 @@
-import type { TerminalPasteOutcome } from '@shared/analytics'
+import type { TerminalKind, TerminalPasteOutcome } from '@shared/analytics'
 
 type Key = Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
 
@@ -8,9 +8,9 @@ type Key = Pick<KeyboardEvent, 'type' | 'key' | 'ctrlKey' | 'metaKey' | 'altKey'
  * Windows' own; on Linux only in a `setup` one, which asks for a code: a shell there keeps it (vim's block selection)
  * and pastes with Ctrl+Shift+V, as terminals there do. macOS pastes with ⌘V, which the terminal leaves alone.
  */
-export function pastesInTerminal({ type, key, ctrlKey, metaKey, altKey, shiftKey }: Key, platform: string, setup: boolean): boolean {
+export function pastesInTerminal({ type, key, ctrlKey, metaKey, altKey, shiftKey }: Key, platform: string, kind: TerminalKind): boolean {
   if (type !== 'keydown' || key.toLowerCase() !== 'v' || !ctrlKey || metaKey || altKey || platform === 'darwin') return false
-  return shiftKey || setup || platform === 'win32'
+  return shiftKey || kind === 'setup' || platform === 'win32'
 }
 
 /** How long after its key a paste may take to arrive. */

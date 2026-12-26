@@ -55,7 +55,7 @@ export function InstallSheet({ backend, step, back }: {
     },
     // It belongs to the computer now: leaving lets it run on.
     closeOnLeave: !runsOn,
-    setup: true,
+    kind: 'setup',
     autoFocus: false,
     onExit: () => void store.refreshBackends(),
     onFailure: trackSetupTerminalFailure,

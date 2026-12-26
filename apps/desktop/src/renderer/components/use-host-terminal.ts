@@ -4,7 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { fromBase64, HostError, toBase64, type HostClient } from '../client/host-client'
-import type { SetupTerminalFailure } from '@shared/analytics'
+import type { SetupTerminalFailure, TerminalKind } from '@shared/analytics'
 import { arrowsOnTab } from '../lib/arrows-on-tab'
 import { pastesInTerminal, watchPastes } from '../lib/terminal-paste'
 import { followTerminal, startFailure, terminalStream } from '../lib/terminal-follow'
@@ -29,8 +29,8 @@ export interface HostTerminalOptions {
   open: (client: HostClient, cols: number, rows: number) => Promise<string>
   /** Leaving ends it (a setup step); otherwise it keeps running and the next open shows it again. */
   closeOnLeave: boolean
-  /** An agent's install or sign-in, not a shell of the user's (default): Ctrl+V pastes in it on Linux too. */
-  setup?: boolean
+  /** A shell by default; in a setup one Ctrl+V pastes on Linux too. */
+  kind?: TerminalKind
   /** It ended on its own, with `code`. */
   onExit?: () => void
   /** Takes the keys as it opens (default); an install's log, shown folded, doesn't. */
@@ -69,7 +69,7 @@ function allText(term: Terminal): string {
  * long as `key` stays the same: what it printed so far, then live; a dropped connection reattaches. Answers how it
  * ended (its exit code) or why it couldn't start.
  */
-export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: string, { open, closeOnLeave, setup = false, onExit, autoFocus = true, onFailure }: HostTerminalOptions) {
+export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: string, { open, closeOnLeave, kind = 'shell', onExit, autoFocus = true, onFailure }: HostTerminalOptions) {
   const store = useStore()
   const dark = useDark()
   const drawn = useRef<Terminal | null>(null)
@@ -125,7 +125,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
       // eslint-disable-next-line no-restricted-syntax -- the next resize sends the size again
       void client.call('termResize', { term: termId, cols: size.cols, rows: size.rows }).catch(() => {})
     }
-    const pastes = watchPastes((outcome) => analytics.track({ event: 'terminal_pasted', terminal: setup ? 'setup' : 'shell', outcome }))
+    const pastes = watchPastes((outcome) => analytics.track({ event: 'terminal_pasted', terminal: kind, outcome }))
     const send = (bytes: Uint8Array): Promise<boolean> => {
       const client = store.client
       if (exited !== null || !client || !termId) return Promise.resolve(false)
@@ -136,7 +136,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
     const type = (bytes: Uint8Array) => pastes.sent(send(bytes))
     // Left to the window, the key pastes; its paste event reaches the terminal like a menu's.
     term.attachCustomKeyEventHandler((event) => {
-      const paste = pastesInTerminal(event, window.codync.platform, setup)
+      const paste = pastesInTerminal(event, window.codync.platform, kind)
       if (paste) pastes.keyed()
       return !paste
     })

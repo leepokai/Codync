@@ -35,7 +35,7 @@ export function SetupTerminalView({ backend, method, loginProfile, back }: {
     open: (client, cols, rows) => market.agentSetup(client, backend.id, 'login', method?.id ?? null, cols, rows, loginProfile, loginMode),
     // Leaving the screen ends whatever is still running.
     closeOnLeave: true,
-    setup: true,
+    kind: 'setup',
     onExit: () => void store.refreshBackends(),
     onFailure: trackSetupTerminalFailure,
   })

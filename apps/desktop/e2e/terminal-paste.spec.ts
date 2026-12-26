@@ -9,9 +9,10 @@ useEnglish()
 const copy = (page: Page, text: string) => page.evaluate((text) => window.codync.app.copy(text), text)
 const menuRow = (page: Page, name: string) => page.locator('.text-menu:not([data-ending-style])').getByRole('menuitem', { name, exact: true })
 
-async function pick(terminal: Locator, name: string) {
-  const page = terminal.page()
-  await terminal.click({ button: 'right', position: { x: 40, y: 12 } })
+const openMenu = (terminal: Locator) => terminal.click({ button: 'right', position: { x: 40, y: 12 } })
+
+/** Picks a row of the open menu, which then closes. */
+async function pick(page: Page, name: string) {
   await menuRow(page, name).click()
   await expect(page.locator('.text-menu')).toHaveCount(0)
 }
@@ -47,7 +48,8 @@ test('a code copied elsewhere pastes into a sign-in terminal, by its key and by 
     await page.keyboard.press('ControlOrMeta+v')
     await expect(terminal).toContainText('by-key#1')
     await copy(page, 'by-menu#2')
-    await pick(terminal, 'Paste')
+    await openMenu(terminal)
+    await pick(page, 'Paste')
     await expect(terminal, 'typed once each, in the order they were pasted').toContainText('by-key#1by-menu#2')
     await page.screenshot({ path: test.info().outputPath('sign-in-pasted.png') })
     await page.keyboard.press('Enter')
@@ -70,11 +72,10 @@ test("a shell's right-click menu pastes into it and copies what is selected in i
     // A shell still starting may clear what came before its prompt.
     await expect(terminal.locator('.xterm-rows')).toHaveText(/\S/)
     await copy(page, 'echo pasted-in')
-    await terminal.click({ button: 'right', position: { x: 40, y: 12 } })
+    await openMenu(terminal)
     await expect(menuRow(page, 'Paste')).toBeEnabled()
     await page.screenshot({ path: test.info().outputPath('terminal-menu.png') })
-    await menuRow(page, 'Paste').click()
-    await expect(page.locator('.text-menu')).toHaveCount(0)
+    await pick(page, 'Paste')
     await expect(terminal).toContainText('echo pasted-in')
     if (process.platform === 'win32') {
       await copy(page, '-by-key')
@@ -85,9 +86,9 @@ test("a shell's right-click menu pastes into it and copies what is selected in i
     const word = await placeOf(terminal, 'pasted-in')
     await page.mouse.dblclick(word.x, word.y)
     await page.mouse.click(word.x, word.y, { button: 'right' })
-    await menuRow(page, 'Copy').click()
-    await expect(page.locator('.text-menu')).toHaveCount(0)
-    await pick(terminal, 'Paste')
+    await pick(page, 'Copy')
+    await openMenu(terminal)
+    await pick(page, 'Paste')
     await expect(terminal, 'Copy put the word on the clipboard').toContainText(/(pasted-in\S*)\1/)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

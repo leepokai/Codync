@@ -490,8 +490,8 @@ computers in a shared network.
   left in the outbox for a day: if the remote is away when its turn comes, the member is skipped this round with a line
   "Reviewer on desk is away", and the next round sends it the lines it missed (up to the same 24). A late answer is
   shown as late, as `answered_late` does for local members.
-- **Restart**: a restart of either host ends the room turn in flight (as requests to and from other computers end
-  today, `chat/team/restart.rs`); nothing is resumed.
+- **Restart**: a restart of either host ends the room turn in flight, and nothing is resumed. What two sides ask each
+  other does go on (`chat/rounds/restart.rs`).
 
 ## B.3 Clients and analytics
 

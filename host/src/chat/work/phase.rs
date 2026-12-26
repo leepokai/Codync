@@ -5,10 +5,12 @@
 //! these is a bug: nothing would ever move it (`thread_phase_invalid`).
 
 use super::tasks::{Status, Task};
-use crate::LockExt;
+use crate::chat::rounds;
 use crate::hub::{BotStatus, Hub};
+use crate::store::rounds::Via;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 /// What a working task's thread is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,21 +165,27 @@ pub fn decide(f: Facts) -> Option<Phase> {
 
 /// What `task`'s thread does now: none for a task that isn't working, or (a bug) whose thread does nothing.
 pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
+    among(hub, task, &rounds::waiting(hub))
+}
+
+/// [`of`] one of many tasks, by what every thread waits for ([`rounds::waiting`]).
+pub(super) fn among(hub: &Hub, task: &Task, waiting: &HashMap<String, Vec<Via>>) -> Option<Phase> {
     if task.status != Status::Working {
         return None;
     }
     let thread = task.thread.as_deref()?;
     let rt = hub.runtime(thread);
-    let asked = hub.work.questions.locked().contains_key(thread);
+    let waited = waiting.get(thread).map_or(&[][..], Vec::as_slice);
+    let from_chat = |via: &Via| *via == Via::AskChat;
     decide(Facts {
         settling: task.settling.is_some(),
         needs_user: super::tasks::thread_asks_user(hub, thread),
-        asked,
+        asked: waited.iter().any(from_chat),
         resend: crate::agent::fallback::resend::waits(&hub.store, thread),
         // A message waiting for its turn (the user's, the host's request) starts one next.
         turn: rt.status == BotStatus::Working || super::thread::unheard(&hub.store, thread),
         background: !rt.background.is_empty(),
-        bot: super::thread_reply::waits(hub, thread),
+        bot: !waited.iter().all(from_chat),
     })
 }
 
@@ -186,7 +194,7 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
 pub(super) fn busy(hub: &Hub, thread: &str) -> bool {
     matches!(hub.runtime(thread).status, BotStatus::Working | BotStatus::NeedsYou)
         || crate::agent::fallback::resend::waits(&hub.store, thread)
-        || super::ask_chat::waits(hub, thread)
+        || rounds::waits(hub, thread)
 }
 
 /// Whether the turn `thread` was asked for its report with runs, waiting on no one: what can hang. While a limit, the
@@ -194,7 +202,7 @@ pub(super) fn busy(hub: &Hub, thread: &str) -> bool {
 pub(super) fn reporting(hub: &Hub, thread: &str) -> bool {
     hub.runtime(thread).status == BotStatus::Working
         && !crate::agent::fallback::resend::waits(&hub.store, thread)
-        && !super::ask_chat::waits(hub, thread)
+        && !rounds::waits(hub, thread)
         && !super::thread::unheard(&hub.store, thread)
 }
 

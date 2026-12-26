@@ -1,4 +1,3 @@
-use super::super::requests::Full;
 use super::*;
 
 const MAX_PENDING_MESSAGES_PER_SENDER: usize = 16;
@@ -22,7 +21,7 @@ async fn sender_quota_survives_sender_stop_and_frees_on_recipient_stop() {
     let result = f.message("overflow");
     assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full(16))));
     f.press_stop("a").await;
-    f.until(|| !f.hub.team.0.locked().active.contains_key("a")).await;
+    f.until(|| f.hub.team.chain_hops("a").is_none()).await;
     f.hub.team.start_turn("a", 0);
     let result = f.message("a new sender turn cannot bypass its quota");
     assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full(16))));
@@ -31,8 +30,7 @@ async fn sender_quota_survives_sender_stop_and_frees_on_recipient_stop() {
     let from_c = result.unwrap();
     f.until(|| f.ended(&from_c, "completed")).await;
     f.stop(&running);
-    f.until(|| f.hub.team.0.locked().messages == 0 && f.idle("a")).await;
-    assert!(f.hub.team.0.locked().messages_by_sender.is_empty());
+    f.until(|| rounds::count_waiting(&f.hub, "a") == 0 && f.idle("a")).await;
     // The cancelled requests woke a, and its turn for them is over.
     f.sending("a");
     let receipt = f.message("after capacity released").unwrap();
@@ -50,17 +48,17 @@ async fn running_messages_free_sender_slots_when_started() {
     let result = f.message("BLOCK active message");
     assert!(result.is_ok());
     f.until(|| f.prompts().len() == 1).await;
-    assert_eq!(f.hub.team.0.locked().messages, 0, "a running request holds no place");
+    assert_eq!(rounds::count_waiting(&f.hub, "a"), 0, "a running request holds no place");
     for _ in 0..MAX_PENDING_MESSAGES_PER_SENDER {
         let result = f.message("queued message");
         assert!(result.is_ok());
     }
     let result = f.message("the queue of requests waiting to start is full");
     assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full(16))));
-    assert_eq!(f.hub.team.0.locked().messages_by_sender["a"], MAX_PENDING_MESSAGES_PER_SENDER);
-    std::fs::write(f.dir.join("b/release"), "").unwrap();
-    f.until(|| f.hub.team.0.locked().messages == 0 && f.prompts().len() == MAX_PENDING_MESSAGES_PER_SENDER + 1).await;
-    assert!(f.hub.team.0.locked().messages_by_sender.is_empty());
+    assert_eq!(rounds::count_waiting(&f.hub, "a"), MAX_PENDING_MESSAGES_PER_SENDER);
+    f.release("b");
+    f.until(|| rounds::count_waiting(&f.hub, "a") == 0 && f.prompts().len() == MAX_PENDING_MESSAGES_PER_SENDER + 1)
+        .await;
     f.until(|| f.idle("b")).await;
     f.shutdown().await;
 }
@@ -77,13 +75,12 @@ async fn failed_admission_and_recipient_failure_return_sender_slots() {
     .unwrap();
     let result = f.message("cannot persist recipient notice");
     assert!(result.is_err());
-    assert!(f.hub.team.0.locked().messages_by_sender.is_empty());
-    assert_eq!(f.hub.team.0.locked().messages, 0);
+    assert_eq!(rounds::count_waiting(&f.hub, "a"), 0);
     db.execute_batch("DROP TRIGGER reject_message;").unwrap();
     let result = f.message("FAIL recipient prompt");
     let receipt = result.unwrap();
     f.until(|| f.ended(&receipt, "failed")).await;
-    assert!(f.hub.team.0.locked().messages_by_sender.is_empty());
+    assert_eq!(rounds::count_waiting(&f.hub, "a"), 0);
     drop(db);
     f.shutdown().await;
 }

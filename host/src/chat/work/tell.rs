@@ -7,6 +7,7 @@ use super::tasks::{self, Kind, Status, Task};
 use super::thread::{Refused, bots_own, note, post_to, reopen, thread_of};
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
+use crate::chat::group::chats;
 use crate::chat::team::{Hold, conversation};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry};
@@ -43,23 +44,41 @@ impl Told {
 
 /// What [`tell`] does with a task that ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Ended {
-    /// A done or failed task's thread goes on in its session (`tell_thread`).
-    Reopen,
+pub enum Ended<'a> {
+    /// A done or failed task's thread goes on in its session.
+    Reopen(Reopens<'a>),
     /// It is refused: the words came too late for it (the late answer to a thread's `ask_chat`).
     Refuse,
 }
 
-/// The bot passes `text` on to the thread of its task `id` (`tell_thread`), and the task keeps it
-/// (`Task::relayed`) so a session that starts the task, or starts it again, reads it. A working task also gets it as a
-/// message in its thread from the chat (`from: host`, `relay`; every client quotes it there, as what the thread was
+/// Who has an ended task go on: its work goes on in their chain, however far its own went before.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reopens<'a> {
+    /// The running turn of this chat of the bot's (`tell_thread`): one hop further, which the bot's brakes may refuse.
+    Turn(&'a str),
+    /// Another bot's answer, this far into its chain.
+    Answer(u8),
+}
+
+impl<'a> Ended<'a> {
+    fn reopens(self) -> Option<Reopens<'a>> {
+        match self {
+            Self::Reopen(by) => Some(by),
+            Self::Refuse => None,
+        }
+    }
+}
+
+/// The bot passes `words` on to the thread of its task `id` (`tell_thread`), and the task keeps them
+/// (`Task::relayed`) so a session that starts the task, or starts it again, reads them. A working task also gets them as
+/// a message in its thread from the chat (`from: host`, `relay`; every client quotes it there, as what the thread was
 /// told), which waits behind a running turn as the user's does and keeps the task going until it is taken. `now`
 /// hands it to that turn at its next step, or stops the turn for it where the agent takes no message mid-turn
 /// (`agent::bot::steer`). A done or failed task, with [`Ended::Reopen`], is reopened as the user's message reopens it:
 /// its thread goes on in the session that did the work, and reports again; a thread now on a task that followed it
 /// is told there instead, which is the same session.
-pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, passed: Passed, ended: Ended) -> Result<Told> {
-    tell_closing(hub, bot, id, &Words { text, now, passed, ended, hold: Hold::FREE, answers: None }, || Ok(()))
+pub(super) fn tell(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words) -> Result<Told> {
+    tell_closing(hub, bot, id, words, || Ok(()))
 }
 
 /// What [`tell`] passes on, and how.
@@ -67,10 +86,13 @@ pub(super) struct Words<'a> {
     pub text: &'a str,
     pub now: bool,
     pub passed: Passed,
-    pub ended: Ended,
+    pub ended: Ended<'a>,
     /// What holds the turn that handles them: what the turn passing them on carried, and for another bot's answer this
     /// computer's own row.
     pub hold: Hold,
+    /// The question the turn passing them on answers: work they reopen in the conversation it was handed out in is for
+    /// it now.
+    pub question: Option<&'a str>,
     /// The message in a conversation they answer, whose capsule the thread shows for them: they are written there too.
     /// None for words nobody wrote there (the host's own, say).
     pub answers: Option<&'a str>,
@@ -90,9 +112,10 @@ pub(super) fn tell_closing(
     let Words { text, now, passed, ended, hold, .. } = *words;
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let words_id = id;
-    let id = match ended {
-        Ended::Reopen => out_of_archive(hub, &owner, id)?,
-        Ended::Refuse => id.to_owned(),
+    let reopens = ended.reopens();
+    let id = match reopens {
+        Some(by) => out_of_archive(hub, &owner, id, by)?,
+        None => id.to_owned(),
     };
     let (told, steer) = tasks::change(hub, bot, |tasks| {
         close()?;
@@ -101,11 +124,12 @@ pub(super) fn tell_closing(
         if passed == Passed::Told && !task.status.ended() && task.reply_to == tasks::ReplyTo::Thread {
             anyhow::bail!("the user is talking to this thread directly");
         }
-        if passed == Passed::Told && ended == Ended::Reopen && task.id == words_id && !task.status.ended() {
+        let delegates = passed == Passed::Told && reopens.is_some();
+        if delegates && task.id == words_id && !task.status.ended() {
             anyhow::bail!("task is already active");
         }
         // A fresh delegation expects a report, unlike a reply to send_message.
-        if ended == Ended::Reopen && passed == Passed::Told {
+        if delegates {
             task.reply_to = tasks::ReplyTo::Source;
         }
         match task.status {
@@ -124,13 +148,11 @@ pub(super) fn tell_closing(
                 let (entry, queued) = pass_on(hub, task, &thread, words)?;
                 Ok((Told::Working { queued }, (now && queued).then_some((thread.id, entry.id))))
             }
-            Status::Done | Status::Failed if ended == Ended::Reopen => {
-                Ok((resume(hub, &owner, tasks, &id, words)?, None))
-            }
             Status::Stopped => Err(stopped(task)),
             Status::Done | Status::Failed => {
-                let why = format!("\"{}\" has ended: its report came to you already", task.title);
-                Err(Refused::error("ended", why))
+                let ended = || format!("\"{}\" has ended: its report came to you already", task.title);
+                let by = reopens.ok_or_else(|| Refused::error("ended", ended()))?;
+                Ok((resume(hub, &owner, tasks, &id, words, by)?, None))
             }
         }
     })?;
@@ -189,14 +211,14 @@ pub fn tell_choice(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<()
 /// The task `owner`'s words to its task `id` go to. One that ended over a week ago is in the archive: when its thread
 /// works on a task that followed it now, that one is told (it takes no seat); else it comes back to the box only once
 /// it may go on, so a refused call leaves it there.
-fn out_of_archive(hub: &Hub, owner: &BotConfig, id: &str) -> Result<String> {
+fn out_of_archive(hub: &Hub, owner: &BotConfig, id: &str, by: Reopens) -> Result<String> {
     let Some(archived) = super::archive::task(&hub.store, &owner.id, id) else { return Ok(id.to_owned()) };
     may_go_on(&archived)?;
     let live = tasks::load(&hub.store, &owner.id);
     if let Some(next) = followed_by(&live, &archived) {
         return Ok(next);
     }
-    room_to_reopen(hub, owner, &live, archived.source.seated())?;
+    room_to_reopen(hub, owner, &live, archived.source.seated(), by)?;
     super::archive::bring_back(hub, &owner.id, id)?;
     Ok(id.to_owned())
 }
@@ -210,13 +232,19 @@ fn may_go_on(task: &Task) -> Result<()> {
     Ok(())
 }
 
-/// What reopening one of `owner`'s tasks takes (`tasks`: its box): one more hop, and a free seat under its ceiling
-/// for `seated` work. Answers the task's hops then.
-fn room_to_reopen(hub: &Hub, owner: &BotConfig, tasks: &[Task], seated: bool) -> Result<u8> {
-    let hops = super::next_hop(hub, owner, &owner.id, &owner.id).map_err(|brake| match brake {
-        super::Brake::Usage(why) => Refused::error("usage", why.to_owned()),
-        super::Brake::Rounds(why) => Refused::error("rounds", why),
-    })?;
+/// What reopening one of `owner`'s tasks takes (`tasks`: its box): one more hop of the turn that reopens it, and a free
+/// seat under its ceiling for `seated` work. Answers the task's hops then.
+fn room_to_reopen(hub: &Hub, owner: &BotConfig, tasks: &[Task], seated: bool, by: Reopens) -> Result<u8> {
+    let hops = match by {
+        // A pause near the usage limit tells the user where the chain runs: in the conversation, for a fork's turn.
+        Reopens::Turn(chat) => {
+            super::next_hop(hub, owner, chats::group_id(chat).unwrap_or(chat), chat).map_err(|brake| match brake {
+                super::Brake::Usage(why) => Refused::error("usage", why.to_owned()),
+                super::Brake::Rounds(why) => Refused::error("rounds", why),
+            })?
+        }
+        Reopens::Answer(hops) => hops,
+    };
     let full = seated && super::dispatch::free_seats(hub, owner, tasks) == 0;
     if let Some(most) = owner.max_threads.filter(|_| full) {
         let why = format!(
@@ -228,13 +256,14 @@ fn room_to_reopen(hub: &Hub, owner: &BotConfig, tasks: &[Task], seated: bool) ->
     Ok(hops)
 }
 
-/// The user had the chat say what [`tell`] just passed on to task `id`: the rounds count from it, as from a message they
-/// write in the thread. Saved with the task too, which a thread that starts or is reopened counts on from.
-pub(super) fn starts_over(hub: &Hub, bot: &str, id: &str) -> Result<()> {
+/// The user had `chat` say what [`tell`] just passed on to `bot`'s task `id`: the rounds count from it, as from a
+/// message they write in the thread. Saved with the task too, which a thread that starts counts on from.
+pub(super) fn starts_over(hub: &Hub, bot: &str, id: &str, chat: &str) -> Result<()> {
     let owner = hub.store.bot(bot)?.ok_or_else(|| anyhow!("unknown bot"))?.config;
-    let id = &out_of_archive(hub, &owner, id)?;
+    let by = Reopens::Turn(chat);
+    let id = &out_of_archive(hub, &owner, id, by)?;
     tasks::change(hub, bot, |tasks| {
-        let id = goes_to(tasks, id, Ended::Reopen)?;
+        let id = goes_to(tasks, id, Ended::Reopen(by))?;
         let task = tasks::find(tasks, &id)?;
         task.hops = 1;
         if let Some(thread) = task.thread.as_deref().filter(|_| task.status != Status::Waiting) {
@@ -248,10 +277,7 @@ pub(super) fn starts_over(hub: &Hub, bot: &str, id: &str) -> Result<()> {
 /// thread when it ended, else `id` itself.
 fn goes_to(tasks: &[Task], id: &str, ended: Ended) -> Result<String> {
     let task = tasks.iter().find(|i| i.id == id).ok_or_else(|| anyhow!("no such task"))?;
-    let next = match ended {
-        Ended::Reopen => followed_by(tasks, task),
-        Ended::Refuse => None,
-    };
+    let next = ended.reopens().and_then(|_| followed_by(tasks, task));
     Ok(next.unwrap_or_else(|| id.to_owned()))
 }
 
@@ -352,17 +378,23 @@ fn pass_on(hub: &Arc<Hub>, task: &mut Task, thread: &BotConfig, words: &Words) -
     Ok(posted)
 }
 
-/// The bot's words reopen its ended task `id` (`tell`): its thread goes on with them in the session it kept. Unlike
-/// the user's message it keeps to the bot's ceiling, and counts as one more hop, as a task added from a report does.
-fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, words: &Words) -> Result<Told> {
+/// The bot's words reopen its ended task `id` (`tell`), as `by` has it: its thread goes on with them in the session it
+/// kept. Unlike the user's message it keeps to the bot's ceiling, and counts as one more hop, as a task added from a
+/// report does.
+fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, words: &Words, by: Reopens) -> Result<Told> {
     let task = tasks::find(tasks, id)?;
     let mut thread = thread_of(&hub.store, task)?;
     let seated = task.source.seated();
-    let hops = room_to_reopen(hub, owner, tasks, seated)?;
+    let hops = room_to_reopen(hub, owner, tasks, seated, by)?;
     let task = tasks::find(tasks, id)?;
     reopen(hub, owner, task, &mut thread)?;
     task.hops = hops;
-    hub.work.carry(&thread.id, hops);
+    let asked_there = |id: &&str| {
+        let question = hub.store.question(id).ok().flatten();
+        question.is_some_and(|q| task.chat.group().is_some_and(|from| from.id == q.page))
+    };
+    task.question = words.question.filter(asked_there).map(str::to_owned);
+    hub.work.answering(&thread.id, hops);
     pass_on(hub, task, &thread, words)?;
     Ok(Told::Reopened { kind: task.kind })
 }
@@ -371,6 +403,7 @@ fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, words
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+    use crate::store::{Limit, LimitKey};
 
     fn category(error: &anyhow::Error) -> Option<&'static str> {
         error.downcast_ref::<Refused>().map(|refused| refused.category)
@@ -390,8 +423,13 @@ mod tests {
         hub
     }
 
+    fn words<'a>(text: &'a str, ended: Ended<'a>) -> Words<'a> {
+        Words { text, now: false, passed: Passed::Told, ended, hold: Hold::FREE, question: None, answers: None }
+    }
+
+    /// `b1`'s own chat has the thread of its task `id` go on.
     fn told(hub: &Arc<Hub>, id: &str, text: &str) -> Result<Told> {
-        tell(hub, "b1", id, text, false, Passed::Told, Ended::Reopen)
+        tell(hub, "b1", id, &words(text, Ended::Reopen(Reopens::Turn("b1"))))
     }
 
     /// A press on a thread's card after its task ended reaches no thread: refused, so the card isn't marked answered.
@@ -419,7 +457,7 @@ mod tests {
                     "endedAt": 1, "thread": "thread-2"},
             ]),
         );
-        hub.work.answering("b1", 2);
+        hub.team.start_turn("b1", 2);
 
         assert_eq!(told(&hub, "i1", "CI is green: merge it.").expect("told"), Told::Reopened { kind: Kind::Work });
         let ship = tasks::load(&hub.store, "b1").remove(0);
@@ -432,7 +470,7 @@ mod tests {
         assert_eq!(category(&told(&hub, "i2", "more").expect_err("every seat taken")), Some("full"));
         assert_eq!(tasks::load(&hub.store, "b1")[1].status, Status::Done, "it stays as it was");
 
-        hub.work.answering("b1", 1);
+        hub.team.start_turn("b1", 1);
         hub.claude_usage_for_test(95.0);
         tasks::change(&hub, "b1", |tasks| {
             tasks[0].status = Status::Done;
@@ -440,6 +478,31 @@ mod tests {
         })
         .expect("saved");
         assert_eq!(category(&told(&hub, "i2", "more").expect_err("near the usage limit")), Some("usage"));
+    }
+
+    /// Ended work goes on in the chain of the chat that has it go on: a fork in a conversation goes no further for how
+    /// far the bot's own chat is, nor past the limit because that chat has nothing to do.
+    #[tokio::test]
+    async fn an_ended_task_goes_on_in_the_chain_of_the_chat_that_reopens_it() {
+        let done = json!([{"id": "i1", "title": "Ship", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
+            "startedAt": 0, "endedAt": 1, "thread": "thread-1", "hops": 3}]);
+        let hub = boxed(None, &["thread-1"], &done);
+        let mut owner = hub.store.bot("b1").expect("read").expect("saved").config;
+        owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
+        hub.store.save_bot(&owner).expect("saved");
+        let fork = chats::id("g1", "b1");
+        let reopen = |own: u8, there: u8| {
+            hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &done.to_string()).expect("saved");
+            hub.work.answering("thread-1", 3);
+            hub.team.start_turn("b1", own);
+            hub.team.start_turn(&fork, there);
+            tell(&hub, "b1", "i1", &words("go on", Ended::Reopen(Reopens::Turn(&fork))))
+        };
+
+        reopen(4, 0).expect("the user's own words, there");
+        assert_eq!((hub.work.hops("thread-1"), tasks::load(&hub.store, "b1")[0].hops), (1, 1));
+        assert_eq!(category(&reopen(0, 4).expect_err("one round too many")), Some("rounds"));
+        assert_eq!(hub.work.hops("thread-1"), 3, "left as it was");
     }
 
     #[tokio::test]
@@ -491,7 +554,8 @@ mod tests {
             "a repeat is kept once, as the task keeps it, and a bot's answer isn't kept"
         );
 
-        let late = tell(&hub, "b1", "i3", "Prod.", true, Passed::Told, Ended::Refuse).expect_err("too late");
+        let late = Words { now: true, ..words("Prod.", Ended::Refuse) };
+        let late = tell(&hub, "b1", "i3", &late).expect_err("too late");
         assert_eq!(category(&late), Some("ended"));
         let docs = task("i3").expect("there");
         assert_eq!((docs.status, docs.relayed.len()), (Status::Failed, 0), "a late answer never reopens");
@@ -526,13 +590,13 @@ mod tests {
         hub.store.save_bot(&BotConfig { max_threads: Some(2), ..owner.clone() }).expect("saved");
         assert_eq!(category(&told(&hub, "a3", "go on").expect_err("every seat taken")), Some("full"));
         hub.store.save_bot(&owner).expect("saved");
-        hub.work.answering("b1", 1);
+        hub.team.start_turn("b1", 1);
         hub.claude_usage_for_test(95.0);
         assert_eq!(category(&told(&hub, "a3", "go on").expect_err("near the usage limit")), Some("usage"));
         assert!(left_there("a3"), "a refused one is left there");
         assert!(hub.store.parked_thread("thread-3").expect("read").is_some(), "its thread stays parked");
 
-        hub.work.answering("b1", 0);
+        hub.team.start_turn("b1", 0);
         assert_eq!(told(&hub, "a3", "go on").expect("told"), Told::Reopened { kind: Kind::Work });
         assert_eq!(task("a3").map(|i| i.status), Some(Status::Working), "back from the archive, going on");
 

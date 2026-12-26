@@ -1,0 +1,210 @@
+//! What the last host left of the rounds, taken up as this one starts ([`restore`]). A turn its agent's shim ran on with
+//! is taken over by its fork's actor first (`turn::taken_over`); one that was cut off goes on once in its session, told
+//! of the restart. What hadn't started is asked again, what nobody read (an answer, or that only work is left) goes to
+//! whoever asked, and the user's words nobody read get their turn. Whatever then has nothing left to come ends, so
+//! nobody waits for good: the same look ([`sweep`]) runs with the watchdog's.
+
+use super::ask::{self, End};
+use super::{Coming, Due, Left, go, meant, settle, turn};
+use crate::analytics::errors::host_error;
+use crate::chat::group::{self, chats};
+use crate::chat::team::conversation;
+use crate::chat::work;
+use crate::hub::Hub;
+use crate::store::rounds::{Back, Cause, Question, Reason, Round, Running, Via};
+use crate::store::{EntryKind, INTERRUPTED, Lane};
+use anyhow::{Result, anyhow};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+/// Why a question the last host left waiting can't be asked again.
+const RECIPIENT_GONE: &str = "The recipient was deleted or hidden before it could answer.";
+
+/// Why a question isn't asked again once the user closed messages between this computer's bots.
+const CLOSED: &str = "The user closed messages between this computer's bots before it was sent.";
+
+/// Why a question ends that nothing runs for any more.
+const LOST: &str = "It ended without an answer, and nothing runs for it any more. Partial work may have happened.";
+
+/// How many of the user's messages a page is looked over for as the host starts.
+const LOOK_BACK: i64 = 20;
+
+/// Takes up every round the last host left, once the bots' actors and boxes run and each fork whose agent was left
+/// mid-turn has it again, or let it go.
+pub async fn restore(hub: &Arc<Hub>) {
+    hub.adoptions.sides_settled().await;
+    if let Err(error) = take_up(hub) {
+        host_error!(hub, "couldn't read the rounds left open", error: &error);
+    }
+    {
+        let mut pages = hub.rounds.locked();
+        pages.held = false;
+        let due: Vec<String> = pages.all.keys().cloned().collect();
+        for id in &due {
+            go(hub, &mut pages, id);
+        }
+    }
+    sweep(hub);
+}
+
+pub(super) fn take_up(hub: &Arc<Hub>) -> Result<()> {
+    let (rounds, open) = (hub.store.open_rounds()?, hub.store.open_questions()?);
+    for question in &open {
+        crate::chat::team::assistant::relist(hub, question);
+    }
+    for round in &rounds {
+        for (side, state) in &round.sides {
+            if let Some(running) = &state.turn {
+                goes_on(hub, round, side, running);
+            }
+        }
+        unread_words(hub, round)?;
+    }
+    let (unasked, begun): (Vec<_>, Vec<_>) = open.iter().partition(|q| q.waits() && !q.begun);
+    for question in unasked {
+        ask_again(hub, question);
+    }
+    // Whoever asked hears once nobody has a turn left for any of it, which is known by now.
+    for question in begun {
+        let news = if question.waits() {
+            // That only work is left, where the turn that was to hear so never began.
+            question.under_way.as_ref().is_some_and(|so_far| !so_far.told)
+        } else {
+            !matches!(question.back, Back::Computer { .. })
+        };
+        if news {
+            ask::tell(hub, question);
+        }
+    }
+    Ok(())
+}
+
+/// `side`'s turn in `round`, which the last host left `running`: taken over with its agent, cut off once and going on,
+/// or over.
+fn goes_on(hub: &Hub, round: &Round, side: &str, running: &Running) {
+    // The last host may have stopped before it took that one off its list.
+    if let Cause::FollowUp(id) = &running.why {
+        hub.routines.follow_up_began(hub, id);
+    }
+    let chat = chats::id(&round.page, side);
+    let session = hub.store.bot(&chat).ok().flatten().is_some_and(|row| !row.deleted && row.session_id.is_some());
+    {
+        let mut pages = hub.rounds.locked();
+        let page = pages.page(&round.page);
+        if page.due.iter().any(|due| due.side == side && matches!(due.left, Some(Left::Running(..)))) {
+            return;
+        }
+        page.has_read(side, &running.why);
+        if session && !running.cut {
+            // What came in while it ran waits for it.
+            let due = Due::new(side, running.why.clone(), running.question.clone());
+            page.due.push_front(Due { left: Some(Left::CutOff), ..due });
+            return;
+        }
+        let over = hub.change_rounds(|c| c.side(&round.page, round.n, side, |_, state| state.turn = None));
+        if let Err(error) = over {
+            tracing::warn!(chat, error = format!("{error:#}"), "couldn't end a turn a restart cut off");
+        }
+    }
+    if running.why == Cause::User {
+        // No question of theirs says so.
+        group::couldnt_answer(hub, &Lane::main(&round.page), &hub.bot_name(side), &anyhow!(INTERRUPTED));
+    }
+    let end = End::failed(Reason::Restart, INTERRUPTED);
+    turn::comes_to_nothing(hub, &round.page, side, &running.why, running.question.as_deref(), true, &end);
+}
+
+/// The user's words in `round` that a side they were for never read get its turn.
+fn unread_words(hub: &Hub, round: &Round) -> Result<()> {
+    let Some(talk) = conversation::get(&hub.store, &round.page) else { return Ok(()) };
+    let said = hub.store.messages_after(&Lane::main(&round.page), round.since, LOOK_BACK)?;
+    let mut pages = hub.rounds.locked();
+    for words in said.iter().filter(|e| e.kind == EntryKind::User.as_str()) {
+        for side in meant(hub, &talk, words) {
+            if round.side(&side).read < words.seq {
+                pages.page(&round.page).add(Due::new(&side, Cause::User, None));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `question` hadn't started: it is asked again, unless its recipient is gone or the user closed messages between the
+/// two. One a letter carries waits for its network, which sends it as it comes up (`team::remote::left`), as what came
+/// of a question from another computer does.
+fn ask_again(hub: &Hub, question: &Question) {
+    let end = |reason, why: &str| {
+        ask::end(hub, &question.id, &End::failed(reason, why));
+    };
+    if question.letter.is_some() {
+        ask::took(hub, &question.id, true);
+        return;
+    }
+    let row = hub.store.bot(&question.recipient).ok().flatten();
+    let there = row.is_some_and(|row| !row.deleted && !row.config.hidden)
+        && chats::member_of(hub, &question.page, &question.recipient);
+    if !there {
+        end(Reason::Gone, RECIPIENT_GONE);
+    } else if is_closed(hub, question) {
+        end(Reason::Closed, CLOSED);
+    } else {
+        let due = Due::new(&question.recipient, Cause::Question, Some(question.id.clone()));
+        hub.rounds.locked().page(&question.page).add(due);
+    }
+}
+
+/// Whether the user closed the way `question` was sent since: this computer's own row, which holds what its bots and
+/// threads send each other. Not an outside app's thread, whichever side it is (`work::level::own_row`), nor what a bot
+/// asks about its thread's finished work.
+fn is_closed(hub: &Hub, question: &Question) -> bool {
+    let of_app = |id: &str| {
+        let row = hub.store.bot(id).ok().flatten();
+        row.is_some_and(|row| work::external::of_thread(&hub.store, &row.config).is_some())
+    };
+    let asked_by_app = match &question.back {
+        Back::Computer { .. } | Back::Mailbox { .. } => return false,
+        Back::Bot { .. } => false,
+        Back::Thread(asker) => asker.app.is_some(),
+        Back::Own { thread, .. } => of_app(thread),
+    };
+    question.via != Via::Finished
+        && !asked_by_app
+        && !of_app(&question.recipient)
+        && !crate::access::local_level(&hub.store).sends()
+}
+
+/// Ends the questions nothing is left to come for (no turn, nothing asked or handed out for them, no letter on its way)
+/// and closes the rounds nobody has a turn left in. After a start, none should be there (`question_ended` with `lost`).
+pub fn sweep(hub: &Hub) {
+    crate::chat::team::remote::look(hub);
+    let open = ask::open_questions(hub);
+    let lost: Vec<String> = {
+        let pages = hub.rounds.locked();
+        if pages.held {
+            return;
+        }
+        let left = |q: &Question| q.letter.is_some() || pages.coming(hub, &open, q, &[]) != Coming::Nothing;
+        open.iter().filter(|q| q.waits() && !left(q)).map(|q| q.id.clone()).collect()
+    };
+    for id in lost {
+        tracing::warn!("a question waited with nothing left to come for it");
+        ask::end(hub, &id, &End::failed(Reason::Lost, LOST));
+    }
+    for round in hub.store.open_rounds().unwrap_or_default() {
+        settle::settle(hub, &round.page);
+    }
+}
+
+/// The tasks whose threads wait for an answer: they keep their session for it (`work::restore`) rather than start their
+/// work over.
+pub fn waited_for(hub: &Hub) -> HashSet<String> {
+    ask::open_questions(hub)
+        .into_iter()
+        .filter(|question| question.waiter.is_some())
+        .filter_map(|question| match question.back {
+            Back::Thread(asker) => Some(asker.task_id),
+            Back::Own { task, .. } => Some(task),
+            _ => None,
+        })
+        .collect()
+}

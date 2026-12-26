@@ -12,19 +12,26 @@ struct Host {
     home: PathBuf,
     base: String,
     token: String,
+    /// What it runs with beside a test host's own environment, after a restart too.
+    env: Vec<(String, std::ffi::OsString)>,
 }
 
 impl Drop for Host {
     fn drop(&mut self) {
         common::stop(&mut self.child);
+        common::host::stop_shims(&self.home);
         let _ = std::fs::remove_dir_all(&self.home);
     }
 }
 
 impl Host {
     async fn start() -> Self {
+        Self::start_with(&[]).await
+    }
+
+    async fn start_with(env: &[(&str, &std::ffi::OsStr)]) -> Self {
         let home = std::env::temp_dir().join(format!("codync-network-e2e-{}", uuid::Uuid::new_v4()));
-        Self::start_in(home, &[]).await
+        Self::start_in(home, env).await
     }
 
     /// A host whose remote commands run in the OS sandbox where the computer has one (the test host's own default is
@@ -42,7 +49,8 @@ impl Host {
         std::fs::create_dir_all(&home).expect("create the test folder");
         let (child, base) = common::serve_with(&home, env).await;
         let token = std::fs::read_to_string(home.join("token")).expect("read the file").trim().to_owned();
-        Self { child, home, base, token }
+        let env = env.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+        Self { child, home, base, token, env }
     }
 
     /// Whether the host took the call, and its answer.
@@ -75,7 +83,8 @@ impl Host {
     async fn restart(&mut self, change: impl FnOnce(&rusqlite::Connection)) {
         common::stop(&mut self.child);
         change(&rusqlite::Connection::open(self.home.join("codync.db")).expect("open the host's store"));
-        (self.child, self.base) = common::serve(&self.home).await;
+        let env: Vec<_> = self.env.iter().map(|(name, value)| (name.as_str(), value.as_os_str())).collect();
+        (self.child, self.base) = common::serve_with(&self.home, &env).await;
     }
 
     /// The saved networks (kv `networks`).
@@ -190,7 +199,12 @@ fn exchange(status: &'static str) -> impl Fn(&Value) -> bool {
 
 /// Two hosts in one network: desk (the owner) with a Reviewer bot, laptop with a Lead bot.
 async fn two_computers() -> (Host, Host, String, String) {
-    let (desk, laptop) = (Host::start().await, Host::start().await);
+    two_computers_with(&[]).await
+}
+
+/// [`two_computers`], the desk with `env` beside a test host's own.
+async fn two_computers_with(env: &[(&str, &std::ffi::OsStr)]) -> (Host, Host, String, String) {
+    let (desk, laptop) = (Host::start_with(env).await, Host::start().await);
     assert_eq!(desk.call("networkStatus", json!({})).await["joined"], false);
     let created = desk.call("networkCreate", json!({"name": "desk", "connector": "private"})).await;
     assert_eq!(created["computer"], "desk");
@@ -574,15 +588,16 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     assert!(held_to_asking(&laptop, "Lead"));
     let prompts = std::fs::read_to_string(common::folder(&laptop.home, "Lead").join("prompts.jsonl")).unwrap();
     // The chat's turn on that side session's conclusion may log after it.
-    let told = prompts.lines().rfind(|l| l.contains("reply: third") && l.contains("These are bot replies")).unwrap();
+    let told = |l: &&str| l.contains("reply: third") && l.contains("What you asked from here came to this");
+    let told = prompts.lines().rfind(told).unwrap();
     assert!(told.contains("hold this turn to a lower level"), "{told}");
     let chat = laptop.call("history", json!({"botId": lead})).await;
     let in_chat = chat["entries"].as_array().expect("entries").iter().any(relayed("Relayed: reply: third"));
     assert!(!in_chat, "the private chat never reads a held answer");
 
     // That side session may message the desk too, whose rule for the laptop is `allow`: the letter carries the level
-    // the side session is held to, so the reviewer's side session there is held to Ask all the same, in a conversation
-    // of its own floored at it (docs/features/conversations.md#sending-on-from-a-held-side-session).
+    // the side session is held to, which holds the whole round it is asked in there
+    // (docs/features/conversations.md#sending-on-from-a-held-side-session).
     // The reviewer hands the chain back to the lead's side session, which sends the desk a request needing approval.
     let carried = r#"{"target":"reviewer@desk","message":"PERMISSION carried"}"#;
     std::fs::write(common::folder(&desk.home, "Reviewer").join("handoff.json"), r#"{"target":"lead@laptop"}"#).unwrap();
@@ -592,8 +607,8 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     let card = desk.card().await;
     assert_eq!(switched(&desk, "Reviewer")[before..], ["default"], "held to asking, though the rule is allow");
     let sync = common::snapshot(&desk.base, &desk.token).await;
-    let floored = sync["bots"].as_array().expect("bots").iter().find(|b| b["id"] == card["botId"]).cloned();
-    assert_eq!(floored.expect("the conversation")["conversation"]["floor"], "ask");
+    let held = sync["bots"].as_array().expect("bots").iter().find(|b| b["id"] == card["botId"]).cloned();
+    assert_eq!(held.expect("the conversation")["conversation"]["level"], "ask");
     desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     laptop.wait_for(&talk, relayed("Relayed: reply: PERMISSION carried")).await;
 }
@@ -683,6 +698,60 @@ async fn every_turn_of_a_conversation_with_a_computer_under_ask_is_held_at_the_r
     desk.call("send", json!({"botId": conversation, "text": "PERMISSION after"})).await;
     let card = desk.card().await;
     assert_eq!(card["botId"], conversation.as_str());
+}
+
+/// A request outlives the host that sent it: its answer comes past a rule made since, to the bot that asked, whatever it
+/// is called by then.
+#[tokio::test]
+async fn an_answer_reaches_a_bot_that_was_renamed_and_restarted_meanwhile() {
+    let (desk, mut laptop, _reviewer, lead) = two_computers().await;
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk PERMISSION meanwhile"})).await;
+    let card = desk.card().await;
+    laptop.wait_for(&lead, |e| is_final(e) && e["data"]["text"] == "Message queued").await;
+    let deny = json!({"rules": [{"fromComputer": "desk", "fromAgent": "*", "toAgent": "*", "access": "deny"}]});
+    laptop.call("setNetworkRules", deny).await;
+    laptop.call("updateBot", json!({"id": lead, "name": "Boss"})).await;
+    laptop.restart(|_| {}).await;
+    laptop.rules().await;
+    desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    let answered = laptop.wait_for(&lead, exchange("completed")).await;
+    assert_eq!(laptop.answer(&answered).await, "reply: PERMISSION meanwhile");
+}
+
+/// Requests outlive the host that works on them too: a turn it left goes on (with its agent under a shim, else resumed
+/// once), what hadn't started is asked again, and the computer that asked gets both answers.
+async fn requests_go_on_after_a_restart_there(shims: &str, answer: &str) {
+    let (mut desk, laptop, reviewer, lead) = two_computers_with(&[("CODYNC_AGENT_SHIMS", shims.as_ref())]).await;
+    let folder = common::folder(&desk.home, "Reviewer");
+    let rules = json!([
+        {"when": "under way", "hold": true, "say": "it ran on"},
+        {"when": "Codync restarted", "say": "it was resumed"},
+    ]);
+    std::fs::write(folder.join("script.json"), rules.to_string()).expect("write the script");
+    for text in ["under way", "not started"] {
+        laptop.call("send", json!({"botId": lead, "text": format!("DELEGATE reviewer@desk {text}")})).await;
+    }
+    let link = desk.wait_for(&reviewer, |e| e["data"]["conversation"].is_object()).await;
+    let talk = link["data"]["conversation"]["id"].as_str().expect("the conversation").to_owned();
+    desk.wait_for(&talk, |e| e["data"]["text"] == "not started").await;
+    let begun = async || folder.join("prompts.jsonl").exists();
+    common::eventually("the reviewer is at the first", Duration::from_secs(40), begun).await;
+    desk.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").expect("let an agent that ran on answer");
+    for answer in [answer, "reply: not started"] {
+        laptop.wait_for(&lead, |e| is_final(e) && e["data"]["text"].as_str().is_some_and(|t| t.contains(answer))).await;
+    }
+}
+
+#[tokio::test]
+async fn requests_from_another_computer_go_on_after_a_restart_that_cut_them_off() {
+    requests_go_on_after_a_restart_there("off", "it was resumed").await;
+}
+
+#[cfg(unix)] // Windows has no shim (docs/architecture/agent-shim.md): its agents always end with the host.
+#[tokio::test]
+async fn requests_from_another_computer_go_on_with_the_agent_a_restart_left_running() {
+    requests_go_on_after_a_restart_there("on", "it ran on").await;
 }
 
 /// An answer from a computer under `ask` is read in the asking bot's side session there, held to it, never in the

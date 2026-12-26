@@ -10,6 +10,7 @@ use crate::hub::Hub;
 use crate::network::sessions::Mail;
 use crate::network::sessions::inbox::Only;
 use crate::store::now_ms;
+use crate::store::rounds::{Back, Question};
 use anyhow::Result;
 use codync_network::AgentKind;
 use serde_json::{Value, json};
@@ -141,7 +142,7 @@ impl Replies {
     }
 
     /// The bot took the request, unless its outcome already came (a quick one can beat this).
-    pub(in crate::chat::team) fn started(&self, request: &str) {
+    pub(in crate::chat) fn started(&self, request: &str) {
         if let Some(r) = self.0.locked().iter_mut().find(|r| r.request == request && r.status == RequestStatus::Queued)
         {
             r.status = RequestStatus::Sent;
@@ -202,6 +203,26 @@ pub(in crate::chat::team) fn cancelled(hub: &Hub, request: &str) {
 /// How a request a thread's side session was answering ends when the thread's own work does.
 const THREAD_OVER: &str =
     "The thread ended, or was stopped, before its side session answered: thread_read shows what it came to.";
+
+/// `question`, which a cloud assistant or a session here asked, ended: what came of it waits in the mailbox it asked
+/// from.
+pub(in crate::chat) fn question_answered(hub: &Hub, question: &Question) {
+    match crate::chat::team::told_outside(question) {
+        (RequestStatus::Completed, reply) => answered(hub, &question.id, Ok(reply)),
+        (RequestStatus::Cancelled, _) => cancelled(hub, &question.id),
+        (_, why) => answered(hub, &question.id, Err(why)),
+    }
+}
+
+/// `question`, which the last host left open, is among its asker's running requests again, where what comes of it finds
+/// its mailbox.
+pub(in crate::chat) fn relist(hub: &Hub, question: &Question) {
+    let Back::Mailbox { asker, mailbox, signed } = &question.back else { return };
+    let text = question.text(&hub.store);
+    let status = if question.begun { RequestStatus::Sent } else { RequestStatus::Queued };
+    let reply = Reply::queued(asker, mailbox, &question.id, &question.name, signed, &text);
+    drop(hub.assistant.add(Reply { status, at: question.asked_at, ..reply }));
+}
 
 /// The thread an app sent `asked` into ended: its reply goes to the mailbox it was asked from, also when this host
 /// started since and lists it no more.

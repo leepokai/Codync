@@ -15,7 +15,9 @@ mod missing;
 
 pub use missing::Missing;
 
+use crate::chat::team::conversation;
 use crate::chat::work::Source;
+use crate::chat::{group, rounds};
 use crate::prompt::{Element, PatchKind, Tag};
 use crate::store::{BotConfig, Store};
 use anyhow::Result;
@@ -324,9 +326,7 @@ your own chat when your agent could make one: after that it doesn't follow your 
 work in your event box, which both chats share. Each turn starts with a group_chat tag holding the room's new messages. \
 The room sees what you send with send_message, or your final reply when you send nothing; reply exactly \"(pass)\" \
 when you have nothing to add. Bots talk here in the open: @-mention a participant to bring them in, and they answer in \
-the room. Some groups are your conversation with one other bot, which opens when either of you sends the other a \
-request with send_message to bot:<id>: each turn there says so, and there send_message to bot:<id> answers it; in the other groups send_message to bot:<id> \
-isn't available. Work you start here with add_task reports back to this chat, where you tell \
+the room, where send_message to bot:<id> isn't available. Work you start here with add_task reports back to this chat, where you tell \
 the room how it went, and a follow_up you set here comes back here. Memory: when the room settles something worth \
 keeping (a decision, who does what, a preference), write it to your memory with edit_memory, in a note \
 groups/<group-name>.md (lowercase letters, digits and dashes; frontmatter description: first) when it is more than a \
@@ -348,8 +348,9 @@ fn other_computers() -> String {
 
 /// The instructions of a session of `cfg`, a bot or one of its threads, rendered live.
 pub fn render(store: &Store, cfg: &BotConfig) -> String {
-    if cfg.is_group_chat() {
-        render_bot(store, cfg, GROUP)
+    if let Some(group) = group::chats::group_id(&cfg.id) {
+        let page = conversation::get(store, group).is_some();
+        render_bot(store, cfg, if page { rounds::PAGE } else { GROUP })
     } else if cfg.is_thread() {
         render_thread(store, cfg, &crate::chat::work::source_of(store, cfg))
     } else {
@@ -455,7 +456,8 @@ pub fn keep_list() -> String {
 /// What the bot's own chat is told of its other conversations.
 const OWN_CHAT: &str = "You answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot reaches you in your conversation with that bot, a chat of its own that the user reads too, and a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message takes as quote and send_file as reply_to. In routines, send_message to user is unavailable: your final reply is the run's result, so write it for its reader. Replies to your own send_message to bot:<id> requests arrive as a turn of their own where you asked (this chat, when you asked here), a bot_reply tag each (its outcome says whether the bot replied or couldn't finish): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat.";
 
-/// The instructions of a chat of the bot's: its own (`conversations` [`OWN_CHAT`]) or its chat in a group ([`GROUP`]).
+/// The instructions of a chat of the bot's: its own (`conversations` [`OWN_CHAT`]), its chat in a group ([`GROUP`]) or
+/// its side of a conversation ([`rounds::PAGE`]).
 fn render_bot(store: &Store, cfg: &BotConfig, conversations: &str) -> String {
     let mut sections = Vec::new();
     if cfg.lead {
@@ -463,7 +465,7 @@ fn render_bot(store: &Store, cfg: &BotConfig, conversations: &str) -> String {
     }
     // General on purpose: how to talk and where to work. Each tool's own instructions (MCP
     // servers, tool descriptions) explain the tool, so they aren't repeated here.
-    let heading = if conversations == GROUP { "This chat" } else { "Other conversations" };
+    let heading = if conversations == OWN_CHAT { "Other conversations" } else { "This chat" };
     sections.extend([
         section("Environment", &environment(cfg, true)),
         section("The user's settings come first", PRECEDENCE),

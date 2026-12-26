@@ -43,6 +43,11 @@ impl Saved {
     pub fn new(id: String, name: String, connector: Connector) -> Self {
         Self { id, name, connector, rules: Vec::new(), auto_default: true, default_access: None }
     }
+
+    /// What a computer no rule matches gets there now.
+    pub fn default_now(&self) -> Access {
+        self.default_access.unwrap_or(super::DEFAULT_ACCESS)
+    }
 }
 
 /// `rules` with an `allow` rule at the end for each of `members` (by name) that has none of its own yet: what a

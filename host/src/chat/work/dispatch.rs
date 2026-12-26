@@ -612,7 +612,7 @@ fn show_handed_out(hub: &Hub, bot: &str, task: &Task, conversation: &str) -> Res
     let lead = Some(Lead::HandedOut);
     let link = Link { conversation, name: &task.title, incoming: false, lead, app: None, text: &text };
     let Some(row) = conversation::link(hub, bot, hub.store.max_turn(bot), &link) else { return Ok(()) };
-    conversation::mark(hub, &row, RequestStatus::Sent, |_| false);
+    conversation::mark(hub, &row, RequestStatus::Sent);
     tasks::change_held(hub, bot, |tasks| {
         tasks::find(tasks, &task.id)?.capsule = Some(row);
         Ok(())

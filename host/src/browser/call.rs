@@ -91,9 +91,9 @@ fn said(text: &str) -> Value {
     json!({"content": [{"type": "text", "text": text}]})
 }
 
-/// The answer of `asked`'s last command, or what went wrong with it.
+/// The answer of `asked`'s command, or what went wrong with it.
 async fn answered(on: &Conversation, asked: Asked) -> Result<Outcome> {
-    let outcome = on.session.run(&asked.commands, asked.limit).await?.pop().context("the browser said nothing")?;
+    let outcome = on.session.run(&[asked.command], asked.limit).await?.pop().context("the browser said nothing")?;
     if outcome.success {
         return Ok(outcome);
     }

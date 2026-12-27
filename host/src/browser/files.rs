@@ -23,13 +23,18 @@ pub(super) fn downloads(bot: &str) -> PathBuf {
 /// Empties both, before the browser opens.
 pub(super) async fn clear(bot: &str) -> Result<()> {
     for folder in [uploads(bot), downloads(bot)] {
-        match tokio::fs::remove_dir_all(&folder).await {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
-        }
+        remove(&folder).await?;
         tokio::fs::create_dir_all(&folder).await?;
     }
     Ok(())
+}
+
+/// Deletes `folder`, which may not be there.
+pub(super) async fn remove(folder: &Path) -> Result<()> {
+    match tokio::fs::remove_dir_all(folder).await {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 /// A copy of the file `named` by `cfg`'s agent, under its own name, where the browser may read it.

@@ -60,6 +60,16 @@ struct Open {
     counts: Arc<Counts>,
 }
 
+impl Open {
+    /// Closes the tabs of conversation `id`, when it has any.
+    async fn leave(&mut self, id: &str) {
+        if let Some(conversation) = self.conversations.remove(id) {
+            conversation.session.close().await;
+            self.chrome.board().retire(&conversation.address).await;
+        }
+    }
+}
+
 /// For `browser_closed`.
 #[derive(Default)]
 struct Counts {
@@ -151,11 +161,7 @@ async fn conversation(hub: &Arc<Hub>, caller: &BotConfig, program: &Installed) -
 /// Short, as it is part of a socket's path.
 fn session_name(caller: &str) -> String {
     use sha2::{Digest, Sha256};
-    use std::fmt::Write as _;
-    Sha256::digest(caller).iter().take(6).fold(String::new(), |mut name, byte| {
-        let _ = write!(name, "{byte:02x}");
-        name
-    })
+    crate::chat::files::digest_hex(&Sha256::digest(caller)[..6])
 }
 
 async fn start(hub: &Hub, bot: &str, program: &Installed) -> Result<Open> {
@@ -209,10 +215,7 @@ async fn sweep(hub: Weak<Hub>, bot: String) {
         let rested: Vec<String> =
             now.conversations.iter().filter(|(_, c)| resting(c)).map(|(id, _)| id.clone()).collect();
         for id in rested {
-            if let Some(conversation) = now.conversations.remove(&id) {
-                conversation.session.close().await;
-                now.chrome.board().retire(&conversation.address).await;
-            }
+            now.leave(&id).await;
         }
         if now.conversations.is_empty()
             && let Some(resting) = open.take()
@@ -268,27 +271,17 @@ pub(crate) fn forget(hub: Arc<Hub>, cfg: &BotConfig) {
         if id == owner {
             close_of(&hub, &id, Closed::Deleted).await;
             hub.browsers.bots.locked().remove(&id);
-            if let Err(error) = delete(&id).await {
+            if let Err(error) = files::remove(&bot_root(&id)).await {
                 tracing::warn!(bot = %id, error = format!("{error:#}"), "couldn't delete a bot's browser data");
             }
             return;
         }
         let slot = hub.browsers.slot(&owner);
         let mut open = slot.0.lock().await;
-        if let Some(open) = open.as_mut()
-            && let Some(conversation) = open.conversations.remove(&id)
-        {
-            conversation.session.close().await;
-            open.chrome.board().retire(&conversation.address).await;
+        if let Some(open) = open.as_mut() {
+            open.leave(&id).await;
         }
     });
-}
-
-async fn delete(bot: &str) -> Result<()> {
-    match tokio::fs::remove_dir_all(bot_root(bot)).await {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
-        _ => Ok(()),
-    }
 }
 
 /// The user deletes what bot `id` kept in its browser: every sign-in, cookie and download.
@@ -301,7 +294,7 @@ pub(crate) async fn delete_data(hub: &Hub, id: &str) -> Result<()> {
     if let Some(open) = open.take() {
         close(hub, open, Closed::Deleted).await;
     }
-    let deleted = delete(id).await;
+    let deleted = files::remove(&bot_root(id)).await;
     let p = Map::from_iter([("ok".to_owned(), deleted.is_ok().into())]);
     crate::analytics::capture(hub, Event::BrowserDataDeleted, p);
     deleted

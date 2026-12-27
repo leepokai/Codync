@@ -172,11 +172,11 @@ pub(crate) fn tools() -> Value {
 /// What one call asks agent-browser for.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Asked {
-    pub commands: Vec<Vec<String>>,
+    pub command: Vec<String>,
     pub limit: Duration,
 }
 
-/// The commands `tool` is with `args`; none for what the host does itself (`upload` and `screenshot`, whose files are
+/// The command `tool` is with `args`; none for what the host does itself (`upload` and `screenshot`, whose files are
 /// named by it, `downloads`, `close`).
 pub(super) fn commands(tool: &str, args: &Value) -> Result<Option<Asked>> {
     let mut limit = COMMAND;
@@ -257,7 +257,7 @@ pub(super) fn commands(tool: &str, args: &Value) -> Result<Option<Asked>> {
         "screenshot" | "upload" | "downloads" | "close" => return Ok(None),
         _ => bail!("unknown browser tool `{tool}`"),
     };
-    Ok(Some(Asked { commands: vec![command], limit }))
+    Ok(Some(Asked { command, limit }))
 }
 
 pub(super) fn screenshot(args: &Value, file: &std::path::Path) -> Asked {
@@ -266,13 +266,13 @@ pub(super) fn screenshot(args: &Value, file: &std::path::Path) -> Asked {
         command.push("--full".into());
     }
     command.push(file.display().to_string());
-    Asked { commands: vec![command], limit: COMMAND }
+    Asked { command, limit: COMMAND }
 }
 
 pub(super) fn upload(args: &Value, files: &[std::path::PathBuf]) -> Result<Asked> {
     let mut command = vec!["upload".to_owned(), "--".into(), target(args, "target")?];
     command.extend(files.iter().map(|file| file.display().to_string()));
-    Ok(Asked { commands: vec![command], limit: COMMAND })
+    Ok(Asked { command, limit: COMMAND })
 }
 
 pub(super) fn text<'a>(args: &'a Value, name: &str) -> Result<&'a str> {
@@ -301,8 +301,12 @@ fn one_of(args: &Value, name: &str, known: &[&str]) -> Result<String> {
 fn target(args: &Value, name: &str) -> Result<String> {
     let given = text(args, name)?.trim();
     let bare = given.trim_start_matches("ref=").trim_start_matches('@');
-    let is_ref = bare.strip_prefix('e').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    if is_ref { Ok(format!("@{bare}")) } else { plain(name, given) }
+    if numbered(bare, 'e') { Ok(format!("@{bare}")) } else { plain(name, given) }
+}
+
+/// Whether `id` is `letter` and a number, as agent-browser names refs and tabs.
+fn numbered(id: &str, letter: char) -> bool {
+    id.strip_prefix(letter).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn selector(args: &Value, name: &str) -> Result<Option<String>> {
@@ -317,8 +321,7 @@ fn plain(name: &str, given: &str) -> Result<String> {
 
 fn tab(args: &Value) -> Result<String> {
     let given = text(args, "tab")?;
-    let id = given.strip_prefix('t').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    ensure!(id, "`tab` is a tab's id from the list, such as t2");
+    ensure!(numbered(given, 't'), "`tab` is a tab's id from the list, such as t2");
     Ok(given.to_owned())
 }
 

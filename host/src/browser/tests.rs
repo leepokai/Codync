@@ -2,7 +2,7 @@ use super::tools::{commands, only_looks, tools};
 use super::*;
 
 fn command(tool: &str, args: &Value) -> Vec<String> {
-    commands(tool, args).unwrap().unwrap().commands.remove(0)
+    commands(tool, args).unwrap().unwrap().command
 }
 
 #[test]

@@ -4418,5 +4418,8 @@
   "Pair with {name}?": "Подключить {name}?",
   "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Ссылка или код, открытые вне приложения, просят подключить этот телефон к этому компьютеру ({address}). Подключайте, только если они с вашего компьютера.",
   "Stopping to apply the new permissions…": "Останавливаем, чтобы применить новые разрешения…",
-  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "Агент не смог возобновить свой сеанс, чтобы продолжить с новыми разрешениями, поэтому остановился здесь. Отправьте сообщение, чтобы продолжить."
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "Агент не смог возобновить свой сеанс, чтобы продолжить с новыми разрешениями, поэтому остановился здесь. Отправьте сообщение, чтобы продолжить.",
+  "{mode} applies from the next turn": "{mode} начнёт действовать со следующего хода",
+  "Stop and apply now": "Остановить и применить",
+  "Apply permissions now": "Применить права сейчас"
 }

@@ -4418,5 +4418,8 @@
   "Pair with {name}?": "与 {name} 配对？",
   "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "在 App 外打开的链接或配对码，要让这部手机与这台电脑（{address}）配对。只有来自你自己的电脑时才配对。",
   "Stopping to apply the new permissions…": "正在停下来应用新的权限…",
-  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "agent 无法接回原来的会话，用新的权限继续，所以停在这里。发一条消息就能继续。"
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "agent 无法接回原来的会话，用新的权限继续，所以停在这里。发一条消息就能继续。",
+  "{mode} applies from the next turn": "{mode} 从下一轮开始生效",
+  "Stop and apply now": "停下并立即应用",
+  "Apply permissions now": "立即应用权限"
 }

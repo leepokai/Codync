@@ -4418,5 +4418,8 @@
   "Pair with {name}?": "{name}과(와) 페어링할까요?",
   "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "앱 밖에서 연 링크나 코드가 이 휴대폰을 이 컴퓨터({address})와 페어링하려고 합니다. 내 컴퓨터에서 온 경우에만 페어링하세요.",
   "Stopping to apply the new permissions…": "새 권한을 적용하려고 중지하는 중…",
-  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "에이전트가 기존 세션을 다시 이어받지 못해 새 권한으로 계속할 수 없어서 여기서 멈췄습니다. 계속하려면 메시지를 보내세요."
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "에이전트가 기존 세션을 다시 이어받지 못해 새 권한으로 계속할 수 없어서 여기서 멈췄습니다. 계속하려면 메시지를 보내세요.",
+  "{mode} applies from the next turn": "{mode} 모드는 다음 턴부터 적용됩니다",
+  "Stop and apply now": "중지하고 지금 적용",
+  "Apply permissions now": "권한 지금 적용"
 }

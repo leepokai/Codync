@@ -221,6 +221,12 @@ export class BotStore extends BotSync {
     void this.perform((c) => c.call('switchBack', taskId ? { botId, taskId } : { botId }), true)
   }
 
+  /** The picked mode that waits for the next turn is put in effect now: the running turn, the bot's chat's or with
+   *  `taskId` that thread's, stops and goes on in it. */
+  applyModeNow(botId: string, taskId?: string) {
+    void this.perform((c) => c.call('applyModeNow', taskId ? { botId, taskId } : { botId }))
+  }
+
   /** What a bot's chat runs on, picked in its message box (`setChatModel`): it becomes the bot's own, the agent it ran
    *  on moves to the front of its fallbacks, and an idle bot moves to it now. */
   setChatModel(botId: string, login: Login, model: ModelPick): Promise<boolean> {

@@ -146,6 +146,14 @@ internal fun projectSettingsKey(bot: Bot) = "projectSettings:" + bot.id
 fun AppStore.switchBack(botId: String, taskId: String? = null) =
     command("switchBack", body("botId" to botId, "taskId" to taskId), switchBackKey(botId, taskId))
 
+/** The mode that waits for the next turn of the bot's chat, or with [taskId] of that task's thread, applies now: the running
+ *  turn stops and goes on in it. */
+fun AppStore.applyModeNow(botId: String, taskId: String? = null) =
+    command("applyModeNow", body("botId" to botId, "taskId" to taskId), applyModeKey(botId, taskId))
+
+/** Busy while the bot's chat's mode, or its task [taskId]'s thread's, is applied. */
+internal fun applyModeKey(botId: String, taskId: String? = null) = "applyMode:" + botId + (taskId?.let { "/$it" } ?: "")
+
 /** Busy while the bot's chat, or its task [taskId]'s thread, is switched back. */
 internal fun switchBackKey(botId: String, taskId: String? = null) = "switchBack:" + botId + (taskId?.let { "/$it" } ?: "")
 

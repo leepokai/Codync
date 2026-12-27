@@ -103,6 +103,8 @@ pub enum Event {
     BotCreated,
     BotUpdated,
     BotsReordered,
+    /// The user made a bot the lead, or took the role from one (`setLead`, `removeLead`).
+    LeadChanged,
     SectionRenamed,
     ComputerRenamed,
     BotDeleted,
@@ -950,6 +952,7 @@ impl Event {
             Self::TurboLaunch => "turbo_launch",
             Self::BypassMigrated => "bypass_migrated",
             Self::BotsReordered => "bots_reordered",
+            Self::LeadChanged => "lead_changed",
             Self::SectionRenamed => "section_renamed",
             Self::ComputerRenamed => "computer_renamed",
             Self::BotDeleted => "bot_deleted",

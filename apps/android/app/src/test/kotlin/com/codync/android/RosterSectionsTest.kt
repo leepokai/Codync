@@ -196,6 +196,9 @@ class RosterSectionsTest {
         assertTrue(host(VersionMismatch.MIN_HOST).supportsLeadChoice)
         assertFalse(host(null).supportsSections)
         assertFalse(host(null).supportsLeadChoice)
+        assertFalse(host(null).supportsLeadRemoval)
+        assertFalse(host(VersionMismatch.MIN_HOST).supportsLeadRemoval) // It moves the role, and can't go without one.
+        assertTrue(host(REMOVE_LEAD_HOST).supportsLeadRemoval)
     }
 
     @Test fun aHostBelowMinHostOffersNoControlThatWouldFail() {

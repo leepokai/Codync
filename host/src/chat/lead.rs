@@ -1,8 +1,8 @@
 //! The lead bot, Grok Bot's own bot: the host makes one per computer, once. It sits on top of the roster, takes the
 //! calls and shortcuts that name no bot, and takes initiative: its instructions say so ([`BRIEF`]), the "Check in"
 //! routine the host gives it wakes it twice a day to look for something worth doing, and it speaks first on a call. It
-//! is set up like any bot and never hidden; the user can delete it, or make another bot the lead ([`set`]), which
-//! leaves the check-in with the bot it was made for.
+//! is set up like any bot and never hidden; the user can delete it, make another bot the lead ([`set`]), or have none
+//! ([`remove`]); the check-in stays with the bot it was made for.
 
 use crate::agent::bot::Cmd;
 use crate::hub::{BotStatus, Hub};
@@ -13,7 +13,8 @@ use std::sync::Arc;
 
 /// The lead's name until the user renames it.
 const NAME: &str = "Codync";
-/// kv: the id of the routine [`make`] gave the lead; set once the computer has had a lead.
+/// kv: the id of the routine [`make`] gave the lead, empty for a lead without one; set once the computer has had a lead
+/// ([`mark_had`]), so the host never makes a second one.
 const CHECK_IN_KEY: &str = "lead.checkIn";
 /// Twice a day, in the computer's time zone.
 const CHECK_IN_CRON: &str = "0 9,18 * * *";
@@ -30,15 +31,27 @@ pub(crate) fn id(store: &Store) -> Result<Option<String>> {
     Ok(store.bots()?.into_iter().find(|b| !b.deleted && b.config.lead).map(|b| b.config.id))
 }
 
-/// Makes the lead, with its check-in, on a computer that never had one: a lead the user deleted stays deleted.
+/// Makes the lead, with its check-in, on a computer that never had one: a lead the user deleted, or took the role from,
+/// stays gone.
 pub async fn ensure(hub: &Arc<Hub>) -> Result<()> {
-    if id(&hub.store)?.is_some() || hub.store.kv_get(CHECK_IN_KEY).is_some() {
+    if id(&hub.store)?.is_some() {
+        return mark_had(&hub.store);
+    }
+    if hub.store.kv_get(CHECK_IN_KEY).is_some() {
         return Ok(());
     }
     let cfg = crate::agent::new_bot::with_defaults(hub, json!({"name": NAME, "avatarColor": "black"})).await?;
     let made = hub.clone();
     let bot = tokio::task::spawn_blocking(move || make(&made, cfg)).await??;
     tracing::info!(bot, "made the lead bot");
+    Ok(())
+}
+
+/// Notes that the computer has had a lead, unless it is noted already.
+fn mark_had(store: &Store) -> Result<()> {
+    if store.kv_get(CHECK_IN_KEY).is_none() {
+        store.kv_set(CHECK_IN_KEY, "")?;
+    }
     Ok(())
 }
 
@@ -63,7 +76,16 @@ pub fn set(hub: &Hub, bot: &str) -> Result<()> {
         let before = CHECK_IN.replacen("user.", "user, as their lead bot.", 1);
         hub.routines.reword(&hub.store, &routine, &before, CHECK_IN)?;
     }
-    hub.make_lead(bot)
+    hub.make_lead(bot)?;
+    mark_had(&hub.store)
+}
+
+/// Takes the role from `bot` and gives it to none: the user's choice (`removeLead`), never a bot's. Everything else of
+/// the bot stays, its check-in included. Nothing changes when `bot` no longer leads (false).
+pub fn remove(hub: &Hub, bot: &str) -> Result<bool> {
+    // First, so a restart right after never makes a new lead.
+    mark_had(&hub.store)?;
+    hub.remove_lead(bot)
 }
 
 /// A call with `bot` is on: the lead speaks first, unless a turn is under way (the reply on its way comes first).

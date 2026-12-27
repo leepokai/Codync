@@ -511,6 +511,9 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
             MenuItem("Make lead agent", icon = "star") {
                 store.command("setLead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
             }.takeIf { !bot.lead && bot.kind != "group" && state.supportsLeadChoice },
+            MenuItem("Remove as lead agent", icon = "star.slash", detail = "Its routines, like Check in, keep running") {
+                store.command("removeLead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
+            }.takeIf { bot.lead && state.supportsLeadRemoval },
             // The lead stays in the list.
             MenuItem("Hide from list", icon = "eye.slash") {
                 store.command("updateBot", buildJsonObject { put("id", bot.id); put("hidden", true) }, "roster:" + bot.id)

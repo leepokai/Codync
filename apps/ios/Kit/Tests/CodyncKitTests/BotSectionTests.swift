@@ -48,8 +48,10 @@ private func json(_ data: Data?) throws -> [String: Any] {
     #expect(sent["to"] is NSNull)
 }
 
-@Test func setLeadSendsOnlyTheBot() async throws {
+@Test func changingTheLeadSendsOnlyTheBot() async throws {
     let recorder = Recorder()
     try await HostClient(transport: recorder).setLead("b")
     #expect(try json(await recorder.bodies["setLead"]) as? [String: String] == ["botId": "b"])
+    try await HostClient(transport: recorder).removeLead("b")
+    #expect(try json(await recorder.bodies["removeLead"]) as? [String: String] == ["botId": "b"])
 }

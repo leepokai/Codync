@@ -107,7 +107,7 @@ pub(super) struct Relay {
     /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice.
     restarted: bool,
     /// This turn goes on from where it was stopped (`apply_mode`), so what is asked again is to go on, not its messages.
-    goes_on: bool,
+    pub(super) goes_on: bool,
     /// The session that agent has to reopen: without it the message fails, where any other session that can't be
     /// reopened gives way to a new one.
     pub(super) must_reopen: Option<String>,
@@ -808,11 +808,6 @@ impl Actor {
         self.relay.goes_on = false;
         self.relay.new_attempt();
         self.relay.held = None;
-    }
-
-    /// The running turn is one that went on ([`Relay::goes_on`]).
-    pub(super) fn relay_goes_on(&mut self) {
-        self.relay.goes_on = true;
     }
 
     /// The turn, stopped for another mode, goes on in a new session of the same agent, as its own keeps the mode it

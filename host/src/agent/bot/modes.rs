@@ -44,6 +44,14 @@ pub(crate) fn running_mode(hub: &Hub, on: &BotConfig) -> Option<String> {
         .or_else(|| on.mode.clone())
 }
 
+/// What the clients get beside [`running_mode`] while the running turn works in another mode than the bot's: the agent's
+/// name for that one, and the mode that waits (`next`, a catalog id; none: the agent's default). `null` when nothing
+/// waits.
+pub(crate) fn mode_waits(hub: &Hub, on: &BotConfig) -> Value {
+    let waits = hub.runtime(&on.id).mode_waits;
+    waits.map(|mode| json!({"name": mode.name, "next": configured_mode(&hub.store, on)})).into()
+}
+
 /// The stand-in a pending turn would request from this agent.
 pub(crate) fn configured_mode(store: &crate::store::Store, on: &BotConfig) -> Option<String> {
     let wanted = on.mode.as_deref()?;

@@ -96,7 +96,7 @@ jobs:
       result: ${{ steps.find_ffa.outcome == 'success' && steps.find_ffa.outputs.structured_output || steps.find_personal.outcome == 'success' && steps.find_personal.outputs.structured_output || steps.find_personal_school.outputs.structured_output }}
       reviewer: ${{ steps.find_ffa.outcome == 'success' && 'FFA, claude-mythos-5-2' || steps.find_personal.outcome == 'success' && 'PERSONAL, fable' || 'PERSONAL_SCHOOL, fable' }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       # Before the checkout, so a push to a reviewed pull request takes seconds. A review that couldn't be made was the

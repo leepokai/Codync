@@ -119,16 +119,24 @@ pub(crate) fn check(method: &str, params: &Value, uploads: &Path) -> Result<(), 
     }
 }
 
+fn web(url: &str) -> bool {
+    let url = read(url);
+    url.eq_ignore_ascii_case("about:blank") || matches!(scheme(&url).as_deref(), Some("http" | "https" | "data"))
+}
+
+/// Whether `url` is a page of the web.
+pub(crate) fn web_page(url: &str) -> bool {
+    matches!(scheme(&read(url)).as_deref(), Some("http" | "https"))
+}
+
 /// Read as Chrome reads an address: spaces and control characters around it, and tabs and line breaks in it, don't
 /// count.
-fn web(url: &str) -> bool {
-    let url: String =
-        url.trim_matches(|c: char| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
-    if url.eq_ignore_ascii_case("about:blank") {
-        return true;
-    }
-    let scheme = url.split_once(':').map(|(scheme, _)| scheme.to_ascii_lowercase());
-    matches!(scheme.as_deref(), Some("http" | "https" | "data"))
+fn read(url: &str) -> String {
+    url.trim_matches(|c: char| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect()
+}
+
+fn scheme(url: &str) -> Option<String> {
+    url.split_once(':').map(|(scheme, _)| scheme.to_ascii_lowercase())
 }
 
 fn files(named: &Value, folder: &Path) -> Result<(), &'static str> {

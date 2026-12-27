@@ -49,12 +49,12 @@ apps ─── E2E channel ── browserFrame / browserInput ─────┤
                      agent-browser CLI + daemon ── ws://127.0.0.1/<secret> ── switchboard ── pipe ── Chrome (one per bot)
 ```
 
-- **`host/crates/browser`** (`install.rs`, `chrome.rs`, `switchboard.rs`, `rules.rs`, `command.rs`, `downloads.rs`; `tests/real.rs` drives the real browser with `CODYNC_TEST_BROWSER`) knows no Codync rule: the pinned downloads (`pins.json`: version, address, size, SHA-256), starting Chrome on a pipe, the **switchboard** (several clients on the one pipe, each in a browser session of its own; what each may ask is checked there), running agent-browser's commands, and, from part 4, the view (frames and input).
+- **`host/crates/browser`** (`install.rs`, `chrome.rs`, `switchboard.rs`, `rules.rs`, `command.rs`, `downloads.rs`; `tests/real.rs` drives the real browser with `CODYNC_TEST_BROWSER`) knows no Codync rule: the pinned downloads (`pins.json`: version, address, size, SHA-256), starting Chrome on a pipe, the **switchboard** (several clients on the one pipe, each in a browser session of its own; what each may ask is checked there), running agent-browser's commands, and the view (frames and input).
 - **`host/src/browser`** holds the rules: whose browser it is, the tools, who is in control, when it closes, the state apps show, analytics.
 - **One Chrome per bot, one tab set per conversation.** The bot's chat and each of its threads attach as a session of their own. The switchboard shows each only the tabs it opened, or that were opened from them, so they never pull a page from under each other; they share the bot's sign-ins. Two Chromes never open one profile: the host starts it under a lock, and Chrome holds its own.
-- **It closes** after 10 minutes without a call (from part 4, or a viewer), when the switch goes off, when the bot closes it or is deleted, and with the host. A conversation's tabs close after its own 10 minutes without a call.
-- **Frames are asked for, not pushed**: `browserFrame` waits for a picture newer than the one the app has. A slow link gets fewer pictures, never late ones, and it works over every connection an app has.
-- **Control**: while the user has it, the bot's calls wait, then answer that the user is in control. It goes back when they hand it back, close the view for 5 minutes, or the browser closes. A bot asks for the user with `ask_user`; handing back then wakes it.
+- **It closes** after 10 minutes without a call or a viewer, when the switch goes off, when the bot closes it or is deleted, and with the host. A conversation's tabs close after its own 10 minutes without a call.
+- **Frames are asked for, not pushed**: `browserFrame` waits for another picture than the one the app has (`crates/browser/src/view.rs`: a session of the host's own on the tab in front, which rests when nobody looks). A slow link gets fewer pictures, never late ones, and it works over every connection an app has.
+- **Control** (`src/browser/user.rs`): while the user has it, the bot's calls wait up to 40 seconds, then answer that the user is in control. It goes back when they hand it back, look away for 5 minutes, or the browser closes. A bot asks for the user with `ask_user`, which puts up a choice card (`request_decision`'s); handing back answers it, which wakes the bot, and answering it hands back. The user may also open the browser themselves (`browserOpen`), to sign in ahead.
 
 ## Security
 
@@ -63,7 +63,7 @@ apps ─── E2E channel ── browserFrame / browserInput ─────┤
 | Another program drives the browser | No debugging port. The switchboard's address holds 256 random bits, in a file only this user can read inside Codync's data folder, which the sandbox hides. agent-browser's stream is closed before a page is opened |
 | A bot in a sandbox reads or writes files through the browser | The switchboard opens only `http`, `https` and `data:` addresses and `about:blank`, and refuses setting files on a page except ones the host staged and choosing where downloads go. What a tool uploads or saves goes through the same check as `send_file` |
 | A bot whose network is limited goes around the limit | It gets no browser, and is told why ([which limit counts](#the-hosts-part-and-its-limits)) |
-| A password the user types reaches the bot, a log or analytics | Input goes to Chrome through the host's own session. While the user is in control the bot's side can't read a page and gets no network events: it hears only which tabs and frames there are, with their addresses and titles, and that a dialog opened or closed, without its texts. Input is never logged |
+| A password the user types reaches the bot, a log or analytics | Input goes to Chrome through the host's own session. While the user is in control the bot's side can't read a page and gets no network events: it hears only which tabs and frames there are, with their addresses and titles, and that a dialog opened or closed, without its texts. Input is never logged or quoted in an error. Password fields are emptied before the bot gets the browser back |
 | A page tells the bot what to do | Page text reaches the agent inside agent-browser's boundary marks, and the server's instructions say it is data |
 | Someone else watches | The view is a method of the host's API: this computer's own apps, and paired devices over the end-to-end encrypted channel. Not offered to other computers' bots or outside apps |
 | An old Chrome | The version is pinned with Codync's release and watched by `tools/check-pins.py`; a new one is fetched when the host is updated |
@@ -71,7 +71,7 @@ apps ─── E2E channel ── browserFrame / browserInput ─────┤
 
 Permissions are the agent's: each call is a tool call its own mode allows or asks about.
 
-Known limits: a bot that may run scripts on a page can leave one there that watches what is typed, before the user takes over; the user signs in on a page they opened themselves to rule that out. On Windows agent-browser's daemon listens on a port of `127.0.0.1` without a password, so another program of the computer could send it commands. The switchboard's rules hold for those too.
+Known limits: a bot that may run scripts on a page can leave one there that watches what is typed, before the user takes over; the user signs in on a page they opened themselves to rule that out. A password typed into a field the page doesn't mark as one, and not sent, stays there for the bot to read. A list a page opens (`<select>`) isn't in the picture; the arrow keys choose in it. On Windows agent-browser's daemon listens on a port of `127.0.0.1` without a password, so another program of the computer could send it commands. The switchboard's rules hold for those too.
 
 ## Parts
 
@@ -80,7 +80,7 @@ Known limits: a bot that may run scripts on a page can leave one there that watc
 | 1 | `crates/browser`: downloads, Chrome on a pipe, switchboard, commands | **Built** |
 | 2 | The host: the bot's setting, the `browser` tools, closing, analytics | **Built** |
 | 3 | The switch in every app, the manual | **Built** |
-| 4 | The host: the view, input, control, `ask_user` | |
+| 4 | The host: the view, input, control, `ask_user` | **Built** |
 | 5 | The view on desktop, the terminal UI's line | |
 | 6 | The view on iPhone and Android, the manual | |
 

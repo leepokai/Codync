@@ -7,6 +7,7 @@ use codync_browser::chrome::Chrome;
 use codync_browser::command::Session;
 use codync_browser::downloads::State;
 use codync_browser::install;
+use codync_browser::view::{View, forget_passwords};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -333,6 +334,85 @@ async fn a_file_a_page_hands_out_is_kept_for_the_bot() {
     assert_eq!((download.name.as_str(), download.state), ("menu.txt", State::Done));
     assert_eq!(std::fs::read_to_string(chrome.downloads().file(&download)).unwrap(), PAGE);
     session.close().await;
+    chrome.close().await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Two tab sets are watched at once; the user signs in on one, and what they typed and didn't send is gone after.
+#[tokio::test]
+async fn the_user_sees_a_conversations_tab_and_works_in_it() {
+    let Some(browser) = browser().await else { return };
+    let (Place { root, uploads }, site) = (place(), site().await);
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile"), &root.join("down")).await.unwrap();
+    let board = chrome.board();
+    let mut open = Vec::new();
+    for name in ["a", "b"] {
+        let address = board.address(uploads.clone()).unwrap();
+        let session = Session::open(&browser.agent_browser, &root.join("s"), name, &address).await.unwrap();
+        all_ok(&run(&session, &[&["open", &format!("{site}/?{name}")]]).await);
+        open.push((session, View::new(board.clone(), address.clone()), address));
+    }
+    for (_, view, address) in &open {
+        let shown = view.next(0).await;
+        assert!(shown.picture.is_some_and(|p| p.jpeg.starts_with("/9j/") && p.width > 1000.0), "a JPEG");
+        assert!(board.front(address).unwrap().1.starts_with(&site));
+    }
+    let (session, view, address) = &open[0];
+    let act = async |input: Value| view.act(serde_json::from_value(input).unwrap()).await.unwrap();
+    let read = async |script: &str| {
+        board.hold(false);
+        let read = run(session, &[&["eval", script]]).await[0]["result"]["result"].clone();
+        board.hold(true);
+        read
+    };
+    let page = "document.body.innerHTML = '<input type=password autofocus style=\"position:fixed;inset:0\">'; \
+                document.querySelector('input').onkeydown = e => { if (e.key == 'F') confirm('Sure?') }; 1";
+    read(page).await;
+    // Another conversation's picture moves on meanwhile.
+    let other = open[1].1.next(0).await.number;
+    let seen = view.next(0).await.number;
+    for phase in ["down", "up"] {
+        act(json!({"type": "pointer", "phase": phase, "x": 0.5, "y": 0.5})).await;
+    }
+    for text in ["hunter", "2"] {
+        act(json!({"type": "text", "text": text})).await;
+    }
+    act(json!({"type": "key", "key": "ArrowLeft"})).await;
+    act(json!({"type": "key", "key": "Backspace"})).await;
+    assert_ne!(view.next(seen).await.number, seen, "the page changed");
+    assert_eq!(read("document.querySelector('input').value").await, "hunte2");
+    let scroll = json!("document.body.style.background = 'red'; 1");
+    board.hold(false);
+    all_ok(&run(&open[1].0, &[&["eval", scroll.as_str().unwrap()]]).await);
+    board.hold(true);
+    assert_ne!(open[1].1.next(other).await.number, other, "a tab behind another is shown too");
+
+    act(json!({"type": "text", "text": "F"})).await;
+    assert_eq!(view.next(0).await.dialog.unwrap().text, "Sure?");
+    act(json!({"type": "dialog", "accept": true})).await;
+    forget_passwords(board).await.unwrap();
+    assert_eq!(read("document.querySelector('input').value").await, "", "a password that wasn't sent is gone");
+
+    act(json!({"type": "go", "url": format!("{site}/?again")})).await;
+    let tab = board.front(address).unwrap().0;
+    read("document.querySelector('a[target]').style = 'position:fixed;inset:0'; 1").await;
+    for phase in ["down", "up"] {
+        act(json!({"type": "pointer", "phase": phase, "x": 0.5, "y": 0.5})).await;
+    }
+    let front = async |is: bool| {
+        let moved = async {
+            while (board.front(address).unwrap().0 == tab) != is {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(LIMIT, moved).await.expect("the other tab in front");
+    };
+    front(false).await;
+    act(json!({"type": "back"})).await;
+    front(true).await;
+    for (session, _, _) in &open {
+        session.close().await;
+    }
     chrome.close().await;
     std::fs::remove_dir_all(root).unwrap();
 }

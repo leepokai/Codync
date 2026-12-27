@@ -1,7 +1,7 @@
 //! One call of a `browser` tool: what the agent reads of it.
 
 use super::tools::{self, Asked};
-use super::{Closed, Conversation, allowed, close_of, conversation, files, refused, setup};
+use super::{Closed, Conversation, allowed, close_of, conversation, files, refused, setup, user};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Context, Result, bail, ensure};
@@ -29,6 +29,7 @@ pub(crate) async fn browser(hub: &Arc<Hub>, caller: &str, name: &str, args: &Val
         refused(hub, "plan");
         bail!("A plan thread may open and read pages, not act on them: `{name}` would change something.");
     }
+    user::wait(hub, caller).await?;
     if name == "close" {
         close_of(hub, cfg.owner(), Closed::ByBot).await;
         return Ok(said("Closed."));
@@ -46,7 +47,7 @@ pub(crate) async fn browser(hub: &Arc<Hub>, caller: &str, name: &str, args: &Val
 }
 
 async fn run(
-    hub: &Hub,
+    hub: &Arc<Hub>,
     cfg: &BotConfig,
     on: &Conversation,
     name: &str,
@@ -55,6 +56,7 @@ async fn run(
 ) -> Result<Value> {
     match (name, asked) {
         ("downloads", _) => downloads(hub, cfg, on, args).await,
+        ("ask_user", _) => user::ask(hub, &cfg.id, on, args).await,
         ("screenshot", _) => {
             let file = files::uploads(cfg.owner()).join(format!("{}.jpg", uuid::Uuid::new_v4()));
             let taken = answered(on, tools::screenshot(args, &file)).await;
@@ -87,7 +89,7 @@ async fn run(
     }
 }
 
-fn said(text: &str) -> Value {
+pub(super) fn said(text: &str) -> Value {
     json!({"content": [{"type": "text", "text": text}]})
 }
 

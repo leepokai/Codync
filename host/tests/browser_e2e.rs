@@ -118,3 +118,61 @@ async fn a_bot_works_in_its_own_browser_and_stays_signed_in() {
     host.call("deleteBot", json!({"botId": bot})).await;
     common::eventually("its browser's data goes with it", Duration::from_secs(20), async || !kept.exists()).await;
 }
+
+async fn acts(host: &Host, bot: &str, inputs: Value) {
+    host.call("browserInput", json!({"botId": bot, "inputs": inputs})).await;
+}
+
+/// What apps show of `bot`'s open browser; null when it is closed.
+async fn shown(host: &Host, bot: &str) -> Value {
+    let hello = host.call("hello", json!({})).await;
+    let open = hello["browser"]["open"].as_array().expect("a list").iter().find(|open| open["botId"] == bot).cloned();
+    open.unwrap_or_default()
+}
+
+#[tokio::test]
+async fn a_bot_asks_the_user_to_sign_in_and_goes_on_when_they_hand_the_browser_back() {
+    let Some(host) = host().await else { return };
+    let (site, bot) = (site().await, host.fixture_bot("Mika", "team_agent.py", "").await);
+    let asks = json!({"reason": "Sign in to the shop.", "done": "Done", "cannot": "Not now"});
+    let rules = json!([
+        {"when": "buy", "calls": [["browser", "navigate", {"url": site}], ["browser", "ask_user", asks]], "say": "Asked."},
+        {"when": "Done", "calls": [["browser", "evaluate", {"script": "document.title + n.value"}]], "say": "Bought."},
+    ]);
+    std::fs::write(host.workspace(&bot).join("script.json"), rules.to_string()).expect("written");
+    host.call("updateBot", json!({"id": bot, "browser": true})).await;
+    assert_eq!(host.call("browserFrame", json!({"botId": bot})).await, json!({"open": false}));
+    host.call("send", json!({"botId": bot, "text": "buy soup"})).await;
+    host.reply(&bot, "Asked.").await;
+    assert_eq!(shown(&host, &bot).await, json!({"botId": bot, "site": "127.0.0.1", "control": "bot", "asks": true}));
+
+    let frame = host.call("browserFrame", json!({"botId": bot})).await;
+    assert!(frame["picture"]["jpeg"].as_str().expect("a picture").starts_with("/9j/"), "{frame}");
+    assert_eq!((&frame["control"], &frame["url"]), (&json!("bot"), &json!(format!("{site}/"))));
+    let key = json!([{"type": "key", "key": "Tab"}]);
+    let early = host.refused("browserInput", json!({"botId": bot, "inputs": key})).await;
+    assert!(early.contains("Take over first"), "{early}");
+    let odd = host.refused("browserInput", json!({"botId": bot, "inputs": [{"type": "text", "txt": "hunter2"}]})).await;
+    assert!(!odd.contains("hunter2"), "{odd}");
+
+    host.call("browserControl", json!({"botId": bot, "take": true})).await;
+    assert_eq!(shown(&host, &bot).await["control"], "user");
+    acts(&host, &bot, json!([{"type": "key", "key": "Tab"}, {"type": "text", "text": "Ann"}])).await;
+    // What the bot does meanwhile waits for the user.
+    let mut reading = Box::pin(says(&host, &bot, "evaluate", json!({"script": "n.value"})));
+    assert!(tokio::time::timeout(Duration::from_millis(300), &mut reading).await.is_err());
+    acts(&host, &bot, json!([{"type": "text", "text": "a"}])).await;
+    let handed = host.call("browserControl", json!({"botId": bot, "take": false}));
+    assert!(tokio::join!(reading, handed).0.contains("Anna"));
+    host.reply(&bot, "Bought.").await;
+    assert_eq!(shown(&host, &bot).await, json!({"botId": bot, "site": "127.0.0.1", "control": "bot", "asks": false}));
+
+    host.call("browserStop", json!({"botId": bot})).await;
+    assert_eq!(shown(&host, &bot).await, Value::Null);
+    // The user opens it themselves, and has it from the start.
+    host.call("browserOpen", json!({"botId": bot})).await;
+    acts(&host, &bot, json!([{"type": "go", "url": site}])).await;
+    assert_eq!(shown(&host, &bot).await["control"], "user");
+    host.call("browserControl", json!({"botId": bot, "take": false})).await;
+    assert!(says(&host, &bot, "evaluate", json!({"script": "document.title"})).await.contains("Shop"));
+}

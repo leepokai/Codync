@@ -59,6 +59,8 @@
   padding: var(--space-16);
   border-radius: var(--radius-m);
   background: var(--background);
+  /* A page is often as white as the card. */
+  box-shadow: var(--shadow-xl);
 }
 
 .browser-view-note {

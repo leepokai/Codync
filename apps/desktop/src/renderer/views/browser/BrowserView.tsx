@@ -41,7 +41,7 @@ export function BrowserView({ id, name }: { id: string; name: string }) {
       <ModalHeader
         icon="globe"
         title={tr('Browser')}
-        subtitle={mine ? fill(tr('You have it. {name} waits until you hand it back.'), { name }) : fill(tr('{name} is using it. Take over to click and type.'), { name })}
+        subtitle={frame?.open === false ? undefined : mine ? fill(tr('You have it. {name} waits until you hand it back.'), { name }) : fill(tr('{name} is using it. Take over to click and type.'), { name })}
         trailing={open ? (
           <>
             <Button kind={mine ? 'primary' : 'secondary'} onClick={() => void store.controlBrowser(id, !mine)}>{mine ? 'Hand back' : 'Take over'}</Button>

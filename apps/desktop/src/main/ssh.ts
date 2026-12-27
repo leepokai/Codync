@@ -314,7 +314,6 @@ class SSHComputers {
     if (!info.running) return { kind: 'retry', message: sshMessage('codync-host is installed on {name} but not running. Run `codync-host install` there.', { name: info.name }), problem: 'host_missing' }
 
     // Tunnel: a free loopback port each attempt; a port taken in between just makes ssh exit (ExitOnForwardFailure).
-    let tunnelProblem: SSHProblem = 'unreachable'
     let tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host })
     for (let attempt = 0; attempt < 3; attempt++) {
       const port = await freeLocalPort()
@@ -331,10 +330,12 @@ class SSHComputers {
         return idle
       }
       if (!health) {
+        // Its whole minute went by: another port wouldn't answer either, so the row says so before the next try.
         if (alive()) {
           child.kill()
-          tunnelProblem = 'tunnel_silent'
-        } else tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host }, await tail.lastLine())
+          return { kind: 'retry', message: tunnelFailure, problem: 'tunnel_silent' }
+        }
+        tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host }, await tail.lastLine())
         continue
       }
       if (health.computerId !== info.computerId) {
@@ -368,7 +369,7 @@ class SSHComputers {
       return { kind: 'attached' }
     }
     if (authRefused(tunnelFailure.detail ?? '')) return stop({ kind: 'failed', message: signInRefused(profile) })
-    return { kind: 'retry', message: tunnelFailure, problem: tunnelProblem }
+    return unreachable(tunnelFailure)
   }
 
   private async recordedKeys(name: string, certAuthorities = true) {

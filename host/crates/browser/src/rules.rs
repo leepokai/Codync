@@ -2,6 +2,7 @@
 //! anywhere and open Chrome's own pages, so whatever isn't known to be needed is refused.
 
 use serde_json::Value;
+use serde_json::value::RawValue;
 use std::path::{Path, PathBuf};
 
 const DOMAINS: [&str; 19] = [
@@ -53,6 +54,9 @@ const WHILE_HELD: [&str; 8] = [
     "Target.setDiscoverTargets",
 ];
 
+/// How the names of the `Page` events told meanwhile start: where a page is, and that a dialog opened or closed.
+const PAGE_WHILE_HELD: [&str; 6] = ["domContent", "frame", "javascriptDialog", "lifecycle", "load", "navigated"];
+
 pub(crate) fn known(method: &str) -> bool {
     let domain = method.split('.').next().unwrap_or_default();
     BROWSER.contains(&method) || (DOMAINS.contains(&domain) && !REFUSED.contains(&method))
@@ -64,13 +68,25 @@ pub(crate) fn allowed_while_held(method: &str) -> bool {
 
 /// Whether an event may reach a client while the user has the browser: not what a page sends, says or shows then.
 pub(crate) fn told_while_held(event: &str) -> bool {
-    let domain = event.split('.').next().unwrap_or_default();
+    let (domain, name) = event.split_once('.').unwrap_or_default();
     match domain {
-        "Page" => event != "Page.screencastFrame",
-        "Runtime" => event.starts_with("Runtime.executionContext"),
+        "Page" => PAGE_WHILE_HELD.iter().any(|told| name.starts_with(told)),
+        "Runtime" => name.starts_with("executionContext"),
         "Target" | "Inspector" => true,
         _ => false,
     }
+}
+
+/// A dialog's event without its texts, the user's answer among them.
+pub(crate) fn without_words(event: &str, params: &RawValue) -> Option<Box<RawValue>> {
+    event.strip_prefix("Page.javascriptDialog")?;
+    let mut params: Value = serde_json::from_str(params.get()).unwrap_or_default();
+    for words in ["message", "defaultPrompt", "userInput"] {
+        if let Some(words) = params.get_mut(words) {
+            *words = "".into();
+        }
+    }
+    serde_json::value::to_raw_value(&params).ok()
 }
 
 /// Whether [`check`] looks into this request's parameters.

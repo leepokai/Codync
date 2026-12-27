@@ -10,7 +10,7 @@ fn chrome() -> Pipe {
     let (asked, writes) = std::io::pipe().unwrap();
     let (reads, mut answers) = std::io::pipe().unwrap();
     std::thread::spawn(move || {
-        let mut sessions = 0;
+        let (mut sessions, mut closed) = (0, Vec::new());
         let mut say = |message: Value| answers.write_all(format!("{message}\0").as_bytes()).is_ok();
         for message in BufReader::new(asked).split(0).map_while(Result::ok) {
             let asked: Value = serde_json::from_slice(&message).unwrap();
@@ -22,10 +22,18 @@ fn chrome() -> Pipe {
                     json!({"sessionId": format!("root-{sessions}")})
                 }
                 "Target.createTarget" => {
+                    if asked["params"]["url"] == "https://slow" {
+                        std::thread::sleep(Duration::from_millis(300));
+                    }
                     say(json!({"method": "Target.targetCreated", "sessionId": session,
                         "params": {"targetInfo": {"targetId": "popup", "openerId": asked["params"]["url"]}}}));
                     json!({"targetId": asked["params"]["url"].as_str().unwrap().replace("https://", "tab-")})
                 }
+                "Target.closeTarget" => {
+                    closed.push(asked["params"]["targetId"].clone());
+                    json!({"success": true})
+                }
+                "Test.closed" => json!(closed),
                 "Target.getTargets" => {
                     json!({"targetInfos": [{"targetId": "tab-a"}, {"targetId": "tab-b"}, {"targetId": "x"}]})
                 }
@@ -41,6 +49,11 @@ fn chrome() -> Pipe {
                     for event in ["Network.requestWillBeSent", "Page.loadEventFired"] {
                         say(json!({"method": event, "sessionId": session, "params": {}}));
                     }
+                    json!({})
+                }
+                "Page.handleJavaScriptDialog" => {
+                    let params = json!({"result": true, "userInput": "secret", "frameId": "f"});
+                    say(json!({"method": "Page.javascriptDialogClosed", "sessionId": session, "params": params}));
                     json!({})
                 }
                 _ => json!({"asked": asked["params"], "on": session}),
@@ -137,6 +150,11 @@ async fn while_the_user_has_the_browser_clients_neither_read_nor_act() {
     // The host acts for the user meanwhile; the client hears of the page, not of what it sends.
     board.call(Some("root-1"), "Page.reload", json!({})).await.unwrap();
     assert_eq!(hear(&mut a).await["method"], "Page.loadEventFired");
+    // That a dialog closed, not what the user typed in it.
+    board.call(Some("root-1"), "Page.handleJavaScriptDialog", json!({})).await.unwrap();
+    let closed = hear(&mut a).await;
+    assert_eq!(closed["method"], "Page.javascriptDialogClosed");
+    assert_eq!(closed["params"], json!({"result": true, "userInput": "", "frameId": "f"}));
     board.hold(false);
     assert!(ask(&mut a, read).await["result"].is_object());
 }
@@ -171,4 +189,22 @@ async fn a_client_knows_only_the_tabs_it_opened() {
     assert_eq!(tabs["result"]["targetInfos"], json!([{"targetId": "tab-a"}]), "it finds them again");
     board.retire(&address).await;
     assert!(connect_async(&address).await.is_err(), "a retired address is nobody's");
+}
+
+#[tokio::test]
+async fn retiring_an_address_ends_its_client_and_the_tab_it_was_opening() {
+    let board = Switchboard::start(chrome()).await.unwrap();
+    let address = board.address("/nowhere".into()).unwrap();
+    let mut a = connect_async(&address).await.unwrap().0;
+    ask(&mut a, json!({"id": 1, "method": "Browser.getVersion"})).await;
+    let slow = json!({"id": 2, "method": "Target.createTarget", "params": {"url": "https://slow"}});
+    a.send(Message::text(slow.to_string())).await.unwrap();
+    while board.state().asked.is_empty() {
+        tokio::task::yield_now().await;
+    }
+    board.retire(&address).await;
+    let end = tokio::time::timeout(Duration::from_secs(5), a.next()).await.expect("its client is let go");
+    assert!(!matches!(end, Some(Ok(Message::Text(_)))), "{end:?}");
+    board.call(None, "Browser.getVersion", json!({})).await.unwrap();
+    assert_eq!(board.call(None, "Test.closed", json!({})).await.unwrap(), json!(["tab-slow"]));
 }

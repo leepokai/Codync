@@ -74,9 +74,14 @@ fn what_goes_around_the_rules_is_unknown() {
 
 #[test]
 fn nothing_the_user_types_is_told_while_they_have_the_browser() {
-    for event in
-        ["Network.requestWillBeSent", "Runtime.consoleAPICalled", "Runtime.bindingCalled", "Page.screencastFrame"]
-    {
+    for event in [
+        "Network.requestWillBeSent",
+        "Runtime.consoleAPICalled",
+        "Runtime.bindingCalled",
+        "Page.screencastFrame",
+        "Page.downloadWillBegin",
+        "Page.windowOpen",
+    ] {
         assert!(!told_while_held(event), "{event}");
     }
     for method in ["Runtime.evaluate", "Page.captureScreenshot", "Accessibility.getFullAXTree", "Input.insertText"] {

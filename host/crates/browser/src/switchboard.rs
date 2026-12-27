@@ -76,7 +76,8 @@ enum Asked {
 
 /// Answers read on their way to the client.
 enum About {
-    NewTab,
+    /// Asked by the client of this path.
+    NewTab(String),
     Tabs,
     Other,
 }
@@ -141,12 +142,16 @@ impl Switchboard {
         Ok(address)
     }
 
-    /// Ends `address` and closes the tabs opened through it.
+    /// Ends `address`: lets its clients go and closes the tabs opened through it.
     pub async fn retire(&self, address: &str) {
         let path = address.rfind('/').map_or("", |at| &address[at..]);
         let tabs: Vec<String> = {
             let mut state = self.state();
             state.addresses.remove(path);
+            let clients: Vec<u64> = state.clients.iter().filter(|(_, c)| c.path == path).map(|(id, _)| *id).collect();
+            for client in clients {
+                state.forget(client);
+            }
             let theirs = state.tabs.iter().filter(|(_, of)| *of == path).map(|(tab, _)| tab.clone()).collect();
             state.tabs.retain(|_, of| of != path);
             theirs
@@ -193,6 +198,13 @@ impl Switchboard {
         ended(&mut self.gone.subscribe()).await;
     }
 
+    /// Without waiting for the answer.
+    fn close_tab(&self, tab: &str) {
+        let params = serde_json::value::to_raw_value(&json!({"targetId": tab})).ok();
+        let (id, method) = (Some(self.next.fetch_add(1, Ordering::Relaxed)), Some("Target.closeTarget"));
+        self.send(&Sent { id, method, params: params.as_deref(), ..Sent::default() });
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.locked()
     }
@@ -226,16 +238,20 @@ impl Switchboard {
                 let _ = answer.send(result);
             }
             Some(Asked::Client { client, id, while_held, about }) => {
+                if let About::NewTab(path) = &about
+                    && let Some(tab) = heard.result.and_then(|result| field(result, "targetId"))
+                {
+                    if state.addresses.contains_key(path) {
+                        state.tabs.insert(tab, path.clone());
+                    } else {
+                        // Its address was retired while it opened.
+                        self.close_tab(&tab);
+                    }
+                }
                 let Some((root, path)) = state.clients.get(&client).map(|c| (c.root.clone(), c.path.clone())) else {
                     return;
                 };
                 let tabs = match (about, heard.result) {
-                    (About::NewTab, Some(result)) => {
-                        if let Some(tab) = field(result, "targetId") {
-                            state.tabs.insert(tab, path);
-                        }
-                        None
-                    }
                     (About::Tabs, Some(result)) => Some(state.tabs_of(&path, result)),
                     _ => None,
                 };
@@ -273,11 +289,14 @@ impl Switchboard {
         {
             return;
         }
-        if self.held.load(Ordering::SeqCst) && !rules::told_while_held(event) {
+        let held = self.held.load(Ordering::SeqCst);
+        if held && !rules::told_while_held(event) {
             return;
         }
+        let silent = heard.params.filter(|_| held).and_then(|params| rules::without_words(event, params));
+        let params = silent.as_deref().or(heard.params);
         let session = state.clients.get(&client).filter(|c| c.root != session).map(|_| session);
-        let message = text(&Sent { method: Some(event), session_id: session, params: heard.params, ..Sent::default() });
+        let message = text(&Sent { method: Some(event), session_id: session, params, ..Sent::default() });
         state.tell(client, message);
     }
 
@@ -307,11 +326,6 @@ impl Switchboard {
             }
             checked = serde_json::value::to_raw_value(&params).ok();
         }
-        let about = match method {
-            "Target.createTarget" => About::NewTab,
-            "Target.getTargets" => About::Tabs,
-            _ => About::Other,
-        };
         let ours = self.next.fetch_add(1, Ordering::Relaxed);
         let to = {
             let mut state = self.state();
@@ -334,6 +348,11 @@ impl Switchboard {
             if state.sessions.get(&to) != Some(&client) {
                 return refuse("Session with given id not found.");
             }
+            let about = match method {
+                "Target.createTarget" => About::NewTab(path.clone()),
+                "Target.getTargets" => About::Tabs,
+                _ => About::Other,
+            };
             state.asked.insert(ours, Asked::Client { client, id, while_held, about });
             to
         };
@@ -372,13 +391,17 @@ impl Switchboard {
         let (sends, mut to_send) = mpsc::channel(BEHIND);
         {
             let mut state = self.state();
-            state.sessions.insert(root.clone(), client);
-            state.clients.insert(client, Client { path, root: root.clone(), sends });
+            let served = Client { path, root: root.clone(), sends };
+            // Its address may have been retired since it was let in: `sends` goes then, which ends it below.
+            if state.addresses.contains_key(&served.path) {
+                state.sessions.insert(root.clone(), client);
+                state.clients.insert(client, served);
+            }
         }
         let (mut out, mut incoming) = socket.split();
         loop {
             tokio::select! {
-                // None once `tell` let the client go.
+                // None once the client was let go.
                 message = to_send.recv() => {
                     let Some(message) = message else { break };
                     if out.send(Message::text(message)).await.is_err() { break }
@@ -452,7 +475,11 @@ impl State {
     fn forget(&mut self, client: u64) {
         self.clients.remove(&client);
         self.sessions.retain(|_, owner| *owner != client);
-        self.asked.retain(|_, asked| !matches!(asked, Asked::Client { client: of, .. } if *of == client));
+        // A tab it asked for still opens, and is its address's or nobody's.
+        self.asked.retain(|_, asked| match asked {
+            Asked::Client { client: of, about, .. } => *of != client || matches!(about, About::NewTab(_)),
+            Asked::Host(_) => true,
+        });
     }
 }
 

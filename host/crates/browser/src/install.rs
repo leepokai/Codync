@@ -209,10 +209,15 @@ fn unpack(stage: &Path, archive: &Path, platform: &Platform) -> Result<()> {
         std::fs::write(stage.join(DONE), "")?;
         Ok(())
     };
-    unpacked().map_err(|e| match e.downcast::<std::io::Error>() {
+    unpacked().map_err(unpack_failed)
+}
+
+fn unpack_failed(error: anyhow::Error) -> anyhow::Error {
+    // The archive's own error holds the disk's: most of what is written is written while unpacking.
+    match error.downcast::<zip::result::ZipError>().map(std::io::Error::from).or_else(anyhow::Error::downcast) {
         Ok(e) => disk(e, Failure::Unpack),
         Err(e) => fail(Failure::Unpack, e),
-    })
+    }
 }
 
 async fn place(stage: &Path, folder: &Path) -> Result<()> {

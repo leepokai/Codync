@@ -56,6 +56,8 @@ fn a_full_disk_says_so() {
     assert_eq!(Failure::of(&full), Some(Failure::DiskFull));
     let other = disk(std::io::ErrorKind::PermissionDenied.into(), Failure::Unpack);
     assert_eq!(Failure::of(&other), Some(Failure::Unpack));
+    let unpacking = zip::result::ZipError::Io(std::io::ErrorKind::StorageFull.into());
+    assert_eq!(Failure::of(&unpack_failed(unpacking.into())), Some(Failure::DiskFull), "while unpacking");
 }
 
 #[test]

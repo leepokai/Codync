@@ -34,7 +34,7 @@ pub fn is_own(hub: &Hub, id: &str) -> bool {
 }
 
 fn kept(hub: &Hub) -> Vec<String> {
-    hub.store.kv_get(KV).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+    hub.store.kv_get_json(KV).unwrap_or_default()
 }
 
 /// Keeps the keys the cloud just listed, and sends it this computer's where it has others.
@@ -49,7 +49,7 @@ pub async fn take(hub: &Hub, base: &str, listed: Listed) -> Result<()> {
 /// The account's other computers are those with `keys`.
 fn keep(hub: &Hub, keys: &[String]) -> Result<()> {
     if kept(hub) != keys {
-        hub.store.kv_set(KV, &json!(keys).to_string())?;
+        hub.store.kv_set_json(KV, &keys)?;
         crate::network::emit(hub);
     }
     Ok(())

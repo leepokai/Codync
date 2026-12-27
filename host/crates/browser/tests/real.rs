@@ -110,6 +110,24 @@ async fn a_bot_signs_in_and_stays_signed_in_after_the_browser_closes() {
 }
 
 #[tokio::test]
+async fn a_page_opened_as_the_browser_starts_loads() {
+    let Some(browser) = browser().await else { return };
+    // Several, since a start that drops its pages doesn't drop every one.
+    for _ in 0..5 {
+        let (Place { root, .. }, site) = (place(), site().await);
+        let chrome = Chrome::start(&browser.chrome, &root.join("profile")).await.unwrap();
+        let board = chrome.board();
+        let tab = board.call(None, "Target.createTarget", json!({"url": "about:blank"})).await.unwrap();
+        let attach = json!({"targetId": tab["targetId"], "flatten": true});
+        let session = board.call(None, "Target.attachToTarget", attach).await.unwrap();
+        let opened = board.call(session["sessionId"].as_str(), "Page.navigate", json!({"url": site})).await.unwrap();
+        assert_eq!(opened["errorText"], Value::Null, "{opened:#?}");
+        chrome.close().await;
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[tokio::test]
 async fn files_outside_the_browsers_folders_stay_out_of_reach() {
     let Some(browser) = browser().await else { return };
     let (Place { root, uploads }, site) = (place(), site().await);

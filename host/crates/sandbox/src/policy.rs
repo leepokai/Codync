@@ -261,12 +261,15 @@ mod tests {
 
     #[test]
     fn only_an_open_path_that_is_neither_locked_nor_hidden_can_be_changed() {
-        let policy = Policy::default().write("/codync-x/app").lock("/codync-x/app/.envrc").hide("/codync-x/app/keys");
-        assert!(policy.writes(Path::new("/codync-x/app/src/main.rs")));
-        for closed in ["/codync-x/other", "/codync-x/app2", "/codync-x/app/.envrc", "/codync-x/app/keys/a", "app/a"] {
-            assert!(!policy.writes(Path::new(closed)), "{closed}");
+        // Absolute on every system.
+        let at = |path: &str| std::env::temp_dir().join("codync-x").join(path);
+        let policy = Policy::default().write(at("app")).lock(at("app/.envrc")).hide(at("app/keys"));
+        assert!(policy.writes(&at("app/src/main.rs")));
+        for closed in ["other", "app2", "app/.envrc", "app/keys/a"] {
+            assert!(!policy.writes(&at(closed)), "{closed}");
         }
-        let other_case = policy.writes(Path::new("/codync-x/app/.ENVRC"));
+        assert!(!policy.writes(Path::new("app/a")), "relative");
+        let other_case = policy.writes(&at("app/.ENVRC"));
         assert_eq!(other_case, !cfg!(any(target_os = "macos", windows)), "the same file where case is ignored");
     }
 

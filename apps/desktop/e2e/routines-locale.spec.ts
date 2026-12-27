@@ -70,7 +70,9 @@ test("a one-time routine reads on the computer's clock and a stepped cron as its
   try {
     botId = (await echoBot(page, name)).id
     const { routine } = await api<{ routine: { id: string } }>(page, 'saveRoutine', { botId, name: 'One time', instruction: 'Report once', triggers: [{ type: 'once', at }], timeoutSeconds: 3600 })
-    await api(page, 'saveRoutine', { botId, name: 'Stepped', instruction: 'Report', triggers: [{ type: 'cron', expression: '*/15 * * * *', timeZone: 'Asia/Taipei' }], timeoutSeconds: 3600 })
+    const cron = await api<{ routine: { id: string } }>(page, 'saveRoutine', { botId, name: 'Stepped', instruction: 'Report', triggers: [{ type: 'cron', expression: '*/15 * * * *', timeZone: 'Asia/Taipei' }], timeoutSeconds: 3600 })
+    // Off, or a run at the quarter hour would show in its row instead of its schedule.
+    await api(page, 'setRoutineEnabled', { botId, id: cron.routine.id, enabled: false })
     const once = page.locator('.routines-card', { hasText: 'One time' })
     const stepped = page.locator('.routines-card', { hasText: 'Stepped' })
     const editor = page.locator('.routine-editor')

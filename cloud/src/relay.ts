@@ -496,7 +496,10 @@ export class ComputerRelay extends DurableObject<Env> {
     this.safeClose(ws, a.retired.code, a.retired.reason);
   }
 
-  /** Retires a socket whose peer is still there (expired pairing, revoked device, one sending too fast) and closes it right away. */
+  /**
+   * Retires a socket whose peer is still there (expired pairing, revoked device, one sending too fast) and closes it
+   * right away.
+   */
   private async evict(ws: WebSocket, a: Attachment, now: number, code: number, reason: string): Promise<void> {
     await this.retire(ws, a, now, code, reason);
     this.closeRetired(ws, ws.deserializeAttachment() as Attachment);

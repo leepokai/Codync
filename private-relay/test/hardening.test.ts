@@ -6,7 +6,7 @@ import test from 'node:test'
 import type { WebSocket } from 'ws'
 import { b64url } from '../src/codec.ts'
 import type { RelayServer } from '../src/http.ts'
-import { PING } from '../src/room.ts'
+import { PING, RATE_MAX_MESSAGES } from '../src/room.ts'
 import {
   TOKEN,
   authorityOf,
@@ -165,13 +165,13 @@ test('a device can send a 20 MB file at once', async () => {
   }
 })
 
-test('a device sending more than 5,000 messages in 10 seconds is closed', async () => {
+test('a device sending past its messages for 10 seconds is closed', async () => {
   const { server } = await relay()
   try {
     const host = await readyHost(server)
     const device = await deviceSocket(server)
     const closed = nextClose(device)
-    for (let i = 0; i < 5001; i++) device.send(PING)
+    for (let i = 0; i <= RATE_MAX_MESSAGES; i++) device.send(PING)
     assert.equal(await closed, 4008)
     host.close()
   } finally {

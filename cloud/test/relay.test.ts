@@ -413,10 +413,10 @@ describe("rate limits", () => {
     const { hostWs, dev } = await pair();
     await hostWs.nextT("open");
     // Each 384 KiB piece, sealed, goes out as three messages.
-    const pieces = Math.ceil((20 * 1024 * 1024) / (384 * 1024));
+    const messages = Math.ceil((20 * 1024 * 1024) / (384 * 1024)) * 3;
     const message = { t: "f", d: "A".repeat(233_172) };
-    for (let i = 0; i < pieces * 3; i++) dev.send(message);
-    for (let i = 0; i < pieces * 3; i++) expect((await hostWs.nextT("data")).m.d.length).toBe(message.d.length);
+    for (let i = 0; i < messages; i++) dev.send(message);
+    for (let i = 0; i < messages; i++) expect((await hostWs.nextT("data")).m.d.length).toBe(message.d.length);
   });
 
   it("closes a device socket past its messages for 10 s", async () => {

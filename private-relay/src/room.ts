@@ -18,7 +18,7 @@ const RATE_WINDOW_MS = 10_000
  * A device's budget per window. Apps send a file as 384 KiB pieces, each about 700 KB in 3 messages once sealed, one
  * after another: this is a full gigabit link, which a relay on the home network can reach (Codync's own allows less).
  */
-const RATE_MAX_MESSAGES = 5000
+export const RATE_MAX_MESSAGES = 5000
 const RATE_MAX_BYTES = 1280 * 1024 * 1024
 const SILENT_TIMEOUT_MS = 90_000
 

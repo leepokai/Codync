@@ -20,7 +20,12 @@ type Networks = { networks: { id: string }[] }
 type Sides = { page: Page; laptop: Host; ada: Bot; rex: Bot; stamp: string }
 
 const bot = (name: string) => ({ name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false })
-const follows = ({ cwd }: Bot, rules: { when: string; say?: string }[]) => writeFileSync(join(cwd, 'script.json'), JSON.stringify(rules))
+// It lists a mode for each level another computer's rules can hold it to.
+const modes = { currentModeId: 'bypassPermissions', availableModes: [{ id: 'bypassPermissions', name: 'Bypass' }, { id: 'default', name: 'Default' }] }
+const follows = ({ cwd }: Bot, rules: { when: string; say?: string }[]) => {
+  writeFileSync(join(cwd, 'modes.json'), JSON.stringify({ modes }))
+  writeFileSync(join(cwd, 'script.json'), JSON.stringify(rules))
+}
 const picture = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: 'disabled' })
 const says = (page: Page, text: string) => page.locator('main').first().locator('.message.agent', { hasText: text })
 
@@ -53,6 +58,11 @@ async function twoComputers(run: (sides: Sides) => Promise<void>) {
 
     const { bot: ada } = await api<{ bot: Bot }>(page, 'createBot', bot(`Ada${stamp}`))
     undo.push(() => api(page, 'deleteBot', { botId: ada.id }))
+    // The test's groups go first, whichever computer has them.
+    undo.push(async () => {
+      const groups = hostStore((db) => db.prepare("SELECT id FROM bots WHERE config ->> 'name' LIKE ? AND deleted = 0 AND id != ?").all(`%${stamp}`, ada.id)) as { id: string }[]
+      for (const { id: botId } of groups) await api(page, 'deleteBot', { botId })
+    })
     const { bot: rex } = await laptop.call<{ bot: Bot }>('createBot', bot(`Rex${stamp}`))
     // A new connection pulls the account's keys at once; each computer sent its own as it joined the network.
     const reconnect = async () => {
@@ -106,8 +116,6 @@ test("a group made here takes in another computer's bot once that one's user all
     await expect(says(page, 'Yes, I looked.')).toBeVisible({ timeout: 60_000 })
     await expect(page.locator('main').first().getByText(rex.name, { exact: true }).first()).toBeVisible()
     await picture(page, 'answered')
-    const { id: botId } = hostStore((db) => db.prepare("SELECT id FROM bots WHERE config ->> 'name' = ? AND deleted = 0").get(crew)) as { id: string }
-    await api(page, 'deleteBot', { botId })
   })
 })
 
@@ -123,7 +131,7 @@ test("another computer's group shows here once its bot is let in, and what is wr
     const ask = page.locator('.permission-card', { hasText: `Let ${ada.name} take part in the group ${crew} on ${LAPTOP}?` })
     await expect(ask).toContainText(`Its answers go to ${LAPTOP}, which keeps the group. Its own chat stays here.`, { timeout: 30_000 })
     await picture(page, 'allow')
-    await ask.getByRole('button', { name: /^Allow/ }).first().click()
+    await ask.getByRole('button', { name: 'Allow', exact: true }).click()
 
     const row = rosterRow(page, crew)
     await expect(row).toContainText(`on ${LAPTOP}`, { timeout: 30_000 })

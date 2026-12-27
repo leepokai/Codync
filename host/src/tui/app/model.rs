@@ -413,12 +413,12 @@ impl Entry {
         self.kind == Kind::Decision && !self.data[decision::ANSWER_WAITS].is_null()
     }
 
-    /// Another computer's bot asking to use this computer (a `remoteGrant` stored action's card, `actionKind`): it
-    /// reads Allow / Decline, answered with `a` / `d`.
+    /// Something that lasts between computers (a stored action's card, `actionKind`): another one's bot using this
+    /// computer, or a bot here taking part in another one's group. It reads Allow / Decline, answered with `a` / `d`.
     pub fn is_grant_request(&self) -> bool {
         use crate::actions::Kind as Action;
         self.kind == Kind::Permission
-            && self.data["actionKind"].as_str().and_then(Action::parse) == Some(Action::RemoteGrant)
+            && self.data["actionKind"].as_str().and_then(Action::parse).is_some_and(Action::is_elsewheres)
     }
 
     /// Approval options in the apps' order: allow once, allow always, reject once, reject always.

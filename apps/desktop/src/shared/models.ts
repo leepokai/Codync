@@ -903,7 +903,7 @@ export interface EntryData {
   /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
   askedAgain?: boolean
   /** permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
-   * asks to use this one); absent for an agent's request, and from a host that doesn't say. */
+   * asks to use this one; `groupJoin`: another computer's group asks for a bot here); absent for an agent's request, and from a host that doesn't say. */
   actionKind?: string
   command?: string
   detail?: string

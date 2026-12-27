@@ -54,12 +54,12 @@ class WorkWordsTest {
         assertNull(capsuleLabel(listOf(task(WorkStatus.Done), task(WorkStatus.Failed), task(WorkStatus.Stopped)), english))
     }
 
-    @Test fun `one working task and nothing waiting says what it does, with its time and its Stop`() {
-        val thinking = task(WorkStatus.Working, "Thinking…")
-        assertEquals(CapsuleLabel(WorkStatus.Working, "Thinking…", since = 5, stops = thinking), capsuleLabel(listOf(thinking, task(WorkStatus.Done)), english))
-        // With no step yet, its title, which is the bot's own words.
+    @Test fun `one working task and nothing waiting says what it does, since when, and its Stop`() {
+        val thinking = task(WorkStatus.Working, "Thinking…").copy(activeSince = 8)
+        assertEquals(CapsuleLabel(WorkStatus.Working, "Thinking…", since = 8, stops = thinking), capsuleLabel(listOf(thinking, task(WorkStatus.Done)), english))
+        // With no step yet, its title, which is the bot's own words; no time while nothing runs, never the task's whole time.
         val quiet = working
-        assertEquals(CapsuleLabel(WorkStatus.Working, "Fix login", since = 5, stops = quiet), capsuleLabel(listOf(quiet), traditional))
+        assertEquals(CapsuleLabel(WorkStatus.Working, "Fix login", since = null, stops = quiet), capsuleLabel(listOf(quiet), traditional))
         assertEquals("思考中…", capsuleLabel(listOf(thinking), traditional)?.text)
         // Between turns, what its thread does, as on the iPhone and the desktop.
         assertEquals("In the background", capsuleLabel(listOf(thinking.copy(phase = ThreadPhase.Background)), english)?.text)

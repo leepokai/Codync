@@ -14,8 +14,12 @@ const MAX_PAIRING_SOCKETS = 2
 const PAIRING_TTL_MS = 120_000
 const PAIRING_MAX_MESSAGES = 16
 const RATE_WINDOW_MS = 10_000
-const RATE_MAX_MESSAGES = 200
-const RATE_MAX_BYTES = 8 * 1024 * 1024
+/**
+ * A device's budget per window. Apps send a file as 384 KiB pieces, each about 700 KB in 3 messages once sealed, one
+ * after another: this is a full gigabit link, which a relay on the home network can reach (Codync's own allows less).
+ */
+const RATE_MAX_MESSAGES = 5000
+const RATE_MAX_BYTES = 1280 * 1024 * 1024
 const SILENT_TIMEOUT_MS = 90_000
 
 export const PING = '{"t":"ping"}'
@@ -390,7 +394,7 @@ export class Rooms {
     device.left = true
     room.devices = room.devices.filter((d) => d !== device)
     const host = room.host
-    if (host?.ready) send(host.ws, JSON.stringify({ t: 'close', link: device.link }))
+    if (host?.ready) send(host.ws, JSON.stringify({ t: 'close', link: device.link, code }))
     this.close(device.ws, code, reason)
     this.release(room)
   }

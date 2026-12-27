@@ -143,13 +143,35 @@ test('pairing sockets are capped, short-lived, limited in messages and kept off 
   }
 })
 
-test('a device sending more than 200 messages in 10 seconds is closed', async () => {
+test('a device can send a 20 MB file at once', async () => {
+  const { server } = await relay()
+  try {
+    const host = await readyHost(server)
+    const device = await deviceSocket(server)
+    // Each 384 KiB piece, sealed, goes out as three messages.
+    const messages = Math.ceil((20 * 1024 * 1024) / (384 * 1024)) * 3
+    let forwarded = 0
+    const all = new Promise<void>((resolve, reject) => {
+      device.once('close', (code) => reject(new Error(`the device was closed with ${code} after ${forwarded} messages`)))
+      host.on('message', (raw) => {
+        if (JSON.parse(raw.toString()).t === 'data' && ++forwarded === messages) resolve()
+      })
+    })
+    for (let i = 0; i < messages; i++) device.send(JSON.stringify({ t: 'f', d: 'A'.repeat(233_172) }))
+    await all
+    host.close()
+  } finally {
+    await server.close()
+  }
+})
+
+test('a device sending more than 5,000 messages in 10 seconds is closed', async () => {
   const { server } = await relay()
   try {
     const host = await readyHost(server)
     const device = await deviceSocket(server)
     const closed = nextClose(device)
-    for (let i = 0; i < 201; i++) device.send(PING)
+    for (let i = 0; i < 5001; i++) device.send(PING)
     assert.equal(await closed, 4008)
     host.close()
   } finally {

@@ -4,7 +4,7 @@ import { runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test
 import { describe, expect, it, vi } from "vitest";
 import V from "../../docs/reference/fixtures/remote-relay-vectors.json";
 import type { ComputerRelay } from "../src/relay";
-import { PING } from "../src/relay-wire";
+import { PING, RATE_MAX_MESSAGES } from "../src/relay-wire";
 import { acl, call, devicePath, env, hostSocket, newHost, sleep, socket, upgrade, type TestHost } from "./helpers";
 import * as ref from "./ref";
 
@@ -409,10 +409,22 @@ describe("mailbox", () => {
 });
 
 describe("rate limits", () => {
-  it("closes a device socket past 200 messages in 10 s", async () => {
-    const { dev } = await pair({ ready: false });
-    for (let i = 0; i < 201; i++) dev.send({ t: "mbox.list" });
+  it("lets a device send a 20 MB file at once", async () => {
+    const { hostWs, dev } = await pair();
+    await hostWs.nextT("open");
+    // Each 384 KiB piece, sealed, goes out as three messages.
+    const pieces = Math.ceil((20 * 1024 * 1024) / (384 * 1024));
+    const message = { t: "f", d: "A".repeat(233_172) };
+    for (let i = 0; i < pieces * 3; i++) dev.send(message);
+    for (let i = 0; i < pieces * 3; i++) expect((await hostWs.nextT("data")).m.d.length).toBe(message.d.length);
+  });
+
+  it("closes a device socket past its messages for 10 s", async () => {
+    const { hostWs, dev } = await pair();
+    const { link } = await hostWs.nextT("open");
+    for (let i = 0; i <= RATE_MAX_MESSAGES; i++) dev.send({ t: "mbox.list" });
     expect(await dev.closed()).toBe(4008);
+    expect(await hostWs.nextT("close")).toEqual({ t: "close", link, code: 4008 });
   });
 
   it("closes on malformed or unknown messages", async () => {

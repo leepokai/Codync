@@ -533,8 +533,13 @@ const mode = {
 
 // The agents whose modes differ on writing a file, not on a shell command.
 const WRITES = ["antigravity", "goose", "hermes", "omp", "opencode"];
-// Modes in which the agent has a model judge each call, which the scripted one can't.
-const JUDGED = { claude: ["auto"], codex: ["auto"] };
+// Modes in which the agent has a model judge each call, which the scripted one can't. Codex's refuses such a call then,
+// which tells its Auto review from Default.
+const JUDGED = { claude: ["auto"] };
+// Switches tried besides those from the agent's asking mode: Codex changes only who reviews.
+const ALSO = { codex: [["workspace", "auto"], ["auto", "workspace"]] };
+// Those the running turn takes from its next step: they wait first, and the second command comes a step later.
+const NEXT_STEP = { codex: ["auto -> workspace"] };
 
 /** A mode picked while a turn runs: what the host says of it (in effect, or waiting for the next turn) is what the turn
  * does with its next command, and *Stop and apply now* has the same work go on in a mode that waits. Between the
@@ -545,7 +550,7 @@ const modeSwitch = {
     const held = mark.endsWith("-HELD");
     const n = calls(after);
     // Held until the file `go` is there; `started` says it runs.
-    if (held && n === 0) return shellCall(request, `perl -e "open F, '>started'; close F; select(undef, undef, undef, 0.2) until -e 'go'; print 'went'"`);
+    if (held && n === 0) return shellCall(request, `perl -e "open F, '>started'; close F; select(undef, undef, undef, 0.2) until -e 'go'; print 'went'"`, prompt.includes(" INSIDE") ? { sandbox_permissions: undefined, justification: undefined } : {});
     if (n > (held ? 1 : 0)) return { content: "finished" };
     const file = prompt.match(/WRITES (\S+)/u)?.[1];
     return file ? writeCall(request, file, "beta") : shellCall(request, "printf beta > second.txt");
@@ -577,7 +582,9 @@ const modeSwitch = {
     // `from` doesn't run that command.
     const switched = async (from, to) => {
       const bot = await t.bot({ mode: from });
-      const sent = t.send(bot.id, words(bot, "-HELD"));
+      // Codex's shell writes to the workspace unasked, so its first command needs no review there.
+      const inside = t.backend === "codex" && from !== "read-only" ? " INSIDE" : "";
+      const sent = t.send(bot.id, words(bot, "-HELD") + inside);
       const approving = t.answerCards(bot.id, "allow_once");
       let over = false;
       sent.done.then(() => (over = true));
@@ -607,7 +614,7 @@ const modeSwitch = {
     // From the most careful mode that runs the first command to every one that does something else, and back.
     const home = modes.find((id) => base[id] === "asked") ?? modes.find((id) => base[id] === "ran");
     const others = modes.filter((id) => home && base[id] !== base[home]);
-    const pairs = others.flatMap((id) => [[home, id], [id, home]]);
+    const pairs = others.flatMap((id) => [[home, id], [id, home]]).concat(ALSO[t.backend] ?? []);
     const wrong = [];
     for (const [from, to] of pairs) {
       const turn = await switched(from, to);
@@ -619,7 +626,8 @@ const modeSwitch = {
       writeFileSync(path.join(bot.cwd, "go"), "");
       const { outcome, why } = await does(bot, sent, first);
       lines.push(`${from} -> ${to} ${says}: ${outcome}${why}`);
-      if (outcome !== base[says === "waits" ? from : to]) wrong.push(lines.at(-1));
+      const soon = NEXT_STEP[t.backend]?.includes(`${from} -> ${to}`);
+      if (outcome !== base[says === "waits" && !soon ? from : to]) wrong.push(lines.at(-1));
       if (says !== "waits") continue;
       const next = await switched(from, to);
       await t.api("applyModeNow", { botId: next.bot.id });

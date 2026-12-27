@@ -1,0 +1,93 @@
+---
+description: Read before you build or change a bot's own browser, for the design, what was measured first, the security decisions and the parts it is built in.
+---
+# A bot's own browser
+
+Decided 2026-12-27, being built. A bot gets a browser of its own, on Vercel Labs' [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) and [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/). It answers issues #314 (a persistent private browser per bot) and #392 (watch it in the conversation, take over, hand back).
+
+## Contents
+
+- [What a user gets](#what-a-user-gets)
+- [What was measured first](#what-was-measured-first)
+- [Design](#design)
+- [Security](#security)
+- [Parts](#parts)
+- [Decisions](#decisions)
+
+## What a user gets
+
+1. **Browser**, a switch in a bot's settings beside *Use the computer*, off by default. Turning the first one on downloads the browser, with progress; a failure says why and offers to try again. Every agent Codync runs gets the same tools. The bot's sign-ins stay between restarts, are its own, and never touch the user's Chrome. Deleting the bot deletes them.
+2. **In the conversation**, while the bot's browser is open: a strip with the site it is on. It opens the live view, where the user watches, takes over (a sign-in, a captcha), hands back, or closes the browser.
+
+## What was measured first
+
+On the Mac mini (macOS 27.2, arm64), 2026-12-27, agent-browser 0.45.1 and Chrome for Testing 159.0.8154.112, in a throwaway folder:
+
+| Question | Answer |
+| --- | --- |
+| Does one browser per bot work? | Yes: a profile folder and a session each. A command takes 15 to 60 ms once the browser runs |
+| Which ports does it open by itself? | Two on `127.0.0.1`, both without a password: Chrome's debugging port, and agent-browser's stream, which also takes commands (`POST /api/command`). Any program of the computer, another user's too, could drive a signed-in browser |
+| Can both be closed? | Yes. Chrome runs with `--remote-debugging-pipe` and agent-browser attaches (`cdp` in its config file) to a WebSocket of ours whose address is a secret; `stream disable` closes the stream and holds until its daemon restarts |
+| Can a page or script open a local file? | Not from a page. The `open` command and the debugging protocol can (`file:///etc/hosts` opened) |
+| Does a live view work? | Yes, over the same pipe: `Page.startScreencast` at 900 px wide and JPEG quality 50 gave 48 frames of 43 KB on average in about 2.5 s of scrolling |
+| Memory | About 330 MB of memory footprint for one open page (Chrome 325 MB in 12 processes, agent-browser 5 MB) |
+| Size | agent-browser 22 to 26 MB, Chrome 201 MB to download and 378 MB on disk on macOS |
+| Linux? | Yes, on Ubuntu 24.04 (arm64), once two things are there: the system libraries Chrome links (`libasound2t64` was missing on a server), and leave to use user namespaces, which its AppArmor denies by default. A profile with `userns,` for Chrome's program gives it (tried); without it the browser says why it can't start |
+| Inside codync-sandbox? | Not needed: the host runs the browser, like the computer-use driver, and a sandboxed agent reaches it only through its tools |
+
+## Design
+
+```
+agent ── MCP ── codync-host mcp browser ── browserCall ──┐
+apps ─── E2E channel ── browserFrame / browserInput ─────┤
+                                                       host: src/browser (who may, which bot, who is in control)
+                                                         │
+                                              crates/browser (codync-browser)
+                     agent-browser CLI + daemon ── ws://127.0.0.1/<secret> ── switchboard ── pipe ── Chrome (one per bot)
+```
+
+- **`host/crates/browser`** (`install.rs`, `chrome.rs`, `switchboard.rs`, `rules.rs`, `command.rs`; `tests/real.rs` drives the real browser with `CODYNC_TEST_BROWSER`) knows no Codync rule: the pinned downloads (`pins.json`: version, address, size, SHA-256), starting Chrome on a pipe, the **switchboard** (several clients on the one pipe, each in a browser session of its own; what each may ask is checked there), running one agent-browser command, and the view (frames and input).
+- **`host/src/browser`** holds the rules: whose browser it is, the tools, who is in control, when it closes, the state apps show, analytics.
+- **One Chrome per bot, one tab set per conversation.** The bot's chat and each of its threads attach as a session of their own. The switchboard shows each only the tabs it opened, or that were opened from them, so they never pull a page from under each other; they share the bot's sign-ins. Two Chromes never open one profile: the host starts it under a lock, and Chrome holds its own.
+- **It closes** after 10 minutes without a call or a viewer, when the switch goes off, when the bot is archived or deleted, and with the host.
+- **Frames are asked for, not pushed**: `browserFrame` waits for a picture newer than the one the app has. A slow link gets fewer pictures, never late ones, and it works over every connection an app has.
+- **Control**: while the user has it, the bot's calls wait, then answer that the user is in control. It goes back when they hand it back, close the view for 5 minutes, or the browser closes. A bot asks for the user with `ask_user`; handing back then wakes it.
+
+## Security
+
+| Risk | What holds it |
+| --- | --- |
+| Another program drives the browser | No debugging port. The switchboard's address holds 256 random bits, in a file only this user can read inside Codync's data folder, which the sandbox hides. agent-browser's stream is closed before a page is opened |
+| A bot in a sandbox reads or writes files through the browser | The switchboard refuses every address but `http`, `https` and `about:blank`, setting files on a page except ones the host staged, and choosing where downloads go. What a tool uploads or saves goes through the same check as `send_file` |
+| A bot whose network is limited goes around the limit | It gets no browser, and is told why |
+| A password the user types reaches the bot, a log or analytics | Input goes to Chrome through the host's own session. While the user is in control the bot's side gets no page data and no network events, and input is never logged |
+| A page tells the bot what to do | Page text reaches the agent inside agent-browser's boundary marks, and the server's instructions say it is data |
+| Someone else watches | The view is a method of the host's API: this computer's own apps, and paired devices over the end-to-end encrypted channel. Not offered to other computers' bots or outside apps |
+| An old Chrome | The version is pinned with Codync's release and watched by `tools/check-pins.py`; a new one is fetched when the host is updated |
+| Chrome's own sandbox can't run (some Linux setups, root) | The browser doesn't start and says so. Codync never adds `--no-sandbox` |
+
+Permissions are the agent's: each call is a tool call its own mode allows or asks about.
+
+Known limits: a bot that may run scripts on a page can leave one there that watches what is typed, before the user takes over; the user signs in on a page they opened themselves to rule that out. On Windows agent-browser's daemon listens on a port of `127.0.0.1` without a password, so another program of the computer could send it commands. The switchboard's rules hold for those too.
+
+## Parts
+
+| Part | What | State |
+| --- | --- | --- |
+| 1 | `crates/browser`: downloads, Chrome on a pipe, switchboard, commands | |
+| 2 | The host: the bot's setting, the `browser` tools, closing, analytics | |
+| 3 | The switch in every app, the manual | |
+| 4 | The host: the view, input, control, `ask_user` | |
+| 5 | The view on desktop, the terminal UI's line | |
+| 6 | The view on iPhone and Android, the manual | |
+
+Until part 3 nothing leads to it; until part 6 the strip is shown by no app that can't open the view.
+
+## Decisions
+
+- **The binary, not its source.** agent-browser has no library, and a copy would fall behind on browser fixes.
+- **Chrome for Testing, not the user's Chrome.** Never their profile, and the same version for everyone.
+- **A switchboard instead of the ports it comes with.** They have no password; closing them is what lets the bot stay signed in to anything.
+- **Off keeps the sign-ins**, so turning it on again goes on where it was. *Delete browser data* in the same place removes them.
+- **No new notification.** A bot that needs the user in the browser says so in its message, which notifies as any message does.
+- **The terminal UI doesn't draw the page**: it shows the site and who is in control, and hands back or closes.

@@ -1,0 +1,547 @@
+//! Several clients on Chrome's one debugging pipe. Each connects to a WebSocket on this computer whose address is a
+//! secret, gets a browser session of its own (`Target.attachToBrowserTarget`), sees only that session's messages and the
+//! tabs it opened, and may ask only what [`rules`] allow. The host asks through [`Switchboard::call`], without those rules.
+
+use crate::LockExt;
+use crate::rules;
+use anyhow::{Context, Result, anyhow};
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+use serde_json::{Value, json};
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Duration;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::http::StatusCode;
+
+/// This side of Chrome's pipe: messages are JSON, each ended by a zero byte.
+pub(crate) struct Pipe {
+    pub reads: PipeReader,
+    pub writes: PipeWriter,
+}
+
+/// How long the host waits for an answer.
+const ANSWER: Duration = Duration::from_secs(30);
+/// Messages a client may be behind before it is let go: Chrome's other clients don't wait for it.
+const BEHIND: usize = 4096;
+const HANDSHAKE: Duration = Duration::from_secs(5);
+
+const HELD: &str = "The user is in control of the browser";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Envelope<'a> {
+    id: Option<u64>,
+    #[serde(borrow)]
+    method: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    session_id: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    params: Option<&'a RawValue>,
+    #[serde(borrow)]
+    result: Option<&'a RawValue>,
+    #[serde(borrow)]
+    error: Option<&'a RawValue>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Sent<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    method: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    params: Option<&'a RawValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<&'a RawValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<&'a RawValue>,
+}
+
+enum Asked {
+    Host(oneshot::Sender<Result<Value>>),
+    Client { client: u64, id: u64, while_held: bool, about: About },
+}
+
+/// Answers read on their way to the client.
+#[derive(Clone, Copy, PartialEq)]
+enum About {
+    NewTab,
+    Tabs,
+    Other,
+}
+
+struct Client {
+    /// The path it came in by, which keeps its tabs when it comes back.
+    path: String,
+    /// Its browser session: what it sends without a session goes there.
+    root: String,
+    sends: mpsc::Sender<String>,
+}
+
+#[derive(Default)]
+struct State {
+    asked: HashMap<u64, Asked>,
+    clients: HashMap<u64, Client>,
+    /// Which client each session belongs to.
+    sessions: HashMap<String, u64>,
+    /// The secret path of each address given out, and the folder its client's uploads come from.
+    addresses: HashMap<String, PathBuf>,
+    /// The path whose client opened each tab, or a tab it was opened from.
+    tabs: HashMap<String, String>,
+}
+
+pub struct Switchboard {
+    port: u16,
+    next: AtomicU64,
+    held: AtomicBool,
+    writes: mpsc::UnboundedSender<String>,
+    state: Mutex<State>,
+    /// Turns true when Chrome is gone.
+    gone: watch::Sender<bool>,
+}
+
+impl Switchboard {
+    pub(crate) async fn start(pipe: Pipe) -> Result<Arc<Self>> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.context("opening the browser's switchboard")?;
+        let port = listener.local_addr()?.port();
+        let (writes, to_write) = mpsc::unbounded_channel();
+        let board = Arc::new(Self {
+            port,
+            next: AtomicU64::new(1),
+            held: AtomicBool::new(false),
+            writes,
+            state: Mutex::default(),
+            gone: watch::channel(false).0,
+        });
+        std::thread::Builder::new().name("browser-write".into()).spawn(move || write_all(pipe.writes, to_write))?;
+        let reader = Arc::downgrade(&board);
+        std::thread::Builder::new().name("browser-read".into()).spawn(move || read_all(pipe.reads, &reader))?;
+        tokio::spawn(listen(listener, Arc::downgrade(&board), board.gone.subscribe()));
+        Ok(board)
+    }
+
+    /// A new address for one client, whose uploads come from the folder `uploads`. Whoever knows it can use the browser.
+    pub fn address(&self, uploads: PathBuf) -> Result<String> {
+        use std::fmt::Write as _;
+        let mut secret = [0u8; 32];
+        getrandom::fill(&mut secret).map_err(|e| anyhow!("no random numbers: {e}"))?;
+        let mut path = String::from("/");
+        for byte in secret {
+            let _ = write!(path, "{byte:02x}");
+        }
+        let address = format!("ws://127.0.0.1:{}{path}", self.port);
+        self.state().addresses.insert(path, uploads);
+        Ok(address)
+    }
+
+    /// Ends `address` and closes the tabs opened through it.
+    pub async fn retire(&self, address: &str) {
+        let path = address.rfind('/').map_or("", |at| &address[at..]);
+        let tabs: Vec<String> = {
+            let mut state = self.state();
+            state.addresses.remove(path);
+            let theirs = state.tabs.iter().filter(|(_, of)| *of == path).map(|(tab, _)| tab.clone()).collect();
+            state.tabs.retain(|_, of| of != path);
+            theirs
+        };
+        for tab in tabs {
+            // One that closed meanwhile is what was wanted.
+            let _ = self.call(None, "Target.closeTarget", json!({"targetId": tab})).await;
+        }
+    }
+
+    /// While `held`, clients can neither read nor change a page: the user has the browser.
+    pub fn hold(&self, held: bool) {
+        self.held.store(held, Ordering::SeqCst);
+    }
+
+    /// Asks Chrome as the host, on `session` or the browser itself.
+    pub async fn call(&self, session: Option<&str>, method: &str, params: Value) -> Result<Value> {
+        let (answer, answered) = oneshot::channel();
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        self.state().asked.insert(id, Asked::Host(answer));
+        let params = serde_json::value::to_raw_value(&params)?;
+        self.send(&Sent {
+            id: Some(id),
+            method: Some(method),
+            session_id: session,
+            params: Some(&params),
+            result: None,
+            error: None,
+        });
+        if *self.gone.borrow() {
+            self.state().asked.remove(&id);
+        }
+        match tokio::time::timeout(ANSWER, answered).await {
+            Ok(Ok(answer)) => answer.with_context(|| method.to_owned()),
+            Ok(Err(_)) => Err(anyhow!("the browser has closed")),
+            Err(_) => {
+                self.state().asked.remove(&id);
+                Err(anyhow!("{method}: the browser didn't answer"))
+            }
+        }
+    }
+
+    /// Resolves when Chrome is gone.
+    pub async fn closed(&self) {
+        ended(&mut self.gone.subscribe()).await;
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.locked()
+    }
+
+    fn send(&self, message: &Sent<'_>) {
+        // The writer ends only with Chrome, which `gone` tells.
+        let _ = self.writes.send(serde_json::to_string(message).expect("a message is plain JSON"));
+    }
+
+    /// One message of Chrome: an answer goes to who asked, an event to whose session it is.
+    fn heard(&self, message: &str) {
+        let Ok(heard) = serde_json::from_str::<Envelope<'_>>(message) else {
+            tracing::warn!("browser: a message of Chrome isn't one");
+            return;
+        };
+        match (heard.id, heard.method.as_deref()) {
+            (Some(id), _) => self.answered(id, &heard),
+            (None, Some(event)) => self.happened(event, &heard),
+            (None, None) => {}
+        }
+    }
+
+    fn answered(&self, id: u64, heard: &Envelope<'_>) {
+        let mut state = self.state();
+        match state.asked.remove(&id) {
+            Some(Asked::Host(answer)) => {
+                let result = match heard.error {
+                    Some(error) => Err(anyhow!("Chrome: {}", error.get())),
+                    None => heard.result.map_or(Ok(Value::Null), |r| serde_json::from_str(r.get()).map_err(Into::into)),
+                };
+                let _ = answer.send(result);
+            }
+            Some(Asked::Client { client, id, while_held, about }) => {
+                let Some((root, path)) = state.clients.get(&client).map(|c| (c.root.clone(), c.path.clone())) else {
+                    return;
+                };
+                let tabs = match (about, heard.result) {
+                    (About::NewTab, Some(result)) => {
+                        if let Some(tab) = field(result, "targetId") {
+                            state.tabs.insert(tab, path);
+                        }
+                        None
+                    }
+                    (About::Tabs, Some(result)) => Some(state.tabs_of(&path, result)),
+                    _ => None,
+                };
+                let session = heard.session_id.as_deref().filter(|s| *s != root);
+                // Asked before the user took over, answered with what is on the page now.
+                let message = if self.held.load(Ordering::SeqCst) && !while_held {
+                    refusal(id, session, HELD)
+                } else {
+                    let (result, error) = (tabs.as_deref().or(heard.result), heard.error);
+                    text(&Sent { id: Some(id), method: None, session_id: session, params: None, result, error })
+                };
+                state.tell(client, message);
+            }
+            None => {}
+        }
+    }
+
+    fn happened(&self, event: &str, heard: &Envelope<'_>) {
+        let Some(session) = heard.session_id.as_deref() else { return };
+        let mut state = self.state();
+        let Some(&client) = state.sessions.get(session) else { return };
+        // A session under a client's session is the client's too.
+        if let ("Target.attachedToTarget" | "Target.detachedFromTarget", Some(params)) = (event, heard.params)
+            && let Some(child) = field(params, "sessionId")
+        {
+            if event == "Target.attachedToTarget" {
+                state.sessions.insert(child, client);
+            } else {
+                state.sessions.remove(&child);
+            }
+        }
+        if let ("Target.targetCreated" | "Target.targetInfoChanged" | "Target.targetDestroyed", Some(params)) =
+            (event, heard.params)
+            && !state.is_about_own_tab(client, params)
+        {
+            return;
+        }
+        if self.held.load(Ordering::SeqCst) && !rules::told_while_held(event) {
+            return;
+        }
+        let session = state.clients.get(&client).filter(|c| c.root != session).map(|_| session);
+        let message = text(&Sent {
+            id: None,
+            method: Some(event),
+            session_id: session,
+            params: heard.params,
+            result: None,
+            error: None,
+        });
+        state.tell(client, message);
+    }
+
+    /// One request of a client: passed on under a number of ours, or the answer it gets at once.
+    fn requested(&self, client: u64, message: &str, uploads: &Path) -> Option<String> {
+        let Ok(asked) = serde_json::from_str::<Envelope<'_>>(message) else {
+            return Some(refusal(0, None, "Not a request"));
+        };
+        let (Some(id), Some(method)) = (asked.id, asked.method.as_deref()) else {
+            return Some(refusal(asked.id.unwrap_or(0), None, "Not a request"));
+        };
+        let session = asked.session_id.as_deref();
+        let refuse = |why: &str| Some(refusal(id, session, why));
+        if !rules::known(method) {
+            return refuse(&format!("'{method}' wasn't found"));
+        }
+        let while_held = rules::allowed_while_held(method);
+        if self.held.load(Ordering::SeqCst) && !while_held {
+            return refuse(HELD);
+        }
+        // Sent on as it was read here, so Chrome can't read it another way (a key given twice).
+        let mut checked = None;
+        if rules::has_checked_params(method) {
+            let params = asked.params.and_then(|p| serde_json::from_str::<Value>(p.get()).ok()).unwrap_or_default();
+            if let Err(why) = rules::check(method, &params, uploads) {
+                return refuse(why);
+            }
+            checked = serde_json::value::to_raw_value(&params).ok();
+        }
+        let about = match method {
+            "Target.createTarget" => About::NewTab,
+            "Target.getTargets" => About::Tabs,
+            _ => About::Other,
+        };
+        let ours = self.next.fetch_add(1, Ordering::Relaxed);
+        let to = {
+            let mut state = self.state();
+            let Client { root, path, .. } = state.clients.get(&client)?;
+            let to = session.unwrap_or(root).to_owned();
+            // Another client's tab doesn't exist for this one.
+            if let (
+                "Target.attachToTarget" | "Target.closeTarget" | "Target.activateTarget" | "Target.getTargetInfo",
+                Some(params),
+            ) = (method, asked.params)
+                && let Some(tab) = field(params, "targetId")
+                && state.tabs.get(&tab) != Some(path)
+            {
+                drop(state);
+                return refuse("No target with given id found");
+            }
+            if state.sessions.get(&to) != Some(&client) {
+                drop(state);
+                return refuse("Session with given id not found.");
+            }
+            state.asked.insert(ours, Asked::Client { client, id, while_held, about });
+            to
+        };
+        self.send(&Sent {
+            id: Some(ours),
+            method: Some(method),
+            session_id: Some(&to),
+            params: checked.as_deref().or(asked.params),
+            result: None,
+            error: None,
+        });
+        None
+    }
+
+    /// Serves one client from its connection to its end.
+    async fn serve(self: Arc<Self>, stream: TcpStream) -> Result<()> {
+        let mut admitted = None;
+        #[expect(clippy::result_large_err, reason = "the shape tungstenite's callback has")]
+        let admit = |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
+            // A web page sends an Origin; no client of ours does.
+            if !request.headers().contains_key("origin") {
+                let path = request.uri().path();
+                admitted = self.state().addresses.get(path).map(|uploads| (path.to_owned(), uploads.clone()));
+            }
+            if admitted.is_some() {
+                return Ok(response);
+            }
+            let mut refused = ErrorResponse::new(None);
+            *refused.status_mut() = StatusCode::FORBIDDEN;
+            Err(refused)
+        };
+        let socket = tokio::time::timeout(HANDSHAKE, tokio_tungstenite::accept_hdr_async(stream, admit)).await??;
+        let (path, uploads) = admitted.context("admitted without an address")?;
+        let attached = self.call(None, "Target.attachToBrowserTarget", json!({})).await?;
+        let root = attached["sessionId"].as_str().context("no browser session")?.to_owned();
+        let client = self.next.fetch_add(1, Ordering::Relaxed);
+        let (sends, mut to_send) = mpsc::channel(BEHIND);
+        {
+            let mut state = self.state();
+            state.sessions.insert(root.clone(), client);
+            state.clients.insert(client, Client { path, root: root.clone(), sends });
+        }
+        let (mut out, mut incoming) = socket.split();
+        loop {
+            tokio::select! {
+                // None once `tell` let the client go.
+                message = to_send.recv() => {
+                    let Some(message) = message else { break };
+                    if out.send(Message::text(message)).await.is_err() { break }
+                }
+                message = incoming.next() => match message {
+                    Some(Ok(Message::Text(message))) => {
+                        if let Some(answer) = self.requested(client, &message, &uploads)
+                            && out.send(Message::text(answer)).await.is_err() { break }
+                    }
+                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                    _ => break,
+                },
+                () = self.closed() => break,
+            }
+        }
+        self.state().forget(client);
+        if !*self.gone.borrow() {
+            // Its sessions under this one end with it.
+            let _ = self.call(None, "Target.detachFromTarget", json!({"sessionId": root})).await;
+        }
+        Ok(())
+    }
+}
+
+impl State {
+    /// The answer to `Target.getTargets` with the tabs of `path` alone.
+    fn tabs_of(&self, path: &str, all: &RawValue) -> Box<RawValue> {
+        let mut all: Value = serde_json::from_str(all.get()).unwrap_or_default();
+        if let Some(tabs) = all["targetInfos"].as_array_mut() {
+            tabs.retain(|tab| tab["targetId"].as_str().and_then(|id| self.tabs.get(id)).is_some_and(|of| of == path));
+        }
+        serde_json::value::to_raw_value(&all).expect("a value is JSON")
+    }
+
+    /// Whether what happened to a tab is this client's business. A tab opened from one of its own is its own too.
+    fn is_about_own_tab(&mut self, client: u64, params: &RawValue) -> bool {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Tab {
+            target_id: String,
+            opener_id: Option<String>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", untagged)]
+        enum About {
+            #[serde(rename_all = "camelCase")]
+            Info {
+                target_info: Tab,
+            },
+            Gone(Tab),
+        }
+        let Some(path) = self.clients.get(&client).map(|c| &c.path) else { return false };
+        let Ok(About::Info { target_info: tab } | About::Gone(tab)) = serde_json::from_str(params.get()) else {
+            return false;
+        };
+        if tab.opener_id.as_ref().and_then(|opener| self.tabs.get(opener)) == Some(path) {
+            self.tabs.entry(tab.target_id.clone()).or_insert_with(|| path.clone());
+        }
+        self.tabs.get(&tab.target_id) == Some(path)
+    }
+
+    /// Sends `message` to `client`; one too far behind is let go.
+    fn tell(&mut self, client: u64, message: String) {
+        let full = self.clients.get(&client).is_some_and(|c| c.sends.try_send(message).is_err());
+        if full {
+            tracing::warn!("browser: a client reads too slowly and was let go");
+            self.forget(client);
+        }
+    }
+
+    fn forget(&mut self, client: u64) {
+        self.clients.remove(&client);
+        self.sessions.retain(|_, owner| *owner != client);
+        self.asked.retain(|_, asked| !matches!(asked, Asked::Client { client: of, .. } if *of == client));
+    }
+}
+
+fn text(message: &Sent<'_>) -> String {
+    serde_json::to_string(message).expect("a message is plain JSON")
+}
+
+fn refusal(id: u64, session: Option<&str>, why: &str) -> String {
+    let mut refusal = json!({"id": id, "error": {"code": -32601, "message": why}});
+    if let Some(session) = session {
+        refusal["sessionId"] = session.into();
+    }
+    refusal.to_string()
+}
+
+/// One text of a small object: the rest of it isn't kept.
+fn field(object: &RawValue, name: &str) -> Option<String> {
+    let object: HashMap<Cow<'_, str>, &RawValue> = serde_json::from_str(object.get()).ok()?;
+    serde_json::from_str(object.get(name)?.get()).ok()
+}
+
+async fn ended(gone: &mut watch::Receiver<bool>) {
+    let _ = gone.wait_for(|gone| *gone).await;
+}
+
+async fn listen(listener: TcpListener, board: Weak<Switchboard>, mut gone: watch::Receiver<bool>) {
+    loop {
+        let stream = tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => stream,
+                Err(e) => {
+                    tracing::warn!("browser: the switchboard couldn't take a connection: {e}");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+            },
+            () = ended(&mut gone) => return,
+        };
+        let Some(board) = board.upgrade() else { return };
+        tokio::spawn(async move {
+            if let Err(e) = board.serve(stream).await {
+                tracing::debug!("browser: a client of the switchboard: {e:#}");
+            }
+        });
+    }
+}
+
+/// Blocking, on a thread of its own: ends when the switchboard is dropped, which closes the pipe and with it Chrome.
+fn write_all(mut pipe: PipeWriter, mut messages: mpsc::UnboundedReceiver<String>) {
+    while let Some(message) = messages.blocking_recv() {
+        let mut message = message.into_bytes();
+        message.push(0);
+        if pipe.write_all(&message).is_err() {
+            return;
+        }
+    }
+}
+
+/// Blocking, on a thread of its own: ends when Chrome closes its end.
+fn read_all(pipe: PipeReader, board: &Weak<Switchboard>) {
+    let mut pipe = BufReader::with_capacity(1 << 16, pipe);
+    let mut message = Vec::new();
+    while pipe.read_until(0, &mut message).is_ok_and(|read| read > 0) {
+        let Some(board) = board.upgrade() else { return };
+        if message.pop() == Some(0)
+            && let Ok(message) = std::str::from_utf8(&message)
+        {
+            board.heard(message);
+        }
+        message.clear();
+    }
+    if let Some(board) = board.upgrade() {
+        board.gone.send_replace(true);
+        // Whoever waits for an answer hears that none will come.
+        board.state().asked.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests;

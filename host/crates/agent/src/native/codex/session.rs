@@ -22,6 +22,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
+mod mid_turn;
+
+use mid_turn::MidTurn;
+
 /// A `session/cancel` this soon before its `session/prompt` was meant for it: the two cross on their way in.
 const CANCEL_CROSSING: Duration = Duration::from_secs(1);
 
@@ -71,6 +75,8 @@ pub struct Session {
     /// The running turn's id.
     turn: Mutex<Option<String>>,
     waiting: Mutex<Option<oneshot::Sender<Ended>>>,
+    /// A change of mode the running turn is taking.
+    mid_turn: Mutex<MidTurn>,
     cancelled: AtomicBool,
     /// When a cancel came with no turn running: the prompt it crossed with answers `cancelled`.
     early_cancel: Mutex<Option<Instant>>,
@@ -119,11 +125,8 @@ impl Session {
         let (acp, inbox) = Acp::spawn(&command, cwd, &[])?;
         let opened = async {
             let info = json!({"name": "codync", "title": "Codync", "version": env!("CARGO_PKG_VERSION")});
-            let mut hello = json!({"clientInfo": info});
-            if tells {
-                // Codex lists what it runs only for a client that takes its experimental methods.
-                hello["capabilities"] = json!({"experimentalApi": true});
-            }
+            // Only a client that takes Codex's experimental methods may list what it runs and change a running turn.
+            let hello = json!({"clientInfo": info, "capabilities": {"experimentalApi": true}});
             acp.request("initialize", hello).await?;
             acp.notify("initialized", json!({})).await?;
             let opened = acp.request(start.method(), thread_params(start, params, history)).await?;
@@ -156,6 +159,7 @@ impl Session {
             changed: Mutex::default(),
             turn: Mutex::default(),
             waiting: Mutex::default(),
+            mid_turn: Mutex::default(),
             cancelled: AtomicBool::new(false),
             early_cancel: Mutex::default(),
             totals: Mutex::default(),
@@ -254,6 +258,7 @@ impl Session {
         }
         let (tx, rx) = oneshot::channel();
         self.cancelled.store(false, Ordering::Release);
+        *self.mid_turn.lock().await = MidTurn::default();
         *self.waiting.lock().await = Some(tx);
         let before = self.totals.lock().await.clone();
         #[cfg(unix)]
@@ -283,6 +288,7 @@ impl Session {
         }
         let ended = rx.await;
         self.turn.lock().await.take();
+        *self.mid_turn.lock().await = MidTurn::default();
         #[cfg(unix)]
         if self.cancelled.load(Ordering::Acquire)
             && let Some(kept) = &commands_before
@@ -455,7 +461,16 @@ impl Session {
         answer.with_context(|| format!("no answer to {method}"))?
     }
 
+    /// Puts the thread in `mode` from the next turn, or the running turn now where Codex can.
     pub async fn set_mode(&self, mode: &str) -> Result<(), RpcError> {
+        if self.waiting.lock().await.is_some() {
+            return self.set_mode_mid_turn(mode).await;
+        }
+        self.enter_mode(mode).await
+    }
+
+    /// The thread is in `mode`, which the next `turn/start` sends, and the client is told.
+    async fn enter_mode(&self, mode: &str) -> Result<(), RpcError> {
         let params = self.config.lock().await.switch(mode);
         let params = params.ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no mode {mode}")))?;
         self.changed.lock().await.mode = Some(params);
@@ -551,9 +566,14 @@ impl Session {
     }
 
     async fn said(&self, reader: &mut Reader, line: Value) {
-        if line["method"] == "thread/tokenUsage/updated" {
-            *self.totals.lock().await = line["params"]["tokenUsage"]["total"].clone();
+        let mut answered = false;
+        if line["method"] == "thread/tokenUsage/updated" && line["params"]["threadId"] == *self.id {
+            let total = line["params"]["tokenUsage"]["total"].clone();
+            // Codex repeats the count with each reading of its limits.
+            let before = std::mem::replace(&mut *self.totals.lock().await, total.clone());
+            answered = before != total;
         }
+        self.note_step(&line, answered).await;
         // Before any request after this line is asked: Codex starts an MCP call before asking to approve it.
         self.mcp_calls.lock().await.saw(&line);
         if let Some(commands) = &self.commands

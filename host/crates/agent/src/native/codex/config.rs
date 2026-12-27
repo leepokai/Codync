@@ -80,6 +80,11 @@ impl Preset {
         })
     }
 
+    /// Whether `other` differs from it in who reviews what Codex asks, at most.
+    pub fn differs_in_reviewer_only(self, other: Self) -> bool {
+        self.approval == other.approval && self.sandbox == other.sandbox
+    }
+
     /// The `type` of its `sandboxPolicy`.
     fn policy_type(self) -> &'static str {
         match self.sandbox {

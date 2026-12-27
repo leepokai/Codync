@@ -5,8 +5,10 @@ A turn does what the lines of its text say, passing over any other line (the hos
 `start <name>` runs a command of that name for as long as it isn't ended, with no process behind it; `run <line>` runs
 that command line, in a session of its own where there are any; `until <port>` waits until something listens there;
 `finish <name>` ends a command by itself; `silent <name>` starts one of a subagent's, in a thread it answers nothing
-about; `hang` keeps the turn going until it is interrupted; `forget` makes it one from before 0.140.0, which lists
-nothing; `quit` exits. A turn that isn't held up says "ok" and ends.
+about; `answer` ends one of the model's answers, so the tokens it used grow; `hang` keeps the turn going until it is
+interrupted; `forget` makes it one from before 0.140.0, which lists nothing; `quit` exits. A turn that isn't held up says
+"ok" and ends. What is said into a running turn is done the same way, and its reviewer changes (`reviewers.jsonl`) for a
+client that takes experimental methods.
 What runs is listed and ended (`thread/backgroundTerminals/…`) for a client that takes experimental methods only. All
 of it ends with this process, whose pid is in `agent.pid` in its folder.
 """
@@ -26,6 +28,7 @@ sys.stdin.reconfigure(encoding="utf-8")
 TERMINALS = "thread/backgroundTerminals/"
 running = {}  # A command's item id: its entry in the list, and its process.
 lists = False
+tokens = 0
 lock = threading.RLock()
 
 
@@ -83,7 +86,7 @@ def until_served(port):
 
 def turn(text):
     """Does what the lines of `text` say; whether they hold the turn up."""
-    global lists
+    global lists, tokens
     lines = text.splitlines()
     for line in lines:
         verb, _, what = line.partition(" ")
@@ -99,6 +102,9 @@ def turn(text):
         elif verb == "silent":
             fields = {"type": "commandExecution", "id": what, "command": what, "status": "inProgress"}
             notify("item/started", threadId="subagent", turnId="turn-2", item=fields)
+        elif verb == "answer":
+            tokens += 1
+            notify("thread/tokenUsage/updated", turnId="turn-1", tokenUsage={"total": {"totalTokens": tokens}})
         elif verb == "forget":
             lists = False
         elif verb == "quit":
@@ -141,7 +147,16 @@ for raw in sys.stdin:
             with open("speed.json", "w", encoding="utf-8") as speed:
                 json.dump(params.get("serviceTierForTurn"), speed)
         result = {"turn": {"id": "turn-1", "status": "inProgress"}}
+    elif method == "turn/settings/update":
+        if not lists:
+            write({"id": rid, "error": {"code": -32600, "message": f"{method} requires experimentalApi capability"}})
+            continue
+        result = {"status": "applied"}
+        with open("reviewers.jsonl", "a", encoding="utf-8") as log:
+            log.write(json.dumps(params) + "\n")
     write({"id": rid, "result": result})
+    if method == "turn/steer":
+        turn(params["input"][0].get("text", ""))
     if method == "turn/start":
         notify("turn/started", turn=result["turn"])
         if not turn(params["input"][0].get("text", "")):

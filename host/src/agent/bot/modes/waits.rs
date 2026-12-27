@@ -76,6 +76,7 @@ impl Actor {
         } else {
             match tokio::time::timeout(MID_TURN_SWITCH, self.sync_mode(&sid)).await {
                 Ok(Ok(())) => MidTurn::Reached,
+                Ok(Err(error)) if codync_agent::acp::takes_mode_next_turn(&error) => MidTurn::NextTurn,
                 Ok(Err(error)) => {
                     tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't switch the running turn's mode");
                     MidTurn::Failed

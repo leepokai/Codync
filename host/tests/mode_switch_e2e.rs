@@ -123,6 +123,46 @@ async fn an_agent_nobody_checked_isnt_asked_to_switch_until_the_next_turn() {
     assert!(host.requests(&bot, "session/set_mode").iter().all(|r| r["inTurn"] == false));
 }
 
+/// Codex takes Auto review at once, and Default once nothing of the turn can still be reviewed for the user; until then
+/// the bot shows the freer one.
+#[tokio::test]
+async fn codexs_running_turn_shows_default_only_once_it_asks_the_user() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/agent/tests/fixtures/codex_shell.py");
+    let codex = codync_agent::shell::python_bin(&script, &host.home);
+    let words = [common::host_binary(), "agent-native".into(), "codex".into(), codex.into()];
+    let command = words.map(|word| codync_agent::shell::quote(&word.to_string_lossy())).join(" ");
+    let bot = json!({"name": "Mika", "backend": "codex", "command": command, "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    let pick = async |mode| host.call("updateBot", json!({"id": bot, "mode": mode})).await;
+    let say = async |text| {
+        let sent = host.call("send", json!({"botId": bot, "text": text})).await;
+        host.call("steer", json!({"botId": bot, "entryId": sent["entry"]["id"]})).await;
+    };
+    pick("workspace").await;
+    host.call("send", json!({"botId": bot, "text": "start build\nhang"})).await;
+    eventually("the turn runs", SOON, async || entries(&host, &bot).await.iter().any(|e| e["kind"] == "tool")).await;
+
+    pick("auto").await;
+    shows(&host, &bot, "auto", false).await;
+    pick("workspace").await;
+    shows(&host, &bot, "auto", true).await;
+    say("answer\nstart test\nanswer").await;
+    shows(&host, &bot, "workspace", false).await;
+    say("silent helper").await;
+    shows(&host, &bot, "auto", true).await;
+    // Another sandbox: only a new turn takes it.
+    pick("agent-full-access").await;
+    shows(&host, &bot, "auto", true).await;
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    // What joined the turn without a word from Codex may go out again: only how the last turn ends is certain.
+    assert_eq!(replies(&host, &bot).await.last().map(String::as_str), Some("ok"));
+    shows(&host, &bot, "agent-full-access", false).await;
+}
+
 #[tokio::test]
 async fn stop_and_apply_now_goes_on_with_the_same_work_in_the_new_mode() {
     if python_missing() {

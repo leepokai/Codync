@@ -255,6 +255,23 @@ mod tests {
             self.call("session/prompt", saying(text)).await
         }
 
+        /// Asks for `mode`: whether the thread is in it, or the kind of the refusal.
+        async fn mode(&mut self, mode: &str) -> Result<(), String> {
+            self.write(
+                json!({"id": "mode", "method": "session/set_mode", "params": {"sessionId": "t1", "modeId": mode}}),
+            )
+            .await;
+            let answer = self.until(|line| line["id"] == "mode").await;
+            answer["error"]["data"]["errorKind"].as_str().map_or(Ok(()), |kind| Err(kind.to_owned()))
+        }
+
+        /// Has the running turn do what `text` says, until the thread is said to be in a mode: which.
+        async fn mode_after(&mut self, text: &str) -> String {
+            self.call("_session/steering", saying(text)).await;
+            let line = self.until(|line| line["params"]["update"]["sessionUpdate"] == "current_mode_update").await;
+            line["params"]["update"]["currentModeId"].as_str().unwrap_or_default().to_owned()
+        }
+
         /// What the client heard of background tasks since it last asked, each as its id and what became of it.
         fn told(&mut self) -> Vec<String> {
             let updates = std::mem::take(&mut self.updates);
@@ -354,5 +371,42 @@ mod tests {
             assert_eq!(answer["stopReason"], "end_turn");
             assert_eq!(host.told(), [] as [String; 0]);
         }
+    }
+
+    /// A session in Default whose turn runs a command until it is stopped, on a `codex` (`forget`: an old one).
+    async fn working_in_default(codex: &str) -> Host {
+        let mut host = Host::open(false, json!({})).await;
+        assert_eq!(host.mode("workspace").await, Ok(()));
+        host.write(
+            json!({"id": "held", "method": "session/prompt", "params": saying(&format!("{codex}\nstart build\nhang"))}),
+        )
+        .await;
+        host.until(|line| line["params"]["update"]["toolCallId"] == "build").await;
+        host
+    }
+
+    #[tokio::test]
+    async fn a_running_turn_takes_auto_review_at_once_and_default_from_a_later_step() {
+        let next_turn = Err(crate::acp::MODE_NEXT_TURN.to_owned());
+        let mut host = working_in_default("").await;
+        assert_eq!(host.mode("agent").await, Ok(()));
+        for mode in ["read-only", "agent-full-access", "workspace"] {
+            assert_eq!(host.mode(mode).await, next_turn, "{mode}");
+        }
+        assert_eq!(host.mode_after("answer\nstart test\nanswer").await, "workspace");
+        assert_eq!(host.mode_after("silent helper").await, "agent", "a subagent may still be reviewed by Codex");
+        let asked = std::fs::read_to_string(host.folder.join("reviewers.jsonl")).unwrap();
+        let asked: Vec<Value> = asked.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        let to = |reviewer| json!({"threadId": "t1", "turnId": "turn-1", "approvalsReviewer": reviewer});
+        assert_eq!(asked, [to("auto_review"), to("user")], "nothing is asked of Codex that it can't change");
+    }
+
+    #[tokio::test]
+    async fn a_codex_that_cant_change_a_running_turn_takes_the_mode_at_the_next() {
+        let mut host = working_in_default("forget").await;
+        assert_eq!(host.mode("agent").await, Err(crate::acp::MODE_NEXT_TURN.to_owned()));
+        host.write(json!({"method": "session/cancel", "params": {"sessionId": "t1"}})).await;
+        host.until(|line| line["id"] == "held").await;
+        assert_eq!(host.mode("agent").await, Ok(()));
     }
 }

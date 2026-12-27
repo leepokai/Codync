@@ -254,11 +254,12 @@ pub fn approves_requests(mode: Option<&str>) -> bool {
 
 /// The agents whose running turn was seen to work in the mode its session is switched to
 /// (docs/features/mode-switch.md#agents; the `mode-switch` check runs each).
-const TAKE_MODE_MID_TURN: [&str; 8] = ["claude", "copilot", "gemini", "qwen", "kimi", "opencode", "omp", "antigravity"];
+const TAKE_MODE_MID_TURN: [&str; 9] =
+    ["claude", "codex", "copilot", "gemini", "qwen", "kimi", "opencode", "omp", "antigravity"];
 
 /// Whether a switch of session mode reaches the turn agent `backend` runs, rather than only its next one. An agent may
-/// answer the switch and keep the running turn as it began (Codex, Kilo, Cline), so one nobody checked, a custom command
-/// too, counts as such.
+/// answer the switch and keep the running turn as it began (Kilo, Cline), so one nobody checked, a custom command too,
+/// counts as such. Codex takes some, and refuses the rest as [`crate::acp::takes_mode_next_turn`] says.
 pub fn reaches_running_turn(backend: &str) -> bool {
     TAKE_MODE_MID_TURN.contains(&backend)
 }

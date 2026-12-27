@@ -537,7 +537,8 @@ fn align_threads(hub: &Hub) {
             if moved && !was.plan {
                 analytics::thread_fallbacks_stale(hub, &was.backend);
             }
-            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction, c.idle_choice(), c.cache_warming);
+            let rest =
+                |c: &BotConfig| (c.computer, c.browser, c.manage_team, c.compaction, c.idle_choice(), c.cache_warming);
             (stale || moved || rest(&was) != rest(&aligned)).then_some(aligned)
         })
         .collect();
@@ -2085,6 +2086,19 @@ mod tests {
         let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
         // One switch for every session of the bot's, so they keep one tool list and share Claude's prompt cache.
         assert!(row.agent_messaging);
+    }
+
+    /// A thread whose row missed its bot's browser switch (a save that failed) takes it at the next host start.
+    #[test]
+    fn a_thread_that_missed_its_bots_browser_switch_takes_it_at_host_start() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { browser: true, ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), browser: false, ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        align_threads(&hub);
+        assert!(hub.store.bot("thread-1").expect("read").expect("a thread").config.browser);
     }
 
     #[test]

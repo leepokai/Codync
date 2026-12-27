@@ -132,6 +132,7 @@ Before this version a bot could live in a project folder. The first time Codync 
 
 - **While the bot replies:** where the agent can switch in the middle of its work, a change applies at once, from its next action: Claude Code, GitHub Copilot, Gemini, Qwen Code, Kimi, OpenCode, oh-my-pi and Antigravity can, and so can any agent on **Ask me** or **Approve automatically**. Other agents finish the reply in the setting it began with. Then **Permissions** still shows that one, the message box's model has a small clock, and a line at the top of the model panel says which setting is next, such as **Read-only applies from the next turn**.
   - **To not wait,** press **Stop and apply now** beside that line (`V` in the terminal UI). The bot stops and goes on with the same work in the new setting; you don't have to write anything. An approval card that was open expires, and the agent asks again if it still needs to.
+  - **Cline** can't change the setting of a session it has begun, so its bot goes on in a new one, told the conversation so far.
   - **To keep the old setting,** pick it again: nothing waits anymore.
   - Changing into or out of **Turbo** always waits like this, since Antigravity only turns it on when it starts: Codync starts it again, in the same conversation.
   - A card that's already open stays for you to answer, also when the new setting wouldn't have asked.

@@ -40,9 +40,13 @@ A turn that ended by itself just before the stop is simply done. If the user pre
 
 Events: `mode_switched_in_turn`, `mode_applied_now` ([analytics events](../reference/analytics-events.md)).
 
+## Agents that keep a session's mode
+
+A Cline session works for good in the mode its first prompt began in, whatever it answers later ([cline](../upstream-agents/cline.md)). `modes::fixed_at_first_prompt` names such agents. The host sends their sessions no switch it would have to disbelieve, so the mode it says is the one the session works in, and before a turn that is to work in another (`Actor::leave_fixed_mode`, also under a ceiling) it lets the session go. The turn opens a new one, told the chat so far as after a change of folder or model ([the handover ledger](agent-fallback.md#the-handover-ledger), `Change::Mode`). *Stop and apply now* sends the turn's messages again in that session with what was already done (`Actor::hand_to_new_session`). What only the old session held, such as the text of files it read, is read again. A turn with no message of the user's to send again ends and says so.
+
 ## Agents
 
-Whether a switch reaches the running turn, as each real agent did it in the upstream check's `mode-switch` scenario on 2026-12-28 (`tools/agent-upstream/scenarios.mjs`, `gh workflow run agent-upstream.yml -f scenario=mode-switch`; [real agents](../guides/test-stack/real-agents.md)). The scenario switches while a command runs, compares what the turn does with its next one to what the host says of it, and does the same after *Stop and apply now*.
+Whether a switch reaches the running turn, as each real agent did it in the upstream check's `mode-switch` scenario on 2026-12-28 (`tools/agent-upstream/scenarios.mjs`, `gh workflow run agent-upstream.yml -f scenario=mode-switch`; [real agents](../guides/test-stack/real-agents.md)). The scenario switches while a command runs, compares what the turn does with its next one to what the host says of it, then checks that the next turn, and the same turn after *Stop and apply now*, work in the new mode and still know the work so far.
 
 | Agent | Running turn | Seen |
 |---|---|---|
@@ -54,7 +58,7 @@ Whether a switch reaches the running turn, as each real agent did it in the upst
 | Pi, Grok Build, DeepSeek Harness | at once | Codync's own *Ask me* and *Approve automatically*, which the host answers by |
 | Codex | next turn | Read-only into Full access |
 | Hermes, Kilo 7.8.32 | next turn | each keeps its turn as it began |
-| Cline 3.0.77 | next turn | it answers a switch without using it, in later turns too: the host has it [build the session again](../upstream-agents/cline.md) |
+| Cline 3.0.77 | next turn | it answers a switch without using it, in later turns too: the host [opens a new session](#agents-that-keep-a-sessions-mode) |
 | Goose 1.64.0 | next turn | not told apart: both modes it offers ask |
 | Every other agent, custom commands | next turn | not checked: Cursor, Amp, Devin, Junie, Cortex Code, CodeBuddy and the rest aren't in that scenario |
 

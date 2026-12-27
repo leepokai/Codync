@@ -459,6 +459,9 @@ pub enum Carried {
     Move,
     /// A new session after the user switched the bot's model: the conversation so far, told as its own.
     Model,
+    /// A new session in the mode the user picked, which the one before couldn't take: the conversation so far, told as
+    /// its own.
+    Mode,
     /// A session it had before: what happened since it left.
     CatchUp,
     /// A new session after the user rewound the chat: the conversation up to that point, told as its own.

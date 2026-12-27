@@ -12,7 +12,7 @@ const KEYCHAIN_TIMEOUT: Duration = Duration::from_secs(5);
 /// A login's saved sign-in as it was at one moment.
 #[derive(Clone, Debug, Default)]
 pub(super) struct LoginStamp {
-    files: Vec<Option<(SystemTime, u64)>>,
+    files: Vec<(PathBuf, Option<(SystemTime, u64)>)>,
     /// The Keychain item's date (`None`: no such item). Unset: not read, or not yet.
     keychain: Arc<OnceLock<Option<String>>>,
 }
@@ -42,7 +42,12 @@ impl LoginStamp {
             let meta = std::fs::metadata(file).ok()?;
             Some((meta.modified().ok()?, meta.len()))
         };
-        Self { files: files.iter().map(time).collect(), keychain: Arc::default() }
+        Self { files: files.iter().map(|file| (file.clone(), time(file))).collect(), keychain: Arc::default() }
+    }
+
+    /// Whether the two are of logins kept in different places.
+    pub(super) fn elsewhere(&self, other: &Self) -> bool {
+        !self.files.iter().map(|(file, _)| file).eq(other.files.iter().map(|(file, _)| file))
     }
 
     /// Whether somebody signed in, out or renewed the login between the two. A Keychain that didn't answer tells

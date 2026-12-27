@@ -227,7 +227,7 @@ pub fn arm_all(hub: &Arc<Hub>) {
                 codync_agent::backends::note_prompt_refused(profile, &[]);
             } else {
                 let backend = super::login::backend_of(&login);
-                let env = crate::agent::auth::saved_vars(&hub.store, backend);
+                let env = crate::agent::auth::saved_vars(&hub.store, backend).unwrap_or_default();
                 codync_agent::backends::note_prompt_refused(backend, &env);
             }
         }

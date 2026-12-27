@@ -70,8 +70,12 @@ struct Refusal {
 impl Refusal {
     /// Whether it still overrules `probe`, with the login saved as `now`. A check that says signed out settles it, so a
     /// later "signed in" is a new login; so does another login saved since, one done in a terminal outside Codync
-    /// (#1635).
+    /// (#1635). A login kept elsewhere is no new one: a restarted host notes the refusal before its vault is open, so
+    /// before it knows the folder saved for the agent, and compares from there on.
     fn stands(&mut self, probe: Option<bool>, now: &LoginStamp) -> bool {
+        if self.login.elsewhere(now) {
+            self.login = now.clone();
+        }
         if probe == Some(false) || self.login.differs_from(now) {
             return false;
         }
@@ -122,12 +126,19 @@ pub fn set_signed_in(id: &str, state: Option<bool>) {
     }
 }
 
-/// Re-checks every installed harness that can report its sign-in state, each with the environment `env_of` its agent.
-pub async fn refresh_sign_in(env_of: impl Fn(&str) -> Vec<(String, String)>) {
+/// Re-checks every installed harness that can report its sign-in state, each with the environment `env_of` its agent
+/// (`None`: it has one that can't be read now).
+pub async fn refresh_sign_in(env_of: impl Fn(&str) -> Option<Vec<(String, String)>>) {
     let installed = HARNESSES.iter().filter(|h| h.signed_in.is_some() && h.bins.iter().any(|b| on_path(b)));
     let checks = installed.map(|h| {
         let env = env_of(h.id);
-        async move { (h.id, apply_prompt_refusal(h.id, cli_signed_in(h, &env).await, &env).await) }
+        async move {
+            // Its login may be in a folder or key of that environment, so a check without it can't tell signed out.
+            let sees_login = env.is_some();
+            let env = env.unwrap_or_default();
+            let probe = cli_signed_in(h, &env).await.filter(|ok| *ok || sees_login);
+            (h.id, apply_prompt_refusal(h.id, probe, &env).await)
+        }
     });
     for (id, ok) in futures::future::join_all(checks).await {
         set_signed_in(id, ok);
@@ -287,6 +298,21 @@ mod tests {
         assert!(revoked.stands(Some(true), &LoginStamp::of_files(&file)));
         std::fs::write(&file[0], "another login").unwrap();
         assert!(!revoked.stands(Some(true), &LoginStamp::of_files(&file)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_refusal_noted_before_the_agents_folder_was_known_stands_until_a_login_is_saved_there() {
+        let dir = std::env::temp_dir().join(format!("codync-login-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = [dir.join("credentials.json")];
+        std::fs::write(&file[0], "a revoked login").unwrap();
+        let elsewhere = LoginStamp::of_files(&[dir.join("the-usual-folder.json")]);
+        let mut refusal = Refusal { id: "claude".into(), login: elsewhere, overruled: false };
+        assert!(refusal.stands(Some(true), &LoginStamp::of_files(&file)));
+        assert!(refusal.stands(Some(true), &LoginStamp::of_files(&file)));
+        std::fs::write(&file[0], "a login that works").unwrap();
+        assert!(!refusal.stands(Some(true), &LoginStamp::of_files(&file)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -223,8 +223,13 @@ pub fn arm_all(hub: &Arc<Hub>) {
             if pending.sign_ins.get(&login) != Some(&SignIn::Refused) {
                 continue;
             }
-            let id = super::login::login_profile(&login).unwrap_or_else(|| super::login::backend_of(&login));
-            codync_agent::backends::note_prompt_refused(id);
+            if let Some(profile) = super::login::login_profile(&login) {
+                codync_agent::backends::note_prompt_refused(profile, &[]);
+            } else {
+                let backend = super::login::backend_of(&login);
+                let env = crate::agent::auth::saved_vars(&hub.store, backend);
+                codync_agent::backends::note_prompt_refused(backend, &env);
+            }
         }
         arm(hub, bot, pending);
     }
@@ -479,8 +484,8 @@ mod tests {
     }
 
     /// Whether login profile `profile`'s own check, which says signed in, reads signed out over a refused prompt.
-    fn reads_refused(profile: &str) -> bool {
-        codync_agent::backends::apply_prompt_refusal(profile, Some(true)) == Some(false)
+    async fn reads_refused(profile: &str) -> bool {
+        codync_agent::backends::apply_prompt_refusal(profile, Some(true), &[]).await == Some(false)
     }
 
     #[tokio::test]
@@ -498,15 +503,15 @@ mod tests {
         };
         on("kept-1682");
         arm_all(&hub);
-        assert!(reads_refused("kept-1682"), "the chain still uses it");
-        assert!(!reads_refused("left-1682"), "the chain left it");
+        assert!(reads_refused("kept-1682").await, "the chain still uses it");
+        assert!(!reads_refused("left-1682").await, "the chain left it");
 
         // Signed in to while the chain was without it, then back in the chain.
         super::super::signed_in(&hub, "codex", Some("left-1682"));
         assert!(waits(&hub.store, "b"), "a login the chain left doesn't send its turn");
         on("left-1682");
         arm_all(&hub);
-        assert!(!reads_refused("left-1682"), "it was found signed in since");
+        assert!(!reads_refused("left-1682").await, "it was found signed in since");
     }
 
     #[test]

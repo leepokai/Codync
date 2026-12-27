@@ -25,12 +25,13 @@ test('a mode picked while a turn runs shows as waiting, and Stop and apply now g
     await chip.click()
     const waits = page.locator('.model-picker .model-picker-mode-waits')
     const permissions = page.locator('.model-picker .model-picker-permissions')
-    await expect(permissions).toContainText('Manual')
+    await expect(permissions).toBeVisible()
     await expect(waits).toHaveCount(0)
 
-    // The turn goes on in Manual, which the control still says, and the pick is named above it.
-    await api(page, 'updateBot', { id: bot.id, mode: 'auto' })
-    await expect(waits).toContainText('Auto applies from the next turn')
+    // The turn goes on in Manual, which the control still says, and the pick is named above it (by its id: a
+    // custom command has no list of modes before a turn).
+    await api(page, 'updateBot', { id: bot.id, mode: 'acceptEdits' })
+    await expect(waits).toContainText('acceptEdits applies from the next turn')
     await expect(permissions).toContainText('Manual')
     await page.screenshot({ path: 'test-results/mode-waits.png' })
     await page.keyboard.press('Escape')
@@ -38,7 +39,7 @@ test('a mode picked while a turn runs shows as waiting, and Stop and apply now g
 
     await chip.click()
     await waits.getByRole('button', { name: 'Stop and apply now' }).click()
-    await expect.poll(async () => (await history()).filter((e) => e.kind === 'agent' && e.data.final).map((e) => e.data.text), { timeout: 40_000 }).toEqual(['finished in auto'])
+    await expect.poll(async () => (await history()).filter((e) => e.kind === 'agent' && e.data.final).map((e) => e.data.text), { timeout: 40_000 }).toEqual(['finished in acceptEdits'])
     const after = await history()
     expect(after.filter((e) => e.kind === 'user')).toHaveLength(1)
     expect(after.filter((e) => e.kind === 'notice')).toHaveLength(0)

@@ -23,7 +23,7 @@ onFlowComplete:
     text: "Model"
     waitToSettleTimeoutMs: 300
 - extendedWaitUntil:
-    visible: "Auto applies from the next turn"
+    visible: "acceptEdits applies from the next turn"
     timeout: 20000
 - assertVisible: "Manual"
 - takeScreenshot: mode-waits
@@ -33,5 +33,5 @@ onFlowComplete:
     env:
       STEP: applied
 - extendedWaitUntil:
-    notVisible: "Auto applies from the next turn"
+    notVisible: "acceptEdits applies from the next turn"
     timeout: 20000

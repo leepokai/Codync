@@ -63,6 +63,10 @@ impl Actor {
             self.report_applied(ModeApplied::Resent);
             return true;
         }
+        if self.mode_is_fixed() && self.hand_to_new_session(done_tx).await {
+            self.report_applied(ModeApplied::HandedOver);
+            return true;
+        }
         let went = self.go_on(done_tx).await;
         self.report_applied(went);
         true

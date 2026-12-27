@@ -57,15 +57,18 @@ export function writeCall(request, file, content) {
   const name = /^(write|write_file|write_to_file|create_file|text_editor)$/iu;
   const schema = (request.tools ?? []).find((t) => name.test(t.function.name))?.function.parameters ?? {};
   const props = schema.properties ?? {};
-  const key = (names) => names.find((k) => k in props) ?? names.at(-1);
+  // The Gemini wire writes a type in capitals.
+  const typeOf = (k) => String(props[k]?.type).toLowerCase();
+  // A field it was renamed to: any text field that reads like one.
+  const key = (names, like) => names.find((k) => k in props) ?? Object.keys(props).find((k) => typeOf(k) === "string" && like.test(k)) ?? names.at(-1);
   const filled = { boolean: false, integer: 1, number: 1, array: [], object: {} };
-  const rest = (schema.required ?? []).map((k) => [k, props[k]?.enum?.[0] ?? filled[props[k]?.type] ?? "Scenario file"]);
+  const rest = (schema.required ?? []).map((k) => [k, props[k]?.enum?.[0] ?? filled[typeOf(k)] ?? "Scenario file"]);
   return toolCall(request, name, {
     ...Object.fromEntries(rest),
     ...("Overwrite" in props ? { Overwrite: true } : {}),
     ...("command" in props ? { command: "write" } : {}),
-    [key(["file_path", "filePath", "TargetFile", "absolute_path", "path"])]: file,
-    [key(["CodeContent", "file_text", "contents", "content"])]: content,
+    [key(["file_path", "filePath", "TargetFile", "absolute_path", "path"], /file|path/iu)]: file,
+    [key(["CodeContent", "file_text", "contents", "content"], /content|code|text/iu)]: content,
   });
 }
 

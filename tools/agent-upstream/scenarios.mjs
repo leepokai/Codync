@@ -554,11 +554,12 @@ const modeSwitch = {
     const listed = (await t.api("agentModels", { backend: t.backend, refresh: true })).modes ?? [];
     const modes = listed.map((m) => m.id).filter((id) => !JUDGED[t.backend]?.includes(id));
     const words = (bot, kind) => `${mark}${kind}: run what you are told${WRITES.includes(t.backend) ? ` WRITES ${path.join(bot.cwd, "second.txt")}` : ""}`;
-    // What was asked about the last command: an agent may run the first one again once it goes on.
-    const asked = async (bot) => (await t.history(bot.id)).some((e) => e.kind === "permission" && !JSON.stringify(e.data).includes(">started"));
-    // What the turn `sent` does with its last command: asks, runs it, or neither (`why`: what the agent said of it).
-    const does = async (bot, sent) => {
-      const did = async () => ((await asked(bot)) ? "asked" : existsSync(path.join(bot.cwd, "second.txt")) ? "ran" : null);
+    const cards = async (bot) => (await t.history(bot.id)).filter((e) => e.kind === "permission").map((e) => ({ id: e.id, title: e.data.title ?? "" }));
+    // What the turn `sent` does with its last command: asks, runs it, or neither, and what the agent said of it (`why`).
+    // `first`: the cards of the first command, which an agent may run again once it goes on.
+    const does = async (bot, sent, first = []) => {
+      const card = async () => (await cards(bot)).find((c) => !first.some((f) => f.id === c.id || f.title === c.title));
+      const did = async () => ((await card()) ? "asked" : existsSync(path.join(bot.cwd, "second.txt")) ? "ran" : null);
       let over = false;
       sent.done.then(() => (over = true));
       const approving = t.answerCards(bot.id, "allow_once");
@@ -567,16 +568,24 @@ const modeSwitch = {
       outcome ??= (await did()) ?? "refused";
       await sent.done;
       approving.stop();
-      const last = outcome === "refused" ? (await t.history(bot.id)).findLast((e) => e.kind === "tool")?.data : null;
-      return { outcome, why: last ? ` (${last.title} ${last.status}: ${String(last.output).replaceAll(/\s+/gu, " ").slice(0, 120)})` : "" };
+      const entries = await t.history(bot.id);
+      const last = entries.findLast((e) => e.kind === "tool")?.data ?? entries.at(-1)?.data ?? {};
+      const said = { asked: (await card())?.title, ran: "", refused: `${last.title ?? ""} ${last.status ?? ""}: ${last.output ?? last.text ?? ""}` }[outcome];
+      return { outcome, why: said ? ` (${said.replaceAll(/\s+/gu, " ").slice(0, 160)})` : "" };
     };
-    // A turn in `from` with its first command running, and `to` picked then: what the host says of it.
+    // A turn in `from` with its first command running, and `to` picked then: what the host says of it. Null where
+    // `from` doesn't run that command.
     const switched = async (from, to) => {
       const bot = await t.bot({ mode: from });
       const sent = t.send(bot.id, words(bot, "-HELD"));
       const approving = t.answerCards(bot.id, "allow_once");
-      await t.until(() => existsSync(path.join(bot.cwd, "started")), `the first command in ${from}`, 200);
+      let over = false;
+      sent.done.then(() => (over = true));
+      const started = () => existsSync(path.join(bot.cwd, "started"));
+      await t.until(() => started() || over, `the first command in ${from}`, 200);
       approving.stop();
+      if (!started()) return null;
+      const first = await cards(bot);
       await t.api("updateBot", { id: bot.id, mode: to });
       let says;
       await t.until(async () => {
@@ -585,7 +594,7 @@ const modeSwitch = {
         else if (state?.runningMode === to) says = "in effect";
         return says;
       }, `the host to say how ${to} goes`);
-      return { bot, sent, says };
+      return { bot, sent, says, first };
     };
     const base = {};
     const lines = [];
@@ -598,21 +607,26 @@ const modeSwitch = {
     // From the most careful mode that runs the first command to every one that does something else, and back.
     const home = modes.find((id) => base[id] === "asked") ?? modes.find((id) => base[id] === "ran");
     const others = modes.filter((id) => home && base[id] !== base[home]);
-    const pairs = others.flatMap((id) => [[home, id], ...(base[id] === "refused" ? [] : [[id, home]])]);
+    const pairs = others.flatMap((id) => [[home, id], [id, home]]);
     const wrong = [];
     for (const [from, to] of pairs) {
-      const { bot, sent, says } = await switched(from, to);
+      const turn = await switched(from, to);
+      if (!turn) {
+        lines.push(`${from} -> ${to} not tried: ${from} doesn't run the first command`);
+        continue;
+      }
+      const { bot, sent, says, first } = turn;
       writeFileSync(path.join(bot.cwd, "go"), "");
-      const { outcome } = await does(bot, sent);
-      lines.push(`${from} -> ${to} ${says}: ${outcome}`);
+      const { outcome, why } = await does(bot, sent, first);
+      lines.push(`${from} -> ${to} ${says}: ${outcome}${why}`);
       if (outcome !== base[says === "waits" ? from : to]) wrong.push(lines.at(-1));
       if (says !== "waits") continue;
       const next = await switched(from, to);
       await t.api("applyModeNow", { botId: next.bot.id });
       // A first command it runs again ends at once.
       writeFileSync(path.join(next.bot.cwd, "go"), "");
-      const { outcome: then } = await does(next.bot, next.sent);
-      lines.push(`${from} -> ${to} applied now: ${then}`);
+      const { outcome: then, why: reason } = await does(next.bot, next.sent, next.first);
+      lines.push(`${from} -> ${to} applied now: ${then}${reason}`);
       if (then !== base[to]) wrong.push(lines.at(-1));
     }
     if (wrong.length) throw new Error(`the turn didn't do what the host said of its mode: ${wrong.join("; ")} (all: ${lines.join("; ")})`);

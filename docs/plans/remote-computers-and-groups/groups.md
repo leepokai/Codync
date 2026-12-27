@@ -129,7 +129,7 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 5. **Writing** from a member's computer (built), with its queue.
 6. **Files and pictures** in such a group, both ways (built).
 7. **Desktop and terminal UI** (built).
-8. **iPhone and Android**.
+8. **iPhone and Android** (built).
 9. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.
 
 ## What changed since the first plan

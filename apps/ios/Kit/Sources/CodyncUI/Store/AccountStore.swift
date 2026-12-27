@@ -117,7 +117,8 @@ public final class AccountStore {
     public var roster: [RosterItem] {
         computers.flatMap { computer -> [RosterItem] in
             guard let store = stores[computer.id] else { return [] }
-            return store.roster.map {
+            // A group of a computer this device reaches too shows once, as that one has it.
+            return store.roster.filter { bot in !stores.values.contains { $0.has(bot.ownedBy?.group) } }.map {
                 RosterItem(ref: BotReference(accountId: accountId, computerId: computer.id, botId: $0.id), bot: $0, computer: store.computer)
             }
         }

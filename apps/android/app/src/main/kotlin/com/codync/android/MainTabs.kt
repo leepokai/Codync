@@ -54,7 +54,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
     // The open chat, on whichever computer it lives (one at a time).
     val open = states.firstOrNull { it.selectedBot != null }
     // What the lists and settings are drawn from: a bot's reply coming in changes nothing there.
-    val listed = rememberUnchanged(states.map(AppState::withoutRows))
+    val listed = rememberUnchanged(states.map(AppState::withoutRows).withEachGroupOnce())
     val workflowDetail = tab == AppTab.Workflows && states.any { it.workflow?.id != null }
     // A thread chat open over the Threads tab.
     var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
@@ -130,7 +130,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
             Box(contentAlignment = Alignment.BottomCenter) {
                 ScrollEdge(Edge.Bottom, barSpace)
                 // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
-                val botsDot = states.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
+                val botsDot = listed.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
                 val threadDot = threadsDot(threads) { it.bot }
                 GlassTabBar(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", tabDot(botsDot)), TabItem(AppTab.Threads, "Threads", "checklist", tabDot(threadDot)),
                     TabItem(AppTab.Workflows, "Workflows", "workflow"), TabItem(AppTab.Settings, "Settings", "gearshape")),

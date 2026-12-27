@@ -51,6 +51,7 @@ public struct BotRow: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Palette.text)
                         .lineLimit(1)
+                    if let owner = bot.ownedBy { OnComputer(owner: owner).font(.footnote) }
                     if model.screen?.agentBot == bot.id {
                         Image(systemName: "cursorarrow.motionlines")
                             .font(.caption)
@@ -79,6 +80,8 @@ public struct BotRow: View {
     /// background, otherwise the last message (Grok Bot row behavior).
     @ViewBuilder private var preview: some View {
         switch bot.rosterLine {
+        case _ where bot.ownedBy?.reach == .away:
+            line(L10n.fill(L10n.tr("{computer} is away"), ["computer": bot.ownedBy?.computer ?? ""]), color: Palette.secondary)
         case .needsYou:
             Label {
                 Text(L10n.tr(bot.needsYouLine))
@@ -96,7 +99,7 @@ public struct BotRow: View {
         case .lastMessage where bot.status == "failed":
             line(MessagePreview.text(bot.lastLine() ?? L10n.tr("Something went wrong")), color: Palette.danger)
         case .lastMessage:
-            line(MessagePreview.text(bot.lastLine() ?? (bot.isGroup ? L10n.fill(L10n.tr("{count} bots"), ["count": "\(bot.members.count)"]) : "\(model.backendName(bot.backend)) · \(bot.folderName)")),
+            line(MessagePreview.text(bot.lastLine() ?? (bot.isGroup ? L10n.fill(L10n.tr("{count} bots"), ["count": "\(bot.memberCount)"]) : "\(model.backendName(bot.backend)) · \(bot.folderName)")),
                  color: Palette.secondary)
         }
     }

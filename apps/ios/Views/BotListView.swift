@@ -354,12 +354,12 @@ struct BotListView: View {
         }
         .codyncSheet(item: $editingGroup) { target in
             if let store = accounts.store(for: target.computerId) {
-                GroupEditorView(group: target.group).environment(store)
+                GroupSheet(group: target.group).environment(store)
             }
         }
         .confirmation(L10n.fill(L10n.tr("Delete {name}?"), ["name": confirmDelete?.bot.name ?? ""]),
                       isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
-                      message: confirmDelete?.bot.isGroup == true ? "Its bots and their own chats stay." : "Files it changed on your computer stay as they are.") {
+                      message: confirmDelete?.bot.deleteMessage) {
             let item = confirmDelete
             return [DialogAction(item?.bot.isGroup == true ? "Delete group chat" : "Delete bot and its conversation", destructive: true) {
                 if let item { accounts.store(for: item.ref.computerId)?.delete(item.bot) }
@@ -613,7 +613,7 @@ struct BotListView: View {
         let bot = item.bot
         var items = [
             bot.isGroup
-                ? MenuItem("Edit group", icon: "person.2") { editingGroup = GroupTarget(computerId: item.ref.computerId, group: bot) }
+                ? MenuItem(bot.ownedBy == nil ? "Edit group" : "Group chat", icon: "person.2") { editingGroup = GroupTarget(computerId: item.ref.computerId, group: bot) }
                 : MenuItem("Edit profile", icon: "pencil") { editing = EditTarget(computerId: item.ref.computerId, draft: BotDraft(bot)) },
             MenuItem("Mark as read", icon: "checkmark.message") { store.markAllRead(bot.id) },
         ]
@@ -650,7 +650,7 @@ struct BotListView: View {
         return LiftItem { Task { @MainActor in if lifted == id { withAnimation(animation) { lifted = nil } } } }
     }
 
-    /// A group chat gathers bots of one computer (the first one online; more computers are future work).
+    /// A group chat is made on one computer (the first one online), which has it.
     private func newGroup() {
         guard let store = onlineStores.first else { return }
         Task {

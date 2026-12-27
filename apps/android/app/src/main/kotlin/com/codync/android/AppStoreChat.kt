@@ -265,16 +265,31 @@ private suspend fun AppStore.fetchHistoryPage(id: String, before: Long): Boolean
         mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.Complete)) }
         return false
     }
-    val response = ready().call("history", buildJsonObject { put("botId", id); put("beforeSeq", before); put("limit", 100) })
+    val response = ready().call("history", buildJsonObject { put("botId", id); put("beforeSeq", before); put("limit", MirrorDatabase.HISTORY_PAGE) })
     val entries = response.jsonObject.getValue("entries").jsonArray.map { Entry.decode(it.jsonObject) }
     withContext(Dispatchers.IO) {
         mirror.receive(entries)
-        if (entries.size < 100) mirror.finishHistory(id)
+        if (entries.size < MirrorDatabase.HISTORY_PAGE) mirror.finishHistory(id)
     }
     // The reader may have gone to another chat while the computer answered: its rows are kept, but nothing here is theirs now.
-    if (entries.size < 100 && state.value.selectedBot == id) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.Complete)) }
+    if (entries.size < MirrorDatabase.HISTORY_PAGE && state.value.selectedBot == id) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.Complete)) }
     return entries.isNotEmpty()
 }
+
+/** Reads the newest messages of the group [id], which another computer has: this phone keeps none on disk, and more may have
+ *  been said there than the catch-up holds. */
+internal fun AppStore.readGroup(id: String) = action("group:$id") {
+    val mirror = requireNotNull(database)
+    val asked = withContext(Dispatchers.IO) { mirror.revision() }
+    val page = entriesOf(hostCall("history", buildJsonObject { put("botId", id); put("beforeSeq", Long.MAX_VALUE); put("limit", MirrorDatabase.HISTORY_PAGE) }))
+    withContext(Dispatchers.IO) { mirror.replaceGroup(id, page, since = asked) }
+    mutableState.update { it.copy(historyEnd = if (page.size < MirrorDatabase.HISTORY_PAGE) it.historyEnd + (id to HistoryEnd.Complete) else it.historyEnd - id) }
+    refresh()
+}
+
+/** The bots of the user's other computers that a group here can take in; none on a computer that takes none. */
+internal suspend fun AppStore.groupCandidates(): List<RemoteBot> =
+    if (!state.value.groupsAcross) emptyList() else groupCandidates(hostCall("groupBots", JsonObject(emptyMap()), 20_000))
 
 /** The earlier row pages only once it is actually on screen, and only when that page would move the chat. */
 internal fun pageEarlier(

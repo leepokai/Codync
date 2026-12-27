@@ -165,7 +165,8 @@ import kotlinx.coroutines.launch
     val slash = text.slashTrigger()
     // A plan thread opens from a bot's own chat, on a host that has them.
     val planThreads = state.planThreads && bot.kind != "group"
-    val commands = slash?.let { SlashCommands.list(bot, it.query, state.plugins?.skills.orEmpty(), members, it.place, planThreads) }.orEmpty()
+    // A group on another computer runs that one's commands, which it takes from nobody else.
+    val commands = slash?.takeIf { bot.ownedBy == null }?.let { SlashCommands.list(bot, it.query, state.plugins?.skills.orEmpty(), members, it.place, planThreads) }.orEmpty()
     RefreshSkillsOnSlash(slash, state, store)
     // The one way a group's box differs: @ asks one of its bots.
     val mentions = if (bot.kind != "group") emptyList() else mentionQuery(typed, members)?.let { query ->
@@ -186,7 +187,7 @@ import kotlinx.coroutines.launch
     val fillPlan: (() -> Unit)? = if (planThreads && about == null) {
         { if (!holdsBackPlan(PlanUnavailableAt.Menu)) { current().let { show(if (it.startsWith("/plan ")) it else "/plan $it") }; focus.requestFocus() } }
     } else null
-    fun mention(member: Bot) = show(typed.substring(0, typed.lastIndexOf('@')) + "@${member.name} ")
+    fun mention(member: Bot) = show(typed.substring(0, typed.lastIndexOf('@')) + "@${members.mention(member)} ")
     fun run(command: SlashCommand) {
         when {
             command.newSession -> { store.newSession(bot, NewSessionVia.Command); clear() }

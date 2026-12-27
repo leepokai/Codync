@@ -106,7 +106,7 @@ import com.kyant.shapes.RoundedRectangle
     val (shown, more, answered) = all.several()
     FairRow(Space.s8, modifier) {
         for (one in shown) key(one.id) {
-            val bot = state.bots.firstOrNull { it.id == one.bot }
+            val bot = state.bots.side(one.bot)
             val named = all.size < 3 || bot == null
             Row(if (named) Modifier.share(RowShare.Even) else Modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                 if (bot != null) BotAvatar(bot, state.bots, 18.dp)

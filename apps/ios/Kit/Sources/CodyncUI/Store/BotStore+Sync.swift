@@ -294,6 +294,8 @@ extension BotStore {
     /// This stream's catch-up is over: what was cut short is dropped, and the roster matches the host.
     private func finishCatchUp() {
         finishRefetch()
+        // More may have been said in another computer's group than its catch-up holds.
+        groupsToRead.formUnion(bots.values.filter { $0.ownedBy != nil }.map(\.id))
         streamCaughtUp = true
         // `rosterIsCurrent` turned true even if no bot changed.
         onRosterChanged?()

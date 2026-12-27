@@ -1,0 +1,22 @@
+---
+description: Read when you change or call what tells a computer which others in its codync-networks are in the same account (`POST /v1/host/network-keys`, `networkKeys` in the host's state, `own` in `networkStatus`).
+---
+# Network keys: which computers are the user's own
+
+A [codync-network](../../features/codync-network.md) may hold somebody else's computer. The cloud tells a host which public keys belong to its own account's computers. No app reads this yet: it is the groundwork of [groups across computers](../../plans/remote-computers-and-groups/groups.md#which-computers-are-the-users-own).
+
+## In the cloud
+
+`cloud/src/routes/network-keys.ts`; kept in D1 `computers.network_keys`.
+
+- `POST /v1/host/network-keys` (Sig(host)) `{"keys":["<64 lowercase hex digits>"]}` → `{}`: all the public keys the calling computer has in its networks, one per network, at most 32. They replace the ones it sent before. Anything else → `400 badRequest`. A change sends `cloud.changed` to the account's other computers.
+- `GET /v1/host/state` has `"networkKeys": {"mine": [...], "account": [...]}`: `mine` is what the computer last sent, `account` the keys of the account's other active computers (empty outside an account). Claiming or unclaiming a computer also sends the others `cloud.changed`.
+
+## In the host
+
+`host/src/remote/own_computers.rs`.
+
+- It sends its keys when it joins or leaves a network or one comes up, and with any state pull whose `mine` differs. While one of its networks isn't up it sends nothing, so the cloud keeps what it has. In no account, joining or leaving a network sends nothing.
+- A send that fails counts as `network_failed` with stage `own_keys`, stops nothing else, and is tried again with the next pull.
+- `account` is stored, so it holds while the cloud is unreachable, and is dropped when the account changes. A cloud that sends no `networkKeys` changes nothing.
+- `networkStatus` gives each computer of a network `own`: whether its key is on that list. It is `false` for this computer itself (`me`).

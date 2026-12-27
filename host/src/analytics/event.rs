@@ -265,6 +265,8 @@ pub enum Event {
     /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)), and `cli_moved` when the
     /// `agy` checked before had been replaced, removed or put behind another. Usage readings aren't counted.
     AgentServerStarted,
+    /// Whether advertised Codex speed choices made it to the model picker. No model or login.
+    CodexSpeedListed,
     /// A Turbo-mode Antigravity launch, for a bot's own turns or a side question (`work`: `bot`/`side`), started,
     /// failed, or was refused before prompt dispatch (`outcome`: `started`/`failed`/`refused`; `error` or `reason`,
     /// never content or paths).
@@ -1050,6 +1052,7 @@ impl Event {
             Self::ComputerCapability => "computer_capability",
             Self::ComputerUseTurnedOff => "computer_use_turned_off",
             Self::ComputerRefused => "computer_refused",
+            Self::CodexSpeedListed => "codex_speed_listed",
             Self::AgentServerStarted => "agent_server_started",
             Self::MemoryNotice => "memory_notice",
             Self::WarmPatch => "warm_patch",

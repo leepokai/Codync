@@ -218,6 +218,7 @@ pub async fn leave(hub: &Arc<Hub>, network: Option<&str>) -> Result<Value> {
     saved::save(&hub.store, &all)?;
     crate::access::drop_network(&hub.store, &slot.id)?;
     crate::remote_work::prune(hub, &slot.id, None);
+    crate::chat::group::across::prune(hub, &slot.id, None);
     tokio::task::spawn_blocking(move || std::fs::remove_dir_all(saved::dir(&slot.id)))
         .await?
         .context("couldn't delete the network's folder")?;

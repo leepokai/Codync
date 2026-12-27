@@ -60,6 +60,16 @@ pub fn forget(hub: &Hub) -> Result<()> {
     keep(hub, &[])
 }
 
+/// Puts this computer in an account whose other computers have `keys`.
+#[cfg(test)]
+pub fn have_for_test(hub: &Hub, keys: &[&str]) {
+    // Nothing listens there; with the cloud off a computer is in no account.
+    hub.store.kv_set("test_cloud_url", "http://127.0.0.1:9").expect("saved");
+    let user = cloud::Owner { user_id: "user_1".into(), email: None };
+    owner::remember(hub, Some(&user)).expect("signed in");
+    keep(hub, &keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>()).expect("kept");
+}
+
 /// This computer's keys, once each of its networks is up: while one still starts, or can't, the cloud keeps what it has.
 fn mine(hub: &Hub) -> Option<BTreeSet<String>> {
     let slots = hub.network.slots();

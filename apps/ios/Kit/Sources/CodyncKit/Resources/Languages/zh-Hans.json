@@ -4416,5 +4416,10 @@
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "这个对话每次压缩后马上又满了：“压缩对话”里设置的 {chosen} 对它来说太小。从现在起改为到 {raised} 时才压缩。发送一条消息即可继续。",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "这个对话每次压缩后马上又满了：“压缩对话”里设置的 {chosen} 对它来说太小。请选择更大的大小，或“自动”。",
   "Pair with {name}?": "与 {name} 配对？",
-  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "在 App 外打开的链接或配对码，要让这部手机与这台电脑（{address}）配对。只有来自你自己的电脑时才配对。"
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "在 App 外打开的链接或配对码，要让这部手机与这台电脑（{address}）配对。只有来自你自己的电脑时才配对。",
+  "Let {bot} take part in the group {group} on {computer}?": "让 {bot} 加入 {computer} 上的群聊 {group}？",
+  "{bot} gets the group's messages and answers them, working on this computer.": "{bot} 会收到群聊的消息并回复，工作在这台电脑上进行。",
+  "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "它的回复会传到保存这个群聊的 {computer}。它自己的对话留在这里。",
+  "What it may do for them is up to this computer's access rules for {computer}.": "它能为群聊做什么，由这台电脑给 {computer} 的访问规则决定。",
+  "The bot was deleted before this was allowed.": "允许之前，这个 Bot 已经被删除。"
 }

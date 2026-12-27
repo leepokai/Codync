@@ -4416,5 +4416,10 @@
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "Esta conversación volvió a llenarse justo después de cada resumen: los {chosen} fijados en «Resumir chats largos» son muy pocos para ella. Desde ahora se resume al llegar a {raised}. Envía un mensaje para continuar.",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Esta conversación volvió a llenarse justo después de cada resumen: los {chosen} fijados en «Resumir chats largos» son muy pocos para ella. Elige un tamaño mayor o Automático.",
   "Pair with {name}?": "¿Vincular con {name}?",
-  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Un enlace o código abierto fuera de la app pide vincular este teléfono con esta computadora ({address}). Vincúlalo solo si viene de tu propia computadora."
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Un enlace o código abierto fuera de la app pide vincular este teléfono con esta computadora ({address}). Vincúlalo solo si viene de tu propia computadora.",
+  "Let {bot} take part in the group {group} on {computer}?": "¿Permitir que {bot} participe en el grupo {group} de {computer}?",
+  "{bot} gets the group's messages and answers them, working on this computer.": "{bot} recibe los mensajes del grupo y los responde, trabajando en esta computadora.",
+  "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "Sus respuestas van a {computer}, que guarda el grupo. Su propio chat se queda aquí.",
+  "What it may do for them is up to this computer's access rules for {computer}.": "Lo que puede hacer para el grupo depende de las reglas de acceso de esta computadora para {computer}.",
+  "The bot was deleted before this was allowed.": "El bot se eliminó antes de que se permitiera."
 }

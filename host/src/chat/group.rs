@@ -5,6 +5,7 @@
 //! ([`chats`]). Whose turn it is on either is up to the rounds (`chat::rounds`); here is what a turn there is
 //! ([`GroupTurn`]), how a message reads to a member ([`line`]), and when a reply is a pass ([`is_pass`]).
 
+pub mod across;
 pub mod chats;
 pub mod work;
 
@@ -105,7 +106,7 @@ pub fn with_members(store: &Store, members: &[String]) -> Result<Option<String>>
     Ok(store.bots()?.into_iter().find_map(|row| {
         let mut have = row.config.members.clone();
         have.sort();
-        (!row.deleted && row.config.is_group() && row.config.conversation.is_none() && have == wanted)
+        (!row.deleted && row.config.is_group_here() && row.config.conversation.is_none() && have == wanted)
             .then_some(row.config.id)
     }))
 }

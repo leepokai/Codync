@@ -419,6 +419,7 @@ mod tests {
             kind: BotKind::Agent,
             members: vec![],
             conversation: None,
+            owned_by: None,
             name: "Rev".into(),
             description: String::new(),
             avatar_color: "blue".into(),

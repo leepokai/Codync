@@ -51,8 +51,9 @@ impl Hub {
         }
         cfg.created_at = crate::store::now_ms();
         cfg.position = self.new_bot_position()?;
-        // Only the host makes two bots' conversation.
+        // Only the host makes two bots' conversation, and a group another computer owns.
         cfg.conversation = None;
+        cfg.owned_by = None;
         // No name yet (Grok Bot's flow): it gets one after its first few conversations.
         cfg.auto_name = !cfg.is_group() && cfg.name.trim().is_empty();
         if cfg.auto_name {
@@ -140,7 +141,10 @@ impl Hub {
                 if cfg.members != row.config.members || cfg.name != row.config.name || !cfg.is_group() {
                     return Err(anyhow!("a conversation between two bots can't be renamed or have its bots changed"));
                 }
+            } else if row.config.owned_by.is_some() {
+                crate::chat::group::across::keep(&mut cfg, &row.config);
             } else if cfg.is_group() {
+                cfg.owned_by = None;
                 cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members)?;
             }
             // Only the host makes the box of threads without a bot (`chat::work::plain`).
@@ -300,6 +304,7 @@ impl Hub {
                 crate::chat::group::chats::forget(self, id, member);
             }
             crate::chat::rounds::forget(self, id);
+            crate::chat::group::across::over(self, id);
         }
         // A group chat's member lists it in `groupChats` while it works: the member goes out without it.
         let member = if row.config.is_group_chat() { row.config.thread_of.clone() } else { None };

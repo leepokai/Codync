@@ -558,6 +558,8 @@ fn tell_of(hub: &Hub, question: &Question, stopped: bool) {
         Back::Home { home, .. } => to_home(hub, home, question, stopped),
         // Only a fork, which could end its own part meanwhile, is told that something is under way.
         _ if question.waits() => {}
+        // Its computer asks for it, and may ask again: `team::remote::look` lets go of it.
+        Back::Group { .. } => {}
         // Heard once its computer has the letter.
         Back::Computer { .. } => team::remote::answered(hub, question),
         Back::Mailbox { .. } => {
@@ -809,6 +811,34 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, text: &str) -> Result<Val
     ensure!(ended_as(hub, ended), gone());
     // interface-text-ok: the bot that answered reads it
     Ok(json!({"requestId": id, "state": State::Answered, "note": "Delivered as your reply."}))
+}
+
+/// How far a question got, for a computer that asks ([`Back::Group`]).
+pub enum Progress {
+    /// Somebody still has a turn to take for it.
+    Turn,
+    /// Only work is left.
+    UnderWay,
+    Over,
+}
+
+/// How far `question` got. One that waits for work alone counts as told from now on.
+pub fn progress(hub: &Hub, question: &Question) -> Result<Progress> {
+    if !question.waits() {
+        return Ok(Progress::Over);
+    }
+    let open = hub.store.open_questions()?;
+    if hub.rounds.locked().coming(hub, &open, question, &[]) != Coming::Work {
+        return Ok(Progress::Turn);
+    }
+    let _pages = hub.rounds.locked();
+    hub.change_rounds(|c| {
+        // It may have ended just now, which the next look finds.
+        let Some(mut question) = c.question(&question.id)?.filter(Question::waits) else { return Ok(Progress::Turn) };
+        hear(&mut question);
+        c.save(&question)?;
+        Ok(Progress::UnderWay)
+    })
 }
 
 /// Whether something started for `question` still stands between it and its answer: something asked for it in turn that

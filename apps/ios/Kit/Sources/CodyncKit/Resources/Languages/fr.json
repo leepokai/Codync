@@ -4416,5 +4416,10 @@
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "Cette conversation s’est remplie de nouveau juste après chaque résumé : les {chosen} définis dans « Résumer les longues discussions » ne lui suffisent pas. Elle est désormais résumée à {raised}. Envoyez un message pour continuer.",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Cette conversation s’est remplie de nouveau juste après chaque résumé : les {chosen} définis dans « Résumer les longues discussions » ne lui suffisent pas. Choisissez une taille plus grande, ou Auto.",
   "Pair with {name}?": "Associer {name} ?",
-  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Un lien ou un code ouvert hors de l’app demande à associer ce téléphone à cet ordinateur ({address}). N’acceptez que s’il vient de votre propre ordinateur."
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Un lien ou un code ouvert hors de l’app demande à associer ce téléphone à cet ordinateur ({address}). N’acceptez que s’il vient de votre propre ordinateur.",
+  "Let {bot} take part in the group {group} on {computer}?": "Laisser {bot} participer au groupe {group} sur {computer} ?",
+  "{bot} gets the group's messages and answers them, working on this computer.": "{bot} reçoit les messages du groupe et y répond, en travaillant sur cet ordinateur.",
+  "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "Ses réponses vont à {computer}, qui conserve le groupe. Sa propre discussion reste ici.",
+  "What it may do for them is up to this computer's access rules for {computer}.": "Ce qu’il peut faire pour le groupe dépend des règles d’accès de cet ordinateur pour {computer}.",
+  "The bot was deleted before this was allowed.": "Le bot a été supprimé avant que ce soit autorisé."
 }

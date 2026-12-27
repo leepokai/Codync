@@ -21,6 +21,7 @@ pub mod errors;
 mod event;
 mod lifecycle;
 mod link_failure;
+mod mode_switch;
 mod observe;
 mod refused;
 mod remote_work;
@@ -47,6 +48,7 @@ pub use lifecycle::{
     login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
+pub use mode_switch::{MidTurn, ModeApplied, mode_applied_now, mode_switched_in_turn};
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
 pub use remote_work::{

@@ -854,7 +854,10 @@ async fn thread_switched(host: &Host, bot: &str, title: &str, to: &[(&str, bool)
 async fn a_threads_mode_follows_its_bots_approvals_set_while_it_works() {
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
-    host.call("updateBot", json!({"id": bot, "maxThreads": 2, "mode": "default"})).await;
+    // As Claude Code: an agent whose running turn takes another mode.
+    let command = common::fixture_command("work_agent.py", "modes");
+    let fields = json!({"id": bot, "backend": "claude", "command": command, "maxThreads": 2, "mode": "default"});
+    host.call("updateBot", fields).await;
     let card = async || {
         history(&host, &bot).await.into_iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
     };
@@ -879,6 +882,34 @@ async fn a_threads_mode_follows_its_bots_approvals_set_while_it_works() {
     host.call("respondPermission", json!({"entryId": asked["id"], "optionId": "allow"})).await;
     let asks = task(&host, &bot, "Asks", "done").await;
     assert!(asks["result"].as_str().unwrap().ends_with("approved"), "{asks}");
+}
+
+/// Where the thread's agent takes no other mode mid-turn, its row says the mode the turn still works in and that the
+/// bot's waits; *Stop and apply now* has the thread go on in it, its task still its own.
+#[tokio::test]
+async fn a_thread_goes_on_in_the_mode_its_turn_couldnt_take() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes keeps-mode").await;
+    host.call("updateBot", json!({"id": bot, "mode": "default"})).await;
+    host.reply(&bot, "ADD Kept|COMMAND HOLD:kept").await;
+    let row = task(&host, &bot, "Kept", "working").await;
+    thread_switched(&host, &bot, "Kept", &[("default", false)]).await;
+    let permissions = async |expected: Value| {
+        wait(&format!("the row to say {expected}"), async || {
+            (task(&host, &bot, "Kept", "working").await["permissions"] == expected).then_some(())
+        })
+        .await;
+    };
+    permissions(json!({"mode": "default"})).await;
+    host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
+    permissions(json!({"mode": "default", "waits": {"name": "Default", "next": "bypassPermissions"}})).await;
+
+    host.call("applyModeNow", json!({"botId": bot, "taskId": id(&row)})).await;
+    let kept = task(&host, &bot, "Kept", "done").await;
+    assert_eq!(kept["result"], "Went on in bypassPermissions", "{kept}");
+    let switched = [("default", false), ("bypassPermissions", false)];
+    thread_switched(&host, &bot, "Kept", &switched).await;
+    assert_eq!(all_reports(&host, &bot, 1).await.len(), 1, "one report");
 }
 
 /// A follow-up set while one of the bot's tasks works is still set (the user may have asked for it), and its answer

@@ -4416,5 +4416,7 @@
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "この会話は要約のたびにすぐまたいっぱいになりました。「長いチャットを要約」で設定した {chosen} では小さすぎます。今後は {raised} で要約します。続けるにはメッセージを送ってください。",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "この会話は要約のたびにすぐまたいっぱいになりました。「長いチャットを要約」で設定した {chosen} では小さすぎます。もっと大きいサイズか「自動」を選んでください。",
   "Pair with {name}?": "{name} とペアリングしますか？",
-  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "アプリの外で開いたリンクまたはコードが、このスマートフォンとこのコンピューター（{address}）のペアリングを求めています。自分のコンピューターのものである場合だけペアリングしてください。"
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "アプリの外で開いたリンクまたはコードが、このスマートフォンとこのコンピューター（{address}）のペアリングを求めています。自分のコンピューターのものである場合だけペアリングしてください。",
+  "Stopping to apply the new permissions…": "新しい権限を適用するため停止中…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "エージェントが元のセッションを再開できず、新しい権限で続けられなかったため、ここで停止しました。続けるにはメッセージを送ってください。"
 }

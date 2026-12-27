@@ -261,11 +261,11 @@ impl Actor {
         // What holds the turn is known now: a privileged process goes before any of its setup or prompt.
         self.enforce_turn_turbo_boundary().await;
         self.check_main_chat_unheld();
-        let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
+        let goes_on = self.goes_on.take();
+        let turn = goes_on.or_else(|| Some(self.hub.store.entry(entry_ids.last()?)?.turn)).unwrap_or_else(|| {
             // A resumed turn (hidden) carries on in the one that was cut off.
-            || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),
-            |e| e.turn,
-        );
+            self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User)
+        });
         for id in entry_ids {
             // Bot-message notices belong to `chat::team`; writing them here would race its final status.
             if let Some(mut e) = self.hub.store.entry(id).filter(|e| e.kind == EntryKind::User.as_str()) {
@@ -312,6 +312,7 @@ impl Actor {
             r.started_at = Some(now_ms());
             r.lane = Some(lane.clone());
             r.message = message;
+            r.mode_waits = None;
         });
 
         self.leave_gone_folder().await;
@@ -337,6 +338,9 @@ impl Actor {
         }
         if hidden && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
+            if goes_on.is_some() {
+                self.tell_lost();
+            }
             self.rebase_dropped();
             self.raw_prompt = false;
             self.complete_group(Err(anyhow!(crate::store::INTERRUPTED)), false);
@@ -352,6 +356,7 @@ impl Actor {
                 r.lane = None;
                 r.message = None;
                 r.session = None;
+                r.mode_waits = None;
             });
             return Ok(());
         }
@@ -826,6 +831,7 @@ impl Actor {
             r.lane = None;
             r.message = None;
             r.session = None;
+            r.mode_waits = None;
         });
         self.wait_for_sign_in(goes_on.as_ref());
         self.hub.end_turn(&self.cfg.id);

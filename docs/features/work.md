@@ -626,9 +626,8 @@ the threads' `threadMode` where set) is the bot's as it is now (`tasks::approval
 the thread is saved, and a change reaches every thread of the bot at once (`work::bot_changed`, from `Hub::update_bot`,
 under the box's lock so a thread the dispatcher saves meanwhile isn't missed; an [older thread](#older-threads) as it
 comes back, `archive::bring_back`; `align_threads` at host start for one the last process missed). A thread whose turn
-runs switches its session's mode there and then (`Actor::mode_changed`: Claude Code applies it from its next tool call;
-an agent that refuses, or doesn't answer within 10 s, is switched again before its next turn, and the agent is never
-stopped for it); what Codync does with what still asks follows the new mode at once. Exceptions, on purpose: a thread the user
+runs switches there and then where its agent can, and else says that the mode waits for its next turn, with *Stop and
+apply now* ([switching mid-turn](mode-switch.md)); what Codync does with what still asks follows the new mode at once. Exceptions, on purpose: a thread the user
 started with approvals of its own, or gave them since in its panel ([its
 permissions](#a-threads-permissions-fast-mode-and-compaction)) (`Setup::approval`, on any of the thread's tasks: work that goes on there has none)
 keeps them; a thread on another agent than the bot's (Thread settings, or a user's thread on another agent) keeps the

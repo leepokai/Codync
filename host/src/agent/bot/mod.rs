@@ -18,6 +18,7 @@
 
 mod adopt;
 mod answers;
+mod apply_mode;
 mod approval_request;
 mod background_tasks;
 mod background_work;
@@ -234,6 +235,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         asked_in_vain: false,
         stop_requested: false,
         stopped_for_message: false,
+        stopped_for_mode: false,
+        goes_on: None,
         cancel_deadline: None,
         heard: Instant::now(),
         exit_tail: None,
@@ -250,7 +253,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         fast_support,
         idle_checked: Instant::now(),
         own_turn_due: None,
-        own_turn_unheld: false,
+        own_turn_unsynced: false,
         detached_checked: Instant::now(),
         row: None,
         relay: fallback::Relay::default(),
@@ -751,6 +754,12 @@ struct Actor {
     /// line drawn under it.
     #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
     stopped_for_message: bool,
+    /// *Stop and apply now* stopped the turn: it goes on in the mode the user picked once it ends (`apply_mode`).
+    #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
+    stopped_for_mode: bool,
+    /// The next `start_turn` carries on in this turn, which stopped for a mode (`apply_mode`).
+    #[handoff(derived = "set and read as one turn goes on, before a hand-over can come")]
+    goes_on: Option<i64>,
     /// A cancelled turn still running past this stops its agent process.
     #[handoff(live = "a stop the agent hasn't answered ties it to the host (`Tie::Cancel`)")]
     cancel_deadline: Option<Instant>,
@@ -806,10 +815,10 @@ struct Actor {
     /// report and a chat is free for its rebase.
     #[handoff(derived = "not handed over: the thread is asked for its report through its task (`work::pick_up`)")]
     own_turn_due: Option<Instant>,
-    /// The agent began a turn by itself on a held side session: its live session takes the hold before anything else
-    /// is handled (`background_tasks::hold_own_turn`).
+    /// The agent began a turn by itself on a held side session, or on one still in the mode before the user's last
+    /// pick: its live session switches before anything else is handled (`background_tasks::hold_own_turn`).
     #[handoff(derived = "set and read while one update is handled, before a hand-over can come")]
-    own_turn_unheld: bool,
+    own_turn_unsynced: bool,
     /// When what a thread left running detached was last looked for (`background_work::tend_detached`).
     #[handoff(derived = "this process's clock")]
     detached_checked: Instant,
@@ -881,6 +890,9 @@ impl Actor {
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()));
+        if std::mem::take(&mut self.stopped_for_mode) && self.go_on_in_mode(&done, &text, done_tx).await {
+            return;
+        }
         if let Err(error) = &done
             && (self.fall_back(error, done_tx).await || self.retry_refused_as_busy(error, done_tx).await)
         {
@@ -1366,6 +1378,8 @@ for line in sys.stdin:
             asked_in_vain: false,
             stop_requested: false,
             stopped_for_message: false,
+            stopped_for_mode: false,
+            goes_on: None,
             cancel_deadline: None,
             heard: std::time::Instant::now(),
             exit_tail: None,
@@ -1382,7 +1396,7 @@ for line in sys.stdin:
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),
             own_turn_due: None,
-            own_turn_unheld: false,
+            own_turn_unsynced: false,
             detached_checked: std::time::Instant::now(),
             row: None,
             relay: super::fallback::Relay::default(),

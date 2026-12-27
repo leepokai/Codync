@@ -1,0 +1,193 @@
+//! A real host where the user picks another permission mode while a turn runs: the bot says which mode the turn still
+//! works in when its agent can't take the new one, and *Stop and apply now* goes on with the same work in it.
+
+use common::host::Host;
+use common::steer::{entries, idle};
+use common::{eventually, python_missing};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+const SOON: Duration = Duration::from_secs(30);
+
+async fn bot_json(host: &Host, bot: &str) -> Value {
+    let snapshot = host.snapshot().await;
+    let bots = snapshot["bots"].as_array().expect("bots is a list");
+    bots.iter().find(|b| b["id"] == bot).expect("the bot is in the snapshot").clone()
+}
+
+/// The bot says its turn works in `mode`, and whether the picked one `waits`.
+async fn shows(host: &Host, bot: &str, mode: &str, waits: bool) {
+    eventually(&format!("the bot shows {mode}, waiting: {waits}"), SOON, async || {
+        let row = bot_json(host, bot).await;
+        row["runningMode"] == mode && row["modeWaits"].is_object() == waits
+    })
+    .await;
+}
+
+/// A bot on an agent with `flags`, in Manual, whose turn on `text` runs; the user picks Accept edits then. Its agent
+/// stands in for Claude Code, one whose running turn takes another mode.
+async fn picked_mid_turn(host: &Host, flags: &str, text: &str) -> String {
+    picked_mid_turn_of("claude", host, flags, text).await
+}
+
+async fn picked_mid_turn_of(backend: &str, host: &Host, flags: &str, text: &str) -> String {
+    let command = common::fixture_command("mode_switch_agent.py", flags);
+    let bot = json!({"name": "Mika", "backend": backend, "command": command, "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    host.call("updateBot", json!({"id": bot, "mode": "default"})).await;
+    host.call("send", json!({"botId": bot, "text": text})).await;
+    eventually("the turn runs", SOON, async || {
+        let working = entries(host, &bot).await.iter().any(|e| e["kind"] == "tool");
+        host.requests(&bot, "session/prompt").len() == 1 && (working || !text.contains("WORK"))
+    })
+    .await;
+    host.call("updateBot", json!({"id": bot, "mode": "acceptEdits"})).await;
+    bot
+}
+
+fn release(host: &Host, bot: &str) {
+    std::fs::write(host.workspace(bot).join("release"), "").expect("write the release file");
+}
+
+/// The bot's replies in its chat, once it is idle.
+async fn replies(host: &Host, bot: &str) -> Vec<String> {
+    eventually("the turn ended", SOON, async || idle(host, bot).await).await;
+    let entries = entries(host, bot).await;
+    let finals = entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
+    finals.map(|e| e["data"]["text"].as_str().expect("text is a string").to_owned()).collect()
+}
+
+fn prompt_text(host: &Host, bot: &str, at: usize) -> String {
+    host.requests(bot, "session/prompt")[at]["params"]["prompt"][0]["text"].as_str().expect("a string").to_owned()
+}
+
+async fn notices(host: &Host, bot: &str) -> Vec<Value> {
+    entries(host, bot).await.into_iter().filter(|e| e["kind"] == "notice").collect()
+}
+
+#[tokio::test]
+async fn a_mode_the_running_turn_takes_is_in_effect_at_once() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = picked_mid_turn(&host, "", "WORK").await;
+    shows(&host, &bot, "acceptEdits", false).await;
+    let switched = host.requests(&bot, "session/set_mode");
+    assert_eq!(switched.last().map(|r| r["inTurn"] == true), Some(true), "during the turn");
+    // Nothing waits, so there is nothing to stop for.
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    release(&host, &bot);
+    assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
+    assert_eq!(host.requests(&bot, "session/cancel"), Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn a_mode_the_running_turn_cant_take_shows_as_waiting_until_the_next_turn() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = picked_mid_turn(&host, "keeps", "WORK").await;
+    shows(&host, &bot, "default", true).await;
+    let row = bot_json(&host, &bot).await;
+    assert_eq!(row["mode"], "acceptEdits", "the user's pick is kept");
+    assert_eq!(row["modeWaits"], json!({"name": "Manual", "next": "acceptEdits"}), "by the agent's name of it");
+
+    // Picked back: the turn works in it already.
+    host.call("updateBot", json!({"id": bot, "mode": "default"})).await;
+    shows(&host, &bot, "default", false).await;
+    host.call("updateBot", json!({"id": bot, "mode": "acceptEdits"})).await;
+    shows(&host, &bot, "default", true).await;
+
+    release(&host, &bot);
+    assert_eq!(replies(&host, &bot).await, ["finished in default"]);
+    shows(&host, &bot, "acceptEdits", false).await;
+    host.reply(&bot, "next").await;
+    assert_eq!(replies(&host, &bot).await, ["finished in default", "finished in acceptEdits"]);
+}
+
+/// An agent may answer the switch and keep the turn as it began, so one nobody checked isn't believed.
+#[tokio::test]
+async fn an_agent_nobody_checked_isnt_asked_to_switch_until_the_next_turn() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = picked_mid_turn_of("custom", &host, "", "WORK").await;
+    shows(&host, &bot, "default", true).await;
+    release(&host, &bot);
+    assert_eq!(replies(&host, &bot).await, ["finished in default"]);
+    host.reply(&bot, "next").await;
+    assert_eq!(replies(&host, &bot).await, ["finished in default", "finished in acceptEdits"]);
+    assert!(host.requests(&bot, "session/set_mode").iter().all(|r| r["inTurn"] == false));
+}
+
+#[tokio::test]
+async fn stop_and_apply_now_goes_on_with_the_same_work_in_the_new_mode() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = picked_mid_turn(&host, "keeps", "WORK").await;
+    shows(&host, &bot, "default", true).await;
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
+
+    let told = prompt_text(&host, &bot, 1);
+    assert!(told.contains("kind=\"new_mode\"") && !told.contains("WORK"), "told to go on, not asked again: {told}");
+    assert_eq!(host.requests(&bot, "session/new").len(), 1, "in the same session");
+    assert!(notices(&host, &bot).await.is_empty(), "nothing reads as stopped");
+    let entries = entries(&host, &bot).await;
+    assert_eq!(entries.iter().filter(|e| e["kind"] == "user").count(), 1, "the user typed nothing more");
+    let turns: Vec<&Value> = entries.iter().map(|e| &e["turn"]).collect();
+    assert!(turns.windows(2).all(|t| t[0] == t[1]), "one turn: {turns:?}");
+    shows(&host, &bot, "acceptEdits", false).await;
+}
+
+#[tokio::test]
+async fn a_message_the_agent_did_nothing_with_yet_goes_out_again_in_the_new_mode() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = picked_mid_turn(&host, "keeps", "THINK first").await;
+    shows(&host, &bot, "default", true).await;
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    eventually("it was asked again", SOON, async || host.requests(&bot, "session/prompt").len() == 2).await;
+    assert!(prompt_text(&host, &bot, 1).contains("THINK first"));
+    release(&host, &bot);
+    assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
+    assert_eq!(notices(&host, &bot).await, Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn a_turn_that_ends_as_it_is_stopped_to_apply_a_mode_ends_as_done() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = picked_mid_turn(&host, "keeps ends", "WORK").await;
+    shows(&host, &bot, "default", true).await;
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    assert_eq!(replies(&host, &bot).await, ["finished in default"], "its reply is kept");
+    assert_eq!(host.requests(&bot, "session/prompt").len(), 1);
+    assert_eq!(notices(&host, &bot).await, Vec::<Value>::new());
+}
+
+/// The turn goes on in the agent the last host left running, still in the mode it was in: the next host says so too.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_mode_that_waits_still_shows_as_waiting_after_a_host_restart() {
+    if python_missing() {
+        return;
+    }
+    let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", std::ffi::OsStr::new("on"))]).await;
+    let bot = picked_mid_turn(&host, "keeps", "WORK").await;
+    shows(&host, &bot, "default", true).await;
+    host.restart(|_| {}).await;
+    shows(&host, &bot, "default", true).await;
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
+    shows(&host, &bot, "acceptEdits", false).await;
+}

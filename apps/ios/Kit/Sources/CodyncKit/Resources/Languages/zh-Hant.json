@@ -4416,5 +4416,7 @@
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "這個對話每次壓縮後馬上又滿了：「壓縮對話」裡設定的 {chosen} 對它來說太小。從現在起改為到 {raised} 時才壓縮。傳送一則訊息即可繼續。",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "這個對話每次壓縮後馬上又滿了：「壓縮對話」裡設定的 {chosen} 對它來說太小。請選擇更大的大小，或「自動」。",
   "Pair with {name}?": "與 {name} 配對？",
-  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "在 App 外開啟的連結或配對碼，要讓這支手機與這臺電腦（{address}）配對。只有來自你自己的電腦時才配對。"
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "在 App 外開啟的連結或配對碼，要讓這支手機與這臺電腦（{address}）配對。只有來自你自己的電腦時才配對。",
+  "Stopping to apply the new permissions…": "正在停下來套用新的許可權…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "agent 沒辦法接回原本的會話，用新的許可權繼續，所以停在這裡。傳一則訊息就能繼續。"
 }

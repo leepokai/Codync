@@ -10,6 +10,7 @@
 //! an ACP mode.
 
 mod pick;
+mod waits;
 
 pub(crate) use pick::{Pick, pick};
 
@@ -20,14 +21,13 @@ use crate::analytics::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::store::BotConfig;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use codync_agent::acp;
 use codync_agent::backends::{Server, antigravity};
 use codync_agent::modes::{Ceiling, Mode, Modes, Switch, switch};
 use codync_agent::registry::Cmd;
 use codync_network::Access;
 use serde_json::{Value, json};
-use std::time::Duration;
 
 /// Display only. Never write this projection into the user's choice. The session takes
 /// precedence over the saved id. A cached catalog cannot confirm a live permission.
@@ -36,7 +36,12 @@ pub(crate) fn running_mode(hub: &Hub, on: &BotConfig) -> Option<String> {
     if hub.ceilings.approves_agent_requests(on) {
         return on.mode.clone();
     }
-    hub.ceilings.current_mode(on).or_else(|| on.mode.clone())
+    // A mode picked while a turn runs that the turn didn't take: it still works in the one before.
+    hub.runtime(&on.id)
+        .mode_waits
+        .map(|mode| mode.id)
+        .or_else(|| hub.ceilings.current_mode(on))
+        .or_else(|| on.mode.clone())
 }
 
 /// The stand-in a pending turn would request from this agent.
@@ -128,8 +133,7 @@ pub(super) fn crosses_turbo(before: &BotConfig, after: &BotConfig) -> bool {
     turbo(before) != turbo(after)
 }
 
-/// How long a running turn's switch to a mode the user just picked may hold the actor (`Actor::mode_changed`).
-pub(super) const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
+pub(super) use waits::MID_TURN_SWITCH;
 
 use crate::chat::team::ceiling_of as ceiling;
 
@@ -155,7 +159,7 @@ impl Actor {
                 self.publish_modes(sid);
             }
         } else if listing == Listing::Session && !conn.modes.contains_key(sid) {
-            self.hub.ceilings.note_modes(&self.cfg, None);
+            self.hub.ceilings.note_modes(&self.cfg, None, true);
         }
     }
 
@@ -174,9 +178,15 @@ impl Actor {
     fn publish_modes(&self, sid: &str) {
         let Some(modes) = self.conn.as_ref().and_then(|c| c.modes.get(sid)) else { return };
         let before = self.hub.ceilings.current_mode(&self.cfg);
-        self.hub.ceilings.note_modes(&self.cfg, Some(modes.clone()));
-        if before != modes.current_catalog_id() {
+        // Not yet switched to the bot's mode, it says nothing of how the bot works at its next turn.
+        let settled = self.mode_is_set(Some(sid)) || self.hub.ceilings.holds(&self.cfg.id);
+        self.hub.ceilings.note_modes(&self.cfg, Some(modes.clone()), settled);
+        if before != self.hub.ceilings.current_mode(&self.cfg) {
             self.hub.emit_bot(&self.cfg.id);
+        }
+        // The agent took the picked mode after all, or moved on to another.
+        if self.hub.runtime(&self.cfg.id).mode_waits.is_some() {
+            self.note_mode_waits(None);
         }
     }
 
@@ -267,6 +277,7 @@ impl Actor {
             }
             return Err(e.context(format!("{message}, so this turn didn't start")));
         }
+        self.mode_synced(sid);
         if let Some((notice, kept)) = stand_in {
             if self.hub.ceilings.current_mode(&self.cfg).is_none() {
                 crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Display);
@@ -278,7 +289,6 @@ impl Actor {
                 self.keep_stand_in(&kept);
             }
         }
-        self.mode_synced(sid);
         Ok(())
     }
 
@@ -316,6 +326,7 @@ impl Actor {
         if let Some(modes) = conn.modes.get_mut(sid) {
             modes.lowered_from = None;
         }
+        self.publish_modes(sid);
     }
 
     /// A turn under a ceiling runs in `mode`, no freer than it ([`pick`]), whatever the bot's: under a ceiling nothing
@@ -378,23 +389,6 @@ impl Actor {
             if let Err(error) = marked {
                 tracing::warn!(entry = id, error = format!("{error:#}"), "couldn't mark a held message");
             }
-        }
-    }
-
-    /// The user picked another mode: the running turn's session switches now, so what the turn still does is asked
-    /// about as the new mode says (agents apply it to their next tool call; one that can't keeps its mode until the
-    /// turn ends), and every other live session before its next turn. A switch that fails, or that the agent doesn't
-    /// answer within [`MID_TURN_SWITCH`] (the actor, Stop and the turn's cards included, waits on it no longer; the
-    /// agent keeps running), is tried again before the next turn.
-    pub(super) async fn mode_changed(&mut self) {
-        let Some(conn) = self.conn.as_mut() else { return };
-        conn.mode_set.clear();
-        let Some(sid) = self.turn_session.clone().filter(|_| self.turn.is_some()) else { return };
-        let switched = tokio::time::timeout(MID_TURN_SWITCH, self.sync_mode(&sid)).await;
-        let switched = switched.unwrap_or_else(|_| Err(anyhow!("no answer within {}s", MID_TURN_SWITCH.as_secs())));
-        if let Err(error) = switched {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't switch the running turn's mode");
-            crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Switch);
         }
     }
 }

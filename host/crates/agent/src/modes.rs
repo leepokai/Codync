@@ -191,6 +191,22 @@ impl Modes {
         rank(&mode.id).into_iter().chain(rank(&mode.name)).max().unwrap_or(UNKNOWN)
     }
 
+    /// Mode `id`, where it is freer than the one the session is in: how freely a session may work that was asked to
+    /// switch to it and never answered.
+    pub fn freer_than_current(&self, id: &str) -> Option<Mode> {
+        let (mode, current) = (self.by_id(id)?, self.by_id(self.current.as_deref()?)?);
+        (self.rank_of(mode) > self.rank_of(current)).then(|| self.named(mode))
+    }
+
+    /// The mode the session is in, by its catalog id; one the catalog doesn't offer too, by the agent's own.
+    pub fn current_mode(&self) -> Option<Mode> {
+        Some(self.named(self.by_id(self.current.as_deref()?)?))
+    }
+
+    fn named(&self, mode: &Mode) -> Mode {
+        Mode { id: self.catalog_id(mode), ..mode.clone() }
+    }
+
     /// The session's reported selection under the same id as the client's menu, including Auto.
     pub fn current_catalog_id(&self) -> Option<String> {
         let mode = self.by_id(self.current.as_deref()?)?;
@@ -234,6 +250,18 @@ impl Modes {
 /// answering for it.
 pub fn approves_requests(mode: Option<&str>) -> bool {
     mode == Some(APPROVE)
+}
+
+/// The agents whose running turn was seen to work in the mode its session is switched to
+/// (docs/features/mode-switch.md#agents; the `mode-switch` check runs each).
+const TAKE_MODE_MID_TURN: [&str; 10] =
+    ["claude", "copilot", "gemini", "qwen", "kimi", "opencode", "omp", "hermes", "goose", "antigravity"];
+
+/// Whether a switch of session mode reaches the turn agent `backend` runs, rather than only its next one. An agent may
+/// answer the switch and keep the running turn as it began (Codex, Kilo, Cline), so one nobody checked, a custom command
+/// too, counts as such.
+pub fn reaches_running_turn(backend: &str) -> bool {
+    TAKE_MODE_MID_TURN.contains(&backend)
 }
 
 /// What a session in `modes` (none: the agent lists none) does for a bot that wants `wanted`: the agent's own id, or
@@ -505,6 +533,14 @@ mod tests {
         let mut own = pi();
         own["modes"] = json!({"currentModeId": "ask", "availableModes": [{"id": "ask", "name": "Ask"}, {"id": "code", "name": "Code"}]});
         assert_eq!(Modes::from_session(&own, "pi").map(|m| m.list.len()), Some(2));
+    }
+
+    #[test]
+    fn a_session_that_never_answered_a_switch_may_work_in_the_freer_mode() {
+        let codex = Modes::from_session(&codex(), "codex").unwrap();
+        assert_eq!(codex.freer_than_current("agent-full-access").map(|m| m.id).as_deref(), Some("agent-full-access"));
+        assert_eq!(codex.freer_than_current("read-only"), None, "its current one is the freer");
+        assert_eq!(codex.freer_than_current("gone"), None);
     }
 
     #[test]

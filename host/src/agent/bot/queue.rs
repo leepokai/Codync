@@ -155,6 +155,7 @@ impl Actor {
                 let _ = reply.send(self.recall_stopped(ask).await);
             }
             Cmd::SwitchBack => self.switch_back().await,
+            Cmd::ApplyMode => self.apply_mode_now().await,
             Cmd::Dream(turn) => {
                 let _ = self.dreamer.send(memory::DreamEvent::Turn(turn));
             }
@@ -249,7 +250,6 @@ impl Actor {
                 if self.turn.is_none() && (turbo_changed || self.conn.as_ref().is_some_and(|c| c.turbo)) {
                     self.enforce_turn_turbo_boundary().await;
                 }
-                let mode_changed = mode_changed && !turbo_changed;
                 if mode_changed {
                     self.mode_changed().await;
                 }
@@ -433,11 +433,18 @@ impl Actor {
             return self.stop_in_place().await;
         }
         self.stop_requested = true;
+        // A turn already stopping to go on in another mode ends too (`apply_mode`).
+        self.stopped_for_mode = false;
         // A host that dies from here neither resumes the turn nor takes its agent over: what the user stopped stays
         // stopped. Both are written before the stop goes out.
         self.set_inflight(false);
-        self.keep_row().await;
         self.expire_decisions(crate::chat::decision::Expiry::Stopped);
+        self.wind_down().await;
+    }
+
+    /// Has the agent end the running turn: its open cards go, its process too when it doesn't end in time.
+    pub(super) async fn wind_down(&mut self) {
+        self.keep_row().await;
         self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
         self.files.cancel();
         let ids: Vec<String> = self.perms.keys().cloned().collect();
@@ -703,6 +710,7 @@ impl Actor {
             r.lane = None;
             r.message = None;
             r.session = None;
+            r.mode_waits = None;
         });
         self.wait_for_sign_in(goes_on.as_ref());
         self.wait_for_folder_trust(goes_on.as_ref());

@@ -416,7 +416,7 @@ pub fn network_wait(hub: &Hub, state: NetworkWait) {
     capture(hub, Event::NetworkWait, obj(p));
 }
 
-fn obj(v: Value) -> serde_json::Map<String, Value> {
+pub(super) fn obj(v: Value) -> serde_json::Map<String, Value> {
     match v {
         Value::Object(map) => map,
         _ => serde_json::Map::new(),

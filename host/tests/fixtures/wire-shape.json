@@ -124,6 +124,7 @@
     "event:bot.bot.members": "array",
     "event:bot.bot.memoryRev": "number",
     "event:bot.bot.mode": "string",
+    "event:bot.bot.modeWaits": "null",
     "event:bot.bot.model": "null",
     "event:bot.bot.modelOptions": "object",
     "event:bot.bot.name": "string",

@@ -4416,5 +4416,7 @@
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "Esta conversa encheu de novo logo depois de cada resumo: os {chosen} definidos em “Resumir conversas longas” são poucos para ela. De agora em diante, ela é resumida em {raised}. Envie uma mensagem para continuar.",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Esta conversa encheu de novo logo depois de cada resumo: os {chosen} definidos em “Resumir conversas longas” são poucos para ela. Escolha um tamanho maior ou Automático.",
   "Pair with {name}?": "Parear com {name}?",
-  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Um link ou código aberto fora do app pede para parear este telefone com este computador ({address}). Pareie somente se ele vier do seu próprio computador."
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Um link ou código aberto fora do app pede para parear este telefone com este computador ({address}). Pareie somente se ele vier do seu próprio computador.",
+  "Stopping to apply the new permissions…": "Parando para aplicar as novas permissões…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "O agente não conseguiu retomar a sessão para continuar com as novas permissões, então parou aqui. Envie uma mensagem para continuar."
 }

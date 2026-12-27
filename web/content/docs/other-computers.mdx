@@ -96,6 +96,7 @@ With **Use the computer** on, the bot gets that computer's own computer-use tool
 
 - **No saved logins there.** Your [saved sign-ins](/docs/computer-use#saved-sign-ins) stay on the bot's home computer: the bot can't type one on another computer.
 - **A `.mcp.json` in a folder there is never run.**
+- **On a Mac, pick folders by their usual path** (`/Users/me/app`). Files under `/System/Volumes/Data/…` can't be read, changed or copied, though it's the same place.
 - **Ports aren't forwarded.** A dev server the bot starts there listens on that computer; your home computer and phone don't reach it through Codync.
 - **Commands are sandboxed only where that computer can run the sandbox**, and not for a bot you turned it off for ([the sandbox](#the-sandbox)).
 - Both computers have to be in the same network and online; one that's away shows "Away since" and its time.

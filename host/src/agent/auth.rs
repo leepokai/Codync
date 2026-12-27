@@ -408,6 +408,8 @@ mod tests {
             return; // the real app is here: its sign-in would open a browser
         }
         let home = dirs::home_dir().unwrap();
+        // This writes the file WorkBuddy's login is in, so never in the real home.
+        assert_eq!(std::env::var_os("CODYNC_TEST_HOME").as_deref(), Some(home.as_os_str()), "run by temp-home.mjs");
         let base = if cfg!(target_os = "macos") { "Library/Application Support" } else { ".local/share" };
         let dir = home.join(base).join("CodeBuddyExtension/Data/Public/auth");
         std::fs::create_dir_all(&dir).unwrap();

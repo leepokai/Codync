@@ -504,6 +504,7 @@ impl Actor {
                 Change::Agent => Carried::Recap,
                 Change::Folder => Carried::Move,
                 Change::Model => Carried::Model,
+                Change::Mode => Carried::Mode,
                 Change::Rewind => Carried::Rewind,
                 Change::Rebase => Carried::Rebase,
                 Change::Chat => Carried::Chat,
@@ -712,7 +713,11 @@ impl Actor {
             let done = self.so_far();
             let done_bytes = done.as_ref().map_or(0, String::len);
             crate::analytics::agent_fell_back(&self.hub, &agent, on_profile, reason, kind, done_bytes);
-            self.relay.failed.push(carry::Failed { agent: self.called(&self.cfg), reason, done });
+            self.relay.failed.push(carry::Failed {
+                agent: self.called(&self.cfg),
+                cut: carry::Cut::Failed(reason),
+                done,
+            });
             self.relay.stopped = Some((reason, rest.map(|r| r.until)));
             self.close_attempt(true);
             self.relay.retrying = true;
@@ -808,6 +813,15 @@ impl Actor {
     /// The running turn is one that went on ([`Relay::goes_on`]).
     pub(super) fn relay_goes_on(&mut self) {
         self.relay.goes_on = true;
+    }
+
+    /// The turn, stopped for another mode, goes on in a new session of the same agent, as its own keeps the mode it
+    /// began in: its messages go out again with what was already done.
+    pub(super) async fn hand_to_new_session(&mut self, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
+        self.close_seg();
+        let done = self.so_far();
+        self.relay.failed.push(carry::Failed { agent: self.called(&self.cfg), cut: carry::Cut::NewMode, done });
+        self.resend_attempt(done_tx).await
     }
 
     /// The running turn's messages go out again as they were, to the same agent: it did nothing with them yet. False

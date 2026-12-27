@@ -263,6 +263,12 @@ pub fn reaches_running_turn(backend: &str) -> bool {
     TAKE_MODE_MID_TURN.contains(&backend)
 }
 
+/// Whether a session of `backend` works for good in the mode its first prompt began in, whatever it answers later
+/// (Cline: `session/set_mode` succeeds and changes nothing, cline#13040): another mode takes a new session.
+pub fn fixed_at_first_prompt(backend: &str) -> bool {
+    backend == "cline"
+}
+
 /// What a session in `modes` (none: the agent lists none) does for a bot that wants `wanted`: the agent's own id, or
 /// [`AUTO`] for its Auto mode under any id; `None`, [`ASK`] and [`APPROVE`] for the mode the session opened in. Any
 /// other agent's id runs in this agent's stand-in for it; on an agent without modes, only one that asks nothing

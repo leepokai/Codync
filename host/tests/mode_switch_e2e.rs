@@ -77,6 +77,8 @@ async fn a_mode_the_running_turn_takes_is_in_effect_at_once() {
     assert_eq!(switched.last().map(|r| r["inTurn"] == true), Some(true), "during the turn");
     // Nothing waits, so there is nothing to stop for.
     host.call("applyModeNow", json!({"botId": bot})).await;
+    let asked = async || host.requests(&bot, "session/prompt").len() == 2;
+    eventually("the new session is asked", SOON, asked).await;
     release(&host, &bot);
     assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
     assert_eq!(host.requests(&bot, "session/cancel"), Vec::<Value>::new());
@@ -121,6 +123,32 @@ async fn an_agent_nobody_checked_isnt_asked_to_switch_until_the_next_turn() {
     host.reply(&bot, "next").await;
     assert_eq!(replies(&host, &bot).await, ["finished in default", "finished in acceptEdits"]);
     assert!(host.requests(&bot, "session/set_mode").iter().all(|r| r["inTurn"] == false));
+}
+
+/// Cline answers a switch and goes on as its session began, in later turns too: only a new session works in another.
+#[tokio::test]
+async fn an_agent_that_fixes_the_mode_at_the_first_turn_goes_on_in_a_new_session() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = picked_mid_turn_of("cline", &host, "builds", "WORK").await;
+    shows(&host, &bot, "default", true).await;
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    release(&host, &bot);
+    assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
+    let told = prompt_text(&host, &bot, 1);
+    assert!(told.contains("WORK") && told.contains("- make"), "asked again, with what was done: {told}");
+
+    host.call("updateBot", json!({"id": bot, "mode": "default"})).await;
+    host.reply(&bot, "next").await;
+    host.reply(&bot, "last").await;
+    assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits", "finished in default", "finished in default"]);
+    let told = prompt_text(&host, &bot, 2);
+    assert!(told.contains("another permission mode") && told.contains("WORK"), "told the chat so far: {told}");
+    assert_eq!(host.requests(&bot, "session/new").len(), 3, "a new session for each change, none without one");
+    let switches = host.requests(&bot, "session/set_mode");
+    assert!(switches.iter().all(|r| r["inTurn"] == false), "a running turn keeps its session: {switches:?}");
 }
 
 #[tokio::test]

@@ -144,6 +144,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // `notificationLevel`.
             hello["notificationLevels"] = true.into();
             hello["threadAgent"] = true.into();
+            // Bots may have a browser of their own (`browser`): whether this computer can, and how its download goes.
+            hello["browser"] = hub.browsers.state();
             // Bots have a Sandbox setting (`sandbox`, `setBotSandbox`): what this computer's kernel can enforce.
             hello["sandbox"] = tokio::task::spawn_blocking(crate::sandbox::support_wire).await?;
             // `exportBots` writes this computer's bots to a file Import bots… reads.
@@ -416,6 +418,19 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "setScreenEnabled" => {
             hub.screen.set_enabled(&hub.store, b["enabled"].as_bool().unwrap_or(false)).await?;
             hub.screen.state()
+        }
+        // The user asks again for a download that failed.
+        "browserInstall" => {
+            crate::browser::install(hub);
+            hub.browsers.state()
+        }
+        "browserDeleteData" => {
+            crate::browser::delete_data(hub, str_arg(&b, "botId")?).await?;
+            json!({})
+        }
+        "browserCall" => {
+            let args = b.get("arguments").filter(|a| a.is_object()).cloned().unwrap_or_else(|| json!({}));
+            crate::browser::call::browser(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, &args).await?
         }
         "computerTools" => crate::screen::computer_tools(hub).await,
         "computerCall" => {

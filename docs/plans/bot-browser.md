@@ -3,7 +3,7 @@ description: Read before you build or change a bot's own browser, for the design
 ---
 # A bot's own browser
 
-Decided 2026-12-27, being built: [part 1 is](#part-1-the-crate). A bot gets a browser of its own, on Vercel Labs' [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) and [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/). It answers issues #314 (a persistent private browser per bot) and #392 (watch it in the conversation, take over, hand back).
+Decided 2026-12-27, being built: [what is built](#parts). A bot gets a browser of its own, on Vercel Labs' [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) and [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/). It answers issues #314 (a persistent private browser per bot) and #392 (watch it in the conversation, take over, hand back).
 
 ## Contents
 
@@ -12,7 +12,7 @@ Decided 2026-12-27, being built: [part 1 is](#part-1-the-crate). A bot gets a br
 - [Design](#design)
 - [Security](#security)
 - [Parts](#parts)
-- [Part 1: the crate](#part-1-the-crate)
+- [Limits of the crate](#limits-of-the-crate)
 - [Decisions](#decisions)
 
 ## What a user gets
@@ -76,7 +76,7 @@ Known limits: a bot that may run scripts on a page can leave one there that watc
 | Part | What | State |
 | --- | --- | --- |
 | 1 | `crates/browser`: downloads, Chrome on a pipe, switchboard, commands | **Built** |
-| 2 | The host: the bot's setting, the `browser` tools, closing, analytics | |
+| 2 | The host: the bot's setting, the `browser` tools, closing, analytics | **Built** |
 | 3 | The switch in every app, the manual | |
 | 4 | The host: the view, input, control, `ask_user` | |
 | 5 | The view on desktop, the terminal UI's line | |
@@ -84,14 +84,13 @@ Known limits: a bot that may run scripts on a page can leave one there that watc
 
 Until part 3 nothing leads to it; until part 6 the strip is shown by no app that can't open the view.
 
-## Part 1: the crate
+## Limits of the crate
 
-**Built** as `host/crates/browser`. The host doesn't use it yet, so nobody can reach it. Walked with the real browser on macOS (arm64); on Linux and Windows only CI runs it (`host.yml`, *A bot's browser, for real*).
+`host/crates/browser` was walked with the real browser on macOS (arm64); on Linux and Windows only CI runs it (`host.yml`, *A bot's browser, for real*).
 
 - **Platforms** (`pins.json`): macOS and Linux on arm64 and x64, Windows on x64; Windows on ARM gets the x64 build. Any other computer gets `Failure::Unsupported`.
 - **Sign-ins that end with the browser** are saved when `Chrome::close` closes it and put back at the next start. If Chrome crashes or is killed, those are lost; the profile's other cookies stay.
 - **What the rules let through**: a method of a domain outside `DOMAINS` (`rules.rs`) is refused, except the three in `BROWSER`, but every method of a listed domain passes unless `REFUSED` names it. A new Chrome's new methods in those domains are open until someone refuses them.
-- **Downloads**: a client can't choose where they go, and the crate doesn't set it either: that is left to its caller.
 - **agent-browser's stream** is open while a command runs that had to start its daemon again: `Session::run` closes it after that command.
 - **Tabs** a page opens while no client of its conversation is connected belong to nobody, so `retire` leaves them open until the browser closes, unless a client came back and was told of them. The ids of closed tabs are kept as long as the browser runs.
 

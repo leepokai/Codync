@@ -76,6 +76,20 @@ impl Failure {
     pub fn of(error: &anyhow::Error) -> Option<Self> {
         error.downcast_ref::<Failed>().map(|f| f.0)
     }
+
+    /// For the agent and the log; the apps word it themselves.
+    pub fn sentence(self) -> &'static str {
+        match self {
+            Self::Unsupported => "There's no browser for this computer.",
+            Self::Download => "The browser couldn't be downloaded.",
+            Self::Checksum => "The downloaded browser isn't the one Codync expects.",
+            Self::DiskFull => "This computer's disk is full.",
+            Self::Unpack => "The browser couldn't be unpacked.",
+            Self::MissingLibraries => "Chrome needs system libraries this computer doesn't have.",
+            Self::NoSandbox => "Chrome's own protection can't run on this computer.",
+            Self::WontStart => "The browser didn't start.",
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -83,16 +97,7 @@ struct Failed(Failure);
 
 impl std::fmt::Display for Failed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self.0 {
-            Failure::Unsupported => "there's no browser for this computer",
-            Failure::Download => "couldn't download the browser",
-            Failure::Checksum => "the downloaded browser isn't the one Codync expects",
-            Failure::DiskFull => "the disk is full",
-            Failure::Unpack => "couldn't unpack the browser",
-            Failure::MissingLibraries => "Chrome needs system libraries this computer doesn't have",
-            Failure::NoSandbox => "Chrome's own protection can't run on this computer",
-            Failure::WontStart => "the browser didn't start",
-        })
+        f.write_str(self.0.sentence())
     }
 }
 

@@ -49,6 +49,8 @@ impl Session {
             "session": name,
             "idleTimeout": IDLE_MS,
             "noWebmcp": true,
+            "screenshotFormat": "jpeg",
+            "screenshotQuality": 70,
         });
         write_private(&session.file("json"), &serde_json::to_vec(&config)?).await?;
         session.close_stream().await?;

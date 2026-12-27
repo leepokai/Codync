@@ -237,6 +237,9 @@ pub struct BotConfig {
     /// The bot gets the built-in `computer` MCP server (see `screen`).
     #[serde(default)]
     pub computer: bool,
+    /// The bot gets a browser of its own, the built-in `browser` MCP server (see `browser`).
+    #[serde(default)]
+    pub browser: bool,
     /// The bot gets the built-in `manage` MCP server: it creates bots and changes any bot's setup
     /// (see `chat::manage`). The user turns it on; the bots such a bot creates have it too.
     #[serde(default)]

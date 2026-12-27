@@ -399,6 +399,7 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 /// box).
 fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
+    thread.browser = cfg.browser;
     thread.manage_team = cfg.manage_team;
     thread.agent_messaging = cfg.agent_messaging;
     thread.harness_memory = cfg.harness_memory;

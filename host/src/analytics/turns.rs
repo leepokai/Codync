@@ -636,6 +636,12 @@ pub fn opencode_logins_imported(hub: &Hub, outcome: impl Serialize) {
     capture(hub, Event::OpencodeLoginsImported, p.as_object().cloned().unwrap_or_default());
 }
 
+/// `saved_login_settled`: what became of the login set aside while `agent` signed in.
+pub fn saved_login_settled(hub: &Hub, agent: &str, outcome: codync_agent::backends::Settled) {
+    let p = json!({"agent": agent, "outcome": outcome});
+    capture(hub, Event::SavedLoginSettled, p.as_object().cloned().unwrap_or_default());
+}
+
 /// `agent_server_started`: which server an agent with a choice of two started on (`none`: nothing started), and why
 /// not its own CLI ([`LaunchTrail`](codync_agent::backends::LaunchTrail)); nothing for every other agent.
 pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent::backends::LaunchReport>) {

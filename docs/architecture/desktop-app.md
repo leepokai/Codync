@@ -110,7 +110,7 @@ The TUI connects to one host at a time, so it keeps its single roster.
   Client in Windows Optional features if it is missing. Keys stay in the local
   SSH agent or selected key file, including a public key that selects a 1Password
   agent identity. Windows drive and UNC key paths are supported. Disconnect and
-  quit close the tunnel; startup removes leftover tunnels for this app variant.
+  quit close the tunnel; startup, with an SSH computer saved, removes leftover tunnels for this app variant.
 - **Icons**: SF Symbols may only ship in apps for Apple platforms, so the masks are generated
   on macOS at build time and never committed; Linux draws the closest Lucide icons.
 - **On-device speech** is macOS only; Linux calls use OpenAI or Gemini on the user's key.

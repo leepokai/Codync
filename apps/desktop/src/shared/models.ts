@@ -1165,7 +1165,47 @@ export interface BrowserState {
   supported: boolean
   /** `text`: why it failed, in the computer's words (English, a phrase of the catalogs). */
   setup: { state: 'missing' | 'downloading' | 'ready' | 'failed'; percent?: number; text?: string }
+  /** The conversations whose browser is open. Absent from hosts that show none. */
+  open?: OpenBrowser[]
 }
+
+/** Who has a bot's browser: the bot, the user in this conversation, or the user in another one of the bot. */
+export type BrowserControl = 'bot' | 'user' | 'elsewhere'
+
+/** One conversation's tabs in its bot's browser. */
+export interface OpenBrowser {
+  /** The chat or thread. */
+  botId: string
+  /** The site in front; null on a blank page. */
+  site: string | null
+  control: BrowserControl
+  /** The bot asked the user to do something there. */
+  asks: boolean
+}
+
+/** What `browserFrame` answers: the tab in front, with a picture when it isn't the one asked from. */
+export type BrowserFrame =
+  | { open: false }
+  | {
+      open: true
+      number: number
+      control: BrowserControl
+      url: string | null
+      dialog: { kind: string; text: string } | null
+      picture?: BrowserPicture
+    }
+
+export interface BrowserPicture { jpeg: string; width: number; height: number }
+
+/** What the user does in the browser (`browserInput`); places are parts of the picture, from 0 to 1. */
+export type BrowserInput =
+  | { type: 'pointer'; phase: 'down' | 'move' | 'drag' | 'up'; x: number; y: number; button?: 'left' | 'middle' | 'right'; count?: number }
+  | { type: 'scroll'; x: number; y: number; dx: number; dy: number }
+  | { type: 'text'; text: string }
+  | { type: 'key'; key: string; shift?: boolean }
+  | { type: 'selectAll' | 'back' | 'forward' | 'reload' }
+  | { type: 'go'; url: string }
+  | { type: 'dialog'; accept: boolean; text?: string }
 
 /** Whether bots can use a computer, or people view its screen, and why not. */
 export interface ScreenCapability {

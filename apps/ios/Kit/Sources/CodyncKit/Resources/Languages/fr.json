@@ -4464,5 +4464,19 @@
   "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "L’agent n’a pas pu reprendre sa session pour continuer avec les nouvelles autorisations, il s’est donc arrêté ici. Envoyez un message pour continuer.",
   "{mode} applies from the next turn": "{mode} s’appliquera au prochain tour",
   "Stop and apply now": "Arrêter et appliquer",
-  "Apply permissions now": "Appliquer les droits"
+  "Apply permissions now": "Appliquer les droits",
+  "You have it. {name} waits until you hand it back.": "Vous avez la main. {name} attend que vous la rendiez.",
+  "{name} is using it. Take over to click and type.": "{name} l'utilise. Prenez la main pour cliquer et écrire.",
+  "Hand back": "Rendre la main",
+  "Close the browser": "Fermer le navigateur",
+  "Open the browser": "Ouvrir le navigateur",
+  "The connection to the browser was lost. Trying again…": "La connexion au navigateur est perdue. Nouvel essai…",
+  "The page in the browser": "La page dans le navigateur",
+  "Keyboard for the browser": "Clavier pour le navigateur",
+  "The browser is closed.": "Le navigateur est fermé.",
+  "The page asks": "La page demande",
+  "Blank page": "Page vide",
+  "You have it": "Vous avez la main",
+  "The browser isn't open.": "Le navigateur n'est pas ouvert.",
+  "Only http and https addresses can be opened": "Seules les adresses http et https peuvent être ouvertes"
 }

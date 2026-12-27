@@ -65,6 +65,8 @@ fn own_rows(app: &App, bot: &str) -> Vec<Shown> {
         if let Some(state) = browser::state(&app.browser).filter(|_| on) {
             let style = if browser::failed(&app.browser) { t.red } else { t.secondary };
             rows.push(Shown::text(format!("    {state}"), style));
+        } else if let Some(open) = browser::open(&app.browser, bot) {
+            rows.push(Shown::text(format!("    {}", browser::place(open)), t.secondary));
         }
     }
     rows
@@ -125,6 +127,8 @@ fn keys(app: &App, page: &ComputerPage) -> String {
         ComputerLine::Own if on && browser::failed(&app.browser) => {
             "b browser · t try again · d delete browser data · "
         }
+        ComputerLine::Own if browser::yours(&app.browser, &page.bot) => "h hand back · c close the browser · ",
+        ComputerLine::Own if browser::open(&app.browser, &page.bot).is_some() => "b browser · c close the browser · ",
         ComputerLine::Own if on && !app.browser.is_null() => "b browser · d delete browser data · ",
         ComputerLine::Own if browser::supported(&app.browser) => "b browser · ",
         _ => "",
@@ -161,6 +165,14 @@ pub(super) mod tests {
         assert!(on.contains("disk is full") && on.contains("t try again"), "{on}");
         app.browser = json!({"supported": true, "setup": {"state": "downloading", "percent": 43}});
         assert!(shown(&app, &page).contains("Downloading the browser: 43%"));
+        let mut open = json!({"botId": "b", "site": "shop.test", "control": "bot", "asks": true});
+        app.browser = json!({"supported": true, "setup": {"state": "ready"}, "open": [open]});
+        let asks = shown(&app, &page);
+        assert!(asks.contains("shop.test · Needs you") && !asks.contains("h hand back"), "{asks}");
+        open["control"] = "user".into();
+        app.browser["open"] = json!([open]);
+        let yours = shown(&app, &page);
+        assert!(yours.contains("shop.test · You have it") && yours.contains("h hand back"), "{yours}");
     }
 
     #[tokio::test]

@@ -11,6 +11,7 @@ import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.VersionMismatch
 import com.codync.android.core.VersionRefusal
 import com.codync.android.core.VoiceProvider
+import com.codync.android.design.LightGlassReason
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
 import java.io.IOException
@@ -194,6 +195,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     /** Rate on Google Play, in Settings (iOS `reviewLinkOpened`). */
     data object ReviewLinkOpened : AnalyticsEvent("review_link_opened") {
         override val properties get() = mapOf("source" to JsonPrimitive("settings"))
+    }
+    /** Another agent's or login's models were looked at in a conversation's model panel (#1605: looking alone used to switch). */
+    data class AgentBrowsed(val outcome: AgentBrowse) : AnalyticsEvent("agent_browsed") {
+        override val properties get() = mapOf("outcome" to outcome.json)
     }
     /** The What's new window is on screen after an update (iOS `whatsNewShown`). */
     data object WhatsNewShown : AnalyticsEvent("whats_new_shown")
@@ -381,6 +386,12 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ChatScrollStuttered(val stutter: ScrollStutter, val working: Boolean) : AnalyticsEvent("chat_scroll_stuttered") {
         override val properties get() = mapOf("late" to JsonPrimitive(stutter.wire), "working" to JsonPrimitive(working))
     }
+    /** Glass turned light by itself, once per start of the app and [reason] (iOS `glassLightened`). */
+    data class GlassLightened(val reason: LightGlassReason) : AnalyticsEvent("glass_lightened") {
+        override val properties get() = mapOf("reason" to JsonPrimitive(reason.wire))
+    }
+    /** Frames kept taking too long to draw with light glass too (#347): what is left to lighten isn't the glass. */
+    data object DrawingStillSlow : AnalyticsEvent("drawing_still_slow")
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))
@@ -469,6 +480,8 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
+/** How looking at another agent's models ended (`agent_browsed`'s `outcome`). */
+internal enum class AgentBrowse(override val wire: String) : CatalogValue { Picked("picked"), Left("left") }
 /** Whose agent `agent_panel_opened` is for: the bot's own, one of its fallbacks, its threads' (or one of theirs), or dreaming's. */
 internal enum class AgentPanelPlace(override val wire: String) : CatalogValue {
     Agent("agent"), Fallback("fallback"), Threads("threads"), ThreadFallback("thread_fallback"), Dreaming("dreaming")

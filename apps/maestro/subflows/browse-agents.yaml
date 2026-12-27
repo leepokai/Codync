@@ -1,0 +1,20 @@
+# In the open chat or thread (WHERE: chat or thread) of `agent-browse.yaml`, on Codex: another agent, then another login
+# of that agent, is looked at and left, then looked at again and switched to with one of its models.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    file: browse-agent.yaml
+    env:
+      FROM: "Codex.*"
+      ROW: "${output.browse.agent}(, )?(\\n)?(Default.*)?"
+      HINT: "Pick a model to switch to ${output.browse.agent} .*"
+      ON: codex
+      WANT: default
+- runFlow:
+    file: browse-agent.yaml
+    env:
+      FROM: "${output.browse.agent}.*"
+      ROW: ".*${output.browse.sideName}.*"
+      HINT: "Pick a model to switch to .*${output.browse.sideName}."
+      ON: default
+      WANT: side

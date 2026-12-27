@@ -24,9 +24,10 @@ export interface AgentModelsState {
 /**
  * Models come from the selected computer's agent, never a bundled provider list. The list the computer gave last shows
  * at once (`store.modelsFor`, which the host's `models` events keep current); `reload` asks it to read the agent again.
- * A custom command lists no models, only Codync's modes (Ask me, Approve automatically) for its permission control.
+ * `backend` null asks for nothing. A custom command lists no models, only Codync's modes (Ask me, Approve
+ * automatically) for its permission control.
  */
-export function useAgentModels(backend: string, loginProfile?: string | null, botId?: string | null): AgentModelsState {
+export function useAgentModels(backend: string | null, loginProfile?: string | null, botId?: string | null): AgentModelsState {
   const store = useStore()
   const online = store.connection.kind === 'online'
   const [loading, setLoading] = useState(false)
@@ -35,15 +36,16 @@ export function useAgentModels(backend: string, loginProfile?: string | null, bo
   const asked = useRef(0)
   const custom = backend === 'custom'
   const profile = normalizeLoginProfile(loginProfile)
-  const scopeKey = agentModelsScopeKey(store.computer.id, backend, profile, botId)
+  const scopeKey = agentModelsScopeKey(store.computer.id, backend ?? '', profile, botId)
   const [scoped, setScoped] = useState<ScopedAgentModels | null>(null)
-  const shared = store.modelsFor(backend, profile)
+  const shared = backend === null ? null : store.modelsFor(backend, profile)
   const { catalog, modeCatalog } = resolveAgentModelsCatalogs(shared, scoped, scopeKey, botId)
 
   useEffect(() => {
     setFailure(null)
     setLoading(false)
     setScoped((prev) => (prev && prev.key === scopeKey ? prev : null))
+    if (backend === null) return
     const client = store.client
     if (!online || !client) {
       if (!custom && !store.modelsFor(backend, profile)) {

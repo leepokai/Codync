@@ -1,7 +1,7 @@
 import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useRef } from 'react'
 import { fill } from '@shared/fill'
-import type { IslandBot, IslandPermission } from '@shared/island'
+import { noticeReply, type IslandBot, type IslandNotice, type IslandPermission } from '@shared/island'
 import { CharacterAvatar } from '../../components/Avatar'
 import { Button, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -164,8 +164,10 @@ export function Approval({ model, card }: { model: IslandModel; card: IslandPerm
 }
 
 /** A bot that just finished (for a moment) or failed (until dismissed). */
-export function Notice({ model, bot, failed }: { model: IslandModel; bot: IslandBot; failed: boolean }) {
+export function Notice({ model, bot, notice }: { model: IslandModel; bot: IslandBot; notice: IslandNotice }) {
   const tr = useTr()
+  const failed = notice.kind === 'failed'
+  const reply = noticeReply(notice, bot)
   const swap = useSwap(`${failed}:${bot.ref}`)
   return (
     <div className="island-with-minis">
@@ -177,10 +179,10 @@ export function Notice({ model, bot, failed }: { model: IslandModel; bot: Island
             {failed ? (
               <>
                 <div className="island-title">{tr('{name} stopped.').replaceAll('{name}', () => bot.name)}</div>
-                <Text as="div" lines={2} className="island-error">{bot.error ? tr(bot.error) : bot.detail}</Text>
+                <Text as="div" lines={2} className="island-error">{bot.error ? tr(bot.error) : reply}</Text>
               </>
             ) : (
-              <div className="island-title truncate">{bot.detail}</div>
+              reply !== null && <div className="island-title truncate">{reply}</div>
             )}
             <div className="island-buttons start">
               <Button onClick={() => model.openBot(bot.ref)}>Open conversation</Button>

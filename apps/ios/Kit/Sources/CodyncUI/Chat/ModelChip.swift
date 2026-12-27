@@ -110,7 +110,7 @@ private struct ModelSheet: View {
                        fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }),
                        bot: bot, mode: Binding(get: { draft.mode == bot.mode ? bot.runningMode ?? draft.mode : draft.mode },
                                                set: { draft.mode = $0 }), compaction: compaction, botSettings: $draft,
-                       seats: model.readySeats(on: pick.login), pickSeat: { pick.pick($0) },
+                       seats: model.readySeats(on: pick.login), pickModel: { pick = ThreadPick(login: $0, model: $1) },
                        notes: notes(pick.login), status: status, resting: bot.resting,
                        locked: bot.agentStep == nil ? nil : Self.locked)
         } else {
@@ -118,7 +118,11 @@ private struct ModelSheet: View {
             ModelPanel(backend: draft.backend, loginProfile: draft.loginProfile, model: $draft.model, options: $draft.modelOptions,
                        fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }), bot: bot, mode: $draft.mode,
                        compaction: compaction, botSettings: $draft,
-                       seats: model.readySeats(on: draft.login), pickSeat: { draft.setAgent($0) },
+                       seats: model.readySeats(on: draft.login), pickModel: { login, model in
+                           draft.setAgent(login)
+                           draft.model = model.id
+                           draft.modelOptions = model.options
+                       },
                        notes: notes(draft.login), resting: bot.resting)
         }
     }

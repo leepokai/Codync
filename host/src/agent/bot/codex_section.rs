@@ -18,6 +18,10 @@ use tokio::time::error::Elapsed;
 
 const SECTION: &str = "Codync";
 const TIMEOUT: Duration = Duration::from_secs(20);
+#[cfg(not(test))]
+const RETRY_DELAYS: &[Duration] = &[Duration::from_secs(2), Duration::from_secs(5)];
+#[cfg(test)]
+const RETRY_DELAYS: &[Duration] = &[Duration::from_millis(10), Duration::from_millis(20)];
 /// One at a time: two sessions filed at once would each make the section.
 static FILING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -51,8 +55,20 @@ impl Actor {
         let env: Vec<_> = home.into_iter().map(|home| ("CODEX_HOME".to_owned(), home)).collect();
         let hub = self.hub.clone();
         tokio::spawn(async move {
-            let outcome = file_with(move || codex_app::start(&env), &thread, TIMEOUT).await;
-            let mut properties = json!({"outcome": outcome.word()});
+            use std::sync::atomic::{AtomicUsize, Ordering};
+
+            let attempts = Arc::new(AtomicUsize::new(0));
+            let count = attempts.clone();
+            let outcome = file_with(
+                move || {
+                    count.fetch_add(1, Ordering::Relaxed);
+                    codex_app::start(&env)
+                },
+                &thread,
+                TIMEOUT,
+            )
+            .await;
+            let mut properties = json!({"outcome": outcome.word(), "attempts": attempts.load(Ordering::Relaxed)});
             if let Outcome::Failed(step) = outcome {
                 properties["error"] = step.word().into();
             }
@@ -109,23 +125,54 @@ impl Failure {
 }
 
 async fn file_with(
-    start: impl FnOnce() -> Result<Option<Arc<Acp>>> + Send + 'static,
+    start: impl Fn() -> Result<Option<Arc<Acp>>> + Clone + Send + 'static,
     thread: &str,
     timeout: Duration,
 ) -> Outcome {
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        match file_once(start.clone(), thread, timeout).await {
+            Ok(outcome) => return outcome,
+            Err((step, error)) => {
+                if let Some(&delay) = RETRY_DELAYS.get(attempts - 1) {
+                    tracing::debug!(
+                        attempt = attempts,
+                        step = step.word(),
+                        error,
+                        "retrying Codex Codync section filing"
+                    );
+                    tokio::time::sleep(delay).await;
+                    continue;
+                }
+                tracing::warn!(
+                    attempts,
+                    step = step.word(),
+                    error,
+                    "couldn't put the bot's session in Codex's Codync section"
+                );
+                return Outcome::Failed(step);
+            }
+        }
+    }
+}
+
+async fn file_once(
+    start: impl FnOnce() -> Result<Option<Arc<Acp>>> + Send + 'static,
+    thread: &str,
+    timeout: Duration,
+) -> std::result::Result<Outcome, (Failure, String)> {
     let _one_at_a_time = FILING.lock().await;
     let filed = codex_app::session(start, CODEX_CLIENT, timeout, async |client| {
         codex_app::move_to_section(client, thread, SECTION).await
     })
     .await;
     match filed {
-        Ok(Some(true)) => Outcome::Filed,
-        Ok(Some(false) | None) => Outcome::Unsupported,
+        Ok(Some(true)) => Ok(Outcome::Filed),
+        Ok(Some(false) | None) => Ok(Outcome::Unsupported),
         Err(error) => {
             let step = Failure::of(&error);
-            let error = format!("{error:#}");
-            tracing::warn!(step = step.word(), error, "couldn't put the bot's session in Codex's Codync section");
-            Outcome::Failed(step)
+            Err((step, format!("{error:#}")))
         }
     }
 }
@@ -133,19 +180,33 @@ async fn file_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    async fn fixture(mode: &str, timeout: Duration) -> Outcome {
+    fn script_path() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex_sections.py")
+    }
+
+    async fn fixture(mode: &'static str, timeout: Duration) -> Outcome {
+        let outcome = file_with(move || codex_app::fixture(&script_path(), mode)(), "thread-1", timeout).await;
+        codync_agent::acp::stopped().await;
+        outcome
+    }
+
+    async fn fixture_sequence(modes: &'static [&'static str], timeout: Duration) -> (Outcome, usize) {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let seen = calls.clone();
         let outcome = file_with(
-            codex_app::fixture(
-                &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex_sections.py"),
-                mode,
-            ),
+            move || {
+                let idx = seen.fetch_add(1, Ordering::SeqCst);
+                let mode = modes[idx.min(modes.len() - 1)];
+                codex_app::fixture(&script_path(), mode)()
+            },
             "thread-1",
             timeout,
         )
         .await;
         codync_agent::acp::stopped().await;
-        outcome
+        (outcome, calls.load(Ordering::SeqCst))
     }
 
     const PATIENT: Duration = Duration::from_secs(10);
@@ -163,6 +224,19 @@ mod tests {
         assert_eq!(unfiled.due(Some("routine")).as_deref(), Some("routine"));
         assert_eq!(unfiled.due(Some("chat")).as_deref(), Some("chat"));
         assert_eq!(unfiled.due(Some("chat")), None);
+    }
+
+    #[test]
+    fn a_forked_codex_session_is_filed_once_and_reopened_sessions_stay_put() {
+        let mut unfiled = Unfiled::default();
+        unfiled.opened(Adapter::Codex, "main-thread");
+        unfiled.opened(Adapter::Codex, "fork-thread");
+        assert_eq!(unfiled.due(Some("main-thread")).as_deref(), Some("main-thread"));
+        assert_eq!(unfiled.due(Some("fork-thread")).as_deref(), Some("fork-thread"));
+        // Subsequent turns and resumed sessions must not move a thread the user may have placed elsewhere.
+        assert_eq!(unfiled.due(Some("main-thread")), None);
+        assert_eq!(unfiled.due(Some("fork-thread")), None);
+        assert_eq!(unfiled.due(Some("resumed-thread")), None);
     }
 
     #[cfg(unix)]
@@ -205,6 +279,27 @@ mod tests {
     #[tokio::test]
     async fn no_codex_on_the_computer_is_not_a_failure() {
         assert_eq!(file_with(|| Ok(None), "thread-1", PATIENT).await, Outcome::Unsupported);
+    }
+
+    #[tokio::test]
+    async fn a_transient_list_lock_recovers_on_retry() {
+        let (outcome, calls) = fixture_sequence(&["busy", "existing"], PATIENT).await;
+        assert_eq!(outcome, Outcome::Filed);
+        assert_eq!(calls, 2);
+    }
+
+    #[tokio::test]
+    async fn a_transient_unknown_thread_recovers_on_retry() {
+        let (outcome, calls) = fixture_sequence(&["unknown-thread", "unknown-thread", "existing"], PATIENT).await;
+        assert_eq!(outcome, Outcome::Filed);
+        assert_eq!(calls, 3);
+    }
+
+    #[tokio::test]
+    async fn an_unsupported_codex_is_not_retried() {
+        let (outcome, calls) = fixture_sequence(&["old", "existing"], PATIENT).await;
+        assert_eq!(outcome, Outcome::Unsupported);
+        assert_eq!(calls, 1);
     }
 
     #[tokio::test]

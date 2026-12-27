@@ -277,6 +277,30 @@ mod tests {
         json!({"sessionId": "t1", "prompt": [{"type": "text", "text": text}]})
     }
 
+    #[tokio::test]
+    async fn speed_is_sent_on_each_turn_and_standard_clears_fast() {
+        let mut host = Host::open(false, json!({})).await;
+        for (pick, expected) in [
+            (None, "null"),
+            (Some("priority"), r#""priority""#),
+            (None, r#""priority""#),
+            (Some("removed-tier"), "null"),
+            (Some("default"), r#""default""#),
+        ] {
+            if let Some(value) = pick {
+                let options = host
+                    .call(
+                        "session/set_config_option",
+                        json!({"sessionId":"t1","configId":"codex_service_tier","value":value}),
+                    )
+                    .await;
+                assert!(options["configOptions"].is_array());
+            }
+            host.prompt("record speed").await;
+            assert_eq!(std::fs::read_to_string(host.folder.join("speed.json")).unwrap(), expected);
+        }
+    }
+
     #[test]
     fn codync_reads_it_as_codex_with_steering_fork_and_delete() {
         let caps = crate::acp::Capabilities::from_initialize(&initialize(false));

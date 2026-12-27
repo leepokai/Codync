@@ -783,7 +783,7 @@ pub enum Event {
     SettingsUndoPreserved,
     /// The desktop's notch message field lost an IME composition to a stale re-render (#761).
     IslandCompositionReset,
-    /// The desktop's notch card for a finished turn that said nothing left out the bot's older message (#588).
+    /// The desktop's notch card for a finished turn that said nothing left out the chat's older message (#588).
     IslandOldReplyLeftOut,
     /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
     MessageCopied,

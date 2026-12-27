@@ -234,7 +234,7 @@ export type AnalyticsEvent =
   | { event: 'settings_undo_preserved' }
   /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
   | { event: 'island_composition_reset' }
-  /** A bot's turn ended without a message of its own, and the notch's card left out its older one (#588). */
+  /** A bot's turn ended without a message of its own, and the notch's card left out the chat's older one (#588). */
   | { event: 'island_old_reply_left_out' }
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
   | { event: 'message_copied'; part: 'selection' | 'whole' }

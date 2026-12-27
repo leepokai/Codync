@@ -6,6 +6,7 @@ description: Read to find the guide for a job such as building, testing, reviewi
 | When you | Read |
 |---|---|
 | Build, install, restart, run checks, release | [Development](development.md) |
+| Publish a second private iPhone install site | [iOS OTA mirror](ios-ota-mirror.md) |
 | Run Codync Dev beside production, or a worktree's sandbox | [Codync Dev](dev-app.md) |
 | Want faster builds in a new worktree | [Build cache](build-cache.md), [Xcode build cache](xcode-build-cache.md) |
 | Write or refactor code | [Clean code](clean-code.md), [host logging levels](logging.md) |

@@ -789,6 +789,8 @@ pub enum Event {
     MessageCopied,
     /// A row of a desktop text field's right-click menu was picked (#846).
     TextMenuUsed,
+    /// Another agent's models were looked at in a conversation's model panel, and one was picked or not (#1605).
+    AgentBrowsed,
     /// A paste into a terminal of the desktop's ended; `ignored` is #1634, Ctrl+V sent on as a control character.
     TerminalPasted,
     SpellingDictionaryDownload,
@@ -1263,6 +1265,7 @@ impl Event {
             Self::IslandOldReplyLeftOut => "island_old_reply_left_out",
             Self::MessageCopied => "message_copied",
             Self::TextMenuUsed => "text_menu_used",
+            Self::AgentBrowsed => "agent_browsed",
             Self::TerminalPasted => "terminal_pasted",
             Self::SpellingDictionaryDownload => "spelling_dictionary_download",
             Self::ArtifactBoxToggled => "artifact_box_toggled",

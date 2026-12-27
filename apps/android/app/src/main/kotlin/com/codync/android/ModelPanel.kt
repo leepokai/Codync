@@ -138,7 +138,8 @@ private const val NEWEST = 6
         val picked = id.ifEmpty { null }
         if (browsed == null || pickModel == null) return choose(picked, emptyMap())
         // The model it runs, on another login of its agent, keeps its settings.
-        pickModel(browsed, ThreadSetup.Model.of(picked, if (browsed.backend == backend && picked == model) options else emptyMap()))
+        val keeps = browsed.backend == backend && catalog.listValue(model) == id
+        pickModel(browsed, ThreadSetup.Model.of(picked, if (keeps) options else emptyMap()))
         looked = null
         Analytics.capture(AnalyticsEvent.AgentBrowsed(AgentBrowse.Picked))
     }

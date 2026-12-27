@@ -378,7 +378,8 @@ struct ModelPanel: View {
             if let browsed, let pickModel {
                 let picked = id.isEmpty ? nil : id
                 // The model it runs, on another login of its agent, keeps its settings.
-                pickModel(browsed, ThreadSetup.Model(id: picked, options: browsed.backend == backend && picked == model ? options : [:]))
+                let keeps = browsed.backend == backend && AgentModels.listValue(models.catalog, model: model) == id
+                pickModel(browsed, ThreadSetup.Model(id: picked, options: keeps ? options : [:]))
                 looked = nil
                 Analytics.shared.capture(.agentBrowsed(.picked))
                 return

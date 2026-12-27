@@ -62,6 +62,23 @@ class AgentSettingsScreenTest {
         assertEquals(listOf<Pair<Login, String?>>(Login("opencode") to "opencode-model"), picks)
     }
 
+    @Test fun theModelInUseKeepsItsSettingsOnAnotherLoginOfItsAgent() {
+        val picks = mutableListOf<Pair<Login, ThreadSetup.Model>>()
+        val seats = listOf(LoginSeat(Login("codex"), "Codex", "Home"), LoginSeat(Login("codex", "work"), "Codex", "Work"))
+        compose.setContent { Hosted {
+            // The agent's own default, saved by its ID, is the row "Default".
+            ModelPanel(online, store, "codex", null, "default-id", mapOf("effort" to "high"), { _, _ -> error("the running login's model changed") },
+                fast = null, setFast = null, bot = null, seats = seats, pickModel = { login, model -> picks += login to model },
+                load = listing { AgentModels(listOf(AgentModel("default-id", "Default (recommended)"), AgentModel("deep", "Deep model"))) })
+        } }
+        compose.waitUntil { showing("Deep model") }
+        compose.onNodeWithText("Codex · Home").performClick()
+        compose.onNodeWithText("Work", substring = true).performClick()
+        compose.waitUntil { showing("Pick a model to switch to Codex · Work.") }
+        compose.onNodeWithText("Default (recommended)").performClick()
+        assertEquals(listOf(Login("codex", "work") to ThreadSetup.Model(null, mapOf("effort" to "high"))), picks)
+    }
+
     @Test fun aLateCancelledModelDiscoveryCannotReplaceAnotherAgentsCatalog() {
         var backend by mutableStateOf("old")
         val started = AtomicBoolean(false); val returned = AtomicBoolean(false)

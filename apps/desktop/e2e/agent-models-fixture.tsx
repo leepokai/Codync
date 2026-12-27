@@ -28,7 +28,10 @@ const EFFORT: ModelOption = {
 
 const CATALOGS: Record<string, { id: string; name: string; options?: ModelOption[] }[]> = {
   '': [
-    { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', options: [EFFORT] },
+    { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', options: [EFFORT, {
+      id: 'codex_service_tier', name: 'Speed', kind: 'speed', default: 'default',
+      values: [{ id: 'default', name: 'Standard' }, { id: 'priority', name: 'Fast' }],
+    }] },
   ],
   'pro-7': [
     { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
@@ -66,6 +69,7 @@ function botOf(setup: Record<string, unknown>) {
   return normalizeBot({
     id: 'bot-1',
     name: 'Model Refresh Bot',
+    fastModeSupport: 'unsupported',
     backend: 'antigravity',
     loginProfile: null,
     fallbacks: [

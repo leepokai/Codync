@@ -2,14 +2,17 @@
 //! that take part ([`super::writing`]). It is held to what this computer's rules let that one do, and never counts as
 //! typed here: it runs no command and answers no card that waits here, which that computer doesn't show either.
 
+use super::files::{self, Named, Which};
 use super::telling::{shared, told};
 use super::{AGENT, Caller, done, members, read};
 use crate::LockExt;
 use crate::access::stricter;
 use crate::agent::bot::NoticeStyle;
 use crate::analytics::{self, GroupTurned};
+use crate::chat::files::SharedFile;
 use crate::chat::rounds;
 use crate::chat::team::conversation;
+use crate::chat::uploads;
 use crate::hub::Hub;
 use crate::remote_work::requests::visible;
 use crate::store::rounds::Levels;
@@ -48,33 +51,67 @@ struct Posted {
     late: bool,
     #[serde(default)]
     failed: bool,
+    /// Its files, which that computer has, in the message it knows as `waits`.
+    #[serde(default)]
+    files: Vec<Named>,
+    waits: Option<String>,
+    #[serde(default)]
+    voice: bool,
+}
+
+/// What a message brought, now here.
+#[derive(Default)]
+struct Came {
+    attachments: Vec<Value>,
+    files: Vec<SharedFile>,
 }
 
 /// Puts the message in the group: `{message}`, as that computer reads it.
-pub fn post(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
+pub async fn post(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
     let posted: Posted = read(args)?;
     let group = shared(hub, caller, &posted.group).ok_or_else(|| anyhow!("no such group here"))?;
     ensure!((1..=MAX_ID).contains(&posted.id.len()), "a message has an id");
-    ensure!(!posted.text.trim().is_empty(), "empty message");
+    ensure!(!posted.text.trim().is_empty() || !posted.files.is_empty(), "empty message");
     let allowed = members::of(&group, caller).filter(|member| member.state == Invited::Allowed).collect::<Vec<_>>();
     ensure!(!allowed.is_empty(), "no bot of {} takes part in that group yet", caller.computer);
+    let came = match hub.store.with_nonce(&group.id, &posted.id)? {
+        Some(_) => Came::default(),
+        None => brings(hub, caller, &group, &posted).await?,
+    };
     let _one = WRITING.locked();
     let entry = match (hub.store.with_nonce(&group.id, &posted.id)?, &posted.bot) {
         (Some(entry), _) => entry,
-        (None, None) => of_user(hub, caller, &group, &posted)?,
+        (None, None) => of_user(hub, caller, &group, &posted, &came)?,
         (None, Some(bot)) => {
             let member = allowed.into_iter().find(|member| member.bot == *bot);
             let member = member.ok_or_else(|| anyhow!("that bot takes no part in the group"))?;
-            of_bot(hub, &group, member, &posted)?
+            of_bot(hub, &group, member, &posted, &came)?
         }
     };
     Ok(json!({"message": told(hub, &group, caller, &entry)}))
 }
 
+/// Fetches the files of the message from `caller`'s computer.
+async fn brings(hub: &Hub, caller: &Caller, group: &BotConfig, posted: &Posted) -> Result<Came> {
+    ensure!(posted.files.len() <= files::MOST, "a message brings at most {} files", files::MOST);
+    let (Some(message), true) = (&posted.waits, posted.bot.is_some()) else {
+        let root = uploads::root(group);
+        for file in &posted.files {
+            // One of another message here is never written over.
+            ensure!(!hub.store.upload_in_use(&group.id, &file.id, i64::MAX), "that file's id is taken");
+            files::fetch(hub, caller.into(), &group.id, file, Which::Upload(&file.id), &root).await?;
+        }
+        let ids: Vec<&String> = posted.files.iter().map(|file| &file.id).collect();
+        return Ok(Came { attachments: uploads::resolve_all(&root, &ids)?, files: Vec::new() });
+    };
+    let files = files::keep(hub, caller.into(), group, message, &posted.files).await?;
+    Ok(Came { attachments: Vec::new(), files })
+}
+
 /// The user wrote on `caller`'s computer: the group answers it as one written here.
-fn of_user(hub: &Arc<Hub>, caller: &Caller, group: &BotConfig, posted: &Posted) -> Result<Entry> {
+fn of_user(hub: &Arc<Hub>, caller: &Caller, group: &BotConfig, posted: &Posted, came: &Came) -> Result<Entry> {
     let held = lets(hub, caller, group)?;
-    let mut data = json!({"text": posted.text, "clientNonce": posted.id, "attachments": [], "status": "sent",
+    let mut data = json!({"text": posted.text, "clientNonce": posted.id, "attachments": came.attachments, "status": "sent",
         "fromComputer": caller.computer});
     let pasted = posted.pasted.iter().flatten().filter(|pasted| posted.text.contains(*pasted));
     let pasted: Vec<&String> = pasted.collect();
@@ -109,7 +146,7 @@ fn lets(hub: &Hub, caller: &Caller, group: &BotConfig) -> Result<Access> {
 }
 
 /// `member` wrote it, or ended a turn late.
-fn of_bot(hub: &Hub, group: &BotConfig, member: &RemoteMember, posted: &Posted) -> Result<Entry> {
+fn of_bot(hub: &Hub, group: &BotConfig, member: &RemoteMember, posted: &Posted, came: &Came) -> Result<Entry> {
     if posted.late {
         analytics::group_remote_turn(hub, GroupTurned::Late);
     }
@@ -131,6 +168,8 @@ fn of_bot(hub: &Hub, group: &BotConfig, member: &RemoteMember, posted: &Posted) 
         home: None,
         levels: &levels,
         nonce: Some(&posted.id),
+        files: &came.files,
+        voice: posted.voice,
     };
     rounds::post(hub, &post)?;
     hub.store.with_nonce(&group.id, &posted.id)?.ok_or_else(|| anyhow!("couldn't save the message"))

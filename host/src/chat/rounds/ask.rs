@@ -7,6 +7,7 @@
 use super::{Coming, Due, Pages, go, opened_by, settle, wake};
 use crate::access::stricter;
 use crate::analytics::{self, Event};
+use crate::chat::files::SharedFile;
 use crate::chat::group::{across, chats};
 use crate::chat::team::conversation::{self, Side};
 use crate::chat::team::{self, BotReply};
@@ -214,6 +215,9 @@ pub struct Post<'a> {
     pub levels: &'a Levels,
     /// What tells them from the same words sent again, where another computer sent them.
     pub nonce: Option<&'a str>,
+    /// The files that come with them, one spoken (`voice`).
+    pub files: &'a [SharedFile],
+    pub voice: bool,
 }
 
 /// Puts `post` on its page, in the round that is open there or one of its own, which is over at once: everybody there
@@ -226,6 +230,12 @@ pub fn post(hub: &Hub, post: &Post<'_>) -> Result<()> {
     from_chat(&mut data, hub, post.page, None, post.signed.is_some());
     if let Some(nonce) = post.nonce {
         data["clientNonce"] = nonce.into();
+    }
+    if !post.files.is_empty() {
+        data["files"] = json!(post.files);
+    }
+    if post.voice {
+        data["voiceNote"] = true.into();
     }
     let page = conversation::get(&hub.store, post.page).ok_or_else(|| anyhow!("that conversation is gone"))?;
     let home = post.home.map(|home| (home, conversation::capsule(hub, &page, home)));

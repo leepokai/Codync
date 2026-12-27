@@ -77,6 +77,12 @@ Such a message is held to what the owner's access rules let that computer do. It
 
 The result of work a member handed out, and an answer the owner stopped waiting for, come the same way, as messages of the bot's. A turn for another computer hands out work only where the member's rule for the owner is Allow, as everywhere.
 
+### Files and pictures
+
+A file stays where it was sent or shared, and its message names it by an id and a name, never a path. Whoever needs it asks for it in pieces (`group_file`): an app on a member's computer through its host as the user opens it, the owner when a message with files comes from a member's computer, and a member's computer before a turn whose messages have files from the user, up to 100 MB of them. The bot reads those in its own uploads folder, where they stay until it is out of the group; one that couldn't be fetched is named to it as missing.
+
+A file a bot shares with `send_file` in its turn goes to the group as a message of its own, before its answer. A computer hands out only what is in the group, or what waits there to be sent. An artifact's card shows as its text: the page itself opens on the owner.
+
 ## Safety
 
 - The caller is the computer whose key the connection proved, never a name it writes. Every call checks that it is the user's own, and that this group and bot were allowed.
@@ -120,7 +126,7 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 3. **The owner** (built): remote members in the rounds, waiting for them, away and restarts.
 4. **Reading** on a member's computer (built), through the owner.
 5. **Writing** from a member's computer (built), with its queue.
-6. **Files and pictures** in such a group, both ways.
+6. **Files and pictures** in such a group, both ways (built).
 7. **Desktop and terminal UI**.
 8. **iPhone and Android**.
 9. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.

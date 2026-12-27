@@ -21,9 +21,21 @@ const MOST: i64 = 200;
 const LONGEST: Duration = Duration::from_secs(20);
 /// Changes come close together: one answer brings them.
 const SETTLES: Duration = Duration::from_millis(200);
-/// What goes of a message's data. The rest is this computer's: where files are, what a card is about.
-const SAID: [&str; 8] =
-    ["fromComputer", "text", "final", "style", "reactions", "clientNonce", level::FIELD, level::CARRIED];
+/// What goes of a message's data. A file goes by its id and name, and is asked for by those
+/// ([`super::files`]). The rest is this computer's: where files are, what a card is about.
+const SAID: [&str; 11] = [
+    "fromComputer",
+    "text",
+    "attachments",
+    "files",
+    "voiceNote",
+    "final",
+    "style",
+    "reactions",
+    "clientNonce",
+    level::FIELD,
+    level::CARRIED,
+];
 /// What makes an entry a card, an aside or a link into a chat here.
 const CARDS: [&str; 6] = ["action", "decision", "connectionRequest", "conversation", "groupTask", "side"];
 

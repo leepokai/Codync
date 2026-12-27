@@ -14,19 +14,19 @@ use serde_json::{Value, json};
 
 impl Two {
     /// The desk's row, once the desk reads the group.
-    async fn reading(&self) -> String {
+    pub async fn reading(&self) -> String {
         let row = rows(&self.desk.store).unwrap().pop().expect("the group's row").id;
         until("reading", || reading::is_here(&self.desk, &row).then_some(())).await;
         row
     }
 
     /// A call of the desk's app.
-    async fn app(&self, method: &str, args: Value) -> anyhow::Result<Value> {
+    pub async fn app(&self, method: &str, args: Value) -> anyhow::Result<Value> {
         crate::api::dispatch(&self.desk, &From::Local, method, args).await
     }
 
     /// What the group has on the laptop that says `text`.
-    fn said(&self, text: &str) -> Vec<Entry> {
+    pub fn said(&self, text: &str) -> Vec<Entry> {
         let all = self.laptop.store.history(&self.group, i64::MAX, 50).unwrap();
         all.into_iter().filter(|e| e.data["text"].as_str().is_some_and(|said| said.contains(text))).collect()
     }

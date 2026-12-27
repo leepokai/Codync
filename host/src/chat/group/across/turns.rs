@@ -3,6 +3,7 @@
 //! the user goes as it does there, also over a restart. The owner names each turn, so asking for one again starts
 //! nothing twice, and then asks how it stands ([`wait`]).
 
+use super::files::{self, Which};
 use super::prompt::Wanted;
 use super::{About, Caller, allowed, done, joining, read, rule, side_id};
 use crate::LockExt;
@@ -14,11 +15,13 @@ use crate::chat::team::conversation::{self, Side};
 use crate::chat::team::{limit, runs};
 use crate::hub::{BotStatus, Hub};
 use crate::store::rounds::{Back, Lead, Levels, Question, Reason, State, Via};
+use crate::store::{BotConfig, GroupOwner};
 use anyhow::{Result, anyhow, ensure};
 use codync_network::Access;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -42,6 +45,8 @@ pub struct Turns {
     last: Mutex<HashMap<String, VecDeque<Instant>>>,
     /// Those whose owner was told how they ended.
     told: Mutex<HashSet<String>>,
+    /// Those whose files are on their way here, before they begin.
+    fetching: Mutex<HashSet<String>>,
 }
 
 impl Turns {
@@ -108,7 +113,7 @@ struct Named {
 }
 
 /// Gives the bot its turn: `{taken}`, or `{limited}` where the group had its turns for now.
-pub fn turn(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
+pub fn turn(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
     let served = take(hub, caller, args);
     let outcome = served.as_ref().copied().unwrap_or(Served::Refused);
     analytics::group_remote_turn_served(hub, outcome);
@@ -118,12 +123,15 @@ pub fn turn(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
     })
 }
 
-fn take(hub: &Hub, caller: &Caller, args: &Value) -> Result<Served> {
+fn take(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Served> {
     let Asked { about, id, level, hops, at, wanted } = read(args)?;
     let (row, bot) = allowed(hub, caller, &about)?;
     ensure!((1..=MAX_ID).contains(&id.len()) && wanted.asks_something(), "a turn has an id and something to answer");
     if let Some(question) = hub.store.question(&id)? {
         ensure!(is_of(&question, &row.id, &bot.id), "that turn's id is taken");
+        return Ok(Served::Taken);
+    }
+    if hub.group_turns.fetching.locked().contains(&id) {
         return Ok(Served::Taken);
     }
     // What the network calls that computer now, by which the rules name it.
@@ -135,33 +143,86 @@ fn take(hub: &Hub, caller: &Caller, args: &Value) -> Result<Served> {
     if !hub.group_turns.takes(&row.id, Instant::now()) {
         return Ok(Served::Limited);
     }
-    // interface-text-ok: a name; a conversation shows its two parts (`peer`) in the app's words
-    let name = format!("{} on {}", row.name, owner.computer);
-    let (side, rule) = (side_id(&row.id), rule(&owner));
-    let group = Side::Peer { id: &side, name: &name, rule: &rule };
-    let page = conversation::between(hub, &bot, group)?;
-    let ask = Ask {
-        id: &id,
-        page: &page.id,
-        from: group,
-        to: Side::Bot(&bot),
-        name: &bot.name,
-        // What is said in the group is the owner's to keep: the page only says that it is this bot's turn.
-        text: &format!("@{}", bot.name),
-        via: Via::ToBot,
-        lead: Some(Lead::Words { prompt: wanted.prompt(&bot.name, &row.name, &side, &owner.computer, held) }),
-        back: Back::Group { row: row.id.clone(), after: at },
-        signed: None,
-        place: None,
-        serves: None,
-        hops,
-        levels: Levels::of_others(level),
-        waiter: None,
-        letter: None,
-        cap: None,
-    };
-    rounds::ask(hub, &ask)?;
+    let root = files::for_bot(&bot, &row.id);
+    let missing = wanted.missing(&root);
+    let turn = Turn { row, bot, owner, id, level, held, hops, at, wanted, root };
+    if missing.is_empty() {
+        turn.begins(hub)?;
+        return Ok(Served::Taken);
+    }
+    // Its owner waits for a turn, not for this call.
+    hub.group_turns.fetching.locked().insert(turn.id.clone());
+    let hub = hub.clone();
+    tokio::spawn(async move {
+        for file in missing {
+            let which = Which::Upload(&file.id);
+            let came = files::fetch(&hub, (&turn.owner).into(), &turn.owner.group, &file, which, &turn.root).await;
+            if let Err(error) = came {
+                // The prompt says that it isn't here.
+                tracing::warn!(error = format!("{error:#}"), "couldn't fetch a file of a group elsewhere");
+            }
+        }
+        // Stopped meanwhile.
+        if !hub.group_turns.fetching.locked().contains(&turn.id) {
+            return;
+        }
+        let begun = turn.begins(&hub);
+        hub.group_turns.fetching.locked().remove(&turn.id);
+        if let Err(error) = begun {
+            crate::analytics::errors::host_error!(&hub, "couldn't begin a turn of a group elsewhere", error: &error);
+        }
+    });
     Ok(Served::Taken)
+}
+
+/// A turn this computer took, once its files are here.
+struct Turn {
+    row: BotConfig,
+    bot: BotConfig,
+    owner: GroupOwner,
+    id: String,
+    /// What the owner's round is held to, and what the turn is, with the rules here.
+    level: Access,
+    held: Access,
+    hops: u8,
+    at: i64,
+    wanted: Wanted,
+    root: PathBuf,
+}
+
+impl Turn {
+    fn begins(&self, hub: &Hub) -> Result<()> {
+        let Self { row, bot, owner, id, level, held, hops, at, wanted, root } = self;
+        // interface-text-ok: a name; a conversation shows its two parts (`peer`) in the app's words
+        let name = format!("{} on {}", row.name, owner.computer);
+        let (side, rule) = (side_id(&row.id), rule(owner));
+        let group = Side::Peer { id: &side, name: &name, rule: &rule };
+        let page = conversation::between(hub, bot, group)?;
+        let ask = Ask {
+            id,
+            page: &page.id,
+            from: group,
+            to: Side::Bot(bot),
+            name: &bot.name,
+            // What is said in the group is the owner's to keep: the page only says that it is this bot's turn.
+            text: &format!("@{}", bot.name),
+            via: Via::ToBot,
+            lead: Some(Lead::Words {
+                prompt: wanted.prompt(&bot.name, &row.name, &side, &owner.computer, *held, root),
+            }),
+            back: Back::Group { row: row.id.clone(), after: *at },
+            signed: None,
+            place: None,
+            serves: None,
+            hops: *hops,
+            levels: Levels::of_others(*level),
+            waiter: None,
+            letter: None,
+            cap: None,
+        };
+        rounds::ask(hub, &ask)?;
+        Ok(())
+    }
 }
 
 /// Whether `question` is a turn of `bot` in the group whose row is `row`.
@@ -169,11 +230,18 @@ fn is_of(question: &Question, row: &str, bot: &str) -> bool {
     matches!(&question.back, Back::Group { row: of, .. } if of == row) && question.recipient == bot
 }
 
-/// The turn a call names, of the caller's group and the bot it names.
-fn named(hub: &Hub, caller: &Caller, named: &Named) -> Result<Question> {
+/// The turn a call names, of the caller's group and the bot it names. None: its files are on their way.
+fn named(hub: &Hub, caller: &Caller, named: &Named) -> Result<Option<Question>> {
     let (row, bot) = allowed(hub, caller, &named.about)?;
+    // Before the question, which is there by the time this isn't.
+    let fetching = hub.group_turns.fetching.locked().contains(&named.id);
     let question = hub.store.question(&named.id)?.filter(|question| is_of(question, &row.id, &bot.id));
-    question.ok_or_else(|| anyhow!("no such turn here"))
+    ensure!(fetching || question.is_some(), "no such turn here");
+    Ok(question)
+}
+
+fn working(activity: &str, needs_you: bool) -> Value {
+    json!({"state": "working", "activity": activity, "needsYou": needs_you})
 }
 
 /// How a turn stands, once that is different from what the owner has `seen`, or after a while.
@@ -183,9 +251,9 @@ pub async fn wait(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value
     loop {
         // Read again each time: the user may take the bot out meanwhile.
         let question = named(hub, caller, &asked)?;
-        let now = stands(hub, &question)?;
+        let now = question.as_ref().map_or_else(|| Ok(working("", false)), |question| stands(hub, question))?;
         if now != asked.seen || Instant::now() >= until {
-            if !question.waits() {
+            if let Some(question) = question.filter(|_| now["state"] == "ended") {
                 hub.group_turns.told.locked().insert(question.id);
             }
             return Ok(now);
@@ -201,8 +269,10 @@ fn stands(hub: &Hub, question: &Question) -> Result<Value> {
         Progress::Turn => {
             let runtime = hub.runtime(&chats::id(&question.page, &question.recipient));
             let waits = runtime.status == BotStatus::NeedsYou;
-            json!({"state": "working", "activity": runtime.activity, "needsYou": waits})
+            working(&runtime.activity, waits)
         }
+        // The group has what it shared before it has its answer.
+        _ if is_sharing(hub, question) => working("", false),
         Progress::UnderWay => {
             let said = question.under_way.as_ref().and_then(|so_far| so_far.said.as_deref());
             json!({"state": "underWay", "text": said, "level": question.level()})
@@ -243,10 +313,17 @@ pub fn over(hub: &Hub, question: &Question, now: i64) {
     rounds::heard(hub, &question.id);
 }
 
+fn is_sharing(hub: &Hub, question: &Question) -> bool {
+    matches!(&question.back, Back::Group { row, .. } if super::writing::is_sharing(hub, row, &question.recipient))
+}
+
 /// The user stopped the group: what the bot does for it ends, as a Stop on its page ends it.
 pub fn stop(hub: &Hub, caller: &Caller, args: &Value) -> Result<Value> {
-    let question = named(hub, caller, &read(args)?)?;
-    rounds::stop(hub, &question.page);
+    let asked: Named = read(args)?;
+    match named(hub, caller, &asked)? {
+        Some(question) => rounds::stop(hub, &question.page),
+        None => drop(hub.group_turns.fetching.locked().remove(&asked.id)),
+    }
     Ok(done())
 }
 

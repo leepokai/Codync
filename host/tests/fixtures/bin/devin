@@ -110,11 +110,19 @@ def acp():
             if "[fail]" in said:
                 send({"id": rid, "error": {"code": -32603, "message": "The Devin stand-in failed, as asked."}})
                 continue
+            signed_in = LOGIN and os.path.isfile(LOGIN)
+            if "[needs sign-in]" in said and not signed_in:
+                send({"id": rid, "error": {"code": -32000, "message": "Authentication required"}})
+                continue
+            if "[limit]" in said:
+                send({"id": rid, "error": {"code": -32603, "message": "You've hit your limit. Resets in 1h.",
+                                           "data": {"errorKind": "rate_limit"}}})
+                continue
             if "[slow]" in said:
                 time.sleep(30)
             if "[ask]" in said:
                 ask()
-            state = "signed in" if LOGIN and os.path.isfile(LOGIN) else "signed out"
+            state = "signed in" if signed_in else "signed out"
             text = f"Devin stand-in on {PROFILE or 'the default login'}, {state}"
             if config:
                 text += f", {config['model']} at {config['effort']} effort"

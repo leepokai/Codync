@@ -368,7 +368,7 @@ impl App {
             KeyCode::Char('p') if self.bot().is_some_and(|b| b.conversation) => self.leave_to_chat(),
             // A conversation of two bots can't be deleted or made the lead from here.
             KeyCode::Char('*' | 'x') if self.bot().is_some_and(|b| b.conversation) => {}
-            KeyCode::Char('*') => self.make_lead(),
+            KeyCode::Char('*') => self.toggle_lead(),
             KeyCode::Char('x') => {
                 // An older host keeps its lead.
                 let kept = self.bot().is_some_and(|b| b.lead) && !self.lead_choice_supported();

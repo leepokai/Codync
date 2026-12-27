@@ -365,6 +365,11 @@ export class FakeHost {
         for (const bot of this.bots.values()) if (bot.lead !== (bot.id === lead)) this.emitBot(Object.assign(bot, { lead: bot.id === lead }))
         return {}
       }
+      case 'removeLead': {
+        const bot = this.bots.get(str('botId'))
+        if (bot?.lead) this.emitBot(Object.assign(bot, { lead: false }))
+        return {}
+      }
       case 'setProjectSettings': {
         const bot = this.bots.get(str('botId'))
         const settings = bot?.projectSettings

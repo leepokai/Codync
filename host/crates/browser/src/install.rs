@@ -123,8 +123,8 @@ fn programs(folder: &Path, platform: &Platform) -> Installed {
 
 /// The browser under `root`, when this version is there.
 pub fn installed(root: &Path) -> Option<Installed> {
-    let folder = folder(root);
-    folder.join(DONE).is_file().then(|| platform().map(|platform| programs(&folder, platform))).flatten()
+    let (folder, platform) = (folder(root), platform()?);
+    folder.join(DONE).is_file().then(|| programs(&folder, platform))
 }
 
 /// Downloads the browser into `root` unless it is there. `progress` gets how much of the downloads has arrived, in
@@ -138,10 +138,9 @@ pub async fn install(root: &Path, http: &reqwest::Client, progress: impl Fn(u8))
     let platform = platform().ok_or(Failed(Failure::Unsupported))?;
     let stage = root.join(format!(".staging-{}", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&stage).await.map_err(|e| disk(e, Failure::Unpack))?;
-    let filled = fill(&stage, platform, http, &progress).await;
-    let placed = match filled {
+    let placed = match fill(&stage, platform, http, &progress).await {
         Ok(()) => place(&stage, &folder(root)).await,
-        Err(error) => Err(error),
+        failed => failed,
     };
     let _ = tokio::fs::remove_dir_all(&stage).await;
     placed?;
@@ -187,7 +186,7 @@ async fn download(asset: &Asset, to: &Path, http: &reqwest::Client, progress: &i
     if same { Ok(()) } else { Err(Failed(Failure::Checksum).into()) }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
         let _ = write!(s, "{b:02x}");

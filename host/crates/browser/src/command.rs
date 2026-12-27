@@ -50,13 +50,14 @@ impl Session {
             "idleTimeout": IDLE_MS,
             "noWebmcp": true,
         });
-        write_private(&session.config(), &serde_json::to_vec(&config)?).await?;
+        write_private(&session.file("json"), &serde_json::to_vec(&config)?).await?;
         session.close_stream().await?;
         Ok(session)
     }
 
-    fn config(&self) -> PathBuf {
-        self.folder.join(format!("{}.json", self.name))
+    /// One of its files, which agent-browser names after the session.
+    fn file(&self, extension: &str) -> PathBuf {
+        self.folder.join(format!("{}.{extension}", self.name))
     }
 
     /// Runs `commands` one after another, stopping at the first that fails. They go in through standard input, so
@@ -77,7 +78,7 @@ impl Session {
 
     /// Ends the session's daemon.
     pub async fn close(&self) {
-        if self.folder.join(format!("{}.pid", self.name)).exists()
+        if self.file("pid").exists()
             && let Err(e) = self.output(&["close", "--json"], b"", SETUP).await
         {
             tracing::warn!("browser: a session didn't close: {e:#}");
@@ -94,7 +95,7 @@ impl Session {
 
     /// agent-browser writes its stream's port here while it is open: a port that takes commands without a password.
     fn streams(&self) -> bool {
-        self.folder.join(format!("{}.stream", self.name)).exists()
+        self.file("stream").exists()
     }
 
     async fn close_stream(&self) -> Result<()> {
@@ -125,7 +126,7 @@ impl Session {
     fn environment(&self) -> Vec<(&'static str, std::ffi::OsString)> {
         let folder = self.folder.as_os_str().to_owned();
         let mut environment = vec![
-            ("AGENT_BROWSER_CONFIG", self.config().into_os_string()),
+            ("AGENT_BROWSER_CONFIG", self.file("json").into_os_string()),
             ("AGENT_BROWSER_SOCKET_DIR", folder.clone()),
             ("AGENT_BROWSER_NO_VERSION_CHECK", "1".into()),
             ("HOME", folder.clone()),

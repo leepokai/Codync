@@ -2,8 +2,8 @@
 //! secret, gets a browser session of its own (`Target.attachToBrowserTarget`), sees only that session's messages and the
 //! tabs it opened, and may ask only what [`rules`] allow. The host asks through [`Switchboard::call`], without those rules.
 
-use crate::LockExt;
-use crate::rules;
+use crate::install::hex;
+use crate::{LockExt, rules};
 use anyhow::{Context, Result, anyhow};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -52,7 +52,7 @@ struct Envelope<'a> {
     error: Option<&'a RawValue>,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Sent<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -75,7 +75,6 @@ enum Asked {
 }
 
 /// Answers read on their way to the client.
-#[derive(Clone, Copy, PartialEq)]
 enum About {
     NewTab,
     Tabs,
@@ -134,13 +133,9 @@ impl Switchboard {
 
     /// A new address for one client, whose uploads come from the folder `uploads`. Whoever knows it can use the browser.
     pub fn address(&self, uploads: PathBuf) -> Result<String> {
-        use std::fmt::Write as _;
         let mut secret = [0u8; 32];
         getrandom::fill(&mut secret).map_err(|e| anyhow!("no random numbers: {e}"))?;
-        let mut path = String::from("/");
-        for byte in secret {
-            let _ = write!(path, "{byte:02x}");
-        }
+        let path = format!("/{}", hex(&secret));
         let address = format!("ws://127.0.0.1:{}{path}", self.port);
         self.state().addresses.insert(path, uploads);
         Ok(address)
@@ -178,8 +173,7 @@ impl Switchboard {
             method: Some(method),
             session_id: session,
             params: Some(&params),
-            result: None,
-            error: None,
+            ..Sent::default()
         });
         if *self.gone.borrow() {
             self.state().asked.remove(&id);
@@ -205,7 +199,7 @@ impl Switchboard {
 
     fn send(&self, message: &Sent<'_>) {
         // The writer ends only with Chrome, which `gone` tells.
-        let _ = self.writes.send(serde_json::to_string(message).expect("a message is plain JSON"));
+        let _ = self.writes.send(text(message));
     }
 
     /// One message of Chrome: an answer goes to who asked, an event to whose session it is.
@@ -251,7 +245,7 @@ impl Switchboard {
                     refusal(id, session, HELD)
                 } else {
                     let (result, error) = (tabs.as_deref().or(heard.result), heard.error);
-                    text(&Sent { id: Some(id), method: None, session_id: session, params: None, result, error })
+                    text(&Sent { id: Some(id), session_id: session, result, error, ..Sent::default() })
                 };
                 state.tell(client, message);
             }
@@ -283,14 +277,7 @@ impl Switchboard {
             return;
         }
         let session = state.clients.get(&client).filter(|c| c.root != session).map(|_| session);
-        let message = text(&Sent {
-            id: None,
-            method: Some(event),
-            session_id: session,
-            params: heard.params,
-            result: None,
-            error: None,
-        });
+        let message = text(&Sent { method: Some(event), session_id: session, params: heard.params, ..Sent::default() });
         state.tell(client, message);
     }
 
@@ -338,11 +325,9 @@ impl Switchboard {
                 && let Some(tab) = field(params, "targetId")
                 && state.tabs.get(&tab) != Some(path)
             {
-                drop(state);
                 return refuse("No target with given id found");
             }
             if state.sessions.get(&to) != Some(&client) {
-                drop(state);
                 return refuse("Session with given id not found.");
             }
             state.asked.insert(ours, Asked::Client { client, id, while_held, about });
@@ -353,8 +338,7 @@ impl Switchboard {
             method: Some(method),
             session_id: Some(&to),
             params: checked.as_deref().or(asked.params),
-            result: None,
-            error: None,
+            ..Sent::default()
         });
         None
     }
@@ -434,8 +418,8 @@ impl State {
             opener_id: Option<String>,
         }
         #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase", untagged)]
-        enum About {
+        #[serde(untagged)]
+        enum Told {
             #[serde(rename_all = "camelCase")]
             Info {
                 target_info: Tab,
@@ -443,7 +427,7 @@ impl State {
             Gone(Tab),
         }
         let Some(path) = self.clients.get(&client).map(|c| &c.path) else { return false };
-        let Ok(About::Info { target_info: tab } | About::Gone(tab)) = serde_json::from_str(params.get()) else {
+        let Ok(Told::Info { target_info: tab } | Told::Gone(tab)) = serde_json::from_str(params.get()) else {
             return false;
         };
         if tab.opener_id.as_ref().and_then(|opener| self.tabs.get(opener)) == Some(path) {

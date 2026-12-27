@@ -29,6 +29,7 @@ class AnalyticsTest {
         assertEquals("""{"notifications":"allowed"}""", json(AnalyticsEvent.AppOpened(NotificationAccess.Allowed, null)))
         assertEquals("""{"level":"needed"}""", json(AnalyticsEvent.NotificationLevelSet(com.codync.android.core.NotificationLevel.Needed)))
         assertEquals("""{"setting":"live_activities","on":false}""", json(AnalyticsEvent.SettingChanged(PhoneSetting.LiveActivities, false)))
+        assertEquals("""{"answer":"cancel"}""", json(AnalyticsEvent.PairingLinkAnswered(PairingLinkAnswer.Cancel)))
         assertEquals("""{"via":"link","computer":"fbfcd4f4fe9f876c"}""", json(AnalyticsEvent.ComputerPaired(PairedVia.Link, "tZ1WMzsVltt-fj7mUDwZsg")))
         assertEquals("{}", json(AnalyticsEvent.SignedOut))
         assertEquals("""{"reason":"declined"}""", json(AnalyticsEvent.AddToAccountFailed(AddToAccountFailure.Declined)))

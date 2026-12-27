@@ -62,6 +62,9 @@ struct RootView: View {
             if !empty { completeOnboarding(via: startedCloud ? .cloud : accounts.approvedAccess.isEmpty ? .paired : .account) }
         }
         .notice("Something went wrong", isPresented: errorShown, message: errorMessage)
+        .notice(pairingLinkTitle, isPresented: pairingLinkShown, message: pairingLinkMessage, onCancel: { app.answerPairingLink(.cancel) }) {
+            [DialogAction("Pair") { app.answerPairingLink(.pair) }]
+        }
         .codyncOverlay(isPresented: Binding(get: { screenTarget.wrappedValue != nil }, set: { if !$0 { screenTarget.wrappedValue = nil } })) { close in
             if let target = screenTarget.wrappedValue, let store = accounts.store(for: target.computerId) {
                 ScreenView(watching: target.request.watching, close: close)
@@ -252,6 +255,19 @@ struct RootView: View {
             accounts.lastError = nil
             for computer in accounts.computers { accounts.store(for: computer.id)?.lastError = nil }
         })
+    }
+
+    // MARK: a pairing link opened from outside the app
+
+    /// Only the answer ends it: the system clears `isPresented` before it runs the button that was tapped.
+    private var pairingLinkShown: Binding<Bool> { Binding(get: { accounts.pairingLink != nil }, set: { _ in }) }
+
+    private var pairingLinkTitle: String {
+        L10n.fill(L10n.tr("Pair with {name}?"), ["name": accounts.pairingLink?.shownName ?? ""])
+    }
+
+    private var pairingLinkMessage: String? {
+        accounts.pairingLink.map { L10n.fill(L10n.tr("A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer."), ["address": $0.places]) }
     }
 
     private struct ScreenTarget: Identifiable {

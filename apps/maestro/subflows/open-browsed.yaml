@@ -1,0 +1,25 @@
+# Opens the model panel of the chat or thread (WHERE) and picks the login under ROW in its agent menu (FROM: the agent
+# the title reads): its models show, with HINT under them.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      true: ${WHERE == 'chat'}
+    commands:
+      - tapOn: "Model"
+- runFlow:
+    when:
+      true: ${WHERE == 'thread'}
+    commands:
+      - tapOn:
+          id: "thread-model"
+- runFlow: model-panel-shown.yaml
+- runFlow:
+    file: model-panel-agents.yaml
+    env:
+      AGENT: ${FROM}
+- waitForAnimationToEnd
+- tapOn: ${ROW}
+- extendedWaitUntil:
+    visible: ${HINT}
+    timeout: 10000

@@ -433,6 +433,7 @@
   "Manage computers": "コンピュータの管理",
   "Model": "モデル",
   "This agent doesn't advertise a model list. Leave Default or enter a model ID.": "このエージェントはモデル リストを宣伝しません。デフォルトのままにするか、モデル ID を入力します。",
+  "Pick a model to switch to {name}.": "モデルを選ぶと {name} に切り替わります。",
   "Changing the model starts a new agent session. Chat history is kept.": "モデルを変更すると、新しいエージェント セッションが開始されます。チャット履歴は保存されます。",
   "Loading available models": "利用可能なモデルをロードしています",
   "Notes": "メモ",
@@ -4413,5 +4414,7 @@
   "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd では最初に $5 分を利用でき、支払い方法を追加するとさらに $25 分もらえます。マシンは bot が何もしていない間スリープし、メッセージを送ると復帰します。",
   "A summary still left about {left} tokens in this conversation, too close to the {chosen} set in “Summarize long chats”. From the next message on, it is summarized at {raised} instead.": "要約後もこの会話には約 {left} トークンが残り、「長いチャットを要約」で設定した {chosen} に近すぎます。次のメッセージからは {raised} で要約します。",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "この会話は要約のたびにすぐまたいっぱいになりました。「長いチャットを要約」で設定した {chosen} では小さすぎます。今後は {raised} で要約します。続けるにはメッセージを送ってください。",
-  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "この会話は要約のたびにすぐまたいっぱいになりました。「長いチャットを要約」で設定した {chosen} では小さすぎます。もっと大きいサイズか「自動」を選んでください。"
+  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "この会話は要約のたびにすぐまたいっぱいになりました。「長いチャットを要約」で設定した {chosen} では小さすぎます。もっと大きいサイズか「自動」を選んでください。",
+  "Pair with {name}?": "{name} とペアリングしますか？",
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "アプリの外で開いたリンクまたはコードが、このスマートフォンとこのコンピューター（{address}）のペアリングを求めています。自分のコンピューターのものである場合だけペアリングしてください。"
 }

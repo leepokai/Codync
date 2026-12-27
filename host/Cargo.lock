@@ -1188,7 +1188,7 @@ dependencies = [
 
 [[package]]
 name = "codync-network"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1206,7 +1206,7 @@ dependencies = [
 
 [[package]]
 name = "codync-sandbox"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "landlock",
  "libc",

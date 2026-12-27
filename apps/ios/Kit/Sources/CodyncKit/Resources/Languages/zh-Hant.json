@@ -433,6 +433,7 @@
   "Manage computers": "管理電腦",
   "Model": "模型",
   "This agent doesn't advertise a model list. Leave Default or enter a model ID.": "這個 agent 沒有提供模型列表。留著「預設」，或自己填一個模型 ID。",
+  "Pick a model to switch to {name}.": "選一個模型，就會切換到 {name}。",
   "Changing the model starts a new agent session. Chat history is kept.": "更換模型會新開一個 agent 會話。聊天記錄會保留。",
   "Loading available models": "正在載入可用模型",
   "Notes": "筆記",
@@ -4413,5 +4414,7 @@
   "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd 一開始送你 $5 的用量，加入付款方式後再送 $25。bot 閒著時機器會進入睡眠，傳訊息時會再喚醒。",
   "A summary still left about {left} tokens in this conversation, too close to the {chosen} set in “Summarize long chats”. From the next message on, it is summarized at {raised} instead.": "壓縮後，這個對話仍有約 {left} 個 token，太接近「壓縮對話」裡設定的 {chosen}。從下一則訊息起，改為到 {raised} 時才壓縮。",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "這個對話每次壓縮後馬上又滿了：「壓縮對話」裡設定的 {chosen} 對它來說太小。從現在起改為到 {raised} 時才壓縮。傳送一則訊息即可繼續。",
-  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "這個對話每次壓縮後馬上又滿了：「壓縮對話」裡設定的 {chosen} 對它來說太小。請選擇更大的大小，或「自動」。"
+  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "這個對話每次壓縮後馬上又滿了：「壓縮對話」裡設定的 {chosen} 對它來說太小。請選擇更大的大小，或「自動」。",
+  "Pair with {name}?": "與 {name} 配對？",
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "在 App 外開啟的連結或配對碼，要讓這支手機與這臺電腦（{address}）配對。只有來自你自己的電腦時才配對。"
 }

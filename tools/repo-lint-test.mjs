@@ -410,6 +410,14 @@ try {
     git('rm', '-q', '--cached', file)
     rmSync(join(repo, file))
   }
+  // PowerShell with an encoded command, in what users install only.
+  const encoded = `run('powershell', ['-Encoded${'Command'}', script])\n`
+  write('docs/x.ts', encoded)
+  check(!names().includes('encoded-powershell'), `lets other files name it: ${names()}`)
+  rmSync(join(repo, 'docs/x.ts'))
+  write('apps/desktop/src/main/x.ts', encoded)
+  check(names().includes('encoded-powershell'), `flags an encoded PowerShell command: ${names()}`)
+  rmSync(join(repo, 'apps/desktop/src/main/x.ts'))
   // Images and videos: only in the asset folders of media-policy.json, under its size limit.
   write('docs/shot.png', 'x')
   check(names().includes('committed-media'), `flags a screenshot: ${names()}`)

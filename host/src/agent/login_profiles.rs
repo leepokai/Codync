@@ -424,7 +424,7 @@ pub fn note_signed_in(store: &Store, id: &str, signed_in: bool) -> bool {
     if signed_in {
         backends::clear_prompt_refused(id);
     } else {
-        backends::note_prompt_refused(id);
+        backends::note_prompt_refused(id, &[]);
     }
     change(store, |profiles| {
         let account = &mut found(profiles, id)?.account;
@@ -475,7 +475,7 @@ pub async fn check(store: &Store, id: &str) -> Result<Profile> {
         Kind::Account => account::state(&profile.account).await?,
     };
     // A check can still say signed in after a prompt was refused for auth (a revoked token, a dead key).
-    let signed_in = backends::apply_prompt_refusal(id, said);
+    let signed_in = backends::apply_prompt_refusal(id, said, &[]).await;
     change(store, |profiles| {
         let profile = found(profiles, id)?;
         // A check that couldn't tell keeps what the last one found.

@@ -336,10 +336,24 @@ extension BotStore {
 
     /// Makes `bot` the lead, in place of the one before; a refusal gives the star back.
     public func setLead(_ bot: Bot) {
-        let before = bots.values.first(where: \.lead)?.id
+        showLead(bot.id) { try await $0.setLead(bot.id) }
+    }
+
+    /// Takes the role from `bot`, leaving the computer without a lead; a refusal gives the star back. A lead another app
+    /// picked meanwhile keeps its star, as on the host.
+    public func removeLead(_ bot: Bot) {
+        showLead(leadID == bot.id ? nil : leadID) { try await $0.removeLead(bot.id) }
+    }
+
+    private var leadID: String? { bots.values.first(where: \.lead)?.id }
+
+    /// Shows `lead` with the star at once while the host is told; a refusal shows the one before again, unless another
+    /// app's pick came in since.
+    private func showLead(_ lead: String?, _ tell: @escaping @MainActor (HostClient) async throws -> Void) {
+        let before = leadID
         let show = { (lead: String?) in for id in self.bots.keys { self.bots[id]?.lead = id == lead } }
-        show(bot.id)
-        Task { await attempt(replay: true, undo: { show(before) }) { try await $0.setLead(bot.id) } }
+        show(lead)
+        Task { await attempt(replay: true, undo: { if self.leadID == lead { show(before) } }, tell) }
     }
 
     /// Turns the bot's use of its default project's agent settings on or off from its settings; a refusal turns the

@@ -291,6 +291,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   earlier one's messages, sent first, and every notice of them follows the one resend. A
   rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages (or,
   for a wait for a time, none of its notices) remain, and goes out without the removed ones otherwise. No push.
+  A sign-in may send it [before its time](agent-fallback/resend-sign-in.md).
   Only otherwise do the turn's messages wait on the sign-in card of the first agent it left signed out (the last one's
   when none), going out again once that agent is signed in: credits or an agent that won't start need the user too.
   The same goes for a turn that moved down the chain and stopped on an agent that needs a sign-in with no category to

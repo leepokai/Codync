@@ -356,12 +356,16 @@ pub fn model_fell_back(hub: &Hub, agent: &str, from: &str, to: &str) {
 
 /// `resend`: a turn every agent of the chain rested for, as it waits for the first to recover: `scheduled` (it
 /// waits; `pastSignIn` when it stopped on a fallback that needs a sign-in and waits for an agent above it instead),
-/// `sent` or `cancelled`.
+/// `sent` (`signIn` when a sign-in sent it before its time, with `stillResting`, a failure, when every agent of its
+/// chain rests all the same) or `cancelled`.
 pub fn resend(hub: &Hub, state: Resend) {
     let p = match state {
         Resend::Scheduled { past_sign_in: true } => json!({"outcome": "scheduled", "pastSignIn": true}),
         Resend::Scheduled { past_sign_in: false } => json!({"outcome": "scheduled"}),
         Resend::Sent => json!({"outcome": "sent"}),
+        Resend::SentOnSignIn { still_resting } => {
+            json!({"outcome": "sent", "signIn": true, "stillResting": still_resting})
+        }
         Resend::Cancelled => json!({"outcome": "cancelled"}),
         Resend::ResumedToo => json!({"outcome": "resumed_too"}),
     };
@@ -375,7 +379,13 @@ pub enum Resend {
     Scheduled {
         past_sign_in: bool,
     },
+    /// Its time came.
     Sent,
+    /// A sign-in it needed sent it before its time. `still_resting`, a failure: every agent of its chain rests all the
+    /// same, so it only fails again.
+    SentOnSignIn {
+        still_resting: bool,
+    },
     Cancelled,
     /// A failure: the host starts with a turn it both resumes and sends again, so the agent gets it twice.
     ResumedToo,

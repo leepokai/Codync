@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, appPage, attach, dropLoginProfile, openDetails, openPage, sandbox, signedInAccount, standInAgent } from './sandbox.ts'
+import { addAccount, api, appPage, attach, dropLoginProfile, finishStandInSignIn, loginProfileRow, openDetails, openLoginProfiles, openPage, sandbox, signedInAccount, standInAgent } from './sandbox.ts'
 
 // The scripted agent that fails with a usage limit while `<name>.limit` is in its folder (host/tests/fixtures/relay_agent.py).
 const relayAgent = resolve(__dirname, '../../../host/tests/fixtures/relay_agent.py')
@@ -37,6 +37,65 @@ test('a message every agent rested for waits for the reset, and Cancel calls the
     await expect(chat.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+// Learning that an agent out of usage is signed in sends nothing before its limit resets; signing in to a fallback that
+// refused the turn as signed out sends it at once (docs/features/agent-fallback/resend-sign-in.md).
+test('a waiting message goes out early for a sign-in it needed, not for a check that finds its agent signed in', async () => {
+  test.setTimeout(120_000)
+  const { browser, page } = await attach()
+  const run = Date.now()
+  const bots: string[] = []
+  const profiles: string[] = []
+  const chat = page.getByRole('log', { name: 'Messages' })
+  const waiting = chat.getByText(/^Will resend at /)
+  const open = async (name: string) => {
+    await openPage(page, 'Bots')
+    await page.locator('.roster-row', { hasText: name }).click()
+  }
+  // A bot whose first message, `text`, waits for a reset; its name and its waiting notice.
+  const waits = async (kind: string, agent: object, text: string) => {
+    const name = `Resend ${kind} e2e ${run}`
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, ...agent, connectors: [], skills: [], notify: false })
+    bots.push(bot.id)
+    writeFileSync(join(sandbox().home, 'bots', bot.id, 'workspace', 'primary.limit'), '')
+    await api(page, 'send', { botId: bot.id, text, clientNonce: `n-${name}` })
+    await open(name)
+    await expect(waiting).toBeVisible({ timeout: 30_000 })
+    return name
+  }
+  try {
+    await api(page, 'setAutoResend', { enabled: true })
+    const devin = await standInAgent(page, 'devin')
+    const signedIn = await signedInAccount(page, devin, 'E2E limited', (id) => profiles.push(id))
+    const signedOut = await addAccount(page, devin, (id) => profiles.push(id))
+
+    const limited = await waits('limited', { backend: devin.id, loginProfile: signedIn }, '[limit] Hello')
+    expect((await api<{ signedIn: boolean }>(page, 'agentAuth', { backend: devin.id, loginProfile: signedIn })).signedIn).toBe(true)
+    await api(page, 'refreshBackends', {})
+
+    const fallbacks = [{ backend: devin.id, loginProfile: signedOut }]
+    const command = `${fixtureCommand(relayAgent)} primary ${run}`
+    const refused = await waits('refused', { backend: 'custom', command, fallbacks }, '[needs sign-in] Hello')
+    await openLoginProfiles(page, devin)
+    await loginProfileRow(page, signedOut).getByRole('button', { name: 'Sign in' }).click()
+    await finishStandInSignIn(page)
+    await expect(loginProfileRow(page, signedOut)).toContainText('Signed in')
+    await open(refused)
+    await expect(chat.getByText(`Devin stand-in on ${signedOut}, signed in`)).toBeVisible({ timeout: 30_000 })
+    await expect(waiting).toHaveCount(0)
+    await page.screenshot({ path: 'test-results/fallback-resend-signed-in.png' })
+
+    // Sent too, it would have failed again by now, with a second notice.
+    await open(limited)
+    await expect(waiting).toHaveCount(1)
+    await expect(chat.getByText('Resent')).toHaveCount(0)
+    await page.screenshot({ path: 'test-results/fallback-resend-still-waits.png' })
+  } finally {
+    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+    for (const id of profiles) await dropLoginProfile(page, id).catch(() => {})
     await browser.close()
   }
 })

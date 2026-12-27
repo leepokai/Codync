@@ -562,6 +562,11 @@ struct BotListView: View {
             if !bot.lead && !bot.isGroup && store.supportsLeadChoice {
                 items.append(MenuItem("Make lead agent", icon: "star") { store.setLead(bot) })
             }
+            if bot.lead && store.supportsLeadRemoval {
+                items.append(MenuItem("Remove as lead agent", icon: "star.slash", detail: L10n.tr("Its routines, like Check in, keep running")) {
+                    store.removeLead(bot)
+                })
+            }
             // The lead stays in sight.
             if !bot.lead {
                 items.append(MenuItem("Hide from list", icon: "eye.slash") { store.setHidden(bot, true) })

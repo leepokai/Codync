@@ -1,0 +1,52 @@
+# The lead's role in a bot's touch-and-hold menu on the phones: Make lead agent gives it to the bot, Remove as lead agent
+# takes it away and leaves the computer without a lead, and Make lead agent is back. A computer has one lead, so run one
+# phone at a time (`--phones ios`, then `--phones android`). The phone must already be signed in and paired with the host
+# (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState
+# undoes that; the flow makes its own bot there and leaves that computer without a lead:
+#   node tools/maestro-run.mjs --phones ios --flows lead-agent.yaml
+appId: com.pokai.Codync.ios.dev
+tags:
+  - lead-agent
+onFlowComplete:
+  - runScript:
+      file: lead-agent.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: lead-agent.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+# A bot made a moment ago can take a while to reach the phone's list.
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 30000
+- longPressOn: ${output.bot.name}
+- assertNotVisible: "Remove as lead agent.*"
+- tapOn: "Make lead agent"
+- longPressOn: ${output.bot.name}
+- assertVisible: "Remove as lead agent.*"
+- assertNotVisible: "Make lead agent"
+- runScript:
+    file: lead-agent.js
+    env:
+      LEADS: "true"
+- takeScreenshot: ${maestro.platform}-lead-menu
+- tapOn: "Remove as lead agent.*"
+- longPressOn: ${output.bot.name}
+- assertVisible: "Make lead agent"
+- runScript:
+    file: lead-agent.js
+    env:
+      LEADS: "false"

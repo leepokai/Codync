@@ -195,6 +195,7 @@ import androidx.annotation.DrawableRes
     "square.on.square" -> R.drawable.sf_square_on_square
     "star" -> R.drawable.sf_star
     "star.fill" -> R.drawable.sf_star_fill
+    "star.slash" -> R.drawable.sf_star_slash
     "stop.fill" -> R.drawable.sf_stop_fill
     "tab" -> R.drawable.sf_tab
     "terminal" -> R.drawable.sf_terminal

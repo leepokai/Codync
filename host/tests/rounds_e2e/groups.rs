@@ -190,6 +190,55 @@ async fn stop_ends_who_answers_and_who_was_to_go_last() {
     assert_eq!(finals(&host, &group).await, ["ada", "ada again"]);
 }
 
+/// Ada, still at her answer, asked Bo, who hasn't begun. The group, Ada and Bo.
+async fn asked_while_at_it(host: &Host) -> (String, String, String) {
+    let (group, members) = crew(host, &["Ada", "Bo"], json!({})).await;
+    let [a, b] = <[String; 2]>::try_from(members).expect("two members");
+    script(
+        host,
+        &a,
+        &json!([
+            {"when": "Friday is free.", "say": "Friday then."},
+            {"when": "what about lunch?", "say": "Lunch at noon."},
+            {"when": "Which day?", "calls": [asks(&b, "Is Friday free?")], "hold": true, "say": "I asked Bo."},
+        ]),
+    );
+    script(host, &b, &json!([{"when": "Is Friday free?", "say": "Friday is free."}]));
+    say(host, &group, "@Ada Which day?").await;
+    common::eventually("Ada asked Bo", FLOW, async || !host.log(&a, "calls.jsonl").is_empty()).await;
+    assert!(prompts(host, &b).is_empty(), "Bo waits for Ada to finish");
+    (group, a, b)
+}
+
+/// The user writes to Ada again before Bo, whom she asked, has begun: Bo is asked all the same, once (#1645).
+#[tokio::test]
+async fn a_member_asked_for_another_is_still_asked_after_the_user_writes_again() {
+    let host = Host::start().await;
+    let (group, a, b) = asked_while_at_it(&host).await;
+    say(&host, &group, "@Ada what about lunch?").await;
+    release(&host, &a);
+    hears(&host, &group, "Friday then.").await;
+    all_settled(&host).await;
+    let said = finals(&host, &group).await;
+    for text in ["I asked Bo.", "Is Friday free?", "Lunch at noon.", "Friday is free.", "Friday then."] {
+        assert_eq!(said.iter().filter(|line| *line == text).count(), 1, "{text}: {said:?}");
+    }
+    assert_eq!([&a, &b].map(|member| prompts(&host, member).len()), [3, 1]);
+}
+
+/// The user's Stop is what drops a question that waits.
+#[tokio::test]
+async fn stop_drops_whom_a_member_asked() {
+    let host = Host::start().await;
+    let (group, a, b) = asked_while_at_it(&host).await;
+    host.call("stop", json!({"botId": group})).await;
+    all_settled(&host).await;
+    say(&host, &group, "@Ada what about lunch?").await;
+    hears(&host, &group, "Lunch at noon.").await;
+    all_settled(&host).await;
+    assert_eq!([&a, &b].map(|member| prompts(&host, member).len()), [2, 0]);
+}
+
 /// Naming the group a member talks in, beside whom it asks there, says nothing new: asked while others answer the same
 /// message it asks nobody, and to whoever asked it the words are its answer.
 #[tokio::test]

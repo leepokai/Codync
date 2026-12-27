@@ -5,6 +5,7 @@ use super::{Event, capture};
 use crate::hub::Hub;
 use crate::network::calls::{CallOutcome, Op};
 use crate::remote_work::Served;
+use crate::remote_work::copy::Does;
 use crate::remote_work::grants::{ANY_BOT, Changed, Grant, Sandbox};
 use crate::remote_work::home::Mixed;
 use serde_json::json;
@@ -19,7 +20,7 @@ pub fn remote_call(hub: &Hub, op: Op, outcome: Result<(), CallOutcome>, took: Du
 }
 
 /// Another computer's call answered here; `failure` says why one was refused (`no_grant`, `outside_folder`,
-/// `private`, `not_full`).
+/// `private`, `not_full`), or that its answer was too large to send (`answer_too_large`).
 pub fn remote_call_served(hub: &Hub, op: Op, served: Served, failure: Option<&str>, sandboxed: bool) {
     let p = json!({"op": op.as_str(), "outcome": served.as_str(), "failure": failure, "sandboxed": sandboxed});
     capture(hub, Event::RemoteCallServed, p.as_object().cloned().unwrap_or_default());
@@ -75,6 +76,18 @@ pub fn remote_sandbox_changed(hub: &Hub, now: Sandbox, all_bots: bool) {
 pub fn remote_path_mixed(hub: &Hub, kind: Mixed) {
     let p = json!({"kind": kind.as_str()});
     capture(hub, Event::RemotePathMixed, p.as_object().cloned().unwrap_or_default());
+}
+
+/// A bot's sandbox kept a copy's side on this computer from being read or changed.
+pub fn remote_copy_held(hub: &Hub, does: Does) {
+    let p = json!({"does": does.as_str()});
+    capture(hub, Event::RemoteCopyHeld, p.as_object().cloned().unwrap_or_default());
+}
+
+/// Another computer's answer named `count` folders that aren't plain paths.
+pub fn remote_folders_dropped(hub: &Hub, count: usize) {
+    let p = json!({"count": count});
+    capture(hub, Event::RemoteFoldersDropped, p.as_object().cloned().unwrap_or_default());
 }
 
 /// A thread started on a folder on another computer (`remote_work::folder::enter`).

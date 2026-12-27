@@ -13,6 +13,7 @@ import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, resolv
 import { validate } from './ssh-profile'
 import { RemoteShells } from './ssh-shells'
 import { attemptStatus } from './ssh-attempt'
+import { tunnelHealth } from './ssh-tunnel-health'
 import type { AnalyticsEvent, SSHKexGap, SSHProblem } from '../shared/analytics'
 
 // SSH computers: profiles, host key checks and one
@@ -32,15 +33,6 @@ function freeLocalPort(): Promise<number | null> {
       server.close(() => resolve(typeof address === 'object' && address ? address.port : null))
     })
   })
-}
-
-async function healthOf(baseURL: string): Promise<{ computerId?: string } | null> {
-  try {
-    const res = await fetch(`${baseURL}/health`, { signal: AbortSignal.timeout(1000) })
-    return res.ok ? ((await res.json()) as { computerId?: string }) : null
-  } catch {
-    return null
-  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -332,19 +324,18 @@ class SSHComputers {
       const { child, tail } = tunnel
       const alive = () => child.exitCode === null && child.signalCode === null
       const baseURL = `http://127.0.0.1:${port}`
-      let health: { computerId?: string } | null = null
-      for (let i = 0; i < 60 && alive() && !token.cancelled; i++) {
-        health = await healthOf(baseURL)
-        if (health) break
-        await sleep(250)
-      }
+      const health = await tunnelHealth(baseURL, () => !alive() || token.cancelled)
       if (token.cancelled) {
         child.kill()
         return idle
       }
       if (!health) {
-        if (alive()) child.kill()
-        else tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host }, await tail.lastLine())
+        // Its whole minute went by: another port wouldn't answer either, so the row says so before the next try.
+        if (alive()) {
+          child.kill()
+          return { kind: 'retry', message: tunnelFailure, problem: 'tunnel_silent' }
+        }
+        tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host }, await tail.lastLine())
         continue
       }
       if (health.computerId !== info.computerId) {

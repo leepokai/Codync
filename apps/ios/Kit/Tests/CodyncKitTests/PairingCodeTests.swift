@@ -58,7 +58,9 @@ private final class PairingCodeCloudStub: URLProtocol {
 @Test func pairingCodeCopyIsTranslatedEverywhere() {
     for language in [AppLanguage.zh, .zhHant, .ja, .ko, .fr, .de, .es, .ptBR] {
         for phrase in ["Pairing link or code", "That code isn't valid. Check it on the computer.",
-                       "That code expired or was used. Show a new one on the computer."] {
+                       "That code expired or was used. Show a new one on the computer.",
+                       "Pair with {name}?",
+                       "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer."] {
             #expect(L10n.tr(phrase, preference: language, systemIsChinese: false) != phrase, "\(language) \(phrase)")
         }
     }

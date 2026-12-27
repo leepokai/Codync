@@ -69,6 +69,7 @@ function botOf(setup: Record<string, unknown>) {
   return normalizeBot({
     id: 'bot-1',
     name: 'Model Refresh Bot',
+    fastModeSupport: 'unsupported',
     backend: 'antigravity',
     loginProfile: null,
     fallbacks: [

@@ -114,6 +114,7 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
     await expect.poll(savedOptions).toEqual({})
     const speed = panel.locator('.model-picker-setting').filter({ hasText: 'Speed' })
     await expect(speed).toContainText('Standard')
+    await expect(panel.locator('.model-picker-speed')).toHaveCount(0)
     if (process.env.SPEED_SCREENSHOT) await panel.screenshot({ path: process.env.SPEED_SCREENSHOT })
     await speed.click()
     await page.getByText('Fast', { exact: true }).last().click()

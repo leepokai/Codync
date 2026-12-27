@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "codync-host"
-version = "2.66.0"
+version = "2.66.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -1226,7 +1226,7 @@ dependencies = [
 
 [[package]]
 name = "codync-sandbox"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "landlock",
  "libc",

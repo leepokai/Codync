@@ -43,6 +43,27 @@ class WorkingIndicatorTest {
         compose.onNodeWithText("npm test").assertDoesNotExist()
     }
 
+    /** More steps than the box holds: it opens on the newest and follows new ones, until the reader scrolls up. */
+    @Test fun longStepsOpenOnTheNewestAndFollowIt() {
+        compose.mainClock.autoAdvance = false
+        fun step(n: Int) = Entry("tool$n", 0, "bot", 1, "tool", n.toLong(), buildJsonObject { put("title", "step $n"); put("status", "completed") })
+        val steps = mutableStateOf((1..50).map(::step))
+        compose.setContent { Hosted { WorkingIndicator(Bot("bot", "Bot", status = "working", activity = "Terminal"), steps.value, details = true) } }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("Terminal").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("step 50").assertIsDisplayed()
+        compose.runOnIdle { steps.value += step(51) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("step 51").assertIsDisplayed()
+        compose.onNodeWithText("step 51").performTouchInput { swipeDown(startY = 0f, endY = 600f) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("step 51").assertIsNotDisplayed()
+        compose.runOnIdle { steps.value += step(52) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("step 52").assertIsNotDisplayed()
+    }
+
     /** Claude's thinking text arrives as its thinking ends, so the activity unfolds before the turn has steps. */
     @Test fun activityUnfoldsBeforeTheTurnHasSteps() {
         compose.mainClock.autoAdvance = false

@@ -967,6 +967,10 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
     if let Some(f) = e.downcast_ref::<Failure>() {
         let kind = match f.kind {
             FailureKind::NotSetUp => "not_installed",
+            // Its download from the ACP registry, or Node.js's, failed (#783).
+            FailureKind::InstallFailed if e.chain().any(|cause| cause.is::<reqwest::Error>()) => "download",
+            // `agent_build_installed` says at which step.
+            FailureKind::InstallFailed => "install_failed",
             FailureKind::Timeout => "timeout",
             FailureKind::Exited if codync_agent::registry::fast_agent_entry_missing(e) => "fast_agent_entry_missing",
             FailureKind::Exited => "exited",
@@ -1005,8 +1009,7 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         if cause.downcast_ref::<std::io::Error>().is_some() {
             return ("io", None);
         }
-        // An HTTP request of the host's own failed while starting the agent: its download from the ACP registry, or
-        // Node.js's (#783).
+        // An HTTP request of the host's own failed while starting the agent.
         if cause.downcast_ref::<reqwest::Error>().is_some() {
             return ("download", None);
         }
@@ -1154,7 +1157,11 @@ mod tests {
         assert_eq!(code(&spawn.expect_err("failed")), ("io", None));
         let request = reqwest::Client::new().get("not a url").build().expect_err("not a url");
         let download = Err::<(), _>(request).context("downloading agent.zip for an-agent");
+        let download = download.context(Failure::new(FailureKind::InstallFailed, "installing an-agent"));
         assert_eq!(code(&download.expect_err("failed")), ("download", None));
+        let checksum = anyhow::anyhow!("download checksum mismatch for an-agent")
+            .context(Failure::new(FailureKind::InstallFailed, "installing an-agent"));
+        assert_eq!(code(&checksum.context("starting")), ("install_failed", None));
         let rpc_error = |code, message: &str, kind: Option<&str>| {
             anyhow::Error::new(RpcError { code, message: message.into(), kind: kind.map(Into::into) })
         };

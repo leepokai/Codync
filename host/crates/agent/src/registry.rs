@@ -14,6 +14,7 @@ mod uv;
 pub use uv::fast_agent_entry_missing;
 
 use crate::LockExt;
+use crate::acp::{Failure, FailureKind};
 use crate::shell;
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Serialize;
@@ -323,12 +324,19 @@ impl Candidate {
     }
 }
 
-/// Downloads the agent first if needed.
+/// Downloads the agent first if needed, failing as [`FailureKind::InstallFailed`] when it can't.
 /// `progress` receives short status lines ("Downloading Cursor…").
 pub async fn command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
+    let id = agent["id"].as_str().unwrap_or("agent");
     if crate::real_agents::refused() {
-        return Err(crate::real_agents::refuse(agent["id"].as_str().unwrap_or("agent"), "registry build").await);
+        return Err(crate::real_agents::refuse(id, "registry build").await);
     }
+    installed_command(agent, progress)
+        .await
+        .with_context(|| Failure::new(FailureKind::InstallFailed, format!("installing {id}")))
+}
+
+async fn installed_command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
     let name = agent["name"].as_str().unwrap_or("agent");
     let d = &agent["distribution"];
     match launch_kind(agent) {
@@ -572,12 +580,12 @@ async fn install_build(
         tokio::task::spawn_blocking(move || remove_other_versions(&done)).await.why(InstallError::Folder)
     }
     .await;
-    let id = agent["id"].as_str().unwrap_or("agent");
     if let Some(report) = REPORT.get() {
+        let id = agent["id"].as_str().unwrap_or("agent");
         let outcome = filled.as_ref().map(|()| began.elapsed()).map_err(|f| f.why);
         report(Installed { agent: id.to_owned(), kind, outcome });
     }
-    filled.map_err(|f| f.error.context(format!("installing {id}")))?;
+    filled.map_err(|f| f.error)?;
     Ok(dir)
 }
 
@@ -952,9 +960,9 @@ chmod +x "$UV_TOOL_BIN_DIR/fast-agent-acp"
         }
         let _path = crate::backends::TestSearchPath::set(tools.clone());
         let agent = json!({"id": "bad-npm", "version": "1", "distribution": {"npx": {"package": "--prefix=/etc"}}});
-        let error = runtime.block_on(command(&agent, |_| {})).map_err(|e| e.to_string());
+        let error = runtime.block_on(command(&agent, |_| {})).map_err(|e| format!("{e:#}"));
         let _ = std::fs::remove_dir_all(&tools);
-        assert_eq!(error, Err("registry entry has a bad npm package".to_owned()));
+        assert_eq!(error, Err("installing bad-npm: registry entry has a bad npm package".to_owned()));
         assert!(!crate::setup::get().data_dir.join("agents/bad-npm").exists());
     }
 

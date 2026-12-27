@@ -233,6 +233,68 @@ async fn signing_in_to_the_fallback_sends_the_waiting_turn_at_once() {
     assert_eq!(after, before, "it isn't sent a second time");
 }
 
+/// A bot of its own on `backend`, answering through `relay_agent.py` as `name`: a turn of it says that login is signed in.
+async fn turn_elsewhere(host: &Host, backend: &str, name: &str) {
+    let bot = json!({"name": name, "backend": backend, "command": agent(name), "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot returns an id").to_owned();
+    host.reply(&bot, "Hello").await;
+    idle(host, &bot).await;
+}
+
+#[tokio::test]
+async fn finding_an_agent_signed_in_leaves_a_turn_that_waits_for_its_limit_waiting() {
+    let mut host = Host::start().await;
+    let bot = json!({"name": "Limited", "backend": "codex", "command": agent("primary"), "connectors": [],
+        "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot returns an id").to_owned();
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "Hello", "clientNonce": "n1"})).await;
+    let waiting = wait_for(&host, &bot, "a waiting notice", resend("pending")).await;
+    let still_waits = async |host: &Host, when: &str| {
+        let all = entries(host, &bot).await;
+        let notices: Vec<&Value> = all.iter().filter(|e| e["data"]["resend"].is_object()).collect();
+        assert_eq!(notices.len(), 1, "{when}: {all:?}");
+        assert_eq!(notices[0]["data"]["resend"], waiting["data"]["resend"], "{when}");
+        assert_eq!(prompts(host, &bot, "primary").len(), 1, "{when}: it went out before its limit reset");
+    };
+
+    // Codex was never signed out, only out of usage: learning that it's signed in is no reason to send.
+    turn_elsewhere(&host, "codex", "helper").await;
+    still_waits(&host, "a turn of Codex elsewhere").await;
+    // The next host knows nothing of its sign-in, so it learns it again.
+    host.restart(|_| ()).await;
+    turn_elsewhere(&host, "codex", "helper").await;
+    host.call("refreshBackends", json!({})).await;
+    still_waits(&host, "after a restart").await;
+
+    // Its limit resets: it goes out, once.
+    std::fs::remove_file(folder.join("primary.limit")).unwrap();
+    time_passes(&mut host, "rest.codex%").await;
+    wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
+    wait_for(&host, &bot, "the sent notice", resend("sent")).await;
+    idle(&host, &bot).await;
+    assert_eq!(prompts(&host, &bot, "primary").len(), 2, "the failed try, and the resend");
+}
+
+#[tokio::test]
+async fn a_sign_in_after_a_restart_sends_the_turn_that_needed_it() {
+    let mut host = Host::start().await;
+    let bot = relay_bot(&host, json!([{"backend": "codex", "command": agent("standin")}])).await;
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    std::fs::write(folder.join("standin.signedout"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "Fix the build", "clientNonce": "n1"})).await;
+    let waiting = wait_for(&host, &bot, "a waiting notice", resend("pending")).await;
+    host.restart(|_| ()).await;
+    let notice = wait_for(&host, &bot, "the notice", |e| e["id"] == waiting["id"]).await;
+    assert_eq!(notice["data"]["resend"], waiting["data"]["resend"], "a restart alone sends nothing");
+    std::fs::remove_file(folder.join("standin.signedout")).unwrap();
+    turn_elsewhere(&host, "codex", "helper").await;
+    wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "standin answered").await;
+    wait_for(&host, &bot, "the notice sent", |e| e["id"] == waiting["id"] && resend("sent")(e)).await;
+}
+
 #[tokio::test]
 async fn auto_resend_off_leaves_the_turn_failed() {
     let host = Host::start().await;
@@ -255,6 +317,7 @@ async fn a_models_own_limit_hands_the_turn_to_the_next_model_on_the_same_login()
 
     host.reply(&bot, "Fix the build").await;
     let line = wait_for(&host, &bot, "the model line", |e| e["data"]["modelFallback"].is_object()).await;
+    assert_eq!(line["data"]["agentSwitch"]["label"], "Weekly limit");
     let change = &line["data"]["modelFallback"];
     assert_eq!((change["from"].as_str(), change["to"].as_str()), (Some("Fable"), Some("Opus")), "{line}");
     assert!(line["data"]["text"].as_str().unwrap().starts_with("Fable reached its weekly limit; Opus carries on"));
@@ -291,17 +354,21 @@ async fn a_chain_from_one_model_to_another_on_a_login_keeps_its_session_and_pass
     // The big model's limit, which the agent doesn't say is the model's or the login's: the small one on the same login
     // carries on, in the same session.
     host.reply(&bot, "Fix the build").await;
-    // Not a weekly limit: the line goes as text alone, which the apps show as it is.
+    // A general usage limit keeps both models in the switch divider.
     let line = wait_for(&host, &bot, "the model line", |e| {
         e["data"]["text"].as_str().is_some_and(|t| t.starts_with("big ") && t.contains("; small carries on"))
     })
     .await;
+    let change = &line["data"]["agentSwitch"];
+    assert_eq!(change["label"], "Usage limit");
+    assert!(change["fromName"].as_str().unwrap().ends_with(" · big"));
+    assert!(change["toName"].as_str().unwrap().ends_with(" · small"));
     assert!(line["data"]["modelFallback"].is_null(), "{line}");
     wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
     assert!(prompts(&host, &bot, "standin").is_empty(), "the next login isn't asked");
     let opened = requests(&host, &bot, "primary", "session/new").len();
     assert_eq!(opened, 1, "the session stays");
-    let loaded = requests(&host, &bot, "primary", "session/load");
+    let loaded = requests(&host, &bot, "primary", "session/resume");
     assert_eq!(loaded.last().unwrap()["params"]["sessionId"], "primary-s1", "{loaded:?}");
     let on = bot_of(&host, &bot).await;
     assert_eq!((on["agentStep"]["step"].as_i64(), on["agentStep"]["model"].as_str()), (Some(1), Some("small")), "{on}");

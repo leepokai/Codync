@@ -1,7 +1,28 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { HOST_UPDATE_WAIT, appUpdateDetail, hostVersionLine, offerHostUpdate, updateNeededText, type HostUpdateOffer } from './host-update.ts'
+import { CloudUpdateWait, HOST_UPDATE_WAIT, appUpdateDetail, hostVersionLine, offerHostUpdate, updateNeededText, type HostUpdateOffer } from './host-update.ts'
 import { testLanguage } from './test-language.ts'
+
+test('a cloud update that never lands stops reading as updating after its wait (#802)', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const seen: boolean[] = []
+  const wait = new CloudUpdateWait((stalled) => seen.push(stalled))
+  wait.note(true)
+  t.mock.timers.tick(HOST_UPDATE_WAIT - 1)
+  assert.deepEqual(seen, [false])
+  t.mock.timers.tick(1)
+  assert.deepEqual(seen, [false, true])
+  // Back on the host this app needs: nothing is stalled, and a later wait starts over.
+  wait.note(false)
+  wait.note(true)
+  t.mock.timers.tick(HOST_UPDATE_WAIT - 1)
+  assert.deepEqual(seen, [false, true, false, false])
+  wait.stop()
+  t.mock.timers.tick(1)
+  assert.deepEqual(seen, [false, true, false, false])
+  assert.equal(updateNeededText.cloudStalled('2.26.0'),
+    "Your cloud computer hasn't moved to Codync 2.26.0 or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings.")
+})
 
 test('an update asked from here runs for a while, then is offered again', () => {
   const requested = { kind: 'requested', at: 1_000_000 } as const
@@ -78,12 +99,14 @@ test('the Chinese notice names which side has to update', (t) => {
   const stalled = hostVersionLine('2.28.0', '2.29.0', null, { kind: 'available', last: { kind: 'requested', at: 0 } }, 'Mac', 'macos')
   assert.equal(stalled.detail[0], 'Mac 没有完成更新。请再试一次，或在那台电脑上更新 Codync。')
   assert.deepEqual(stalled.accessory, { kind: 'button', title: '再试一次' })
+  const refused = { kind: 'failed', message: 'An update is already starting.' } as const
+  assert.equal(updateNeededText.notUpdated(refused, 'Mac'), '更新已经在启动了。')
 })
 
 test('how to update a computer this app cannot update is in the app language', (t) => {
   testLanguage(t, 'zh-Hans')
   assert.equal(updateNeededText.how('linux'), '请在那台电脑上运行 codync-host update。')
-  assert.equal(updateNeededText.how('macos'), '请在那台 Mac 上打开 Codync，选择 Check for Updates。')
+  assert.equal(updateNeededText.how('macos'), '请在那台 Mac 上打开 Codync，选择「检查更新」。')
   assert.equal(updateNeededText.how('windows'), '请在那台电脑上更新 Codync。')
   assert.equal(updateNeededText.how('linux', true), 'Codync Cloud 会在它下次休眠前更新它。')
 })

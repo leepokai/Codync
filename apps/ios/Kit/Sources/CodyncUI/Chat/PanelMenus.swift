@@ -7,8 +7,10 @@ import SwiftUI
 /// are the bot's own settings, shown as they are (`locked`), with where they change under them.
 struct PanelMenus: View {
     var compaction: Binding<CompactionThreshold>?
-    /// The saved bot: its window's sizes and the size its agent compacts at by the user's settings.
+    /// The saved bot: its window's sizes, the size its agent compacts at by the user's settings, and its cache switches.
     var bot: Bot?
+    /// The bot's own settings, where this place changes its cache switches (`CacheSwitch`) in the summarizing menu.
+    var botSettings: Binding<BotDraft>?
     var mode: Binding<String?>?
     /// A plan thread's: Read only in the menu's place.
     var readOnly = false
@@ -16,43 +18,61 @@ struct PanelMenus: View {
     let catalog: AgentModels?
     /// Shown, not chosen here (a fallback runs): where they change.
     var locked: String?
-    /// The list that names the mode while `locked`: the bot's own agent's.
-    var ownModes: AgentModels?
 
     var body: some View {
-        if let locked, compaction != nil || mode != nil {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    if let compaction {
-                        CompactionValue(selection: compaction.wrappedValue, own: bot?.agentCompactSize).fixedSize()
+        if summarizes || mode != nil || readOnly {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.s8) {
                         Spacer(minLength: 0)
+                        if summarizes {
+                            summarizing
+                            Spacer(minLength: 0)
+                        }
+                        permissions
                     }
-                    if let mode { ModeValue(mode: mode.wrappedValue, catalog: ownModes) }
+                    VStack(alignment: .trailing, spacing: 0) {
+                        summarizing
+                        permissions
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                Text(L10n.tr(locked)).font(.caption).foregroundStyle(Palette.secondary)
-            }
-        } else if compaction != nil || mode != nil || readOnly {
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                if let compaction {
-                    CompactionPicker(selection: compaction, range: bot?.compactionTokens, own: bot?.agentCompactSize)
-                        .fixedSize()
-                    Spacer(minLength: 0)
-                }
-                if readOnly {
-                    Label(L10n.tr("Read only"), systemImage: "lock")
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.secondary)
-                        .frame(minHeight: 32)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(L10n.tr("Permissions"))
-                        .accessibilityValue(L10n.tr("Read only"))
-                        .accessibilityIdentifier("plan-permissions")
-                } else if let mode {
-                    ModeMenu(mode: mode, catalog: catalog)
-                }
+                if let locked { Text(L10n.tr(locked)).font(.caption).foregroundStyle(Palette.secondary) }
             }
         }
+    }
+
+    private var summarizes: Bool { compaction != nil || switches }
+
+    @ViewBuilder private var summarizing: some View {
+        if locked == nil, summarizes {
+            CompactionPicker(selection: compaction, range: bot?.compactionTokens, own: bot?.agentCompactSize, settings: botSettings, bot: bot)
+        } else if let compaction {
+            CompactionValue(selection: compaction.wrappedValue, own: bot?.agentCompactSize)
+        }
+    }
+
+    @ViewBuilder private var permissions: some View {
+        if readOnly {
+            Label(L10n.tr("Read only"), systemImage: "lock")
+                .font(.subheadline)
+                .foregroundStyle(Palette.secondary)
+                .frame(minHeight: 32)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(L10n.tr("Permissions"))
+                .accessibilityValue(L10n.tr("Read only"))
+                .accessibilityIdentifier("plan-permissions")
+        } else if let mode {
+            if locked == nil { ModeMenu(mode: mode, catalog: catalog) } else { ModeValue(mode: mode.wrappedValue, catalog: catalog) }
+        }
+    }
+
+    /// Whether the bot has cache switches this place changes: the summarizing menu shows for them alone too. Not while a
+    /// fallback runs (`locked`): they're the bot's own settings, changed in Settings.
+    private var switches: Bool { Self.showsSwitches(locked: locked, botSettings: botSettings, bot: bot) }
+
+    static func showsSwitches(locked: String?, botSettings: Binding<BotDraft>?, bot: Bot?) -> Bool {
+        guard locked == nil, let botSettings, let bot else { return false }
+        return !botSettings.wrappedValue.cacheSwitches(of: bot).isEmpty
     }
 }

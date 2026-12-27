@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -5,6 +6,7 @@ import { SheetPage } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { trackSetupTerminalFailure } from '../../store/analytics'
 import { useHostTerminal } from '../../components/use-host-terminal'
 import { useStore } from '../../store/context'
 import { useCopied } from '../../lib/use-copied'
@@ -53,8 +55,10 @@ export function InstallSheet({ backend, step, back }: {
     },
     // It belongs to the computer now: leaving lets it run on.
     closeOnLeave: !runsOn,
+    kind: 'setup',
     autoFocus: false,
     onExit: () => void store.refreshBackends(),
+    onFailure: trackSetupTerminalFailure,
   })
   const setup = store.agentSetups.find((s) => s.term === terminal.termId) ?? null
   // npm prints nothing readable until it ends: a few seconds in, it is installing all the same.
@@ -68,7 +72,7 @@ export function InstallSheet({ backend, step, back }: {
   const phase = installPhase({ error: terminal.error, exitCode: terminal.exitCode, state: setup?.state ?? null, printed: terminal.latest !== '' || underway })
   const name = step === 'node' ? 'Node.js' : (backend?.name ?? tr('the agent'))
   const texts = installTexts(phase, { code: terminal.exitCode, error: terminal.error })
-  const detail = texts.raw ?? fill(tr(texts.detail), { name, computer: store.hostName, code: String(terminal.exitCode ?? '') })
+  const detail = texts.raw ? tr(texts.raw) : fill(tr(texts.detail), { name, computer: store.hostName, code: String(terminal.exitCode ?? '') })
 
   // Watching it is seeing how it went: no notice for it in Extensions.
   useEffect(() => {
@@ -103,15 +107,15 @@ export function InstallSheet({ backend, step, back }: {
           <HStack gap={12}>
             {step === 'node'
               ? <span className="agent-tile install-tile"><Icon name="shippingbox" size={22} color="var(--text)" /></span>
-              : <AgentTile registry={backend?.registry ?? backend?.id} icon={26} tile={44} radius={12} />}
-            <VStack gap={2} grow shrink>
+              : <AgentTile registry={backend?.registry ?? backend?.id} icon={26} tile={44} />}
+            <VStack gap={2} grow>
               <Text size="headline" weight="semibold" tone="text" truncate>{name}</Text>
               <Text size="caption" tone="tertiary" truncate>{fill(tr('On {name}'), { name: store.hostName })}</Text>
             </VStack>
           </HStack>
           <HStack gap={12} align="flex-start" className="install-status" role="status" aria-live="polite">
             <PhaseMark phase={phase} />
-            <VStack gap={2} grow shrink>
+            <VStack gap={2} grow>
               <Text size="body" weight="medium" tone="text">{tr(texts.title)}</Text>
               <Text size="subheadline" tone={texts.raw ? 'danger' : 'secondary'} lines={3} className="selectable">{detail}</Text>
               {(phase === 'installing' || phase === 'needsInput') && terminal.latest ? (
@@ -122,10 +126,10 @@ export function InstallSheet({ backend, step, back }: {
           {command ? <Text size="caption" mono tone="secondary" className="install-command selectable">{command}</Text> : null}
         </VStack>
         <HStack gap={4} className="install-details-bar">
-          <button className="press install-details-toggle" aria-expanded={details} onClick={toggleDetails}>
+          <Action className="press install-details-toggle" aria-expanded={details} onClick={toggleDetails}>
             <Text size="caption" weight="medium" tone="secondary">{tr('Details')}</Text>
             <Icon name="chevron.right" size={9} weight="semibold" color="var(--secondary)" className={`install-chevron${details ? ' open' : ''}`} />
-          </button>
+          </Action>
           <Spacer />
           {details ? <IconButton title={copied ? 'Copied' : 'Copy log'} icon={copied ? 'checkmark' : 'doc.on.doc'} size={24} onClick={() => copy(terminal.text())} /> : null}
         </HStack>

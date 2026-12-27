@@ -1,9 +1,14 @@
+---
+description: Read before you add protection to requests from other computers. What is left after the `auto` and `ask` levels.
+---
+
 # Requests from other computers: what's left
 
 Status (2026-11-15): the levels are built. A network rule is `allow`, `auto`, `ask` or `deny`, and `auto` and `ask`
 are ceilings on how a bot works on that sender's text (`auto` by default)
 ([codync-network: ceilings](../features/codync-network.md#ceilings-auto-and-ask)). This page lists what that doesn't
-cover yet; what it means for the user: [risks](../reference/network-request-risks.md). Nothing below is built.
+cover yet; what it means for the user: [risks](../reference/network-request-risks.md). Nothing below is built, except
+the warning that took package 3's place.
 
 ## Why more
 
@@ -24,15 +29,14 @@ or a server shared with others.
    `peer-<network>-<computer>-<agent>` (`Actor::slot`, next to a routine run's `routine-<run>`), kept in kv so a
    restart resumes it and closed when unused like any session. Fresh, never a fork of the main one, as a request's
    task already starts: a fork would carry the user's conversation along. It lasts across that sender's requests, so "now
-   the second half" works. The conversation sheet with that peer shows the turn's trace and gets "Forget this
-   conversation". Answers to this computer's own requests stay in the main session: the turn that works on the task
-   has to read them.
+   the second half" works. The conversation with that peer gets "Forget this conversation". Answers to this
+   computer's own requests stay in the main session: the turn that works on the task has to read them.
 2. **A level when a computer is added.** A computer no rule matches gets `auto` now, and the computers already in a
    network kept `allow` with a rule each. The desktop app and the terminal could still ask "What may this computer's
    bots do here?" when they make the invite, and save the answer as a rule `<level> *@<computer> → *`.
-3. **Cloud computers are never above `ask`.** The host can't take a sender's word for what it is, so this is a
-   check on this side: a computer the account lists as a Codync Cloud machine can't be given `allow` or `auto`, in
-   the apps or by `setNetworkRules`.
+3. **Cloud computers never above `ask`: not planned.** The maintainer chose a warning instead (2026-12-26), where a cloud
+   computer's bot gets files, shell or the screen
+   ([built](../features/remote-computers/cloud-computers.md)); its messages follow the same rules as any computer's.
 4. **The cloud assistant's level.** One setting per computer beside its switch (`setAssistants {level}`), `ask` by
    default; a letter from `cloud-assistant@<computer>` takes the stricter of it and its computer's rule.
    Proposed instead as rows of one access table per computer: [cloud assistant addresses](cloud-assistant-addresses.md#3-permissions-one-table).

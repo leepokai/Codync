@@ -8,7 +8,7 @@ use super::files::{self, Conflict, Writer};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
-use codync_mem::check::Refusal;
+use codync_mem::check::{Refusal, Warning};
 use codync_mem::files::{self as mf, Author, Cause, MAIN};
 use serde_json::{Value, json};
 
@@ -88,8 +88,13 @@ impl Edit<'_> {
             _ => bail!("content, or a note's description and body, required"),
         };
         let base = b["base"].as_str();
-        if base.is_none() && files::read(self.layer, name)?.is_some() {
-            bail!("There is already a note named {name}.");
+        if base.is_none() {
+            if name != MAIN && !mf::valid_name(name) {
+                bail!("{NAME_RULE}");
+            }
+            if files::read(self.layer, name)?.is_some() {
+                bail!("There is already a note named {name}.");
+            }
         }
         self.write_over(name, Some(&after), base, Cause::Edit)
     }
@@ -160,7 +165,7 @@ impl Edit<'_> {
         after: Option<&str>,
         before: Option<&str>,
         cause: Cause,
-        warnings: &[Refusal],
+        warnings: &[Warning],
     ) -> Result<Value> {
         let writer = Writer { author: Author::App, bot: None, cause, message: None, session: None };
         files::write(self.hub, self.layer, name, after, before.map(mf::hash).as_deref(), writer)?;

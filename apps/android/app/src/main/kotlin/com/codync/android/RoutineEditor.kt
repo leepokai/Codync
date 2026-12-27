@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -41,9 +40,7 @@ import com.codync.android.core.folderName
 import com.codync.android.core.routineRepeats
 import com.codync.android.core.routineTimeoutChoices
 import com.codync.android.design.*
-import java.text.DateFormat
 import java.text.DateFormatSymbols
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
@@ -98,8 +95,8 @@ import kotlinx.coroutines.delay
         ModalHeader(if (routine == null) "Set up a routine" else "Edit routine")
         // Three filled groups, as on the desktop: what it does, when it runs (the host's reading under it), how a run works.
         CompositionLocalProvider(LocalCardStyle provides CardStyle.Filled) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = Space.s16, end = Space.s16, top = Space.s4, bottom = Space.s20),
+            verticalArrangement = Arrangement.spacedBy(Space.s24)) {
             CardSection {
                 row { PlainTextField(draft.name, { draft = draft.copy(name = it) }, Modifier.fillMaxWidth(), "Name", singleLine = true, style = Type.body.medium) }
                 row {
@@ -107,7 +104,7 @@ import kotlinx.coroutines.delay
                         "Describe what this bot should do each time it runs.", minLines = 3, maxLines = 8)
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                 val schedule = draft.schedule
                 val current = preview.takeIf { checked == schedule }
                 CardSection("When to run") {
@@ -117,7 +114,7 @@ import kotlinx.coroutines.delay
                         if (routine?.hasWebhook == true) row { RoutineWebhookPanel(botId, routine.id, online, store) }
                     }
                 }
-                if (loaded) Box(Modifier.padding(horizontal = 2.dp)) { TriggerNote(schedule.kind, routine, current, previewError) }
+                if (loaded) Box(Modifier.padding(horizontal = Space.s2)) { TriggerNote(schedule.kind, routine, current, previewError) }
             }
             // The folder row only from a host that has it (its hello says).
             RunSettings(draft.folder, state.routineFolders, draft.timeoutSeconds.toLongOrNull() ?: 3600L, routine?.timeoutSeconds?.toLong(),
@@ -125,15 +122,15 @@ import kotlinx.coroutines.delay
         }
         }
         // The footer: what keeps it from saving, the routine's own actions, then Save.
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s12, bottom = Space.s24), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             if (previewError != null) LinkButton("Check schedule again", enabled = online) { checkAttempt++ }
             if (!loaded && error != null) LinkButton("Retry loading schedule") { loadAttempt++ }
-            if (draft.schedule.kind != "cron") previewError?.let { Text(it, style = Type.caption, color = Palette.danger) }
+            if (draft.schedule.kind != "cron") previewError?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
             error?.let { IconLabel(it, "exclamationmark.circle", Palette.danger, style = Type.callout) }
             if (!online) IconLabel("Connect to this computer to save your routine.", "wifi.slash", Palette.danger, style = Type.caption)
             if (loaded && online && (draft.name.isBlank() || draft.instruction.isBlank()))
                 Text(tr("Enter a name and instruction above to save."), style = Type.caption, color = Palette.secondary)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s16)) {
                 if (routine != null) {
                     IconButton("Delete routine", "trash") { confirmDelete = true }
                     IconButton(if (started) "Started" else "Test run", if (started) "checkmark" else "play.circle", enabled = !started && online) {
@@ -141,7 +138,7 @@ import kotlinx.coroutines.delay
                     }
                 }
                 PrimaryButton({ store.saveRoutine(botId, draft) { saved(it) } }, Modifier.weight(1f), canSave) {
-                    Row(Modifier.heightIn(min = 26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.heightIn(min = 26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                         if (busy) Spinner(color = Palette.onAccent)
                         Text(tr(if (busy) "Saving…" else if (routine == null) "Create routine" else "Save changes"))
                     }
@@ -153,7 +150,7 @@ import kotlinx.coroutines.delay
         listOf(DialogAction("Delete routine", destructive = true) { routine?.let { store.routineAction(botId, it.id, "deleteRoutine") { saved(null) } } })
     }
     CodyncSheet(choosingFolder, { choosingFolder = false }) {
-        FolderPicker(draft.folder ?: state.home.ifEmpty { null }, online, state.computerName,
+        FolderPicker(draft.folder ?: state.home.ifEmpty { null }, online, state.hostName,
             store::listDirs, store::selectWorkspace) { draft = draft.copy(folder = it); choosingFolder = false }
     }
     CodyncSheet(choosingZone, { choosingZone = false }) {
@@ -180,11 +177,11 @@ private fun CardRows.triggerRows(schedule: RoutineScheduleDraft, current: Routin
             }
             row(onClick = openZone) {
                 ValueRow("Time zone") {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                         // The zone's name is what gives way on a narrow phone, not its offset or the chevron.
                         Text(schedule.zone, Modifier.weight(1f, fill = false), style = Type.body, color = Palette.secondary, maxLines = 1,
                             overflow = TextOverflow.MiddleEllipsis)
-                        Text(TimeZones.offset(schedule.zone), style = Type.body, color = Palette.tertiary, maxLines = 1, softWrap = false)
+                        Text(TimeZones.offset(schedule.zone), style = Type.body, color = Palette.tertiary, maxLines = 1)
                         Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
                     }
                 }
@@ -196,7 +193,7 @@ private fun CardRows.triggerRows(schedule: RoutineScheduleDraft, current: Routin
 
 /** Cron written directly, with its five fields' order under it. */
 @Composable private fun CronField(schedule: RoutineScheduleDraft, change: (RoutineScheduleDraft) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         PlainTextField(schedule.expression, { change(schedule.copy(expression = it)) }, Modifier.fillMaxWidth(), "0 9 * * 1-5",
             singleLine = true, style = Type.body.monospaced,
             keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
@@ -247,7 +244,7 @@ private fun weekdays(locale: Locale): List<Pair<Int, String>> {
 
 /** "At": the hour and minute a daily, weekday or weekly schedule runs. */
 @Composable private fun TimeRow(schedule: RoutineScheduleDraft, change: (RoutineScheduleDraft) -> Unit) = ValueRow("At") {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         ChoicePicker(schedule.hour, HOURS, { change(schedule.copy(hour = it)) }, label = "Hour")
         Text(":", style = Type.body, color = Palette.secondary)
         ChoicePicker(schedule.minute, MINUTES, { change(schedule.copy(minute = it)) }, label = "Minute")
@@ -256,14 +253,13 @@ private fun weekdays(locale: Locale): List<Pair<Int, String>> {
 
 /** Under the schedule's group: the host's sentence and the next run, or why it can't read it. */
 @Composable private fun SchedulePreview(preview: RoutineSchedulePreview?, error: String?) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
         when {
             error != null -> Text(tr(error), style = Type.caption, color = Palette.danger)
             preview != null -> {
                 Text(tr(preview.summary), style = Type.subheadline.medium, color = Palette.text)
                 preview.nextRunAt?.let {
-                    val whenText = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, appLocale()).format(Date(it))
-                    Text(tr("Next {when}").replace("{when}", whenText), style = Type.caption, color = Palette.tertiary)
+                    Text(tr("Next {when}").replace("{when}", appFormat().dateTime(it)), style = Type.caption, color = Palette.tertiary)
                 }
                 preview.warning?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
             }
@@ -275,9 +271,9 @@ private fun weekdays(locale: Locale): List<Pair<Int, String>> {
 
 /** The routine's run folder: its name (its path, or the note, under the label), or "Bot's folder"; the x puts it back. */
 @Composable private fun FolderRow(folder: String?, clear: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         ValueRow("Folder", Modifier.weight(1f), detail = folder ?: "Each run works here in a thread of its own.") {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Text(folder?.let(::folderName) ?: tr("Bot's folder"), Modifier.weight(1f, fill = false), style = Type.body, color = Palette.secondary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)

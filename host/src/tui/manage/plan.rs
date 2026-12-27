@@ -149,7 +149,7 @@ impl App {
         }
     }
 
-    /// The row a thread's question left in `bot`'s chat: opens that thread.
+    /// The thread of `bot`'s that asked, from its name in a conversation: opens it.
     pub(in crate::tui) fn open_thread_ask(&mut self, bot: &str, task: &str) {
         self.open_or_find_thread(bot, task, true);
     }

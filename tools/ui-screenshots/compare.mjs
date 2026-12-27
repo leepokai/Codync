@@ -1,0 +1,84 @@
+// Compares the pictures of the apps' screens before and after a change, for run.mjs (docs/guides/ui-screenshots.md).
+//
+// A folder holds `<theme>/<screen>.png` (`dark/chat-group.png`); two pictures of one path are compared, and any pixel
+// that differs counts: both sides are drawn by the same browser or device, so a change nobody made is a picture that
+// isn't steady, never noise to look away from. Writes to <out>:
+//   report.json      what changed, was added or went away, and how many are the same
+//   <platform>.html  the same for a person: one file, its pictures inside
+//   before/, after/  the pictures that changed (added ones in after/, removed ones in before/)
+// A difference is no failure: most are meant, so someone looks (docs/guides/after-code-change.md#ui-screenshots).
+import { createHash } from 'node:crypto'
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { PNG } from './png.mjs'
+import { html } from './report.mjs'
+
+/** The pictures under `dir`, as `<theme>/<screen>`. */
+const pictures = (dir) => readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4).replaceAll('\\', '/')).sort()
+
+const read = (dir, name) => readFileSync(join(dir, `${name}.png`))
+
+/** Both pictures, each at the top left of a clear canvas that holds either, so pictures of two sizes compare too. */
+export function sameSize(before, after) {
+  const [width, height] = [Math.max(before.width, after.width), Math.max(before.height, after.height)]
+  return [before, after].map((png) => {
+    if (png.width === width && png.height === height) return png
+    const canvas = new PNG({ width, height })
+    PNG.bitblt(png, canvas, 0, 0, png.width, png.height, 0, 0)
+    return canvas
+  })
+}
+
+/** How much of two pictures differs (`share` of the pixels), and the box around it. Null when they are the same. */
+function difference(before, after) {
+  const [{ data: a, width, height }, { data: b }] = sameSize(before, after)
+  let [pixels, left, top, right, bottom] = [0, width, height, -1, -1]
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4
+      if (a.readUInt32LE(i) === b.readUInt32LE(i)) continue
+      pixels++
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      bottom = y
+    }
+  }
+  return pixels ? { share: pixels / (width * height), box: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 } } : null
+}
+
+/** Where a report's page is; named after its platform, as the file is what one downloads from CI. */
+export const page = (out, platform) => join(out, `${platform}.html`)
+
+/** Compares two folders and writes the report to `out`, a folder of its own. */
+export function compare({ before, after, out, platform, commits = {}, note }) {
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  const [was, is] = [pictures(before), pictures(after)]
+  // The same screens changed the same way give the same digest, so a push that leaves the pictures alone needs no new look.
+  const digest = createHash('sha256')
+  const save = (side, name, data) => {
+    const file = join(out, side, `${name}.png`)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, data)
+    digest.update(`${side} ${name}\n`).update(data)
+  }
+  const changed = []
+  for (const name of is.filter((n) => was.includes(n))) {
+    const [a, b] = [before, after].map((dir) => read(dir, name))
+    const found = a.equals(b) ? null : difference(PNG.sync.read(a), PNG.sync.read(b))
+    if (!found) continue
+    save('before', name, a)
+    save('after', name, b)
+    changed.push({ name, ...found })
+  }
+  const added = is.filter((n) => !was.includes(n))
+  const removed = was.filter((n) => !is.includes(n))
+  for (const name of added) save('after', name, read(after, name))
+  for (const name of removed) save('before', name, read(before, name))
+  changed.sort((x, y) => y.share - x.share)
+  const report = { platform, ...commits, ...(note && { note }), digest: digest.digest('hex').slice(0, 12), same: is.length - added.length - changed.length, changed, added, removed }
+  writeFileSync(join(out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
+  writeFileSync(page(out, platform), html(report, (side, name) => read(join(out, side), name)))
+  return report
+}

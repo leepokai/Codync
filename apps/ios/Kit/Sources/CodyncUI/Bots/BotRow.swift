@@ -14,8 +14,8 @@ public struct BotRow: View {
     }
 
     private let avatar: CGFloat = 46
-    private let rowPadding: CGFloat = 10
-    private let lineSpacing: CGFloat = 4
+    private let rowPadding: CGFloat = Space.s10
+    private let lineSpacing: CGFloat = Space.s4
 
     /// Original picture: the agent's picture is the face on every row, a hidden one included (a group's, its members'
     /// agents). Otherwise the character, with `agent`'s logo in the corner.
@@ -40,7 +40,7 @@ public struct BotRow: View {
     }
 
     public var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             AvatarWithStatus(bot: bot, size: avatar) { face }
             VStack(alignment: .leading, spacing: lineSpacing) {
                 HStack(alignment: .firstTextBaseline) {
@@ -55,16 +55,16 @@ public struct BotRow: View {
                         Image(systemName: "cursorarrow.motionlines")
                             .font(.caption)
                             .foregroundStyle(Palette.accent)
-                            .accessibilityLabel("Using the computer")
+                            .accessibilityLabel(L10n.tr("Using the computer"))
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.s8)
                     Text(RelativeTime.day(Date(milliseconds: bot.lastAt)))
                         .font(.subheadline)
                         .foregroundStyle(bot.dot != nil ? Palette.text : Palette.tertiary)
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s6) {
                     preview
-                    Spacer(minLength: 4)
+                    Spacer(minLength: Space.s4)
                     if let dot = bot.dot { NotificationDotView(dot) }
                 }
             }
@@ -94,15 +94,15 @@ public struct BotRow: View {
             let work = WorkSections(bot.work)
             if work.working.isEmpty { line(work.counts(), color: Palette.secondary) } else { working(work.counts()) }
         case .lastMessage where bot.status == "failed":
-            line(MessagePreview.text(bot.lastMessage ?? "Something went wrong"), color: Palette.danger)
+            line(MessagePreview.text(bot.lastLine() ?? L10n.tr("Something went wrong")), color: Palette.danger)
         case .lastMessage:
-            line(MessagePreview.text(bot.lastMessage ?? (bot.isGroup ? "\(bot.members.count) bots" : "\(model.backendName(bot.backend)) · \(bot.folderName)")),
+            line(MessagePreview.text(bot.lastLine() ?? (bot.isGroup ? L10n.fill(L10n.tr("{count} bots"), ["count": "\(bot.members.count)"]) : "\(model.backendName(bot.backend)) · \(bot.folderName)")),
                  color: Palette.secondary)
         }
     }
 
     private func working(_ text: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s6) {
             ThinkingOrb(size: 13, color: Palette.secondary)
             Text(text).lineLimit(1)
         }

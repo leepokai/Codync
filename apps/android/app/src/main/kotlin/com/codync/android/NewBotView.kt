@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,8 +51,8 @@ import com.codync.android.design.*
         { CharacterAvatar(draft.avatarShape, draft.avatarColor, 96.dp) }) {
         AvatarPicker(draft.avatarShape, draft.avatarColor, { draft = draft.copy(avatarShape = it) }, { draft = draft.copy(avatarColor = it) })
         if (computers.size > 1) ValueRow("Computer") { ChoicePicker(state.computer.id, computers, choose, label = "Computer") }
-        if (!online) Text(if (computers.size > 1) "Connect this computer to create the bot, or choose another computer."
-            else "Connect this computer to create the bot.", style = Type.caption, color = Palette.warning)
+        if (!online) Text(tr(if (computers.size > 1) "Connect this computer to create the bot, or choose another computer."
+            else "Connect this computer to create the bot."), style = Type.caption, color = Palette.warning)
     }
 }
 
@@ -67,11 +66,11 @@ import com.codync.android.design.*
     CreateLayout(state, "New group chat", name, { name = it }, picked.joinToString(", ") { it.name }.ifEmpty { "Name your group" }, picked.isNotEmpty(),
         { store.saveGroup(GroupDraft(name = name, members = picked.map(Bot::id))) { dismiss() } },
         { GroupAvatar(picked.map { AvatarFace(it.avatarShape, it.avatarColor, it.status) }, 96.dp) }) {
-        if (bots.isEmpty()) Text("No bots yet. Create a bot first.", style = Type.subheadline, color = Palette.secondary)
+        if (bots.isEmpty()) Text(tr("No bots yet. Create a bot first."), style = Type.subheadline, color = Palette.secondary)
         else ChoiceGrid(8.dp) {
             for (bot in bots) MemberTile(bot, state.bots, bot.id in members) { members = if (bot.id in members) members - bot.id else members + bot.id }
         }
-        Text("Everyone answers in turn unless you @mention someone.", style = Type.caption, color = Palette.tertiary)
+        Text(tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."), style = Type.caption, color = Palette.tertiary)
     }
 }
 
@@ -86,8 +85,8 @@ import com.codync.android.design.*
             if (saving) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Spinner() }
             else IconButton("Create", "checkmark", enabled = canCreate, action = create)
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.s20, end = Space.s20, top = Space.s8, bottom = Space.s24),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s24)) {
             preview()
             PlainTextField(name, rename, Modifier.fillMaxWidth().focusRequester(focus), prompt, singleLine = true,
                 style = Type.title2.semibold.copy(textAlign = TextAlign.Center),
@@ -95,7 +94,7 @@ import com.codync.android.design.*
                 actions = KeyboardActions(onDone = { if (canCreate && !saving) create() }))
             content()
             AnimatedVisibility(state.error != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-                Text(state.error.orEmpty(), style = Type.footnote, color = Palette.danger)
+                Text(tr(state.error.orEmpty()), style = Type.footnote, color = Palette.danger)
             }
         }
     }
@@ -104,7 +103,7 @@ import com.codync.android.design.*
 /** A bot to pick for the group: its avatar, ringed when picked, over its name. */
 @Composable private fun MemberTile(bot: Bot, bots: List<Bot>, picked: Boolean, toggle: () -> Unit) {
     Column(Modifier.width(64.dp).choice(picked, bot.name, Role.Checkbox, toggle), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         Box(Modifier.ring(picked)) { BotAvatar(bot, bots, 44.dp) }
         Text(bot.name, style = Type.caption, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

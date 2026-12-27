@@ -13,7 +13,6 @@ import { AppLogo, ErrorText, Field, filled } from './pieces'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 
-
 /**
  * Connects one app: Composio's sign-in page (opened here, finished anywhere),
  * or a form for apps that use a key.
@@ -47,7 +46,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
         if (cancelled) return
         setPlan(plan)
         if (plan.status !== 'redirect' || !plan.connection) return
-        if (plan.url && URL.canParse(plan.url)) window.codync.app.openExternal(plan.url)
+        if (plan.url && URL.canParse(plan.url)) void window.codync.app.openExternal(plan.url)
         // Polls until the sign-in finishes (or the sheet goes away).
         for (let i = 0; i < 300; i++) {
           await sleep(2000)
@@ -68,7 +67,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
             return
           }
           if (state.status === 'failed' || state.status === 'expired') {
-            setError(fill(tr("Signing in to {name} didn't work ({status}). Close and try again."), { name: app.name, status: String(state.status) }))
+            setError(tr(fill("Signing in to {name} didn't work ({status}). Close and try again.", { name: app.name, status: state.status })))
             return
           }
         }
@@ -94,7 +93,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
         if (requestId) await market.finishConnectionRequest(client, requestId, { connectorId: `composio-${app.slug}` })
         markConnected()
       } else {
-        setError(fill(tr('{name} says the connection is {status}.'), { name: app.name, status: String(state.status) }))
+        setError(tr(fill('{name} says the connection is {status}.', { name: app.name, status: String(state.status) })))
       }
     } catch (e) {
       setError(errorText(e))
@@ -114,7 +113,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
   const waitingRow = (text: string) => (
     <HStack gap={8}>
       <Spinner />
-      <Text tone="secondary">{text}</Text>
+      <Text tone="secondary">{tr(text)}</Text>
     </HStack>
   )
 
@@ -125,7 +124,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
         <CardSection>
           <HStack gap={14} className="market-card-header">
             <AppLogo url={app.logo} name={app.name} size={52} />
-            <VStack gap={2} shrink>
+            <VStack gap={2}>
               <Text size="title3" weight="semibold">{app.name}</Text>
               {app.description ? <Text size="subheadline" tone="secondary" lines={3}>{app.description}</Text> : null}
             </VStack>
@@ -135,7 +134,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
           <CardSection footer={tr("Turn {name} on for a bot in the bot's settings, under Connectors.").replaceAll('{name}', () => app.name)}>
             <HStack as="span" gap={6} className="composio-connected">
               <Icon name="checkmark.circle.fill" size={12} />
-              Connected
+              {tr('Connected')}
             </HStack>
           </CardSection>
         ) : needsFields ? (

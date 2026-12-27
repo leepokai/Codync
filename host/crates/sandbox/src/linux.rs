@@ -20,6 +20,11 @@ use landlock::{
 use crate::policy::{Network, Policy};
 use crate::{Error, Support};
 
+/// Why a tree under Landlock can't be held to some ports: its rules name a port, never an address, and no UDP.
+pub(crate) const LANDLOCK_PORTS: &str = "limiting the network needs bubblewrap (`sudo apt install bubblewrap`)";
+
+const NO_LANDLOCK: &str = "this Linux kernel has no Landlock (it needs 5.13 or later, turned on)";
+
 /// The newest Landlock ABI this backend knows; older kernels get what they support (best effort).
 const TARGET: ABI = ABI::V6;
 
@@ -46,7 +51,7 @@ pub(crate) fn probe() -> Support {
                 reasons.insert(0, format!("Landlock is used, as {why}"));
                 Support::Partial(reasons)
             }
-            Support::Unsupported(reason) => Support::Unsupported(format!("{reason}, and {why}")),
+            Support::Unsupported(_) => Support::Unsupported(format!("{NO_LANDLOCK}, and {why}")),
             Support::Full => Support::Full,
         },
     }
@@ -54,7 +59,7 @@ pub(crate) fn probe() -> Support {
 
 fn support(abi: i64) -> Support {
     if abi < 1 {
-        return Support::Unsupported("this Linux kernel has no Landlock (it needs 5.13 or later, turned on)".into());
+        return Support::Unsupported(NO_LANDLOCK.into());
     }
     let mut reasons = vec![
         "files kept read-only inside writable folders (git hooks, agent settings) are put back after each turn \
@@ -113,6 +118,9 @@ pub(crate) fn ruleset(policy: &Policy) -> Result<OwnedFd, Error> {
     let landlock = |e: landlock::RulesetError| Error::Landlock(e.to_string());
     let mut ruleset = Ruleset::default().set_compatibility(CompatLevel::BestEffort);
     ruleset = ruleset.handle_access(AccessFs::from_all(TARGET)).map_err(landlock)?;
+    if matches!(policy.network, Network::Ports(_)) {
+        return Err(Error::Unenforceable(LANDLOCK_PORTS.into()));
+    }
     if policy.network == Network::Off {
         if abi < 4 {
             return Err(Error::Unenforceable("turning the network off needs Linux 6.7".into()));

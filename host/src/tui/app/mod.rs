@@ -12,8 +12,10 @@ mod editor;
 mod events;
 mod fallbacks;
 mod find;
+mod folder_trust;
 mod forms;
 mod group_form;
+mod idle;
 mod input;
 mod kofi;
 mod login_profiles;
@@ -24,6 +26,7 @@ mod notify_level;
 mod on_fallback;
 mod overlay_keys;
 mod pair;
+mod parties;
 mod permissions;
 mod project_files;
 mod project_groups;
@@ -33,10 +36,12 @@ mod queue;
 mod rewind;
 mod roster;
 mod runs;
+mod sandbox;
 mod section_order;
 pub mod setups;
 mod slash;
 mod steps;
+mod thread_items;
 mod thread_keep;
 mod thread_options;
 mod ui;
@@ -44,14 +49,16 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory, pressed};
-pub use chat_items::{Item, group};
+pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, pressed};
+pub use chat_items::{Item, Lead, Shows, Steps, Talks, group};
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
+pub use idle::{IdleChoices, IdlePart};
 pub use kofi::KofiSheet;
 pub(in crate::tui) use kofi::URL as KOFI_URL;
 pub use model::{After, Entry, Kind, Mark, Msg, Status};
 pub(super) use notify_level::bot_level_name;
+pub use parties::{Answering, Asked, Party};
 pub use permissions::parse_modes;
 pub use project_files::{ProjectFilesSheet, Row as ProjectFilesRow};
 pub use project_groups::{Group, agent_summary};
@@ -59,21 +66,23 @@ pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
 pub use queue::Queued;
 pub(in crate::tui) use queue::{refilled, upload_ids};
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
+pub use sandbox::{Folder as SandboxFolder, network_label};
 pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
+pub use thread_items::ThreadItem;
 pub use thread_keep::palette_label;
 pub use ui::{
-    ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,
-    FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, Runs,
-    SHAPES, Scope, Toast, Toggle, TraceMode, Width,
+    ACTIONS, Action, BothOn, COLOR_NAMES, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus,
+    FolderMode, FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, HelpSheet, Hits, NewBot, NewBotField,
+    Overlay, PairCode, Runs, SHAPES, Scope, Toast, Toggle, Width,
 };
 pub use whats_new::WhatsNew;
 pub use work::{
     Background, BotWork, Folder, GroupChat, MAX_THREADS, Origin, PLAN_HOLD, Permissions, PlanDoc, Sections, Source,
-    Threads, WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once, word,
+    Threads, WorkStatus, WorkTask, can_cut_in, counts, is_shared, threads_at_once, waiting_card, word,
 };
 
-use crate::tui::l10n::tr;
+use crate::tui::l10n::{fill, tr};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write as _;
@@ -138,6 +147,8 @@ pub struct App {
     /// Phones waiting for this computer to let them in (`pairingRequests`), oldest first.
     pub pairing_requests: Vec<Value>,
     pub backends: Vec<Value>,
+    /// What this computer's sandbox can't enforce (`hello.sandbox.gaps`).
+    pub sandbox_gaps: Vec<String>,
     pub custom_icons: bool,
     pub selected: Option<String>,
     pub focus: Focus,
@@ -168,10 +179,6 @@ pub struct App {
     sends: HashMap<String, PendingSend>,
     /// Lines scrolled up from the bottom of the chat (0 = follow new messages).
     pub chat_scroll: usize,
-    pub trace_scroll: usize,
-    pub trace: TraceMode,
-    /// Turn shown in the trace; `None` follows the latest.
-    pub trace_turn: Option<i64>,
     /// The bot and turn whose working steps are unfolded.
     pub steps_open: Option<(String, i64)>,
     pub compact: bool,
@@ -182,21 +189,29 @@ pub struct App {
     pub quit: bool,
     pub hits: Hits,
     pub width: Width,
-    /// Chat/trace viewport heights from the last draw, for page scrolling.
+    /// The chat's viewport height from the last draw, for page scrolling.
     pub chat_height: usize,
     pub chat_top: bool,
     /// The message the next one sent replies to (`r` on a picked message; esc cancels).
     pub reply: Option<String>,
     /// When Esc was last pressed outside every overlay: a second one soon after stops the running turn (`double_esc`).
     pub esc_at: Option<Instant>,
+    /// A bot's Sandbox change the host hasn't answered yet: another waits for it.
+    pub sandbox_saving: bool,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,
+    /// The pick the chat last drew: another one, or none here, is brought on screen from its start.
+    pub pick_drawn: Option<String>,
     /// The chat the conversation of two bots on screen was opened from: where `esc` goes back to.
     pub came_from: Option<String>,
     /// Find in the open conversation (`/` or ^f).
     pub find: Option<Find>,
     /// Chat lines showing their full text: a handoff (`o` on the picked line).
     pub unfolded: HashSet<String>,
+    /// Lines opened in place: folded talks (`Talks::id`), a round's records, and what came of a talk with no page.
+    pub opened: HashSet<String>,
+    /// The capsule whose conversation was just opened, until the round it leads to is loaded and picked.
+    pub led_to: Option<Lead>,
     /// Roster sections showing their label alone (`z`); this run only.
     pub folded: HashSet<String>,
     /// The roster's Hidden section shows its bots (`z` on it, a click on its label); folded by default, this run only.
@@ -267,6 +282,8 @@ pub struct App {
     pub threads_limit: u8,
     /// `hello.renameThreads`: the user may rename a thread (`renameWork`).
     pub rename_threads: bool,
+    /// `hello.routineRunsTalk`: a routine's run takes messages, and can be renamed, like any thread.
+    pub routine_runs_talk: bool,
     /// `hello.planThreads`: `/plan` opens a plan thread, and `readPlan` reads its plan.
     pub plan_threads: bool,
     /// `hello.threadOptions`: a thread's permissions, Fast mode and compaction change (`setThreadOptions`), and
@@ -296,6 +313,7 @@ impl App {
             error: None,
             mismatch: None,
             bots: HashMap::new(),
+            sandbox_saving: false,
             entries: HashMap::new(),
             usage: Value::Null,
             screen: Value::Null,
@@ -304,6 +322,7 @@ impl App {
             cloud: Value::Null,
             pairing_requests: vec![],
             backends: vec![],
+            sandbox_gaps: Vec::new(),
             custom_icons: false,
             selected: None,
             focus: Focus::Roster,
@@ -319,9 +338,6 @@ impl App {
             pasted: HashMap::new(),
             sends: HashMap::new(),
             chat_scroll: 0,
-            trace_scroll: 0,
-            trace: TraceMode::Off,
-            trace_turn: None,
             steps_open: None,
             esc_at: None,
             compact: false,
@@ -336,9 +352,12 @@ impl App {
             chat_top: false,
             reply: None,
             pick: None,
+            pick_drawn: None,
             came_from: None,
             find: None,
             unfolded: HashSet::new(),
+            opened: HashSet::new(),
+            led_to: None,
             folded: HashSet::new(),
             hidden_open: false,
             folded_project_agents: HashSet::new(),
@@ -374,6 +393,7 @@ impl App {
             unlimited_threads: false,
             threads_limit: 6,
             rename_threads: false,
+            routine_runs_talk: false,
             plan_threads: false,
             thread_options: false,
             keeps_work: false,
@@ -424,8 +444,7 @@ impl App {
         // line when the call ends, or when its app went away. A file or an artifact the bot sent stays, to be opened.
         let opens = |e: &Entry| e.artifact().is_some() || e.data["files"].as_array().is_some_and(|f| !f.is_empty());
         v.retain(|e| e.kind == Kind::Notice || e.call().is_none() || opens(e));
-        // A queued message the user took back (`unqueue`).
-        v.retain(|e| e.data["removed"] != true);
+        v.retain(|e| !e.hidden());
         // A message sent mid-turn belongs after that turn's reply.
         v.sort_by_key(|e| (e.turn, e.seq));
         v
@@ -479,15 +498,7 @@ impl App {
             let peer = || self.bots.values().filter_map(|b| b.peer.as_ref()).find(|(p, _)| p == id);
             self.bots.get(id).map(|b| b.name.clone()).or_else(|| peer().map(|(_, name)| name.clone()))
         })
-        .unwrap_or_else(|| "A deleted bot".into())
-    }
-
-    /// The chat's turns, oldest first: the trace steps through these.
-    pub fn lane_turns(&self, bot: &str) -> Vec<i64> {
-        let mut v: Vec<i64> = self.lane(bot).iter().map(|e| e.turn).collect();
-        v.sort_unstable();
-        v.dedup();
-        v
+        .unwrap_or_else(|| tr("A deleted bot").into_owned())
     }
 
     /// Whether every older entry of this bot is loaded.
@@ -502,7 +513,7 @@ impl App {
     }
 
     pub fn chat_visible(&self) -> bool {
-        self.selected.is_some() && (self.width != Width::Narrow || self.chat_page) && self.trace != TraceMode::Full
+        self.selected.is_some() && (self.width != Width::Narrow || self.chat_page)
     }
 
     pub fn animating(&self) -> bool {
@@ -521,8 +532,6 @@ impl App {
             self.reply = None;
             self.pick = None;
             self.chat_scroll = 0;
-            self.trace_scroll = 0;
-            self.trace_turn = None;
         }
     }
 
@@ -547,7 +556,7 @@ impl App {
             None => self.flash(match want {
                 Mark::Need => "No bot needs you",
                 Mark::Unread => "Nothing unread",
-                _ => "No match",
+                _ => "No matches",
             }),
         }
     }
@@ -645,13 +654,25 @@ impl App {
 
 /// What to update, in the words every client uses (docs/reference/compatibility.md).
 pub fn mismatch_text(m: &crate::compat::Mismatch, host: &str) -> String {
-    let host = if host.is_empty() { "the computer" } else { host };
+    let unnamed = tr("Your computer");
+    let host = if host.is_empty() { &unnamed } else { host };
     match m {
-        crate::compat::Mismatch::UpdateApp { minimum } => {
-            format!("Update this app: the app on this computer needs Codync {minimum} or newer ({host} requires it).")
-        }
+        crate::compat::Mismatch::UpdateApp { minimum } => format!(
+            "{}: {}",
+            tr("Update this app"),
+            fill(
+                &tr("The app on this computer needs to be {minimum} or newer ({host} requires it)."),
+                &[("minimum", minimum), ("host", host)],
+            )
+        ),
         crate::compat::Mismatch::UpdateHost { version, minimum } => format!(
-            "Update Codync on {host}: it runs {version}; that computer needs Codync {minimum} or newer. ^k → Check for updates."
+            "{}: {} ^k → {}",
+            tr("Update Codync"),
+            fill(
+                &tr("Codync on {host} is {version}; that computer needs Codync {minimum} or newer."),
+                &[("host", host), ("version", version), ("minimum", minimum)],
+            ),
+            tr("Check for updates")
         ),
     }
 }

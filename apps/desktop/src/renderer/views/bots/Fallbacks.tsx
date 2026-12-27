@@ -15,6 +15,7 @@ import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { fill } from '@shared/fill'
 import { useStore } from '../../store/context'
+import { modelLabel } from '@shared/agent-models'
 import { useAgentModels } from './agent-models'
 import { ModelPicker } from './ModelPicker'
 import { loginSeats } from './seats'
@@ -79,6 +80,10 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
     setIds((all) => [...all, id])
     update((l) => [...l, step])
   }
+  const stepModel = (step: AddChoice['step']) => {
+    const model = modelsOf(step)?.models.find((m) => m.id === step.model)
+    return model ? modelLabel(model) : tr('Default')
+  }
   const addItems = (): MenuItem[] => choices.map((c, i) => ({
     // Which login, only for an agent signed in more than once.
     title: name(c.step, backends.some((b) => b.id === c.step.backend && agentLogins(b).length > 1)),
@@ -87,7 +92,7 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
     // A login the chain has says the model it would add.
     ...(c.suggested ? { detail: tr('Suggested'), detailBeside: true }
       : c.unknown ? { detail: tr('Model list not loaded'), detailBeside: true, disabled: true }
-        : takenBut(list.length).some((t) => sameLogin(t, c.step)) ? { detail: modelsOf(c.step)?.models.find((m) => m.id === c.step.model)?.name ?? tr('Default'), detailBeside: true } : {}),
+        : takenBut(list.length).some((t) => sameLogin(t, c.step)) ? { detail: stepModel(c.step), detailBeside: true } : {}),
     divider: i > 0 && !c.suggested && choices[i - 1]?.suggested,
     action: () => add(c),
   }))

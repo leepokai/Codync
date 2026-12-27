@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Action, TextInput } from '../../components/Primitives'
+import { useCallback, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
 import { BOT_LEVELS } from '@shared/alerts'
+import { appFormat } from '@shared/app-format'
 import { restLine, restOf, threadsOptions, withBackend, withThreadBackend, withThreadSettings } from '@shared/fallbacks'
-import { draftOf, type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
+import { type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
 import { CharacterAvatar } from '../../components/Avatar'
 import { CardSection, ChoicePicker, DropdownMenu, IconButton, Pill, Spinner, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -10,7 +12,9 @@ import { AnchoredPanel } from '../../components/Menu'
 import { ModalHeader, Sheet, SheetPage, useDismiss } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { controlReady, screenAvailable } from '../../lib/screen-state'
+import { ScrollPage } from '../../components/PageFrame'
+import { cacheSwitches } from '../../lib/compaction-options'
+import { computerUseImpossible, computerUseNote } from '../../lib/screen-capability'
 import { useStore } from '../../store/context'
 import { useAgentModels } from './agent-models'
 import { ModelPicker } from './ModelPicker'
@@ -18,7 +22,7 @@ import { useModeMenu } from './mode-menu'
 import { loginSeats } from './seats'
 import { AgentStepBanner, FallbacksRow } from './Fallbacks'
 import { AgentStepRow } from './AgentStepRow'
-import { errorText, isValid, lastPathComponent, normalized, useFollowSaved, usePlugins, type Plugins } from './drafts'
+import { errorText, isValid, lastPathComponent, normalized, useAutosavedDraft, useFollowSaved, usePlugins, type Plugins } from './drafts'
 import { FormSheet } from '../marketplace/pieces'
 import { SkillSheet, type SkillRef } from '../marketplace/SkillSheet'
 import { AutoTextArea, AvatarPicker, Field, SwitchRow } from './parts'
@@ -28,10 +32,11 @@ import { LimitsSection } from './Limits'
 import { HomeFolderRow, ProjectsRow, WorktreeModeRow } from './ProjectsRows'
 import { ProjectSettingsRows } from './ProjectSettingsRows'
 import { withProject } from './projects'
+import { SandboxSection } from './SandboxSection'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
 import { CustomIconEditor } from './CustomIconEditor'
-
+import { OtherComputers } from '../chat/OtherComputers'
 
 /** Edit a bot in a modal: the settings form plus Close / Save. New bots start in `NewBotView`. */
 export function BotEditorView({ draft: initial }: { draft: BotDraft }) {
@@ -73,30 +78,7 @@ export function BotEditorView({ draft: initial }: { draft: BotDraft }) {
 export function BotSettingsPanel({ botId }: { botId: string }) {
   const store = useStore()
   const plugins = usePlugins(store)
-  const [draft, setDraft] = useState<BotDraft | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const change = useCallback((update: (d: BotDraft) => BotDraft) => setDraft((d) => (d ? update(d) : d)), [])
-
-  useEffect(() => {
-    const bot = store.bots.get(botId)
-    setDraft(bot ? draftOf(bot) : null)
-    // Only a different bot reloads the form; the host's echo of a save must not undo typing.
-  }, [botId])
-  useFollowSaved(store.bots.get(botId), change)
-
-  // Autosave a moment after the last change.
-  useEffect(() => {
-    const bot = store.bots.get(botId)
-    if (!draft || !bot || JSON.stringify(draft) === JSON.stringify(draftOf(bot)) || !isValid(draft)) return
-    const timer = setTimeout(() => {
-      store
-        .save(normalized(draft, bot))
-        .then(() => setError(null))
-        .catch((e: unknown) => setError(errorText(e)))
-    }, 600)
-    return () => clearTimeout(timer)
-  }, [draft])
-
+  const { draft, change, error } = useAutosavedDraft(store, botId)
   return draft ? <BotSettingsForm draft={draft} onChange={change} error={error} plugins={plugins} inspector /> : null
 }
 
@@ -104,11 +86,8 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
 function CreatedBy({ bot, creator }: { bot: Bot; creator: string }) {
   const tr = useTr()
   const store = useStore()
-  const date = new Date(bot.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   return (
-    <ValueRow label="Created by">
-      <Text truncate>{`${store.bots.get(creator)?.name ?? tr(`A bot`)} · ${date}`}</Text>
-    </ValueRow>
+    <ValueRow label="Created by" value={`${store.bots.get(creator)?.name ?? tr(`A bot`)} · ${appFormat.date(bot.createdAt)}`} truncate />
   )
 }
 
@@ -145,16 +124,23 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   )
   const ownRest = saved ? restOf(saved, draft, Date.now()) : null
   const fastShown = (draft.backend !== 'custom' && models.catalog?.fastMode) || draft.fastMode || (saved?.backend === draft.backend && fastModeShown(saved))
-  const refusal = saved ? fastModeRefusal(saved) : null
+  const refusal = saved ? fastModeRefusal(saved, tr) : null
   // Every agent's logins, then a custom command.
   const seats = [
     ...loginSeats({ backends, on: draft, tr, pick: (b, loginProfile) => onChange((d) => withBackend(d, { backend: b.id, loginProfile })) }),
     { key: 'custom', backend: 'custom', name: tr('Custom command'), on: draft.backend === 'custom', pick: () => onChange((d) => withBackend(d, { backend: 'custom' })) },
   ]
-  // Only where Codync summarizes the chat (its bot says), in the panel's footer as in the chat's.
-  const compaction = saved && saved.compaction !== null ? {
-    selection: draft.compaction ?? saved.compaction, sizes: saved.compactionTokens, own: saved.agentCompactSize,
-    pick: (threshold: CompactionThreshold) => set('compaction', threshold),
+  // Only where Codync summarizes the chat or the agent sends pings (its bot says), in the panel's footer as in the
+  // chat's; the cache switches as the draft has them (the bot's own; one its agent's config decides as the bot has it).
+  // A null of the draft's is a choice too: the recommended time or size.
+  const { idleCompactionAfter = saved?.idleCompactionAfter ?? null, idleCompactionSize = saved?.idleCompactionSize ?? null } = draft
+  const switches = saved ? cacheSwitches({
+    ...saved, idleCompaction: draft.idleCompaction ?? saved.idleCompaction, cacheWarming: draft.cacheWarming ?? saved.cacheWarming,
+    idleCompactionAfter, idleCompactionSize,
+  }, (patch) => onChange((d) => ({ ...d, ...patch })), store.backendName(saved.backend)) : null
+  const compaction = saved && switches && (saved.compaction !== null || switches.warm) ? {
+    selection: saved.compaction === null ? null : (draft.compaction ?? saved.compaction), sizes: saved.compactionTokens, own: saved.agentCompactSize,
+    pick: (threshold: CompactionThreshold) => set('compaction', threshold), ...switches,
   } : null
   const agent = (
     <ModelPicker key="agent" trigger="row" backend={draft.backend} models={models} seats={seats}
@@ -162,8 +148,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
       fast={fastShown ? { on: draft.fastMode ?? false, set: (on) => set('fastMode', on) } : null} modes={modes}
       compaction={compaction}>
       {ownRest && <Text size="caption" tone="secondary">{tr(restLine(ownRest, Date.now()))}</Text>}
-      {backend && !backend.available && <Text size="caption" tone="attention">{backend.installHint}</Text>}
-      {draft.backend === 'custom' && <input className="field-box bot-command" value={draft.command ?? ''} placeholder={tr('ACP command, e.g. my-agent --acp')} spellCheck={false} onChange={(e) => set('command', e.target.value || null)} />}
+      {backend && !backend.available && <Text size="caption" tone="attention">{tr(backend.installHint)}</Text>}
+      {draft.backend === 'custom' && <TextInput className="field-box bot-command" value={draft.command ?? ''} placeholder={tr('ACP command, e.g. my-agent --acp')} spellCheck={false} onChange={(e) => set('command', e.target.value || null)} />}
       {fastShown && refusal ? <Text size="caption" tone="attention">{refusal}</Text> : null}
       <Text size="caption" tone="secondary">{tr('Changing the model starts a new agent session. Chat history is kept.')}</Text>
     </ModelPicker>
@@ -188,7 +174,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
     setMode: (mode: string) => set('threadMode', mode),
     fastMode: threads.fastMode,
     setFast: (on: boolean) => set('threadFastMode', on),
-    compaction: compaction && threads.compaction !== null ? { ...compaction, selection: threads.compaction, pick: (threshold: CompactionThreshold) => set('threadCompaction', threshold) } : null,
+    // The cache switches are the bot's, not its threads'.
+    compaction: compaction?.selection != null && threads.compaction !== null ? { ...compaction, idle: null, warm: null, selection: threads.compaction, pick: (threshold: CompactionThreshold) => set('threadCompaction', threshold) } : null,
   } : undefined
   // Thread settings, from a host that has them: its threads' agent and fallbacks show once it's on, in its row (one
   // setting, no lines inside it).
@@ -215,7 +202,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   ) : null
 
   return (
-    <div className="bot-form scroll-edges">
+    <ScrollPage className="bot-form">
       <div className="bot-form-content">
         <CardSection title="Instructions" fold="bot.instructions">{instructions}</CardSection>
         <CardSection title="Agent" fold="bot.agent">
@@ -226,9 +213,9 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
         </CardSection>
         <CardSection title="Profile" fold="bot.profile">
           <ValueRow label="Avatar">
-            <button ref={avatarRef} className="avatar-button small" title={tr('Edit Bot avatar')} aria-label={tr('Edit Bot avatar')} onClick={() => setPickingAvatar((p) => !p)}>
+            <Action ref={avatarRef} className="avatar-button small" title={tr('Edit Bot avatar')} aria-label={tr('Edit Bot avatar')} onClick={() => setPickingAvatar((p) => !p)}>
               <CharacterAvatar shape={draft.avatarShape} color={draft.avatarColor} size={24} customIcon={draft.id ? store.icons[`bot:${draft.id}`] : undefined} />
-            </button>
+            </Action>
             <AnchoredPanel open={pickingAvatar} onClose={() => setPickingAvatar(false)} anchor={avatarRef}>
               <div className="avatar-picker-panel">
                 <AvatarPicker shape={draft.avatarShape} color={draft.avatarColor} onShape={(s) => set('avatarShape', s)} onColor={(c) => set('avatarColor', c)} />
@@ -237,16 +224,14 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
             </AnchoredPanel>
           </ValueRow>
           <Field label="Name">
-            <input className="field-box" value={draft.name} placeholder={tr('Name')} onChange={(e) => set('name', e.target.value)} />
+            <TextInput className="field-box" value={draft.name} placeholder={tr('Name')} onChange={(e) => set('name', e.target.value)} />
           </Field>
           {/* Only a row when a bot made it: CardSection gives every child a row. */}
           {saved?.createdBy ? <CreatedBy bot={saved} creator={saved.createdBy} /> : null}
         </CardSection>
 
         <CardSection title="Workspace" fold="bot.workspace">
-          <ValueRow label="Computer">
-            <Text truncate>{store.hostName}</Text>
-          </ValueRow>
+          <ValueRow label="Computer" value={store.hostName} truncate />
           {/* A host whose bots have projects keeps each in its own folder, which a new bot gets once it's created. */}
           {store.hasProjects ? [
             saved ? <HomeFolderRow key="home" bot={saved} /> : null,
@@ -294,6 +279,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
           ) : null}
         </CardSection>
 
+        {saved?.sandbox ? <SandboxSection bot={saved} sandbox={saved.sandbox} /> : null}
+
         {saved ? <LimitsSection draft={draft} saved={saved} set={set} /> : null}
 
         <CardSection title="Activity" fold="bot.activity">
@@ -310,14 +297,9 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
           {store.screen && !inspector ? (
             <SwitchRow
               title="Use the computer"
-              detail={
-                !controlReady(store.screen)
-                  ? 'Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first.'
-                  : screenAvailable(store.screen)
-                  ? 'Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone.'
-                  : 'Let this bot see the screen and use the mouse and keyboard.'
-              }
+              detail={computerUseNote(store.screen, tr)}
               on={draft.computer ?? false}
+              disabled={!draft.computer && computerUseImpossible(store.screen)}
               onChange={(on) => set('computer', on)}
             />
           ) : null}
@@ -348,6 +330,9 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
             />
           ) : null}
         </CardSection>
+        {/* Beside Use the computer, the other computers it may work on; in the inspector the Computer tab has them.
+            They change at once, on each computer, not with Save. */}
+        {saved && !inspector ? <OtherComputers bot={saved} /> : null}
 
         <PluginToggles
           title="Connectors"
@@ -367,7 +352,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
             if (s) setViewingSkill({ id: s.id, name: s.name, description: s.description })
           }}
         />
-        {error ? <Text size="footnote" tone="danger" className="fade-in">{error}</Text> : null}
+        {error ? <Text size="footnote" tone="danger" className="fade-in">{tr(error)}</Text> : null}
       </div>
       <FormSheet open={viewingSkill !== null} onClose={() => setViewingSkill(null)}>
         {viewingSkill ? <SkillSheet key={viewingSkill.name} skill={viewingSkill} /> : null}
@@ -382,7 +367,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
           }}
         />
       </Sheet>
-    </div>
+    </ScrollPage>
   )
 }
 

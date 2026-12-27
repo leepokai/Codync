@@ -12,7 +12,7 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 /// The methods a bot's MCP servers call the host's tools through.
-const BOT_TOOL_CALLS: [&str; 5] = ["routineCall", "memoryCall", "chatCall", "teamCall", "manageCall"];
+const BOT_TOOL_CALLS: [&str; 6] = ["routineCall", "memoryCall", "chatCall", "teamCall", "manageCall", "remoteCall"];
 
 /// Where a message's files go and are read back from: `bot`'s chat, or with `task` the thread of that task of the
 /// bot's, which the thread's agent reads them from.
@@ -54,14 +54,12 @@ async fn steer_task(hub: &Arc<Hub>, steer: Steer, b: &Value) -> Result<Value> {
         let named = || task.as_deref().ok_or_else(|| anyhow!("taskId required"));
         match steer {
             Steer::First => work::first(&hub, &bot, named()?),
-            Steer::Now => work::cut_in(&hub, &bot, named()?, instead_of.as_deref()),
+            Steer::Start => work::cut_in(&hub, &bot, named()?, instead_of.as_deref()),
             Steer::Anyway => work::start_anyway(&hub, &bot, named()?),
             Steer::Drop => work::drop_task(&hub, &bot, named()?),
             Steer::Retry => work::retry(&hub, &bot, named()?),
             // One task, or every one that is working or waiting.
             Steer::Stop => work::stop(&hub, &bot, task.as_deref()),
-            // No method asks for it.
-            Steer::Replace => bail!("only the bot replaces a brief"),
         }
     })
     .await??;
@@ -74,11 +72,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
     }
     // A turn a network rule holds to a ceiling calls only the host's tools that read or answer the user. `botId`
     // is whoever's turn calls, a thread included. The computer and connector servers are the agent's own tools, which
-    // its mode holds. A thread's own `tell_thread` and `work_status` reach only threads at its level or below
-    // (`work::peer::level`), the level its ceiling comes from, so a ceiling doesn't hold them.
+    // its mode holds. A thread's own `work_status` lists only threads at its level or below
+    // (`work::asks::level`), the level its ceiling comes from, so a ceiling doesn't hold it.
     if BOT_TOOL_CALLS.contains(&method) {
         let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
-        if !(method == "chatCall" && work::peer::takes(hub, bot, name)?) {
+        if !(method == "chatCall" && work::asks::takes(hub, bot, name)?) {
             hub.ceilings.check_tool(bot, name)?;
         }
     }
@@ -131,24 +129,32 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             answer
         }
+        "remoteCall" => {
+            let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
+            let session = b["session"].as_str().unwrap_or_default();
+            let id = b["callId"].as_str().map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
+            crate::remote_work::home::tool_call(hub, bot, name, &b["arguments"], session, &id).await
+        }
         "memoryCall" => {
             crate::chat::memory::tool_call(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, &b["arguments"]).await?
         }
         "chatCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
-            // A thread's `tell_thread` and `work_status` are its own, to its siblings (`work::peer`).
-            let peer = work::peer::takes(hub, bot, name)?;
+            // A thread's `work_status` is its own, of its siblings (`work::asks`).
+            let peer = work::asks::takes(hub, bot, name)?;
             if !peer {
                 work::refuse_chat_only(hub, bot, name)?;
             }
             if peer {
-                work::peer::call(hub, bot, name, &b["arguments"]).await?
+                work::asks::status(hub, bot).await?
             } else if work::TOOLS.contains(&name) {
                 work::call(hub, bot, name, &b["arguments"]).await?
             } else if work::plan::tools::is_plan_tool(name) {
                 work::plan::tools::call(hub, bot, name, &b["arguments"])?
-            } else if name == work::ask_chat::TOOL {
-                work::ask_chat::ask(hub, bot, &b["arguments"]).await?
+            } else if name == "report_conclusion" {
+                crate::chat::team::conclusion::submission::submit(hub, bot, &b["arguments"])?
+            } else if name == "send_message" {
+                crate::chat::send::call(hub, bot, &b["arguments"]).await?
             } else if crate::chat::profile::TOOLS.contains(&name) {
                 // A group chat's call changes its bot, as one from the bot's own chat does.
                 crate::chat::profile::call(hub, &work::chat_owner(hub, bot), name, &b["arguments"]).await?
@@ -198,8 +204,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "teamCall" => {
             let (caller, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
+            if name != "list_bots" {
+                bail!("use chat.send_message with a recipient");
+            }
             let bot = work::acting_as(hub, caller, name)?;
-            crate::chat::team::call_async(hub, &bot, caller, name, &b["arguments"]).await?
+            crate::chat::team::list_bots(hub, &bot, caller, &b["arguments"]).await?
         }
         "manageCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
@@ -281,6 +290,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             tokio::task::spawn_blocking(move || work::rename(&hub, &bot, &task, &title)).await??;
             json!({})
         }
+        // What a task was handed out with and what was said about it since, for its details (`opened`: as they open).
+        "taskWords" => work::words(hub, str_arg(&b, "botId")?, str_arg(&b, "taskId")?, b["opened"] == true)?,
         // Ended threads older than the bots' `work` carries (of `botId`, else of every bot), newest first, a page at a
         // time: `before` the `endedAt` of the oldest the app has.
         "olderThreads" => {
@@ -306,7 +317,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let bot = str_arg(&b, "botId")?;
             let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
             let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
-            json!({"entries": hub.store.history(bot, before, limit)?})
+            let entries = hub.store.history(bot, before, limit)?;
+            let shown: Vec<_> =
+                entries.iter().map(|e| crate::chat::team::conclusion::timeline::wire(&hub.store, e)).collect();
+            json!({"entries":shown})
         }
         // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
         "createBot" => {
@@ -383,6 +397,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.delete_bot(str_arg(&b, "botId")?)?;
             json!({})
         }
+        // The user's answer on a folder trust card (`market::folder_trust`): `trust` true lets the bot's agent trust
+        // the folder from now on, false is Not now.
+        "answerFolderTrust" => {
+            let id = str_arg(&b, "entryId")?.to_owned();
+            let trust = b["trust"].as_bool().context("`trust` is required")?;
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || crate::market::folder_trust::answer(&hub, &id, trust)).await??
+        }
         // The user's answer about using the bot's default project's own agent config in its chat (`on`), from the
         // chat's offer (`via` `offer`) or its settings.
         "setProjectSettings" => {
@@ -408,10 +430,28 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             )?;
             json!({})
         }
+        // A bot as it is now, its agent's own settings read again: they change without the host (a settings page opening).
+        "botSandbox" => {
+            let (hub, id) = (hub.clone(), str_arg(&b, "botId")?.to_owned());
+            let bot = tokio::task::spawn_blocking(move || hub.bot_value(&id)).await?;
+            json!({"bot": bot.context("unknown bot")?})
+        }
+        // The user's change of the bot's Sandbox setting (`hold`, `writable`, `isolateApps`; one left out stays). Only
+        // their own clients send it: no sandboxed session's token may (`sandbox::Grant`), and no tool does.
+        "setBotSandbox" => {
+            let id = str_arg(&b, "botId")?.to_owned();
+            let change = serde_json::from_value(b["change"].clone()).context("a Sandbox change")?;
+            let hub = hub.clone();
+            json!({"bot": tokio::task::spawn_blocking(move || crate::sandbox::set(&hub, &id, change)).await??})
+        }
         // The user makes this bot the lead, in place of the one before.
         "setLead" => {
             crate::chat::lead::set(hub, str_arg(&b, "botId")?)?;
             json!({})
+        }
+        // The user takes the role from this bot, and the computer has no lead. `removed` is false when it no longer led.
+        "removeLead" => {
+            json!({"removed": crate::chat::lead::remove(hub, str_arg(&b, "botId")?)?})
         }
         "markRead" => {
             hub.mark_read(str_arg(&b, "botId")?)?;
@@ -476,9 +516,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             {
                 return Ok(ControlFlow::Break(json!({"entry": e})));
             }
-            // A thread is written to through its bot and task (`taskId`), never by its own id.
-            let row = hub.store.bot(bot)?.filter(|r| !r.deleted && !r.config.is_thread());
-            let row = row.ok_or_else(|| anyhow!("unknown bot"))?;
+            // A thread is written to through its bot and task (`taskId`), never by its own id: what a thread's card's
+            // own words did in older apps, counted so a later version shows whether any client still does.
+            let Some(row) = hub.store.bot(bot)?.filter(|r| !r.deleted) else { bail!("unknown bot") };
+            if row.config.is_thread() {
+                crate::analytics::capture(hub, crate::analytics::Event::ThreadMessageMisrouted, serde_json::Map::new());
+                bail!("unknown bot");
+            }
             // `replyTo`: the message of this chat it answers, and `replyPart` the text selected in it (`chat::replies`).
             let reply = match b["replyTo"].as_str().filter(|id| !id.is_empty()) {
                 Some(id) => Some(crate::chat::replies::quote(&hub.store, bot, id, b["replyPart"].as_str())?),
@@ -550,21 +594,28 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "stop" => {
             let bot = str_arg(&b, "botId")?;
             match hub.store.bot(bot)? {
-                Some(row) if row.config.is_group() => crate::chat::group::stop(hub, bot),
-                _ => hub.send_cmd(bot, Cmd::Stop)?,
+                Some(row) if row.config.is_group() => crate::chat::rounds::stop(hub, bot),
+                _ => hub.stop_bot(bot)?,
             }
             json!({})
         }
-        // A message of the user's waiting for its turn: handled now (`steer`) or taken back (`unqueue`).
+        // A message of the user's waiting for its turn: handled now (`steer`, also by the card it answers) or taken back
+        // (`unqueue`).
         "steer" | "unqueue" => {
             let (bot, entry_id) = (str_arg(&b, "botId")?, str_arg(&b, "entryId")?.to_owned());
             // `taskId`: the message waits in the thread of one of the bot's own tasks. The caller names the task,
             // never its thread.
             let thread = b["taskId"].as_str().map(|task| work::thread_of(hub, bot, task)).transpose()?;
-            if thread.is_none() && crate::store::is_side_id(bot) {
+            // *Send now* on a choice card whose answer waits: that answer, with whoever asked, wherever its card is.
+            let on_card =
+                if method == "steer" { crate::chat::decision::waiting_answer(&hub.store, &entry_id) } else { None };
+            if on_card.is_none() && thread.is_none() && crate::store::is_side_id(bot) {
                 bail!("unknown bot");
             }
-            let bot = thread.as_deref().unwrap_or(bot);
+            let (bot, entry_id) = match on_card {
+                Some(answer) => (answer.bot_id, answer.id),
+                None => (thread.unwrap_or_else(|| bot.to_owned()), entry_id),
+            };
             let queued = hub
                 .store
                 .entry(&entry_id)
@@ -573,7 +624,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 bail!("that message isn't waiting any more");
             }
             let cmd = if method == "steer" { Cmd::Steer { entry_id } } else { Cmd::Unqueue { entry_id } };
-            hub.send_cmd(bot, cmd)?;
+            hub.send_cmd(&bot, cmd)?;
             json!({})
         }
         // Edit on a queued message: it comes back for the message box, unless the agent has it (`refused`). The bot's
@@ -688,7 +739,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
         }
         "newSession" => {
-            hub.send_cmd(str_arg(&b, "botId")?, Cmd::NewSession(crate::agent::bot::StartedBy::User))?;
+            hub.send_cmd(str_arg(&b, "botId")?, Cmd::NewSession)?;
             json!({})
         }
         "memory"
@@ -704,12 +755,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "editHandoff" | "keepConversation" => crate::chat::handoff::call(hub, method, &b)?,
         "react" => {
             let e = hub.react(str_arg(&b, "entryId")?, str_arg(&b, "emoji")?)?;
-            json!({"entry": e})
+            json!({"entry": crate::chat::team::conclusion::timeline::wire(&hub.store, &e)})
         }
         // A press on a decision card (`request_decision`): the choice is the bot's answer and the user's message.
         "respondDecision" => {
             crate::chat::decision::respond(hub, str_arg(&b, "entryId")?, str_arg(&b, "option")?, None).await?
         }
+        // The bridge asks what a call whose answer broke off did (`crate::actions`).
+        crate::actions::AWAIT => crate::actions::await_call(hub, str_arg(&b, "botId")?, str_arg(&b, "callId")?).await?,
         "respondPermission" => {
             let entry_id = str_arg(&b, "entryId")?;
             let e = hub.store.entry(entry_id).ok_or_else(|| anyhow!("unknown card"))?;

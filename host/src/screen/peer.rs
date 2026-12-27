@@ -5,26 +5,7 @@
 //! reused pid can't pass), on Linux the `codync-screen` this host started. The helpers check the
 //! host the same way (`apps/screen-macos/PeerIdentity.swift`, `apps/screen-linux/src/peer.rs`).
 
-use serde::{Deserialize, Serialize};
-
-/// Why a peer was refused, as `screen_peer_refused` reports it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Refusal {
-    /// The kernel couldn't say who the peer is (it may have quit already).
-    Unidentified,
-    /// macOS: not signed by Codync's team as the expected program.
-    WrongSignature,
-    /// Linux: another user's process, or not the helper this host started.
-    NotOurs,
-}
-
-impl Refusal {
-    /// The `reason` a helper sends in its `refused` notification, back as a refusal.
-    pub(super) fn parse(reason: &str) -> Option<Self> {
-        serde_json::from_value(serde_json::Value::String(reason.to_owned())).ok()
-    }
-}
+use codync_screen_protocol::Refusal;
 
 /// The Apple team that signs every Codync build, development builds included (`DEVELOPMENT_TEAM`
 /// in `apps/project.yml`, checked by a test below).
@@ -125,15 +106,6 @@ mod tests {
         ] {
             assert!(release.contains(&needed), "release-desktop.yml must verify {needed}");
         }
-    }
-
-    #[test]
-    fn refusals_read_back_from_a_helper() {
-        for r in [Refusal::Unidentified, Refusal::WrongSignature, Refusal::NotOurs] {
-            let name = serde_json::to_value(r).unwrap();
-            assert_eq!(Refusal::parse(name.as_str().unwrap()), Some(r));
-        }
-        assert_eq!(Refusal::parse("bogus"), None);
     }
 
     /// An unrelated process of the same user (here the test itself, on a socket pair) is refused.

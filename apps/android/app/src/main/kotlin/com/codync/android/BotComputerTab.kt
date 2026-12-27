@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -27,11 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -41,19 +38,21 @@ import com.codync.android.core.Bot
 import com.codync.android.core.LinkState
 import com.codync.android.core.ScreenSize
 import com.codync.android.core.ScreenViewport
+import com.codync.android.core.computerUseImpossible
+import com.codync.android.core.computerUseNote
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 
 /**
  * The computer the bot lives on (iOS `BotComputerTab`): how it's connected, a view-only look at its screen once tapped (tap
- * the live picture to open the screen) and whether the bot may use it.
+ * the live picture to open the screen) and whether the bot may use it; then the other computers it may work on.
  */
 @Composable internal fun BotComputerTab(bot: Bot, state: AppState, store: AppStore, uses: Boolean, online: Boolean, change: (Boolean) -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.BotComputer))
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s16)) {
         CardSection {
             row {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                     ComputerHeader(state)
                     ScreenPreview(bot, state, store)
                 }
@@ -63,20 +62,21 @@ import com.kyant.shapes.RoundedRectangle
         state.screen?.let { screen ->
             CardSection {
                 row {
-                    SwitchRow("Use the computer", if (screen.controlReady) null else "On that computer, open Codync → Settings → Computer access to set it up first.",
-                        uses, change, enabled = online)
+                    SwitchRow("Use the computer", screen.computerUseNote(translator()), uses, change, enabled = online && (uses || !screen.computerUseImpossible))
                 }
             }
         }
+        OtherComputersSection(bot, state, store)
     }
 }
 
 /** The computer's badge (as on its heading and in Computer management), its name, and its connection as the computer filter says it. */
 @Composable private fun ComputerHeader(state: AppState) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         ComputerBadge(state.hello?.text("device"), 20.dp, state.computer.color)
-        Text(state.hostName, Modifier.weight(1f), style = Type.body.medium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(tr(connectionLabel(state)), style = Type.footnote, color = if (state.unreachable) Palette.warning else Palette.secondary, maxLines = 1)
+        WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+            Text(state.hostName, style = Type.body.medium, color = Palette.text, maxLines = 1)
+        }) { Text(tr(connectionLabel(state)), style = Type.footnote, color = if (state.unreachable) Palette.warning else Palette.secondary) }
     }
 }
 
@@ -102,10 +102,10 @@ import com.kyant.shapes.RoundedRectangle
     }
     PauseWhenIdle(session, AnalyticsScreen.BotComputer) { prompt = ScreenPrompt.Paused }
     val live = session?.phase == ScreenSession.Phase.Live
-    val agent = screen?.agentBot?.let { id -> state.bots.firstOrNull { it.id == id } }
+    val agent = screen?.agentShown(state.bots)
     val label = tr("Open the screen")
     CompositionLocalProvider(LocalDark provides true) {
-        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedRectangle(12.dp)).background(Color.Black)
+        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedRectangle(Radius.m)).background(Palette.black)
             .then(if (live) Modifier.plainButton { store.openScreen(bot.id.takeIf { screen?.agentBot == bot.id }) }
                 .semantics { contentDescription = label } else Modifier)) {
             val s = session
@@ -124,18 +124,15 @@ import com.kyant.shapes.RoundedRectangle
                 else -> Unavailable(state, compact = true)
             }
             PlayNotice(prompt.takeIf { available }, compact = true) { prompt = null }
-            AnimatedVisibility(live && agent != null, Modifier.align(Alignment.TopStart).padding(8.dp),
+            AnimatedVisibility(live && agent != null, Modifier.align(Alignment.TopStart).padding(Space.s8),
                 enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-                AgentAtScreen(agent?.name.orEmpty())
+                AgentAtScreen(agent.orEmpty())
             }
-            AnimatedVisibility(live, Modifier.align(Alignment.BottomEnd).padding(8.dp), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-                Box(Modifier.size(28.dp).clip(CircleShape).background(SCRIM), contentAlignment = Alignment.Center) {
-                    Symbol("arrow.up.left.and.arrow.down.right", size = 14.dp, tint = Color.White)
+            AnimatedVisibility(live, Modifier.align(Alignment.BottomEnd).padding(Space.s8), enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(Palette.shade), contentAlignment = Alignment.Center) {
+                    Symbol("arrow.up.left.and.arrow.down.right", size = 14.dp, tint = Palette.white)
                 }
             }
         }
     }
 }
-
-/** Dark glass over the picture, under its open button. */
-private val SCRIM = Color.Black.copy(alpha = 0.55f)

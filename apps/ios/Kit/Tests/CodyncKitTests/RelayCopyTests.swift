@@ -22,7 +22,7 @@ struct RelayCopyTests {
         #expect(RelayCopy.through(cloud: cloud) == "Through Private relay (relay.example.com)")
         #expect(RelayCopy.routeTitle(.cloudflareFirst, cloud: cloud) == "Private relay (relay.example.com), then Wi-Fi or Tailscale")
         #expect(RelayCopy.routeShortTitle(.cloudflareFirst, cloud: cloud) == "Private relay first")
-        #expect(RelayCopy.detailSuffix(route: .relay, cloud: cloud) == " · Private relay (relay.example.com)")
+        #expect(RelayCopy.routeLabel(.relay, cloud: cloud) == "Private relay (relay.example.com)")
         #expect(RelayCopy.pairing(cloud: cloud).contains("Private relay (relay.example.com)"))
     }
 

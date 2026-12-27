@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { resolve } from 'node:path'
-import { agents, attach, openLoginProfiles } from './sandbox.ts'
+import { agents, attach, e2eModule, openLoginProfiles } from './sandbox.ts'
 
 // Structural only: what the host's `agentMcp` answers depends on the CLIs and logins this computer has (Claude Code
 // reads for about 9 s), so the spec checks the card, its login picker and its footer, never a server.
@@ -31,8 +30,7 @@ test('an agent that has MCP servers per login shows its MCP card, and its picker
   }
 })
 
-const fixturePath = resolve(__dirname, 'login-profile-mcp-fixture.tsx').replace(/\\/g, '/')
-const fixture = fixturePath.startsWith('/') ? `/@fs${fixturePath}` : `/@fs/${fixturePath}`
+const fixture = e2eModule('login-profile-mcp-fixture.tsx')
 
 test('offline, picking another login shows its own kept servers, never the last login\'s servers or failure', async () => {
   const { browser, page } = await attach()

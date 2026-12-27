@@ -4,9 +4,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Locale
 
 /** Schedules execute on the host. Raw triggers retain fields the mobile editor does not edit. */
 @Serializable data class Routine(
@@ -17,13 +14,25 @@ import java.util.Locale
     val timeoutSeconds: Int? = null, val lastError: String? = null,
     /** The folder its runs work in, each in a thread of its own; null: where the bot works. */
     val folder: String? = null,
+    /** Its agent needs the user (a sign-in, an install): its scheduled runs wait until that agent works. */
+    val needsSetup: RoutineSetupNeed? = null,
 ) {
+    /** A routine waiting for its agent: the line saying so, through `tr`; null when it isn't waiting. */
+    fun waitingLine(tr: (String) -> String = { it }): String? {
+        val need = needsSetup ?: return null
+        val text = if (need.setup == "install") "Waiting for {agent} to be installed" else "Waiting for {agent} sign-in"
+        return tr(text).replace("{agent}", need.name)
+    }
+
     val keepsOriginal: Boolean get() = triggers.size != 1 || triggers.single()["type"]?.jsonPrimitive?.content !in listOf("cron", "webhook")
     val hasWebhook: Boolean get() = triggers.any { it["type"]?.jsonPrimitive?.content in listOf("webhook", "event") }
 
     /** When it runs: each schedule line through `tr`, joined. */
     fun scheduleLine(tr: (String) -> String = { it }): String = triggerDescriptions.joinToString(" · ", transform = tr)
 }
+
+/** What a routine waits for: `agent`'s id, its `name`, and what the user has to do (`sign_in`, `install`). */
+@Serializable data class RoutineSetupNeed(val agent: String, val name: String, val setup: String)
 
 @Serializable data class RoutineRun(
     val id: String, val routineId: String, val botId: String, val status: String,
@@ -32,42 +41,37 @@ import java.util.Locale
     val notBefore: Long? = null,
 ) {
     val isActive: Boolean get() = status in listOf("pending", "starting", "running", "recovering")
-    val label: String get() = when (status) {
-        "pending" -> notBefore?.let { retrying(it) } ?: "Queued"; "starting" -> "Starting"; "running" -> "Running"
+    /** What it does now or how it ended; `time` writes when a waiting retry goes. */
+    fun label(time: (Long) -> String): String = when (status) {
+        "pending" -> notBefore?.let { retrying(it, time) } ?: "Queued"; "starting" -> "Starting"; "running" -> "Running"
         "recovering" -> "Resuming after restart"; "failed" -> "Failed"; "interrupted" -> "Interrupted"
         else -> status.replaceFirstChar { it.uppercase() }
     }
 
     /** A retry waiting until `at` (Unix ms). */
-    private fun retrying(at: Long): String {
-        if (at <= System.currentTimeMillis()) return "Retrying"
-        val time = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalTime()
-        return "Retrying at " + time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-    }
+    private fun retrying(at: Long, time: (Long) -> String): String = if (at <= System.currentTimeMillis()) "Retrying" else "Retrying at " + time(at)
 }
 
 /** A deadline a bot set for itself: one later turn in its own chat, then it is gone (iOS `FollowUp`). */
 @Serializable data class FollowUp(val id: String, val botId: String, val at: Long, val note: String, val createdAt: Long = 0) {
-    /** When it happens, for its row: the time today, the date too on another day, as [locale] writes them. */
-    fun line(locale: Locale, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    /** When it happens, for its row: its [time] today, its [dateTime] on another day. */
+    fun line(time: (Long) -> String, dateTime: (Long) -> String, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
         // Due and waiting its turn behind what the bot is doing.
         if (at <= now) return "Follow-up due now"
-        val due = Instant.ofEpochMilli(at).atZone(zone)
-        val today = due.toLocalDate() == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val format = if (today) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-            else DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-        return "Follow-up at " + due.format(format.withLocale(locale))
+        val day = { moment: Long -> Instant.ofEpochMilli(moment).atZone(zone).toLocalDate() }
+        return "Follow-up at " + if (day(at) == day(now)) time(at) else dateTime(at)
     }
 }
 
 /** `followUps`: the ones still waiting (a host from before them sends none). */
 @Serializable data class RoutineListing(val routines: List<Routine>, val runs: List<RoutineRun>, val followUps: List<FollowUp> = emptyList()) {
     /** The row's second line, in `tr`'s language: what's happening now, else when it runs. */
-    fun summary(routine: Routine, tr: (String) -> String = { it }): String {
-        runs.firstOrNull { it.routineId == routine.id && it.isActive }?.let { return tr(it.label) }
+    fun summary(routine: Routine, time: (Long) -> String, tr: (String) -> String = { it }): String {
+        runs.firstOrNull { it.routineId == routine.id && it.isActive }?.let { return tr(it.label(time)) }
+        routine.waitingLine(tr)?.let { return it }
         if (routine.lastError != null) return tr("Schedule needs attention")
         runs.firstOrNull { it.routineId == routine.id }?.takeIf { it.status in listOf("failed", "interrupted") }
-            ?.let { return tr("Last run {status}").replace("{status}", tr(it.label).lowercase()) }
+            ?.let { return tr("Last run {status}").replace("{status}", tr(it.label(time)).lowercase()) }
         return routine.scheduleLine(tr)
     }
 }

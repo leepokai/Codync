@@ -145,4 +145,33 @@ test('a thread past its bot\'s work is found page by page and listed', async () 
   assert.equal(await older.find('old', ask), true)
   assert.equal(asked.length, 2, 'held: nothing asked')
   assert.equal(await older.find('gone', ask), false)
+
+  // The computer deletes it while a page is on its way: that page counts for nothing.
+  const cleaned = new OlderThreads(() => {})
+  let pages = 0
+  const deleted = async () => {
+    if (pages++) return { threads: [], more: false }
+    cleaned.reset()
+    return { threads: [{ id: 'old', title: 'old', status: 'done', botId: 'b1', endedAt: 100 }], more: false }
+  }
+  assert.equal(await cleaned.find('old', deleted), false)
+  assert.deepEqual(cleaned.shown, [])
+})
+
+test('a thread that was opened is held through a reconnect, until the computer deletes old threads', async () => {
+  const older = new OlderThreads(() => {})
+  const page = (id: string) => async () => ({ threads: [{ id, title: id, status: 'done', botId: 'b1', endedAt: 100 }], more: false })
+  await older.find('old', page('old'))
+  older.reset()
+  await older.loadNext(page('new'))
+  assert.deepEqual(older.shown.map((t) => t.id), ['new'])
+  assert.equal(older.held('old')?.title, 'old', 'its open tab stays')
+  older.retitle('b1', 'old', 'Renamed')
+  assert.equal(older.held('old')?.title, 'Renamed')
+  const undo = older.drop('b1', 'old')
+  assert.equal(older.held('old'), undefined)
+  undo()
+  assert.equal(older.held('old')?.title, 'Renamed')
+  older.reset(true)
+  assert.equal(older.held('old'), undefined)
 })

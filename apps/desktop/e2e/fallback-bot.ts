@@ -6,7 +6,7 @@ import { api, sandbox } from './sandbox.ts'
 
 // A scripted agent that asks to sign in while `<name>.signedout` is in its folder (host/tests/fixtures/relay_agent.py).
 const relayAgent = resolve(__dirname, '../../../host/tests/fixtures/relay_agent.py')
-const agent = (name: string) => `${fixtureCommand(relayAgent)} ${name}`
+export const agent = (name: string) => `${fixtureCommand(relayAgent)} ${name}`
 
 type Bot = { id: string; agentStep?: unknown; resting?: { reason: string }[] }
 

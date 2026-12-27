@@ -5,6 +5,7 @@ import { Button, Spinner } from '../../components/Controls'
 import { IconButtonBase, ModalHeader, Sheet, SheetPage } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { useStore, useStoreRef } from '../../store/context'
@@ -66,7 +67,7 @@ function PreviewPage({ entryId, file }: { entryId: string; file: SharedFile }) {
       {state ? <Text as="div" size="caption2" tone={state.kind === 'failed' ? 'danger' : 'secondary'} role={state.kind === 'failed' ? 'alert' : 'status'} className="attachment-viewer-note">{downloadDetail(state, file)}</Text> : null}
       <div className="file-preview">
         {preview.kind === 'pdf' ? <PdfFrame fileId={file.id} bytes={preview.bytes} title={file.name} />
-          : preview.kind === 'text' ? <pre className="file-preview-text">{preview.text}</pre>
+          : preview.kind === 'text' ? <ScrollPage as="pre" className="file-preview-text">{preview.text}</ScrollPage>
           : (
             <VStack align="center" gap={12} className="file-preview-status">
               {preview.kind === 'loading' ? <>
@@ -74,7 +75,7 @@ function PreviewPage({ entryId, file }: { entryId: string; file: SharedFile }) {
                 <Text size="caption" tone="tertiary">{fill(tr('{received} of {size}'), { received: byteCount(preview.received), size: byteCount(file.size) })}</Text>
               </> : preview.error === 'load' ? <>
                 <Text size="callout" weight="semibold">{tr("Couldn't open the file")}</Text>
-                <Text size="caption" tone="danger" role="alert">{preview.message}</Text>
+                <Text size="caption" tone="danger" role="alert">{tr(preview.message)}</Text>
                 <Button kind="secondary" onClick={() => setAttempt(attempt + 1)}>Retry</Button>
               </> : <>
                 <Text size="callout" weight="semibold">{tr("Can't preview this file here")}</Text>

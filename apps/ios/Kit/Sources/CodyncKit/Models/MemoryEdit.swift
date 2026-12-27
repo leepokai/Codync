@@ -26,12 +26,13 @@ public struct MemoryEditResult: Decodable, Hashable, Sendable {
     public var warnings: [String]?
     public var conflict: MemoryConflict?
 
-    /// What to tell the user about a save past a cap, as an English key to translate; nil when there's nothing to say.
+    /// What to tell the user about a save past a recommended size, or a note without a description, as an English key to translate; nil when there's nothing to say.
     public var warning: String? {
         let codes = warnings ?? []
         if codes.contains("full") { return "Saved. MEMORY.md is over its size; dreaming will move detail into notes." }
         if codes.contains("too_long") { return "Saved. This line is long for MEMORY.md." }
         if codes.contains("file_too_long") { return "Saved. This note is over 2,000 tokens." }
+        if codes.contains("no_description") { return "Saved. This note has no description: add one saying when to read it." }
         return nil
     }
 }

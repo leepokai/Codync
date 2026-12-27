@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use super::{App, Window};
 
 /// Where reading an agent's usage stopped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Stage {
@@ -17,14 +17,25 @@ pub enum Stage {
     Start,
     /// It wouldn't open or resume a session.
     Session,
-    /// The session doesn't offer the command, so it was never sent.
+    /// The session doesn't offer the command, so it was never sent. Skipped, not failed ([`Stage::skipped`]).
     NoCommand,
+    /// The agent has no login a reading can use (signed out, or on an API key with no plan): it said so with ACP's
+    /// sign-in error. Skipped, not failed ([`Stage::skipped`]).
+    SignedOut,
     /// The agent refused the request or closed on it.
     Prompt,
     /// It didn't finish in time (a signed-out agent waits here).
     Timeout,
     /// Its report wasn't one this crate can read: the agent's format changed.
     Parse,
+}
+
+impl Stage {
+    /// Whether the reading stopped where it was expected to, with nothing it could read: the app tells it apart from a
+    /// failure (`usage_read_skipped`).
+    pub fn skipped(self) -> bool {
+        matches!(self, Self::NoCommand | Self::SignedOut)
+    }
 }
 
 /// Agents being read: a second reading meanwhile doesn't start a second copy.
@@ -64,6 +75,17 @@ pub enum Outcome {
     Skipped,
     /// It couldn't tell, or the agent was being read already ([`busy`]).
     Failed,
+}
+
+impl Outcome {
+    /// What it was, for a log line.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Read(_) => "read",
+            Self::Skipped => "skipped",
+            Self::Failed => "failed",
+        }
+    }
 }
 
 impl From<Option<Vec<Window>>> for Outcome {

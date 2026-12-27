@@ -53,13 +53,16 @@ fn window(id: &str, value: &Value, now_ms: i64) -> Option<Window> {
     if resets.is_some_and(|at| at <= now_ms) {
         return None;
     }
+    // interface-text-ok: the lengths the plans have are phrases, and any other shows as it is
     let label = match value["windowDurationMins"].as_i64().unwrap_or(0) {
         300 => "5-hour".to_owned(),
+        1440 => "Daily".to_owned(),
         10080 => "Weekly".to_owned(),
+        43200 => "Monthly".to_owned(),
         m if m > 0 && m % 1440 == 0 => format!("{}-day", m / 1440),
         m if m > 0 && m % 60 == 0 => format!("{}-hour", m / 60),
         m if m > 0 => format!("{m}-minute"),
-        _ => id.to_owned(),
+        _ => "Subscription".to_owned(),
     };
     Some(Window::new(id, label, percent.min(100.0), resets))
 }

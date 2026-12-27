@@ -2,7 +2,7 @@ import Foundation
 
 // A bot's fallback agents: when its own agent can't answer (out of usage, rate limited, signed out, won't start),
 // the next one carries the same turn on in the same chat (docs/features/agent-fallback.md). Reasons on the wire:
-// usageLimit, outOfCredits, rateLimited, overloaded, signedOut, notStarting, modelMissing, modeMissing.
+// usageLimit, outOfCredits, rateLimited, overloaded, signedOut, providerAuth, notStarting, modelMissing, modeMissing.
 
 /// One step of a bot's fallback chain: another agent (or the bot's own on another login profile) and the model to use on it.
 public struct BotFallback: Codable, Hashable, Sendable {
@@ -72,6 +72,9 @@ public struct AgentStep: Codable, Hashable, Sendable {
     /// (`hostSaysHeadRest` false), which says only the login's in `resting`.
     public var headRest: HeadRest?
     public var hostSaysHeadRest = false
+
+    /// The step as the chain lists it, to tell which of its rows is in use.
+    public var fallback: BotFallback { BotFallback(backend: agent, loginProfile: loginProfile, model: model, modelOptions: modelOptions) }
 
     public init(step: Int, agent: String, loginProfile: String? = nil, model: String? = nil, modelOptions: [String: String] = [:],
                 since: Int64 = 0, reason: String? = nil, headBack: Bool = false) {
@@ -250,6 +253,9 @@ public struct AgentRest: Codable, Hashable, Sendable {
         return reason == "usageLimit" ? "Usage resets \(time)" : "Resting until \(time)"
     }
 
+    /// "Resets 3:00 PM", or why it rests where no time says it better ("Signed out"): beside an agent's name.
+    public var shortLine: String { reason == "usageLimit" ? resetsLine : L10n.tr(shortReason) }
+
     /// Why it rests, in the banner's words: "is signed out", "is rate limited"…
     /// A usage limit says when it resets instead, and a missing model or mode never rests an agent (`rest::record`).
     var phrase: String {
@@ -285,6 +291,16 @@ public enum UserSwitchState: String, Codable, Hashable, Sendable {
 }
 
 public struct AgentSwitch: Codable, Hashable, Sendable {
+    public var label: String?
+
+    public var switchNote: String? {
+        guard let label, fromName != nil, toName != nil else { return nil }
+        let reasonLabel = L10n.tr(label)
+        guard back != true, reason == "usageLimit", let resetsAt else { return reasonLabel }
+        let time = RelativeTime.clock(Date(milliseconds: resetsAt))
+        return reasonLabel + " · " + L10n.fill(L10n.tr("Resets {time}"), ["time": time])
+    }
+
     public var from: String?
     public var to: String?
     public var back: Bool?
@@ -312,6 +328,7 @@ public struct AgentSwitch: Codable, Hashable, Sendable {
         manual = try? c.decodeIfPresent(Bool.self, forKey: .manual)
         state = try? c.decodeIfPresent(UserSwitchState.self, forKey: .state)
         resumed = try? c.decodeIfPresent(Bool.self, forKey: .resumed)
+        label = try? c.decodeIfPresent(String.self, forKey: .label)
         fromName = try? c.decodeIfPresent(String.self, forKey: .fromName)
         toName = try? c.decodeIfPresent(String.self, forKey: .toName)
     }
@@ -352,7 +369,7 @@ public extension BotDraft {
             return
         }
         if backend == "custom" {
-            guard let first = backends.first(where: \.available) ?? backends.first else { return }
+            guard let first = backends.first(where: { $0.available && !$0.stepLogins.isEmpty }) ?? backends.first else { return }
             threadAgent = BotFallback.on(first, taken: [])
             threadFallbacks = []
         } else {

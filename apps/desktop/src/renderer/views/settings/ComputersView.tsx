@@ -1,13 +1,16 @@
+import { TextInput } from '../../components/Primitives'
 import { useCallback, useState } from 'react'
-import type { AccountApproval, PairingInfo } from '@shared/models'
+import type { AccountApproval, PairingInfo, ScreenState } from '@shared/models'
 import { newSSHProfile, type SSHProfile } from '@shared/ssh'
 import { Button, CardSection, ChoicePicker, IconButton, Reveal, Switch, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { Dialog, ModalHeader, Sheet, useDismiss } from '../../components/Overlay'
+import { Dialog, ModalHeader, Sheet, SheetBody, useDismiss } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { limitCloudName, offlineCloudStatus, placementLine, type StatusLine } from '../../lib/cloud-computer'
 import { useModel } from '../../lib/observable'
+import { capabilityRow } from '../../lib/screen-capability'
 import { useAccount } from '../../store/account'
 import { analytics } from '../../store/analytics'
 import type { CloudComputer } from '../../store/cloud'
@@ -27,7 +30,8 @@ import { CodyncCloudSection } from './CodyncCloudSection'
 import { CodyncVersionRow } from './CodyncVersionRow'
 import { NameDialog, type Naming } from '../NameDialog'
 import { useTr } from '../../lib/use-language'
-import { errorText, liveClient, relativeDay, SectionHeader, statusText, thisMac } from './parts'
+import { relativeTime } from '../chat/chat-items'
+import { errorText, liveClient, SectionHeader, statusText, thisMac } from './parts'
 import { RelayAddressRow, RelayTokenRow } from './RelayFields'
 import { useSSH } from './ssh-model'
 import { SSHConfigSuggestions } from './SSHConfigSuggestions'
@@ -56,8 +60,8 @@ export function ComputersView() {
   const addSSH = (host: string) => setEditing({ profile: { ...newSSHProfile(window.codync.hostPort), host }, isNew: true })
 
   return (
-    <div className="settings-computers scroll-edges">
-      <VStack gap={44} className="settings-computers-content">
+    <ScrollPage className="settings-computers">
+      <VStack gap={40} className="settings-computers-content">
         {/* With this computer present, the SSH computers sit in its "can use" section. */}
         {managed.filter((store) => !app.local || store === app.local).map((store) => (
           <ManagedComputerCard key={store.computer.id} store={store} ssh={sshState.isSSH(store.computer.id)} />
@@ -111,7 +115,7 @@ export function ComputersView() {
         actions={removing ? [{ title: 'Remove', destructive: true, action: () => void cloud.removeFromAccount(removing.computerId) }] : []}
         onClose={() => setRemoving(null)}
       />
-    </div>
+    </ScrollPage>
   )
 }
 
@@ -165,12 +169,12 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
   // A private relay has no accounts: no claim, no access requests.
   const privateRelay = cloud?.relay === 'private'
   // The host's error is shown as it wrote it.
-  const cloudLine = cloud?.enabled && cloud.lastError ? cloud.lastError : cloud ? tr(cloudStatusLine(cloud)) : ''
+  const cloudLine = cloud?.enabled && cloud.lastError ? tr(cloud.lastError) : cloud ? tr(cloudStatusLine(cloud)) : ''
 
   const accountLine = (
     <HStack key="account" gap={8} className="settings-row settings-appear">
       <Icon name={owner ? 'person.crop.circle.badge.checkmark' : 'person.crop.circle.badge.plus'} size={13} color="var(--secondary)" />
-      <Text size="callout" grow>
+      <Text size="callout" grow="words">
         {owner
           ? owner.userId === account.user?.userId
             ? tr(`In your account`)
@@ -197,27 +201,30 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
         {[
           <div key="header" className="settings-row">
             <ComputerBadge computer={store.computer} size={26} />
-            <VStack grow className="settings-stack">
+            <VStack grow="words" className="settings-stack">
               <Text size="headline">{name}</Text>
               <Text size="caption" tone="secondary">
                 {`${tr(overSSH ? 'Over SSH' : isMacLabel)} · ${tr(statusText(store))}`}
               </Text>
             </VStack>
-            {store.canRename ? (
-              <IconButton title="Computer name" icon="pencil" onClick={() => setNaming({
-                title: 'Computer name', name, message: 'Leave it empty to use the hostname.', save: (typed) => void store.setComputerName(typed),
-              })} />
-            ) : null}
-            {overSSH ? (
-              // This computer's voice settings are their own Settings page.
-              <IconButton title="Voice chat" icon="waveform" selected={showVoice} disabled={!online} onClick={() => setShowVoice((s) => !s)} />
-            ) : null}
-            {store !== app.local && store.screen ? (
-              <IconButton title="Screen" icon="display" disabled={!app.canOpenScreen(store)} onClick={() => app.openScreen(store.computer.id)} />
-            ) : null}
-            <IconButton title="Reconnect" icon="arrow.clockwise" onClick={() => store.restartStream()} />
-            <IconButton title="Pair phone" icon="qrcode" selected={showPairing} disabled={!online} onClick={() => setShowPairing((s) => !s)} />
+            <HStack gap={10}>
+              {store.canRename ? (
+                <IconButton title="Computer name" icon="pencil" onClick={() => setNaming({
+                  title: 'Computer name', name, message: 'Leave it empty to use the hostname.', save: (typed) => void store.setComputerName(typed),
+                })} />
+              ) : null}
+              {overSSH ? (
+                // This computer's voice settings are their own Settings page.
+                <IconButton title="Voice chat" icon="waveform" selected={showVoice} disabled={!online} onClick={() => setShowVoice((s) => !s)} />
+              ) : null}
+              {store !== app.local && store.screen ? (
+                <IconButton title="Remote screen" icon="display" disabled={!app.canOpenScreen(store)} onClick={() => app.openScreen(store.computer.id)} />
+              ) : null}
+              <IconButton title="Reconnect" icon="arrow.clockwise" onClick={() => store.restartStream()} />
+              <IconButton title="Pair phone" icon="qrcode" selected={showPairing} disabled={!online} onClick={() => setShowPairing((s) => !s)} />
+            </HStack>
           </div>,
+          ...(online && store.screen ? capabilityRows(store.screen, tr) : []),
           // Until the host gives its cloud status, there's no way to tell its relay or account.
           ...(cloud
             ? [
@@ -351,6 +358,14 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
   )
 }
 
+/** What bots and viewers can do with the computer's screen, and why not. */
+function capabilityRows(screen: ScreenState, tr: (text: string) => string) {
+  return ([['computerUse', 'Computer use'], ['remoteScreen', 'Remote screen']] as const).map(([feature, label]) => {
+    const row = capabilityRow(screen, feature, tr)
+    return row ? <ValueRow key={feature} label={label} detail={row.why} value={tr(row.value)} /> : null
+  })
+}
+
 /**
  * An account computer this app isn't authorized on, or one it uses under an earlier identity (`olderCopy`). An
  * offline one can be removed: a computer that was reset or given away never comes back under that identity. A
@@ -365,12 +380,11 @@ function AccountComputerRow({ computer, olderCopy, onRemove }: { computer: Cloud
         <span className={olderCopy ? 'settings-off' : undefined}>
           <ComputerBadge computer={{ id: computer.computerId, name: computer.name, signKey: computer.signKey, urls: [], device: computer.device ?? null }} size={22} />
         </span>
-        <div className="settings-stack">
+        <VStack grow="words" className="settings-stack">
           <Text size="callout" weight="medium" tone={olderCopy ? 'secondary' : undefined}>{computer.name}</Text>
           {computer.cloud ? <Text size="caption" tone="secondary">{placementLine(computer.cloud, tr)}</Text> : null}
           <Text size="caption" tone={status.error ? 'danger' : olderCopy ? 'tertiary' : 'secondary'}>{tr(status.text)}</Text>
-        </div>
-        <Spacer />
+        </VStack>
         {/* A cloud computer goes with Delete cloud computer, in its own section. */}
         {computer.online || computer.cloud ? null : <IconButton title="Remove from account" icon="trash" onClick={onRemove} />}
       </div>
@@ -383,7 +397,7 @@ function accountComputerStatus(computer: CloudComputer, olderCopy: boolean): Sta
   const line = (text: string) => ({ text, error: false })
   if (computer.online) return line('Online')
   if (!olderCopy) return offlineCloudStatus(computer.cloud) ?? line('Offline')
-  return line(computer.lastSeenAt ? `Older copy · last seen ${relativeDay(new Date(computer.lastSeenAt))}` : 'Older copy')
+  return line(computer.lastSeenAt ? `Older copy · last seen ${relativeTime.day(computer.lastSeenAt)}` : 'Older copy')
 }
 
 /** "Pair phone" for a computer this app manages, through its store. */
@@ -433,7 +447,7 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
   const field = (label: string, value: string, set: (v: string) => void, prompt: string) => (
     <HStack gap={12} className="settings-row">
       <Text tone="text">{label}</Text>
-      <input className="settings-field" aria-label={label} placeholder={prompt} value={value} spellCheck={false} onChange={(e) => set(e.target.value)} />
+      <TextInput className="settings-field" aria-label={label} placeholder={prompt} value={value} spellCheck={false} onChange={(e) => set(e.target.value)} />
     </HStack>
   )
 
@@ -441,9 +455,9 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
     // Return in a field saves (the default action).
     <VStack className="settings-ssh-editor" onKeyDown={(e) => e.key === 'Enter' && e.target instanceof HTMLInputElement && void save()}>
       <ModalHeader icon="terminal" title={tr(isNew ? 'Add SSH computer' : 'Edit SSH computer')} trailing={<IconButton title={tr(isNew ? 'Add' : 'Save')} icon="checkmark" onClick={() => void save()} />} />
-      <VStack gap={16} className="settings-ssh-editor-body">
+      <SheetBody gap={16}>
         <CardSection>
-          {field('Name', profile.name, (name) => setProfile({ ...profile, name }), tr('Optional'))}
+          {field(tr('Name'), profile.name, (name) => setProfile({ ...profile, name }), tr('Optional'))}
           {field(tr('Host'), profile.host, (host) => setProfile({ ...profile, host }), tr('SSH alias or hostname'))}
           {field(tr('User'), user, setUser, tr('From SSH config'))}
           {field(tr('SSH port'), port, setPort, tr('From SSH config'))}
@@ -470,7 +484,7 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
         <Reveal show={problem !== null}>
           <Text size="caption" tone="danger">{problem}</Text>
         </Reveal>
-      </VStack>
+      </SheetBody>
     </VStack>
   )
 }

@@ -91,6 +91,18 @@ test("a step run on its own is read again on its event, only while its workflow 
   assert.deepEqual(store.workflowSoloStep, step)
 })
 
+test("a botComputers event tells that bot's open Computer tab to read its computers again", () => {
+  const { store, receive } = storeWithAlerts()
+  const heard: string[] = []
+  store.computerWatch.watch('b1', () => heard.push('b1'))
+  const event = parseEvent(JSON.stringify({ type: 'botComputers', botId: 'b1' }))
+  assert.deepEqual(event, { type: 'botComputers', botId: 'b1' })
+  receive(event!)
+  receive({ type: 'botComputers', botId: 'b2' })
+  assert.deepEqual(heard, ['b1'])
+  assert.equal(parseEvent(JSON.stringify({ type: 'botComputers' })), null, 'no bot: passed over')
+})
+
 test('a models event without its agent or list is passed over', () => {
   assert.equal(parseEvent(JSON.stringify({ type: 'models', loginProfile: null, models: { models: [] } })), null)
   assert.equal(parseEvent(JSON.stringify({ type: 'models', backend: 'codex', models: {} })), null)
@@ -145,13 +157,13 @@ test("a thread's alert passes on unless that thread is on screen", () => {
 })
 
 /** A store on a stream the test feeds, its `hello` answered. */
-async function streaming(t: TestContext) {
+async function streaming(t: TestContext, catchUp = 0) {
   let data: (event: object, sentAt?: number) => void = () => {}
   let end = () => {}
   const transport: HostTransport = {
     call: (method) => (method === 'hello' ? Promise.resolve({ name: 'Mac', version: MIN_HOST, backends: [] }) : new Promise(() => {})),
     stream: (_path, onData, onEnd) => {
-      data = (event, sentAt) => onData(JSON.stringify(event), sentAt)
+      data = (event, sentAt) => onData(JSON.stringify(event), sentAt === undefined ? undefined : { sentAt, awakeSince: 0 })
       end = () => onEnd(null)
       return () => {}
     },
@@ -160,11 +172,21 @@ async function streaming(t: TestContext) {
   t.after(() => store.retire())
   store.start()
   await waitingTasks()
-  data({ type: 'hello', hostId: 'h1', rev: 0, catchUp: 0 })
+  data({ type: 'hello', hostId: 'h1', rev: 0, catchUp })
   await waitingTasks()
   const entry = (n: number) => ({ type: 'entry', entry: { id: `e${n}`, botId: 'b1', seq: n, rev: n, kind: 'assistant', text: `${n}`, data: {} } })
-  return { store, send: (n: number, sentAt?: number) => data(entry(n), sentAt), end: () => end() }
+  const hello = () => data({ type: 'hello', hostId: 'h1', rev: 0, catchUp: 0 })
+  return { store, send: (n: number, sentAt?: number) => data(entry(n), sentAt), end: () => end(), hello }
 }
+
+test('a hello makes every open Computer tab read its computers again: changes while away sent no event', async (t) => {
+  const { store, hello } = await streaming(t)
+  const heard: string[] = []
+  store.computerWatch.watch('b1', () => heard.push('b1'))
+  hello()
+  await waitingTasks()
+  assert.deepEqual(heard, ['b1'])
+})
 
 test('messages that came in while the window was busy draw it once, all of them and in order', async (t) => {
   const { store, send } = await streaming(t)
@@ -183,17 +205,72 @@ test('a stream that ends hands over what it still had', async (t) => {
   assert.equal(store.allEntries('b1').length, 1)
 })
 
-test('a change that waited over 5 seconds for the window is reported once', async (t) => {
+test('a change that waited over 5 seconds for the window is reported once, when the next one comes in on time', async (t) => {
   const { send } = await streaming(t)
   const reported: unknown[] = []
   analytics.connect((event) => Promise.resolve(void reported.push(event)))
+  t.after(() => analytics.connect(null))
   send(1, Date.now() - 1_000)
   send(2, Date.now() - 12_000)
   send(3, Date.now() - 13_000)
   await waitingTasks()
-  assert.deepEqual(reported, [{ event: 'window_fell_behind', seconds: 12 }])
-  analytics.connect(null)
+  assert.deepEqual(reported, [])
+  send(4, Date.now())
+  send(5, Date.now() - 20_000)
+  send(6, Date.now())
+  await waitingTasks()
+  // Sent before the connection's catch-up was taken in: it may have waited behind it.
+  assert.deepEqual(reported, [{ event: 'window_fell_behind', seconds: 12, catch_up: true }])
 })
+
+test('the catch-up a connection starts with is not reported however long it waited', async (t) => {
+  const { send } = await streaming(t, 2)
+  const reported: unknown[] = []
+  analytics.connect((event) => Promise.resolve(void reported.push(event)))
+  t.after(() => analytics.connect(null))
+  send(1, Date.now() - 30_000)
+  send(2, Date.now() - 30_000)
+  send(3, Date.now())
+  await waitingTasks()
+  assert.deepEqual(reported, [])
+})
+
+/** A store whose every events stream the test feeds: the `since` each one asked for, and a way to feed the latest. */
+async function restreaming(t: TestContext) {
+  const since: number[] = []
+  let data: (event: object) => void = () => {}
+  const transport: HostTransport = {
+    call: (method) => (method === 'hello' ? Promise.resolve({ name: 'Mac', version: MIN_HOST, backends: [] }) : new Promise(() => {})),
+    stream: (path, onData) => {
+      since.push(Number(new URLSearchParams(path.split('?')[1]).get('since')))
+      data = (event) => onData(JSON.stringify(event))
+      return () => {}
+    },
+  }
+  const store = new BotSync({ id: 'c1', name: 'Mac', signKey: '', urls: [] }, false, () => transport, MIN_HOST)
+  t.after(() => store.retire())
+  store.start()
+  await waitingTasks()
+  const feed = async (...events: object[]) => {
+    for (const event of events) data(event)
+    await waitingTasks()
+  }
+  const bot = { type: 'bot', bot: { id: 'b1', name: 'Bot', rev: 5, work: [] } }
+  // A first stream from rev 0 brings a bot at rev 5; the host's resync opens the next one from there.
+  await feed({ type: 'hello', hostId: 'h1', rev: 5, catchUp: 0 }, bot, { type: 'resync' })
+  return { store, since, feed, bot }
+}
+
+for (const [cause, hello] of [['other_host', { hostId: 'h2', rev: 9 }], ['host_rewound', { hostId: 'h1', rev: 2 }]] as const) {
+  test(`a mirror that starts over (${cause}) subscribes again from rev 0, so its bots come back (#1391)`, async (t) => {
+    const { store, since, feed, bot } = await restreaming(t)
+    assert.deepEqual(since, [0, 5])
+    await feed({ type: 'hello', ...hello, catchUp: 0 })
+    assert.deepEqual(since, [0, 5, 0])
+    await feed({ type: 'hello', ...hello, catchUp: 1 }, bot)
+    assert.deepEqual(store.roster.map((b) => b.id), ['b1'])
+  })
+}
 
 test('a closed stream hands over nothing more, and one that ends on an event that fails still says it ended', async () => {
   let data: (line: string) => void = () => {}

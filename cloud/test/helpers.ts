@@ -4,7 +4,7 @@ import { SELF, type D1Migration } from "cloudflare:test";
 import { Webhook } from "svix";
 import { env as rawEnv } from "cloudflare:workers";
 import type { Env } from "../src/index";
-import { aclMessage, b64url, boxKey, computerId, enc, signKey, signRequest, type AclBody, type BoxKey, type SignKey } from "./ref";
+import { aclMessage, b64url, boxKey, clerkHeader, computerId, enc, signKey, signRequest, type AclBody, type BoxKey, type SignKey } from "./ref";
 
 export interface TestEnv extends Env {
   TEST_MIGRATIONS: D1Migration[];
@@ -36,7 +36,7 @@ export async function clerkToken(
   );
   const now = Math.floor(Date.now() / 1000);
   const part = (v: unknown) => b64url(enc.encode(JSON.stringify(v)));
-  const head = `${part({ alg: "RS256", typ, kid: "ins_test" })}.${part({
+  const head = `${part(clerkHeader(typ))}.${part({
     iss: env.CLERK_ISSUER,
     sub,
     sid: `sess_${sub}`,

@@ -1,11 +1,42 @@
 <!--
-Google Play release notes for the Android app. Write it in the change that bumps the version:
-a `## <version>` section with one `### <locale>` per Play language (zh-Hant, published as zh-TW;
-en-US), listing what Android users notice, each under 500 characters (Play's limit;
-tools/play-submit.py cuts longer notes at the last whole line). tools/play-submit.py reads the
-released version's section; a version without one gets the PRs' "What's New: Android" bullets,
-else a generic "Bug fixes and improvements" line. Delete old sections.
+Google Play release notes for the Android app. Only the release branch writes it, from the "What's
+New: Android" bullets in the merged pull requests' descriptions; a pull request into dev that
+changes a section fails (docs/guides/development.md#store-notes). A `## <version>` section has one
+`### <locale>` per Play language (zh-Hant, published as zh-TW; en-US), listing what Android users
+notice, each under Play's 500 characters. Keep what they notice most and fold small fixes into the
+last line: a release pull request with a longer one fails (tools/store_release.py).
+tools/play-submit.py reads the released version's section; a version without one gets the bullets
+as they are, else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
+
+## 2.66.0
+### zh-Hant
+- Mac 和 Windows 電腦重新開機後，要先打開電腦上的 Codync，手機才連得到；也可以在它的「設定」打開「登入時開啟」。
+- Bot 可以在你的其他電腦上工作，資料夾由你選。
+- 新增「沙盒」（測試版）：限制 Bot 能改的檔案和能連的網路。
+- 推送通知預設改成「重要」，thread 的回覆不再通知；原本選「全部」的請重新選。
+- Bot 和 thread 的每次對話收成一顆膠囊，點一下就到那一輪。
+- 群組裡 tag 好幾位會同時回答，最後一位整理；沒 tag 只有一位回答。
+- Bot 要你選擇時，選項卡也會出現在它的聊天；它還在忙時也能回答。
+- 雲端電腦可以用你的 boxd 帳號。
+- 核准卡片會列出完整指令，回答後收成一行。
+- 點 Agent 那一列就能換模型。
+- 語音輸入改成一條顯示聲波的長列。
+- 文字、通知和日期都用你選的語言。
+- 「+」選單新增「相機」。
+- 長按主助理可取消身分。
+- 「閒置時壓縮」會在你離開時摘要長對話、節省用量。
+- 修正多個閃退，減少記憶體用量，捲動更順。
+### en-US
+- After a Mac or PC restarts, open Codync on it so your phone can connect, or turn on Open at login there.
+- Bots can work on your other computers.
+- Sandbox (Beta) limits a bot's files and network.
+- Notifications default to Important. If you used All, pick it again.
+- Tag several bots in a group: they answer at once.
+- Cloud computers on boxd.
+- Approval cards show the whole command, then fold to one line.
+- Camera in the + menu.
+- Smoother scrolling, fewer crashes.
 
 ## 2.64.3
 ### zh-Hant

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Entry
 import com.codync.android.core.SharedFile
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
     Column(Modifier.fillMaxWidth().contextActions(reactions = menu.reactions, onClick = { focus.clearFocus(); preview?.invoke() }) {
         previewItems(preview) + menu.items((if (file.showsAsImage) imageCopyItems(store, file.imageSource(entry.id, store)) else listOf(textCopyItem(context, entry.text))) +
             shareItems(busy, share))
-    }.clip(RoundedRectangle(16.dp)).background(Palette.bubbleAgent)
+    }.clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent)
         .clearAndSetSemantics {
             contentDescription = "${file.name}, $caption"
             audioSeek(player)
@@ -89,9 +89,9 @@ import kotlinx.coroutines.launch
                 CardAction.Download -> (if (busy) "Cancel download" else "Download") to { save(); Unit }
             }
             onClick(label = translate(label)) { run(); true }
-        }.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (file.showsAsImage) SharedImage(file, entry.id, 720, state, store, Modifier.sizeIn(maxHeight = 280.dp)
-            .clip(RoundedRectangle(10.dp)).plainButton { viewing = true })
+        }.padding(Space.s14), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
+        if (file.showsAsImage) SharedImage(file, entry.id, ChatPictures.ROW_PIXELS, state, store, Modifier.sizeIn(maxHeight = 280.dp)
+            .clip(RoundedRectangle(Radius.s)).plainButton { viewing = true })
         FileRow(file, download, player, caption, save, play)
     }
 
@@ -115,9 +115,9 @@ internal fun previewItems(preview: (() -> Unit)?) = listOfNotNull(preview?.let {
 
 @Composable private fun FileRow(file: SharedFile, download: FileDownloadState?, audio: SharedAudio?, caption: String,
     save: () -> Unit, play: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         if (audio != null) SharedAudioButton(audio, play) else Symbol(AttachmentIcon.symbol(file.name), size = 24.dp, tint = Palette.secondary)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(file.name, style = Type.subheadline.semibold, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(caption, style = Type.caption2, color = if (audio?.phase == AudioPhase.Failed) Palette.danger else Palette.secondary)
             if (audio != null && audio.duration > 0.0) AudioProgress(audio)
@@ -204,10 +204,10 @@ private fun reportViewerDownload(error: FileSaveError?) =
 /** A shared file's caption: a player failure, then how its download goes, then the sound's progress, then its size. */
 internal fun detail(file: SharedFile, download: FileDownloadState?, audio: SharedAudio? = null, tr: (String) -> String = { it }): String {
     if (audio?.phase == AudioPhase.Failed) return tr("Couldn't play. Tap to retry.")
-    val size = formatBytes(file.size)
+    val size = tr(formatBytes(file.size))
     val progress = audio?.takeIf { it.duration > 0.0 }?.let { "${clock(it.elapsed)} / ${clock(it.duration)}" }
     return when (download) {
-        is FileDownloadState.Downloading -> tr("{received} of {size}").replace("{received}", formatBytes(download.received)).replace("{size}", size)
+        is FileDownloadState.Downloading -> fill(tr("{received} of {size}"), "received" to tr(formatBytes(download.received)), "size" to size)
         is FileDownloadState.Failed -> "${tr(download.message)} ${tr("Tap to retry.")}"
         is FileDownloadState.Saved -> "${progress ?: size} · ${tr(if (download.to == FileDestination.Downloads) "Saved to Downloads" else "Downloaded")}"
         null -> progress ?: size

@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Backend } from '@shared/models'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -7,6 +8,7 @@ import { ModalHeader, SheetPage } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { tileRadius } from '../../lib/design-values'
 import { useStore } from '../../store/context'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
@@ -24,9 +26,9 @@ import { OpenExtensions } from '../NavRail'
 type SetupRoute = { kind: 'install' } | { kind: 'node' } | { kind: 'terminal'; method: AuthMethod | null; loginProfile?: string } | { kind: 'keys'; method: AuthMethod } | { kind: 'profileKeys'; loginProfile: string }
 
 /** An agent's registry logo on a rounded tile. */
-export function AgentTile({ registry, icon, tile, radius }: { registry?: string | null; icon: number; tile: number; radius: number }) {
+export function AgentTile({ registry, icon, tile }: { registry?: string | null; icon: number; tile: number }) {
   return (
-    <div className="agent-tile" style={{ width: tile, height: tile, borderRadius: radius }}>
+    <div className="agent-tile" style={{ width: tile, height: tile, borderRadius: tileRadius(tile) }}>
       <AgentIcon registry={registry} size={icon} />
     </div>
   )
@@ -155,13 +157,14 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
     : route.kind === 'profileKeys' ? <LoginProfileKeys backend={backend} loginProfile={route.loginProfile} back={back} />
     : <AgentKeysForm backend={backend} method={route.method} saved={auth?.savedEnv ?? []} back={back} done={setAuth} />
 
+  const named = (text: string, name = host) => fill(tr(text), { name })
   const statusText = checking
-    ? (auth === null ? `Checking with ${backend.name}… The first check can download it.` : 'Checking…')
-    : signedIn === true ? 'Signed in.'
-    : nodeMissing ? 'Add Node.js first.'
-    : !setUp ? (curated ? 'Install it first.' : `Not set up on ${host} yet.`)
-    : signedIn === false ? 'Not signed in yet.'
-    : `Couldn't tell. Skip this if you've already signed in on ${host}.`
+    ? (auth === null ? named('Checking with {name}… The first check can download it.', backend.name) : tr('Checking…'))
+    : signedIn === true ? tr('Signed in.')
+    : nodeMissing ? tr('Add Node.js first.')
+    : !setUp ? (curated ? tr('Install it first.') : named('Not set up on {name} yet.'))
+    : signedIn === false ? tr('Not signed in yet.')
+    : named("Couldn't tell. Skip this if you've already signed in on {name}.")
 
   const optionRow = (key: string, title: string, detail: string, icon: string, action: () => void, busy = false) => (
     <OptionRow
@@ -181,19 +184,19 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
   const options: ReactNode[] = []
   // A registry agent downloads on its first start; an app's own CLI comes from Install above.
   if (!setUp && !curated && !checking && !nodeMissing) {
-    options.push(optionRow('setup', 'Set up', `Downloads ${backend.name} on ${host} if it needs to, then checks its sign-in.`, 'arrow.down.circle', () => void check()))
+    options.push(optionRow('setup', tr('Set up'), fill(tr('Downloads {name} on {host} if it needs to, then checks its sign-in.'), { name: backend.name, host }), 'arrow.down.circle', () => void check()))
   }
   // Some CLIs drop the current sign-in the moment a new one starts: no options once signed in.
   if (signedIn !== true && !checking) {
-    if (auth?.login) options.push(optionRow('login', 'Sign in', `In a terminal on ${host}. Links open here.`, 'terminal', () => setRoute({ kind: 'terminal', method: null })))
+    if (auth?.login) options.push(optionRow('login', tr('Sign in'), named('In a terminal on {name}. Links open here.'), 'terminal', () => setRoute({ kind: 'terminal', method: null })))
     for (const m of auth?.methods ?? []) {
-      if (m.kind === 'terminal') options.push(optionRow(m.id, m.name, m.description ?? `In a terminal on ${host}.`, 'terminal', () => setRoute({ kind: 'terminal', method: m })))
-      else if (m.kind === 'envVar') options.push(optionRow(m.id, m.name, m.description ?? `Saved on ${host} only.`, 'key', () => setRoute({ kind: 'keys', method: m })))
+      if (m.kind === 'terminal') options.push(optionRow(m.id, m.name, m.description ?? named('In a terminal on {name}.'), 'terminal', () => setRoute({ kind: 'terminal', method: m })))
+      else if (m.kind === 'envVar') options.push(optionRow(m.id, m.name, m.description ?? named('Saved on {name} only.'), 'key', () => setRoute({ kind: 'keys', method: m })))
       else {
         options.push(optionRow(
           m.id,
           m.name,
-          authenticating === m.id ? `Finish signing in in the browser on ${host}…` : (m.description ?? `Opens a browser on ${host}.`),
+          authenticating === m.id ? named('Finish signing in in the browser on {name}…') : (m.description ?? named('Opens a browser on {name}.')),
           'safari',
           () => void authenticate(m),
           authenticating === m.id,
@@ -202,15 +205,15 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
     }
   }
 
-  const signInDetail = signedIn !== true && auth?.detail ? <Text size="footnote" tone="secondary" className="selectable agent-auth-detail">{auth.detail}</Text> : null
+  const signInDetail = signedIn !== true && auth?.detail ? <Text size="footnote" tone="secondary" className="selectable agent-auth-detail">{tr(auth.detail)}</Text> : null
   const browserNote = signedIn !== true && auth?.methods.some((m) => m.kind === 'agent')
-    ? `Browser sign-ins open on ${host} itself. Away from it? Use Remote screen to finish there.`
+    ? named('Browser sign-ins open on {name} itself. Away from it? Use Remote screen to finish there.')
     : null
 
   const overview = (
     <SheetPage>
       <ModalHeader
-        icon={<AgentTile registry={backend.registry ?? backend.id} icon={18} tile={32} radius={9} />}
+        icon={<AgentTile registry={backend.registry ?? backend.id} icon={18} tile={32} />}
         title={backend.name}
         subtitle={backend.description || undefined}
       />
@@ -220,7 +223,7 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
             <SetupStepRow
               number={1}
               title="Install"
-              detail={installed ? `Installed on ${host}.` : setupStatus(installing) ?? (backend.canInstall ? `Runs the official installer on ${host}.` : backend.installHint)}
+              detail={installed ? named('Installed on {name}.') : setupStatus(installing) ?? (backend.canInstall ? named('Runs the official installer on {name}.') : backend.installHint)}
               done={installed}
               action={installed || !backend.canInstall ? null : { label: isLive(installing) ? 'Show' : installing?.state === 'failed' ? 'Details' : 'Install', run: () => setRoute({ kind: 'install' }) }}
             />
@@ -232,7 +235,7 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
             <SetupStepRow
               number={curated ? 2 : 1}
               title="Node.js"
-              detail={!nodeMissing ? `Added on ${host}.` : (isLive(addingNode) ? setupStatus(addingNode) : null) ?? `${backend.name} runs on Node.js. Codync adds its own copy.`}
+              detail={!nodeMissing ? named('Added on {name}.') : (isLive(addingNode) ? setupStatus(addingNode) : null) ?? named('{name} runs on Node.js. Codync adds its own copy.', backend.name)}
               done={!nodeMissing}
               action={nodeMissing ? { label: isLive(addingNode) ? 'Show' : 'Add', run: () => setRoute({ kind: 'node' }) } : null}
             />
@@ -343,9 +346,9 @@ function AgentKeysForm({ backend, method, saved, back, done }: {
         </VStack>
         {saved.length ? (
           <CardSection>
-            <button className="market-danger-button" onClick={() => void save(Object.fromEntries(vars.map((v) => [v.name, ''])))}>
+            <Action className="market-danger-button" onClick={() => void save(Object.fromEntries(vars.map((v) => [v.name, ''])))}>
               {tr('Remove saved keys')}
-            </button>
+            </Action>
           </CardSection>
         ) : null}
         {error ? <CardSection><ErrorText text={error} /></CardSection> : null}
@@ -370,14 +373,14 @@ function SetupStepRow({ number, title, detail, done, action }: {
           : <Text size="caption" weight="semibold" tone="secondary">{number}</Text>}
       </span>
       <VStack as="span" gap={2} grow>
-        <Text size="body" weight="medium" tone="text">{title}</Text>
-        <Text size="subheadline" tone="secondary" className="selectable">{detail}</Text>
+        <Text size="body" weight="medium" tone="text">{tr(title)}</Text>
+        <Text size="subheadline" tone="secondary" className="selectable">{tr(detail)}</Text>
       </VStack>
       <span className="agent-row-gap" />
       {action ? (
-        <button className="capsule-action agent-step-action" onClick={action.run}>
+        <Action className="capsule-action agent-step-action" onClick={action.run}>
           {tr(action.label)}
-        </button>
+        </Action>
       ) : null}
     </HStack>
   )

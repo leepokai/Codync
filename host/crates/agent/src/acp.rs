@@ -26,17 +26,24 @@ pub(crate) mod calls;
 mod capabilities;
 pub mod claude;
 pub mod codebuddy;
+pub mod copilot;
 pub(crate) mod exit;
 pub mod first_session;
+mod kimi;
 mod late_stop;
 pub mod models;
+pub mod provider_auth;
 pub mod refusal;
 mod request;
+mod script_call;
 mod session;
 pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
 pub use late_stop::StoppedPrompt;
-pub use request::{ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request};
+pub use request::{
+    ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request, UnmatchedApproval,
+};
+pub use script_call::ScriptCall;
 pub use session::{Session, Steered, StopReason};
 
 /// A JSON string with its text trimmed, when any is left.
@@ -83,7 +90,7 @@ impl Started {
 /// What the agent sends the app.
 #[derive(Debug)]
 pub enum Incoming {
-    /// A `session/update`.
+    /// A `session/update`, or an agent's own notification that says as much of a session ([`copilot`]).
     Update(Update),
     /// Any other notification.
     Notification { method: String, params: Value },
@@ -162,7 +169,21 @@ impl Writer {
 }
 
 /// In-flight requests by JSON-RPC id. A std mutex: it's never held across an `.await`.
-type Pending = Arc<std::sync::Mutex<HashMap<i64, oneshot::Sender<Result<Value, Value>>>>>;
+type Pending = Arc<std::sync::Mutex<HashMap<i64, Waiter>>>;
+
+/// Who waits for a request's answer.
+struct Waiter {
+    answer: oneshot::Sender<Result<Value, Value>>,
+    /// The compaction it asks for, in an agent that answers before it is over ([`kimi`]).
+    compaction: Option<kimi::Asked>,
+}
+
+/// What the reader of an agent's output remembers from one line to the next.
+#[derive(Default)]
+struct Heard {
+    calls: calls::Calls,
+    compactions: kimi::Compactions,
+}
 
 /// A JSON-RPC error answer (downcast from `request`'s error to read the code).
 #[derive(Debug)]
@@ -180,6 +201,11 @@ pub struct RpcError {
 pub const AUTH_REQUIRED: i64 = -32000;
 /// JSON-RPC's "internal error".
 pub const INTERNAL_ERROR: i64 = -32603;
+/// An adapter's category for an agent that quit or went quiet before it answered: nothing was refused.
+pub const NO_ANSWER: &str = "no_answer";
+/// Kimi Code's refusal of a prompt while it counts another turn as running (`data.code` `turn.agent_busy`), as a
+/// category ([`refused_as_busy`]).
+const AGENT_BUSY: &str = "agent_busy";
 /// Mistral Vibe's code for both a rate limit and an exhausted allowance (`vibe/acp/exceptions.py`); only
 /// `data.reason == "usage_limit"` tells the allowance apart, as a rate limit passes once retried.
 const VIBE_RATE_LIMITED: i64 = -31001;
@@ -222,6 +248,11 @@ pub fn may_end_session(e: &anyhow::Error) -> bool {
     e.chain().filter_map(|c| c.downcast_ref::<RpcError>()).any(|r| r.code == INTERNAL_ERROR && r.kind.is_none())
 }
 
+/// Whether the agent refused a prompt unread because it counts another turn as running.
+pub fn refused_as_busy(e: &anyhow::Error) -> bool {
+    e.chain().filter_map(|c| c.downcast_ref::<RpcError>()).any(|r| r.kind.as_deref() == Some(AGENT_BUSY))
+}
+
 /// A way an agent fails that the host itself recognizes, kept as a type so usage
 /// analytics can count it (`turn_finished.error`) without its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -238,6 +269,8 @@ pub enum FailureKind {
     ModeMissing,
     /// The agent exited losing a race with another of its processes started at once ([`first_session`]).
     StartRace,
+    /// The agent refuses to work in a folder its user never trusted (`trust`): it starts there only with its trust flag.
+    FolderUntrusted,
 }
 
 #[derive(Debug)]
@@ -309,7 +342,8 @@ pub(crate) fn rpc_error(e: &Value) -> RpcError {
         .or(e["data"]["category"].as_str())
         .map(str::to_owned)
         .filter(|k| !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
-        .or_else(|| vibe_kind(e));
+        .or_else(|| vibe_kind(e))
+        .or_else(|| (e["data"]["code"] == "turn.agent_busy").then(|| AGENT_BUSY.to_owned()));
     RpcError { code: e["code"].as_i64().unwrap_or_default(), message, kind }
 }
 
@@ -335,8 +369,7 @@ pub struct Acp {
     next_id: AtomicI64,
     pending: Pending,
     owner: Owner,
-    /// The process and process group leader.
-    #[cfg(unix)]
+    /// The process Codync started: the process group leader on Unix, the shell running the command line on Windows.
     pid: Option<u32>,
     /// What the embedder ties to this process's life (a cloud computer's keeper grants): dropped once it is stopped,
     /// or gone.
@@ -361,7 +394,6 @@ impl Acp {
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
         let stderr = child.stderr.take().expect("stderr is piped");
-        #[cfg(unix)]
         let pid = child.id();
         let child = Arc::new(tokio::sync::Mutex::new(Process::new(child)?));
         let (ended, leader_ended) = oneshot::channel();
@@ -390,9 +422,9 @@ impl Acp {
             tokio::spawn(async move {
                 let read = async {
                     let mut lines = BufReader::new(stdout).lines();
-                    let mut calls = calls::Calls::default();
+                    let mut heard = Heard::default();
                     while let Ok(Some(line)) = lines.next_line().await {
-                        dispatch(&line, &mut calls, &tx, &pending, &requests_writer);
+                        dispatch(&line, &mut heard, &tx, &pending, &requests_writer);
                     }
                 };
                 // Once the agent exited by itself, what it wrote last is read for a moment, not until stdout closes: a
@@ -423,7 +455,6 @@ impl Acp {
             next_id: AtomicI64::new(1),
             pending,
             owner: Owner::Local(child),
-            #[cfg(unix)]
             pid,
             held: std::sync::Mutex::default(),
             opening: std::sync::Mutex::default(),
@@ -432,7 +463,6 @@ impl Acp {
         Ok((acp, rx))
     }
 
-    #[cfg(unix)]
     pub fn pid(&self) -> Option<u32> {
         self.pid
     }
@@ -473,7 +503,7 @@ impl Acp {
     pub async fn send(&self, method: &str, params: Value) -> Result<Answer> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
-        self.pending.locked().insert(id, tx);
+        self.pending.locked().insert(id, Waiter { answer: tx, compaction: kimi::Asked::by(method, &params) });
         let turn = if opens_session(method) { self.opening.locked().take() } else { None };
         let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx), _turn: turn };
         self.write(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await?;
@@ -544,6 +574,9 @@ impl Acp {
 /// own, so stopping it stops everything it started.
 pub(crate) fn agent_command(command: &str, cwd: &str, env: &[(String, String)]) -> tokio::process::Command {
     let mut process = crate::shell::exec(command).tokio();
+    // One this process inherited is its own agent's.
+    #[cfg(unix)]
+    process.env_remove(crate::shim::record::ENV);
     crate::shell::apply_env(process.as_std_mut(), env);
     // After `env`, whose `no_proxy` it extends: loopback goes direct, the rest through the user's proxy.
     crate::proxy::apply(process.as_std_mut());
@@ -561,46 +594,72 @@ pub struct Attached {
     pub answer: Option<Answer>,
 }
 
+/// What [`dispatch`] did with a line from the agent's stdout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Dispatched {
+    /// Queued in the inbox.
+    Queued,
+    /// Answered pending request `id`.
+    Answered(i64),
+    /// Ignored or dropped.
+    None,
+}
+
 /// Hands one line the agent wrote to whoever waits for it: a response to its request's waiter, anything else to
-/// `inbox`. Whether it went to `inbox`.
+/// `inbox`.
 fn dispatch(
     line: &str,
-    calls: &mut calls::Calls,
+    heard: &mut Heard,
     inbox: &mpsc::UnboundedSender<Incoming>,
     pending: &Pending,
     requests_writer: &Weak<Writer>,
-) -> bool {
+) -> Dispatched {
     let Ok(mut msg) = serde_json::from_str::<Value>(line) else {
         tracing::debug!(target: "agent", stdout = %line, "ignoring non-JSON output");
-        return false;
+        return Dispatched::None;
     };
+    let queued = |ok: bool| if ok { Dispatched::Queued } else { Dispatched::None };
     let method = msg["method"].as_str().map(str::to_owned);
     match (method, msg.get("id").cloned()) {
         (Some(method), Some(id)) if !id.is_null() => {
             if method == PERMISSION {
-                calls.permission(&mut msg["params"]);
+                heard.calls.permission(&mut msg["params"]);
             }
             let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
-            inbox.send(Incoming::Request(request)).is_ok()
+            queued(inbox.send(Incoming::Request(request)).is_ok())
         }
         (Some(method), _) if method == "session/update" => {
-            calls.update(&mut msg["params"]);
-            inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok()
-        }
-        (Some(method), _) => inbox.send(Incoming::Notification { method, params: msg["params"].clone() }).is_ok(),
-        (None, Some(id)) => {
-            if let Some(id) = id.as_i64()
-                && let Some(waiter) = pending.locked().remove(&id)
-            {
-                let res = match msg.get("error") {
-                    Some(err) => Err(err.clone()),
-                    None => Ok(msg["result"].clone()),
-                };
-                let _ = waiter.send(res);
+            heard.calls.update(&mut msg["params"]);
+            let ended = heard.compactions.update(&mut msg["params"], pending);
+            let sent = queued(inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok());
+            // Behind the update: the app reads that it is over before the answer that waited for it.
+            if let Some(ended) = ended {
+                ended.answer(pending);
             }
-            false
+            sent
         }
-        _ => false,
+        (Some(method), _) => {
+            let incoming = match copilot::model_call(&method, &msg["params"]) {
+                Some(update) => Incoming::Update(update),
+                None => Incoming::Notification { method, params: msg["params"].clone() },
+            };
+            queued(inbox.send(incoming).is_ok())
+        }
+        (None, Some(id)) => {
+            let Some(id) = id.as_i64() else { return Dispatched::None };
+            heard.compactions.meet(&msg["result"]);
+            if msg.get("error").is_none() && heard.compactions.keep(id, &msg["result"], pending) {
+                return Dispatched::Answered(id);
+            }
+            let Some(waiter) = pending.locked().remove(&id) else { return Dispatched::None };
+            let res = match msg.get("error") {
+                Some(err) => Err(err.clone()),
+                None => Ok(msg["result"].clone()),
+            };
+            let _ = waiter.answer.send(res);
+            Dispatched::Answered(id)
+        }
+        _ => Dispatched::None,
     }
 }
 

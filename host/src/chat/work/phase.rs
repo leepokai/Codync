@@ -4,12 +4,12 @@
 //! task keeps (`Task::settling`) because the host holds a deadline on it across restarts. A working task with none of
 //! these is a bug: nothing would ever move it (`thread_phase_invalid`).
 
-use super::ask_chat::On;
 use super::tasks::{Status, Task};
-use crate::LockExt;
+use crate::chat::rounds::{self, WaitsFor};
 use crate::hub::{BotStatus, Hub};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 /// What a working task's thread is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,11 +32,9 @@ pub enum Phase {
 pub enum Await {
     /// A card or a sign-in in the bot's chat.
     User,
-    /// Its `ask_chat` question, while its call waits for the bot's answer.
+    /// Its bot's answer to what it asked.
     Chat,
-    /// Another thread's answer to its message (`tell_thread`'s `reply`).
-    Thread,
-    /// Another bot's answer to a routine run's `message_bot` (`thread_reply`).
+    /// The answer of another bot, or of another thread.
     Bot,
     /// Its turn waits to go out again: a usage limit's reset, the network.
     Resend,
@@ -50,10 +48,8 @@ pub enum Next {
     Thread,
     /// The user's: a card or a sign-in.
     User,
-    /// The bot's chat: a question to answer.
+    /// Its bot's: a question to answer.
     Chat,
-    /// Another thread's: a message to send back.
-    OtherThread,
     /// Another bot's: a request to answer.
     OtherBot,
     /// The host's: a timer of its own (a limit's reset, the report's deadline).
@@ -76,6 +72,10 @@ pub enum SettleWhy {
     BackgroundStopped,
     /// What it ran detached ended.
     DetachedEnded,
+    /// Only servers it left running still run, which are meant to stay: one began to listen after its turn ended.
+    Serving,
+    /// A rewind of its bot's chat took back the question it asked, so no answer comes (#847).
+    QuestionTakenBack,
     /// Its agent came to its idle stop with no other phase: a bug, settled rather than left working.
     Invalid,
 }
@@ -104,7 +104,6 @@ impl Phase {
             Self::Turn | Self::Background => Next::Thread,
             Self::Awaiting(Await::User) => Next::User,
             Self::Awaiting(Await::Chat) => Next::Chat,
-            Self::Awaiting(Await::Thread) => Next::OtherThread,
             Self::Awaiting(Await::Bot) => Next::OtherBot,
             Self::Awaiting(Await::Resend) | Self::Settling => Next::Host,
         }
@@ -131,8 +130,8 @@ impl Phase {
 pub struct Facts {
     pub settling: bool,
     pub needs_user: bool,
-    /// Whom its open question went to: its bot's chat, or another thread.
-    pub asked: Option<Await>,
+    /// Its question to its bot waits for the answer.
+    pub asked: bool,
     pub resend: bool,
     pub turn: bool,
     pub background: bool,
@@ -150,8 +149,8 @@ pub fn decide(f: Facts) -> Option<Phase> {
         Phase::Awaiting(Await::Resend)
     } else if f.needs_user {
         Phase::Awaiting(Await::User)
-    } else if let Some(on) = f.asked {
-        Phase::Awaiting(on)
+    } else if f.asked {
+        Phase::Awaiting(Await::Chat)
     } else if f.turn {
         Phase::Turn
     } else if f.background {
@@ -165,24 +164,27 @@ pub fn decide(f: Facts) -> Option<Phase> {
 
 /// What `task`'s thread does now: none for a task that isn't working, or (a bug) whose thread does nothing.
 pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
+    among(hub, task, &rounds::waiting(hub))
+}
+
+/// [`of`] one of many tasks, by what every thread waits for ([`rounds::waiting`]).
+pub(super) fn among(hub: &Hub, task: &Task, waiting: &HashMap<String, Vec<WaitsFor>>) -> Option<Phase> {
     if task.status != Status::Working {
         return None;
     }
     let thread = task.thread.as_deref()?;
     let rt = hub.runtime(thread);
-    let asked = hub.work.questions.locked().get(thread).map(|w| match w.on {
-        On::Chat(_) => Await::Chat,
-        On::Thread { .. } => Await::Thread,
-    });
+    let waited = waiting.get(thread).map_or(&[][..], Vec::as_slice);
+    let from_chat = |whom: &WaitsFor| *whom == WaitsFor::ItsBot;
     decide(Facts {
         settling: task.settling.is_some(),
-        needs_user: rt.status == BotStatus::NeedsYou,
-        asked,
+        needs_user: super::tasks::thread_asks_user(hub, thread),
+        asked: waited.iter().any(from_chat),
         resend: crate::agent::fallback::resend::waits(&hub.store, thread),
         // A message waiting for its turn (the user's, the host's request) starts one next.
         turn: rt.status == BotStatus::Working || super::thread::unheard(&hub.store, thread),
         background: !rt.background.is_empty(),
-        bot: super::thread_reply::waits(hub, thread),
+        bot: !waited.iter().all(from_chat),
     })
 }
 
@@ -191,7 +193,7 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
 pub(super) fn busy(hub: &Hub, thread: &str) -> bool {
     matches!(hub.runtime(thread).status, BotStatus::Working | BotStatus::NeedsYou)
         || crate::agent::fallback::resend::waits(&hub.store, thread)
-        || super::ask_chat::waits(hub, thread)
+        || rounds::waits(hub, thread)
 }
 
 /// Whether the turn `thread` was asked for its report with runs, waiting on no one: what can hang. While a limit, the
@@ -199,7 +201,7 @@ pub(super) fn busy(hub: &Hub, thread: &str) -> bool {
 pub(super) fn reporting(hub: &Hub, thread: &str) -> bool {
     hub.runtime(thread).status == BotStatus::Working
         && !crate::agent::fallback::resend::waits(&hub.store, thread)
-        && !super::ask_chat::waits(hub, thread)
+        && !rounds::waits(hub, thread)
         && !super::thread::unheard(&hub.store, thread)
 }
 
@@ -215,7 +217,7 @@ mod tests {
 
     #[test]
     fn the_first_fact_that_holds_is_the_phase() {
-        let asked = Some(Await::Chat);
+        let asked = true;
         let all =
             Facts { settling: true, needs_user: true, asked, resend: true, turn: true, background: true, bot: true };
         assert_eq!(decide(all), Some(Phase::Settling), "the turn asked for the report reports");

@@ -38,6 +38,8 @@ data class Entry(
     val decisionStatus: DecisionStatus? get() = DecisionStatus.entries.firstOrNull { it.wire == status }
     /** A choice card's options, in order. */
     val choices: List<String> get() = (data["choices"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+    /** An answered choice card whose answer the agent hasn't read yet (the computer says why; the card only that it waits). */
+    val answerWaits: Boolean get() = data.text("answerWaits") != null
     /** The index of a choice card's suggested option. */
     val recommended: Int? get() = (data["recommended"] as? JsonPrimitive)?.intOrNull
     /** Files the bot shared in this message. */
@@ -50,8 +52,11 @@ data class Entry(
     val artifact: ArtifactCard? get() = (data["artifact"] as? JsonObject)?.let { runCatching { WireJson.decodeFromJsonElement<ArtifactCard>(it) }.getOrNull() }
     /** A message of the user's waiting behind the bot's work: the computer hasn't given it to the agent yet. */
     val isQueued: Boolean get() = kind == "user" && status == "queued"
-    /** A queued message the user took back (`unqueue`): the app's state leaves it out (`withRemovals`). */
+    /** A queued message the user took back (`unqueue`): it never went out. */
     val isRemoved: Boolean get() = data["removed"]?.jsonPrimitive?.booleanOrNull == true
+    /** Whether the screens list it: not a message taken back, nor an option pressed on a choice card that the agent
+     *  hasn't read yet, which only its card shows ([answerWaits]). The app's state leaves the rest out (`withRemovals`). */
+    val isShown: Boolean get() = !isRemoved && !(isQueued && data.text("from") == "decision")
     /** A queued message Send now handed to the agent, which hasn't said yet whether it takes it: its buttons wait. */
     val isSteering: Boolean get() = data["steering"]?.jsonPrimitive?.booleanOrNull == true
     /** Of memory and context, only a fresh conversation gets a line: memory lives in the bot's memory settings, a
@@ -138,7 +143,8 @@ private data class EntryFields(
 /** How much of a selected part a reply keeps, as the computer does. */
 private const val PART_CHARACTERS = 4000
 
-@Serializable data class Attachment(val id: String, val name: String, val size: Long) {
+/** [width] and [height]: a picture's size in pixels as it shows; missing from other files, and from an older computer. */
+@Serializable data class Attachment(val id: String, val name: String, val size: Long, val width: Int? = null, val height: Int? = null) {
     val isImage: Boolean get() = isImageName(name)
 }
 
@@ -155,7 +161,9 @@ enum class FilePreview(val wire: String) { Pdf("pdf"), Text("text") }
 /** [playsInChat]: a sound the chat plays in place, as the computer stamps it; missing (an older computer) means a plain file card. */
 @Serializable data class SharedFile(val id: String, val name: String, val size: Long, val sha256: String, val playsInChat: Boolean = false,
     /** How the computer says this file can be shown in the app (`pdf`, `text`); missing means download only. */
-    val preview: String? = null) {
+    val preview: String? = null,
+    /** A picture's size in pixels as it shows; missing from other files, and from an older computer. */
+    val width: Int? = null, val height: Int? = null) {
     /** [preview] as this app knows it: a kind it doesn't is download only. */
     val previewKind: FilePreview? get() = FilePreview.entries.firstOrNull { it.wire == preview }
 
@@ -254,6 +262,8 @@ sealed interface MirrorEvent {
     data class AutoResend(val enabled: Boolean) : MirrorEvent
     /** How many days after a thread last finished the computer deletes it (0: never) changed (from any device): live only, its `hello` says it from now on. */
     data class ThreadKeepDays(val days: Int) : MirrorEvent
+    /** One of a bot's other computers changed (`botComputers`): live only, no rev; an open Computer tab reads them again. */
+    data class BotComputers(val botId: String) : MirrorEvent
     /** A workflow changed. Live only, no `rev`, so it never moves the sync cursor. */
     data class Workflow(val change: WorkflowChanged) : MirrorEvent
     data object Resync : MirrorEvent
@@ -293,6 +303,7 @@ sealed interface MirrorEvent {
             "threadKeepDays" -> runCatching { value["days"]?.jsonPrimitive?.intOrNull }.getOrNull()?.let(::ThreadKeepDays) ?: Ignored
             // A workflow event this app cannot read is ignored. It has no rev, so sync does not rewind.
             "workflow" -> runCatching { workflowEvent(value) }.getOrDefault(Ignored)
+            "botComputers" -> value.text("botId")?.takeIf(String::isNotEmpty)?.let(::BotComputers) ?: Ignored
             "resync" -> Resync
             // Match the existing clients: unknown events do not advance the cursor.
             else -> Ignored

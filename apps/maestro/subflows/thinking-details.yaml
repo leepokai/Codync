@@ -1,0 +1,11 @@
+# Switches Show thinking details (Settings › Chat) from the bot list, and comes back to it: with it on, a tap on a chat's
+# working line unfolds the turn's steps. It is off by default and kept by the phone, so a flow switches it twice.
+# The row is centered first: a scroll can end with it under Android's floating tab bar, where the tap opens Bots instead.
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Show thinking details"
+    centerElement: true
+- tapOn: "Show thinking details"
+- runFlow: bot-list.yaml

@@ -1,4 +1,4 @@
-use super::release;
+use super::{Stage, release};
 use crate::service;
 use anyhow::{Context, Result, bail, ensure};
 use std::{future::Future, path::Path, time::Duration};
@@ -29,39 +29,87 @@ pub fn method(executable: &Path) -> Method {
 pub fn require_standalone(executable: &Path) -> Result<()> {
     match method(executable) {
         Method::Standalone => Ok(()),
-        Method::AppBundle => bail!("this host belongs to the Codync app; update the app from Settings > Updates"),
+        Method::AppBundle => bail!("This host belongs to the Codync app. Update the app in Settings > Updates."),
         Method::Homebrew => bail!(
-            "this host belongs to Homebrew; run `brew upgrade leepokai/codync/codync-host`, then `codync-host install`"
+            "This host belongs to Homebrew. Run `brew upgrade leepokai/codync/codync-host`, then `codync-host install`."
         ),
         Method::Development => bail!("this is a development build; rebuild it instead of replacing it with a release"),
     }
 }
 
+/// What the host on `port` says of itself, once it has started.
 pub async fn health(port: u16) -> Option<serde_json::Value> {
-    crate::http()
+    answer(port).await.filter(|(ok, health)| *ok && health["starting"] != true).map(|(_, health)| health)
+}
+
+/// `/health`'s answer, and whether it is a success. A host that is still starting says so with `starting`, as a success
+/// or not (`api::Startup`).
+async fn answer(port: u16) -> Option<(bool, serde_json::Value)> {
+    let response = crate::http()
         .get(format!("http://127.0.0.1:{port}/health"))
         .timeout(Duration::from_secs(2))
         .send()
         .await
-        .ok()?
-        .error_for_status()
-        .ok()?
-        .json()
-        .await
-        .ok()
+        .ok()?;
+    Some((response.status().is_success(), response.json().await.ok()?))
 }
 
-async fn verify_running(port: u16, version: &str, hash: &str, identity: Option<&str>) -> Result<()> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+/// How long the updater waits for a moment when a restart cuts nothing off: a turn only just starting, or a stop or a
+/// message its agent hasn't taken yet, ties an agent to its host for seconds (`agent::shim::Tie`).
+const SETTLES: Duration = Duration::from_mins(1);
+
+/// Waits, as long as `limit`, until the host on `port` says a restart would cut nothing off (`/health`'s `busy`).
+pub async fn settled(port: u16, limit: Duration) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + limit;
     loop {
-        if let Some(health) = health(port).await
+        let current = health(port).await.context("cannot confirm that an update would interrupt nothing")?;
+        if current["busy"] == false {
+            return Ok(());
+        }
+        ensure!(
+            tokio::time::Instant::now() < deadline,
+            "an update would interrupt a bot's work; retry once it's done, or use --force"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+/// How long the updater waits for a new host that says nothing, or runs as something else.
+const SILENT: Duration = Duration::from_secs(30);
+/// How long it waits for one that says it is starting: a large database takes minutes to bring up to date on a slow
+/// disk, and starting over with the old host only does it all again at the next try.
+const STARTING: Duration = Duration::from_mins(20);
+
+/// Waits until the host on `port` runs as `version`, with the binary and on the computer it should.
+async fn verify_running(port: u16, version: &str, hash: &str, identity: Option<&str>) -> Result<()> {
+    runs(port, (version, hash, identity), SILENT, STARTING).await
+}
+
+/// [`verify_running`], waiting `silent` and `starting` at most. Only the first process that says it is starting is waited for
+/// longer than `silent`: the service starts a host that ends on the way again and again, and each one says so.
+pub(super) async fn runs(
+    port: u16,
+    (version, hash, identity): (&str, &str, Option<&str>),
+    silent: Duration,
+    starting: Duration,
+) -> Result<()> {
+    let limit = tokio::time::Instant::now() + starting;
+    let mut deadline = tokio::time::Instant::now() + silent;
+    let mut first = None;
+    loop {
+        let answer = answer(port).await;
+        if let Some((_, health)) = answer.as_ref().filter(|(_, health)| health["starting"] == true) {
+            if first.get_or_insert_with(|| health["process"].clone()) == &health["process"] {
+                deadline = limit.min(tokio::time::Instant::now() + silent);
+            }
+        } else if let Some((true, health)) = answer
             && health["version"] == version
             && health["binaryHash"] == hash
             && identity.is_none_or(|id| health["computerId"] == id)
         {
             return Ok(());
         }
-        ensure!(tokio::time::Instant::now() < deadline, "the updated host did not become healthy within 30 seconds");
+        ensure!(tokio::time::Instant::now() < deadline, "the updated host did not become healthy in time");
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
 }
@@ -87,7 +135,7 @@ where
     std::fs::hard_link(target, &backup).context("creating the rollback copy")?;
     if let Err(error) = stop().await {
         let _ = std::fs::remove_file(&backup);
-        return Err(error.context("old host could not be stopped; executable was not replaced"));
+        return Err(error.context("old host could not be stopped; executable was not replaced").context(Stage::Stop));
     }
     let update = async {
         std::fs::rename(candidate, target).context("replacing the host executable")?;
@@ -98,11 +146,13 @@ where
         // Renaming a live executable is safe on Unix; processes retain their
         // original inode. restore() then stops the failed service and restarts it.
         std::fs::rename(&backup, target)
-            .with_context(|| format!("update failed ({error:#}); restore the saved binary at {}", backup.display()))?;
+            .with_context(|| format!("update failed ({error:#}); restore the saved binary at {}", backup.display()))
+            .context(Stage::Rollback)?;
         restore()
             .await
-            .with_context(|| format!("update failed ({error:#}); restored the old binary but could not restart it"))?;
-        bail!("update failed; restored the previous host: {error:#}");
+            .with_context(|| format!("update failed ({error:#}); restored the old binary but could not restart it"))
+            .context(Stage::Rollback)?;
+        return Err(anyhow::anyhow!("update failed; restored the previous host: {error:#}").context(Stage::Start));
     }
     std::fs::remove_file(backup)?;
     Ok(())
@@ -115,40 +165,41 @@ pub async fn apply(release: &release::Release, target: &Path, port: u16, force: 
         service::require_executable(target)?;
     }
     let old_health = health(port).await;
-    if !force {
-        ensure!(
-            old_health.as_ref().is_none_or(|h| h["busy"] == false),
-            "host is busy or its activity is unknown; retry when idle, or use --force"
-        );
+    if !force && old_health.is_some() {
+        settled(port, SETTLES).await.context(Stage::Busy)?;
     }
     if !managed {
         drop(service::lock_host().context("stop the manually started host before updating its executable")?);
     }
-    let bytes = release::archive(release).await?;
+    let bytes = release::archive(release).await.context(Stage::Download)?;
     let stage = target.with_file_name(format!(".codync-host-update-{}", uuid::Uuid::new_v4()));
     let helpers: Vec<Helper> = HELPERS.iter().map(|name| Helper::new(target, name)).collect();
     let result = async {
-        release::extract(&bytes, &release.platform, &stage)?;
         let mut shipped = vec![];
-        for helper in &helpers {
-            if release::extract_file(&bytes, &release.platform, helper.name, &helper.stage)? {
-                shipped.push(helper);
+        async {
+            release::extract(&bytes, &release.platform, &stage)?;
+            for helper in &helpers {
+                if release::extract_file(&bytes, &release.platform, helper.name, &helper.stage)? {
+                    shipped.push(helper);
+                }
             }
+            let output = tokio::process::Command::new(&stage).arg("--version").kill_on_drop(true).output();
+            let output = tokio::time::timeout(Duration::from_secs(10), output).await??;
+            ensure!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).trim() == format!("codync-host {}", release.version),
+                "downloaded executable reported the wrong version"
+            );
+            Ok::<_, anyhow::Error>(())
         }
-        let output = tokio::process::Command::new(&stage).arg("--version").kill_on_drop(true).output();
-        let output = tokio::time::timeout(Duration::from_secs(10), output).await??;
-        ensure!(
-            output.status.success()
-                && String::from_utf8_lossy(&output.stdout).trim() == format!("codync-host {}", release.version),
-            "downloaded executable reported the wrong version"
-        );
+        .await
+        .context(Stage::Unpack)?;
         let old_hash = release::sha256(&std::fs::read(target)?);
         let new_hash = release::sha256(&std::fs::read(&stage)?);
         let identity = old_health.as_ref().and_then(|h| h["computerId"].as_str());
         // Recheck immediately before stopping; downloads can take minutes.
         if !force && managed {
-            let current = health(port).await.context("cannot confirm the running host is idle")?;
-            ensure!(current["busy"] == false, "host became busy while downloading; retry after its work finishes");
+            settled(port, SETTLES).await.context(Stage::Busy)?;
         }
         replace(
             target,

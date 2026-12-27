@@ -161,6 +161,7 @@ fn parse(body: &Value) -> Vec<Window> {
         windows.push(Window::new("auto", "Auto", percent, resets));
     }
     if let Some(percent) = non_negative(plan["apiPercentUsed"].as_f64()) {
+        // interface-text-ok: the same in every language
         windows.push(Window::new("api", "API", percent, resets));
     }
     if let Some(window) = spend("on_demand", "On-Demand", &body["individualUsage"]["onDemand"], resets) {

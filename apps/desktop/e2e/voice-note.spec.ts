@@ -29,7 +29,7 @@ test('a failed voice note offers retry in the selected language', async () => {
     await setPref(page, 'appLanguage', 'en')
     await expect(player).toContainText("Couldn't play. Click to retry.")
     await player.click({ button: 'right' })
-    await expect(page.getByRole('menuitem')).toHaveText(['Play', 'Download', 'Copy', 'Reply', 'Show what it did'])
+    await expect(page.getByRole('menuitem')).toHaveText(['Play', 'Download', 'Copy', 'Reply'])
     await page.keyboard.press('Escape')
   } finally {
     await setPref(page, 'appLanguage', 'en')
@@ -58,8 +58,8 @@ test('a click on the voice note plays or pauses it; only its bar seeks', async (
     const play = player.getByTitle('Play')
     const pause = player.getByTitle('Pause')
     await expect(player).toBeVisible()
-    const bar = player.locator('input.file-card-progress')
-    const elapsed = async () => Number(await bar.inputValue())
+    const bar = player.locator('.file-card-progress')
+    const elapsed = async () => Number(await bar.locator('input[type=range]').inputValue())
     // The play button plays and the playhead moves (the button alone turns before any sound does, and a CI runner
     // has no sound device); a click on the player's clock pauses, and the playhead stays where it stopped.
     await play.click()

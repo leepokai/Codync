@@ -17,11 +17,14 @@
 .network-sheet {
   width: 440px;
 }
-.network-sheet-body {
-  padding: 4px 20px 20px;
-}
 /* An invite or recovery code: long, and copied whole. */
 .network-code {
   word-break: break-all;
   user-select: all;
+}
+
+/* Where a row of the access rules has no button: the width of one. */
+.access-tail {
+  width: 28px;
+  flex: none;
 }

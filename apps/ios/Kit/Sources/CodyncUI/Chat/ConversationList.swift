@@ -19,10 +19,17 @@ struct ConversationRow {
     }
 }
 
-/// A row to bring to the middle of the list: each new `step` scrolls to it again (find's next match).
+/// A row to bring to the middle of the list, or to its start when it is taller or read `fromStart`: each new `step`
+/// scrolls to it again (find's next match).
 struct ConversationReveal: Equatable {
     let id: String
     let step: Int
+    var fromStart = false
+}
+
+extension EnvironmentValues {
+    /// What a row calls right before the reader opens or closes something in it: opened, it is read from its start.
+    @Entry var rowWillToggle: @MainActor () -> Void = {}
 }
 
 /// A conversation's scrolling list, in UIKit (a collection view of hosted SwiftUI rows): only
@@ -52,7 +59,7 @@ struct ConversationList: View {
                                    size: geometry.size, outsets: UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0))
         }
         .overlay(alignment: .top) {
-            if refresh != nil { PullIndicator(pull: pull).padding(.top, 8) }
+            if refresh != nil { PullIndicator(pull: pull).padding(.top, Space.s8) }
         }
         .overlay(alignment: .bottom) {
             JumpToLatest(visible: !following && !rows.isEmpty) { following = true }
@@ -99,12 +106,13 @@ private struct ConversationCollection: UIViewRepresentable {
         /// snapshot snaps the pull back.
         private var pulled: CGFloat = 0
         private var refreshing = false
+        private lazy var stutter = ScrollStutterWatch { [weak self] in self?.parent?.rows.last?.isStatus == true }
 
         func makeView() -> ConversationCollectionView {
             let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(80))
             let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
             let section = NSCollectionLayoutSection(group: group)
-            section.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0)
+            section.contentInsets = NSDirectionalEdgeInsets(top: Space.s8, leading: 0, bottom: Space.s8, trailing: 0)
             let view = ConversationCollectionView(frame: .zero, collectionViewLayout: ConversationLayout(section: section))
             view.backgroundColor = .clear
             view.contentInsetAdjustmentBehavior = .never
@@ -114,7 +122,7 @@ private struct ConversationCollection: UIViewRepresentable {
             view.keyboardDismissMode = .interactive
             view.allowsSelection = false
             view.delegate = self
-            if #available(iOS 26, *) { view.topEdgeEffect.style = .soft }
+            view.topEdgeEffect.style = .soft
             // Only the empty collection background; hosted rows arbitrate their own taps.
             let tap = UITapGestureRecognizer(target: view, action: #selector(ConversationCollectionView.dismissComposerKeyboard))
             tap.cancelsTouchesInView = false
@@ -124,10 +132,11 @@ private struct ConversationCollection: UIViewRepresentable {
             let cell = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self, weak view] cell, _, id in
                 guard let self else { return }
                 cell.backgroundConfiguration = .clear()
-                cell.contentConfiguration = UIHostingConfiguration { [weak view] in
+                cell.contentConfiguration = UIHostingConfiguration { [weak view, weak cell] in
                     ConversationCell(content: contents[id] ?? AnyView(EmptyView()))
                         .contentShape(Rectangle())
                         .onTapGesture { [weak view] in view?.dismissComposerKeyboard() }
+                        .environment(\.rowWillToggle) { [weak view, weak cell] in view?.toggled = cell.map { ($0, $0.frame.height) } }
                         .environment(\.self, environment)
                         // A reused cell starts fresh (no state carried over from another row).
                         .id(id)
@@ -137,6 +146,7 @@ private struct ConversationCollection: UIViewRepresentable {
             dataSource = UICollectionViewDiffableDataSource(collectionView: view) { view, indexPath, id in
                 view.dequeueConfiguredReusableCell(using: cell, for: indexPath, item: id)
             }
+            view.followingChanged = { [weak self] in self?.setFollowing($0) }
             self.view = view
             return view
         }
@@ -168,11 +178,13 @@ private struct ConversationCollection: UIViewRepresentable {
                 animate(context.transaction.animation) {
                     container.size = parent.size
                     container.outsets = parent.outsets
-                    container.layoutIfNeeded()
+                    container.layoutViewport()
                 }
             }
 
             let ids = rows.map(\.id)
+            // Its cell may be another row's from here on.
+            if ids != old { view.toggled = nil }
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
             snapshot.appendItems(ids)
@@ -204,11 +216,12 @@ private struct ConversationCollection: UIViewRepresentable {
             view.layoutIfNeeded()
             // Already where it would be brought (a row by the end can't reach the middle): nothing moves,
             // and a list at the end keeps following.
-            if let frame = view.layoutAttributesForItem(at: path)?.frame,
-               abs(view.centeredOffset(of: frame) - view.contentOffset.y) < 1 { return }
+            let frame = view.layoutAttributesForItem(at: path)?.frame
+            if let frame, abs(view.revealOffset(of: frame, fromStart: reveal.fromStart) - view.contentOffset.y) < 1 { return }
             view.cancelScrollingToEnd()
             setFollowing(false)
-            view.scrollToItem(at: path, at: .centeredVertically, animated: !reduceMotion)
+            let position = frame.map { view.revealPosition(of: $0, fromStart: reveal.fromStart) } ?? .centeredVertically
+            view.scrollToItem(at: path, at: position, animated: !reduceMotion)
             if reduceMotion { settle() }
         }
 
@@ -245,6 +258,7 @@ private struct ConversationCollection: UIViewRepresentable {
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             view.beginDragging()
+            stutter.begin(scrollView)
             lastOffset = scrollView.contentOffset.y
         }
 
@@ -365,7 +379,9 @@ private struct ConversationCell: View {
 
     var body: some View {
         content
-            .padding(.horizontal, 16)
+            // Never less than its words take: given just their height, a rounding error was enough for a text to give up a line.
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Space.s16)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -379,28 +395,18 @@ struct JumpToLatest: View {
     var body: some View {
         ZStack {
             if visible {
-                jumpButton
+                Button(L10n.tr("Jump to latest"), systemImage: "arrow.down", action: action)
+                    .labelStyle(.iconOnly)
+                    // design-value-ok: its symbol's size, the only thing it shows
+                    .font(.system(size: 18, weight: .medium))
+                    .controlSize(.large)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
                     .help(L10n.tr("Jump to latest"))
-                    .padding(.bottom, 10)
+                    .padding(.bottom, Space.s10)
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: visible)
-    }
-
-    @ViewBuilder private var jumpButton: some View {
-        if #available(iOS 26, *) {
-            Button(L10n.tr("Jump to latest"), systemImage: "arrow.down", action: action)
-                .labelStyle(.iconOnly)
-                .font(.system(size: 18, weight: .medium))
-                .controlSize(.large)
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-        } else {
-            Button(L10n.tr("Jump to latest"), systemImage: "arrow.down", action: action)
-                .labelStyle(.iconOnly)
-                .buttonStyle(IconButtonStyle())
-                .glass(in: Circle())
-        }
     }
 }

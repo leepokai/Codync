@@ -1,5 +1,6 @@
 //! Shared by the end-to-end tests.
 
+pub mod adapter;
 pub mod host;
 pub mod steer;
 
@@ -20,6 +21,14 @@ fn test_cloud_key() -> String {
 /// PATH): a stub CLI goes in a folder named here, or a real one of the same name on the computer wins over it.
 pub const PATH_FIRST: &str = "CODYNC_PATH_FIRST";
 
+/// The JSON lines a fixture agent finished writing to its log `file` (none before it started). It may be writing the
+/// next one right now, and a read can see a part of it: that line isn't logged until its newline is there.
+pub fn json_lines(file: &Path) -> Vec<serde_json::Value> {
+    let log = std::fs::read_to_string(file).unwrap_or_default();
+    let whole = log.split_inclusive('\n').filter(|line| line.ends_with('\n'));
+    whole.map(|line| serde_json::from_str(line).expect("a fixture agent logs JSON lines")).collect()
+}
+
 /// The `codync-host` binary under test: Cargo and nextest name it at run time for the host's integration tests.
 pub fn host_binary() -> std::ffi::OsString {
     std::env::var_os("CARGO_BIN_EXE_codync-host").expect("run under cargo test or nextest, which name the host binary")
@@ -34,13 +43,21 @@ pub async fn serve(home: &Path) -> (Child, String) {
 
 /// [`serve`] with `env` on top of the test host's own.
 pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child, String) {
+    serve_on(home, env, None).await
+}
+
+/// [`serve_with`] on `port` when given: a restarted host keeps its port, as an installed one does, so what its
+/// agents' Codync servers (`codync-host mcp … --port`) call still reaches it.
+pub async fn serve_on(home: &Path, env: &[(&str, &std::ffi::OsStr)], port: Option<u16>) -> (Child, String) {
     let deadline = Instant::now() + Duration::from_secs(30);
     let _ = std::fs::create_dir_all(home);
     // The host logs to stdout (`tracing`) and panics to stderr: both go to one file.
     let log = home.join("host.log");
     let mut last = String::new();
     loop {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").expect("free port").local_addr().expect("port").port();
+        let port = port.unwrap_or_else(|| {
+            std::net::TcpListener::bind("127.0.0.1:0").expect("free port").local_addr().expect("port").port()
+        });
         let base = format!("http://127.0.0.1:{port}");
         let mut child = Command::new(host_binary())
             .args(["serve", "--bind", "127.0.0.1", "--port", &port.to_string()])
@@ -72,7 +89,11 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
                 Ok(()) => return (child, base),
                 Err(e) => last = e,
             }
-            assert!(Instant::now() < deadline, "{}", not_started(&log, &last));
+            if Instant::now() >= deadline {
+                // Nobody else holds it yet: left running, it outlives the test.
+                stop(&mut child);
+                panic!("{}", not_started(&log, &last));
+            }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert!(Instant::now() < deadline, "{}", not_started(&log, &last));
@@ -149,8 +170,19 @@ pub fn kill(pid: &str) {
     command.status().expect("run the kill command");
 }
 
+/// Sends signal `name` (`-STOP`, `-KILL`, …) to process `pid`.
+#[cfg(unix)]
+pub fn signal(name: &str, pid: &str) {
+    assert!(Command::new("kill").args([name, pid]).status().expect("kill runs").success());
+}
+
 /// Whether process `pid` still runs.
 pub fn alive(pid: &str) -> bool {
+    if cfg!(windows) {
+        // Exits with success either way; a match is a row of its quoted fields.
+        let listed = Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).output();
+        return String::from_utf8_lossy(&listed.expect("run tasklist").stdout).contains(&format!("\"{pid}\""));
+    }
     Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().expect("run kill").success()
 }
 
@@ -161,6 +193,11 @@ pub async fn eventually(what: &str, within: Duration, mut done: impl AsyncFnMut(
         assert!(Instant::now() < deadline, "timed out waiting until {what}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+}
+
+/// Whether `prompt` is of a chat that was woken for what came of its talks and work (`team::conclusion`).
+pub fn wakes(prompt: &str) -> bool {
+    prompt.contains("<codync_note kind=\"report_due\"") && prompt.contains("<record with=")
 }
 
 /// Python as the test machine names it.
@@ -192,6 +229,12 @@ pub fn python_agent(script: &Path) -> String {
 pub fn fixture_command(fixture: &str, args: &str) -> String {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures").join(fixture);
     format!("{} {args}", python_agent(&script))
+}
+
+/// A shell command that runs until `file` is there, two minutes at most.
+pub fn until_there(file: &Path) -> String {
+    let wait = "import os, sys, time; [time.sleep(.05) for _ in range(2400) if not os.path.exists(sys.argv[1])]";
+    format!("{} -c \"{wait}\" \"{}\"", python(), file.display())
 }
 
 /// The command of a program that listens on `port` of this computer until it's stopped.
@@ -279,4 +322,23 @@ pub fn folder(home: &Path, name: &str) -> std::path::PathBuf {
 /// Bot `id` in a [`snapshot`] (which also holds the lead bot every host makes).
 pub fn bot<'a>(sync: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
     sync["bots"].as_array().and_then(|bots| bots.iter().find(|b| b["id"] == id)).expect("the bot is in the snapshot")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::json_lines;
+    use serde_json::json;
+
+    #[test]
+    fn a_line_a_fixture_agent_is_still_writing_is_not_read_yet() {
+        let file = std::env::temp_dir().join(format!("codync-json-lines-{}.jsonl", uuid::Uuid::new_v4()));
+        assert!(json_lines(&file).is_empty(), "no log yet");
+        std::fs::write(&file, "{\"text\": \"first\"}\n{\"text\": \"sec").expect("write the log");
+        let halfway = json_lines(&file);
+        std::fs::write(&file, "{\"text\": \"first\"}\n{\"text\": \"second\"}\n").expect("write the log");
+        let whole = json_lines(&file);
+        std::fs::remove_file(&file).expect("remove the log");
+        assert_eq!(halfway, [json!({"text": "first"})]);
+        assert_eq!(whole, [json!({"text": "first"}), json!({"text": "second"})]);
+    }
 }

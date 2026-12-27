@@ -1,4 +1,6 @@
-use super::detected::{Detected, agent_programs, changes, servers_in, still_in_tree};
+use super::detected::{
+    Detected, agent_programs, changes, commands_serving, servers_in, still_in_tree, without_launchers,
+};
 use super::logs::{last_lines, read_end};
 use super::platform::same_boot;
 use super::ports::{Listening, Port, sockets_of, urls_with};
@@ -81,6 +83,63 @@ fn what_a_helper_started_is_not_a_bots_server() {
     assert_eq!(pids(&servers_in(&windows, "codync-hostw.exe", &[], &listening)), [[22]]);
 }
 
+/// Codex and Claude Code run behind Codync's adapter, which is Codync's own program: what they start is still theirs,
+/// and only the MCP servers Codync gives them (with what those start) are Codync's.
+#[test]
+fn a_server_behind_codyncs_adapter_is_the_bots() {
+    let own = "codync-host.exe";
+    // The whole job, as Windows lists it (codex-cli 0.180.0 from npm, Claude Code from its installer).
+    let codex = [
+        process(1, 900, "cmd.exe"),
+        process(2, 1, "codync-host.exe"),
+        process(3, 2, "cmd.exe"),
+        process(4, 3, "node.exe"),
+        process(5, 4, "codex.exe"),
+        process(6, 5, "codync-host.exe"),
+        process(7, 6, "node.exe"),
+        process(8, 5, "pwsh.exe"),
+        process(9, 8, "node.exe"),
+        process(10, 5, "pwsh.exe"),
+        process(11, 10, "node.exe"),
+    ];
+    let listening = [row(7, "127.0.0.1:7000"), row(9, "127.0.0.1:3000"), row(11, "127.0.0.1:4000")];
+    let programs = agent_programs("codex", r"'C:\bin\codync-host.exe' agent-native codex 'C:\npm\codex.cmd'");
+    let tree = without_launchers(codex.to_vec(), &codex, 1, own);
+    let servers = servers_in(&tree, own, &programs, &listening);
+    assert_eq!(pids(&servers), [[9], [11]]);
+    assert_eq!(commands_serving(&tree, &programs, &servers), 2, "each under its own command");
+
+    let claude = [
+        process(1, 900, "cmd.exe"),
+        process(2, 1, "codync-host.exe"),
+        process(3, 2, "claude.exe"),
+        process(4, 3, "codync-host.exe"),
+        process(5, 4, "node.exe"),
+        process(6, 3, "bash.exe"),
+        process(7, 6, "bash.exe"),
+        process(8, 7, "node.exe"),
+    ];
+    let listening = [row(5, "127.0.0.1:7000"), row(8, "127.0.0.1:3000")];
+    let tree = without_launchers(claude.to_vec(), &claude, 1, own);
+    assert_eq!(pids(&servers_in(&tree, own, &[], &listening)), [[8]]);
+
+    // A sandboxed bot on Linux: Codync's sandbox and bubblewrap around the adapter.
+    let sandboxed = [
+        process(1, 900, "codync-host"),
+        process(2, 1, "bwrap"),
+        process(3, 2, "bwrap"),
+        process(4, 3, "codync-host"),
+        process(5, 4, "claude"),
+        process(6, 5, "codync-host"),
+        process(7, 6, "node"),
+        process(8, 5, "sh"),
+        process(9, 8, "node"),
+    ];
+    let listening = [row(7, "127.0.0.1:7000"), row(9, "127.0.0.1:3000")];
+    let tree = without_launchers(descendants(&sandboxed, 1), &sandboxed, 1, "codync-host");
+    assert_eq!(pids(&servers_in(&tree, "codync-host", &[], &listening)), [[9]]);
+}
+
 #[test]
 fn parent_links_that_loop_end() {
     let tree = [process(1, 2, "a"), process(2, 1, "b")];
@@ -121,6 +180,33 @@ fn processes_sharing_a_socket_are_one_server() {
     let servers = servers_in(&tree, "codync-host", &[], &listening);
     assert_eq!(pids(&servers), [vec![30, 31], vec![40]]);
     assert_eq!(servers[0].view().id, "detected:30");
+}
+
+#[test]
+fn servers_count_once_per_command_that_started_them() {
+    // `npm run dev` starting a web and an API server apart, and `npm test` beside it listening on nothing.
+    let tree = [
+        process(10, 1, "claude"),
+        process(11, 10, "zsh"),
+        process(12, 11, "npm"),
+        process(13, 12, "node"),
+        process(14, 12, "node"),
+        process(15, 10, "zsh"),
+        process(16, 15, "npm"),
+    ];
+    let listening = [row(13, "127.0.0.1:5173"), row(14, "127.0.0.1:3000")];
+    let programs = vec!["claude".to_owned()];
+    let servers = servers_in(&tree, "codync-host", &programs, &listening);
+    assert_eq!(pids(&servers), [[13], [14]], "two servers");
+    assert_eq!(commands_serving(&tree, &programs, &servers), 1, "from one command");
+    let apart = [row(13, "127.0.0.1:5173"), row(16, "127.0.0.1:3000")];
+    let servers = servers_in(&tree, "codync-host", &programs, &apart);
+    assert_eq!(commands_serving(&tree, &programs, &servers), 2, "each command's own server");
+    // The agent's leader isn't in its tree: a command right under it is its own.
+    let under_leader =
+        [process(11, 10, "zsh"), process(13, 11, "node"), process(15, 10, "zsh"), process(16, 15, "node")];
+    let servers = servers_in(&under_leader, "codync-host", &[], &apart);
+    assert_eq!(commands_serving(&under_leader, &[], &servers), 2);
 }
 
 #[test]

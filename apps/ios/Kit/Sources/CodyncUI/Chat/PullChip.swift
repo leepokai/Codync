@@ -61,7 +61,7 @@ struct PullRowMark: View {
             openURL.open(pr.url, as: .pullRequest)
         } label: {
             PullGlyph(pr: pr, size: 15)
-                .padding(4)
+                .padding(Space.s4)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

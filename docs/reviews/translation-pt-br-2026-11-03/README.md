@@ -1,3 +1,7 @@
+---
+description: Read when you ask how the Brazilian Portuguese translation of pull request 318 was checked.
+---
+
 # Brazilian Portuguese acceptance — 2026-11-03
 
 PR: [#318](https://github.com/leepokai/Codync/pull/318). External head reviewed:

@@ -17,6 +17,8 @@ pub async fn with_defaults(hub: &Arc<Hub>, mut b: Value) -> Result<BotConfig> {
     // Whether its chat uses its project's agent config is the user's answer, given after (`agent::project_settings`).
     if let Some(bot) = b.as_object_mut() {
         bot.remove("projectSettings");
+        // Its Sandbox setting too (`setBotSandbox`); a sandboxed bot's `create_bot` gives its own (`chat::manage`).
+        bot.remove("sandbox");
     }
     // An older app names when threads get worktrees with a bool.
     if let Some(on) = b["threadWorktrees"].as_bool().filter(|_| b["worktreeMode"].is_null()) {

@@ -8,6 +8,7 @@ use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -59,7 +60,7 @@ impl Writes {
 }
 
 /// What a change's approval card was built on, of one bot: its setup and its routines, as `list_team` shows them.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Seen {
     fields: Value,
     routines: Value,

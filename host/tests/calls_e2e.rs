@@ -109,6 +109,22 @@ async fn replies_are_the_calls_while_it_lasts() {
     assert_eq!(kinds, [("user", "c1"), ("user", "c1"), ("agent", "c1"), ("user", "c1")], "{carried}");
 }
 
+/// #1324: a reply saved piece by piece as it streams keeps its call, also when the user speaks in Speech mode, whose
+/// words go out as ordinary messages marked with the call.
+#[tokio::test]
+async fn a_reply_that_streams_in_pieces_stays_the_calls() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "streaming_agent.py", "").await;
+    host.call("startCall", json!({"botId": bot, "callId": "c1", "mode": "device"})).await;
+    for n in 0..2 {
+        let said = json!({"botId": bot, "text": "count", "clientNonce": format!("n{n}"), "call": "c1"});
+        host.call("send", said).await;
+        let reply = wait_for(&host, &bot, n, reply).await;
+        assert_eq!(reply["data"]["text"], "One two three four five.");
+        assert_eq!(reply["data"]["call"], "c1", "the chat shows it beside the call: {reply}");
+    }
+}
+
 #[tokio::test]
 async fn a_group_calls_replies_are_the_calls() {
     let host = Host::start().await;

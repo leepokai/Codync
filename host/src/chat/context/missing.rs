@@ -1,6 +1,6 @@
 //! The paragraphs a session's frozen instructions may predate: a host update added or changed them since they were
-//! rendered. Each is told once with the session's next message, then not again until its instructions are rendered
-//! anew (`Snapshot::told`).
+//! rendered. They are told once with the session's next message, as one `<warm_patch kind="instructions">`, then not
+//! again until its instructions are rendered anew or a compaction may have dropped them (`Snapshot::told`).
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -22,7 +22,15 @@ pub enum Missing {
 }
 
 impl Missing {
-    pub fn text(self) -> String {
+    /// The paragraphs `owed`, as the one warm patch that tells them; none when nothing is owed.
+    pub fn patch(owed: &[Self]) -> Option<String> {
+        let sections: Vec<String> = owed.iter().map(|m| m.section()).collect();
+        (!sections.is_empty())
+            .then(|| crate::prompt::PatchKind::Instructions.element().ours(sections.join("\n\n")).to_string())
+    }
+
+    /// The paragraph under its heading, as the instructions hold it.
+    pub fn section(self) -> String {
         let paragraph = match self {
             Self::Precedence => super::PRECEDENCE.to_owned(),
             Self::Messages => crate::chat::outbox::instructions(false),
@@ -37,7 +45,7 @@ impl Missing {
             Self::Work => "Background work",
             Self::Conversations => "Other conversations",
         };
-        crate::prompt::note(crate::prompt::NoteKind::Instructions, &super::section(heading, &paragraph))
+        super::section(heading, &paragraph)
     }
 
     /// What `system` lacks: in every chat a bot works in (its own, a group's, a thread's), that the user's own

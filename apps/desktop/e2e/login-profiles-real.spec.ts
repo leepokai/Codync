@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { addAccount, agents, attach, dropLoginProfile, loginProfileRow } from './sandbox.ts'
 
 // Opens a real agent's own sign-in on this computer: only when the maintainer asks for a real login test
-// (docs/guides/test-stack.md#real-login-tests), never part of the suite. Repeated automated sign-ins can get an
+// (docs/guides/test-stack/real-agents.md#real-login-tests), never part of the suite. Repeated automated sign-ins can get an
 // account banned by its provider. login-profiles.spec.ts covers the screens on a stand-in agent every time.
 test.skip(() => process.env.CODYNC_E2E_REAL_LOGINS !== '1', 'Runs only with CODYNC_E2E_REAL_LOGINS=1.')
 

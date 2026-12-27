@@ -63,9 +63,12 @@ class ImageViewerTest {
         compose.runOnUiThread { clipboard.clearPrimaryClip() }
     }
 
-    /** Whether `node`'s picture has taken its placeholder's place: the seeded blue, near its top left. */
-    private fun drawn(node: SemanticsNodeInteraction) =
-        node.captureToImage().asAndroidBitmap().let { it.getPixel((it.width * 0.3f).toInt(), (it.height * 0.3f).toInt()) } == blue
+    /**
+     * Whether `node`'s picture has taken its placeholder's place: the seeded blue at a fraction of its size, near its top
+     * left unless told otherwise.
+     */
+    private fun drawn(node: SemanticsNodeInteraction, x: Float = 0.3f, y: Float = 0.3f): Boolean =
+        node.pictureOrNull()?.let { it.getPixel((it.width * x).toInt(), (it.height * y).toInt()) } == blue
     private val sharedCard get() = compose.onNode(hasContentDescription("$sharedName, ", substring = true))
     private val thumbnail get() = compose.onAllNodesWithContentDescription(name).onFirst()
     /** The open viewer's picture: drawn over the chat, so after its thumbnail. */
@@ -78,9 +81,19 @@ class ImageViewerTest {
     /** Above the picture at fit (a wide picture leaves room over it), inside it once zoomed in 2.5x. */
     private fun zoomedIn() = colorAt(0.5f, 0.15f) == blue
 
+    /**
+     * The check mark shows for `ImageCopy.FLASH_MS` (1.5 s), then gives way to the button again. That wait runs on the
+     * test's clock, which only moves a frame at a time while the test waits: on a busy emulator 1.5 s of frames took longer
+     * than the wait, so the clock is moved past it first.
+     */
+    private fun checkMarkGivesWayToTheButton() {
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitUntil(5_000) { viewerOpen() }
+    }
+
     private fun openViewer() {
         thumbnail.performClick()
-        compose.waitUntil(15_000) { viewerOpen() && colorAt(0.5f, 0.5f) == blue }
+        compose.waitUntil(15_000) { viewerOpen() && drawn(picture, 0.5f, 0.5f) }
     }
 
     @Test fun holdingASentPictureOffersCopyImageAndCopyNameInPlaceOfCopy() {
@@ -104,8 +117,7 @@ class ImageViewerTest {
         assertNotNull(uri)
         assertEquals("image/png", context.contentResolver.getType(uri!!))
         assertArrayEquals(bytes, context.contentResolver.openInputStream(uri)!!.use { it.readBytes() })
-        // The check mark gives way to the button again.
-        compose.waitUntil(5_000) { viewerOpen() }
+        checkMarkGivesWayToTheButton()
     }
 
     @Test fun aCopyStartedInTheViewerFinishesAfterItCloses() {
@@ -150,21 +162,20 @@ class ImageViewerTest {
         picture.performTouchInput { longClick() }
         compose.onNodeWithText("Copy image").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Copied").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(5_000) { viewerOpen() }
+        checkMarkGivesWayToTheButton()
         picture.performTouchInput { longClick() }
         compose.onNodeWithText("Reply").performClick()
         compose.waitUntil(5_000) { !viewerOpen() }
         compose.onNodeWithText("Reply…").assertIsDisplayed()
     }
 
-    @Test fun aPictureABotSharedHasItsDownloadButtonByTheCloseButtonAndShowWhatItDid() {
+    @Test fun aPictureABotSharedCopiesItsNameAndHasItsDownloadButtonByTheCloseButton() {
         // The shared file's card is one element, "<name>, <size>", its download an action of it.
         val card = sharedCard
         card.assert(SemanticsMatcher("has a Download action") { node ->
             node.config.getOrElse(SemanticsActions.CustomActions) { emptyList() }.any { it.label == "Download" } })
         card.performTouchInput { longClick() }
         compose.onNodeWithText("Copy image").assertIsDisplayed()
-        compose.onNodeWithText("Show what it did").assertIsDisplayed()
         compose.onNodeWithText("Copy").assertDoesNotExist()
         compose.onNodeWithText("Copy name").performClick()
         compose.runOnIdle { assertEquals(sharedName, clipboard.primaryClip?.getItemAt(0)?.text?.toString()) }

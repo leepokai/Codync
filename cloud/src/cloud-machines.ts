@@ -249,7 +249,8 @@ export async function dropBackup(env: Env, m: CloudMachineRow): Promise<Outcome<
 
 /**
  * Gives a machine whose provider takes nothing at create (its driver has `setup`) a claim ticket and its setup script,
- * once it runs (`live`): on the apps' reads while it prepares (every few seconds), or the cron's. The ticket is a new
+ * once it runs (`live`), closed to the public first where it needs to be (`protect`): on the apps' reads while it
+ * prepares (every few seconds), or the cron's. The ticket is a new
  * one, so the host has its whole life to install and claim however long the machine took. One read takes it at a time
  * (`setup_at` is set first, and cleared again if the setup didn't go out), so two apps reading at once never install
  * the host twice. One its provider paused before it got them is started again, and set up on a later read. Says what
@@ -268,6 +269,14 @@ export async function setUp(env: Env, m: CloudMachineRow, live: Machine, now: nu
   if (!took.meta.changes) return null;
   const release = () => env.DB.prepare("UPDATE cloud_machines SET setup_at = NULL WHERE id = ? AND setup_at = ?").bind(m.id, now).run();
   try {
+    if (d.protect && !m.imported) {
+      const closed = d.done(await providerSend(env, m.user_id, m.provider, d.protect(m.provider_id), now));
+      if (!closed.ok) {
+        console.error(JSON.stringify({ msg: "cloud computer can't be closed to the public", machine: m.id, code: closed.detail }));
+        await release();
+        return closed;
+      }
+    }
     const { claimId, nonce } = await newClaim(env, m.user_id, now + CLOUD_CLAIM_TTL_MS);
     await env.DB.prepare("UPDATE cloud_machines SET claim_id = ? WHERE id = ?").bind(claimId, m.id).run();
     m.claim_id = claimId;

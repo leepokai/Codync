@@ -12,7 +12,7 @@ import { classify } from '../after-code-change/plan.mjs'
 export const LITE_CODE_LINES = 150
 export const LITE_TOTAL_LINES = 300
 export const LITE_FILES = 6
-// Past this a PR is excessive (docs/guides/issue-pr-review.md "Routine or excessive"): the full tier.
+// Past this a PR is excessive (docs/guides/issue-pr-review/tiers-and-outcomes.md "Routine or excessive"): the full tier.
 export const FULL_CODE_LINES = 400
 export const FULL_TOTAL_LINES = 1000
 

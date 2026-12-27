@@ -15,12 +15,12 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
-    "hono": "^4.10.3",
+    "hono": "^5.0.2",
     "ws": "^8.18.3"
   },
   "devDependencies": {
-    "@types/node": "^24.10.0",
+    "@types/node": "^26.6.12",
     "@types/ws": "^8.18.1",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2"
   }
 }

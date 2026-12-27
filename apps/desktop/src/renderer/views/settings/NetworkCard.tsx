@@ -1,10 +1,12 @@
-import type { Network, NetworkComputer, NetworkRule } from '@shared/network'
+import type { AccessLevel, Network, NetworkComputer, NetworkRule } from '@shared/network'
 import { Button, CardSection, IconButton } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { botsTemplate, moved, presenceTitle, roleTitle, ruleLine, rulesFooter } from '../../lib/network-copy'
+import { networkDefault } from '../../lib/access-rules'
 import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
+import { DefaultRow } from './AccessRulesCard'
 
 /** What a network card asks its section to do. */
 export interface NetworkActions {
@@ -18,6 +20,8 @@ export interface NetworkActions {
   add: (computer: BotStore) => void
   addRule: (of: RulesOf) => void
   setRules: (of: RulesOf, rules: NetworkRule[]) => void
+  /** What a computer no rule matches gets. */
+  setDefault: (of: RulesOf, access: AccessLevel) => void
 }
 
 /** A computer's own copy of a network, whose rules say who may message its bots. */
@@ -58,7 +62,7 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
         {outside.map((o) => (
           <HStack key={o.computer.id} gap={8} className="settings-row settings-appear">
             <span className="network-dot" aria-hidden />
-            <VStack grow className="settings-stack">
+            <VStack grow="words" className="settings-stack">
               <Text>{o.hostName}</Text>
               <Text size="caption" tone="secondary">{`${tr(o.isLoopback ? 'Over SSH' : 'Codync Cloud')} · ${tr('Not in the network')}`}</Text>
             </VStack>
@@ -74,21 +78,33 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
           footer={
             // ponytail: the last computer's default stands for all; computers on hosts of different versions
             // can differ, a footer per computer if that matters.
-            n === rulesOf.length - 1 ? rulesFooter(of.net) : null
+            n === rulesOf.length - 1 ? rulesFooter(of.net, tr, defaultOf(of) !== null) : null
           }
         >
           {of.net.rules.map((rule, i) => (
             <HStack key={i} gap={4} className="settings-row settings-appear">
-              <Text grow>{ruleLine(rule, of.net, tr)}</Text>
-              <IconButton title="Move up" icon="chevron.up" disabled={disabled || i === 0} onClick={() => act.setRules(of, moved(of.net.rules, i, -1))} />
-              <IconButton title="Move down" icon="chevron.down" disabled={disabled || i === of.net.rules.length - 1} onClick={() => act.setRules(of, moved(of.net.rules, i, 1))} />
-              <IconButton title="Delete rule" icon="trash" disabled={disabled} onClick={() => act.setRules(of, of.net.rules.filter((_, j) => j !== i))} />
+              <Text grow="words">{ruleLine(rule, of.net, tr)}</Text>
+              <HStack gap={4}>
+                <IconButton title="Move up" icon="chevron.up" disabled={disabled || i === 0} onClick={() => act.setRules(of, moved(of.net.rules, i, -1))} />
+                <IconButton title="Move down" icon="chevron.down" disabled={disabled || i === of.net.rules.length - 1} onClick={() => act.setRules(of, moved(of.net.rules, i, 1))} />
+                <IconButton title="Delete rule" icon="trash" disabled={disabled} onClick={() => act.setRules(of, of.net.rules.filter((_, j) => j !== i))} />
+              </HStack>
             </HStack>
           ))}
+          <NetworkDefaultRow of={of} disabled={disabled} change={(level) => act.setDefault(of, level)} />
         </CardSection>
       ))}
     </VStack>
   )
+}
+
+const defaultOf = (of: RulesOf) => networkDefault(of.store.network?.accessRules ?? [], of.net.id)
+
+/** The last row: what a computer no rule matches gets. Nothing from a host that can't change it; the footer says it there. */
+function NetworkDefaultRow({ of, disabled, change }: { of: RulesOf; disabled: boolean; change: (level: AccessLevel) => void }) {
+  const tr = useTr()
+  const row = defaultOf(of)
+  return row ? <DefaultRow line={`${tr('Any computer')} → ${tr('any bot')}`} {...row} disabled={disabled} change={change} /> : null
 }
 
 function ComputerRow({ computer: c, disabled, promote, remove }: { computer: NetworkComputer; disabled: boolean; promote: () => void; remove: () => void }) {
@@ -98,12 +114,14 @@ function ComputerRow({ computer: c, disabled, promote, remove }: { computer: Net
   return (
     <HStack gap={8} className="settings-row settings-appear">
       <span className={`network-dot${c.me || c.online ? ' online' : ''}`} aria-hidden />
-      <VStack grow className="settings-stack">
+      <VStack grow="words" className="settings-stack">
         <Text>{c.name}</Text>
         <Text size="caption" tone="secondary" truncate title={c.agents.map((a) => a.name).join(', ') || undefined}>{detail}</Text>
       </VStack>
-      {c.canPromote ? <Button kind="secondary" disabled={disabled} onClick={promote}>Make admin</Button> : null}
-      {c.canRemove ? <IconButton title="Remove from the network" icon="trash" disabled={disabled} onClick={remove} /> : null}
+      <HStack gap={8}>
+        {c.canPromote ? <Button kind="secondary" disabled={disabled} onClick={promote}>Make admin</Button> : null}
+        {c.canRemove ? <IconButton title="Remove from the network" icon="trash" disabled={disabled} onClick={remove} /> : null}
+      </HStack>
     </HStack>
   )
 }

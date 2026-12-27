@@ -2,7 +2,7 @@
 
 use super::{Inner, locked};
 use crate::roster::Roster;
-use crate::wire::{Agent, Request, Response};
+use crate::wire::{Request, Response};
 use anyhow::{Result, bail};
 use iroh::EndpointId;
 use std::sync::Arc;
@@ -10,14 +10,14 @@ use tokio::task::JoinSet;
 
 impl Inner {
     /// Swaps rosters and agent lists with one member.
-    pub(super) async fn hello(self: &Arc<Self>, id: EndpointId) -> Result<Vec<Agent>> {
-        let request = Request::Hello { roster: self.roster()?, agents: self.offered() };
+    pub(super) async fn hello(self: &Arc<Self>, id: EndpointId) -> Result<()> {
+        let request = Request::Hello { roster: self.roster()?, offer: self.offer() };
         let answer = self.call(id, &request).await;
-        let agents = match answer {
-            Ok(Response::Hello { roster, agents }) => {
+        let offer = match answer {
+            Ok(Response::Hello { roster, offer }) => {
                 self.merge(&roster)?;
                 self.clone().flush(id);
-                agents
+                offer
             }
             Ok(Response::Refused { reason }) => {
                 self.saw(id, None);
@@ -29,8 +29,8 @@ impl Inner {
                 return Err(e);
             }
         };
-        self.saw(id, Some(agents.clone()));
-        Ok(agents)
+        self.saw(id, Some(offer));
+        Ok(())
     }
 
     /// Says hello to every other member in the background, so a change reaches them.

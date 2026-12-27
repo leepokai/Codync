@@ -64,7 +64,7 @@ struct ComputersView: View {
         .codyncSheet(item: $access) { target in
             AccessRequestView(computer: target.computer, pending: accounts.pendingAccess[target.id])
         }
-        .confirmation(L10n.tr("Remove {name}?").replacingOccurrences(of: "{name}", with: confirmForget?.name ?? "computer"),
+        .confirmation(L10n.fill(L10n.tr("Remove {name}?"), ["name": confirmForget?.name ?? ""]),
                       isPresented: Binding(get: { confirmForget != nil }, set: { if !$0 { confirmForget = nil } }),
                       message: "Its bots and conversations stay on that computer. You can pair again any time.") {
             // Taken now: the system dialog clears `confirmForget` before it runs the action.
@@ -73,7 +73,7 @@ struct ComputersView: View {
                 if let c = target { Task { await app.removeComputer(c.id) } }
             }]
         }
-        .confirmation("Revoke this iPhone's access to \(confirmRevoke?.name ?? "the computer")?",
+        .confirmation(L10n.fill(L10n.tr("Revoke this iPhone's access to {name}?"), ["name": confirmRevoke?.name ?? ""]),
                       isPresented: Binding(get: { confirmRevoke != nil }, set: { if !$0 { confirmRevoke = nil } }),
                       message: "You can ask for access again; the computer will show a new code to confirm.") {
             // Taken now: the system dialog clears `confirmRevoke` before it runs the action.
@@ -119,7 +119,7 @@ struct ComputersView: View {
 }
 
 /// A computer this iPhone can use, as the rows of its card: its connection and whether it's in the account,
-/// then Extensions, Voice chat (its keys live on the computer), Screen, Network, MCP access (list and revoke),
+/// then Extensions, Voice chat (its keys live on the computer), Computer use and Remote screen (what it can do, and why not), Network, MCP access (list and revoke),
 /// how long it keeps threads, whether a message out of usage resends when a limit resets, whether it sends push alerts here,
 /// how it's reached, the Codync it runs (and its update) and, for a stale pairing, Remove.
 private struct ComputerRows: View {
@@ -147,9 +147,17 @@ private struct ComputerRows: View {
                 .buttonStyle(.plain)
             Button { voiceSettings = true } label: { RowLabel("Voice chat", systemImage: "waveform", chevron: true) }
                 .buttonStyle(.plain)
-            if store.screen != nil {
-                Button(action: openScreen) { RowLabel("Screen", systemImage: "display", chevron: true) }
-                    .buttonStyle(.plain)
+            if let screen = store.screen {
+                let use = screen.capabilityRow(.computerUse), remote = screen.capabilityRow(.remoteScreen)
+                if let use { CapabilityRow("Computer use", systemImage: "cursorarrow.motionlines", value: use.value, why: use.why) }
+                // Nothing to open where it can't be viewed.
+                let opens = remote.map { $0.value == "Ready" || $0.value == "Partial" } ?? true
+                Button(action: openScreen) {
+                    CapabilityRow("Remote screen", systemImage: "display", value: remote?.value, why: remote?.why, chevron: opens)
+                }
+                .buttonStyle(.plain)
+                .disabled(!opens)
+                .accessibilityIdentifier("computer.remoteScreen")
             }
             if showsNetwork {
                 Button { networkSheet = true } label: { RowLabel("Network", image: .codyncNetwork, chevron: true) }
@@ -178,8 +186,8 @@ private struct ComputerRows: View {
 
     /// Name, connection, and an access request when this iPhone can't reach the computer.
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s6) {
+            HStack(spacing: Space.s10) {
                 ComputerBadge(store.computer, size: 32)
                 Text(store.hostName).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -192,7 +200,7 @@ private struct ComputerRows: View {
             if let hosting = store.cloudHosting { CloudHostingLine(hosting) }
             connectionDetail
             if store.isUnreachable, let ask {
-                Button(accounts.pendingAccess[store.computer.id] == nil ? "Ask for access" : "Show code", action: ask)
+                Button(L10n.tr(accounts.pendingAccess[store.computer.id] == nil ? "Ask for access" : "Show code"), action: ask)
                     .buttonStyle(.secondary)
             }
         }
@@ -212,7 +220,7 @@ private struct ComputerRows: View {
                 items.append(MenuItem("Voice chat", icon: "waveform") { voiceSettings = true })
             }
             if store.screen != nil, store.connection == .online {
-                items.append(MenuItem("Screen", icon: "display", action: openScreen))
+                items.append(MenuItem("Remote screen", icon: "display", action: openScreen))
             }
             if store.connection == .online, showsNetwork {
                 items.append(MenuItem("Network", image: .codyncNetwork) { networkSheet = true })
@@ -238,20 +246,20 @@ private struct ComputerRows: View {
         .codyncSheet(isPresented: $mcpSheet) { McpAccessSheet().environment(store) }
         .codyncOverlay(isPresented: $coloring) { close in
             ZStack {
-                Color.black.opacity(0.35).ignoresSafeArea().onTapGesture(perform: close)
+                Palette.scrim.ignoresSafeArea().onTapGesture(perform: close)
                 SwatchPanel(selected: store.computer.color) { id in
                     close()
                     accounts.setColor(store.computer.id, id)
                 }
-                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
+                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+                .shadow(color: Palette.shadow, radius: 24, y: 10)
             }
             .accessibilityAddTraits(.isModal)
         }
     }
 
     private var connectionDetail: some View {
-        Text(L10n.tr(detail)).font(.footnote)
+        Text(detail).font(.footnote)
             .foregroundStyle(store.isUnreachable ? Palette.warning : Palette.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -260,10 +268,11 @@ private struct ComputerRows: View {
     private var showsNetwork: Bool { store.network?.hasContent == true }
 
     private var detail: String {
-        guard store.connection == .online else { return accounts.statusText(store) }
+        guard store.connection == .online else { return L10n.tr(accounts.statusText(store)) }
         let count = store.roster.count
-        let route = RelayCopy.detailSuffix(route: store.hostRoute, cloud: store.computer.cloud)
-        return "\(count) bot\(count == 1 ? "" : "s")\(route)"
+        let bots = L10n.fill(L10n.tr(count == 1 ? "1 bot" : "{count} bots"), ["count": "\(count)"])
+        let route = store.hostRoute.map { L10n.tr(RelayCopy.routeLabel($0, cloud: store.computer.cloud)) }
+        return [bots, route].compactMap(\.self).joined(separator: " · ")
     }
 }
 
@@ -275,10 +284,10 @@ private struct CodyncVersionRow: View {
 
     var body: some View {
         if let line = store.hostVersionLine(now: max(now, .now)) {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s12) {
                 Image(systemName: "arrow.down.circle").font(.system(size: 17)).frame(width: 26)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    HStack(spacing: Space.s8) {
                         Text(verbatim: "Codync")
                         Text(verbatim: line.version).foregroundStyle(Palette.secondary).monospacedDigit()
                     }
@@ -313,23 +322,23 @@ private struct SwatchPanel: View {
     let pick: (String) -> Void
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: 10), count: 6), spacing: 10) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(36), spacing: Space.s10), count: 6), spacing: Space.s10) {
             ForEach(AvatarPalette.colors) { swatch in
                 Button { pick(swatch.id) } label: {
                     Circle().fill(swatch.color)
                         .frame(width: 32, height: 32)
                         .overlay {
                             if selected == swatch.id {
-                                Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
+                                Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Palette.white)
                             }
                         }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(swatch.label)
+                .accessibilityLabel(L10n.tr(swatch.label))
                 .accessibilityAddTraits(selected == swatch.id ? .isSelected : [])
             }
         }
-        .padding(14)
+        .padding(Space.s14)
     }
 }
 
@@ -339,7 +348,7 @@ private struct ThreadKeepRow: View {
 
     var body: some View {
         let days = store.hello?.threadKeepDays ?? 0
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             ValueRow("Delete old threads") {
                 ChoicePicker(selection: Binding(get: { days }, set: store.setThreadKeepDays),
                              options: ThreadKeep.choices(with: days).map { ($0, ThreadKeep.label($0)) })
@@ -358,7 +367,7 @@ private struct AutoResendRow: View {
     let on: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.s4) {
             Toggle(isOn: Binding(get: { on }, set: store.setAutoResend)) {
                 RowLabel("Resend when the limit resets", systemImage: "clock.arrow.circlepath")
             }
@@ -382,26 +391,19 @@ private struct ComputerNotificationsRow: View {
 
     var body: some View {
         Group {
-            let level = store.computer.notificationLevel ?? .all
-            // A level the switch can't say keeps its menu while the computer is away and hasn't said it has levels.
-            if allowed == true, store.hello?.notificationLevels == true || !level.fitsSwitch {
-                VStack(alignment: .leading, spacing: 4) {
-                    let picker = ChoicePicker(selection: Binding(get: { level }, set: { app.setNotificationLevel(store.computer.id, $0) }),
-                                              options: NotificationLevel.allCases.map { ($0, $0.label) }, detail: \.detail)
-                        .accessibilityIdentifier("computer.notificationLevel")
-                    // A long level name doesn't fit beside the title: the menu moves under it rather than breaking the word.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) {
-                            RowLabel("Push notifications", systemImage: "bell").fixedSize()
-                            Spacer(minLength: 0)
-                            picker.fixedSize()
-                        }
-                        VStack(alignment: .trailing, spacing: 8) {
-                            RowLabel("Push notifications", systemImage: "bell").frame(maxWidth: .infinity, alignment: .leading)
-                            picker
-                        }
+            let level = store.computer.notificationLevel ?? .important
+            // A level the switch can't say keeps its menu while the computer hasn't said whether it has levels;
+            // one that said it has none gets the switch, since it ignores the level.
+            if allowed == true, store.hello?.notificationLevels == true || (store.hello == nil && !level.fitsSwitch) {
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    WordsRow {
+                        RowLabel("Push notifications", systemImage: "bell")
+                    } beside: {
+                        ChoicePicker(selection: Binding(get: { level }, set: { app.setNotificationLevel(store.computer.id, $0) }),
+                                     options: NotificationLevel.allCases.map { ($0, $0.label) }, detail: \.detail)
+                            .accessibilityIdentifier("computer.notificationLevel")
                     }
-                    Text(L10n.tr(level.summary))
+                    Text(L10n.tr(level.detail))
                         .font(.footnote)
                         .foregroundStyle(Palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -422,7 +424,7 @@ private struct ComputerNotificationsRow: View {
                         }
                     }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Space.s4) {
                         RowLabel("Push notifications", systemImage: "bell", chevron: true)
                         Text(L10n.tr("Turn on notifications in Settings"))
                             .font(.footnote).foregroundStyle(Palette.secondary)

@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
 import { isOpenPlan } from '@shared/plans'
@@ -12,10 +13,11 @@ import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { OpenBot } from '../NavRail'
-import { OpenConversation } from './DetailsPanel'
+import { OpenBeside } from './panel-opener'
 import { threadMark } from '../../lib/notification-dot'
 import { CutInDialog, StopWorkDialog } from './WorkDialogs'
 import { WorkDot } from './WorkMark'
+import { TaskWordsSheet } from './TaskWordsSheet'
 import { ThreadStatusMark } from './ThreadStatusMark'
 import { Timer } from './WorkingIndicator'
 import { WorkWhere } from './WorkWhere'
@@ -24,7 +26,7 @@ import './work.css'
 /**
  * What a bot works on now and what waits, with their actions: its threads (tasks that need the user, then the
  * working ones; Stop) and its event box (the waiting ones, numbered in the order they will be taken; First, Cut in,
- * Drop; one held near the agent's usage limit also starts anyway, or opens the bot's Settings (`openSettings`) where
+ * Drop; its row opens its thread, or before it has one what it was given, `TaskWordsSheet`; one held near the agent's usage limit also starts anyway, or opens the bot's Settings (`openSettings`) where
  * that slowing is turned off). A row of a task a thread has opens its thread (`openThread`), one that needs the user
  * too (the thread shows its card); one that needs the user without a thread calls `openCard`.
  *
@@ -42,6 +44,8 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
   const offline = store.isOffline
   const [stopping, setStopping] = useState<string | null>(null)
   const [cuttingIn, setCuttingIn] = useState<WorkTask | null>(null)
+  // By its id, so the sheet follows the task as more is said, and closes with it.
+  const [reading, setReading] = useState<string | null>(null)
   const stop = (task: WorkTask) => <IconButton title="Stop" icon="stop.fill" size={24} disabled={offline} onClick={() => setStopping(task.id)} />
   const drop = (task: WorkTask) => <IconButton title="Drop" icon="xmark" size={24} disabled={offline} onClick={() => store.dropWork(bot.id, task.id)} />
   // `outside`: a row outside the seats: its opening is counted and it carries the info button.
@@ -83,6 +87,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
       task={task}
       number={at + 1}
       line={taskLine(task, tr)}
+      open={task.thread ? () => openThread(task.id) : () => setReading(task.id)}
       always={at === 0 && cutIn ? <Button kind="secondary" className="work-row-button" disabled={offline} onClick={() => setCuttingIn(task)}>Cut in</Button> : null}
       onHover={
         <>
@@ -116,6 +121,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
         </>
       )}
       <StopWorkDialog botId={bot.id} taskId={stopping} onClose={() => setStopping(null)} />
+      <TaskWordsSheet bot={bot} task={bot.work.find((task) => task.id === reading) ?? null} onClose={() => setReading(null)} />
       <CutInDialog bot={bot} task={cuttingIn} onClose={() => setCuttingIn(null)} />
     </>
   )
@@ -174,21 +180,21 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
   const store = useStore()
   const openBot = useContext(OpenBot)
   const group = store.bots.get(chat.group)
-  const openConversation = useContext(OpenConversation)
+  const beside = useContext(OpenBeside)
   const open = () => {
     analytics.track({ event: 'outside_thread_opened', kind: 'reply' })
-    if (group?.conversation) {
+    if (group?.conversation && beside) {
       analytics.track({ event: 'conversation_opened', from: 'work', found: true })
-      openConversation(group.id)
+      beside.conversation(group.id)
     } else openBot?.({ computerId: store.computer.id, botId: chat.group })
   }
   return (
     <HStack gap={4} className="work-row" data-work-status={chat.status}>
-      <button className="work-row-open" onClick={open}>
+      <Action className="work-row-open" onClick={open}>
         <WorkDot mark={chat.status === 'needsYou' ? 'attention' : 'live'} />
-        <HStack as="span" gap={8} grow shrink className="work-row-title">
-          <HStack as="span" gap={5} className="work-row-name">
-            <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr('Group chat')} className="work-row-source" />
+        <HStack as="span" gap={8} grow className="work-row-title">
+          <HStack as="span" gap={6} className="work-row-name">
+            <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr(group?.conversation ? 'Conversation' : 'Group chat')} className="work-row-source" />
             <Text tone="text" truncate>{group?.name ?? tr('Group chat')}</Text>
           </HStack>
           <Text size="caption" tone={chat.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">
@@ -196,7 +202,7 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
           </Text>
         </HStack>
         {chat.startedAt !== null ? <Timer since={chat.startedAt} /> : null}
-      </button>
+      </Action>
       <OutsideInfo />
     </HStack>
   )
@@ -218,10 +224,10 @@ export function WorkRow({ task, number, line, time, open, always, onHover }: { t
     <HStack gap={4} className="work-row" data-work-status={task.status}>
       <Open className="work-row-open" onClick={open}>
         <RowMark task={task} number={number} />
-        <VStack as="span" gap={2} align="flex-start" grow shrink>
+        <VStack as="span" gap={2} align="flex-start" grow>
           {/* The title and how it stands share the first line, a gap apart. */}
           <HStack as="span" gap={8} className="work-row-title">
-            <HStack as="span" gap={5} className="work-row-name">
+            <HStack as="span" gap={6} className="work-row-name">
               <SourceMark task={task} />
               <Text tone="text" truncate>{task.title}</Text>
             </HStack>

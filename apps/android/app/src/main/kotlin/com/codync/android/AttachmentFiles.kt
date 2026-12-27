@@ -7,15 +7,19 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.compose.ui.unit.IntSize
 import androidx.core.content.FileProvider
 import com.codync.android.core.*
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -64,6 +68,40 @@ class AttachmentFiles(private val context: Context, private val directory: File)
             OutgoingFile(destination.path, name, destination.length())
         } catch (error: Throwable) { destination.delete(); throw error }
     }
+
+    /**
+     * A camera card's [shot] as an attachment named [name] (iOS `OutgoingFile.cameraPhoto`): upright (its EXIF turn applied),
+     * at most about 4096 pixels on its long side and JPEG, as a converted HEIC is. The shot itself is left for the caller.
+     * Cancelled meanwhile (the card closed), the converted file is deleted again: the return to the caller throws.
+     */
+    suspend fun importPhoto(shot: File, name: String): OutgoingFile {
+        var made: OutgoingFile? = null
+        try {
+            return withContext(Dispatchers.IO) { convertPhoto(shot, name).also { made = it } }
+        } catch (error: CancellationException) {
+            made?.let(::discard)
+            throw error
+        }
+    }
+
+    private fun convertPhoto(shot: File, name: String): OutgoingFile {
+        check(outgoing.mkdirs() || outgoing.isDirectory)
+        val used = outgoing.listFiles().orEmpty().sumOf { it.length() }
+        require(outgoing.listFiles().orEmpty().size < 200 && used < 512L * 1024 * 1024) {
+            "Attachment storage is full. Send or remove older files first."
+        }
+        val bitmap = thumbnail(shot, 4096)
+        val destination = File(outgoing, UUID.randomUUID().toString())
+        return try {
+            destination.outputStream().use { target -> check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, target)); target.fd.sync() }
+            if (destination.length() > MAX_FILE_BYTES) throw PhotoTooLarge()
+            OutgoingFile(destination.path, cleanName(name), destination.length())
+        } catch (error: Throwable) { destination.delete(); throw error }
+        finally { bitmap.recycle() }
+    }
+
+    /** A camera shot past the 100 MiB attachment limit. */
+    class PhotoTooLarge : IllegalArgumentException("The photo is larger than 100 MB.")
 
     fun discard(file: OutgoingFile) {
         if (inOutgoing(directory, file.path)) File(file.path).delete()
@@ -141,12 +179,12 @@ class AttachmentFiles(private val context: Context, private val directory: File)
         }
     }
 
-    /** The system share sheet for a file in a `shareFolder`. */
-    fun open(shared: File, name: String) {
+    /** The system share sheet for a file in a `shareFolder`. It shows the file itself and no title of ours. */
+    fun open(shared: File) {
         val uri = uri(shared)
         val type = mimeType(shared.name)
         val intent = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(intent, "Share $name").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     companion object {
@@ -179,7 +217,7 @@ class AttachmentFiles(private val context: Context, private val directory: File)
 
         fun cleanName(value: String): String {
             val name = value.substringAfterLast('/').substringAfterLast('\\').trim().trimStart('.').filter { !it.isISOControl() }
-            val usable = name.ifBlank { "file" }
+            val usable = name.ifBlank { "file" } // interface-text-ok: the name the file is sent under
             require(usable.toByteArray(Charsets.UTF_8).size <= 200) { "The file name is too long." }
             return usable
         }
@@ -187,8 +225,20 @@ class AttachmentFiles(private val context: Context, private val directory: File)
         /** [source] decoded at most about [maxPixels] on its long side. */
         fun thumbnail(source: ImageDecoder.Source, maxPixels: Int): Bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val longest = maxOf(info.size.width, info.size.height)
-            decoder.setTargetSampleSize(maxOf(1, (longest + maxPixels - 1) / maxPixels))
+            decoder.setTargetSampleSize(sample(info.size.width, info.size.height, maxPixels))
+        }
+
+        /** Every how many pixels of a picture its [thumbnail] keeps one. */
+        fun sample(width: Int, height: Int, maxPixels: Int) = maxOf(1, (maxOf(width, height) + maxPixels - 1) / maxPixels)
+
+        /** The size of the picture in [file] as it shows (its EXIF turn applied), read from its header; null for no picture. */
+        fun pictureSize(file: File): IntSize? {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val turn = runCatching { ExifInterface(file).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
+            // 5 to 8 are the orientations on their side.
+            return if (turn >= 5) IntSize(bounds.outHeight, bounds.outWidth) else IntSize(bounds.outWidth, bounds.outHeight)
         }
     }
 }

@@ -1,0 +1,7 @@
+# Types VALUE over what an open dialog's field holds, and saves it.
+appId: com.pokai.Codync.ios.dev
+---
+- eraseText
+- inputText: ${VALUE}
+- runFlow: keyboard-back.yaml
+- tapOn: "Save"

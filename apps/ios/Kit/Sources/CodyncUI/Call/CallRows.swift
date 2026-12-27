@@ -1,16 +1,23 @@
 import CodyncKit
 import SwiftUI
 
-/// A voice call's line in the chat: its title (written once the call ends) and length; tapping it opens the call.
+/// A call's title: what was talked about, as the bot words it once the call ends. Until then the computer calls it
+/// "Voice chat".
+private func callTitle(_ line: Entry) -> String {
+    guard let title = line.data.text, title != "Voice chat" else { return L10n.tr("Voice chat") }
+    return title
+}
+
+/// A voice call's line in the chat: its title and length; tapping it opens the call.
 struct CallLineRow: View {
     let entry: Entry
     let open: () -> Void
 
     var body: some View {
-        let title = L10n.tr(entry.data.text ?? "Voice chat")
+        let title = callTitle(entry)
         let length = callLength(entry.data.callSeconds)
         Button(action: open) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 Image(systemName: "waveform").foregroundStyle(Palette.secondary)
                 Text(title).foregroundStyle(Palette.text)
                 Text(length).monospacedDigit().foregroundStyle(Palette.secondary)
@@ -18,13 +25,13 @@ struct CallLineRow: View {
             }
             .font(.footnote)
             .lineLimit(1)
-            .padding(.vertical, 6)
+            .padding(.vertical, Space.s6)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScale())
         .accessibilityLabel("\(title)\(length)")
-        .accessibilityHint("Opens the call")
+        .accessibilityHint(L10n.tr("Opens the call"))
     }
 }
 
@@ -41,7 +48,7 @@ struct CallConversationView: View {
         let entry = model.chat(line.botId).first { $0.id == line.id } ?? line
         let messages = model.chat(line.botId).withCallEntries(fetched ?? []).callConversation(entry)
         VStack(spacing: 0) {
-            ModalHeader(entry.data.text ?? "Voice chat")
+            ModalHeader { Text(verbatim: callTitle(entry)) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     CallHeader(line: entry)
@@ -55,13 +62,13 @@ struct CallConversationView: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, Space.s16)
                     ForEach(Array(messages.enumerated()), id: \.offset) { i, message in
                         row(message).padding(.top, i == 0 ? 0 : message.gap(after: messages[i - 1]))
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+                .padding(.horizontal, Space.s16)
+                .padding(.bottom, Space.s16)
             }
             // A short call reads from the top; a long one opens at its end.
             .defaultScrollAnchor(.top, for: .alignment)
@@ -85,15 +92,15 @@ struct CallConversationView: View {
         case .user:
             Text(message.text)
                 .foregroundStyle(Palette.text)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.horizontal, Space.s16).padding(.vertical, Space.s10)
+                .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.leading, 56)
+                .padding(.leading, Space.s40)
         case .voice:
             Text(message.text)
                 .foregroundStyle(Palette.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 40)
+                .padding(.trailing, Space.s40)
         case .voiceToBot:
             Label(message.text, systemImage: "arrow.turn.down.right")
                 .font(.footnote)
@@ -102,10 +109,11 @@ struct CallConversationView: View {
         case .bot:
             MarkdownText(message.text)
                 .equatable()
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .textSelection(.enabled)
+                .padding(.horizontal, Space.s16).padding(.vertical, Space.s10)
+                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 40)
+                .padding(.trailing, Space.s40)
         }
     }
 }
@@ -116,10 +124,10 @@ private struct CallHeader: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Space.s4) {
             if let bot = model.bots[line.botId] {
                 BotAvatar(bot: bot, members: model.members(of: bot), size: 52, animated: false)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, Space.s8)
                 Text(bot.name).font(.headline).foregroundStyle(Palette.text)
             }
             Text(RelativeTime.separator(Date(milliseconds: line.createdAt)) + callLength(line.data.callSeconds))
@@ -128,8 +136,8 @@ private struct CallHeader: View {
                 .foregroundStyle(Palette.tertiary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 12)
-        .padding(.bottom, 28)
+        .padding(.top, Space.s12)
+        .padding(.bottom, Space.s24)
         .accessibilityElement(children: .combine)
     }
 }

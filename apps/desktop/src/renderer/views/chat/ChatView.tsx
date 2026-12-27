@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { draftOf, isGroup, isWorking, isWorkingIn, type Bot, type BotDraft, type Entry, type ReplyQuote } from '@shared/models'
@@ -5,7 +6,8 @@ import { BotAvatar, GroupAvatar } from '../../components/Avatar'
 import { Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Sheet } from '../../components/Overlay'
-import { HStack, IconSlot } from '../../components/Stack'
+import { PageFrame } from '../../components/PageFrame'
+import { IconSlot } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { prefs, usePref } from '../../lib/prefs'
 import { connectedThrough } from '../../lib/relay-copy'
@@ -14,12 +16,13 @@ import { analytics, useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { UpdateNeededCard } from '../UpdateNeededCard'
 import { buildChat, showingRoutineRuns, type ChatItem } from './chat-items'
-import { ChatLog, useDockHeight } from './ChatLog'
-import { ConversationLinkRow } from './ConversationLinkRow'
+import { ChatLog } from './ChatLog'
+import { talkName } from './conversation-state'
+import { ConversationCapsule, ConversationHeader, HeldCaption, MoreTalks } from './ConversationCapsule'
 import { CallConversationView, CallLineRow } from '../call/CallRows'
 import { hidingCalls } from '@shared/calls'
 import { devServerSummary } from '@shared/dev-servers'
-import { ChatRow, TimeSeparator } from './ChatRows'
+import { ChatRow, StepsLine, TimeSeparator } from './ChatRows'
 import { RequestRun } from './PermissionCard'
 import { DevServerTitle } from './DevServersSection'
 import { WorkingTransition } from './WorkingTransition'
@@ -31,11 +34,11 @@ import { fill } from '@shared/fill'
 import { outsideQueue, waitingMessages } from './queued-messages'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { WindowBarSlots } from '../WindowBar'
-import { DetailsPanel, OpenConversation, OpenPanelThread, panelThreads, showPanelView, type DetailsTab } from './DetailsPanel'
-import { conversationTab, threadTab } from '@shared/panel-layout'
+import { DetailsPanel } from './DetailsPanel'
+import { browserBesideMember, OpenBeside, panelOpener } from './panel-opener'
+import { panelKind } from './panel-views'
+import { isOwnTab } from '@shared/panel-layout'
 import { PanelBarButtons } from './PanelBarButtons'
-import { TraceView } from './TraceView'
-import { workingSteps } from './trace-turns'
 import { useReading } from './reading'
 import { GroupEditorView } from '../bots/GroupEditorView'
 import { BotTemplateView } from '../bots/BotTemplateView'
@@ -50,14 +53,13 @@ import './composer.css'
 import './chat-controls.css'
 
 /**
- * One endless conversation with a bot or a group chat. Only deliberate messages show here; tool
- * calls and thinking live in the "Full conversation" sheet. Replying to a message quotes it in the composer.
+ * One endless conversation with a bot or a group chat. Only deliberate messages show here; what a bot does on the way
+ * shows in the working line while its turn runs. Replying to a message quotes it in the composer.
  */
 export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const tr = useTr()
   const store = useStore()
   const bot = store.bots.get(botId) ?? null
-  const [showTrace, setShowTrace] = useState(false)
   const [replyTo, setReplyTo] = useState<ReplyQuote | null>(null)
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   const cancelReply = useCallback(() => setReplyTo(null), [])
@@ -78,14 +80,13 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const [editingMember, setEditingMember] = useState<string | null>(null)
   const [routineRequest, setRoutineRequest] = useState(0)
   const root = useRef<HTMLDivElement>(null)
-  const dock = useRef<HTMLDivElement>(null)
   // Beside the conversation whenever both fit, the conversation narrowing to make room; otherwise it covers it.
-  const panel = useSidePanel(root, botId)
-  const { change: changePanel, toggle: toggleDetails, openArtifact, beside, artifact: artifactId } = panel
+  const group = !!bot && isGroup(bot)
+  const kind = panelKind(store, bot)
+  const panel = useSidePanel(root, botId, kind)
+  const { change: changePanel, toggle: toggleDetails, openArtifact, beside: fits, artifact: artifactId } = panel
   // The chat window remounts this per conversation (`key`), so each one opened counts.
   useScreenViewed('chat')
-
-  useDockHeight(root, dock)
 
   // Read only while the conversation shows.
   useReading(store, botId, panel.reading)
@@ -93,9 +94,9 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const devServers = devServerSummary(bot?.devServers ?? [])
   // The title's port leads to its row, whichever page the inspector was left on.
   const openFromTitle = useCallback(() => {
-    if (devServers.kind !== 'none') showPanelView('details')
-    toggleDetails()
-  }, [devServers.kind, toggleDetails])
+    if (devServers.kind !== 'none' && !panel.open) panel.tabs.show('details')
+    else toggleDetails()
+  }, [devServers.kind, panel.open, panel.tabs, toggleDetails])
 
   useEffect(
     () =>
@@ -105,22 +106,15 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
     [toggleDetails],
   )
 
-  const openTrace = useCallback(() => setShowTrace(true), [])
+  const showDetails = panel.tabs.show
+  // A thread, a plan or a conversation between bots opens beside the chat, a group's too.
+  const beside = useMemo(() => {
+    const opener = panelOpener(store, showDetails, { bot: botId, shared: kind.shared })
+    return group ? { ...opener, browser: (author: string, link: string) => browserBesideMember(store, author, link) } : opener
+  }, [store, showDetails, kind.shared, botId, group])
 
-  const showDetails = useCallback((tab: DetailsTab) => {
-    showPanelView(tab)
-    changePanel({ open: true })
-  }, [changePanel])
-  // A thread of this bot's (a `Planning · …` notice's) opens as a tab of the panel, beside the conversation.
-  const openPanelThread = useCallback((taskId: string) => {
-    const found = panelThreads(store.bots.get(botId)).some((t) => t.id === taskId)
-    if (found) showDetails(threadTab(taskId))
-    return found
-  }, [store, botId, showDetails])
-
-  // A conversation between bots opens beside the chat; a group has no panel tabs, so there it takes the window.
-  const group = !!bot && isGroup(bot)
-  const openConversation = useCallback((id: string) => (group ? store.setSelection(id) : showDetails(conversationTab(id))), [group, store, showDetails])
+  // Which chat a conversation that takes the window belongs to: the bot's own.
+  const homeChat = bot?.conversation ? bot.members.find((id) => store.bots.has(id)) : undefined
 
   const presentRoutine = useCallback((id: string | null) => {
     setRoutineId(id)
@@ -135,18 +129,18 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   // The chat beside the panel at the card a task that needs the user waits on (the one its row reads).
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const openCard = useCallback((taskId: string) => {
-    if (!beside) changePanel({ open: false })
+    if (!fits) changePanel({ open: false })
     setReveal({ taskId })
-  }, [beside, changePanel])
+  }, [fits, changePanel])
   const member = editingMember ? store.bots.get(editingMember) : undefined
 
-  const shareBot = () => {
-    if (bot) setTemplateDraft(draftOf(bot))
-  }
+  const shareBot = !bot || group ? undefined : () => setTemplateDraft(draftOf(bot))
   const details = (
     <DetailsPanel
       key={routineRequest}
       botId={botId}
+      panel={panel}
+      kind={kind}
       routineId={routineId}
       docked={bar.end !== null}
       editGroup={() => setEditingGroup(true)}
@@ -160,70 +154,63 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   return (
     <div className="chat-view" ref={root}>
       {/* Covered by the maximized panel, it leaves the keyboard's reach too. */}
-      <div className="conversation" inert={panel.covered}>
-        <div className="top-chrome">
-          <div className="scroll-edge top top-fade" />
-          {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
-              before it; nothing while another page covers the conversation. */}
-          {bar.end ? createPortal(<PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} />, bar.end) : null}
+      <PageFrame className="conversation" inert={panel.covered}
+        header={<>
+          {/* The window's bar holds the bot, and the panel's toggle with the open panel's own buttons before it; nothing
+              while another page covers the conversation. */}
+          {bar.end ? createPortal(<PanelBarButtons open={panel.open && !!bot && (!group || panel.layout.some((p) => p.tabs.some(isOwnTab)))} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} split={panel.tabs.split} toggle={toggleDetails} />, bar.end) : null}
           {bar.title ? createPortal(<>
-          <button className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
-            <HStack as="span" gap={7}>
-              {bot ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
-              <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>
-              <DevServerTitle summary={devServers} />
-              {/* Grok Bot's hint on hover: the pill opens the details. */}
-              <span className="title-pill-chevron">
-                <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />
-              </span>
-            </HStack>
+          <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => (bot ? talkName(bot, store.bots) : tr('Conversation')))} title={tr('View conversation details')}>
+            {bot && !bot.conversation ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
+            {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>}
+            <DevServerTitle summary={devServers} />
+            {/* Grok Bot's hint on hover: the pill opens the details. */}
+            <span className="title-pill-chevron">
+              <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />
+            </span>
             {store.shownConnection.kind !== 'online' || store.mismatch ? <ConnectionSubtitle /> : null}
-          </button>
+          </Action>
           </>, bar.title) : null}
-        </div>
-        {/* An update card takes the composer's place, so there's nothing to reply with. */}
-        <OpenConversation.Provider value={openConversation}>
-          <OpenPanelThread.Provider value={openPanelThread}>
-            <Transcript botId={botId} reveal={reveal} openTrace={openTrace} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openArtifact={openArtifact} openCall={setCallLine} />
-          </OpenPanelThread.Provider>
-        </OpenConversation.Provider>
-        <div className="composer-dock" ref={dock}>
-          <div className="scroll-edge bottom composer-fade" />
-          {store.mismatch ? (
-            <div className="composer-update-needed">
-              <UpdateNeededCard />
-            </div>
-          ) : artifactId ? null : (
-            // The artifact over the chat has its own box (two would both take the voice shortcut).
-            <>
-              <WorkCapsule botId={botId} open={openWork} />
-              <QueuedMessages botId={botId} restoreReply={setReplyTo} />
-              <Composer
-                botId={botId}
-                reply={replyTo}
-                cancelReply={cancelReply}
-                recallLast={() => store.recallLast(waitingMessages(hidingCalls(store.allEntries(botId)), !!bot && isWorking(bot)).at(-1), { draftKey: botId, restoreReply: setReplyTo })
-                  || store.recallStopped(bot, { draftKey: botId, restoreReply: setReplyTo })}
-                onCall={!calling && bot ? () => setCalling(true) : null}
-                onInterrupt={callSpeaking ? () => interruptCall.current?.() : null}
-              />
-            </>
-          )}
-        </div>
-        {calling ? (
-          <div className="call-overlay">
-            <CallView botId={botId} onSpeaking={setCallSpeaking} interrupt={interruptCall} onEnd={() => setCalling(false)} />
+        </>}
+        // An update card takes the composer's place, so there's nothing to reply with.
+        composer={store.mismatch ? (
+          <div className="composer-update-needed">
+            <UpdateNeededCard />
           </div>
-        ) : null}
-        {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} /> : null}
-      </div>
+        ) : artifactId ? null : (
+          // The artifact over the chat has its own box (two would both take the voice shortcut).
+          <>
+            <WorkCapsule botId={botId} open={openWork} />
+            <QueuedMessages botId={botId} restoreReply={setReplyTo} />
+            <Composer
+              botId={botId}
+              reply={replyTo}
+              cancelReply={cancelReply}
+              recallLast={() => store.recallLast(waitingMessages(hidingCalls(store.allEntries(botId)), !!bot && isWorking(bot)).at(-1), { draftKey: botId, restoreReply: setReplyTo })
+                || store.recallStopped(bot, { draftKey: botId, restoreReply: setReplyTo })}
+              onCall={!calling && bot ? () => setCalling(true) : null}
+              onInterrupt={callSpeaking ? () => interruptCall.current?.() : null}
+            />
+            {bot?.conversation ? <HeldCaption conversation={bot} home={homeChat ? () => store.setSelection(homeChat) : undefined} /> : null}
+          </>
+        )}
+        over={<>
+          {calling ? (
+            <div className="call-overlay">
+              <CallView botId={botId} onSpeaking={setCallSpeaking} interrupt={interruptCall} onEnd={() => setCalling(false)} />
+            </div>
+          ) : null}
+          {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} /> : null}
+        </>}
+      >
+        <OpenBeside.Provider value={beside}>
+          <Transcript botId={botId} reveal={reveal} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openArtifact={openArtifact} openCall={setCallLine} />
+        </OpenBeside.Provider>
+      </PageFrame>
       {panel.frame ? <ChatSidePanel {...panel.frame}>{details}</ChatSidePanel> : null}
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
       <Sheet open={callLine !== null} onClose={() => setCallLine(null)} width={620} height={560}>
         {callLine ? <CallConversationView botId={botId} lineId={callLine} /> : null}
-      </Sheet>
-      <Sheet open={showTrace} onClose={() => setShowTrace(false)} width={620} height={560}>
-        <TraceView botId={botId} />
       </Sheet>
       <Sheet open={templateDraft !== null} onClose={() => setTemplateDraft(null)}>
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
@@ -263,50 +250,48 @@ function ConnectionSubtitle() {
   })()
   const spoken = tr(description)
   return (
-    <HStack as="span" gap={6} className="title-pill-subtitle" title={`${store.hostName} · ${spoken}`} aria-label={`${store.hostName}, ${spoken}`}>
-      <IconSlot width={12}>{connecting ? <Spinner size={12} /> : <Icon name={symbol} size={8} weight="medium" />}</IconSlot>
-      <Text size="caption" weight="medium" truncate>{store.isAsleep ? spoken : store.connectionLabel}</Text>
-    </HStack>
+    <>
+      <IconSlot width={12} tone="secondary">{connecting ? <Spinner size={12} /> : <Icon name={symbol} size={8} weight="medium" />}</IconSlot>
+      <Text size="caption" weight="medium" tone="secondary" truncate="whole" title={`${store.hostName} · ${spoken}`} aria-label={`${store.hostName}, ${spoken}`}>{store.isAsleep ? spoken : tr(store.connectionLabel)}</Text>
+    </>
   )
 }
 
 /**
  * A chat in the panel: the bot's own beside one of its threads, or a conversation between two bots. Its messages and
- * its message box, with its sheets (Full conversation, a call's conversation) and its artifacts. What opens elsewhere
- * (a routine, an agent's settings) waits for the chat itself. `openArtifact`: the chat outside shows the artifact.
+ * its message box, with the sheet of a call's conversation and its artifacts. What opens elsewhere (a routine, an agent's
+ * settings) waits for the chat itself. `openArtifact`: the chat outside shows the artifact. `home`: from a conversation
+ * back to the bot's own chat.
  */
-export function SideChat({ botId, openArtifact }: { botId: string; openArtifact?: (artifactId: string) => void }) {
+export function SideChat({ botId, openArtifact, home }: { botId: string; openArtifact?: (artifactId: string) => void; home?: () => void }) {
   const store = useStore()
-  const root = useRef<HTMLDivElement>(null)
-  const dock = useRef<HTMLDivElement>(null)
-  useDockHeight(root, dock)
   useScreenViewed('side_chat')
+  const bot = store.bots.get(botId)
+  const talk = bot?.conversation ? bot : null
   useReading(store, botId, true)
   const [replyTo, setReplyTo] = useState<ReplyQuote | null>(null)
-  const [trace, setTrace] = useState(false)
   const [line, setLine] = useState<string | null>(null)
   const [artifactId, setArtifactId] = useState<string | null>(null)
   const nothing = useCallback(() => {}, [])
   return (
     <div className="chat-view side-chat">
-      <div className="conversation" ref={root}>
-        <Transcript botId={botId} reveal={null} openTrace={() => setTrace(true)} onReply={store.mismatch ? undefined : setReplyTo} openRoutine={nothing} openAgent={nothing} openArtifact={openArtifact ?? setArtifactId} openCall={setLine} />
-        <div className="composer-dock" ref={dock}>
-          <div className="scroll-edge bottom composer-fade" />
-          {store.mismatch ? (
-            <div className="composer-update-needed">
-              <UpdateNeededCard />
-            </div>
-          ) : artifactId ? null : (
-            <>
-              <QueuedMessages botId={botId} restoreReply={setReplyTo} />
-              <Composer botId={botId} reply={replyTo} cancelReply={() => setReplyTo(null)} />
-            </>
-          )}
-        </div>
-        {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
-      </div>
-      <Sheet open={trace} onClose={() => setTrace(false)} width={620} height={560}><TraceView botId={botId} /></Sheet>
+      <PageFrame className="conversation"
+        header={talk ? <div className="conversation-title"><ConversationHeader conversation={talk} /></div> : null}
+        composer={store.mismatch ? (
+          <div className="composer-update-needed">
+            <UpdateNeededCard />
+          </div>
+        ) : artifactId ? null : (
+          <>
+            <QueuedMessages botId={botId} restoreReply={setReplyTo} />
+            <Composer botId={botId} reply={replyTo} cancelReply={() => setReplyTo(null)} />
+            {talk ? <HeldCaption conversation={talk} home={home} /> : null}
+          </>
+        )}
+        over={artifactId ? <ArtifactView botId={botId} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
+      >
+        <Transcript botId={botId} reveal={null} onReply={store.mismatch ? undefined : setReplyTo} openRoutine={nothing} openAgent={nothing} openArtifact={openArtifact ?? setArtifactId} openCall={setLine} />
+      </PageFrame>
       <Sheet open={line !== null} onClose={() => setLine(null)} width={620} height={560}>{line ? <CallConversationView botId={botId} lineId={line} /> : null}</Sheet>
     </div>
   )
@@ -316,7 +301,7 @@ export function SideChat({ botId, openArtifact }: { botId: string; openArtifact?
 type Reveal = { taskId: string }
 
 /** The chat's messages: every loaded one (`ChatLog`), without what voice calls carried and what waits for the bot. */
-const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply, onRewind, openRoutine, openAgent, openArtifact, openCall }: { botId: string; reveal: Reveal | null; openTrace: () => void; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
+const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, openRoutine, openAgent, openArtifact, openCall }: { botId: string; reveal: Reveal | null; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
   const store = useStore()
   const bot = store.bots.get(botId) ?? null
   const live = !!bot && isWorkingIn(bot, botId) && !store.isOffline
@@ -326,11 +311,27 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
   const working = !!bot && isWorking(bot)
   // Routines' run lines unless Show routine runs is off.
   const [routineRuns] = usePref(prefs.routineRuns)
-  const chatOf = useCallback((list: Entry[]) => buildChat(showingRoutineRuns(outsideQueue(hidingCalls(list), working), routineRuns)), [working, routineRuns])
+  // What led to each answer, where several bots answer, with Show thinking details on.
+  const [details] = usePref(prefs.thinkingDetails)
+  const steps = details && !!bot && isGroup(bot)
+  const chatOf = useCallback((list: Entry[]) => buildChat(showingRoutineRuns(outsideQueue(hidingCalls(list), working), routineRuns), { steps }), [working, routineRuns, steps])
   const all = useMemo(() => chatOf(entries), [chatOf, entries])
-  const steps = useMemo(() => workingSteps(entries), [entries])
+  const jump = store.conversationJump
   // `reveal`: a task's card loads older pages until the chat has it.
   const [revealed, setRevealed] = useState<{ entryId: string } | null>(null)
+  useEffect(() => {
+    if (jump?.botId !== botId || !entries.length) return
+    let active = true
+    void (async () => {
+      const found = () => store.allEntries(botId).some((entry) => entry.id === jump.entryId)
+      for (let page = 0; active && !found() && page < 5 && store.canLoadOlder(botId); page++) await store.loadOlder(botId)
+      if (active && store.conversationJump === jump) {
+        if (found()) setRevealed({ entryId: jump.entryId })
+        store.jumpToExchange(botId)
+      }
+    })()
+    return () => { active = false }
+  }, [jump, botId, !!entries.length])
   useEffect(() => {
     if (!reveal) return
     let current = true
@@ -344,30 +345,32 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
     }
   }, [reveal])
   return (
-    <ChatLog
-      items={all}
-      fresh={() => chatOf(store.allEntries(botId))}
-      canLoadOlder={store.canLoadOlder(botId)}
-      loadOlder={() => store.loadOlder(botId)}
-      revealed={revealed}
-      intro={!bot || bot.conversation ? null : isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} />}
-      row={(item) => <Row item={item} chat={bot} openTrace={openTrace} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
-      working={bot ? <WorkingTransition bot={bot} visible={live} steps={steps} /> : null}
-    />
+      <ChatLog
+        items={all}
+        fresh={() => chatOf(store.allEntries(botId))}
+        canLoadOlder={store.canLoadOlder(botId)}
+        loadOlder={() => store.loadOlder(botId)}
+        revealed={revealed}
+        intro={!bot || bot.conversation ? null : isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} />}
+        row={(item) => <Row item={item} chat={bot} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
+        working={bot ? <WorkingTransition bot={bot} visible={live} entries={entries} /> : null}
+      />
   )
 })
 
-function Row({ item, chat, openTrace, onReply, onRewind, openRoutine, openAgent, openArtifact, openCall }: { item: ChatItem; chat: Bot | null; openTrace: () => void; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
+function Row({ item, chat, onReply, onRewind, openRoutine, openAgent, openArtifact, openCall }: { item: ChatItem; chat: Bot | null; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
   if (item.kind === 'separator') {
     return <TimeSeparator date={item.date} />
   }
-  if (item.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
-  if (item.kind === 'conversation') return <div className="chat-row notice"><ConversationLinkRow entries={item.entries} /></div>
+  if (item.kind === 'requests') return <div className="chat-row step"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
+  if (item.kind === 'conversation') return <div className="chat-row step"><ConversationCapsule owner={item.entry.botId} entry={item.entry} /></div>
+  if (item.kind === 'steps') return <div className="chat-row"><StepsLine steps={item.entries} /></div>
+  if (item.kind === 'talks') return <div className="chat-row step"><MoreTalks owner={item.entry.botId} entries={item.entries} /></div>
   const e = item.entry
-  if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.count : 1} open={() => openRoutine(e.data.routineId!)} />
+  if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.entries.length : 1} open={() => openRoutine(e.data.routineId!)} />
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
 
-  return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} openTrace={openTrace} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />
+  return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />
 }
 
 /** The start of an empty group chat: who's in it and how the room works. */
@@ -382,7 +385,7 @@ function GroupIntroCard({ group }: { group: Bot }) {
       <Text as="div" size="title2" weight="semibold" tone="text">{group.name}</Text>
       {group.name !== names.join(', ') ? <Text as="div" size="subheadline" tone="secondary">{names.join(' · ')}</Text> : null}
       {group.description ? <Text as="div" size="subheadline" tone="secondary">{group.description}</Text> : null}
-      <Text as="div" size="callout" tone="secondary" className="intro-card-hint balanced">{tr(`Everyone answers in turn. @mention a bot to ask just that one.`)}</Text>
+      <Text as="div" size="callout" tone="secondary" className="intro-card-hint balanced">{tr(`The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.`)}</Text>
     </div>
   )
 }

@@ -7,7 +7,7 @@ struct AccountSwitcherButton: View {
 
     var body: some View {
         Button { account.showSwitcher = true } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 if account.isBusy || !account.isReady {
                     Spinner(size: 18).frame(width: 30, height: 30)
                 } else {
@@ -18,8 +18,8 @@ struct AccountSwitcherButton: View {
                     .foregroundStyle(Palette.secondary)
             }
         }
-        .accessibilityLabel("Switch account")
-        .accessibilityValue(account.email ?? "Local pairing")
+        .accessibilityLabel(L10n.tr("Switch account"))
+        .accessibilityValue(account.email ?? L10n.tr("Local pairing"))
     }
 }
 
@@ -35,22 +35,22 @@ struct AccountSwitcherView: View {
     var body: some View {
         CardForm {
             Button { pairing = true } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: Space.s12) {
                     Image(systemName: "qrcode.viewfinder").font(.system(size: 22))
                     Text(L10n.tr("Scan a computer's code")).font(.body.weight(.medium))
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.s8)
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
                 }
                 .foregroundStyle(Palette.text)
-                .padding(16)
-                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(Space.s16)
+                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressScale())
 
             profile
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .padding(.vertical, Space.s8)
 
             if account.isSignedIn, account.supportsMultipleAccounts || account.accounts.count > 1 {
                 switcher
@@ -95,7 +95,7 @@ struct AccountSwitcherView: View {
         .tracked(.screenViewed(.account))
         .onChange(of: account.userID) { _, _ in withAnimation(Motion.layout) { addingAccount = false } }
         .codyncSheet(isPresented: $pairing) { PairingView(inModal: true) }
-        .confirmation("Sign out of \(account.email ?? "this account")?", isPresented: $confirmSignOut,
+        .confirmation(account.email.map { L10n.fill(L10n.tr("Sign out of {name}?"), ["name": $0]) } ?? "Sign out of this account?", isPresented: $confirmSignOut,
                       message: "This iPhone stops getting the account's notifications and keeps its computers, so signing back in needs no scan. To take it off them, use Start over in Settings instead.") {
             [DialogAction("Sign out", destructive: true) { Task { await app.signOut() } }]
         }
@@ -108,7 +108,7 @@ struct AccountSwitcherView: View {
     /// The big picture: your face and address when signed in, both login options when not.
     @ViewBuilder private var profile: some View {
         if account.isSignedIn {
-            VStack(spacing: 10) {
+            VStack(spacing: Space.s10) {
                 AccountAvatar(url: account.avatarURL, email: account.email, size: 76)
                 Text(account.email ?? "")
                     .font(.subheadline.weight(.medium))
@@ -118,7 +118,7 @@ struct AccountSwitcherView: View {
             }
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
         } else {
-            VStack(spacing: 16) {
+            VStack(spacing: Space.s16) {
                 ZStack {
                     Circle().fill(Palette.bubbleAgent).frame(width: 76, height: 76)
                     Image(systemName: "person.fill")
@@ -141,12 +141,12 @@ struct AccountSwitcherView: View {
     /// Every account on this iPhone as a face; tap one to switch, + to add another.
     private var switcher: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 14) {
+            HStack(spacing: Space.s14) {
                 ForEach(account.accounts) { item in
                     let current = item.id == account.userID
                     Button { Task { await account.switchAccount(item) } } label: {
                         AccountAvatar(url: item.avatarURL, email: item.email, size: 44)
-                            .padding(3)
+                            .padding(Space.s4)
                             .overlay(Circle().strokeBorder(current ? Palette.accent : .clear, lineWidth: 2))
                     }
                     .buttonStyle(PressScale())
@@ -164,10 +164,10 @@ struct AccountSwitcherView: View {
                     }
                     .buttonStyle(PressScale())
                     .disabled(account.isBusy)
-                    .accessibilityLabel("Add account")
+                    .accessibilityLabel(L10n.tr("Add account"))
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, Space.s4)
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)

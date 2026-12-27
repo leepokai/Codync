@@ -6,9 +6,10 @@ use super::{Event, capture};
 use crate::hub::Hub;
 use serde_json::{Value, json};
 
-/// A dreaming run failed on the bot's `agent`: why, as `turn_finished`'s category, and how many runs in a row have.
+/// A dreaming run failed on the bot's `agent`: why (`dream_failure::why_failed`), and how many runs in a row have.
 pub fn dream_failed(hub: &Hub, agent: &str, error: &anyhow::Error, failures: u32) {
-    let p = json!({"agent": agent, "failure": failure(error), "failures": failures});
+    let mut p = json!({"agent": agent, "failures": failures});
+    super::dream_failure::why_failed(&mut p, error);
     capture(hub, Event::DreamFailed, p.as_object().cloned().unwrap_or_default());
 }
 
@@ -64,6 +65,8 @@ pub fn refusal(error: &anyhow::Error) -> &'static str {
         ("required", "missing_argument"),
         ("Give append", "missing_argument"),
         ("changed since", "conflict"),
+        // `search_history` from an id that isn't in the chats it reads; a thread's own were refused so before 2.65.0.
+        ("no message ", "unknown_message"),
     ]
     .into_iter()
     .find_map(|(shape, code)| text.contains(shape).then_some(code))
@@ -82,5 +85,6 @@ mod tests {
         assert_eq!(refusal(&anyhow::Error::from(Refusal::NotAsked)), "not_asked");
         assert_eq!(refusal(&anyhow::anyhow!("old isn't in notes.md. Read it again.")), "stale_old");
         assert_eq!(refusal(&anyhow::anyhow!("{}", crate::chat::memory::MEMORY_OFF)), "memory_off");
+        assert_eq!(refusal(&anyhow::anyhow!("no message e5 there")), "unknown_message");
     }
 }

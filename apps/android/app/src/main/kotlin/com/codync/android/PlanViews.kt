@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,9 +42,9 @@ import kotlinx.coroutines.CancellationException
  * plan · …` (they open the plan thread), and a plan thread's `Plan saved · v3 · …` (it opens that version). [open] on a tap.
  */
 @Composable internal fun PlanNotice(text: String, symbol: String, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center) {
-        Row(Modifier.testTag("plan-notice").plainButton(action = open).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = Space.s6), horizontalArrangement = Arrangement.Center) {
+        Row(Modifier.testTag("plan-notice").plainButton(action = open).padding(vertical = Space.s8), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Symbol(symbol, size = 15.dp, tint = Palette.secondary)
             Text(tr(text), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -56,7 +55,7 @@ import kotlinx.coroutines.CancellationException
 @Composable internal fun PlanButton(plan: PlanDoc, open: () -> Unit) {
     val label = tr("Plan")
     Row(Modifier.height(40.dp).testTag("thread-plan").clickable(role = Role.Button, onClick = open).semantics { contentDescription = label }
-        .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        .padding(horizontal = Space.s8), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Symbol("doc.text", size = 18.dp, tint = Palette.text)
         Text("v${plan.version}", style = Type.footnote.semibold.monospacedDigit, color = Palette.text, maxLines = 1)
     }
@@ -69,7 +68,7 @@ import kotlinx.coroutines.CancellationException
  */
 @Composable internal fun PlanLines(planning: Boolean, hold: String?, links: PlanLinks, open: (String) -> Unit) {
     var explaining by remember { mutableStateOf(false) }
-    if (planning) PlanLine("lock.fill", tr("Planning · read only"), Modifier.testTag("thread-plan-read-only"),
+    if (planning) PlanLine("lock.fill", tr("Planning · read only"), Modifier.testTag("thread-plan-read-only"), maxLines = Int.MAX_VALUE,
         action = hold?.let { { explaining = true } })
     for (task in links.working) PlanLine("arrow.triangle.branch", fill(tr("Working · {title}"), "title" to task.title), Modifier.testTag("thread-plan-working")) {
         open(task.id)
@@ -81,12 +80,12 @@ import kotlinx.coroutines.CancellationException
     if (hold != null) NoticeDialog("Planning · read only", explaining, { explaining = false }, hold)
 }
 
-/** One of [PlanLines]: a quiet line, a tap away from [action] when there is one. */
-@Composable private fun PlanLine(symbol: String, text: String, modifier: Modifier, action: (() -> Unit)?) {
+/** One of [PlanLines]: a quiet line, a tap away from [action] when there is one; one with a thread's title keeps to its line. */
+@Composable private fun PlanLine(symbol: String, text: String, modifier: Modifier, maxLines: Int = 1, action: (() -> Unit)?) {
     Row(modifier.then(if (action != null) Modifier.plainButton(action = action) else Modifier), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Symbol(symbol, size = 11.dp, tint = Palette.tertiary)
-        Text(text, style = Type.footnote, color = if (action != null) Palette.secondary else Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = Type.footnote, color = if (action != null) Palette.secondary else Palette.tertiary, maxLines = maxLines)
     }
 }
 
@@ -122,17 +121,17 @@ private sealed interface PlanReading {
     val plan = (reading as? PlanReading.Read)?.plan
     Column {
         ModalHeader({
-            Text(plan?.title?.ifEmpty { null } ?: tr("Plan"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            HeaderTitle(plan?.title?.ifEmpty { null } ?: tr("Plan"))
         }) {
             if (plan != null && plan.versions.size > 1) PlanVersionMenu(plan) { shown = it }
         }
-        Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
+        Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = Space.s20, end = Space.s20, bottom = Space.s32)) {
             when (val now = reading) {
-                PlanReading.Loading -> Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) { Spinner(14.dp) }
-                PlanReading.None -> Text(tr("No plan saved yet"), Modifier.fillMaxWidth().padding(top = 24.dp), style = Type.footnote,
+                PlanReading.Loading -> Box(Modifier.fillMaxWidth().padding(top = Space.s24), contentAlignment = Alignment.Center) { Spinner(14.dp) }
+                PlanReading.None -> Text(tr("No plan saved yet"), Modifier.fillMaxWidth().padding(top = Space.s24), style = Type.footnote,
                     color = Palette.tertiary, textAlign = TextAlign.Center)
-                is PlanReading.Failed -> Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                is PlanReading.Failed -> Column(Modifier.fillMaxWidth().padding(top = Space.s24), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                     Text(tr(now.message), style = Type.footnote, color = Palette.danger, textAlign = TextAlign.Center)
                     LinkButton("Try again") { attempt++ }
                 }
@@ -149,7 +148,7 @@ private sealed interface PlanReading {
             MenuItem("v${doc.version} · ${doc.title}", selected = doc.version == plan.version, verbatim = true) { pick(doc.version) }
         }
     }, Modifier.testTag("plan-versions"), label = tr("Versions")) {
-        Row(Modifier.height(40.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.height(40.dp).padding(horizontal = Space.s8), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text("v${plan.version}", style = Type.subheadline.monospacedDigit, color = Palette.secondary)
             Symbol("chevron.down", size = 9.dp, tint = Palette.tertiary)
         }

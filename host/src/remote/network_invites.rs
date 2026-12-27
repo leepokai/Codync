@@ -41,8 +41,15 @@ enum Outcome {
 
 /// `networkInviteCloud`: puts the cloud computer `computer` (its id and box key, as the account lists it) in this
 /// computer's `network`, as `networkInvite` + `networkJoin` there do for a computer managed over SSH.
-pub async fn send(hub: &Arc<Hub>, network: Option<&str>, computer: &str, box_key: &str) -> Result<Value> {
-    let made = crate::network::invite_for_cloud(hub, network)?;
+/// `provider`: who runs it, for the warning before its bots get access here (`network::cloud`).
+pub async fn send(
+    hub: &Arc<Hub>,
+    network: Option<&str>,
+    computer: &str,
+    box_key: &str,
+    provider: Option<&str>,
+) -> Result<Value> {
+    let made = crate::network::invite_for_cloud(hub, network, provider.map(str::to_owned))?;
     let cid: [u8; 16] = crypto::unb64_n(computer).context("not a computer id")?;
     let sealed = seal(&cid, &crypto::unb64(box_key).context("not a box key")?, made.invite, made.connector)?;
     let body = json!({"computerId": computer, "network": made.network, "sealed": sealed});

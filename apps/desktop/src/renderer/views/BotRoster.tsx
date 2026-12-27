@@ -1,6 +1,8 @@
+import { Action } from '../components/Primitives'
 import { useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { runningAgent } from '@shared/fallbacks'
+import { fill } from '@shared/fill'
 import { rosterTip } from '@shared/model-path'
 import { isGroup, type Bot } from '@shared/models'
 import type { BotStatusGroup } from '@shared/work'
@@ -233,7 +235,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
       <RosterRow
         key={key}
         hovered={hovered === key || held}
-        label={many ? `${name}, on ${item.store.hostName}` : name}
+        label={many ? fill(tr('{bot} on {computer}'), { bot: name, computer: item.store.hostName }) : name}
         title={tip}
         selected={isSelected}
         dragKey={key}
@@ -288,7 +290,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
         {notice}
         {rows}
         {hiddenRows(computer.id)}
-        {!items.length && !roster.hidden(computer.id).items.length && !store.mismatch ? <div className="computer-roster-empty">{store.shownConnection.kind === 'online' ? 'No bots yet' : store.connectionLabel}</div> : null}
+        {!items.length && !roster.hidden(computer.id).items.length && !store.mismatch ? <div className="computer-roster-empty">{tr(store.shownConnection.kind === 'online' ? 'No bots yet' : store.connectionLabel)}</div> : null}
       </ComputerRosterSection>
     )
   })
@@ -360,7 +362,7 @@ function RosterRow({ hovered, lifted, dimmed = false, label, title, selected, dr
   const ref = useRef<HTMLButtonElement>(null)
   useSlide(ref)
   return (
-    <button
+    <Action
       ref={ref}
       className={`roster-row ${hovered ? 'hovered' : ''} ${selected ? 'selected' : ''} ${lifted ? 'lifted' : ''} ${dimmed ? 'dimmed' : ''}`}
       aria-label={label}
@@ -378,7 +380,7 @@ function RosterRow({ hovered, lifted, dimmed = false, label, title, selected, dr
       {...drag}
     >
       {children}
-    </button>
+    </Action>
   )
 }
 

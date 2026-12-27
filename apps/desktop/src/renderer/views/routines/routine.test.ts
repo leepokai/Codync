@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compiledCron, durationText, emptyDraft, folderField, followUpLine, repeatChoice, runLabel, scheduleCaption, type FollowUp, type RoutineRun, type RoutineSchedulePreview } from './routine.ts'
+import { compiledCron, durationText, emptyDraft, folderField, followUpLine, repeatChoice, runLabel, scheduleCaption, waitingLine, type FollowUp, type Routine, type RoutineRun, type RoutineSchedulePreview } from './routine.ts'
 import { matchZones, timeZoneOptions, zoneOffset } from './time-zones.ts'
 
 test('time zones match like the phones: name start, word starts, inside, letters in order', () => {
@@ -93,4 +93,12 @@ test("saving sends the routine's folder on a host that has it: the path, or null
   assert.deepEqual(folderField('', true), { folder: null })
   // An older host never hears of it.
   assert.deepEqual(folderField('/Users/me/repo', false), {})
+})
+
+test('a routine waiting for its agent says what the user has to do', () => {
+  const routine = { id: 'r', botId: 'b', name: 'Morning', instruction: '', triggers: [], enabled: true, createdAt: 0, updatedAt: 0, triggerDescriptions: ['Every day at 09:00'] } satisfies Routine
+  const bracket = (text: string) => `[${text}]`
+  assert.equal(waitingLine(routine, bracket), null)
+  assert.equal(waitingLine({ ...routine, needsSetup: { agent: 'claude', name: 'Claude Code', setup: 'sign_in', since: 0 } }, bracket), '[Waiting for Claude Code sign-in]')
+  assert.equal(waitingLine({ ...routine, needsSetup: { agent: 'codex', name: 'Codex', setup: 'install', since: 0 } }, (t) => t), 'Waiting for Codex to be installed')
 })

@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Build Codync Dev on this Mac and replace the install on the Mac mini (ssh host `mac-mini`).
+# Build Codync Dev on this Mac and replace the install on the Mac mini using a local SSH alias.
 # Touches only Codync Dev (com.pokai.Codync.dev): never production, never its data directory.
-# Usage: tools/install-dev-mac-mini.sh [--no-build]
+# Usage: tools/install-dev-mac-mini.sh [--hy2] [--no-build | --check]
 set -euo pipefail
 
 REMOTE=mac-mini
+if [[ ${1:-} == --hy2 ]]; then
+  REMOTE=mac-mini-hy2
+  shift
+fi
 APP_NAME="Codync Dev"
-BUNDLE_ID=com.pokai.Codync.dev
 HOST_LABEL=com.pokai.codync.dev.host
 PORT=19223
 
@@ -19,6 +22,14 @@ trap 'rm -rf "$work"' EXIT
 ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10)
 # shellcheck disable=SC2029  # expanded here on purpose: the values are this script's constants
 rssh() { ssh "${ssh_opts[@]}" "$REMOTE" "$@"; }
+
+if [[ ${1:-} == --check ]]; then
+  rssh true
+  scp "${ssh_opts[@]}" "$REMOTE:/etc/shells" "$work/probe"
+  test -s "$work/probe"
+  echo "SSH and SCP passed on $REMOTE. No installation performed."
+  exit 0
+fi
 
 if [[ "${1:-}" != "--no-build" ]]; then
   (cd "$root/apps/desktop" && npm run dist:mac:dev)
@@ -46,13 +57,12 @@ codesign --verify --deep --strict '$APP_NAME.app'
 [ \"\$(shasum -a 256 '$APP_NAME.app/Contents/Resources/codync-host' | cut -d' ' -f1)\" = '$local_host_sha' ]
 xattr -dr com.apple.quarantine '$APP_NAME.app'
 # Quit only Codync Dev and its host, once the new build checked out; the data directory stays.
-osascript -e 'tell application id \"$BUNDLE_ID\" to quit' 2>/dev/null || true
-pkill -x '$APP_NAME' || true
+/bin/bash -s -- '/Applications/$APP_NAME.app'
 launchctl bootout gui/\$(id -u)/$HOST_LABEL 2>/dev/null || true
 rm -rf '/Applications/$APP_NAME.app'
 mv '$APP_NAME.app' /Applications/
 '/Applications/$APP_NAME.app/Contents/Resources/codync-host' install --port $PORT
-open -a '/Applications/$APP_NAME.app'"
+open -a '/Applications/$APP_NAME.app'" < "$root/tools/stop-desktop.sh"
 
 # Installed means the new host answers with the binary built here, not that files were copied.
 for _ in $(seq 20); do

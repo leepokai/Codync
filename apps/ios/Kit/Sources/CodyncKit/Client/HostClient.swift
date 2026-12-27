@@ -38,6 +38,8 @@ public enum HostEvent: Sendable {
     case skipped
     /// A workflow change. It carries no `rev`; a decode failure is ignored, not `.undecodable`.
     case workflow(WorkflowEvent)
+    /// One of `botId`'s other computers changed (a grant, a job): an open Computer page asks again. No rev.
+    case botComputers(botId: String)
     /// An event this app version couldn't decode (host newer/older than the app).
     case undecodable(type: String)
 }
@@ -197,6 +199,10 @@ public struct HostClient: Sendable {
             // A workflow event this build can't read is dropped. It has no rev, so it must not rewind the stream.
             guard let event = try? d.decode(WorkflowEvent.self, from: data) else { return nil }
             return .workflow(event)
+        case "botComputers":
+            // No rev: one that doesn't read is dropped, never rewinds the stream.
+            struct ComputersWrap: Decodable { var botId: String }
+            return (try? d.decode(ComputersWrap.self, from: data)).map { .botComputers(botId: $0.botId) }
         default:
             return nil
         }
@@ -345,6 +351,13 @@ public extension HostClient {
         struct Res: Decodable { var botId: String; var taskId: String }
         let res: Res = try await call("startThread", Req(botId: botId, text: text, setup: setup))
         return (res.botId, res.taskId)
+    }
+
+    /// What `botId`'s task `taskId` was handed out with and what was said about it since; `opened` when its details
+    /// have just been opened.
+    func taskWords(botId: String, taskId: String, opened: Bool) async throws -> TaskWords {
+        struct Req: Encodable { var botId: String; var taskId: String; var opened: Bool }
+        return try await call("taskWords", Req(botId: botId, taskId: taskId, opened: opened))
     }
 
     /// Plan task `taskId`'s plan: the latest, or `version`, with every version listed. Before its first save the host
@@ -522,12 +535,32 @@ public extension HostClient {
         let _: Empty = try await self.call("setLead", ["botId": botId])
     }
 
+    /// The user takes the role from this bot, leaving the computer without a lead.
+    func removeLead(_ botId: String) async throws {
+        let _: Empty = try await self.call("removeLead", ["botId": botId])
+    }
+
     /// Whether the bot's chat uses its default project's agent settings; `via` is `offer` from the chat's offer.
     func setProjectSettings(_ botId: String, on: Bool, via: String? = nil) async throws -> Bot {
         struct Body: Encodable { var botId: String; var on: Bool; var via: String? }
         struct Res: Decodable { var bot: Bot }
         let res: Res = try await call("setProjectSettings", Body(botId: botId, on: on, via: via))
         return res.bot
+    }
+
+    /// Changes the bot's Sandbox setting; the host refuses what can't be held, with the reason.
+    func setBotSandbox(_ botId: String, _ change: SandboxChange) async throws -> Bot {
+        struct Body: Encodable { var botId: String; var change: SandboxChange }
+        struct Res: Decodable { var bot: Bot }
+        let res: Res = try await call("setBotSandbox", Body(botId: botId, change: change))
+        return res.bot
+    }
+
+    /// The bot's sandbox as it is now, its agent's own settings read again.
+    func botSandbox(_ botId: String) async throws -> BotSandbox? {
+        struct Res: Decodable { var bot: Bot }
+        let res: Res = try await call("botSandbox", ["botId": botId])
+        return res.bot.sandbox
     }
 
     /// A call's audio is live: a lead opens it, and its opening is the call's.

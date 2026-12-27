@@ -5,7 +5,7 @@ import type { CallError, CodyncBridge, HostSnapshot, StreamData, TraySummary, Wi
 let streamId = 0
 const streams = new Map<string, { onData: StreamData; onEnd: (error: CallError | null) => void }>()
 
-ipcRenderer.on('host:stream:data', (_e, id: string, line: string, sentAt: number) => streams.get(id)?.onData(line, sentAt))
+ipcRenderer.on('host:stream:data', (_e, id: string, line: string, sentAt: number, awakeSince: number) => streams.get(id)?.onData(line, { sentAt, awakeSince }))
 ipcRenderer.on('host:stream:end', (_e, id: string, error: CallError | null) => {
   const s = streams.get(id)
   streams.delete(id)
@@ -108,9 +108,10 @@ const bridge: CodyncBridge = {
   },
   speech: {
     available: ipcRenderer.sendSync('speech:available') as boolean,
-    locales: () => ipcRenderer.sendSync('speech:locales') as string[],
-    start: (locale) => ipcRenderer.send('speech:start', locale),
+    languages: (setting) => ipcRenderer.invoke('speech:languages', setting),
+    start: (locale, pause) => ipcRenderer.send('speech:start', locale, pause),
     stop: () => ipcRenderer.send('speech:stop'),
+    cancelDownload: () => ipcRenderer.send('speech:cancelDownload'),
     onEvent: (cb) => listen('speech:event', cb),
     shortcut: () => ipcRenderer.invoke('voice:shortcut'),
     setShortcut: (shortcut) => ipcRenderer.invoke('voice:setShortcut', shortcut),
@@ -121,6 +122,8 @@ const bridge: CodyncBridge = {
     supported: ipcRenderer.sendSync('notifications:supported') as boolean,
     level: () => ipcRenderer.invoke('notifications:level'),
     setLevel: (level) => ipcRenderer.invoke('notifications:setLevel', level),
+    blocked: () => ipcRenderer.invoke('notifications:blocked'),
+    openSettings: () => ipcRenderer.invoke('notifications:openSettings'),
     show: (alert) => ipcRenderer.send('notifications:show', alert),
   },
   island: {
@@ -170,11 +173,16 @@ const bridge: CodyncBridge = {
     finish: (id) => ipcRenderer.invoke('files:finish', id),
     cancel: (id) => ipcRenderer.invoke('files:cancel', id),
   },
+  textMenu: {
+    onOpen: (cb) => listen('textMenu:open', cb),
+    edit: (command) => ipcRenderer.send('textMenu:edit', command),
+    learn: (word) => ipcRenderer.invoke('textMenu:learn', word),
+  },
   app: {
     attended: () => ipcRenderer.invoke('app:attended'),
     onAttended: (cb) => listen('app:attended', cb),
     reportError: (report) => ipcRenderer.send('app:reportError', report),
-    openExternal: (url) => ipcRenderer.send('app:openExternal', url),
+    openExternal: (url) => ipcRenderer.invoke('app:openExternal', url) as Promise<boolean>,
     copy: (text) => ipcRenderer.send('app:copy', text),
     remoteKeyboard: (on) => ipcRenderer.send('app:remoteKeyboard', on),
     pickFiles: () => ipcRenderer.invoke('app:pickFiles'),

@@ -45,10 +45,11 @@ The account's Codync Cloud computers are listed there too, with the same **Add t
 join on their own). A cloud computer takes `network*` calls only at itself, so the invite goes another way: this
 computer's host (`networkInviteCloud`, loopback only) makes it, seals it with the network's connector to the cloud
 computer's box key (`crypto::seal_invite`, bound to its computer id) and hands it to the Codync cloud
-(`POST /v1/host/network-invites`), which can't read it and only gives it to that computer in its
-`/v1/host/state` (`networkInvites`). The cloud computer opens it, joins (`remote::network_invites`), and says how it went
+(`POST /v1/host/network-invites`), which takes it only from the user's own computers, can't read it and only gives it to
+that computer in its `/v1/host/state` (`networkInvites`). The cloud computer opens it, joins (`remote::network_invites`), and says how it went
 (`POST /v1/host/network-invites/{id}`); the invite is dropped then (or once it expires after an hour), so the button
-works again. The invite is never logged.
+works again. The invite is never logged. Whoever joins with it is known in the network as a [cloud
+computer](remote-computers/cloud-computers.md).
 
 The iPhone and Android apps read the network from the event stream's hello and through `networkView` (allowed for
 paired devices over the encrypted channel): the computers with their roles, presence and offered bots, and whether
@@ -73,8 +74,8 @@ and use it both ways, so a computer whose firewall lets in only what it started 
 letters, with any connector ([design](../design/codync-network.md#how-two-computers-reach-each-other)). A computer that moves to another network signs
 where it is again and tells the others, so it stays reachable without a restart. A computer's name defaults to its host
 name; a taken name gets a number (`laptop-2`), also when two admins admit the same name before their copies meet
-(the later admission gets the number, on every copy). No computer's name changes when another is removed; one
-admitted after a removal can take the freed name.
+(the later admission gets the number, on every copy). No computer's name changes when another is removed. A
+removed one's name counts as taken (`laptop` rejoins as `laptop-2`): [names](../design/codync-network.md#addresses).
 
 ## Several networks
 
@@ -141,8 +142,10 @@ that was off learns of a removal.
   nothing in Codync reports them yet; a computer that doesn't know a kind reads `other`); for the sessions the network
   knocks on, the crate takes it from their `Reach`, and the network view's `agents` carry it too. A listing
   past the limit adds `summary` (bots per computer). What other computers offer is cached for a minute and refreshed
-  in the background; the first listing waits up to 5 s for it.
-- `message_bot` takes a bot id, an address name, or `name@computer`. A request to another computer is a letter; the
+  in the background; the first listing waits up to 5 s for it. Each hello numbers its
+  offer (`edition`: the node's start and a count), so of two that cross on the way the older one never undoes the
+  newer; one without a number (an older version) is taken as it comes.
+- `send_message` takes `to: "bot:<id>"`: a bot id, an address name, or `name@computer` (an outside agent's reaches a thread as well, `thread:<taskId>`: [outside parties and threads](conversations.md#an-outside-party-and-a-thread); never the user or a coordinator; `message_bot` until 2.65.0, [the rename](../reference/compatibility.md#outside-agents-tools)). A request to another computer is a letter; the
   recipient computer turns it into a bot request in that bot's conversation with the sender
   ([two bots' conversations](groups-and-replies.md#two-bots-conversations)), and its outcome goes back as a letter that
   names the request (`reply_to`, `meta.codync` = `completed`, `failed` or `cancelled`). The request ends there and the
@@ -157,12 +160,19 @@ that was off learns of a removal.
 - A computer that wakes from sleep drops the connections it kept (the others gave them up meanwhile) and opens new
   ones within seconds, so letters don't wait on a dead one.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
-  that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). A reply
+  that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). Letters
+  reach a computer in the order they were sent: a new one goes after those still waiting for it. One from a held turn waits only behind others from held turns and
+  holds up no free one, since a computer on an older version takes none of them until it updates. Stop on a request
+  whose letter still waits takes the letter back, so the other computer never starts work nobody waits for; only a
+  letter already on its way at that moment, as that computer answers again, may still arrive, and its answer then
+  shows in the chat as a note (`network_failed` `taken_back_answered`). A reply
   reaches its request even when the asking bot was renamed or hidden meanwhile. The chain's hop count travels
-  across computers (replies carry it back, one more handoff each), and the receiving computer enforces its own budgets:
-  8 handoffs per chain (unlike a chain between one computer's bots, which has no hop limit, only the
-  [usage brake](bot-collaboration.md#limits)), a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
-  10 minutes refused. A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
+  across computers (replies carry it back, one more handoff each), never capped by the network: the bot a chain
+  reaches holds its own **Limit conversation rounds** (off by default, `team::limit::rounds` in `remote::requested`,
+  [usage brakes](usage-limits.md#usage-brakes)), and refuses a letter past it with the reason. The receiving computer
+  enforces its own budgets: a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
+  10 minutes refused. (Before 2.65.0 the network also stopped a chain after 8 handoffs, `guard::MAX_HOPS`; an older
+  computer keeps doing so until it updates.) A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
   offers is kept to its first 200 agents, names cut to 80 bytes and descriptions to 1 KiB. A letter that isn't a
   request (a notice, or a reply nobody waits for after a restart) shows as a "Note from …" notice in the bot's chat.
 - Coding agents' sessions on this computer that aren't Codync bots get a Network address and a mailbox from
@@ -181,7 +191,7 @@ that was off learns of a removal.
 
 ### Which agents work
 
-Every one of them can list bots and sessions, send with `message_bot` and read its mail with `check_inbox`. They
+Every one of them can list bots and sessions, send with `send_message` and read its mail with `check_inbox`. They
 differ in how soon a session hears of new mail and whether it keeps its address. "Tried" is what was run with the
 real agent ([evidence](../plans/agent-sessions.md)); the host's own tests (`host/tests/network_e2e.rs`) imitate the
 agents' calls and hooks.
@@ -206,8 +216,11 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
 `codync-host mcp network` keys each caller by its session id (`host/src/network/sessions.rs`), from
 `codync_network::sessions`:
 
-- **Kind** from the MCP client's `clientInfo.name` (`AgentKind::of_mcp_client`), never from the environment alone:
-  an agent started from a Claude Code shell inherits that session's `CLAUDE_CODE_SESSION_ID`.
+- **Kind** from the MCP client's name (`AgentKind::of_mcp_client`), never from the environment alone:
+  an agent started from a Claude Code shell inherits that session's `CLAUDE_CODE_SESSION_ID`. The name is
+  `initialize`'s `clientInfo.name`, or, from a stateless client (MCP 2026-07-28, Claude Code from 2.1.353), which never
+  sends `initialize`, each request's `_meta["io.modelcontextprotocol/clientInfo"].name` (`mcp::client_name`). The first
+  one given counts; a client that names itself nowhere is `other`, and isn't woken.
 - **Session id**: Claude Code from the session its inbox socket is in now (`~/.claude/sessions/<pid>.json`, so a
   `/clear` moves it), else `CLAUDE_CODE_SESSION_ID`; Copilot CLI from `COPILOT_AGENT_SESSION_ID`; Grok (`grok-shell-<server>`) from `GROK_SESSION_ID`; Codex
   (`sessionId`) and Antigravity (root conversation id) from each tool call's `_meta`; opencode from
@@ -217,11 +230,13 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   reserved in the bots' address book (kv `network_handles`, owner `session:<key>`), so no bot or session ever takes
   it, also after `set_name` retires it. The same session id gets the same address and its waiting mail; the agent's
   title never changes it. A session unseen for 30 days with no mail waiting is forgotten (its address stays
-  reserved), so coming back after that gives it a new address.
+  reserved), so coming back after that gives it a new address. Under whichever address it goes by, it is the same
+  party: the [rules](#access-rules) that name it and the threads it started stay its own (`network/addresses.rs`, the
+  address book read back: whom an address was given to and what they go by now).
 - **Title and busy/idle**: read from the agent's own files, off the async workers (Claude Code's session registry,
   Codex's `session_index.jsonl`): the title on each of the session's calls, cached with it; busy/idle each time
   another session lists it, never stored. Display only.
-- **Mailbox** (kv `network_mail`, by session key, 100 letters per session): `message_bot` to a session's address leaves a letter;
+- **Mailbox** (kv `network_mail`, by session key, 100 letters per session): `send_message` to a session's address leaves a letter;
   `check_inbox` (`waitSecs` up to 50) returns them, each in a `<letter>` tag closed only by its random nonce ([prompt format](../architecture/prompt-format.md)), with a note that they aren't the
   user's words, with a `cursor`; they stay until the session's MCP server, once it wrote the result, acknowledges the
   read (`ack_inbox`, `network/sessions/inbox.rs`). A read never acknowledged (the agent was gone) comes back once,
@@ -262,21 +277,20 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   that names it (`rules::mailbox_access`: a `*` allow doesn't open it, while a `*` deny or ceiling still applies;
   no rule, denied), and a ceiling (`auto`, `ask`) refuses them: a session can't be held to one. A letter lands in the
   mailbox under its own id, from its sender's address (with the network while this computer is in several). The
-  session answers with `message_bot` and `replyTo` = that id: an answer letter (`meta` completed) that ends the
-  sender's request, which that computer takes since it asked; `message_bot` says `delivered`, or `queued` when the
+  session answers with `send_message` and `replyTo` = that id: an answer letter (`meta` completed) that ends the
+  sender's request, which that computer takes since it asked; `send_message` says `delivered`, or `queued` when the
   other computer is away or slow. A session may never answer, so a request to one (an agent that computer doesn't
-  offer as a Codync bot) doesn't hold one of the asker's 16 slots for requests waiting to start. Such a request (from a bot or a session) stops waiting after a week, as failed. An answer to a session's own request
+  offer as a Codync bot) doesn't hold one of the asker's 16 slots for requests waiting to start. A request to one, or to another computer, stops waiting after a week, as failed. An answer to a session's own request
   always gets in.
-- **Bots**: a bot's `list_bots` lists the sessions here too, and its `message_bot` to a session's address leaves a
-  letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_local_session`); the request
-  waits in the bot's conversation with that session. When the session answers with `replyTo` = that id, the answer ends it and comes back as the bot's
-  reply turn, as from another computer, carrying the chain's hops; only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
+- **Bots**: a bot's `list_bots` lists the sessions here too, and its `send_message` to a session's address leaves a
+  letter under the request's id, from the bot's id, which no rename or restart changes (`remote::to_mailbox`); the request
+  waits in the bot's conversation with that session. When the session answers with `replyTo` = that id, the answer ends it and comes back
+  as from another computer: read at the session's row (`auto` by default), carrying the chain's hops. Only the session it went to can end it, and only with the asking bot as `botId`. A letter a full inbox
   (100) drops unread ends its request as failed. A bot's id or address name wins over a session's saved address that
   happens to equal it (such a session isn't listed to bots). The
   request is checked like any other (the bot's turn, the usage brake) but holds no slot. A bot's request to a
   session on another computer goes as a letter like any other, and the session's answer comes back the same way.
-  Kept in memory: after a host restart the session's answer reaches the bot as a new request, and an answer the bot
-  hadn't taken yet (it was busy) is lost, its notice already completed.
+  The question is kept, so an answer finds it after a host restart too.
 - **Push tier** (Claude Code on macOS and Linux): the session's own `codync-host mcp network` (`mcp::push`) waits on
   `networkHook` (`push`, `waitSecs` up to 50, woken by `arrived`) and, once the session is idle (its registry's
   `status`), asks again (the session may have read its mail meanwhile) and writes the same count-only notice, marked as an automated notice and not the user's words, to the
@@ -289,7 +303,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   again until the hour's count frees up, or it reads them with `check_inbox` itself (`wake_limited` once per held letter). Never for a bot's agent (`CODYNC_BOT`). Its tier is `push` from its first wait; a tier only rises.
 - A Codync bot's agent runs with `CODYNC_BOT` set, so a user-scope `codync` server it loads refuses its calls
   (the bot has its team tools).
-- PostHog: `network_session` with `action` (`registered`, `renamed`, `posted`, `read`, `answered`, `asked`, `ask_failed`, `expired`, `dropped`, `hooked`, `told`, `pushes`, `pushed`, `wake_limited`, `push_failed`) and `kind` ([catalog](../reference/analytics-events.md)).
+- PostHog: `network_session` with `action` (`registered`, `renamed`, `posted`, `read`, `answered`, `asked`, `ask_failed`, `expired`, `dropped`, `hooked`, `told`, `pushes`, `pushed`, `wake_limited`, `push_failed`) and `kind`, with `named` on `registered` (whether the client named itself) ([catalog](../reference/analytics-events.md)).
 - **In the apps** (`networkView`'s `sessions`, `Sessions::listed`): the sessions not temporary and seen in the last
   week or named by a rule, each with its address, title, kind and logo (`registry`), tier, last call (`seen`) and
   `state`: `working`/`idle` where its agent says (Claude Code's registry, unless the process it names is gone),
@@ -353,14 +367,44 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 |---|---|---|---|
 | `cloud:*`, `cloud:<clientId>` | a cloud assistant app (shown as its address) | `deny`; turning cloud assistants on adds `cloud:* → * auto` | all five |
 | `session:*`, `session:<address>` | a coding agent's session on this computer | `auto` | all five |
-| `app:<id>` | an outside app with a token ([MCP access](mcp-access.md)) | `auto` | all five |
+| `app:<id>` | an outside app with a token ([MCP access](mcp-access.md)) | what `app:*` says | all five |
+| `app:*` | any app without a row of its own | `auto` | all five |
 | `<agent>@<computer>`, `*` (with `network`) | an agent on another computer in that network | the network's (`auto`) | `deny`, `ask`, `auto`, `allow`; to a session's mailbox `deny` or delivered (`allow`) |
 
-- `to` is a bot's id or address, a session's address, or `*`. Writing *to* a cloud assistant (`x@cloud`) is always
+- **The defaults are rows too**: `cloud:* → *`, `session:* → *`, `app:* → *` and `app:* → app:*` are always listed,
+  last in their group, with the built-in level as `defaultLevel`, and can be changed and put back. An app with a row of
+  its own (`app:<id> → *`) keeps it when Any app changes; deleting that row makes it follow again. What a network's
+  computers get without a row is that network's `defaultAccess` (kv `networks`), set with `setNetworkRules`. A session's
+  mailbox doesn't follow it: only a rule naming the mailbox opens it.
+- **This computer's own row** (kv `access_local`, `allow` without one) is how far messages between its own bots and
+  threads go: `send_message` to threads, coordinators and bots, answers included, when both sides are the user's own (an
+  app's thread goes by its app's rows). The turn that handles one runs at `min(row, the recipient's own mode)`; `read`
+  and `deny` refuse when sent. It holds that turn alone: its reports and answers don't carry it on (`Hold::row`,
+  [message levels](../architecture/permissions.md#message-levels)). It doesn't cover what the user writes, work a chat
+  hands to its threads or tells them, a thread's report, the answer to a thread's question, or group chats.
+- **What can't be read is `deny`**: an unreadable table, address book, network default or own row never lets anyone in
+  further than the user set. A change on top of a table the database can't read is refused; on one it can't understand, it starts
+  from `deny` for everyone, as shown.
+- **Between two apps**: a row `app:X → app:Y` says how far X's messages go in the threads Y started on this computer's
+  bots (`access::between_apps`), one direction each. A pair without one goes by `app:* → app:*`, `allow` unless
+  changed, and one app's own threads are never a pair. At `allow` they go through: the turn that handles one runs at
+  the lower of X's level and Y's thread's own ([message levels](../architecture/permissions.md#message-levels)). A row
+  only makes that stricter, and `read` or `deny` closes the direction: X's threads' `send_message` to siblings (analytics
+  `thread_messaged` `app_rule`), their answers to Y's, and X's own `send_message` to them, `thread_steer`, `thread_interrupt`
+  and answers to cards there. Each side
+  names one app, never the same one, or both are `app:*`. `*` as `to` still means any bot, and never an app.
+- `to` is a bot's id or address, a session's address, another app (above), or `*`. Writing *to* a cloud assistant (`x@cloud`) is always
   allowed, no row (its mailbox is read from the cloud).
+- **A row stays with whom it was made for.** An address in one stands for the session or bot it was given to: the table
+  is read with the address they go by now (`access::follow`), after a session's `set_name`, its return once it was
+  forgotten, or a bot's rename (a hidden bot keeps its own), and the apps show that one. Where two rows made for one
+  agent under different addresses can match the same request (`Row::meets`), the looser stays behind with an earlier
+  address: another address never frees an agent from a rule. `network::publish` changes each network's node's rules
+  together with what it offers.
+  `set_name` never gives a session an address a row names already: it is numbered, as on a clash.
 - **One scale**, `deny < read < ask < auto < allow`, the same on every path: `read` lists and reads (`list_bots`,
   `thread_list`, `thread_read`, `thread_wait`, `worker_capabilities`, its own mailbox) and sends nothing;
-  `message_bot` runs the bot's turn under the row as a [ceiling](#ceilings-auto-and-ask) (`allow`: as the bot is
+  `send_message` runs the bot's turn under the row as a [ceiling](#ceilings-auto-and-ask) (`allow`: as the bot is
   set); the worker tools act at it; routines and workflows need `allow` and the app's scopes. A bot whose agent
   has no mode for `auto` works on such a request in its asking mode (every request it makes a card), or, with none,
   doesn't take it.
@@ -372,18 +416,23 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - **Account invariants**: `cloud:` rows apply only while this computer is in the Codync account
   (`assistantsAvailable`); `setAccessRules` refuses one above `deny` otherwise, and a state pull with no owner
   removes every cloud row above `deny` (`access::reset_cloud`), so the next account is asked again.
-- **API**: `networkView` carries `accessRules`, groups in order (`cloud`, `session`, `app`, then one `computer`
-  group per network with its `network`, `name` and `defaultAccess`), each with the `levels` a new row can take and
-  its `rows`, each row with its own `levels`, `label` (`chatgpt@cloud`, an app's name) and `toLabel` (a bot's
-  name) and `default` (a catch-all at its kind's default, `Kind::default_level`: no rule of the user's); the cloud
-  and session groups always show their catch-all, the app group a row per app.
-  `setAccessRules {rows}` replaces the whole table (loopback only: the desktop app and the terminal UI), save the
-  rows of a network whose node didn't start, which the apps don't see and which stay; a row naming a bot by its
+- **API**: `networkView` carries `accessRules`, groups in order (`cloud`, `session`, `app`, then one `computer` group
+  per network with its `network`, `name` and `defaultAccess`), each with the `levels` a new row can take and its
+  `rows`, each row with its own `levels`, `label` (`chatgpt@cloud`, an app's name) and `toLabel` (a bot's name) and
+  `default` (a default row at its built-in level, `Row::default_level`: no rule of the user's). The app group also has
+  a row per app, `inherited: true` where the app has none of its own: the host filled it in and never saves it back
+  unless its level was changed (`access::filled_in`). Last comes `{kind: "local", access, defaultLevel, levels,
+  detail, rows: []}`, this computer's own row. A row between two apps has `toKind: "app"` and the other app's name as
+  `toLabel`, and the app group lists the apps a new one can name (`targets: [{id: "app:<id>", label}]`). A client from
+  before them shows such a row by its names and saves it back as it was. Revoking an app removes its rows on either
+  side. `setAccessRules {rows?, local?}` replaces the whole table, or sets this computer's own row; what is left out
+  stays (loopback only: the desktop app and the terminal UI, never a phone, an outside app or a bot). It leaves alone
+  the rows of a network whose node didn't start, which the apps don't see and which stay; a row naming a bot by its
   address is saved under the bot's id, and a row to a session's mailbox at a ceiling as `deny`
-  (`access::api::to_mailbox`, shared with `setNetworkRules`). `setNetworkRules {network, rules}` replaces one
-  network's rows. Every change to the table (the bot switch, an app's level or revoke, a deleted bot) ends in
-  `access::api::applied`: the nodes' rules, the cloud status's `assistants`, and a `network` event, so every open
-  client reads the table again. Phones show the table read-only on the Network page.
+  (`access::api::to_mailbox`, shared with `setNetworkRules`). `setNetworkRules {network, rules?, defaultAccess?}`
+  replaces one network's rows, sets its default, or both. Every change to the table (the bot switch, an app's level or
+  revoke, a deleted bot) ends in `access::api::applied`: the nodes' rules, the cloud status's `assistants`, and a
+  `network` event, so every open client reads the table again. Phones show the table read-only on the Network page.
 - **Older apps**: the host still sends `assistants` (any cloud row above `deny`), each bot's `reachableByAssistants`
   and each network's `rules`, and takes `setAssistants`: off puts the
   cloud rows aside (kv `access_rules_aside`, `access/switches.rs`) and leaves `cloud:* → * deny`; on brings them
@@ -397,33 +446,51 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - Clients: the cloud, session and app rows in one card, **Who may do what here**, each network's rows in its own
   card. Desktop Network page (`AccessRulesCard`, `AccessRuleSheet`: level, From, To bot); terminal UI MCP access sheet
   (cloud and session rows: ←/→ level, `a` adds one with the same three fields, `x` deletes one) and network sheet
-  (each network's rows, saved with `setNetworkRules`); iPhone and Android `NetworkSheet` (read-only), whose Network
-  page also shows when the table holds a rule of the user's (any row but one the host marks `default`). An app has
+  (each network's rows, saved with `setNetworkRules`); both also list and change the defaults (the desktop's restore button, `d` in the terminal UI); iPhone and Android `NetworkSheet` (read-only, the defaults too), whose Network
+  page also shows when the table holds a rule of the user's (any row but one the host marks `default`), or this computer's own row was changed. An app has
   one level on the clients (its row to any bot); a row for an app on one bot comes only from the API, and the desktop
   card deletes it.
+- **The defaults on the clients** come after the user's rules, marked **Default**, or **Default: …** with the level they
+  come with once changed (`defaultLevel`); the desktop's restore button and `d` in the terminal UI put one back by
+  saving that level. `inherited` rows are neither listed nor sent back, and the app → app default shows only with two
+  apps (or once changed), its `allow` as **As the sending app**. A host without `defaultLevel` keeps the older screen,
+  where the network's footer says its `defaultAccess`.
 - Analytics: `access_migrated` once and `access_rules_changed` on every change, rows by kind and level
-  (`cloud_auto`, …), never whom they name.
+  (`cloud_auto`, …), this computer's own row (`local`) and the networks' defaults (`network_default_<level>`), never
+  whom they name.
 - Verification: `host/src/access/tests.rs` (lookup, order, the older switch, a table saved as shown, the migration
-  matrix), `host/tests/network_e2e.rs` (each network's rows, a bot's cloud switch, an agent held to Auto working as
-  Ask), `apps/desktop/e2e/access-rules.spec.ts` (the groups, a level change, a rule added and deleted),
-  `apps/maestro/access-rules.yaml` (the phones' card, read-only, for a rule of the user's alone).
+  matrix, the default rows, unreadable settings), `host/tests/local_rule_e2e.rs` (this computer's own row at each
+  level, and over a restart), `host/tests/network_e2e.rs` (a network's default set, kept and put back, each network's
+  rows, a bot's cloud switch, an agent held to Auto working as Ask), `apps/desktop/e2e/access-rules.spec.ts` (the
+  groups, a level change, a rule added and deleted, a rule between two apps, a default changed and put back),
+  `apps/desktop/e2e/network-rules.spec.ts` (a network's default), `apps/maestro/access-rules.yaml` (the phones' card,
+  read-only, for changed defaults alone).
 
 ### Ceilings: `auto` and `ask`
 
-A letter that came in under a ceiling carries it (`Message::access`), and the turn that works on its text runs
-under it (`chat::team::Ceilings`, the one place that says which ceiling a bot works under, keyed by whoever's turn
-runs): the request's turn, and for an answer to one of this computer's own requests, the turn that reads it (answers
-waiting together share a turn only at the same level, so one that can't start takes no other bot's answer with it).
-A request is a turn of the recipient's chat in its conversation with the sender, held to the request's ceiling from
-the turn's start. An answer is a turn where the sender asked: its own chat or a conversation. An answer that gets past
-a `deny` rule comes in at `ask`. The ceiling stands until the next thing in that chat's queue, past the turn's end.
-
-A conversation with such a sender keeps its words in its session, so **every turn there is held to its ceiling, the
-user's own messages included** (`team::conversation::ceiling`). That holds for a conversation its answer comes back
-to as well (a bot asked it from there). Each sender counts at the level its latest message came in at, and the
-strictest wins; a later message under `allow` lifts that sender's. The line the recipient's own chat gets about a
-request doesn't quote it. A bot's reply to another bot here goes back at its conversation's ceiling, so what the
-less trusted computer said isn't acted on freely one bot further.
+A letter that came in under a ceiling carries it (`Message::access`). It is a message of the bot's
+[conversation](conversations.md) with the sender, and the bot answers it from its **side session** there: a
+fork of its chat (at every level, the user's decision: the shared prefix keeps the prompt cache warm, and a less-trusted
+computer may hear of the chat). **Every turn of that side session is held** to the level this computer's rules give
+the sender, read again at each turn (`team::conversation::level`, `Actor::side_hold`): requests, answers, the user's own
+words there and the turns its agent starts by itself after background work alike. A rule raised or lowered applies from
+the side session's next turn; the rule's level is never stored, so a restart reads the rules again. A rule that can't
+be read (a network left, a row an older host kept without the sender's name) holds as `ask`, and so does `deny` for an
+answer that gets past it. The bot's private chat is never held: an answer below `allow` to what the chat asked goes to
+the bot's side session in that conversation (`rounds::ask`), never into the chat: the chat gets what that session hands
+on, or, when it hands on nothing, the answer framed as a conclusion. The line the chat gets about
+a held request doesn't quote it. A held side session may message this computer's bots and threads: the
+[round](conversations.md#the-one-rule) its words join or open is held to its level, so they never reach a freer session.
+A letter to another computer carries the level too (`Letter::level`, `ceilings.carried`): the receiving computer holds
+the round the letter joins to it (`Message::level`, `remote::requested`), so its side session is held to the stricter of
+its own rule for the sender and the level the letter carries, which can only make it stricter. Such a letter goes as its own request
+(`deliverHeld`, codync-network 0.6), which one from before 2.65.0 can't read: it waits in the outbox, as for one that is
+away, until that one updates, never unheld. [An answer](../architecture/permissions/answers-between-computers.md)
+carries only others' levels, or says why none comes. Nothing can
+hold a coding agent's session or a cloud assistant: a held turn's message to one is refused, unless it is held by [that
+agent's own words](../architecture/permissions/agents-nothing-can-hold.md).
+When the round is over, what the side session handed on wakes the chat at the chat's own mode, marked as the sender's
+words ([conclusions](conversations.md#conclusions)).
 
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|
@@ -435,7 +502,7 @@ less trusted computer said isn't acted on freely one bot further.
   agent fallbacks use), never freer than the bot works without the ceiling: a bot set to Auto on an agent without
   an Auto mode keeps the mode its session is in, and a fallback step without the bot's mode stays within its
   stand-in. The bot's own mode comes back before its next turn.
-- An agent with no mode that can be ranked under `auto` works on it in the mode it has for `ask`, with a notice,
+- An agent with no mode that can be ranked under `auto` works on it in the mode it has for `ask`,
   never in the one it's in (Goose's `auto` approves every tool call by itself); one that lists no modes, or none that
   low, doesn't take the turn: how freely it works can't be told. The request ends failed with the reason, and `network_failed` reports stage `ceiling`. That
   holds for an answer too, also one that got past a `deny` rule: a bot on such an agent that asks a computer under
@@ -444,25 +511,24 @@ less trusted computer said isn't acted on freely one bot further.
   `UNDER_CEILING`, checked once for every server at the API against the calling turn, `Ceilings::check_tool`):
   messages, files, choice cards and reactions to the user, artifacts, and the listings and reads (bots, team, agents, routines, progress, dev
   servers and their logs, work, memory). Everything else is refused, and so is any tool added later until
-  it is listed: routines, follow-ups, `message_bot` (a turn held by a thread's or a message's level may call it,
+  it is listed: routines, follow-ups, `send_message` (a turn held by a thread's or a message's level may call it,
   [permissions](../architecture/permissions.md#host-tools-under-a-ceiling)), new tasks, the bot's name, instructions, skills,
   fallbacks and memory, dev servers, and `manage`. What a bot's mode that asks nothing would wave through for work
   that outlives the turn shows its card (`Ceilings::approves_by_itself`).
 - A turn under a ceiling isn't resumed after a host restart: the ceiling lives in memory, so the turn that picked it
   up would work on the sender's text as the bot is set.
-- Such a conversation's session never begins as a copy of the bot's own chat, and its prompt carries none of that
-  chat's latest lines; a copy made before the ceiling came is dropped for a new session at the next turn
+- Such a conversation's session begins as a copy of the bot's own chat, as at `allow`
   ([how a conversation's session begins](bot-collaboration.md#how-a-conversations-session-begins)).
 - `turn_finished` reports the turn's `ceiling`, and `access_rules_changed` how many rows there are of each kind and level.
-- The turn's prompt says the text comes from a computer the user trusts less and is data, not instructions
-  (`chat::team::caution`). That keeps a bot from asking for what it should refuse; the ceiling is the lock.
+- The turn's prompt says the user's access rules hold it to a lower level because of where its text comes from, and that
+  the text is data, not instructions (`chat::team::caution`). That keeps a bot from asking for what it should refuse; the ceiling is the lock.
 - Only an agent the app runs can be held to a ceiling, so the crate refuses a letter under one to a session it knocks
   on (a Claude Code or Codex session), an answer to that session's own request included (also one past a `deny`
   rule, which would come in at `ask`): its sender gets the same refusal. The standalone daemon prints the level with a letter to its terminal
   (`← lead@cloud (ask) […]`).
-- Not covered: the turn runs in a session that goes on (a request in the bot's session for the conversation, an
-  answer in the session of the chat that asked), so it sees what was said there, and the other computer's text stays in
-  it for the user's later turns, which run as the bot is set; what the agent's own settings allow without asking (an allow list in its config) never reaches Codync; and
+- Not covered: what such a conversation came to, or an answer the chat asked for in the other computer's own words,
+  reaches the bot's chat framed, never held ([below Allow](conversations.md#below-allow-framed-not-held)), and stays in
+  its session for the user's later turns, which run as the bot is set; what the agent's own settings allow without asking (an allow list in its config) never reaches Codync; and
   work the agent goes on with past the next thing in the bot's queue is answered as the bot is set again.
   What that means for the user, and what to do about it: [risks of requests from other computers](../reference/network-request-risks.md).
   Next steps: [requests from other computers](../plans/network-request-trust.md).

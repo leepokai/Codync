@@ -22,26 +22,26 @@ struct ComputerSection: View {
     @State private var reconnecting = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s6) {
             heading
             if empty && !collapsed {
                 Text(L10n.tr("No bots yet"))
                     .font(.footnote)
                     .foregroundStyle(Palette.tertiary)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 4)
+                    .padding(.horizontal, Space.s8)
+                    .padding(.bottom, Space.s4)
                     .transition(.opacity)
             }
         }
-        .padding(.top, 22)
-        .padding(.bottom, 2)
-        .padding(.horizontal, -8)
+        .padding(.top, Space.s24)
+        .padding(.bottom, Space.s2)
+        .padding(.horizontal, -Space.s8)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits([.isHeader, .isButton])
         .accessibilityLabel([store.hostName, L10n.tr(store.statusText), shownDot.map { L10n.tr($0.label) }].compactMap(\.self).joined(separator: ", "))
-        .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
-        .accessibilityHint("Double-tap to fold or expand. Touch and hold, then drag to reorder on this device.")
-        .accessibilityAction(named: collapsed ? "Expand" : "Collapse", toggle)
+        .accessibilityValue(L10n.tr(collapsed ? "Collapsed" : "Expanded"))
+        .accessibilityHint(L10n.tr("Double-tap to fold or expand. Touch and hold, then drag to reorder on this device."))
+        .accessibilityAction(named: L10n.tr(collapsed ? "Expand" : "Collapse"), toggle)
         .accessibilityAction(.default) { toggle() }
         .accessibilityActions {
             Button(L10n.tr("Move up")) { move(store.computer.id, -1) }
@@ -55,24 +55,25 @@ struct ComputerSection: View {
     private var shownDot: NotificationDot? { collapsed ? dot : nil }
 
     private var heading: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             ComputerBadge(store.computer, size: 20)
-            Text(store.hostName)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.secondary)
-                .lineLimit(1)
-            // The connection sits at the trailing edge, before the heading's buttons.
-            Spacer(minLength: 8)
-            Text(L10n.tr(store.statusText))
-                .font(.subheadline)
-                .foregroundStyle(store.isUnreachable ? Palette.warning : Palette.tertiary)
-                .lineLimit(1)
-                .contentTransition(.opacity)
+            // The connection sits at the trailing edge, before the heading's buttons; under the name where both don't fit.
+            WordsRow(spacing: Space.s8) {
+                Text(store.hostName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+            } beside: {
+                Text(L10n.tr(store.statusText))
+                    .font(.subheadline)
+                    .foregroundStyle(store.isUnreachable ? Palette.warning : Palette.tertiary)
+                    .contentTransition(.opacity)
+            }
             if store.connection == .online {
                 RouteIcon(route: store.hostRoute, cloud: store.computer.cloud).font(.footnote).foregroundStyle(Palette.tertiary)
             }
             if let shownDot {
-                NotificationDotView(shownDot).padding(.leading, 4).transition(.opacity)
+                NotificationDotView(shownDot).padding(.leading, Space.s4).transition(.opacity)
             }
             reconnectAction
             // A button of its own, not only the heading's tap: beside the Workflows button, a plain tap gesture loses
@@ -80,6 +81,7 @@ struct ComputerSection: View {
             Button(action: toggle) {
                 Image(systemName: "chevron.down")
                     .font(.subheadline.weight(.semibold))
+                    .fixedTextSize()
                     .foregroundStyle(Palette.tertiary)
                     .rotationEffect(.degrees(collapsed ? -90 : 0))
                     .frame(width: 40, height: 40)
@@ -105,6 +107,7 @@ struct ComputerSection: View {
                 Button(action: extensions) {
                     Image(systemName: "square.grid.2x2")
                         .font(.subheadline.weight(.semibold))
+                        .fixedTextSize()
                         .foregroundStyle(Palette.secondary)
                         .frame(width: 44, height: 40)
                         .contentShape(Rectangle())
@@ -114,8 +117,8 @@ struct ComputerSection: View {
                 .help(L10n.tr("Extensions"))
             }
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 8)
+        .padding(.vertical, Space.s4)
+        .padding(.horizontal, Space.s8)
         .contentShape(Rectangle())
         // The attempt it asked for ended (online, or offline again).
         .onChange(of: store.connection == .connecting) { _, connecting in if !connecting { reconnecting = false } }
@@ -138,6 +141,7 @@ struct ComputerSection: View {
             Button(action: retry) {
                 Image(systemName: "arrow.clockwise")
                     .font(.subheadline.weight(.semibold))
+                    .fixedTextSize()
                     .foregroundStyle(Palette.secondary)
                     .frame(width: 44, height: 40)
                     .contentShape(Rectangle())

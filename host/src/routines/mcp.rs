@@ -4,6 +4,12 @@ use super::{Arc, Cancelled, Context, Hub, Result, Value, bail, json, required};
 /// A routine tool call for `bot`. `caller`: the actor whose running turn made it, `bot` itself or a thread of its on a
 /// routine run or another bot's request (`chat::work::acting_as`).
 pub fn call(hub: &Arc<Hub>, bot: &str, caller: &str, name: &str, args: &Value) -> Result<Value> {
+    // A turn that winds down after a Stop only reads (`follow_up` says so in its own count).
+    let rotates = args["rotate"].as_bool().unwrap_or(false);
+    let reads = matches!(name, "list_routines" | "read_progress") || (name == "routine_webhook" && !rotates);
+    if !reads && name != "follow_up" {
+        crate::chat::rounds::check_open(hub, caller)?;
+    }
     match name {
         "list_routines" => Ok(hub.routines.list(bot)),
         "save_routine" => hub.routines.save(hub, bot, args),
@@ -18,15 +24,13 @@ pub fn call(hub: &Arc<Hub>, bot: &str, caller: &str, name: &str, args: &Value) -
             let id = required(args, "id")?;
             if !hub.routines.owns(bot, id) {
                 bail!(
-                    "routine not found among yours: for another bot's routine, ask that bot with message_bot to run \
+                    "routine not found among yours: for another bot's routine, ask that bot with send_message to bot:<id> to run \
                      it with its own run_routine"
                 );
             }
             hub.routines.enqueue(&hub.store, bot, id, json!({"source":"test"}), None, true)
         }
-        "routine_webhook" => {
-            hub.routines.credentials(hub, bot, required(args, "id")?, args["rotate"].as_bool().unwrap_or(false))
-        }
+        "routine_webhook" => hub.routines.credentials(hub, bot, required(args, "id")?, rotates),
         "save_progress" => hub.routines.save_progress(hub, bot, required(args, "id")?, required(args, "content")?),
         "read_progress" => hub.routines.progress(bot, required(args, "id")?),
         "follow_up" => hub.routines.follow_up(hub, bot, caller, args),
@@ -44,13 +48,13 @@ list_routines first to avoid duplicates, and keep unrelated triggers, enabled st
 that the tools, connector sign-ins and files a routine needs are there, and say what setup is missing rather than \
 promising it will work. Report what save_routine returned (id, triggers, timezone, nextRunAt, enabled or paused), \
 never success when a tool failed. Keep secrets out of routine instructions and summaries. You run only your own \
-routines: for another bot's, ask that bot with message_bot. Coming back once later is follow_up, not a routine.";
+routines: for another bot's, ask that bot with send_message to bot:<id>. Coming back once later is follow_up, not a routine.";
 
 /// The part of a bot's own instructions about coming back later, the one place its rules are written beside the
 /// `follow_up` tool's description; a session whose instructions predate it hears it once (`context::Missing`). An
 /// agent's own timers end with its process (which stops when idle), survive no restart and show nowhere, and a model
 /// reaches for them first unless told.
-pub const BRIEF: &str = "To look at something again later in your own chat with the user, set a follow-up with follow_up(minutes, note), for what won't tell you when it changes: the user asked you to check back at a time, or something outside Codync (a build, a deploy, a reply someone owes). Don't set one to wait for or check on a task you started for one of your threads: its report comes to you when it ends, and Codync's watchdog wakes you if it loops, keeps failing or stalls between tool calls. For recurring or standing work, save a routine with save_routine. Don't use your engine's own wake-ups, timers, loops, sleeps or cron for either: they end with its process, and the user can't see or cancel them.";
+pub const BRIEF: &str = "To look at something again later in the chat or conversation you are in, set a follow-up with follow_up(minutes, note), for what won't tell you when it changes: the user asked you to check back at a time, or something outside Codync (a build, a deploy, a reply someone owes). Don't set one to wait for or check on a task you started for one of your threads: its report comes to you when it ends, and one that loops, keeps failing or stalls between tool calls is looked at in its thread's conversation (you hear when something was done or needs you). For recurring or standing work, save a routine with save_routine. Don't use your engine's own wake-ups, timers, loops, sleeps or cron for either: they end with its process, and the user can't see or cancel them.";
 
 pub fn tools() -> Value {
     let id = json!({"type":"string"});
@@ -58,7 +62,7 @@ pub fn tools() -> Value {
         json!({"name":"list_routines","description":"List this bot's routines, their run history and the follow-ups still waiting.","inputSchema":{"type":"object","properties":{}}}),
         json!({"name":"save_progress","description":"Replace a routine's progress note: where its runs stand and what is left, for the next run to pick up from. Send the whole note; it holds at most 2,000 tokens, so keep a position, not a list of everything done. An empty content clears it.","inputSchema":{"type":"object","properties":{"id":id,"content":{"type":"string"}},"required":["id","content"]}}),
         json!({"name":"read_progress","description":"Read a routine's progress note. A run's own prompt already carries it.","inputSchema":{"type":"object","properties":{"id":id},"required":["id"]}}),
-        json!({"name":"follow_up","description":"Get one turn in your own chat with the user later, to look at something again: minutes from now (1 to 43200, 30 days) and a note saying what to check and why, written to make sense with nothing else to go on. For what won't tell you when it changes (the user asked you to check back, something outside Codync), not for a task you started: its report comes to you by itself and the watchdog wakes you if it loops, keeps failing or stalls between tool calls. It happens once. When it is due you get one turn in that chat that opens with the note: tell the user what they need to know, or reply exactly (pass) when there is nothing yet, and set another to keep watching. Never tell the user you will check back without setting one. Returns its id and atLocal, the time on this computer's clock.","inputSchema":{"type":"object","properties":{"minutes":{"type":"integer","minimum":1,"maximum":43200},"note":{"type":"string"}},"required":["minutes","note"]}}),
+        json!({"name":"follow_up","description":"Get one turn later in the chat or conversation you are in, to look at something again: minutes from now (1 to 43200, 30 days) and a note saying what to check and why, written to make sense with nothing else to go on. For what won't tell you when it changes (the user asked you to check back, something outside Codync), not for a task you started: its report comes to you by itself, and one that loops, keeps failing or stalls between tool calls is looked at in its thread's conversation (you hear when something was done or needs you). It happens once. When it is due you get one turn in that chat that opens with the note: tell the user what they need to know, or reply exactly (pass) when there is nothing yet, and set another to keep watching. Never tell the user you will check back without setting one. Returns its id and atLocal, the time on this computer's clock.","inputSchema":{"type":"object","properties":{"minutes":{"type":"integer","minimum":1,"maximum":43200},"note":{"type":"string"}},"required":["minutes","note"]}}),
         json!({"name":"cancel_follow_up","description":"Drop a follow-up that hasn't happened yet.","inputSchema":{"type":"object","properties":{"id":id},"required":["id"]}}),
     ];
     tools.push(json!({"name":"save_routine","description":"Create or replace a routine. Omit id to create; include id to update. triggers is an OR list: interval {type:interval,seconds}; once {type:once,at:Unix milliseconds}; cron {type:cron,expression:five cron fields,timeZone:IANA zone}; webhook {type:webhook}; event {type:event,source:slack/github/origin/microsoftTeams/linear/sentry/pagerduty/email,event:event name or *,filters:field-to-value map}. For recurring clock schedules, minute and hour frequencies included, always use cron with an explicit IANA timezone, not interval; interval only where elapsed-duration semantics were asked for, and keep existing intervals when editing other fields (minimum one second). Cron steps reset within their field: */7 minutes is not an exact seven minutes across hours. Use once for a single dated run, never a yearly cron. Events require a configured webhook sender (routine_webhook). A run works locally in a session of its own while the host runs and is awake; its result appears in your chat with the user, and (pass) stays silent. Each run starts fresh: its prompt opens with the routine's progress note and says how to replace it (save_progress). A run that fails before using a tool that changes anything is retried 1, 5 and 15 minutes later; one that already acted is left for the user to retry from its failure notice.","inputSchema":{"type":"object","properties":{"id":id,"name":{"type":"string"},"instruction":{"type":"string"},"enabled":{"type":"boolean"},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":86400},"folder":{"type":"string","description":"Full path of an existing folder its runs work in, each in a thread of its own; empty for your own folder. Omit to keep it."},"triggers":{"type":"array","items":{"type":"object"}}},"required":["name","instruction","triggers"]}}));

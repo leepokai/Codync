@@ -1,7 +1,7 @@
 //! Track Registry package releases without interrupting running connectors.
 
 use super::{Connector, connectors, install::package_reference, registry::registry_server, update_connectors};
-use crate::{LockExt, hub::Hub, store::Store};
+use crate::{hub::Hub, store::Store};
 use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 use std::{collections::HashMap, sync::Arc, time::Duration};
@@ -15,8 +15,8 @@ pub async fn automatic_loop(hub: Arc<Hub>) {
     let mut tracker = Tracker::default();
     loop {
         // Clients and bot sessions unlock the vault when needed. Background
-        // updates must not cause an unsolicited keychain prompt at login (a cloud computer's keeper prompts nobody).
-        if (hub.store.secret_key.locked().is_some() || crate::remote::managed::is_managed(&hub.store))
+        // updates must not cause an unsolicited keychain prompt at login.
+        if super::vault::is_open(&hub.store)
             && let Err(error) = tracker.refresh_due(&hub.store, Instant::now(), registry_server).await
         {
             tracing::warn!(error = format!("{error:#}"), "connector update check failed");
@@ -151,7 +151,7 @@ fn replacement(c: &Connector, server: &Value) -> Result<Option<Replacement>> {
                 continue;
             }
             if matched.is_some() {
-                bail!("Registry package selection is ambiguous; keeping installed version");
+                bail!("registry package selection is ambiguous; keeping installed version");
             }
             let reference = package_reference(p)?;
             let (_, new_version) =
@@ -161,7 +161,7 @@ fn replacement(c: &Connector, server: &Value) -> Result<Option<Replacement>> {
             if let (Ok(old), Ok(new)) = (parse(old_version), parse(new_version))
                 && new < old
             {
-                bail!("Registry returned an older package version; keeping installed version");
+                bail!("registry returned an older package version; keeping installed version");
             }
             matched = Some(Replacement { index, reference });
         }
@@ -174,7 +174,7 @@ fn apply_latest(store: &Store, before: &Connector, server: &Value) -> Result<boo
         return Ok(false);
     }
     if server["name"].as_str() != before.registry_name.as_deref() {
-        bail!("Registry returned a different server");
+        bail!("registry returned a different server");
     }
     let Some(change) = replacement(before, server)? else { return Ok(false) };
     if before.args[change.index] == change.reference {

@@ -33,7 +33,7 @@ class CodyncHost < Formula
 
   def install
     bin.install "codync-host"
-    # Linux: the Remote screen helper (needs the system's GStreamer and xdg-desktop-portal).
+    # Linux: the Remote screen helper. Optional: it needs the system's GStreamer, and the host does without it.
     bin.install "codync-screen" if OS.linux?
     # Linux: the computer-use driver bots act through (MIT, cua-driver.LICENSE).
     bin.install "cua-driver" if OS.linux?
@@ -44,6 +44,8 @@ class CodyncHost < Formula
       Start the host in the background and pair your phone:
         codync-host install
         codync-host pair
+      On Linux, Remote screen is optional: it needs the system's GStreamer 1.20 or newer, and the
+      Computers page in the app names what is missing.
     EOS
   end
 

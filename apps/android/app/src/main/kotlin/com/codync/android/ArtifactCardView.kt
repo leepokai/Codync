@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,7 +25,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.LinkState
@@ -46,24 +44,25 @@ import com.kyant.shapes.RoundedRectangle
     val html = artifacts.html[card.id]?.text
     // The artifact crashed its renderer: the card keeps its footer.
     var gone by remember(card.id) { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(Palette.bubbleAgent)) {
+    Column(modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent)) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(PREVIEW_HEIGHT).clipToBounds(), contentAlignment = Alignment.Center) {
             when {
                 gone -> Unit
-                html != null -> ArtifactWebView(card.id, html, interactive = false, gone = { gone = true },
+                html != null -> ArtifactWebView(card.id, html, gone = { gone = true },
+                    // text-fit-ok: the page as wide as it is made, drawn small
                     Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
                         .requiredSize(maxWidth / PREVIEW_SCALE, PREVIEW_HEIGHT / PREVIEW_SCALE)
                         .graphicsLayer { scaleX = PREVIEW_SCALE; scaleY = PREVIEW_SCALE; transformOrigin = TransformOrigin(0f, 0f) })
                 card.id !in artifacts.failures -> Spinner(16.dp)
             }
             // The fade, and a cover that keeps touches off the artifact: they open the card or its menu.
-            Box(Modifier.matchParentSize().pointerInput(Unit) {}
+            Box(Modifier.matchParentSize().keepsTaps()
                 .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Palette.bubbleAgent)))
         }
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = Space.s14, end = Space.s14, bottom = Space.s12), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
             Symbol("chart.bar.doc.horizontal", size = 22.dp, tint = Palette.secondary)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Text(artifacts.title(card), style = Type.subheadline.semibold, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(tr("Artifact"), style = Type.caption2, color = Palette.secondary)
             }

@@ -74,7 +74,12 @@ def prompt(request, stop):
                 "sessionUpdate": "tool_call", "toolCallId": "act", "title": "Send the report",
                 "kind": "edit", "status": "completed"}}})
         log("failed", sid, text)
-        send({"id": request["id"], "error": {"code": -32000, "message": "transient fixture failure"}})
+        # Not ACP's -32000, which says the agent needs a sign-in.
+        send({"id": request["id"], "error": {"code": -32603, "message": "transient fixture failure"}})
+        return
+    if "SIGNED_OUT" in text and not pathlib.Path("signed-in").exists():
+        log("signed_out", sid, text)
+        send({"id": request["id"], "error": {"code": -32000, "message": "Authentication required"}})
         return
     saved = re.search(r"SAVE_PROGRESS\[([^]]+)\]", text)
     routine = re.search(r"save_progress with id (\S+) and", text)
@@ -172,7 +177,7 @@ def verify_routine_tools():
         assert len(listed) == 1 and listed[0]["name"] == "Edited through MCP"
         # A routine that isn't this bot's doesn't run: the error says to ask its bot.
         foreign = rpc("tools/call", {"name": "run_routine", "arguments": {"id": "another-bots-routine"}})
-        assert foreign.get("isError") and "message_bot" in foreign["content"][0]["text"], foreign
+        assert foreign.get("isError") and "send_message" in foreign["content"][0]["text"], foreign
         # A progress note is replaced whole; one with planted text is refused and the saved one stays.
         assert call("read_progress", {"id": identifier_value})["progress"] is None
         call("save_progress", {"id": identifier_value, "content": "Handled up to #40"})

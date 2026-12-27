@@ -66,6 +66,7 @@ for kept in ("web/public/screens/a.webp", "marketing/app-store-screenshots/publi
              "apps/desktop/src/renderer/assets/gmail.png", "host/crates/agent/assets/icon.png",
              "apps/android/app/src/main/res/drawable/a.webp", "apps/ios/Kit/Sources/CodyncUI/Resources/a.mp4"):
     assert media(kept) == [], kept
+assert media("docs/screenshots/new.webm") and media("marketing/app-store-screenshots/shot.png")
 assert media("docs/screenshots/old.png", "modified") == [] and media("docs/screenshots/old.png", "removed") == []
 
 # A UI change shows a screenshot, unless its item says N/A.
@@ -79,6 +80,9 @@ for picture in ("![after](https://github.com/user-attachments/assets/0a1b)", '<i
     assert mod.screenshot_problems(ticked + "\n" + picture, view) == [], picture
 na = ticked.replace("- [x] UI change", "- [x] UI change N/A: refactor, nothing visible changes", 1)
 assert mod.screenshot_problems(na, view) == [], "N/A on the UI item passes"
+failed_upload = ticked.replace("- [x] UI change", "- [x] UI change Screenshot N/A: can't upload: gh has no --attach here", 1)
+assert mod.screenshot_problems(failed_upload, view) == [], "a picture that can't be uploaded, with its reason, passes"
+assert "--attach" in missing[0] and "can't upload" in missing[0], "the error says how to upload and what to write if it fails"
 assert mod.screenshot_problems(ticked.replace("### Notes", "### Notes\n<!-- ![x](y.png) -->"), view), "a commented-out image doesn't count"
 for code in ("`![x](https://example.com/a.png)`", "```\n![x](https://example.com/a.png)\n```",
              "~~~md\n<img src=\"a.png\">\n~~~"):

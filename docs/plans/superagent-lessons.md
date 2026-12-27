@@ -1,3 +1,7 @@
+---
+description: Read when you ask which ideas from DeepSeek's Super-agent Codync took, left out or took back, and why.
+---
+
 # Learning from DeepSeek's Super-agent
 
 Status: built on `dev` (2026-11-30), except [§2](#2-the-chat-hands-work-on), which the [spike](#spike) left unbuilt, and §4, built and then reverted. Sources: DeepSeek Harness, "Exploring Super-agent
@@ -22,6 +26,16 @@ A sixth came from the same idea (the Router and the Workers needn't be one model
 
 Not taken (yet): event triggers from outside sources (GitHub, email) with code-then-model filtering, acting in
 advance, and moving the agent loop off the user's computer.
+
+## Contents
+
+- [1. Watchdog](#1-watchdog)
+- [2. The chat hands work on](#2-the-chat-hands-work-on)
+- [3. `tell_thread`](#3-tell_thread)
+- [4. Seats](#4-seats)
+- [5. `recall_task`](#5-recall_task)
+- [6. Thread settings](#6-thread-settings)
+- [Spike](#spike)
 
 ## 1. Watchdog
 

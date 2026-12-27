@@ -1,5 +1,6 @@
 import AVFoundation
 import CodyncKit
+import CodyncSpeech
 import Foundation
 import Observation
 import os
@@ -66,11 +67,6 @@ final class CloudSpeechEngine: VoiceEngine {
     /// invent words for noise).
     private static let minVoicedBytes = MicTap.bytesPerSecond * 4 / 10
 
-    private var endOfUtterance: TimeInterval {
-        let seconds = UserDefaults.standard.double(forKey: OnDeviceEngine.pauseKey)
-        return seconds > 0 ? seconds : 1.5
-    }
-
     init(provider: VoiceProvider, speech: Speech) {
         self.provider = provider
         self.speech = speech
@@ -97,16 +93,10 @@ final class CloudSpeechEngine: VoiceEngine {
         })
     }
 
-    /// Taps the microphone in its current format and starts the engine.
     private func runMic() throws {
-        let input = engine.inputNode
-        input.removeTap(onBus: 0)
-        let format = try MicTap.format(of: input)
-        input.installTap(onBus: 0, bufferSize: 2048, format: format, block: MicTap.pcm16k(from: format) { [weak self] pcm, level in
+        try PhoneMicrophone.start(on: engine) { [weak self] pcm, level in
             Task { @MainActor in self?.heard(pcm, level: level) }
-        })
-        engine.prepare()
-        try engine.start()
+        }
     }
 
     /// Back from an interruption (it ended, or the user tapped the call's line): listening once the microphone
@@ -179,7 +169,7 @@ final class CloudSpeechEngine: VoiceEngine {
         }
         if speaking {
             utterance.append(pcm)
-            let paused = quietSince.map { Date.now.timeIntervalSince($0) >= endOfUtterance } ?? false
+            let paused = quietSince.map { Date.now.timeIntervalSince($0) >= OnDeviceEngine.pause } ?? false
             if paused || utterance.count >= Self.maxBytes { submit() }
         } else {
             preroll.append(pcm)

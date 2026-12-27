@@ -4,7 +4,6 @@
 
 use super::tasks::{self, FolderKind, Setup, Source, Status, Task};
 use super::{Failure, MAX_BRIEF, MAX_TITLE, NOT_STARTED, dispatch, end, ended, prompts};
-use crate::agent::bot::Cmd;
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
@@ -25,7 +24,8 @@ pub fn source_of(store: &Store, cfg: &BotConfig) -> Source {
 
 /// The ceiling thread `cfg`'s turns are held to: an outside app's works at the level it was given, kept on its task
 /// across restarts (`Allow` for anything else). Auto only where the OS sandbox holds its agent
-/// (`sandbox::Profile::AppThread`): elsewhere its turns run at Ask, where the user approves each of its requests.
+/// (`sandbox::app_thread`) or the user let its bot's app threads run outside it: elsewhere its turns run at Ask, where
+/// the user approves each of its requests.
 pub fn access_of(hub: &Hub, cfg: &BotConfig) -> Access {
     ceiling_of(hub, cfg).0
 }
@@ -35,17 +35,11 @@ pub fn ceiling_of(hub: &Hub, cfg: &BotConfig) -> (Access, bool) {
     let Some(by) = super::external::of_thread(&hub.store, cfg) else { return (Access::Allow, false) };
     let given = by.level.ceiling();
     if given != Access::Auto {
-        // Only Auto depends on the sandbox: the folder and agent checks behind the profile are skipped.
+        // Only Auto depends on the sandbox: the folder and agent checks behind it are skipped.
         return (given, false);
     }
-    // Auto is below Allow: the thread is held.
-    let ceiling = unsandboxed(given, crate::sandbox::Profile::with_app(&hub.store, cfg, true));
-    (ceiling, ceiling != given)
-}
-
-/// `ceiling`, held to Ask when the thread's agent runs outside the OS sandbox (`profile` Off).
-fn unsandboxed(ceiling: Access, profile: crate::sandbox::Profile) -> Access {
-    if ceiling == Access::Auto && profile == crate::sandbox::Profile::Off { Access::Ask } else { ceiling }
+    let unheld = crate::sandbox::app_thread(&hub.store, cfg).is_some_and(|app| app.unheld);
+    (if unheld { Access::Ask } else { given }, unheld)
 }
 
 /// `work_added` for a task that came from `source`.
@@ -127,6 +121,13 @@ pub(super) fn add_thread_by(
         ensure!(!cfg.plain || setup.backend.is_some(), "a thread without a bot names its agent");
         let full = |cwd: &str| std::path::Path::new(cwd).is_absolute();
         ensure!(setup.cwd.as_deref().is_none_or(full), "a thread's folder is a full path");
+        if let Some(remote) = setup.remote.as_mut() {
+            crate::remote_work::folder::check(hub, &cfg.id, remote)?;
+            // A worktree asked for is made there; the thread runs in the bot's folder here.
+            remote.worktree = setup.place == Some(super::worktree::PlaceChoice::Worktree);
+            remote.made = None;
+            setup.place = Some(super::worktree::PlaceChoice::Here);
+        }
         setup.model.as_ref().map_or(Ok(()), tasks::Model::check)?;
         if let Some(workflow) = &setup.workflow {
             ensure!(crate::workflows::exists(&hub.store, workflow)?, "unknown workflow");
@@ -198,10 +199,11 @@ pub fn routines_changed(hub: &Arc<Hub>, bot: &str) {
 }
 
 /// Whether what a waiting `task` came from no longer wants it: its run was cancelled (the routine paused or
-/// deleted).
+/// deleted). Never one that goes on in its thread: its run began.
 pub(super) fn withdrawn(hub: &Hub, task: &Task) -> bool {
     match &task.source {
         Source::Bot | Source::User => false,
+        Source::Routine { .. } if task.waits_in_thread() => false,
         Source::Routine { run, .. } => !hub.routines.waits(run),
     }
 }
@@ -216,9 +218,10 @@ pub(super) enum Begin {
 }
 
 /// Whether waiting `task` can't start now, whatever seats are free: the host is stopping (a routine run stays queued
-/// for the next start), or a run of its routine is under way.
+/// for the next start), or a run of its routine is under way that isn't its own.
 pub(super) fn held(hub: &Hub, task: &Task) -> bool {
-    matches!(&task.source, Source::Routine { run, .. } if hub.routines.stopping() || hub.routines.waits_its_turn(run))
+    let behind = |run: &str| !task.waits_in_thread() && hub.routines.waits_its_turn(run);
+    matches!(&task.source, Source::Routine { run, .. } if hub.routines.stopping() || behind(run))
 }
 
 /// A thread is about to take `task`: its source is told, and a routine run gets its prompt and its line in the chat.
@@ -260,12 +263,12 @@ pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
             Ok(Some(task)) => {
                 ended(&hub, &bot, &task);
                 // Its turn's end clears the thread away.
-                let _ = hub.send_cmd(&thread, Cmd::Stop);
+                let _ = hub.stop_bot(&thread);
                 dispatch(&hub, &bot);
             }
             // It ended in time.
             Ok(None) => {}
-            Err(error) => host_error!(&hub, "couldn't end a run past its limit", thread, error = format!("{error:#}")),
+            Err(error) => host_error!(&hub, "couldn't end a run past its limit", error: &error, thread),
         }
     });
 }
@@ -274,8 +277,10 @@ pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
 /// may be on a task that followed the run by now, or on the run reopened by a message since (`restarted`), which the
 /// limit isn't for.
 fn time_out(tasks: &mut [Task], task: &str, thread: &str) -> Option<Task> {
-    let works = tasks.iter().any(|i| i.id == task && i.status == Status::Working && !i.restarted);
-    works.then(|| end(tasks, thread, super::Outcome::timed_out())).flatten()
+    let run = tasks.iter_mut().find(|i| i.id == task && i.under_way() && !i.restarted)?;
+    // Also while it waits for a place to go on in.
+    (run.status, run.paused) = (Status::Working, false);
+    end(tasks, thread, super::Outcome::timed_out())
 }
 
 /// Thread `cfg` resumes the turn a host restart cut off: a routine run's time limit counts again from here.
@@ -298,7 +303,7 @@ pub(super) fn deliver(hub: &Hub, bot: &str, task: &Task) -> bool {
     match &task.source {
         Source::Bot | Source::User => true,
         Source::Routine { run, .. } => routine_result(hub, bot, task, run)
-            .inspect_err(|error| host_error!(hub, "couldn't save a run's result", run, error = format!("{error:#}")))
+            .inspect_err(|error| host_error!(hub, "couldn't save a run's result", error: &error, run))
             .is_ok(),
     }
 }
@@ -323,7 +328,7 @@ fn routine_result(hub: &Hub, bot: &str, task: &Task, run: &str) -> Result<()> {
         (_, Some(Failure::Start), Some(Err(why))) => {
             (Run::Failed, Some(routines::could_not_start(why.strip_prefix(NOT_STARTED).unwrap_or(why))), None)
         }
-        (_, _, Some(Err(why))) => (Run::Failed, Some(routines::did_not_finish(why)), None),
+        (_, _, Some(Err(why))) => (Run::Failed, Some(why.clone()), None),
     };
     if let Some(text) = &text {
         let line = hub.store.entry(&routines::notice_id(run));
@@ -359,7 +364,7 @@ pub(super) fn settle_runs(hub: &Arc<Hub>) {
         let of_run = |task: &&Task| matches!(&task.source, Source::Routine { run: r, .. } if *r == run);
         let held = match tasks.iter().find(of_run) {
             Some(task) if waits => task.status == Status::Waiting,
-            Some(task) => task.status == Status::Working,
+            Some(task) => task.under_way(),
             None => false,
         };
         if held {
@@ -372,7 +377,7 @@ pub(super) fn settle_runs(hub: &Arc<Hub>) {
             hub.routines.complete(hub, &run, routines::Status::Interrupted, Some(super::CUT_OFF.into()), None, &ran)
         };
         if let Err(error) = settled {
-            host_error!(hub, "couldn't settle a routine run the box lost", run, error = format!("{error:#}"));
+            host_error!(hub, "couldn't settle a routine run the box lost", error: &error, run);
         }
     }
 }
@@ -381,16 +386,6 @@ pub(super) fn settle_runs(hub: &Arc<Hub>) {
 mod tests {
     use super::*;
     use crate::store::Store;
-
-    #[test]
-    fn auto_holds_only_where_the_sandbox_holds_the_agent() {
-        use crate::sandbox::Profile;
-        assert_eq!(unsandboxed(Access::Auto, Profile::Off), Access::Ask, "outside the sandbox: Ask");
-        assert_eq!(unsandboxed(Access::Auto, Profile::AppThread), Access::Auto);
-        assert_eq!(unsandboxed(Access::Auto, Profile::PlanReadOnly), Access::Auto, "a plan thread is held too");
-        assert_eq!(unsandboxed(Access::Ask, Profile::Off), Access::Ask);
-        assert_eq!(unsandboxed(Access::Allow, Profile::Off), Access::Allow, "Allow has no ceiling");
-    }
 
     #[test]
     fn a_rows_title_is_the_first_line_cut_to_a_titles_length() {
@@ -415,6 +410,11 @@ mod tests {
         let mut early = [task("a", "done", run.clone()), task("b", "working", json!({"kind": "bot"}))];
         assert!(time_out(&mut early, "a", "t1").is_none());
         assert_eq!(early[1].status, Status::Working);
+
+        // It waits for a place to go on in, which it gave up while it waited for an answer.
+        let mut paused = [Task { paused: true, ..task("a", "waiting", run.clone()) }];
+        let ended = time_out(&mut paused, "a", "t1").expect("the run ends");
+        assert_eq!((ended.status, ended.failure), (Status::Failed, Some(Failure::TimedOut)));
 
         // It finished in time and a message reopened it: the first round's limit doesn't end the follow-up.
         let mut reopened = [Task { restarted: true, ..task("a", "working", run) }];

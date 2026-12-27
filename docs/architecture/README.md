@@ -1,0 +1,17 @@
+---
+description: Read to find the page on how a part of Codync is built and which part owns what.
+---
+# Architecture
+
+| When you | Read |
+|---|---|
+| Want the whole picture: clients, host, cloud, who owns which data | [Overview](overview.md) |
+| Look for a module, or for where a file belongs | [File structure](file-structure.md) |
+| Need how a bot's chat, threads, event box, seats, locks and reports fit together | [Conversation runtime](conversation-runtime.md#bots-threads-and-work), then [work](../features/work.md) |
+| Add or change text the host puts in an agent's prompt (notes, briefs, reports, tags) | [Prompt format](prompt-format.md) |
+| Need where Codync's instructions and tools reach the model: prompt cache, warm patches, rebase | [Agent prompt and cache](agent-prompt-and-cache.md) |
+| Change how Claude Code or Codex is driven (stream-json, app-server, Codync's own ACP adapter) | [Native adapters](native-adapters.md) |
+| Change how an agent process survives a host restart | [Agent shim](agent-shim.md) |
+| Change what an outside app, a thread or another bot may make a bot do, and at which level | [Permissions](permissions.md) |
+| Change who may reach a computer (sign-in, accounts, pairing) | [Connections and accounts](connections.md) |
+| Work on the desktop app (Electron: macOS, Linux, Windows) | [Desktop app](desktop-app.md), [desktop styles](../guides/desktop-styles.md) |

@@ -269,6 +269,7 @@ async fn handshake(
         Ok(Some(v)) => v,
         Ok(None) => return None,
         Err(_) => {
+            // interface-text-ok: why a connection closed, for the log
             let _ = out.send(Out::Close(close::TIMEOUT, "no hello")).await;
             return None;
         }

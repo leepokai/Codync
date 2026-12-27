@@ -43,6 +43,12 @@ test('known chrome becomes Chinese and everything else stays', () => {
   // The speech helper's message for Siri and Dictation off reaches the user translated.
   assert.match(translate('Siri and Dictation are off on this Mac. Turn on Dictation in System Settings → Keyboard, or pick OpenAI or Gemini for voice.', 'zh', false), /打开听写/)
   assert.equal(translate('Claude Code (not installed)', 'zh', false), 'Claude Code（未安装）')
+  assert.equal(translate('Pi (needs Node.js)', 'zh', false), 'Pi（需要 Node.js）')
+  assert.equal(translate("Antigravity (can't run yet)", 'zh', false), 'Antigravity（还不能运行）')
+  assert.equal(
+    translate('Pi is installed, but it needs Node.js to run in Codync. Add Node.js from Pi in Extensions.', 'zh', false),
+    'Pi 已安装，但需要 Node.js 才能在 Codync 中运行。请在“扩展”里的 Pi 添加 Node.js。',
+  )
   assert.equal(translate('Copy template', 'zh', false), '复制模板')
   assert.equal(translate('Siri and Dictation are disabled', 'zh', false), 'Siri 和听写已关闭')
   assert.equal(
@@ -72,7 +78,6 @@ test('known chrome becomes Chinese and everything else stays', () => {
   assert.equal(translate('Check for updates', 'zh', false), '检查更新')
   assert.equal(translate('Routine · News', 'zh', false), '例行任务 · News')
   assert.equal(translate('Routine · News', 'zh-Hant', 'en'), '例行任務 · News')
-  assert.equal(translate('Turn {turn}', 'zh', false), '第 {turn} 轮')
   assert.equal(translate('Tool', 'zh', false), '工具')
   assert.equal(translate('Tool', 'zh-Hant', 'en'), '工具')
   assert.equal(translate('Computer access is ready.', 'zh', false), '电脑访问已就绪。')
@@ -92,7 +97,6 @@ test('known chrome becomes Chinese and everything else stays', () => {
   assert.equal(translate('Fast mode', 'zh', false), '快速模式')
   assert.equal(translate('Use the computer', 'zh', false), '使用电脑')
   assert.equal(translate('{size} pt (Default)', 'zh', false), '{size} pt（默认）')
-  assert.equal(translate('Full conversation', 'zh', false), '完整对话')
   assert.equal(translate('Settings', 'zh', false), '设置')
   assert.equal(translate('Ask {name}', 'zh', false), '问 {name}')
   assert.equal(translate('Stopped.', 'zh', false), '已停止。')
@@ -275,11 +279,32 @@ test('host schedule sentences match their catalog templates', () => {
   assert.equal(translate('Every 30 minutes', 'it'), 'Ogni 30 minuti')
 })
 
-test('dates keep the system region when the app shows the system language', () => {
+test('a text of several lines is translated line by line, until a phrase of several takes what someone wrote', () => {
+  const hant = (text: string) => translate(text, 'zh-Hant')
+  assert.equal(hant('Name: Reviewer\nModel: Default\nInstructions:\nName: the user\nBe brief.'), '名稱：Reviewer\n模型：預設\n指令：\nName: the user\nBe brief.')
+  // What no phrase has stays, such as a program's own output.
+  assert.equal(hant("The agent failed: exit 1\nthread 'main' panicked"), "Agent 執行失敗：exit 1\nthread 'main' panicked")
+  assert.equal(hant('Routine · News\nSettings'), '例行任務 · News\n設定')
+  // A long text is an agent's: only its first lines are looked up.
+  const long = Array<string>(45).fill('Fallbacks removed').join('\n')
+  assert.deepEqual(hant(long).split('\n').map((line) => line === 'Fallbacks removed'), Array.from({ length: 45 }, (_, i) => i >= 40))
+})
+
+test('what fills a place of the app is translated too: a list item by item, and a reason inside a reason', () => {
+  const hant = (text: string) => translate(text, 'zh-Hant')
+  assert.equal(hant('Updated Reviewer: Name, Model, Instructions'), '已更新 Reviewer：名稱, 模型, 指令')
+  assert.equal(hant('Updated Reviewer: Name, Mika'), '已更新 Reviewer：Name, Mika')
+  assert.equal(
+    hant("Sandbox isn't available on this computer: this Linux kernel has no Landlock (it needs 5.13 or later, turned on), and bubblewrap isn't installed (`sudo apt install bubblewrap`)"),
+    '這臺電腦不能使用沙盒：這個 Linux 核心沒有 Landlock（需要 5.13 以上並已開啟），而且沒有安裝 bubblewrap（`sudo apt install bubblewrap`）',
+  )
+})
+
+test('dates keep the region and the clock of the system in whatever language the app shows', () => {
   assert.equal(intlLocale('system', 'en-GB'), 'en-GB')
   assert.equal(intlLocale('en', 'en-GB'), 'en-GB')
-  assert.equal(intlLocale('it', 'en-GB'), 'it')
-  assert.equal(intlLocale('zh', 'en-US'), 'zh-Hans')
-  assert.equal(intlLocale('en', 'nl-NL'), 'en')
-  assert.equal(intlLocale('system', 'pl-PL'), 'en')
+  assert.equal(intlLocale('it', 'en-GB'), 'it-GB-u-hc-h23')
+  assert.equal(intlLocale('zh', 'en-US'), 'zh-Hans-US-u-hc-h12')
+  assert.equal(intlLocale('en', 'nl-NL'), 'en-NL-u-hc-h23')
+  assert.equal(intlLocale('system', 'pl-PL'), 'en-PL-u-hc-h23')
 })

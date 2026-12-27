@@ -51,7 +51,7 @@ sleep/wake and terms below.
 | Docker Sandboxes | microVM per sandbox (Docker docs) | — | local product (macOS/Windows), not a cloud | — | — | — | — |
 
 Not covered first-hand: Tensorlake, Freestyle, Koyeb (no volumes in Asia), Northflank (Kata + Cloud
-Hypervisor or gVisor, exec API, CSA available), Beam, boxd.sh (a VM per task, persistent disk).
+Hypervisor or gVisor, exec API, CSA available), Beam.
 
 ## Cloudflare's own open-source takes (read 2026-10-24)
 
@@ -174,16 +174,21 @@ and a per-machine cost endpoint (`GET /v1/machines/{id}/usage`). What it took:
   with InstaBox, so the user is E2B's customer and the one it serves. Codync never makes E2B sandboxes on its own
   account for users.
 
+## boxd as the fourth BYOC provider
+
+[boxd](codync-cloud-providers/boxd.md), built 2026-12-25.
+
 ## Adding machines already in the provider account (built 2026-12-07)
 
 Every provider whose driver can list the account's machines (`Driver.list`) and run a command on a running one
-(`Driver.setup`) offers the ones the user already has, through the same routes and setup; today that is all three:
+(`Driver.setup`) offers the ones the user already has, through the same routes and setup; today that is all four:
 
 | Provider | List | Run the setup | What it takes |
 |---|---|---|---|
 | Boat | `GET /sandboxes` (the sandboxes the key reaches) | `POST /sandboxes/{id}/commands` (`bash -s` on stdin, as the sandbox user) | a key with the `exec` action that reaches the sandbox's environment: the key Codync's steps make has neither (it can't run commands, and only reaches `codync`), so with it the list shows only Codync's environment and adding one fails with what the key lacks |
 | InstaBox | `GET /v1/machines` | `POST /v1/machines/{id}/exec` | the usual key (`machines:write` includes exec) |
 | E2B | `GET /v2/sandboxes?state=running,paused` | envd `process.Process/Start` with the sandbox's token | the usual key |
+| boxd | `ListVms` | `Exec` | the usual key |
 
 A new provider gets the button by giving its driver both; one with neither a list nor a way to run a command stays
 create-only, and the apps don't show *Existing on {provider}* for it (the list comes back empty). `setsUpAtCreate`

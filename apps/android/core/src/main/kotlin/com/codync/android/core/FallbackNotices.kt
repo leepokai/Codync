@@ -39,3 +39,13 @@ val Entry.modelFallback: ModelFallbackNotice? get() {
     return ModelFallbackNotice(text("agent").orEmpty(), text("from") ?: return null, text("to") ?: return null,
         (fields["resetsAt"] as? JsonPrimitive)?.longOrNull)
 }
+
+/** Old notices without the two display names keep the host sentence, including any login and model. */
+fun JsonObject.switchNote(translate: (String) -> String, clock: (Long) -> String): String? {
+    fun field(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+    if (field("fromName") == null || field("toName") == null) return null
+    val label = translate(field("label") ?: return null)
+    if (this["back"] == JsonPrimitive(true) || field("reason") != "usageLimit") return label
+    val reset = (this["resetsAt"] as? JsonPrimitive)?.longOrNull ?: return label
+    return label + " · " + fill(translate("Resets {time}"), mapOf("time" to clock(reset)))
+}

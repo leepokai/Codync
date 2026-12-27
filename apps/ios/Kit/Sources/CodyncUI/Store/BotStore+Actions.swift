@@ -65,14 +65,14 @@ extension BotStore {
     /// `perform` for a caller that waits: whether the computer took it. A refusal runs `undo`, taking
     /// back what the action already showed, before it reaches the dialog.
     @discardableResult
-    private func attempt(replay: Bool = false, undo: @MainActor () -> Void = {},
+    private func attempt(replay: Bool = false, undo: @MainActor () -> Void = {}, refused: ((String) -> Void)? = nil,
                          _ op: @MainActor (HostClient) async throws -> Void) async -> Bool {
         do {
             try await withLink(replay: replay, op)
             return true
         } catch {
             undo()
-            lastError = error.localizedDescription
+            if let refused { refused(error.localizedDescription) } else { lastError = error.localizedDescription }
             return false
         }
     }
@@ -180,8 +180,8 @@ extension BotStore {
         }
     }
 
-    /// Sends a queued message now: into the bot's running turn when its agent can take it, else as its next turn. It
-    /// leaves the queue once the computer says so.
+    /// Sends a queued message now, or the answer a choice card waits with: into the bot's running turn when its agent can
+    /// take it, else as its next turn. It leaves the queue, or its card says so no more, once the computer says so.
     /// `thread`: the task's thread the message waits in, not a chat.
     public func steer(_ entry: Entry, in thread: WorkThread? = nil) {
         answer(entry, "steer") { try await $0.steer(botId: thread?.botId ?? entry.botId, entryId: entry.id, taskId: thread?.taskId) }
@@ -336,10 +336,24 @@ extension BotStore {
 
     /// Makes `bot` the lead, in place of the one before; a refusal gives the star back.
     public func setLead(_ bot: Bot) {
-        let before = bots.values.first(where: \.lead)?.id
+        showLead(bot.id) { try await $0.setLead(bot.id) }
+    }
+
+    /// Takes the role from `bot`, leaving the computer without a lead; a refusal gives the star back. A lead another app
+    /// picked meanwhile keeps its star, as on the host.
+    public func removeLead(_ bot: Bot) {
+        showLead(leadID == bot.id ? nil : leadID) { try await $0.removeLead(bot.id) }
+    }
+
+    private var leadID: String? { bots.values.first(where: \.lead)?.id }
+
+    /// Shows `lead` with the star at once while the host is told; a refusal shows the one before again, unless another
+    /// app's pick came in since.
+    private func showLead(_ lead: String?, _ tell: @escaping @MainActor (HostClient) async throws -> Void) {
+        let before = leadID
         let show = { (lead: String?) in for id in self.bots.keys { self.bots[id]?.lead = id == lead } }
-        show(bot.id)
-        Task { await attempt(replay: true, undo: { show(before) }) { try await $0.setLead(bot.id) } }
+        show(lead)
+        Task { await attempt(replay: true, undo: { if self.leadID == lead { show(before) } }, tell) }
     }
 
     /// Turns the bot's use of its default project's agent settings on or off from its settings; a refusal turns the
@@ -354,10 +368,40 @@ extension BotStore {
         }
     }
 
+    /// Saves a change to the bot's Sandbox setting at once; a refusal puts it back and says why.
+    /// One change at a time: each list goes out whole, so a second one made of a list still being saved would undo or
+    /// repeat the first. `onRefused` shows the reason itself, in place of the app's notice.
+    public func setBotSandbox(_ bot: Bot, _ change: SandboxChange, onRefused: ((String) -> Void)? = nil) {
+        guard sandboxSaving.insert(bot.id).inserted else { return }
+        let before = bots[bot.id]?.sandbox
+        if let before { bots[bot.id]?.sandbox = before.whileSaving(change) }
+        Task {
+            defer { sandboxSaving.remove(bot.id) }
+            await attempt(replay: true, undo: { self.bots[bot.id]?.sandbox = before }, refused: onRefused) {
+                self.putHostBot(try await $0.setBotSandbox(bot.id, change))
+            }
+        }
+    }
+
+    /// Reads the bot's sandbox again: the agent's own settings change without the host knowing.
+    func refreshBotSandbox(_ bot: Bot) async {
+        await attempt(replay: true) {
+            let sandbox = try await $0.botSandbox(bot.id)
+            self.bots[bot.id]?.sandbox = sandbox
+        }
+    }
+
     /// Answers the chat's project settings offer `entry`, which shows its spinner meanwhile.
     public func answerProjectSettings(_ entry: Entry, on: Bool) {
         answer(entry, on ? "on" : "off") {
             self.putHostBot(try await $0.setProjectSettings(entry.botId, on: on, via: "offer"))
+        }
+    }
+
+    /// Answers the folder trust card `entry`, which shows its spinner meanwhile.
+    public func answerFolderTrust(_ entry: Entry, trust: Bool) {
+        answer(entry, trust ? "trust" : "decline") {
+            self.upsert(try await $0.answerFolderTrust(entry.id, trust: trust))
         }
     }
 
@@ -482,7 +526,8 @@ extension BotStore {
         hello?.threadKeepDays = days
         Task {
             await attempt(replay: true, undo: { self.hello?.threadKeepDays = before }) {
-                self.hello?.threadKeepDays = try await $0.setThreadKeepDays(days)
+                let kept = try await $0.setThreadKeepDays(days)
+                self.hello?.threadKeepDays = kept
             }
             resetOlderThreads()
         }
@@ -495,7 +540,12 @@ extension BotStore {
 
     /// The user's name for this computer, empty for its hostname.
     public func setComputerName(_ name: String) {
-        Task { await attempt { self.hello?.name = try await $0.setComputerName(name) } }
+        Task {
+            await attempt {
+                let kept = try await $0.setComputerName(name)
+                self.hello?.name = kept
+            }
+        }
     }
 
     // MARK: sections
@@ -552,7 +602,7 @@ extension BotStore {
                 // Entries that arrived meanwhile go on top of what was kept.
                 let arrived = entries[id] ?? []
                 entries[id] = kept
-                for entry in arrived { upsert(entry) }
+                upsert(arrived, of: id)
             }) { try await $0.deleteBot(id) }
         }
     }
@@ -762,7 +812,7 @@ extension BotStore {
         let first = chat(botId).first { $0.seq > 0 && $0.seq != Int64.max }?.seq ?? Int64.max
         guard let older = try? await client.history(botId: botId, beforeSeq: first, limit: 100) else { return false }
         if older.count < 100 { historyComplete.insert(botId) }
-        for e in older { upsert(e) }
+        upsert(older, of: botId)
         return !older.isEmpty
     }
 }

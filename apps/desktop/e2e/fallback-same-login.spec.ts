@@ -46,6 +46,28 @@ test("+ offers the bot's own login again on another model, and both steps stay",
   }
 })
 
+// The bot runs its login's default model, so the list of a fallback on that login can't offer it again.
+test("a model another step of the login runs is dimmed in a fallback's list", async () => {
+  const { browser, page } = await attach()
+  const name = `Fallback taken model e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
+      name, backend: 'kimi', connectors: [], skills: [], notify: false, fallbacks: [{ backend: 'kimi', model: 'small', modelOptions: {} }],
+    })
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const panel = await openDetails(page, 'Settings')
+    await panel.locator('.fallback-row .model-picker-field').click()
+    const taken = page.locator('.model-picker-row', { hasText: 'Default' })
+    await expect(taken).toHaveAttribute('title', 'Already in this list')
+    await expect(taken).toHaveCSS('opacity', '0.45')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
 // A model's own limit moves the bot to the next model on the same login: that row reads In use and the banner names both models.
 // On Factory Droid, a login no other spec rests: a rest is the login's, not the bot's (fallback-banner signs Kimi Code out).
 test('a model limit moves to the next model on the same login, In use and named by model', async () => {
@@ -68,6 +90,9 @@ test('a model limit moves to the next model on the same login, In use and named 
     await expect.poll(async () => (await current()).agentStep?.step ?? null, { timeout: 30_000 }).toBe(1)
 
     await page.locator('.roster-row', { hasText: name }).click()
+    const divider = page.getByRole('log', { name: 'Messages' }).locator('.switch-divider')
+    await expect(divider).toContainText(/Factory Droid · big.*Factory Droid · small.*Usage limit · Resets/)
+    await expect(divider.locator('.switch-side')).toHaveCount(2)
     const panel = await openDetails(page, 'Settings')
     await expect(panel.getByText(/^Using Factory Droid · small: Factory Droid · big reached its usage limit/)).toBeVisible()
     const rows = panel.locator('.fallback-number').locator('..')

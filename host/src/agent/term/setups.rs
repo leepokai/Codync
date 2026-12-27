@@ -79,6 +79,8 @@ impl Outcome {
 #[derive(Clone, Debug)]
 pub struct Finished {
     backend: String,
+    /// The login profile a sign-in was for (none: the computer's own login).
+    profile: Option<String>,
     step: Step,
     mode: LoginMode,
     pub(super) outcome: Outcome,
@@ -128,7 +130,7 @@ impl Terms {
             Outcome::Failed
         };
         let (backend, step, mode) = (term.key.agent.clone(), term.key.step, term.key.mode);
-        let _ = self.finished.send(Finished { backend, step, mode, outcome });
+        let _ = self.finished.send(Finished { backend, profile: term.key.profile.clone(), step, mode, outcome });
         if term.is_setup() {
             self.emit_setups();
         }
@@ -150,6 +152,9 @@ pub fn start(hub: &Arc<Hub>) {
                         && let Err(e) = crate::agent::refresh_search_path(&hub).await
                     {
                         tracing::warn!(error = format!("{e:#}"), "couldn't read the PATH again after an install");
+                    }
+                    if f.step == Step::Login && f.outcome == Outcome::Done {
+                        crate::agent::fallback::given_keys(&hub, &f.backend, f.profile.as_deref());
                     }
                     let mut props = serde_json::Map::new();
                     props.insert("step".into(), json!(f.step));

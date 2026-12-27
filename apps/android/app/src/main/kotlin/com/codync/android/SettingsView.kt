@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +25,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.*
@@ -41,7 +39,7 @@ import com.codync.android.design.*
     val uri = LocalUriHandler.current
     var confirmStartOver by remember { mutableStateOf(false) }
     var aboutAnalytics by remember { mutableStateOf(false) }
-    CardForm(Modifier.background(Palette.background).statusBarsPadding(), PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = bottomInset)) {
+    CardForm(Modifier.background(Palette.background).statusBarsPadding(), PaddingValues(start = Space.s20, top = Space.s12, end = Space.s20, bottom = bottomInset)) {
         Text(tr("Settings"), Modifier.semantics { heading() }, style = Type.largeTitle.bold, color = Palette.text)
         CardSection {
             row { RowLabel("Show status", "rectangle.stack.fill", chevron = true, modifier = Modifier.plainButton(action = status)) }
@@ -71,10 +69,8 @@ import com.codync.android.design.*
         CardSection(footer = "Which features you use, never your messages, code or files. Helps us spot bugs sooner and make Codync better for you.") {
             row {
                 val analyticsLabel = tr("Share usage analytics")
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(analyticsLabel, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton("About usage analytics", "info.circle") { aboutAnalytics = true }
-                    Box(Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+                    LabelWithInfo(analyticsLabel, "About usage analytics") { aboutAnalytics = true }
                     CodyncSwitch(Analytics.enabled, Analytics::setEnabled, Modifier.width(34.dp)
                         .semantics { contentDescription = analyticsLabel }) {}
                 }
@@ -94,7 +90,7 @@ import com.codync.android.design.*
         CardSection {
             row {
                 Row(Modifier.fillMaxWidth().plainButton(enabled = "session" !in state.busy) { confirmStartOver = true },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                     Symbol("arrow.counterclockwise", size = 20.dp, tint = Palette.danger)
                     Text(tr("Start over"), style = Type.body, color = Palette.danger)
                 }
@@ -121,7 +117,7 @@ internal const val PLAY_LISTING = "https://play.google.com/store/apps/details?id
     }
     val allowed = rememberOnResume { notificationsAllowed(context) } || asked && notificationsAllowed(context)
     CardSection("Notifications", "Get a result summary, a request for input, or a failure notice. Notification previews follow your Android settings.") {
-        if (!BuildConfig.PUSH_CONFIGURED) row { Text("Push isn't set up in this build. Bots and chats still update while Codync is open.", style = Type.subheadline, color = Palette.secondary) }
+        if (!BuildConfig.PUSH_CONFIGURED) row { Text(tr("Push isn't set up in this build. Bots and chats still update while Codync is open."), style = Type.subheadline, color = Palette.secondary) }
         row {
             ValueRow("Notifications", if (allowed) "On" else if (asked) "Off in Settings" else "Turn on", Modifier.plainButton {
                 if (!allowed && !asked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) request.launch(Manifest.permission.POST_NOTIFICATIONS)

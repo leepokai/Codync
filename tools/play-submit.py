@@ -23,7 +23,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
 import jwt
 
@@ -36,12 +35,11 @@ TRACK = os.environ.get("TRACK") or "internal"
 STATUS = os.environ.get("STATUS") or "completed"
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
 LOCALES = {"en-US": "en-US", "zh-Hant": "zh-TW"}  # WhatsNew.md locale → Play language
-NOTES = Path(__file__).resolve().parent.parent / "apps/android/WhatsNew.md"
 # What the Android app is built from: its sources, the shared account configuration, and the
-# strings, What's new announcements and push relay it takes from the iPhone kit. Tests, the
+# strings, What's new announcements, artifact page script and push relay it takes from the iPhone kit. Tests, the
 # emulator-only release acceptance build and the Play notes never reach the bundle.
 ANDROID_PATHS = ["apps/android", "apps/shared", "apps/ios/Kit/Sources/CodyncKit/Resources/Languages",
-                 "apps/ios/Kit/Sources/CodyncUI/Resources/Announcements",
+                 "apps/ios/Kit/Sources/CodyncUI/Resources/Announcements", "apps/ios/Kit/Sources/CodyncUI/Resources/ArtifactPage",
                  "apps/ios/Kit/Sources/CodyncKit/Client/SharedStore.swift",
                  ":(exclude)apps/android/*/src/test/*", ":(exclude)apps/android/*/src/androidTest/*",
                  ":(exclude)apps/android/app/src/releaseAcceptance", ":(exclude)apps/android/README.md",
@@ -59,17 +57,9 @@ def version_name(code):
 
 
 def play_notes(notes):
-    """Play's releaseNotes for the locales it lists, each cut at its last whole line within 500
-    characters."""
-    out = []
-    for locale, language in LOCALES.items():
-        text = notes.get(locale)
-        if not text:
-            continue
-        while len(text) > 500 and "\n" in text:
-            text = text.rsplit("\n", 1)[0]
-        out.append({"language": language, "text": text[:500]})
-    return out
+    """Play's releaseNotes for the locales it lists, each within its limit."""
+    return [{"language": language, "text": store.fit(notes[locale], "Android", locale)}
+            for locale, language in LOCALES.items() if notes.get(locale)]
 
 
 def token():
@@ -133,7 +123,7 @@ def upload(version, bundle, edit):
     # Notes cover everything since the track's version, the same base `check` compared with.
     tag = f"v{version}"
     base = store.release_base(track_version(edit), tag)
-    notes, source = store.notes_for(NOTES, version, "Android", base, tag)
+    notes, source = store.notes_for(version, "Android", base, tag)
     if not notes:
         notes, source = store.GENERIC_NOTES, "the generic line"
     print(f"release notes from {source}: {sorted(notes)}")

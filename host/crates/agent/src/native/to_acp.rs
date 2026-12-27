@@ -19,6 +19,9 @@ pub fn update(event: &Event) -> Option<Value> {
         Event::ModeChanged { mode } => json!({"sessionUpdate": "current_mode_update", "currentModeId": mode}),
         Event::Commands(commands) => commands_update(commands),
         Event::Task(task) => task_update(task),
+        Event::HookFailed(hook) => json!({
+            "sessionUpdate": "hook_failed", "event": hook.event, "exitCode": hook.exit_code, "error": hook.error,
+        }),
         Event::ConfigOptions(update) | Event::Other(update) => update.clone(),
         _ => return None,
     })
@@ -68,8 +71,15 @@ fn tool_call(kind: &str, call: &ToolCall) -> Value {
             claude.insert("toolResponse".into(), response.into());
         }
     }
+    let mut meta = Map::new();
     if !claude.is_empty() {
-        u.insert("_meta".into(), json!({"claudeCode": claude}));
+        meta.insert("claudeCode".into(), claude.into());
+    }
+    if !call.sources.is_empty() {
+        meta.insert("codync".into(), json!({"sources": call.sources.to_value()}));
+    }
+    if !meta.is_empty() {
+        u.insert("_meta".into(), meta.into());
     }
     u.into()
 }
@@ -93,10 +103,12 @@ fn usage_update(usage: &Usage) -> Value {
 }
 
 fn compaction(c: &Compaction) -> Value {
-    let status = if c.done { "completed" } else { "in_progress" };
-    let mut u = json!({"sessionUpdate": "compaction_update", "compactionId": c.id, "status": status});
+    let mut u = json!({"sessionUpdate": "compaction_update", "compactionId": c.id, "status": c.state.as_str()});
     if let Some(summary) = &c.summary {
         u["summary"] = json!({"type": "text", "text": summary});
+    }
+    if let Some(error) = &c.error {
+        u["error"] = error.as_str().into();
     }
     u
 }
@@ -108,6 +120,9 @@ fn commands_update(commands: &[Command]) -> Value {
             let mut v = json!({"name": c.name, "description": c.description.clone().unwrap_or_default()});
             if let Some(hint) = &c.hint {
                 v["input"] = json!({"hint": hint});
+            }
+            if let Some(file) = &c.skill_file {
+                v["_meta"] = json!({"codync": {"skillFile": file}});
             }
             v
         })

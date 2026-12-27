@@ -1,6 +1,7 @@
 import { app, ipcMain } from 'electron'
-import { errorReport, goneValue, type ErrorReport, type GoneDetails } from '../shared/error-report'
+import { errorReport, goneIsNoise, goneValue, type ErrorReport, type GoneDetails } from '../shared/error-report'
 import type { HostController } from './host-controller'
+import type { QuitLifecycle } from './quit-lifecycle'
 
 /** Not crashes: a helper that exited normally, or was ended from outside (logout, shutdown, an update). */
 const ENDED_FROM_OUTSIDE = new Set(['clean-exit', 'killed'])
@@ -10,7 +11,7 @@ const ENDED_FROM_OUTSIDE = new Set(['clean-exit', 'killed'])
  * that crashed, go to the host's loopback `reportError` (shared/error-report.ts). Returns the sender, for
  * failures other modules notice.
  */
-export function registerErrorReports(host: HostController): (report: ErrorReport) => void {
+export function registerErrorReports(host: HostController, quit: Pick<QuitLifecycle, 'isQuitting'>): (report: ErrorReport) => void {
   const send = (report: ErrorReport) => {
     // eslint-disable-next-line no-restricted-syntax -- a report that cannot reach the host has nowhere else to go
     host.call('reportError', report).catch(() => {})
@@ -29,7 +30,7 @@ export function registerErrorReports(host: HostController): (report: ErrorReport
   app.on('child-process-gone', (_e, details) => {
     // A GPU process that can't start (Linux without GPU access) only means software rendering: the app goes on.
     const softwareRendering = details.type === 'GPU' && details.reason === 'launch-failed'
-    if (!softwareRendering) gone(`${details.type}Gone`, 'child-process-gone', { ...details, name: details.serviceName ?? details.name })
+    if (!softwareRendering && !goneIsNoise(details, quit.isQuitting)) gone(`${details.type}Gone`, 'child-process-gone', { ...details, name: details.serviceName ?? details.name })
   })
   return send
 }

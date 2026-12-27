@@ -11,7 +11,7 @@ use super::super::app::{
     can_cut_in, threads_at_once,
 };
 use super::super::l10n::tr;
-use super::DetailsPage;
+use super::{DetailsPage, Scroll};
 use crate::analytics::reported::{NeedsYouTarget, OutsideThread, Reported};
 use crate::tui::app::{FIELDS, Field};
 
@@ -141,7 +141,8 @@ impl DetailsPage {
 /// What a key does to the task on a row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WorkAct {
-    /// Its thread's transcript; for one that needs the user, the chat at its card.
+    /// Its thread's transcript; for one that needs the user, the chat at its card; for one no thread took, what it was
+    /// given.
     Open,
     Stop,
     First,
@@ -175,16 +176,16 @@ impl Offers {
 }
 
 impl WorkAct {
-    /// Each act's key and what the page's last line calls it (catalog phrases).
-    const KEYS: [(Self, KeyCode, &str, &str); 8] = [
-        (Self::Open, KeyCode::Enter, "↵ opens", ""),
-        (Self::Stop, KeyCode::Char('X'), "X stops", ""),
-        (Self::StartAnyway, KeyCode::Char('S'), "S", "Start anyway"),
-        (Self::UsageSetting, KeyCode::Char('U'), "U", "Slow down near usage limit"),
-        (Self::First, KeyCode::Char('F'), "F", "First"),
-        (Self::CutIn, KeyCode::Char('C'), "C", "Cut in"),
-        (Self::Drop, KeyCode::Char('D'), "D", "Drop"),
-        (Self::Retry, KeyCode::Char('A'), "A", "Try again"),
+    /// Each act's key and what the page's last line says of it.
+    const KEYS: [(Self, KeyCode, &str); 8] = [
+        (Self::Open, KeyCode::Enter, "↵ open"),
+        (Self::Stop, KeyCode::Char('X'), "X stop"),
+        (Self::StartAnyway, KeyCode::Char('S'), "S start anyway"),
+        (Self::UsageSetting, KeyCode::Char('U'), "U slow down near usage limit"),
+        (Self::First, KeyCode::Char('F'), "F first"),
+        (Self::CutIn, KeyCode::Char('C'), "C cut in"),
+        (Self::Drop, KeyCode::Char('D'), "D drop"),
+        (Self::Retry, KeyCode::Char('A'), "A try again"),
     ];
 
     /// Whether `row` offers it, of a bot whose rows offer `offers`.
@@ -197,7 +198,7 @@ impl WorkAct {
             (Self::Open, DetailRow::Plan(task)) => task.thread.is_some(),
             (Self::Stop, DetailRow::Plan(task)) => task.status.live(),
             (Self::Drop, DetailRow::Plan(task)) => task.status.ended(),
-            (Self::Open, DetailRow::GroupChat(_))
+            (Self::Open, DetailRow::GroupChat(_) | DetailRow::Waiting(..))
             | (Self::Stop, DetailRow::Thread(_))
             | (Self::Drop, DetailRow::Waiting(..) | DetailRow::Recent(_)) => true,
             (Self::First, DetailRow::Waiting(place, _)) => *place > 1,
@@ -216,9 +217,8 @@ impl WorkAct {
     }
 
     /// The keys `row` offers, as the page's last line lists them; empty on a row that isn't a task's.
-    pub fn keys(row: &DetailRow<'_>, offers: Offers) -> Vec<String> {
-        let offered = Self::KEYS.iter().filter(|(act, ..)| act.offered(row, offers));
-        offered.map(|(_, _, key, word)| [tr(key), tr(word)].join(" ").trim().to_owned()).collect()
+    pub fn keys(row: &DetailRow<'_>, offers: Offers) -> Vec<&'static str> {
+        Self::KEYS.iter().filter(|(act, ..)| act.offered(row, offers)).map(|(.., keys)| *keys).collect()
     }
 
     /// The host call of an act that needs no question first.
@@ -277,7 +277,7 @@ impl App {
 
     /// A key on the Details page's picked row, when it is a task's and the key is one of its own: what became of the
     /// page. `Err` hands the page back for the page's other keys.
-    pub(super) fn work_key(&mut self, l: DetailsPage, k: KeyEvent) -> Result<Option<Overlay>, DetailsPage> {
+    pub(super) fn work_key(&mut self, l: DetailsPage, k: KeyEvent) -> Result<Option<Overlay>, Box<DetailsPage>> {
         let picked = l.picked(self.box_of(&l.bot));
         let offers = Offers::of(self.bots.get(&l.bot));
         let act = picked.as_ref().and_then(|row| WorkAct::of(k.code, row, offers));
@@ -286,7 +286,9 @@ impl App {
             self.open_group_chat(&group);
             return Ok(None);
         }
-        let (Some(act), Some(task)) = (act, picked.and_then(|row| row.task().cloned())) else { return Err(l) };
+        let (Some(act), Some(task)) = (act, picked.and_then(|row| row.task().cloned())) else {
+            return Err(Box::new(l));
+        };
         // A thread outside the bot's seats, opened from its section.
         if act == WorkAct::Open && task.status.live() && !task.takes_seat() {
             self.track(Reported::OutsideThreadOpened { kind: OutsideThread::Thread });
@@ -322,6 +324,9 @@ impl App {
         }
         self.overlays.push(page);
         match act {
+            WorkAct::Open if task.status == WorkStatus::Waiting && task.thread.is_none() => {
+                self.open_task_words(bot, task);
+            }
             WorkAct::Open => self.open_thread(bot, task),
             WorkAct::Stop => self.confirm_stop(bot.to_owned(), task),
             WorkAct::UsageSetting => {
@@ -359,6 +364,7 @@ impl App {
             note: String::new(),
             button: "Stop",
             act: ConfirmAct::StopWork { bot, task: task.id.clone() },
+            scroll: Scroll::default(),
         }));
     }
 
@@ -608,9 +614,17 @@ pub(in crate::tui) mod tests {
         };
         assert_eq!(acts(&DetailRow::Thread(&working), true), [Open, Stop]);
         assert_eq!(acts(&DetailRow::Thread(&asks), false), [Open, Stop]);
-        assert_eq!(acts(&DetailRow::Waiting(1, &waiting), true), [CutIn, Drop], "first in line, every thread busy");
-        assert_eq!(acts(&DetailRow::Waiting(1, &waiting), false), [Drop], "a thread is free: it starts by itself");
-        assert_eq!(acts(&DetailRow::Waiting(2, &waiting), true), [First, Drop], "only the first cuts in");
+        assert_eq!(
+            acts(&DetailRow::Waiting(1, &waiting), true),
+            [Open, CutIn, Drop],
+            "first in line, every thread busy"
+        );
+        assert_eq!(
+            acts(&DetailRow::Waiting(1, &waiting), false),
+            [Open, Drop],
+            "a thread is free: it starts by itself"
+        );
+        assert_eq!(acts(&DetailRow::Waiting(2, &waiting), true), [Open, First, Drop], "only the first cuts in");
         assert_eq!(acts(&DetailRow::Recent(&done), true), [Open, Drop]);
         assert_eq!(acts(&DetailRow::Recent(&failed), true), [Drop, Retry], "no thread took it: nothing to open");
         assert_eq!(acts(&DetailRow::Recent(&stopped), true), [Open, Drop, Retry]);
@@ -630,15 +644,15 @@ pub(in crate::tui) mod tests {
 
         assert_eq!(
             WorkAct::keys(&DetailRow::Waiting(2, &waiting), Offers { cut_in: true, usage_guard: true }),
-            ["F First", "D Drop"]
+            ["↵ open", "F first", "D drop"]
         );
         assert_eq!(
             WorkAct::keys(&DetailRow::Thread(&working), Offers { cut_in: true, usage_guard: true }),
-            ["↵ opens", "X stops"]
+            ["↵ open", "X stop"]
         );
         assert_eq!(
             WorkAct::keys(&DetailRow::Recent(&failed), Offers { cut_in: true, usage_guard: true }),
-            ["D Drop", "A Try again"]
+            ["D drop", "A try again"]
         );
         assert_eq!(WorkAct::keys(&DetailRow::Routine(&routine), Offers { cut_in: true, usage_guard: true }), [""; 0]);
         let methods = [First, Drop, Retry, Open, Stop, CutIn].map(WorkAct::method);
@@ -661,24 +675,24 @@ pub(in crate::tui) mod tests {
         assert_eq!(waiting.line(), "Waiting: Claude Code usage near limit");
         let row = DetailRow::Waiting(1, &waiting);
         let offers = Offers::of(app.bots.get("a"));
-        assert_eq!(WorkAct::keys(&row, offers), ["S Start anyway", "U Slow down near usage limit", "D Drop"]);
+        assert_eq!(WorkAct::keys(&row, offers), ["↵ open", "S start anyway", "U slow down near usage limit", "D drop"]);
         // Behind another, it may still go first.
         let second = DetailRow::Waiting(2, &waiting);
         assert_eq!(
             WorkAct::keys(&second, offers),
-            ["S Start anyway", "U Slow down near usage limit", "F First", "D Drop"]
+            ["↵ open", "S start anyway", "U slow down near usage limit", "F first", "D drop"]
         );
         // One that gave way earlier (`cutIn`) and now waits for usage offers the same.
         let mut gave_way = waiting.clone();
         gave_way.cut_in = true;
         assert_eq!(
-            WorkAct::keys(&DetailRow::Waiting(1, &gave_way), offers)[..2],
-            ["S Start anyway", "U Slow down near usage limit"]
+            WorkAct::keys(&DetailRow::Waiting(1, &gave_way), offers)[..3],
+            ["↵ open", "S start anyway", "U slow down near usage limit"]
         );
         // An older host has no Start anyway (its cut-in would close a thread) and no setting to open.
         let old = Offers { usage_guard: false, ..offers };
-        assert_eq!(WorkAct::keys(&row, old), ["D Drop"]);
-        assert_eq!(WorkAct::keys(&second, old), ["F First", "D Drop"]);
+        assert_eq!(WorkAct::keys(&row, old), ["↵ open", "D drop"]);
+        assert_eq!(WorkAct::keys(&second, old), ["↵ open", "F first", "D drop"]);
         assert_eq!(WorkAct::method(WorkAct::StartAnyway), Some("workStartAnyway"));
         details(&mut app);
         pick(&mut app, "q");
@@ -812,8 +826,8 @@ pub(in crate::tui) mod tests {
         assert!(app.bots["a"].work[2].start_card, "its start card waits");
         let offers = Offers::default();
         let plan = |id: &str| app.bots["a"].work.iter().find(|t| t.id == id).cloned().expect("a plan");
-        assert_eq!(WorkAct::keys(&DetailRow::Plan(&plan("p")), offers), ["↵ opens", "X stops"]);
-        assert_eq!(WorkAct::keys(&DetailRow::Plan(&plan("old")), offers), ["↵ opens", "D Drop"]);
+        assert_eq!(WorkAct::keys(&DetailRow::Plan(&plan("p")), offers), ["↵ open", "X stop"]);
+        assert_eq!(WorkAct::keys(&DetailRow::Plan(&plan("old")), offers), ["↵ open", "D drop"]);
         // A plan that needs you opens its own thread, where its card is: not the bot's chat.
         pick(&mut app, "p");
         app.on_key(KeyEvent::from(KeyCode::Enter));

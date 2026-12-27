@@ -10,7 +10,7 @@ use crate::store::{BotConfig, Store};
 use codync_agent::events::Command;
 use codync_agent::skill_files::{self, PluginEntry};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Names kept off the agent's list: Codync's own side questions, new session, plan threads and the terminal's dev
@@ -74,6 +74,10 @@ impl CommandSource {
 struct Listed {
     agent: String,
     commands: Vec<AgentCommand>,
+    /// The `SKILL.md` of each skill the agent named one for, by the skill's name (Codex, whose skills follow its login
+    /// profile's folder). Others are looked up where the agent keeps them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    files: BTreeMap<String, PathBuf>,
 }
 
 /// Where a bot's list is saved: this, then the bot's id.
@@ -109,23 +113,30 @@ fn parse(commands: &[Command], is_skill: impl Fn(&str) -> bool) -> Vec<AgentComm
 /// What `agent` last listed for `cfg`'s bot, without the names Codync's own commands and the bot's skills take:
 /// typing those runs Codync's. Empty when another agent listed it.
 pub fn listed(store: &Store, cfg: &BotConfig, agent: &str) -> Vec<AgentCommand> {
-    let Some(saved) = store.kv_get(&key(&cfg.id)).and_then(|v| serde_json::from_str::<Listed>(&v).ok()) else {
-        return Vec::new();
-    };
-    if saved.agent != agent {
-        return Vec::new();
-    }
-    saved
-        .commands
+    saved(store, cfg, agent).map(|saved| offered(cfg, saved.commands)).unwrap_or_default()
+}
+
+/// The list `agent` last sent for `cfg`'s bot, as it was saved.
+fn saved(store: &Store, cfg: &BotConfig, agent: &str) -> Option<Listed> {
+    let saved = store.kv_get(&key(&cfg.id)).and_then(|v| serde_json::from_str::<Listed>(&v).ok())?;
+    (saved.agent == agent).then_some(saved)
+}
+
+/// Those of `commands` the bot's apps offer ([`listed`]).
+fn offered(cfg: &BotConfig, commands: Vec<AgentCommand>) -> Vec<AgentCommand> {
+    commands
         .into_iter()
         .filter(|c| !BUILT_IN.contains(&c.name.as_str()) && !cfg.skills.contains(&c.name))
         .map(|c| AgentCommand { source: CommandSource::of(&c.name, c.skill), ..c })
         .collect()
 }
 
-/// The `SKILL.md` of the skill `name` that `agent` lists for `cfg`'s bot, where the agent itself would take it from
-/// (`codync_agent::skill_files`). Blocking: it looks at the disk.
-pub fn skill_file(cfg: &BotConfig, agent: &str, name: &str) -> Option<PathBuf> {
+/// The `SKILL.md` of the skill `name` that `agent` lists for `cfg`'s bot: the one the agent `named`, else where the
+/// agent itself would take it from (`codync_agent::skill_files`). Blocking: it looks at the disk.
+fn skill_file(cfg: &BotConfig, agent: &str, named: Option<&PathBuf>, name: &str) -> Option<PathBuf> {
+    if let Some(named) = named {
+        return named.is_file().then(|| named.clone());
+    }
     let home = dirs::home_dir()?;
     skill_files::find(agent, Path::new(&cfg.cwd), &home, name)
 }
@@ -188,7 +199,9 @@ fn remark_saved_in(store: &Store, home: &Path) -> Remarked {
         }
         let (mut marked, mut unmarked) = (0, 0);
         for c in &mut saved.commands {
-            let skill = if c.name.contains(':') {
+            let skill = if let Some(file) = saved.files.get(&c.name) {
+                file.is_file()
+            } else if c.name.contains(':') {
                 *plugins.entry((saved.agent.clone(), c.name.clone())).or_insert_with(|| {
                     let entry = skill_files::plugin_entry(&saved.agent, home, &c.name);
                     remarked.plugin.count(entry.as_ref());
@@ -241,8 +254,9 @@ pub fn listed_skills(hub: &Hub, cfg: &BotConfig, text: &str) -> NamedSkills {
     }
     let agent = hub.running_agent(cfg);
     let mut skills = NamedSkills::default();
-    for command in listed(&hub.store, cfg, &agent).into_iter().filter(|c| c.skill && named.contains(c.name.as_str())) {
-        match skill_file(cfg, &agent, &command.name) {
+    let Some(saved) = saved(&hub.store, cfg, &agent) else { return skills };
+    for command in offered(cfg, saved.commands).into_iter().filter(|c| c.skill && named.contains(c.name.as_str())) {
+        match skill_file(cfg, &agent, saved.files.get(&command.name), &command.name) {
             Some(file) => skills.found.push((command.name, file)),
             None => skills.gone.push(command.name),
         }
@@ -250,12 +264,26 @@ pub fn listed_skills(hub: &Hub, cfg: &BotConfig, text: &str) -> NamedSkills {
     skills
 }
 
+/// Whether `text` opens with `/<name>` of a skill the bot's agent has on disk but left out of the list it sent: it
+/// goes as plain text. `false` before the agent sent a list. Blocking: it looks at the disk.
+pub fn opens_with_unlisted_skill(hub: &Hub, cfg: &BotConfig, text: &str) -> bool {
+    let Some((name, _)) = crate::market::slash_command(text) else { return false };
+    if BUILT_IN.contains(&name) || cfg.skills.iter().any(|s| s == name) {
+        return false;
+    }
+    let agent = hub.running_agent(cfg);
+    let Some(saved) = saved(&hub.store, cfg, &agent) else { return false };
+    !saved.commands.iter().any(|c| c.name == name) && skill_file(cfg, &agent, None, name).is_some()
+}
+
 impl Actor {
     /// Keeps the commands the running agent just listed, and tells the apps when they changed.
     pub(super) fn note_commands(&self, commands: &[Command]) {
         let agent = &self.cfg.backend;
-        let commands = parse(commands, |name| skill_file(&self.cfg, agent, name).is_some());
-        let listed = Listed { agent: agent.clone(), commands };
+        let files: BTreeMap<String, PathBuf> =
+            commands.iter().filter_map(|c| Some((c.name.clone(), c.skill_file.clone()?))).collect();
+        let commands = parse(commands, |name| skill_file(&self.cfg, agent, files.get(name), name).is_some());
+        let listed = Listed { agent: agent.clone(), commands, files };
         let text = serde_json::to_string(&listed).expect("a command list is plain data and always serializes");
         let key = key(&self.cfg.id);
         if self.hub.store.kv_get(&key).as_deref() == Some(text.as_str()) {
@@ -328,7 +356,7 @@ mod tests {
             skill: false,
             source: CommandSource::Command,
         });
-        let saved = Listed { agent: "claude".into(), commands: commands.to_vec() };
+        let saved = Listed { agent: "claude".into(), commands: commands.to_vec(), files: BTreeMap::new() };
         store.kv_set(&key("b"), &serde_json::to_string(&saved).unwrap()).unwrap();
         let names = |agent| listed(&store, &cfg, agent).into_iter().map(|c| c.name).collect::<Vec<_>>();
         assert_eq!(names("claude"), ["review"]);
@@ -352,7 +380,7 @@ mod tests {
             skill: true,
             source: CommandSource::Skill,
         };
-        let saved = Listed { agent: "codex".into(), commands: vec![tidy] };
+        let saved = Listed { agent: "codex".into(), commands: vec![tidy], files: BTreeMap::new() };
         hub.store.kv_set(&key("b"), &serde_json::to_string(&saved).unwrap()).unwrap();
         assert_eq!(
             listed_skills(&hub, &cfg, "fix /tidy now"),
@@ -377,6 +405,52 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         let gone = listed_skills(&hub, &cfg, "fix /tidy now");
         assert_eq!((gone.found.len(), gone.gone), (0, vec!["tidy".to_owned()]), "its file deleted since");
+        let _ = std::fs::remove_dir_all(&project);
+    }
+
+    /// Codex on a login profile keeps its skills in that profile's folder, which only Codex names.
+    #[test]
+    fn a_skill_the_agent_names_the_file_of_is_read_from_there() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let root = std::env::temp_dir().join(format!("codync-agent-named-{}", uuid::Uuid::new_v4()));
+        let file = root.join("profile/skills/notes/SKILL.md");
+        std::fs::create_dir_all(file.parent().expect("a skill's folder")).unwrap();
+        std::fs::write(&file, "---\nname: notes\n---\n").unwrap();
+        let cfg = crate::chat::calls::context::tests::bot("b", "Ann", &root.to_string_lossy());
+        let cfg = BotConfig { backend: "codex".into(), ..cfg };
+        hub.store.save_bot(&cfg).unwrap();
+        let list = json!({"agent": "codex", "commands": [{"name": "notes"}], "files": {"notes": file}});
+        hub.store.kv_set(&key("b"), &list.to_string()).unwrap();
+        assert_eq!(remark_saved(&hub.store).marked, 1, "found where the agent said");
+        assert_eq!(listed_skills(&hub, &cfg, "see /notes first").found, [("notes".to_owned(), file.clone())]);
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(listed_skills(&hub, &cfg, "see /notes first").gone, ["notes"]);
+        assert_eq!(remark_saved(&hub.store).unmarked, 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_message_that_opens_with_a_skill_the_agent_left_out_is_told_apart() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let project = std::env::temp_dir().join(format!("codync-unlisted-{}", uuid::Uuid::new_v4()));
+        let skill = project.join(".agents/skills/tidy");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: tidy\n---\n").unwrap();
+        let cfg = crate::chat::calls::context::tests::bot("b", "Ann", &project.to_string_lossy());
+        let cfg = BotConfig { backend: "codex".into(), ..cfg };
+        hub.store.save_bot(&cfg).unwrap();
+        let list = |names: &[&str]| {
+            let commands: Vec<_> = names.iter().map(|n| json!({"name": n})).collect();
+            hub.store.kv_set(&key("b"), &json!({"agent": "codex", "commands": commands}).to_string()).unwrap();
+        };
+        assert!(!opens_with_unlisted_skill(&hub, &cfg, "/tidy now"), "the agent sent no list yet");
+        list(&["compact"]);
+        assert!(opens_with_unlisted_skill(&hub, &cfg, "/tidy now"));
+        for text in ["fix /tidy", "/gone", "/compact", "hello"] {
+            assert!(!opens_with_unlisted_skill(&hub, &cfg, text), "{text}");
+        }
+        list(&["compact", "tidy"]);
+        assert!(!opens_with_unlisted_skill(&hub, &cfg, "/tidy now"));
         let _ = std::fs::remove_dir_all(&project);
     }
 

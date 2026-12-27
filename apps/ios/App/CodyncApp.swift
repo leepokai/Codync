@@ -21,6 +21,9 @@ struct CodyncApp: App {
         OpenBotIntent.open = { AppStore.shared.open($0) }
         MuteCallIntent.run = { CallActivity.toggleMute(botId: $0) }
         EndCallIntent.run = { CallActivity.hangUp(botId: $0) }
+        #if DEBUG
+        UIStory.takePictures { AppStore.shared.reopen() }
+        #endif
     }
 
     var body: some Scene {
@@ -44,10 +47,11 @@ struct CodyncApp: App {
                 .background(AppearanceWindow(appearance: appearance).frame(width: 0, height: 0))
                 // A computer's screen pauses after a while with nobody touching the app.
                 .recordsTouches()
-                .environment(\.locale, AppLanguage.locale(
-                    preference: AppLanguage(rawValue: appLanguageRaw) ?? .system,
-                    systemIsChinese: AppLanguage.systemIsChinese()))
-                .onChange(of: appLanguageRaw) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
+                .environment(\.locale, AppLanguage.locale(preference: AppLanguage(rawValue: appLanguageRaw) ?? .system))
+                .onChange(of: appLanguageRaw) { _, _ in
+                    WidgetCenter.shared.reloadAllTimelines()
+                    AppDelegate.registerNotificationActions()
+                }
                 // No scroll indicators anywhere in the app.
                 .scrollIndicators(.never)
                 .codyncSheet(isPresented: Binding(
@@ -105,6 +109,7 @@ struct CodyncApp: App {
                         app.open(url)
                     }
                     await LiveActivities.shared.previewIfRequested()
+                    await SpeechCheck.runIfRequested()
                     if ProcessInfo.processInfo.environment["CODYNC_OPEN_SCREEN"] != nil {
                         try? await Task.sleep(for: .seconds(2))
                         app.currentStore?.screenRequest = ScreenRequest()
@@ -292,7 +297,7 @@ final class AppStore {
 
     /// Records why pairing failed (nothing when it was called off) and hands the error on.
     private func pairingFailed(_ error: any Error) -> any Error {
-        if let reason = AnalyticsEvent.PairingFailure(error) { Analytics.shared.capture(.pairingFailed(reason)) }
+        if let event = AnalyticsEvent.pairingFailure(error) { Analytics.shared.capture(event) }
         return error
     }
 
@@ -350,7 +355,7 @@ final class AppStore {
     private static func makeAccounts(_ storage: SharedStore.Context, session: AccountSession) -> (AccountStore, CloudClient?) {
         let identity = storage.accountID == nil ? nil : try? DeviceIdentity.load(context: storage)
         let cloud = session.cloudClient(for: storage.accountID, identity: identity)
-        let accounts = AccountStore(storage: storage, cloud: cloud)
+        let accounts = accountStore(storage, cloud)
         accounts.onConnected = { store in
             PushRegistrar.shared.syncDevice(with: store)
             store.onUsageChanged = { _, _ in WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage") }
@@ -378,6 +383,32 @@ final class AppStore {
         if cloud != nil { Task { [weak accounts] in await accounts?.refreshCloud() } }
         return (accounts, cloud)
     }
+
+    private static func accountStore(_ storage: SharedStore.Context, _ cloud: CloudClient?) -> AccountStore {
+        #if DEBUG
+        // The made-up computers the app's pictures are taken of.
+        if let story = UIStory.current { return story.accounts() }
+        #endif
+        return AccountStore(storage: storage, cloud: cloud)
+    }
+
+    #if DEBUG
+    /// The app as it opens, for the next picture of the made-up computers.
+    func reopen() -> AccountStore {
+        accounts.retire()
+        tab = .bots
+        showComputers = false
+        showStatus = false
+        showUsage = false
+        marketplace = nil
+        workflowComputer = nil
+        pendingWorkflow = nil
+        pendingThread = nil
+        (accounts, cloud) = Self.makeAccounts(storage, session: account)
+        generation += 1
+        return accounts
+    }
+    #endif
 
     /// Takes back this iPhone's account access to a computer (its grant), and forgets the computer here.
     /// Also the way out when an earlier install was approved but this one never checked the code.
@@ -423,17 +454,22 @@ final class AppStore {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
-        let open = UNNotificationAction(identifier: "openConversation", title: "Open conversation", options: [.foreground])
-        let review = UNNotificationAction(identifier: "reviewRequest", title: "Review request", options: [.foreground])
+        Self.registerNotificationActions()
+        #if DEBUG
+        PushRegistrar.shared.verifyDeliveryIfRequested()
+        #endif
+        return true
+    }
+
+    /// The buttons under a notification, in the app's language: registered again when that changes.
+    static func registerNotificationActions() {
+        let open = UNNotificationAction(identifier: "openConversation", title: L10n.tr("Open conversation"), options: [.foreground])
+        let review = UNNotificationAction(identifier: "reviewRequest", title: L10n.tr("Review request"), options: [.foreground])
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: "done", actions: [open], intentIdentifiers: []),
             UNNotificationCategory(identifier: "needsInput", actions: [review], intentIdentifiers: []),
             UNNotificationCategory(identifier: "failed", actions: [open], intentIdentifiers: []),
         ])
-        #if DEBUG
-        PushRegistrar.shared.verifyDeliveryIfRequested()
-        #endif
-        return true
     }
 
     /// Portrait, except while the screen viewer is open.

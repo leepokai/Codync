@@ -29,7 +29,8 @@ Specially designed for bot-based memory: the memory system the coding-agent bots
   (lines under `## <topic>` headings, repeats merged, detail moved into the notes, one line per topic pointing to its
   note: `Allergic to peanuts → health/allergies.md`), so memory is never full.
 - **Rules for what a bot may change.** What every change a bot or dreaming makes brings in passes deterministic
-  checks: no hidden characters, prompt-carrying links, planted instructions or secrets, and the caps. Outside a turn the user started
+  checks: no hidden characters, prompt-carrying links, planted instructions or secrets (values found with gitleaks'
+  default rules, MIT, plus a password given in prose and checksummed card and ID numbers); sizes only warn. Outside a turn the user started
   in the bot's own chat, a bot only adds lines; what the user had it forget doesn't come back unless they ask
   again. The crate keeps every version and who wrote each fact.
 
@@ -105,9 +106,14 @@ cargo add rusqlite@0.41 --features bundled
 - `legacy`: the memory entries of codync-mem 0.1, read once to move them into files.
 - `evidence`: what counts as the user's own words (not pasted, quoted or forwarded text).
 - `compaction`: when to summarize a conversation ahead of time (early, near the limit or at a size the user picks;
-  by default never, leaving it to the harness), the loop guard, the keep-list and the handoff to a fresh
-  conversation.
-- `tokens`: the token estimate the caps count in (one per CJK character, one per four others).
+  by default never, leaving it to the harness) or while nobody is there, the loop guard, the keep-list and the
+  handoff to a fresh conversation.
+- `cache_ttl`: how long a conversation's prompt cache lasts, from what its turns say or, before they say anything,
+  from `prompt_caches`.
+- `prompt_caches`: how long each model provider keeps a cache and what it costs, with a source and a date for every
+  entry (`src/prompt_caches.json`), and the idle time and size those facts recommend compacting at.
+- `secrets`: secret detection on what memory would keep (gitleaks' rules, `src/secrets/GITLEAKS-LICENSE`).
+- `tokens`: the token estimate the recommended sizes count in (one per CJK character, one per four others).
 
 ## License
 

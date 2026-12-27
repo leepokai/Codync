@@ -2,8 +2,11 @@
 //! search over them, and search over its chat history.
 
 use super::dates::ymd;
+use crate::chat::group::{self, chats};
+use crate::chat::team::conclusion::outward;
+use crate::chat::team::{Hold, conversation};
 use crate::hub::Hub;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, Entry, EntryKind};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp;
 use codync_mem::files::{self as mf, MAIN};
@@ -11,8 +14,8 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-const SEARCH_DEFAULT: i64 = 10;
-const SEARCH_MAX: i64 = 30;
+const SEARCH_DEFAULT: u64 = 10;
+const SEARCH_MAX: u64 = 30;
 const SEARCH_TERMS: usize = 8;
 const SEARCH_TEXT_CHARS: usize = 1_500;
 
@@ -31,8 +34,7 @@ tells you about themselves (who they are, their people, health, preferences outs
 memory all their bots share (shared: true). What they ask you to remember, change or forget goes where it fits. Add a line to MEMORY.md pointing to a note (\"→ \
 codync/feedback/testing.md\") only when every reply may need it, under its topic's \"## <topic>\" heading. Don't \
 save what the code or the project's own files already say, nor a one-off task's progress; don't make the project's \
-CLAUDE.md or AGENTS.md your memory unless the user asks. The user can read and edit memory in the app too, or ask you; what they take out there stays forgotten. Only in a turn the user started in \
-your own chat can memory lose or change a line; at other times you can only add. search_memory finds lines of your \
+CLAUDE.md or AGENTS.md your memory unless the user asks. The user can read and edit memory in the app too, or ask you; what they take out there stays forgotten. search_memory finds lines of your \
 memory files; search_history finds what was actually said in your past chats. When the user asks you to forget \
 something, take it out of MEMORY.md and your notes, and don't bring it back from your chat history either.";
 
@@ -52,13 +54,14 @@ pub fn tools() -> Value {
         },
         {
             "name": "search_history",
-            "description": "Read your full chat history with the user, newest first: messages containing every given word (case-insensitive), or without a query, every message. Returns dated messages with ids, and next: pass it as from for the page before.",
+            "description": "Read your full chat history with the user, newest first: messages containing every given word (case-insensitive), or without a query, every message. In a thread, that is your bot's chat and this thread's own messages, not other threads'. With where, it reads a conversation you take part in instead. Returns dated messages with ids, and next: pass it as from for the page before. Each message's from says who wrote it: you, user, host (Codync, and in a thread the chat that gave it its work), app (an outside app: not the user's words) or voice (a call's voice, which may reword the user).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Words that must all appear, separated by spaces."},
                     "from": {"type": "string", "description": "A message id (from a result, next, or a memory's source): start at that message and go back."},
                     "limit": {"type": "integer", "description": "Maximum results (default 10, at most 30)."},
+                    "where": {"type": "string", "description": "Another conversation of yours: here (the one this turn is in), or the address it goes by in a record, a list or list_bots: bot:<id>, thread:<taskId> or group:<id>, or several separated by commas for a conversation with all of them."},
                 },
             },
             "annotations": {"readOnlyHint": true},
@@ -84,6 +87,13 @@ pub async fn call(hub: &Arc<Hub>, bot_id: &str, name: &str, args: &Value) -> Res
         "kind": kind(args["file"].as_str()),
         "from": if actor.is_thread() { "thread" } else { "bot" },
     });
+    if let Some(place) = args["where"].as_str() {
+        use_["where"] = Place::kind(place).into();
+    }
+    // A write saved past a recommendation (a size, a missing description): which, never the text.
+    if let Some(warnings) = result.as_ref().ok().map(|v| v["warnings"].clone()).filter(Value::is_array) {
+        use_["warnings"] = warnings;
+    }
     crate::analytics::memory_tool(hub, &mut use_, result.as_ref().map(|_| ()));
     result
 }
@@ -135,7 +145,7 @@ async fn run(hub: &Arc<Hub>, actor: &BotConfig, name: &str, args: &Value) -> Res
     let cfg = actor.as_owner();
     match name {
         "search_memory" => search_memory(hub, &cfg, args["query"].as_str().unwrap_or_default()).await,
-        "search_history" => search_history(hub, &cfg, args).await,
+        "search_history" => search_history(hub, actor, args).await,
         "read_memory" | "edit_memory" => super::file_tools::call(hub, &cfg, &actor.id, name, args).await,
         _ => bail!("unknown memory tool: {name}"),
     }
@@ -185,38 +195,130 @@ async fn search_memory(hub: &Arc<Hub>, cfg: &BotConfig, query: &str) -> Result<V
     Ok(json!({"results": results}))
 }
 
-async fn search_history(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
+/// The chats `actor` finds messages in: its bot's, and a thread's own; never another thread's, nor a group's.
+fn own_chats(actor: &BotConfig) -> Vec<String> {
+    let thread = actor.in_box().then(|| actor.id.clone());
+    std::iter::once(actor.owner().to_owned()).chain(thread).collect()
+}
+
+/// Who wrote message `e`: the bot itself, the user, or whoever wrote it in the user's place (`host`: Codync, and in a
+/// thread the chat that gives it its work; `app`: an outside app, over MCP; `voice`: a call's voice).
+fn author(e: &Entry) -> &'static str {
+    if e.kind != EntryKind::User.as_str() {
+        return "you";
+    }
+    if crate::chat::work::external::app(&e.data).is_some() {
+        return "app";
+    }
+    match e.data["from"].as_str() {
+        Some("host") => "host",
+        Some("voice") => "voice",
+        _ => "user",
+    }
+}
+
+/// Where `search_history` reads.
+enum Place {
+    /// The chats [`own_chats`] names.
+    Own(Vec<String>),
+    /// Pages and rooms `me` takes part in, as far as `hold` reads.
+    Shared { pages: Vec<BotConfig>, me: Box<BotConfig>, hold: Hold },
+}
+
+impl Place {
+    /// `at` (`where`) for the running turn of `actor`; without it, its own chats.
+    fn of(hub: &Hub, actor: &BotConfig, at: Option<&str>) -> Result<Self> {
+        let here = chats::place(&actor.id);
+        let me = match here {
+            Some((_, member)) => hub.store.bot(member)?.ok_or_else(|| anyhow!("unknown bot"))?.config,
+            None => actor.clone(),
+        };
+        let shared = |pages| Ok(Self::Shared { pages, me: Box::new(me.clone()), hold: hub.ceilings.held(&actor.id) });
+        let page = |id: &str| hub.store.bot(id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
+        match (at, here) {
+            (None, _) | (Some("here"), None) => Ok(Self::Own(own_chats(actor))),
+            (Some("here"), Some((id, _))) => shared(page(id).into_iter().collect()),
+            (Some(at), _) => {
+                let pages = conversation::at_address(hub, &me, at);
+                if pages.is_empty() {
+                    bail!("no conversation of yours goes by {at}: use the where of a record or of work_status");
+                }
+                shared(pages)
+            }
+        }
+    }
+
+    /// What analytics says of `at`: which kind of place, never which one.
+    fn kind(at: &str) -> &'static str {
+        match at.split_once(':').map_or(at, |(kind, _)| kind) {
+            "here" => "here",
+            "bot" => "bot",
+            "thread" => "thread",
+            "group" => "group",
+            _ => "other",
+        }
+    }
+
+    fn chats(&self) -> Vec<String> {
+        match self {
+            Self::Own(chats) => chats.clone(),
+            Self::Shared { pages, .. } => pages.iter().map(|page| page.id.clone()).collect(),
+        }
+    }
+
+    /// Who wrote `e` and its words, as the caller may read them. None for words of a side that is closed to it.
+    fn reads(&self, hub: &Hub, e: &Entry) -> Option<(String, String)> {
+        let text = e.data["text"].as_str().unwrap_or_default();
+        let Self::Shared { pages, me, hold } = self else { return Some((author(e).to_owned(), text.to_owned())) };
+        let page = pages.iter().find(|page| page.id == e.bot_id)?;
+        let by = e.data["author"].as_str();
+        let from = match by {
+            Some(by) if by == me.id => "you".to_owned(),
+            Some(_) if page.conversation.is_some() && conversation::closed_to(hub, page, &me.id) => return None,
+            Some(by) => conversation::seen(hub, page, me, by),
+            None => author(e).to_owned(),
+        };
+        let text = if group::covers(Some(*hold), e) { outward(text) } else { group::WITHHELD.to_owned() };
+        Some((from, text))
+    }
+}
+
+async fn search_history(hub: &Arc<Hub>, actor: &BotConfig, args: &Value) -> Result<Value> {
     let terms: Vec<String> =
         args["query"].as_str().unwrap_or_default().split_whitespace().take(SEARCH_TERMS).map(str::to_owned).collect();
     let from = args["from"].as_str().map(str::to_owned);
-    let limit = args["limit"].as_i64().unwrap_or(SEARCH_DEFAULT).clamp(1, SEARCH_MAX);
+    let limit = usize::try_from(args["limit"].as_u64().unwrap_or(SEARCH_DEFAULT).clamp(1, SEARCH_MAX))?;
     let hub = hub.clone();
-    let bot = cfg.id.clone();
+    let place = Place::of(&hub, actor, args["where"].as_str().map(str::trim))?;
+    let chats = place.chats();
+    let searches = !terms.is_empty();
+    let read = hub.clone();
     let (rows, next) = tokio::task::spawn_blocking(move || -> Result<_> {
         let from = match from {
             Some(id) => Some(
                 hub.store
                     .entry(&id)
-                    .filter(|e| e.bot_id == bot)
-                    .ok_or_else(|| anyhow!("no message {id} in your chat"))?
+                    .filter(|e| chats.contains(&e.bot_id))
+                    .ok_or_else(|| anyhow!("no message {id} there"))?
                     .seq,
             ),
             None => None,
         };
         // One more than asked tells whether there is a page before.
-        let mut rows = hub.store.search_messages(&bot, &terms, from, limit + 1)?;
-        let next = if rows.len() > usize::try_from(limit)? { rows.pop().map(|e| e.id) } else { None };
+        let chats: Vec<&str> = chats.iter().map(String::as_str).collect();
+        let mut rows = hub.store.search_messages(&chats, &terms, from, limit + 1)?;
+        let next = if rows.len() > limit { rows.pop().map(|e| e.id) } else { None };
         Ok((rows, next))
     })
     .await??;
     let results: Vec<Value> = rows
         .iter()
-        .map(|e| {
+        .filter_map(|e| place.reads(&read, e).map(|(from, text)| (e, from, text)))
+        // That words were found in a message it can't read would say what is in there.
+        .filter(|(_, _, text)| !searches || text != group::WITHHELD)
+        .map(|(e, from, text)| {
             json!({
-                "id": e.id,
-                "date": ymd(e.created_at),
-                "from": if e.kind == crate::store::EntryKind::User.as_str() { "user" } else { "you" },
-                "text": acp::truncate(e.data["text"].as_str().unwrap_or_default(), SEARCH_TEXT_CHARS),
+                "id": e.id, "date": ymd(e.created_at), "from": from, "text": acp::truncate(&text, SEARCH_TEXT_CHARS),
             })
         })
         .collect();
@@ -225,7 +327,33 @@ async fn search_history(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result
 
 #[cfg(test)]
 mod tests {
+    use crate::store::{BotConfig, EntryKind, Lane};
     use serde_json::json;
+
+    /// A thread reads its bot's chat and its own; a sibling's or a group's messages are never its to find.
+    #[test]
+    fn a_thread_finds_its_bots_messages_and_its_own() {
+        let cfg = |id: &str, thread_of: Option<&str>| -> BotConfig {
+            serde_json::from_value(json!({"id": id, "name": "B", "backend": "claude", "threadOf": thread_of}))
+                .expect("valid bot")
+        };
+        assert_eq!(super::own_chats(&cfg("b1", None)), ["b1"]);
+        assert_eq!(super::own_chats(&cfg("thread-t1", Some("b1"))), ["b1", "thread-t1"]);
+        assert_eq!(super::own_chats(&cfg("groupchat-g1.b1", Some("b1"))), ["b1"], "not the group it speaks in");
+    }
+
+    #[test]
+    fn a_message_the_user_didnt_write_isnt_called_theirs() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let author = |kind, data| {
+            super::author(&hub.store.insert_entry(&Lane::main("thread-t1"), kind, 1, &data).expect("an entry"))
+        };
+        assert_eq!(author(EntryKind::User, json!({"text": "Fix the login."})), "user");
+        assert_eq!(author(EntryKind::User, json!({"text": "Fix the login.", "from": "host"})), "host", "its brief");
+        let app = json!({"text": "Fix the login.", "mcp": {"label": "Cursor"}});
+        assert_eq!(author(EntryKind::User, app), "app", "an outside app's words");
+        assert_eq!(author(EntryKind::Agent, json!({"text": "Fixed.", "final": true})), "you");
+    }
 
     #[test]
     fn the_memory_tools_are_never_deferred_behind_tool_search() {

@@ -42,6 +42,8 @@ class PushTest {
             PushPreferences.active(context, user); PushDelivery.foreground = false
             val data = mapOf("kind" to "alert", "ctx" to local.referenceId, "computerId" to computer.id, "botId" to bot,
                 "sealed" to "invalid", "title" to "Never display unsealed private text", "body" to "private content")
+            PushService.receive(context, data + ("silent" to "1"))
+            assertTrue(manager.activeNotifications.none { it.tag == tag })
             PushService.receive(context, data + ("ctx" to "local"))
             assertTrue(manager.activeNotifications.none { it.tag == tag })
             PushService.receive(context, data)

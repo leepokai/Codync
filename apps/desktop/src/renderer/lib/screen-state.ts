@@ -1,13 +1,17 @@
 import type { ScreenDisplay, ScreenState } from '@shared/models'
 import type { ScreenPhase } from '../store/screen-session'
 import { fill } from '../../shared/fill.ts'
+import { viewingImpossible } from './screen-capability.ts'
 
 /** The screen can be watched: on, its helper running, and allowed to record. */
 export const screenAvailable = (s: ScreenState | null) => !!s && s.enabled && s.connected && s.capture
 
-/** Bots can use the computer: the host says so (Windows and Linux X11/Sway without Remote screen; elsewhere once Codync
- * Screen runs with its grants). */
-export const controlReady = (s: ScreenState) => s.computerUse
+/** Who is using the computer: a bot here by its name (`local`), another computer's by the name the host gives it
+ * ("lead on laptop"); null while nobody is. */
+export function screenHolder(s: ScreenState | null, local: (botId: string) => string | undefined): string | null {
+  if (!s?.agentBot) return null
+  return local(s.agentBot) ?? (s.agentName?.trim() || null)
+}
 
 export const mainDisplay = (s: ScreenState): ScreenDisplay | undefined => s.displays.find((d) => d.main) ?? s.displays[0]
 
@@ -21,6 +25,8 @@ const SETUP = 'On the computer, open Codync → Settings → Computer access. Pe
 /** What keeps a computer's screen from this app, and where to fix it (the iPhone's `accessGuidance`). */
 export function screenGuidance(s: ScreenState, tr: (text: string) => string): string {
   if (s.platform === 'windows') return tr('Remote screen viewing is not available on Windows yet. Bots can still use apps on that computer.')
+  const impossible = viewingImpossible(s, tr)
+  if (impossible) return impossible
   const setup = tr(SETUP)
   const name = s.permissionApp ?? 'Codync Screen'
   if (!s.enabled) return fill(tr('Remote screen is off. {setup}'), { setup })

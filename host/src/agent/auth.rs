@@ -14,6 +14,7 @@
 //!   environment on every launch (on a Codync Cloud computer, provider keys through its keeper: `proxied`).
 
 use crate::LockExt;
+use crate::hub::Hub;
 use crate::keeper::client::Grants;
 use crate::remote::managed::is_managed;
 use crate::store::Store;
@@ -25,7 +26,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -143,6 +144,17 @@ pub(crate) fn env_without(store: &Store, slot: &str, skip: &[&str]) -> Result<(V
     Ok((env, grants))
 }
 
+/// The variables saved for `backend`, for a sign-in check of its default login: none while the vault is closed.
+pub fn saved_vars(store: &Store, backend: &str) -> Vec<(String, String)> {
+    match visible(store, &env_slot(backend)) {
+        Ok(vars) => vars.into_iter().collect(),
+        Err(e) => {
+            tracing::info!(backend, error = format!("{e:#}"), "checking the sign-in without the saved variables");
+            Vec::new()
+        }
+    }
+}
+
 /// One saved value its agent reads as is (a folder, such as `CODEX_HOME`); never a proxied key.
 pub fn saved_value(store: &Store, backend: &str, name: &str) -> Result<Option<String>> {
     slot_value(store, &env_slot(backend), name)
@@ -193,18 +205,17 @@ pub fn launch_reads_vault(store: &Store, backend: &str, login_profile: Option<&s
         || crate::agent::login_profiles::reads_vault(store, backend, login_profile))
 }
 
-/// Whether [`launch_env`] sets variable `name`, answered from the saved names alone (no vault, no grant).
-pub fn launch_sets(store: &Store, backend: &str, login_profile: Option<&str>, name: &str) -> bool {
-    !launch_sets_of(store, backend, login_profile, &[name]).is_empty()
+/// Opens the vault where [`launch_env`] reads it: a restarted host keeps it closed until something opens it, and an
+/// agent with saved keys can't start before (#1370).
+pub async fn open_vault(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>) -> Result<()> {
+    if launch_reads_vault(&hub.store, backend, login_profile)? {
+        crate::market::vault::unlock(hub.clone()).await?;
+    }
+    Ok(())
 }
 
-/// Which of `names` [`launch_env`] sets, as [`launch_sets`] answers for each, the saved names read once.
-pub fn launch_sets_of<'a>(
-    store: &Store,
-    backend: &str,
-    login_profile: Option<&str>,
-    names: &[&'a str],
-) -> Vec<&'a str> {
+/// Which of `names` [`launch_env`] sets, answered from the saved names alone (no vault, no grant), read once.
+pub fn launch_sets<'a>(store: &Store, backend: &str, login_profile: Option<&str>, names: &[&'a str]) -> Vec<&'a str> {
     let saved = saved_env(store, backend).unwrap_or_default();
     let in_saved = |name: &str| saved.iter().any(|k| k == name);
     let own = crate::agent::login_profiles::vars(store, backend, login_profile);
@@ -231,14 +242,35 @@ pub(crate) fn saved_env(store: &Store, backend: &str) -> Result<Vec<String>> {
     saved_names(store, &env_slot(backend))
 }
 
+/// Whether a sign-in check may download the agent first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fetch {
+    /// The user asked for it: an agent with only its registry build downloads it, as a bot's first start would.
+    Allowed,
+    /// A check the user didn't ask for (a new bot's): an agent whose registry build isn't on this computer yet can't
+    /// tell, instead of downloading it.
+    OnComputer,
+}
+
 /// Runs a check and returns `{signedIn, detail, methods, savedEnv}`.
 pub async fn check(store: &Store, backend: &str) -> Result<Value> {
-    let mut status = probe(store, backend).await?;
-    // Where a session proves nothing, a check that can't tell keeps what the last sign-in showed.
-    if status.signed_in.is_none() && !backends::session_proves_sign_in(backend) {
-        status.signed_in = backends::signed_in(backend);
-    }
-    status.signed_in = backends::apply_prompt_refusal(backend, status.signed_in);
+    checked(store, backend, Fetch::Allowed).await
+}
+
+/// What [`check`] says of `backend`'s sign-in (`None`: can't tell), starting the agent only as `fetch` lets it.
+#[cfg_attr(test, expect(dead_code, reason = "agent_sign_in's tests answer its checks themselves"))]
+pub async fn check_signed_in(store: &Store, backend: &str, fetch: Fetch) -> Result<Option<bool>> {
+    Ok(checked(store, backend, fetch).await?["signedIn"].as_bool())
+}
+
+/// `error` is a check's that didn't run the agent, its registry build not on this computer yet ([`Fetch::OnComputer`]).
+pub fn not_downloaded(error: &anyhow::Error) -> bool {
+    error.is::<NotDownloaded>()
+}
+
+async fn checked(store: &Store, backend: &str, fetch: Fetch) -> Result<Value> {
+    let mut status = probe(store, backend, fetch).await?;
+    status.signed_in = settled(backend, status.signed_in, &saved_vars(store, backend)).await;
     backends::set_signed_in(backend, status.signed_in);
     CHECKED.locked().insert(backend.to_owned(), status.clone());
     let mut v = serde_json::to_value(&status)?;
@@ -248,11 +280,23 @@ pub async fn check(store: &Store, backend: &str) -> Result<Value> {
     Ok(v)
 }
 
-async fn probe(store: &Store, backend: &str) -> Result<Status> {
+/// What a check that found `probe` shows, on the variables `env` saved for `backend`.
+async fn settled(backend: &str, probe: Option<bool>, env: &[(String, String)]) -> Option<bool> {
+    // Only what the agent said ends a refusal, so the remembered answer comes after it.
+    let status = backends::apply_prompt_refusal(backend, probe, env).await;
+    // Where a session proves nothing, a check that can't tell keeps what the last sign-in showed.
+    if status.is_none() && !backends::session_proves_sign_in(backend) { backends::signed_in(backend) } else { status }
+}
+
+async fn probe(store: &Store, backend: &str, fetch: Fetch) -> Result<Status> {
     if backends::agent_checks_off() {
         return Ok(Status::default());
     }
-    let Started { acp, mut inbox, init, cmd, .. } = start(store, backend).await?;
+    let started = match fetch {
+        Fetch::Allowed => start(store, backend).await?,
+        Fetch::OnComputer => start_downloaded(store, backend, None).await?,
+    };
+    let Started { acp, mut inbox, init, cmd, .. } = started;
     let methods = methods(backend, &init, &cmd.program);
     // Held until the check below is done.
     let (vars, _grants) = launch_env(store, backend, None)?;
@@ -341,6 +385,18 @@ mod tests {
         // No report and no CLI check: it can't tell, and still opens no session.
         assert_eq!(login_without_session(&reports, &mut rx, "x", &[]).await, ControlFlow::Break(None));
         assert_eq!(login_without_session(&json!({}), &mut rx, "x", &[]).await, ControlFlow::Continue(()));
+    }
+
+    #[tokio::test]
+    async fn a_check_that_cant_tell_leaves_a_refused_login_signed_out() {
+        // As a prompt refused for auth leaves it.
+        backends::set_signed_in("workbuddy", Some(false));
+        backends::note_prompt_refused("workbuddy", &[]);
+        assert_eq!(settled("workbuddy", None, &[]).await, Some(false), "what the last sign-in showed");
+        assert_eq!(settled("workbuddy", Some(true), &[]).await, Some(false), "still the login that was refused");
+        backends::clear_prompt_refused("workbuddy");
+        assert_eq!(settled("workbuddy", Some(true), &[]).await, Some(true));
+        backends::set_signed_in("workbuddy", None);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { api, attach, expectPlanUnavailable, openDetails, planUnavailable, sandbox, shoot, workBot } from './sandbox.ts'
+import { api, attach, expectPlanUnavailable, openDetails, planUnavailable, sandbox, shoot, taskRow, workBot } from './sandbox.ts'
 
 test('a / later in the text offers the skills, and a picked skill is one capsule that sends as /<id>', async () => {
   const { browser, page } = await attach()
@@ -156,7 +156,7 @@ test('a skill sent in a thread is its capsule in the thread\'s bubble, and the t
 
     // Its thread, from Details: the task's row.
     const details = await openDetails(page, 'Details')
-    await details.locator('.work-row[data-work-status]', { hasText: 'Quick look' }).locator('.work-row-open').click()
+    await taskRow(details, 'Quick look').locator('.work-row-open').click()
     const thread = details.locator('.thread-chat')
     const box = thread.getByRole('textbox', { name: 'Message this thread' })
 

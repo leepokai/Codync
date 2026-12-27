@@ -3,9 +3,6 @@
   fill: currentColor;
   flex: none;
 }
-.invite-sheet-body {
-  padding: 0 20px 20px;
-}
 .invite-sheet-message {
   line-height: 1.5;
 }

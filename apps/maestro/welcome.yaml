@@ -1,6 +1,6 @@
 # A fresh install opens on the welcome screen with every sign-in choice.
-# One flow for iPhone and Android; run it on both at once (docs/guides/test-stack.md):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags smoke apps/maestro
+# One flow for iPhone and Android (docs/guides/test-stack.md):
+#   node tools/maestro-run.mjs --flows welcome.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
   - smoke

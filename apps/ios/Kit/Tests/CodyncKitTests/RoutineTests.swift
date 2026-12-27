@@ -193,3 +193,12 @@ private struct SaveRecorder: HostTransport {
     #expect(Routine.timeoutChoices(saved: 90) == [60, 90] + presets.dropFirst())
     #expect(Routine.timeoutChoices(saved: 0) == presets)
 }
+
+@Test func aRoutineWaitingForItsAgentSaysWhatTheUserHasToDo() throws {
+    let waiting = #"{"routines":[{"id":"r","botId":"b","name":"Check","instruction":"Check status","triggers":[],"enabled":true,"createdAt":0,"updatedAt":0,"triggerDescriptions":["Every day"],"needsSetup":{"agent":"claude","name":"Claude Code","setup":"sign_in","since":0}},{"id":"m","botId":"b","name":"Build","instruction":"Build","triggers":[],"enabled":true,"createdAt":0,"updatedAt":0,"triggerDescriptions":[],"needsSetup":{"agent":"codex","name":"Codex","setup":"install","since":0}},{"id":"o","botId":"b","name":"Old","instruction":"Old","triggers":[],"enabled":true,"createdAt":0,"updatedAt":0,"triggerDescriptions":[]}],"runs":[]}"#
+    let routines = try JSONDecoder().decode(RoutineListing.self, from: Data(waiting.utf8)).routines
+    #expect(routines[0].waitingLine() == "Waiting for Claude Code sign-in")
+    #expect(routines[0].waitingLine { "<\($0)>" } == "<Waiting for Claude Code sign-in>")
+    #expect(routines[1].waitingLine() == "Waiting for Codex to be installed")
+    #expect(routines[2].waitingLine() == nil, "a routine from a host before it isn't waiting")
+}

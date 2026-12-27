@@ -7,7 +7,8 @@ import SwiftUI
 /// and folder, then **No bot**), the folder chip and the model chip (the model panel; without a bot, with its
 /// permission control). It opens on no bot on the computer `plain` that starts one that way, else on the lead bot.
 /// The folder chip lists the bot's projects (its default first) and its own folder, or without a bot a folder of its
-/// own (an older host: the computer's home folder), then Browse other folders: the folder picker, with the computer's recent folders and its folders to browse. With a
+/// own (an older host: the computer's home folder), then Browse other folders: the folder picker, with the computer's recent folders and its folders to browse,
+/// and with a bot its other computers that let it work in their files (the thread then works in a folder there). With a
 /// bot the model chip picks the thread's model and its settings on the agent the bot's threads start on (with Thread
 /// settings on its threads' agent); the bot's own setup stays. Without
 /// a bot it runs on the agent and model the panel picks, at first the last such thread's on that computer in its
@@ -33,6 +34,11 @@ public struct NewThreadView: View {
     @State private var choosingModel = false
     /// The folder it works in, a full path; nil for the default (the bot's default project, or a folder of its own).
     @State private var folder: String?
+    /// With a bot, a folder on another computer it works in instead (`folder` then isn't used).
+    @State private var remote: RemoteFolder?
+    /// The most room a folder's name gets in its chip, and a bot's.
+    @ScaledMetric(relativeTo: .subheadline) private var folderRoom: CGFloat = 120
+    @ScaledMetric(relativeTo: .subheadline) private var botRoom: CGFloat = 180
     @State private var browsing = false
     /// With a bot, the model picked for it; nil while none is, so it follows the model the bot's threads start on, even
     /// when that changes on another device.
@@ -79,7 +85,7 @@ public struct NewThreadView: View {
 
     private var page: some View {
         intro
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Space.s24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
             .safeAreaInset(edge: .bottom, spacing: 0) { footer }
@@ -106,6 +112,7 @@ public struct NewThreadView: View {
             // Another bot (or none) starts from its own folder and its threads' model.
             .onChange(of: with, initial: true) {
                 folder = nil
+                remote = nil
                 botPick = nil
             }
     }
@@ -113,7 +120,7 @@ public struct NewThreadView: View {
     /// Who it's with and "New thread with …", as the desktop's intro.
     @ViewBuilder private var intro: some View {
         let name = bot?.bot.name ?? (with == nil ? plain?.backendName(login.backend) : nil)
-        VStack(spacing: 14) {
+        VStack(spacing: Space.s14) {
             if let bot {
                 BotAvatar(bot: bot.bot, size: 72, animated: false)
             } else if with == nil, let plain {
@@ -143,8 +150,8 @@ public struct NewThreadView: View {
                         .font(.caption)
                         .foregroundStyle(Palette.danger)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 8)
+                        .padding(.horizontal, Space.s24)
+                        .padding(.bottom, Space.s8)
                 }
             }
         }
@@ -154,7 +161,7 @@ public struct NewThreadView: View {
     /// is too narrow for them, opening at who it's with (as Android's and the desktop's).
     private var controls: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
+            HStack(spacing: Space.s4) {
                 withMenu
                 if let box = target {
                     folderMenu(box)
@@ -171,6 +178,9 @@ public struct NewThreadView: View {
         if let bot { return bot.bot.projects?.first ?? bot.bot.cwd }
         return box.hello?.threadFolders == true ? nil : box.hello?.home
     }
+
+    /// A folder on another computer as the chip and its row show it: `vps:app`.
+    private static func remoteTitle(_ remote: RemoteFolder) -> String { "\(remote.computer):\(remote.path.folderName)" }
 
     /// The folder's name as the chip and its rows show it.
     private func folderTitle(_ path: String?) -> String {
@@ -190,28 +200,46 @@ public struct NewThreadView: View {
             return paths
         } ?? [fallback]
         let rows = listed.map { path in
-            MenuItem(folderTitle(path), icon: "folder", selected: picked == path, verbatim: true) {
+            MenuItem(folderTitle(path), icon: "folder", selected: remote == nil && picked == path, verbatim: true) {
                 folder = path == fallback ? nil : path
+                remote = nil
             }
         }
-        let other = picked.flatMap { path in listed.contains(path) ? nil : MenuItem(path.folderName, icon: "folder", selected: true, verbatim: true) {} }
+        let other: MenuItem? = if let remote {
+            MenuItem(Self.remoteTitle(remote), icon: "network", selected: true, verbatim: true) {}
+        } else {
+            picked.flatMap { path in listed.contains(path) ? nil : MenuItem(path.folderName, icon: "folder", selected: true, verbatim: true) {} }
+        }
+        let title = remote.map(Self.remoteTitle) ?? folderTitle(picked)
         return DropdownMenu {
             rows + (other.map { [$0] } ?? []) + [MenuItem("Browse other folders", icon: "folder.badge.plus", divider: true) { browsing = true }]
         } label: {
             ChipLabel {
-                Image(systemName: "folder").font(.system(size: 12))
-                Text(verbatim: folderTitle(picked)).frame(maxWidth: 120)
+                Image(systemName: remote == nil ? "folder" : "network").font(.system(size: 12))
+                // A folder's name keeps to a few words; the app's own ("Own folder") shows whole.
+                Text(verbatim: title).frame(maxWidth: title == L10n.tr("Own folder") ? nil : folderRoom)
             }
         }
         .accessibilityLabel(L10n.tr("Workspace"))
-        .accessibilityValue(folderTitle(picked))
+        .accessibilityValue(title)
         .accessibilityIdentifier("thread-folder")
         .codyncSheet(isPresented: $browsing, stack: .own) {
-            FolderPicker(start: picked ?? box.hello?.home) { path in
+            FolderPicker(start: picked ?? box.hello?.home, remote: remotePicking) { path in
                 folder = path == fallback ? nil : path
+                remote = nil
                 browsing = false
             }
             .environment(box)
+        }
+    }
+
+    /// With a bot, the picker also offers its other computers: picking a folder there has the thread work in it.
+    private var remotePicking: RemotePicking? {
+        bot.map { bot in
+            RemotePicking(botId: bot.bot.id, picked: remote) { picked in
+                remote = picked
+                browsing = false
+            }
         }
     }
 
@@ -229,13 +257,15 @@ public struct NewThreadView: View {
     /// Thread settings the threads' agent).
     private func botModelChip(_ bot: Bot, on box: BotStore) -> some View {
         let agent = bot.threadsAgent
+        let shown = ThreadPick(login: agent.login, model: botShown)
         return Button { choosingModel = true } label: {
             ChipLabel {
                 AgentIcon(registry: box.agentRegistry(agent.backend), size: 16)
-                Text(botShown.id ?? L10n.tr("Default"))
+                Text(box.chipName(shown))
             }
         }
         .buttonStyle(PressScale())
+        .readsModelName(of: shown, from: box)
         .accessibilityLabel(L10n.tr("Model"))
         .codyncSheet(isPresented: $choosingModel) {
             ModelPanel(backend: agent.backend, loginProfile: agent.loginProfile, model: Binding(get: { botShown.id }, set: { botPick = ThreadSetup.Model(id: $0) }),
@@ -257,7 +287,7 @@ public struct NewThreadView: View {
             ChipLabel {
                 if let bot {
                     BotAvatar(bot: bot.bot, size: 18, animated: false)
-                    Text(bot.bot.name)
+                    Text(bot.bot.name).frame(maxWidth: botRoom)
                 } else if with == nil {
                     NoBotAvatar(size: 18)
                     Text(L10n.tr("No bot"))
@@ -271,13 +301,15 @@ public struct NewThreadView: View {
 
     /// The agent and model a thread without a bot runs on; it opens the model panel.
     private func modelChip(_ plain: BotStore) -> some View {
-        Button { choosingModel = true } label: {
+        let shown = ThreadPick(login: login, model: ThreadSetup.Model(id: model, options: options))
+        return Button { choosingModel = true } label: {
             ChipLabel {
                 AgentIcon(registry: plain.agentRegistry(login.backend), size: 16)
-                Text(model ?? L10n.tr("Default"))
+                Text(plain.chipName(shown))
             }
         }
         .buttonStyle(PressScale())
+        .readsModelName(of: shown, from: plain)
         .accessibilityLabel(L10n.tr("Model"))
         .codyncSheet(isPresented: $choosingModel) {
             ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: $model, options: $options,
@@ -298,7 +330,7 @@ public struct NewThreadView: View {
         if with == nil, let plain {
             start = (plain, nil, .plain(login, home: folder ?? defaultFolder(plain), model: model, options: options, approval: approval))
         } else if let bot, let botStore = store(bot.ref.computerId) {
-            start = (botStore, bot.bot.id, .withBot(cwd: folder, model: botModel))
+            start = (botStore, bot.bot.id, .withBot(cwd: folder, model: botModel, remote: remote))
         } else {
             return false
         }

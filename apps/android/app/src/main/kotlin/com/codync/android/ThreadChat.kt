@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -79,6 +78,7 @@ import com.codync.android.core.queue
 import com.codync.android.core.sharing
 import com.codync.android.core.threadDraftKey
 import com.codync.android.core.threadTranscript
+import com.codync.android.core.waitingCard
 import com.codync.android.core.toldLine
 import com.codync.android.core.quickAction
 import com.codync.android.core.whereLine
@@ -157,19 +157,24 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     // What it put in the bot's chat, and the card it waits on, maybe further back than the rows loaded.
     val needsYou = task.status == WorkStatus.NeedsYou
     // Again once the chat's own paging (or the app's loading) ends: [holdChat] doesn't start while it runs.
-    var held by remember(bot.id, needsYou) { mutableStateOf(false) }
-    LaunchedEffect(bot.id, needsYou, state.loading, historyKey(bot.id) in state.busy) { if (!held) held = store.holdChat(bot.id, task.takeIf { needsYou }) }
+    // Again as its tab shows once more: a chat opened on the Bots tab meanwhile took its place in memory.
+    var held by remember(bot.id, needsYou, onScreen) { mutableStateOf(false) }
+    LaunchedEffect(bot.id, needsYou, onScreen, state.loading, historyKey(bot.id) in state.busy) { if (onScreen && !held) held = store.holdChat(bot.id, task.takeIf { needsYou }) }
     val all = state.threadEntries[threadId].orEmpty()
     val thread = threadTranscript(all)
     // As in a chat: while the thread's turn runs, what the user wrote waits over the composer, not among the rows.
     val queued = thread.queue(live)
-    val items = threadChatItems(all, state.entries.filter { it.botId == bot.id }, threadId, state.threadSends[taskId].orEmpty(), live)
+    val items = threadChatItems(all, state.entries.filter { it.botId == bot.id }, threadId, state.threadSends[taskId].orEmpty(), live, task.card?.id)
+    // What the rows are drawn from, as in a chat: another bot at work, or this reply coming in, is no change to it.
+    val around = rememberUnchanged(state.aroundRows())
     val details by ThinkingDetails.enabled.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     var confirming by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<WorkQuestion?>(null) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     var showingUsage by remember { mutableStateOf(false) }
+    // Its brief and what was added to it, from a tap on its title.
+    var showingWords by remember { mutableStateOf(false) }
     // The plan sheet, on a version (null: the latest).
     var planShown by remember { mutableStateOf<PlanOpen?>(null) }
     var headerHeight by remember { mutableIntStateOf(0) }
@@ -177,11 +182,13 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     var setupEntry by rememberSaveable { mutableStateOf<String?>(null) }
     var app by remember { mutableStateOf<ComposioApp?>(null) }
     var connector by remember { mutableStateOf<MarketConnector?>(null) }
-    val connect = ConnectionRequestActions({ id, item -> setupEntry = id; app = item }, { id, item -> setupEntry = id; connector = item })
-    val addFallback = openDetails?.let { open -> { owner: Bot -> open(DetailsRequest.fallbacks(owner.id)) } }
+    val connect = remember { ConnectionRequestActions({ id, item -> setupEntry = id; app = item }, { id, item -> setupEntry = id; connector = item }) }
+    val openSettings = openDetails?.let { open -> { owner: Bot -> open(DetailsRequest.settings(owner.id)) } }
     val talks = task.talk && threadId != null
     // The message of the user's a rewind waits to be confirmed for; a thread they can write to offers it.
     var rewinding by remember { mutableStateOf<RewindTarget?>(null) }
+    // The message whose text is open for selecting a part of it.
+    var selecting by remember { mutableStateOf<Entry?>(null) }
     val rewind = { entry: Entry -> rewinding = RewindTarget(entry, bot.id, task.id, threadDraftKey(bot.id, task.id)) }.takeIf {
         talks && state.rewinds
     }
@@ -190,7 +197,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     // Over the Threads tab it fills the screen and the chat scrolls under the status bar; in the bot's details, its sheet.
     val top = if (inDetails) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // The header's bottom: it grows with a plan's lines under the title.
-    val headerBottom = maxOf(with(density) { headerHeight.toDp() }, top + 50.dp)
+    val headerBottom = maxOf(with(density) { headerHeight.toDp() }, top + GLASS_HEADER_HEIGHT)
     // As the bot's chat: the header's glass buttons float over the rows, which blur away under it and over the composer.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
         ScrollEdge(Edge.Top, headerBottom + 34.dp)
@@ -200,17 +207,18 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         val actions = ThreadMenuActions(online && workKey(bot.id) !in state.busy,
             details = details?.let { open -> { open(DetailsRequest()) } },
             rename = { naming = Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) } }.takeIf { state.renamesThreads },
+            routineRunsTalk = state.routineRunsTalk,
             openLink = { uri.open(it, OutboundLink.PullRequest) }, run = { action ->
                 // The usage guard's setting is the bot's Settings, over the thread.
                 store.runWork(action, task, bot, ask = { question = it }, settings = { openDetails?.invoke(DetailsRequest(DetailsTab.Settings)) })
                 // Dropped, the task is gone from the box: nothing is left to show here.
                 if (action == WorkAction.Drop) back()
             }, switchBack = task.fallback?.let { fallback ->
-                StatusAction(fill("Switch back to {agent}", "agent" to backendName(state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
+                StatusAction(fill(tr("Switch back to {agent}"), "agent" to backendName(state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
             }, home = state.home) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }
-        ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true },
+        ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true }, showWords = { showingWords = true },
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
@@ -218,46 +226,52 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         }
     }) {
             // In the thread's own chat, the "Work · <title>" line under its cards says nothing new (iOS `WorkThreadLine`).
-            androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides true) {
+            val threadRows = remember(bot.id, task.id) { ThreadRows { text -> store.sendToThread(bot.id, task.id, text) } }
+            androidx.compose.runtime.CompositionLocalProvider(LocalInThread provides threadRows) {
             val rows = remember(items) { items.arriving() }
             // The working line as shown below: its coming back with the link is a new last row to glide to.
             ConversationList(list, rows, rev = all.maxOfOrNull { it.rev }, working = live && online,
-                padding = PaddingValues(start = 16.dp, end = 16.dp, top = headerBottom + 26.dp, bottom = with(density) { composerHeight.toDp() } + 8.dp)) { arrivals ->
+                padding = PaddingValues(start = Space.s16, end = Space.s16, top = headerBottom + Space.s24, bottom = with(density) { composerHeight.toDp() } + Space.s8)) { arrivals ->
                 val failure = error
                 when {
                     failure != null -> item("note") { LoadFailure(failure) { attempt++ } }
                     !loaded -> item("note") { Loading() }
                     items.isEmpty() -> item("note") {
-                        Text(tr("Nothing yet."), Modifier.fillMaxWidth().padding(top = 10.dp), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
+                        Text(tr("Nothing yet."), Modifier.fillMaxWidth().padding(top = Space.s10), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
                     }
                 }
                 items(items, key = { it.id }) { item ->
                     RowIn(arrivals, item.id, item.mine) {
                         when (item) {
                             is ChatItem.Separator -> TimeSeparator(item.at)
-                            is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, addFallback, openArtifact, rewind) {
+                            is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, around, store, connect, openSettings, openArtifact, rewind, selectText = { selecting = it }) {
                                 planShown = PlanOpen(it)
                             }
-                            is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
+                            is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, around, store, retry = { store.deliverToThread(taskId, item.send) },
                                 discard = { store.discardThreadSend(taskId, item.send.nonce) })
-                            is ChatItem.Conversation -> ConversationLinkRow(item.entries, state, store)
+                            is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entry, item.link, around, store)
+                            is ChatItem.Talks -> MoreTalks(bot.id, item.entries, around, store)
+                            is ChatItem.Steps -> StepsLine(item.entries)
+                            is ChatItem.Requests -> RequestRun(item.entries, state.hostName)
                         }
                     }
                 }
                 // Offline, "working" is only what the computer last said; it isn't shown as live.
                 if (live && online) item("working") {
-                    // The bot as the working line reads it, with the thread's own activity and time.
-                    val working = bot.copy(status = if (needsYou) "needsYou" else "working", activity = phaseWords(task) ?: task.activity, startedAt = task.startedAt)
+                    // The bot as the working line reads it, with the thread's own activity and how long that has run.
+                    val working = bot.copy(status = if (needsYou) "needsYou" else "working", activity = phaseWords(task) ?: task.activity, startedAt = task.activeSince)
                     WorkingIndicator(working, workingSteps(all), details)
                 }
             }
             }
     }
     StopWorkDialog(confirming, { confirming = false }) { store.stopWork(bot.id, taskId) }
+    CodyncSheet(selecting, { selecting = null }) { SelectTextSheet(it.sentText(translator()), onReply = null) }
     RewindDialog(rewinding, store) { rewinding = null }
     WorkQuestionDialogs(question) { question = null }
     NameDialog(naming, "Thread name", { naming = null })
     CodyncSheet(showingUsage, { showingUsage = false }) { ThreadUsageSheet(bot, task, state) }
+    CodyncSheet(showingWords, { showingWords = false }) { TaskWordsSheet(bot, task, store) }
     CodyncSheet(planShown, { planShown = null }) { PlanSheet(bot.id, task.id, it.version, task.planDoc?.version, store) }
     CodyncSheet(app, { app = null; setupEntry = null }) { ComposioConnectSheet(it, state, store, setupEntry) { store.refreshPlugins() } }
     CodyncSheet(connector, { connector = null; setupEntry = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Chat, setupEntry) }
@@ -282,9 +296,9 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, edit = { store.recallQueued(it, draftKey, bot.id, task.id) },
         working = live, stop = stop,
-        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear -> store.sendToThread(bot.id, task.id, draftKey, message); clear() }
-    else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear -> store.sendToThread(bot.id, task.id, message, draftKey); clear() }
+    else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = Space.s20, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s8, Alignment.CenterHorizontally)) {
         Text(tr(readOnly), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
         // It can't be written to, but a run under way can still be stopped.
         if (live) IconButton("Stop", "stop.fill", enabled = online && workKey(bot.id) !in state.busy, action = stop)
@@ -297,8 +311,8 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
  * opened here as there.
  */
 @Composable private fun ThreadMessage(item: ChatItem.Message, toldId: String?, bot: Bot, state: AppState, store: AppStore,
-    connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, rewind: ((Entry) -> Unit)?,
-    openPlan: (Int) -> Unit) {
+    connect: ConnectionRequestActions, openSettings: ((Bot) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, rewind: ((Entry) -> Unit)?,
+    selectText: (Entry) -> Unit, openPlan: (Int) -> Unit) {
     val entry = item.entry
     val own = entry.botId != bot.id
     val saved = entry.savedPlan
@@ -307,26 +321,26 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         // A plan thread's save: one compact row that opens that version.
         own && saved != null -> PlanNotice(entry.text, "doc.text") { openPlan(saved.version) }
         // What the host told it later (a new brief) reads as a quote, not as something the user typed.
-        own && entry.isToldToThread -> Column(Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        own && entry.isToldToThread -> Column(Modifier.padding(top = Space.s10, start = Space.s4, end = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             ToldSource(entry.toldLine(translator()))
             SelectionContainer { Text("“${entry.text}”", style = Type.subheadline, color = Palette.secondary) }
         }
-        own && (entry.kind == "user" || entry.kind == "agent") -> Column(Modifier.padding(top = if (item.groupStart) 12.dp else 4.dp)) {
+        own && (entry.kind == "user" || entry.kind == "agent") -> Column(Modifier.padding(top = if (item.groupStart) Space.s12 else Space.s4)) {
             // A plan opened from the chat: the chat's last messages, folded above its topic.
             entry.planContext?.let { FoldedText("From the chat", it) }
-            PlainMessageRow(entry, bot, state, store, rewind = rewind?.takeIf { entry.isRewindable }?.let { { it(entry) } })
+            PlainMessageRow(entry, bot, state, store, selectText = { selectText(entry) }, rewind = rewind?.takeIf { entry.isRewindable }?.let { { it(entry) } })
         }
-        else -> ChatRow(entry, item.groupStart, bot, state, store, openTrace = null, reply = null, selectText = null,
-            connect = connect, addFallback = addFallback, openArtifact = openArtifact)
+        else -> ChatRow(entry, item.groupStart, bot, state, store, reply = null, selectText = { selectText(entry) },
+            connect = connect, openSettings = openSettings, openArtifact = openArtifact)
     }
 }
 
 /** Whose words a quote is ([toldLine]): on one line where it fits, else what follows the source wraps under it, whole. */
 @Composable private fun ToldSource(line: List<String>) {
     if (line.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Symbol("arrow.turn.down.right", Modifier.padding(top = 3.dp), size = 11.dp, tint = Palette.tertiary)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Symbol("arrow.turn.down.right", Modifier.padding(top = Space.s4), size = 11.dp, tint = Palette.tertiary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             Text(line.first(), style = Type.footnote, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (line.size > 1) Text(line.drop(1).joinToString(" ") { "· $it" }, style = Type.footnote, color = Palette.tertiary)
         }
@@ -338,36 +352,40 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
  * ([threadId]) put in the bot's [chat] where it came, and the user's [sends] on their way. Its steps are no rows (they
  * show in the working line), nor, while it is [live], the user's messages that wait above the composer.
  */
-internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: String?, sends: List<PendingSend>, live: Boolean): List<ChatItem> {
+internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: String?, sends: List<PendingSend>, live: Boolean,
+    cardId: String?): List<ChatItem> {
     val thread = threadTranscript(entries)
     val own = listOfNotNull(thread.told) + thread.hidingQueue(live)
-    val shown = if (threadId == null) own else sharing(own, chat.filterNot { it.isRemoved }, threadId)
-    // A send whose message arrived shows as that message, wherever it is (waiting above the composer too).
-    return chatItems(shown.filter { it.isChat }, sends.filter { send -> entries.none { it.clientNonce == send.nonce } })
+    val shown = if (threadId == null) own else sharing(own, chat.filter { it.isShown }, threadId)
+    // A send whose message arrived shows as that message, wherever it is (waiting above the composer too). The card it
+    // waits on is the last row, however much the agent wrote after asking.
+    return chatItems(shown.filter { it.isChat }, sends.filter { send -> entries.none { it.clientNonce == send.nonce } },
+        lastId = waitingCard(own, shown, cardId)?.id)
 }
 
 /**
- * Back, the bot (a thread without a bot: the agent it runs on) and the task's title over one quiet line (its status and
+ * Back, the bot (a thread without a bot: the agent it runs on) and the task's title (a tap opens [showWords]) over one quiet line (its status and
  * how long its thread has run, then where it works when the composer's row doesn't say: [showsWhere]), its pull request
  * (a tap opens it), and one glass capsule (Claude's header): Try again once it failed or was stopped, the ring of its
  * plan's usage (when the computer reads that plan; a tap opens [showUsage]), and ⋯ with the rest ([threadMenuItems] on [actions]).
  */
 @Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, back: () -> Unit,
-    actions: ThreadMenuActions, showUsage: () -> Unit, modifier: Modifier, showPlan: () -> Unit, openThread: (String) -> Unit) {
-    Row(modifier.fillMaxWidth().padding(top = 6.dp).padding(horizontal = 16.dp).heightIn(min = 44.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    actions: ThreadMenuActions, showUsage: () -> Unit, showWords: () -> Unit, modifier: Modifier, showPlan: () -> Unit, openThread: (String) -> Unit) {
+    Row(modifier.fillMaxWidth().padding(top = Space.s6).padding(horizontal = Space.s16).heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         GlassBackButton(back)
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Row(Modifier.testTag("thread-title").plainButton(action = showWords), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 if (bot.plain) AgentIcon(agentRegistry(state, task.agentOf(bot) ?: bot.backend), 18.dp) else BotAvatar(bot, state.bots, 22.dp, animated = false)
-                Text(task.title, Modifier.semantics { heading() }, style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(task.title, Modifier.semantics { heading() }, style = Type.footnote.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.testTag("thread-status").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s12, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.testTag("thread-status").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     // The word beside it says the same.
                     Box(Modifier.clearAndSetSemantics {}) { WorkMark(task.status) }
                     Text(tr(task.status.title), style = Type.footnote, color = Palette.secondary, maxLines = 1)
-                    WorkElapsed(task)
+                    Box(Modifier.goneWithoutRoom(whole = true)) { WorkElapsed(task) }
                 }
                 startedByLine(task, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
                 groupLine(task, translator(), state.bots)?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1) }
@@ -382,7 +400,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 
 /** The header's capsule: a plan thread's plan, Try again after a failure, the ring of how much of its plan its account has used, and ⋯. */
 @Composable private fun ThreadBarActions(bot: Bot, task: WorkTask, actions: ThreadMenuActions, showUsage: () -> Unit, showPlan: () -> Unit) {
-    Row(Modifier.height(44.dp).glass(Capsule()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(44.dp).glass(Capsule()).padding(horizontal = Space.s4), verticalAlignment = Alignment.CenterVertically) {
         // A plan thread's plan, once it saved one.
         task.planDoc?.let { PlanButton(it, showPlan) }
         quickAction(task, bot.work, bot.maxThreads)?.let { quick ->
@@ -409,10 +427,10 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
  */
 @Composable private fun ThreadRunsOn(bot: Bot, task: WorkTask, state: AppState, store: AppStore) {
     val agent = task.agentOf(bot) ?: bot.backend
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         // A row with no model: an older host.
         if (state.switchesThreadModels && task.model != null) ThreadModelChip(bot.id, task, agent, state, store, readOnly = task.kind == TaskKind.Plan)
-        else Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        else Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             AgentIcon(agentRegistry(state, agent), 14.dp)
             Text(backendName(state, agent), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -430,11 +448,11 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
  *  messages a plan opened with. */
 @Composable private fun FoldedText(title: String, text: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Disclosure(expanded, { expanded = !expanded }, Modifier.fillMaxWidth().padding(top = 6.dp), label = {
+    Disclosure(expanded, { expanded = !expanded }, Modifier.fillMaxWidth().padding(top = Space.s6), label = {
         Text(tr(title), style = Type.footnote.medium, color = Palette.secondary)
     }) {
         SelectionContainer {
-            Text(text, Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).background(Palette.bubbleAgent).padding(12.dp),
+            Text(text, Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m)).background(Palette.bubbleAgent).padding(Space.s12),
                 style = Type.footnote, color = Palette.secondary)
         }
     }
@@ -445,11 +463,11 @@ private data class PlanOpen(val version: Int?)
 
 @Composable private fun Loading() {
     val label = tr("Loading")
-    Box(Modifier.fillMaxWidth().padding(top = 10.dp).clearAndSetSemantics { contentDescription = label }, contentAlignment = Alignment.Center) { Spinner(14.dp) }
+    Box(Modifier.fillMaxWidth().padding(top = Space.s10).clearAndSetSemantics { contentDescription = label }, contentAlignment = Alignment.Center) { Spinner(14.dp) }
 }
 
 @Composable private fun LoadFailure(message: String, retry: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = Space.s10), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s8)) {
         Text(tr(message), style = Type.footnote, color = Palette.danger, textAlign = TextAlign.Center)
         LinkButton("Try again", action = retry)
     }

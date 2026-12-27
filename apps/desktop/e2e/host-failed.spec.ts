@@ -1,9 +1,8 @@
 import { test, expect } from '@playwright/test'
-import { resolve } from 'node:path'
-import { attach, shoot } from './sandbox.ts'
+import { attach, e2eModule, shoot } from './sandbox.ts'
 
 // The window loads it from the dev server, which serves files under apps/ by path.
-const fixture = `/@fs${resolve(__dirname, 'host-failed-fixture.tsx')}`
+const fixture = e2eModule('host-failed-fixture.tsx')
 // A host error that ends like "{count} installed" and must not become "已安装 … 个".
 const error = "Error: the host service isn't installed"
 

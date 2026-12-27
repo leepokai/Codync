@@ -1,6 +1,7 @@
 //! Skill folders an agent keeps in the user's home. A symlink to a folder is followed;
 //! `MAX_DEPTH` stops a loop. Claude reads `~/.claude/skills` only. Codex and Cursor also
-//! read `~/.agents/skills`. Copilot keeps its own `~/.copilot/skills`.
+//! read `~/.agents/skills`, as does `dsh` (`DeepSeek` Harness) after its own `~/.dsh/skills`.
+//! Copilot keeps its own `~/.copilot/skills`.
 
 use std::path::Path;
 
@@ -12,14 +13,33 @@ use crate::market::front_matter;
 use super::Named;
 
 pub(super) fn list(backend: &str, home: &Path) -> Vec<Named> {
-    let mut out = Vec::new();
-    for root in homes(home, roots(backend)) {
-        walk(&root, 0, &mut out);
-    }
+    let mut out = read(home, roots(backend));
     super::dedupe(&mut out);
     out
 }
 
+/// The skills in `folders`, each read up to `MAX_ITEMS` of its own, so a full one never hides another's.
+fn read(home: &Path, folders: &[&str]) -> Vec<Named> {
+    let mut out = Vec::new();
+    for root in homes(home, folders) {
+        let mut found = Vec::new();
+        walk(&root, 0, &mut found);
+        out.append(&mut found);
+    }
+    out
+}
+
+/// How many skills `~/.<backend>/skills` holds when [`roots`] doesn't read that folder, where most agents keep their
+/// own: skills missing from [`list`], as `~/.dsh/skills`' were.
+pub(super) fn unread(backend: &str, home: &Path) -> usize {
+    let own = format!(".{backend}/skills");
+    if roots(backend).contains(&own.as_str()) {
+        return 0;
+    }
+    read(home, &[&own]).len()
+}
+
+/// Of two skills with the same name, the one in the later folder is listed (`dedupe`).
 fn roots(backend: &str) -> &'static [&'static str] {
     match backend {
         "cursor" => &[
@@ -34,6 +54,7 @@ fn roots(backend: &str) -> &'static [&'static str] {
         "claude" => &[".claude/skills"],
         "copilot" => &[".copilot/skills"],
         "codex" => &[".codex/skills", ".agents/skills"],
+        "dsh" => &[".agents/skills", ".dsh/skills"],
         "grok" => &[".grok/skills", ".agents/skills"],
         "codebuddy" | "workbuddy" => &[".codebuddy/skills", ".claude/skills", ".agents/skills"],
         "gemini" | "antigravity" => &[".gemini/skills", ".agents/skills"],
@@ -143,6 +164,57 @@ mod tests {
         let skills = list("claude", &home);
         assert_eq!(skills.len(), 1);
         assert_eq!(skills[0].name, "notes");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn deepseek_harness_lists_its_own_skills_over_shared_ones_of_the_same_name() {
+        let root = scratch();
+        let home = root.join("home");
+        for (dir, name) in
+            [(".dsh/skills", "mine"), (".dsh/skills", "both"), (".agents/skills", "both"), (".agents/skills", "shared")]
+        {
+            let folder = home.join(dir).join(name);
+            std::fs::create_dir_all(&folder).expect("folder");
+            std::fs::write(folder.join("SKILL.md"), format!("---\nname: {name}\ndescription: in {dir}\n---\n"))
+                .expect("skill");
+        }
+        let mut skills: Vec<(String, String)> =
+            list("dsh", &home).into_iter().map(|s| (s.name, s.description)).collect();
+        skills.sort();
+        let expected = [("both", "in .dsh/skills"), ("mine", "in .dsh/skills"), ("shared", "in .agents/skills")];
+        assert_eq!(skills, expected.map(|(name, from)| (name.to_owned(), from.to_owned())));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_full_shared_folder_does_not_hide_the_agents_own_skills() {
+        let root = scratch();
+        let home = root.join("home");
+        let shared = (0..MAX_ITEMS).map(|n| format!(".agents/skills/shared-{n}"));
+        for folder in shared.chain([".dsh/skills/mine".to_owned(), ".codex/skills/mine".to_owned()]) {
+            std::fs::create_dir_all(home.join(&folder)).expect("folder");
+            std::fs::write(home.join(&folder).join("SKILL.md"), "# Skill").expect("skill");
+        }
+        for backend in ["dsh", "codex"] {
+            let skills = list(backend, &home);
+            assert!(skills.iter().any(|s| s.name == "mine"), "{backend}");
+            assert_eq!(skills.len(), MAX_ITEMS + 1, "{backend}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn skills_in_an_agents_own_folder_that_isnt_read_are_counted() {
+        let root = scratch();
+        let home = root.join("home");
+        for dir in [".dsh/skills/mine", ".kiro/skills/mine"] {
+            std::fs::create_dir_all(home.join(dir)).expect("folder");
+            std::fs::write(home.join(dir).join("SKILL.md"), "# Skill").expect("skill");
+        }
+        assert_eq!(unread("dsh", &home), 0, "read, so nothing is missing");
+        assert_eq!(unread("kiro", &home), 1);
+        assert_eq!(unread("goose", &home), 0, "no such folder");
         let _ = std::fs::remove_dir_all(root);
     }
 }

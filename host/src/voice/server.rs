@@ -6,14 +6,12 @@
 //! either way). An address that isn't usable is an error, never a quiet fallback to `OpenAI`: the
 //! user meant their audio to stay on their own server.
 
+use crate::analytics::Refused;
 use crate::store::Store;
 use anyhow::Result;
 
 /// kv: the compatible server's base URL; absent while the engine talks to `OpenAI`.
 const SAVED: &str = "voice-server.openai";
-
-/// A server that wasn't saved, with why for analytics (`category`): the message can hold what the server said.
-pub use crate::analytics::Refused;
 
 /// The saved compatible server, or `None` while the engine talks to `OpenAI`.
 pub(super) fn saved(store: &Store) -> Option<String> {

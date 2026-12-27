@@ -1,12 +1,11 @@
 //! The scheduler puts each due run in its bot's box (`chat::work`), where a thread claims it
-//! when it reaches the front; the durable outbox reports its outcome separately, so
+//! when it reaches the front; the durable outbox (`report.rs`) reports its outcome separately, so
 //! restarting never needs to rerun the work merely to tell the user how it went.
 use super::{
     Arc, Context, EntryKind, Hub, Lane, LockExt, Result, Routine, Routines, Run, Status, Store, Value, cancel_run,
-    default_timeout, json, may_run, new_run, now_ms, retry,
+    default_timeout, json, may_run, new_run, now_ms, report, retry, setup,
 };
 use crate::prompt::{Element, Tag};
-use crate::remote::push::{AlertKind, AlertSource};
 use std::{sync::atomic::Ordering, time::Duration};
 
 pub struct Prepared {
@@ -16,12 +15,8 @@ pub struct Prepared {
 }
 
 /// What a run's record says of how it ended.
-pub const TIMED_OUT: &str = "Routine exceeded its execution time limit; its agent process was stopped";
+pub const TIMED_OUT: &str = "The routine ran past its time limit, so its agent was stopped.";
 pub const STOPPED_BY_USER: &str = "Stopped by user";
-
-pub fn did_not_finish(why: &str) -> String {
-    format!("Routine did not finish ({why}); inspect the run conversation")
-}
 
 pub fn could_not_start(why: impl std::fmt::Display) -> String {
     format!("Could not start routine: {why}")
@@ -188,6 +183,7 @@ impl Routines {
         let failed = matches!(status, Status::Failed | Status::Interrupted);
         // A run that hit its time limit could hold the bot that long again.
         let safe = failed && !ran.timed_out && !retry::acted(hub, id, ran.thread);
+        let mut waits = None;
         let withdrawn = self.change(&hub.store, |s| {
             let i = s.runs.iter().position(|r| r.id == id).context("routine run not found")?;
             let mut withdrawn = Vec::new();
@@ -201,8 +197,19 @@ impl Routines {
                 // reason first): the text stays in the run's trace.
                 r.result = text.filter(|t| !crate::chat::group::ends_in_pass(t));
                 r.report_pending = r.result.is_some() || failed;
-                if failed {
-                    withdrawn = retry::after_failure(s, i, safe, now);
+                match s.runs[i].setup.clone().filter(|_| failed) {
+                    // Its agent needs the user: running it again can't help, its routine waits instead. A delivery
+                    // keeps its event for the user's retry, as one out of retries does; a scheduled fire comes again.
+                    Some(need) => {
+                        let newly = setup::wait(s, i, &need, now);
+                        s.runs[i].left_waiting = newly;
+                        waits = Some((need, !newly, s.runs[i].attempt));
+                        if s.runs[i].event["source"] != "schedule" {
+                            withdrawn = retry::after_failure(s, i, false, now);
+                        }
+                    }
+                    None if failed => withdrawn = retry::after_failure(s, i, safe, now),
+                    None => {}
                 }
                 if !s.runs[i].retryable {
                     s.runs[i].event = Value::Null;
@@ -211,10 +218,15 @@ impl Routines {
             Ok(withdrawn)
         })?;
         retry::withdraw(hub, &withdrawn);
+        if let Some((need, probe, attempt)) = waits {
+            setup::report_wait(hub, &need, probe, attempt);
+        }
         Ok(())
     }
 
-    pub fn disable_bot(&self, store: &Store, bot: &str) -> Result<()> {
+    /// Ends the routines of `bot`, whose chat is deleted. Returns how many of its runs still had an outcome to report:
+    /// there is no chat left to report it in.
+    pub fn disable_bot(&self, store: &Store, bot: &str) -> Result<usize> {
         self.change(store, |s| {
             for r in &mut s.routines {
                 if r.bot_id == bot {
@@ -223,14 +235,19 @@ impl Routines {
                     r.webhook_key.clear();
                 }
             }
-            for r in &mut s.runs {
-                if r.bot_id == bot && r.status.active() {
+            let mut unreported = 0;
+            for r in s.runs.iter_mut().filter(|r| r.bot_id == bot) {
+                if r.status.active() {
                     cancel_run(r);
+                }
+                if r.report_pending {
+                    report::settle(r);
+                    unreported += 1;
                 }
             }
             retry::forget(s, |r| r.bot_id == bot);
             s.follow_ups.retain(|f| f.bot_id != bot);
-            Ok(())
+            Ok(unreported)
         })
     }
 
@@ -242,55 +259,6 @@ impl Routines {
             }
             Ok(())
         })
-    }
-
-    /// Retry reporting independently of the run itself: a successful run's reply is already in the chat and only
-    /// alerts; a failed one leaves a notice, which alerts unless the run is tried again on its own. The entry ID
-    /// deduplicates a crash after SQLite inserted the notice but before this ack.
-    fn publish(&self, hub: &Hub) -> Result<()> {
-        let pending: Vec<_> = self.state.locked().runs.iter().filter(|r| r.report_pending).cloned().collect();
-        for run in pending {
-            let (text, kind, added) = if let Some(text) = run.result {
-                (text, Some(AlertKind::Done), true)
-            } else {
-                let failure =
-                    format!("Routine could not finish: {}", run.detail.as_deref().unwrap_or("inspect its run history"));
-                let (text, style, kind) = match run.retry_at {
-                    Some(at) => {
-                        let note = retry::retry_note(at - run.finished_at.unwrap_or(at));
-                        (format!("{failure}. {note}"), "info", None)
-                    }
-                    None => (failure, "error", Some(AlertKind::Failed)),
-                };
-                let data = json!({"text": text, "style": style, "routineId": run.routine_id, "runId": run.id, "retry": run.retryable});
-                let id = super::result_notice_id(&run.id);
-                let (_, added) = hub.add_entry_once(&id, &Lane::main(&run.bot_id), EntryKind::Notice, 0, &data)?;
-                (text, kind, added)
-            };
-            self.change(&hub.store, |s| {
-                if let Some(r) = s.runs.iter_mut().find(|r| r.id == run.id) {
-                    r.report_pending = false;
-                    r.result = None;
-                }
-                Ok(())
-            })?;
-            if added
-                && let Some(kind) = kind
-                && let Some(bot) = hub.store.bot(&run.bot_id)?.filter(|b| !b.deleted)
-            {
-                crate::remote::push::notify(
-                    hub,
-                    &bot.config,
-                    None,
-                    &bot.config.name,
-                    &text,
-                    kind,
-                    AlertSource::Routine,
-                    None,
-                );
-            }
-        }
-        Ok(())
     }
 
     /// The queued runs to start now: all but retries still waiting for their time, and those already in a box.
@@ -335,6 +303,10 @@ impl Routines {
                 if !fired || !routine.enabled {
                     continue;
                 }
+                // Waiting for its agent: skipped, but for one a day that looks again.
+                if !setup::lets_fire(routine, now) {
+                    continue;
+                }
                 // Keep one pending wake while a prior run is active. This also
                 // preserves a one-shot trigger that occurs during a long run.
                 // A retry still waiting is that wake, and it's due now.
@@ -374,10 +346,10 @@ pub fn start(hub: &Arc<Hub>) {
 
 fn tick(hub: &Arc<Hub>) -> Result<()> {
     hub.update_keep_awake();
-    if let Err(error) = hub.routines.publish(hub) {
-        tracing::error!(error = format!("{error:#}"), "routine result publication will retry");
-    }
+    hub.routines.publish(hub);
     let now = now_ms();
+    hub.routines.check_agents(hub, now);
+    hub.routines.report_resumed(hub);
     hub.routines.schedule_due(&hub.store, now)?;
     hub.routines.send_due_follow_ups(hub, now)?;
     for run in hub.routines.due(now) {
@@ -396,6 +368,7 @@ fn tick(hub: &Arc<Hub>) -> Result<()> {
 
 /// A run's prompt: a `<routine>` with its saved instruction, its progress note, the event that started it (a
 /// `<trigger_data>` guarded by a nonce: an email or a webhook's body is anyone's words) and how a run ends.
+// interface-text-ok: the agent reads it
 fn run_prompt(routine: &Routine, event: &str) -> String {
     let instruction = Element::new(Tag::RoutineInstruction).data(&routine.instruction);
     let run = Element::new(Tag::Routine).attr("name", &routine.name).child(&instruction);

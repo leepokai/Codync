@@ -9,7 +9,8 @@ import { setShowInDock, showInDock } from './dock'
 import { identity } from './environment'
 import { islandSupported, type Island } from './island'
 import { islandLabel } from '../shared/island'
-import { resolvedLanguage, translate } from '../shared/l10n'
+import { appFormat } from '../shared/app-format'
+import { intlLocale, resolvedLanguage, translate } from '../shared/l10n'
 import { launchAtLogin, setLaunchAtLogin } from './login-item'
 
 interface Deps {
@@ -19,6 +20,8 @@ interface Deps {
   host: HostController
   updates: Updates
   island: Island
+  /** The full Quit (`FullQuit`). */
+  quit: () => void
 }
 
 const resources = () => (app.isPackaged ? process.resourcesPath : join(__dirname, '../../resources'))
@@ -58,7 +61,7 @@ export class Tray {
   }
 
   /** Menu-bar labels are a system menu, so they translate here. Slots are filled after lookup. */
-  private tr(text: string) {
+  tr(text: string) {
     const preference = this.summary?.language ?? resolvedLanguage('system', app.getLocale())
     return translate(text, preference, 'en')
   }
@@ -131,7 +134,7 @@ export class Tray {
         } else {
           for (const bot of s.bots) {
             const submenu: Electron.MenuItemConstructorOptions[] = [
-              { label: this.tr(bot.detail), enabled: false },
+              { label: bot.detail, enabled: false },
               { label: this.tr('Open conversation'), click: () => send({ kind: 'openBot', ref: bot.ref }) },
             ]
             if (bot.working) submenu.push({ label: this.tr('Stop'), click: () => send({ kind: 'stopBot', ref: bot.ref }, false) })
@@ -148,7 +151,7 @@ export class Tray {
     items.push({ type: 'separator' })
     // Settings and Quit close the menu as a pair; the version lives in Settings → Updates.
     items.push({ label: this.tr('Settings'), icon: this.symbol('gearshape'), submenu: this.settingsMenu() })
-    items.push({ label: this.tr('Quit {name}').replaceAll('{name}', app.getName()), icon: this.symbol('power'), accelerator: 'CmdOrCtrl+Q', click: () => app.quit() })
+    items.push({ label: this.tr('Quit {name}').replaceAll('{name}', app.getName()), icon: this.symbol('power'), accelerator: 'CmdOrCtrl+Q', click: () => this.deps.quit() })
     this.tray.setContextMenu(Menu.buildFromTemplate(items))
   }
 
@@ -204,7 +207,10 @@ export class Tray {
     ]
     if (!u.supported) items.push({ label: this.tr('Updates are available in release builds.'), enabled: false })
     items.push({ label: this.tr('Version {version}').replaceAll('{version}', app.getVersion()), enabled: false })
-    if (u.lastCheck) items.push({ label: this.tr('Last checked {when}').replaceAll('{when}', new Date(u.lastCheck).toLocaleString()), enabled: false })
+    if (u.lastCheck) {
+      const when = appFormat.dateTime(u.lastCheck, intlLocale(this.summary?.language ?? 'system', app.getLocale()))
+      items.push({ label: this.tr('Last checked {when}').replaceAll('{when}', when), enabled: false })
+    }
     if (u.error) {
       items.push({ label: this.tr(u.error), enabled: false })
       items.push({ label: this.tr('Retry installing update'), click: () => updates.check() })
@@ -240,6 +246,7 @@ export class Tray {
         checked: this.launchAtLogin,
         click: () => {
           this.launchAtLogin = setLaunchAtLogin(!this.launchAtLogin)
+          void this.deps.host.syncLoginStart()
           this.rebuild()
         },
       },

@@ -5,14 +5,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// How much a device, or a bot on every device, sounds for. Off isn't one: that device unregisters.
+/// How much a device, or a bot on every device, receives alerts for. Off isn't one: that device unregisters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotificationLevel {
     All,
-    /// What the user waits for and what needs them; the rest arrives silently.
+    /// What the user waits for and what needs them.
     Important,
-    /// Only what needs the user (questions, approvals, sign-ins, failures); the rest arrives silently.
+    /// Only what needs the user (questions, approvals, sign-ins, failures).
     Needed,
 }
 
@@ -52,7 +52,7 @@ pub enum BotKind {
     Group,
 }
 
-/// What makes a group the conversation of two bots (`chat::team::conversation`): one a `message_bot` request opened.
+/// What makes a group the conversation of two bots (`chat::team::conversation`): one a `send_message` request opened.
 /// It isn't listed with the bots; each side's chat links to it.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Conversation {
@@ -60,6 +60,10 @@ pub struct Conversation {
     /// the cloud assistant): the group's only member is then this computer's bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<Peer>,
+    /// The task a bot handed its thread with `add_task`, which opened this conversation between them; later tasks of
+    /// that thread are messages in it (docs/features/conversations.md#data-model).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 /// An agent elsewhere, as a conversation names it: its entries' `author` is `id`.
@@ -67,6 +71,29 @@ pub struct Conversation {
 pub struct Peer {
     pub id: String,
     pub name: String,
+    /// How this computer's access rules name it, read again at each turn of the bot's side session; none (a row an
+    /// older host made, until its next request) reads as Ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<PeerRule>,
+}
+
+/// Who a peer is to this computer's access rules.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PeerRule {
+    /// An agent on another computer of a network, and the cloud assistant's client when it wrote through it (empty
+    /// from an older computer, which names none).
+    #[serde(rename_all = "camelCase")]
+    Computer {
+        network: String,
+        computer: String,
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cloud: Option<String>,
+    },
+    /// An outside app, a coding agent's session or a cloud assistant here, by its rows' `from` word
+    /// (`access::Sender::word`).
+    Sender { from: String },
 }
 
 /// A bot's answer about one project's agent config (`BotConfig::project_settings`).
@@ -185,6 +212,14 @@ pub struct BotConfig {
     /// actor-side check (its `chat` tools, its mode, the OS sandbox) reads it here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plan: bool,
+    /// What holds the bot's agent and outside apps' threads on it (`sandbox::setting`). Only the user's clients change
+    /// it, with `setBotSandbox`; a thread runs under its bot's, not this copy.
+    #[serde(
+        default,
+        deserialize_with = "crate::sandbox::saved",
+        skip_serializing_if = "crate::sandbox::Sandbox::is_default"
+    )]
+    pub sandbox: crate::sandbox::Sandbox,
     /// The roster section it shows in; none when unset. Trimmed and checked (`hub::sections`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
@@ -206,6 +241,13 @@ pub struct BotConfig {
     /// (see `chat::manage`). The user turns it on; the bots such a bot creates have it too.
     #[serde(default)]
     pub manage_team: bool,
+    /// The agent's own messaging between separate sessions of this computer (Claude Code's `ListAgents` /
+    /// `SendMessage` to other sessions), outside Codync's conversations: off unless the user turns it on, so bots and
+    /// threads talk only through Codync ([bot collaboration](../../../docs/features/bot-collaboration.md#the-agents-own-session-messaging)).
+    /// Only where the agent has such a channel Codync can close (`agent::session_messaging::switchable`); the box of threads
+    /// without a bot keeps it, as the agent has it on its own.
+    #[serde(default, deserialize_with = "null_as_false")]
+    pub agent_messaging: bool,
     /// Other computers in the user's network list this bot and may message it (`network::publish`).
     #[serde(default = "yes")]
     pub offered_to_network: bool,
@@ -232,8 +274,8 @@ pub struct BotConfig {
     /// the work (`chat::memory::person`).
     #[serde(default = "yes")]
     pub remember_person: bool,
-    /// The agent, login and model dreaming runs on whatever the bot's agent is (`agent::fallback::dreaming`); `None`:
-    /// the bot's own agent and login, on the model `dream_model_rule` picks.
+    /// The agent, login and model dreaming runs on first whatever the bot's agent is, the bot's own list behind it
+    /// (`agent::fallback::jobs`); `None`: the bot's own agent and login, on the model `dream_model_rule` picks.
     #[serde(default)]
     pub dream_agent: Option<Fallback>,
     /// Which model of the bot's own agent dreaming runs on, when it follows the bot (`dream_agent` none).
@@ -255,6 +297,21 @@ pub struct BotConfig {
     /// ask to, and the apps show it only there. `null` and values from a newer app read as the default.
     #[serde(default)]
     pub compaction: codync_mem::compaction::Threshold,
+    /// Codync compacts the bot's chat while it sits idle, before its prompt cache goes cold, when the context is large
+    /// (`codync_mem::compaction::Idle`): the user's *Compact while idle*, on unless turned off, whatever the
+    /// threshold above (Auto included). Only where the apps show `compaction`.
+    #[serde(default = "yes")]
+    pub idle_compaction: bool,
+    /// How long the chat sits idle before that, in minutes, and from how much context on, in tokens, where the user
+    /// chose them; `None`: what Codync recommends for its agent's cache (`agent::idle_compaction`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_compaction_after: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_compaction_size: Option<u64>,
+    /// The agent's own keep-warm pings (`agent::warming`), off unless the user turns them on: only for agents that send
+    /// them, and never over what the user set in the agent's own config.
+    #[serde(default)]
+    pub cache_warming: bool,
     /// Created without a name: the host names it from its first conversations (see `naming`)
     /// until the user renames it.
     #[serde(default)]
@@ -374,9 +431,24 @@ pub fn is_group_chat_id(id: &str) -> bool {
     id.starts_with(GROUP_CHAT_PREFIX)
 }
 
+/// The member a group chat's id names: the bot, or the thread, whose side of the group it is.
+pub fn group_chat_member(id: &str) -> Option<&str> {
+    id.strip_prefix(GROUP_CHAT_PREFIX)?.split_once('.').map(|(_, member)| member)
+}
+
+/// Whether `id` is a thread's side session in a conversation: a group chat whose member is a thread.
+pub fn is_thread_side_id(id: &str) -> bool {
+    group_chat_member(id).is_some_and(is_side_id)
+}
+
 impl BotConfig {
     pub fn is_group(&self) -> bool {
         self.kind == BotKind::Group
+    }
+
+    /// *Compact while idle* as the user set it: on, after how many minutes and from how many tokens on.
+    pub fn idle_choice(&self) -> (bool, Option<u32>, Option<u64>) {
+        (self.idle_compaction, self.idle_compaction_after, self.idle_compaction_size)
     }
 
     /// A side row of a bot's (`thread_of` names the bot): a task's thread, or the bot's chat in a group.
@@ -388,6 +460,12 @@ impl BotConfig {
     /// the box.
     pub fn is_group_chat(&self) -> bool {
         self.is_thread() && is_group_chat_id(&self.id)
+    }
+
+    /// A thread's side session in a conversation (`chat::group::chats`): a group chat whose member is a thread. Its
+    /// `thread_of` is the bot, as for every side row; the thread it speaks for is in its id.
+    pub fn is_thread_side(&self) -> bool {
+        self.is_group_chat() && is_thread_side_id(&self.id)
     }
 
     /// A thread whose cards go to its bot's chat, where only a press answers them (a message in the thread answers them

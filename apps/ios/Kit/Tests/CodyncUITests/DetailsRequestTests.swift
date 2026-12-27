@@ -10,7 +10,7 @@ import Testing
     }
 
     @Test func addAFallbackOpensSettingsWhereTheAgentCardIs() {
-        let request = DetailsRequest.fallbacks(of: "b2")
+        let request = DetailsRequest.settings(of: "b2")
         #expect(request.tab == .settings)
         #expect(request.botId == "b2")
     }

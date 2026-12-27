@@ -3,8 +3,7 @@
 # switched on from another device, the phone shows the coral mark on the folded heading at once; switched off on the
 # phone, the computer keeps it for every device. Needs a phone signed in and paired with a `--cdp` sandbox whose PATH
 # has the stand-in Devin (docs/guides/test-stack.md):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-thread-status \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows bot-thread-status.yaml
 # The list is grouped by folder (the default), which puts a routine's runs under the routine's name.
 appId: com.pokai.Codync.ios.dev
 tags:

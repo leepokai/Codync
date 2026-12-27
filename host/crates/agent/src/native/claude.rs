@@ -11,13 +11,15 @@
 pub mod agent;
 mod config;
 mod launch;
+pub mod launch_files;
 mod process;
 mod prompt;
 mod session;
 
 use super::{Record, status_update, text};
 use crate::events::{
-    Compaction, Event, Task, TaskChange, TaskEnd, TaskKind, ToolCall, ToolContent, TurnEnd, TurnOutcome, Usage,
+    Compaction, CompactionState, Event, HookFailure, Task, TaskChange, TaskEnd, TaskKind, ToolCall, ToolContent,
+    TurnEnd, TurnOutcome, Usage,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -29,8 +31,10 @@ pub struct Reader {
     streamed: HashSet<String>,
     /// Tool calls already started.
     started: HashSet<String>,
-    /// The context the main agent's latest model call sent, in tokens.
+    /// The context the main agent's latest model call sent, in tokens; none from a compaction until the next call.
     context: Option<u64>,
+    /// A compaction ended, here or before the session was reopened, and the next model call says what it left.
+    measures: bool,
     /// Compactions reported so far, for the id of the one under way.
     compactions: u32,
     compacting: bool,
@@ -40,12 +44,20 @@ pub struct Reader {
     failure: Option<Failure>,
     /// Each background task's last reported activity, so a repeat reports nothing.
     activity: HashMap<String, String>,
-    /// The tasks started and not ended yet, each with whether it runs in the background (a foreground command is a
-    /// task too, for as long as its tool call runs).
-    running: HashMap<String, bool>,
+    /// The tasks started and not ended yet.
+    running: HashMap<String, Running>,
     /// A background task ended after Claude Code's latest model request began: the model hasn't heard of it, so
     /// Claude Code begins a turn of its own about it once the current one ends ([`Self::take_unheard`]).
     unheard: bool,
+}
+
+/// Where a task that hasn't ended runs.
+#[derive(Debug)]
+enum Running {
+    /// In the foreground: a command or a subagent is a task for as long as its tool call runs, and work apart from the
+    /// turn, told by this start, only once it goes to the background.
+    Foreground(TaskChange),
+    Background,
 }
 
 impl Reader {
@@ -55,8 +67,9 @@ impl Reader {
 
     /// A reader for a session whose transcript already holds `compactions` compactions, so the next one's id follows
     /// theirs (`claude-<n>`, as a replay of that transcript numbers them) instead of repeating one the client saw.
+    /// Its first model call is reported, as Codync reopens a session it compacted before that call.
     pub fn after(compactions: u32) -> Self {
-        Self { compactions, ..Self::default() }
+        Self { compactions, measures: compactions > 0, ..Self::default() }
     }
 
     /// The record for one line, already parsed as JSON.
@@ -78,12 +91,19 @@ impl Reader {
             }
             "system/compact_boundary" => {
                 self.summary = Some(summary_id(&line["compact_metadata"]).map_or(Summary::Next, Summary::Anchor));
-                self.compacted()
+                // The latest call sent the context from before the summary.
+                self.context = None;
+                self.measures = true;
+                if !std::mem::take(&mut self.compacting) {
+                    self.compactions += 1;
+                }
+                vec![self.compaction(CompactionState::Done, None)]
             }
             "system/task_started" | "system/task_progress" | "system/task_updated" | "system/task_notification" => {
                 self.task(&kind, &line).map(Event::Task).into_iter().collect()
             }
             "system/background_tasks_changed" => self.listed(&line["tasks"]),
+            "system/hook_response" => hook_failure(&line).map(Event::HookFailed).into_iter().collect(),
             k if k.starts_with("stream_event:") => self.streamed_event(&line, parent),
             "assistant" => self.assistant(&line, parent.as_deref()),
             "user" if line["isCompactSummary"] == true || self.is_summary(&line) => self.summarized(&line),
@@ -103,20 +123,15 @@ impl Reader {
         if line["status"] == "compacting" && !self.compacting {
             self.compacting = true;
             self.compactions += 1;
-            return vec![self.compaction(false)];
+            return vec![self.compaction(CompactionState::Running, None)];
         }
-        if line["compact_result"] == "failed" && self.compacting {
-            return self.compacted();
+        if line["compact_result"] == "failed" && std::mem::take(&mut self.compacting) {
+            let failed = self.compaction(CompactionState::Failed, None);
+            // The transcript, by which a reopened session counts them, holds none: the next one takes its number.
+            self.compactions -= 1;
+            return vec![failed];
         }
         Vec::new()
-    }
-
-    fn compacted(&mut self) -> Vec<Event> {
-        if !self.compacting {
-            self.compactions += 1;
-        }
-        self.compacting = false;
-        vec![self.compaction(true)]
     }
 
     /// Whether `line` is the summary the latest compaction's boundary named.
@@ -134,11 +149,11 @@ impl Reader {
         let content = &line["message"]["content"];
         let summary =
             text(content).or_else(|| Some(crate::acp::content_text(content)).filter(|s| !s.trim().is_empty()));
-        vec![Event::Compaction(Compaction { id: format!("claude-{}", self.compactions), done: true, summary })]
+        vec![self.compaction(CompactionState::Done, summary)]
     }
 
-    fn compaction(&self, done: bool) -> Event {
-        Event::Compaction(Compaction { id: format!("claude-{}", self.compactions), done, summary: None })
+    fn compaction(&self, state: CompactionState, summary: Option<String>) -> Event {
+        Event::Compaction(Compaction { id: format!("claude-{}", self.compactions), state, summary, error: None })
     }
 
     /// Whether a background task ended that the model hasn't heard of yet, and forgets it: Claude Code begins a turn
@@ -147,32 +162,33 @@ impl Reader {
         std::mem::take(&mut self.unheard)
     }
 
-    /// The tasks still running, forgotten: Claude Code exited, and whatever it ran went with it (#774).
+    /// The background tasks still running, forgotten: Claude Code exited, and whatever it ran went with it (#774).
     pub fn lose_running(&mut self) -> Vec<String> {
         self.unheard = false;
-        self.running.drain().map(|(id, _)| id).collect()
+        self.running.drain().filter(|(_, at)| matches!(at, Running::Background)).map(|(id, _)| id).collect()
     }
 
     /// Claude Code's whole list of background tasks: one it ran in the background and no longer lists ended with no
-    /// word of it (dropped as its session went on, #774), so it ends as lost. A foreground command it lists went to
-    /// the background. An id it lists before its `task_started` comes with that.
+    /// word of it (dropped as its session went on, #774), so it ends as lost. A foreground one it lists went to the
+    /// background, where its work apart from the turn starts. An id it lists before its `task_started` comes with that.
     fn listed(&mut self, tasks: &Value) -> Vec<Event> {
         let listed: HashSet<&str> =
             tasks.as_array().into_iter().flatten().filter_map(|t| t["task_id"].as_str()).collect();
-        let mut gone = Vec::new();
-        for (id, background) in &mut self.running {
-            if listed.contains(id.as_str()) {
-                *background = true;
-            } else if *background {
-                gone.push(id.clone());
+        let task = |id: &str, change| Event::Task(Task { id: id.to_owned(), change, error: None });
+        let mut events = Vec::new();
+        self.running.retain(|id, at| match (&*at, listed.contains(id.as_str())) {
+            (Running::Foreground(started), true) => {
+                events.push(task(id, started.clone()));
+                *at = Running::Background;
+                true
             }
-        }
-        gone.into_iter()
-            .map(|id| {
-                self.running.remove(&id);
-                Event::Task(Task { id, change: TaskChange::Ended(TaskEnd::Lost), error: None })
-            })
-            .collect()
+            (Running::Background, false) => {
+                events.push(task(id, TaskChange::Ended(TaskEnd::Lost)));
+                false
+            }
+            _ => true,
+        });
+        events
     }
 
     fn task(&mut self, kind: &str, line: &Value) -> Option<Task> {
@@ -182,18 +198,23 @@ impl Reader {
                 if self.running.contains_key(&id) {
                     return None;
                 }
-                self.running.insert(id.clone(), line["is_backgrounded"] != false);
                 let description = text(&line["description"]);
-                TaskChange::Started {
+                let started = TaskChange::Started {
                     kind: task_kind(line["task_type"].as_str()),
                     name: description.clone().unwrap_or_else(|| "Background task".to_owned()),
                     description,
                     tool_call: text(&line["tool_use_id"]),
+                };
+                if line["is_backgrounded"] == false {
+                    self.running.insert(id, Running::Foreground(started));
+                    return None;
                 }
+                self.running.insert(id.clone(), Running::Background);
+                started
             }
-            "system/task_notification" => self.ended(&id, task_end(line["status"].as_str())?),
+            "system/task_notification" => self.ended(&id, task_end(line["status"].as_str())?)?,
             "system/task_updated" => match task_end(line["patch"]["status"].as_str()) {
-                Some(end) => self.ended(&id, end),
+                Some(end) => self.ended(&id, end)?,
                 None => self.progress(&id, text(&line["patch"]["description"]))?,
             },
             _ => self.progress(&id, text(&line["description"]))?,
@@ -201,18 +222,19 @@ impl Reader {
         Some(Task { id, change, error: None })
     }
 
-    /// Task `id` ended. One that ran in the background and completed or failed is news to the model until its next
-    /// request (a stop it doesn't hear of).
-    fn ended(&mut self, id: &str, end: TaskEnd) -> TaskChange {
-        if self.running.remove(id) == Some(true) && matches!(end, TaskEnd::Completed | TaskEnd::Failed) {
+    /// Task `id` ended, unless it ran in the foreground or its end was told already. One that completed or failed is
+    /// news to the model until its next request (a stop it doesn't hear of).
+    fn ended(&mut self, id: &str, end: TaskEnd) -> Option<TaskChange> {
+        let Some(Running::Background) = self.running.remove(id) else { return None };
+        if matches!(end, TaskEnd::Completed | TaskEnd::Failed) {
             self.unheard = true;
         }
-        TaskChange::Ended(end)
+        Some(TaskChange::Ended(end))
     }
 
-    /// A progress report, unless it says what the last one did.
+    /// A background task's progress report, unless it says what the last one did.
     fn progress(&mut self, id: &str, activity: Option<String>) -> Option<TaskChange> {
-        let activity = activity?;
+        let activity = activity.filter(|_| matches!(self.running.get(id), Some(Running::Background)))?;
         if self.activity.get(id) == Some(&activity) {
             return None;
         }
@@ -226,7 +248,10 @@ impl Reader {
         match event["type"].as_str() {
             Some("message_start") if parent.is_none() => {
                 self.context = context_tokens(&event["message"]["usage"]);
-                Vec::new()
+                let left = self.context.filter(|_| std::mem::take(&mut self.measures));
+                left.map(|used| Event::Usage(Usage { used: Some(used), size: None, claude_rate_limit: None }))
+                    .into_iter()
+                    .collect()
             }
             Some("content_block_start") => {
                 let block = &event["content_block"];
@@ -344,6 +369,19 @@ enum Summary {
 /// The id of the summary a `compact_boundary` names: the anchor of the messages it kept.
 fn summary_id(metadata: &Value) -> Option<String> {
     text(&metadata["preserved_segment"]["anchor_uuid"]).or_else(|| text(&metadata["preserved_messages"]["anchor_uuid"]))
+}
+
+/// The most of a failed hook's stderr passed on, in bytes.
+const HOOK_ERROR_MAX: usize = 4000;
+
+/// A hook that failed, not one that refused the call it ran on (exit 2).
+fn hook_failure(line: &Value) -> Option<HookFailure> {
+    let exit_code = line["exit_code"].as_i64();
+    (line["outcome"] == "error" && exit_code != Some(2)).then(|| HookFailure {
+        event: text(&line["hook_event"]).unwrap_or_default(),
+        exit_code,
+        error: crate::acp::truncate(line["stderr"].as_str().unwrap_or_default(), HOOK_ERROR_MAX),
+    })
 }
 
 /// The user's words and the tool results in a `user` message.
@@ -476,6 +514,7 @@ fn title(name: &str, input: &Value) -> Option<String> {
         "WebFetch" => field("url"),
         "WebSearch" => field("query"),
         "Task" | "Agent" => field("description"),
+        // interface-text-ok: the agent's own title for the call, as its ACP adapter words it
         "ExitPlanMode" => Some("Approve Plan".to_owned()),
         _ => None,
     }

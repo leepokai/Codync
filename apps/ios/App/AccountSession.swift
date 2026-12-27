@@ -1,6 +1,7 @@
 import AuthenticationServices
 import ClerkKit
 import CodyncKit
+import CodyncUI
 import Foundation
 import Observation
 
@@ -29,13 +30,19 @@ final class AccountSession {
             guard session.status == .active, session.expireAt > .now,
                   let user = session.user, seen.insert(user.id).inserted else { return nil }
             return Account(id: user.id, sessionID: session.id,
-                           email: user.primaryEmailAddress?.emailAddress ?? "Codync account",
+                           email: user.primaryEmailAddress?.emailAddress ?? L10n.tr("Codync account"),
                            avatarURL: URL(string: user.imageUrl).flatMap { $0.scheme == "https" ? $0 : nil })
         }
     }
     var supportsMultipleAccounts: Bool { clerk?.environment?.authConfig.singleSessionMode == false }
 
-    var isConfigured: Bool { clerk != nil }
+    var isConfigured: Bool {
+        #if DEBUG
+        // Its pictures show the app as it ships, with accounts.
+        if UIStory.current != nil { return true }
+        #endif
+        return clerk != nil
+    }
     /// Clerk restores the persisted Keychain session during configuration. Don't offer a fresh sign-in
     /// until that restore has completed, or an update can briefly look like a signed-out install.
     var isReady: Bool { clerk?.isLoaded ?? true }
@@ -97,13 +104,20 @@ final class AccountSession {
     /// A worktree's simulator signs into its sandbox's Clerk test account with a one-time token from
     /// `npm run phone-account`, as the desktop sandbox does; only against Clerk's development instance, and only while signed out.
     private func signInForDevelopment(ticket: String) async {
-        guard let clerk, await waitUntilReady(timeout: .seconds(20)), !isSignedIn else { return }
-        do {
-            let signIn = try await clerk.auth.signInWithTicket(ticket)
-            if let session = signIn.createdSessionId { try await clerk.auth.setActive(sessionId: session) }
-        } catch {
-            errorMessage = "Couldn't sign in to the test account: \(error.localizedDescription)"
+        guard let clerk else { return }
+        if await waitUntilReady(timeout: .seconds(60)), !isSignedIn {
+            do {
+                let signIn = try await clerk.auth.signInWithTicket(ticket)
+                if let session = signIn.createdSessionId { try await clerk.auth.setActive(sessionId: session) }
+            } catch {
+                // interface-text-ok: only a sandbox signs in to a test account
+                errorMessage = "Couldn't sign in to the test account: \(error.localizedDescription)"
+            }
         }
+        // `phone-account` returns on this: a restart before it would lose the token. Unwritten, it ends with its time limit.
+        // interface-text-ok: a script reads it
+        let outcome = email ?? errorMessage ?? (isReady ? "Nobody is signed in." : "Clerk didn't load.")
+        try? outcome.write(to: .temporaryDirectory.appending(path: "dev-sign-in-outcome"), atomically: true, encoding: .utf8)
     }
 
     /// The signed-in session's JWT for the Codync cloud (Clerk caches it for a minute).
@@ -164,7 +178,8 @@ final class AccountSession {
             Analytics.shared.capture(.signInFailed(provider, reason: .cancelled))
         } catch {
             errorMessage = "Couldn't sign in. Check your connection and try again."
-            Analytics.shared.capture(.signInFailed(provider, reason: .error))
+            let cause: AnalyticsEvent.SignInCause = error is ClerkAPIError ? .refused : .init(error)
+            Analytics.shared.capture(.signInFailed(provider, reason: .error, cause: cause))
         }
     }
 
@@ -246,6 +261,7 @@ final class AccountSession {
             if let sessionID { try await clerk.auth.setActive(sessionId: sessionID) }
             NSLog("CODYNC_TEST_SIGN_IN: done, session %@", sessionID ?? "none")
         } catch {
+            // interface-text-ok: only a test build signs in this way
             errorMessage = "Test sign-in failed: \(error.localizedDescription)"
             NSLog("CODYNC_TEST_SIGN_IN: failed: %@", String(describing: error))
         }

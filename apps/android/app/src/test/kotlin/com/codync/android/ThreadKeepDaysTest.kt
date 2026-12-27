@@ -59,10 +59,14 @@ class ThreadKeepDaysTest {
         val asked = mutableListOf<Long?>()
         val page = { id: String, at: Int, more: Boolean -> hello("""{"threads":[{"botId":"b1","id":"$id","status":"done","endedAt":$at}],"more":$more}""") }
         val query: suspend (Long?) -> JsonObject = { before -> asked += before; if (before == null) page("new", 200, true) else page("old", 100, false) }
-        val found = findOlderThread("old", query)
+        val found = findOlderThread("old", { 0 }, query)
         assertEquals("old", found?.task?.id)
         assertEquals(listOf<Long?>(null, 200), asked)
-        assertNull("gone", findOlderThread("gone", query))
+        assertNull("gone", findOlderThread("gone", { 0 }, query))
+        // Deleted while its page was on its way: that page counts for nothing.
+        var generation = 0
+        val deleted: suspend (Long?) -> JsonObject = { if (generation++ == 0) page("old", 100, false) else { generation = 1; hello("""{"threads":[],"more":false}""") } }
+        assertNull(findOlderThread("old", { generation.coerceAtMost(1) }, deleted))
         // Held where its page reads it, and the Threads list still asks for its first page.
         val state = AppState(Computer("fixture", "Studio", "fixture"), olderThreads = OlderThreads(stale = true).found(found!!))
         assertEquals(listOf("old"), state.olderThreads?.of("b1")?.map { it.id })

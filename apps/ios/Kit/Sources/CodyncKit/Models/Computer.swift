@@ -21,7 +21,7 @@ public struct Computer: Codable, Hashable, Sendable, Identifiable {
     public var color: String?
     /// How this device reaches the computer, picked per computer; nil = `.automatic`.
     public var route: ConnectionRoute?
-    /// How much the computer notifies this device, picked per computer; nil = `.all`.
+    /// How much the computer notifies this device, picked per computer; nil = `.important`.
     public var notificationLevel: NotificationLevel?
 
     public init(id: ComputerID, name: String, signKey: String, boxKey: String? = nil, urls: [String] = [],

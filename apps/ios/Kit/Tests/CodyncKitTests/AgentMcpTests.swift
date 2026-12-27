@@ -33,6 +33,20 @@ struct AgentMcpTests {
         #expect(decoded.servers.isEmpty)
     }
 
+    /// #596: the Agent pickers never call an installed agent "not installed".
+    @Test func anAgentThatCannotRunSaysWhyInThePickers() throws {
+        func name(_ rest: String) throws -> String {
+            let json = #"{"id": "pi", "name": "Pi", "command": "", "installHint": "", "# + rest + "}"
+            return try JSONDecoder().decode(Backend.self, from: Data(json.utf8)).pickerName
+        }
+        #expect(try name(#""available": true, "installed": true, "curated": true"#) == "Pi")
+        #expect(try name(#""available": false, "installed": true, "curated": true, "node": "missing""#) == "Pi (needs Node.js)")
+        #expect(try name(#""available": false, "installed": true, "curated": true"#) == "Pi (can't run yet)")
+        #expect(try name(#""available": false, "installed": false, "curated": true, "node": "missing""#) == "Pi (not installed)")
+        #expect(try name(#""available": false, "curated": false, "node": "missing""#) == "Pi (needs Node.js)")
+        #expect(try name(#""available": false"#) == "Pi (not installed)")
+    }
+
     @Test func backendSupportsAgentMcpDefaultsFalseForOlderHosts() throws {
         let older = """
         {"id": "claude", "name": "Claude Code", "available": true, "command": "claude", "installHint": ""}

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { Link, Screen } from '@shared/analytics'
+import type { ApprovalRow, Link, Screen, SetupTerminalFailure, TextPart } from '@shared/analytics'
 import { AnalyticsQueue } from '../lib/analytics-queue'
 
 /** This window's app-level analytics; `AppModel` connects it to this computer's host once it answers. */
@@ -35,8 +35,52 @@ export function reportMarkdownMarker() {
   analytics.track({ event: 'markdown_marker_shown' })
 }
 
-/** Opens an outbound link in the browser, counted by what it leads to. */
+let approvalOutcomeOverflowReported = false
+
+/** Whether `approval_outcome_overflow` went out this app session, so lines stop measuring. */
+export const approvalOutcomeOverflowSent = () => approvalOutcomeOverflowReported
+
+/** `approval_outcome_overflow`, once per app session: a settled approval line's content ran past the line. */
+export function reportApprovalOutcomeOverflow(row: ApprovalRow) {
+  if (approvalOutcomeOverflowReported) return
+  approvalOutcomeOverflowReported = true
+  analytics.track({ event: 'approval_outcome_overflow', row })
+}
+
+const overflowingParts = new Set<TextPart>()
+
+/** `text_overflow`, once per app session and part: a text ran past what it stands on. */
+export function reportTextOverflow(part: TextPart) {
+  if (overflowingParts.has(part)) return
+  overflowingParts.add(part)
+  analytics.track({ event: 'text_overflow', part })
+}
+
+/** Opens an outbound link in the browser, counted by what it leads to, and as `link_open_failed` when nothing opened it. */
 export function openLink(url: string, link: Link) {
   analytics.track({ event: 'link_opened', link })
-  window.codync.app.openExternal(url)
+  void window.codync.app.openExternal(url).then((opened) => {
+    if (!opened) analytics.track({ event: 'link_open_failed', link })
+  })
+}
+
+/**
+ * `composer_files_pasted`, as the phones report it: of the `read` files a paste held, `added` went in (none: unreadable,
+ * or every one over 100 MB). `textKept` only for a paste with text too: whether that text reached the field.
+ */
+export function trackFilesPasted(read: number, added: number, textKept?: boolean) {
+  const error = read === 0 ? 'unreadable' : added === 0 ? 'too_large' : undefined
+  analytics.track({
+    event: 'composer_files_pasted',
+    from: 'field',
+    files: added,
+    outcome: error ? 'failed' : 'attached',
+    ...(error && { error }),
+    ...(textKept !== undefined && { text: textKept ? 'kept' : 'lost' }),
+  })
+}
+
+/** An agent's install or sign-in terminal gave up, and why. */
+export function trackSetupTerminalFailure(reason: SetupTerminalFailure) {
+  analytics.track({ event: 'setup_terminal_failed', reason })
 }

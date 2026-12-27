@@ -318,7 +318,7 @@ default choice; **Browse other folders** still picks a project.
 
 ## 6. A user's thread leaves the bot's queue
 
-Decided (owner, 2026-11-24; replaces the same day's "keep the shared scheduling"). A thread the user starts is the
+Decided (2026-11-24; supersedes shared scheduling). A thread the user starts is the
 user's, not the bot's dispatch. It keeps its **task record** (stop, steer, try again, `send` to a thread,
 `recall_task` for the user's apps, the watchdog, the hourly look and the worktree rules are built on it) and leaves
 the **queue** and the bot's **view**.
@@ -346,7 +346,7 @@ the **queue** and the bot's **view**.
 
 ## 7. Thread profile, no fork
 
-Decided (owner, 2026-11-24): a thread is told only what its task needs, and **no thread forks the chat's session**:
+Reversed (2026-12-19: a thread begins as a fork of the chat's session, [work](../features/work.md#how-a-threads-session-begins)). Decided (2026-11-24): a thread is told only what its task needs, and **no thread forks the chat's session**:
 the chat talks about many things that have nothing to do with the task, and the brief is the one place what the task
 needs is written.
 
@@ -369,7 +369,7 @@ The bot's name, description and memory opening go only to a user's thread ([belo
 
 ### A user's thread is the bot
 
-Decided (owner, 2026-11-24): a thread the user starts with a bot is the user talking to **that bot**, in a new
+Decided (2026-11-24): a thread the user starts with a bot is the user talking to **that bot**, in a new
 conversation in the thread's folder. The bot handed nothing out and wrote no brief, so the thread can't be told
 "only the task": it is told who it is, as the bot is.
 
@@ -409,7 +409,7 @@ Besides the agent's own tools (files, shell, web) and what the agent loads from 
 
 | Server | A thread lists | A thread doesn't list |
 | --- | --- | --- |
-| `chat` | `ask_chat` (a thread on the bot's own task), its own `tell_thread` and `work_status` ([to its siblings](../features/work.md#threads-talking-to-each-other)), `request_decision`, `send_file`, `publish_artifact`, `list_artifacts`, `start_dev_server`, `list_dev_servers`, `dev_server_logs`, `stop_dev_server` | `send_message` (its report is its message), the reaction tool (no chat message to react to), the save-a-skill tool (open: a thread that worked out a way of working says so in its report), `add_task`, `steer_task`, the chat's `tell_thread` and `work_status`, `recall_task`, the profile and fallback tools |
+| `chat` | `send_message` to its own bot and its siblings, `work_status` ([to its siblings](../features/work.md#threads-talking-to-each-other)), `request_decision`, `send_file`, `publish_artifact`, `list_artifacts`, `start_dev_server`, `list_dev_servers`, `dev_server_logs`, `stop_dev_server` | the reaction tool (no chat message to react to), the save-a-skill tool (open: a thread that worked out a way of working says so in its report), `add_task`, `steer_task`, `recall_task`, the profile and fallback tools |
 | `memory` | `search_memory`, `read_memory`, `search_history`, `edit_memory` (writes the bot's memory as the thread's own turn, as today) | |
 | connectors, Composio, `workflows` | as the bot has them | |
 | `routines`, `team` | only on a routine's run or a request (table above) | otherwise |
@@ -516,7 +516,7 @@ a `message_bot` reply does: nothing waits ([asynchronous by default](../architec
 reason to fold it into `tell_thread`. Analytics: `work_told` with `reply`, `thread_replied` with
 `outcome: answered | undelivered | unanswered`.
 
-## Decisions (owner, 2026-11-24)
+## Decisions (2026-11-24)
 
 1. **Worktree mode per bot**: Off, When threads run side by side (default), Always.
 2. **Project list per bot.** A computer-wide list is a later step of the personal-agent plan.
@@ -526,7 +526,7 @@ reason to fold it into `tell_thread`. Analytics: `work_told` with `reply`, `thre
 6. **A user's thread leaves the bot's queue and the bot's view** (§6).
 7. **Threads are told only their task**: the thread profile, skills kept, memory looked up (§7). A thread the user
    starts with a bot is the bot: its name, description, skills and memory opening, without the chat's paragraphs.
-8. **No session fork** for any thread (§7).
+8. **No session fork** for any thread (§7). Reversed 2026-12-19: threads fork the chat ([append-only](../architecture/prompt-format.md#append-only)).
 9. **The words**: bot, chat, coordinator, task, brief, thread, worker, report, event box.
 
 ## Open

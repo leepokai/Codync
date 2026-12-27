@@ -1,6 +1,6 @@
 //! Codex's own app lists every session kept in its folder, a bot's among the user's own chats. A bot's new Codex
 //! session is put in a "Codync" section there (`threadSection/*` of Codex's API), so that list tells them apart.
-//! It goes there once, after the turn that first saved it (another process can't see it before), and stays where
+//! It goes there once, on the first reply or, for a silent turn, when it finishes, and stays where
 //! the user moves it after that. A section the user removed comes back with the next new session.
 
 use super::{Actor, Adapter};
@@ -34,15 +34,14 @@ impl Unfiled {
         }
     }
 
-    /// The session to file after a turn of `turn_session` ended well, which saved it: that one, the first time.
+    /// The session to file when `turn_session` replies or finishes, whichever happens first.
     fn due(&mut self, turn_session: Option<&str>) -> Option<String> {
         self.0.take(turn_session?)
     }
 }
 
 impl Actor {
-    /// After a turn that ended well: puts its session, when it is a new Codex one, in the section, in the
-    /// background.
+    /// Files a new Codex session in the background once its first prompt has reached the agent.
     pub(super) fn file_codex_session(&mut self) {
         let Some(thread) = self.unfiled.due(self.turn_session.as_deref()) else { return };
         if backends::agent_checks_off() {
@@ -152,7 +151,7 @@ mod tests {
     const PATIENT: Duration = Duration::from_secs(10);
 
     #[test]
-    fn a_new_codex_session_is_due_once_after_its_own_turn() {
+    fn a_new_codex_session_is_due_once_for_its_own_turn() {
         let mut unfiled = Unfiled::default();
         unfiled.opened(Adapter::Codex, "chat");
         unfiled.opened(Adapter::Codex, "routine");
@@ -164,6 +163,28 @@ mod tests {
         assert_eq!(unfiled.due(Some("routine")).as_deref(), Some("routine"));
         assert_eq!(unfiled.due(Some("chat")).as_deref(), Some("chat"));
         assert_eq!(unfiled.due(Some("chat")), None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_streaming_codex_reply_starts_filing_before_the_turn_ends() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::events::Event;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-filing-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("filing", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        actor.turn_session = Some("chat".into());
+        actor.unfiled.opened(Adapter::Codex, "chat");
+        actor.on_update(Event::Thought { text: "Working".into() });
+        assert_eq!(actor.turn, Some(1));
+        assert_eq!(actor.unfiled.due(Some("chat")), None, "the reply already scheduled filing");
+        std::fs::remove_dir_all(dir).expect("remove the fixture folder");
     }
 
     #[tokio::test]

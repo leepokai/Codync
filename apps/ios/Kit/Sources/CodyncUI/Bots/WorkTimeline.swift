@@ -5,7 +5,7 @@ import SwiftUI
 /// then one of the ones outside the limit, each with an ⓘ that says so: the threads that take no seat and its group
 /// group chats) and the event box (what waits for one) above `between` (what it does later and keeps running), Recent below. A row opens its task's thread
 /// (`openThread`), one that needs the user too (its card shows there), else its card in the chat; a group chat's opens
-/// its group's chat.
+/// its group's chat; a waiting task's opens what it was given (`TaskWordsSheet`).
 struct WorkTimeline<Between: View>: View {
     let bot: Bot
     /// Shows the bot's chat at the card a task waits on; nil where the details aren't over that chat.
@@ -20,16 +20,18 @@ struct WorkTimeline<Between: View>: View {
     @Environment(\.dismissModal) private var dismiss
     /// What Stop or Cut in asks about.
     @State private var question: WorkQuestion?
+    /// The waiting task whose brief and later words show.
+    @State private var reading: WorkTask?
 
     var body: some View {
         let work = WorkSections(bot.work)
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: Space.s32) {
             if work.showsThreads(maxThreads: bot.maxThreads, replying: !bot.groupChats.isEmpty) {
                 let free = work.free(maxThreads: bot.maxThreads)
                 let seats = !work.seated.isEmpty || free > 0
                 // Two cards under the one heading: the seats, then what runs beside them, dashed (each card only with
                 // rows; with no seats to list, the heading's own card is the dashed one).
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: Space.s10) {
                     CardSection("Threads", style: seats ? nil : .dashed) {
                         if seats {
                             rows(work.seated, in: work)
@@ -59,6 +61,7 @@ struct WorkTimeline<Between: View>: View {
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.work.map(\.status))
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot.groupChats.map(\.group))
         .workQuestion($question)
+        .codyncSheet(item: $reading) { TaskWordsSheet(botId: bot.id, task: $0) }
     }
 
     /// The rows outside the limit: the threads that take no seat, then the group chats.
@@ -77,7 +80,7 @@ struct WorkTimeline<Between: View>: View {
 
     /// A heading's count: how many run of the most allowed, how many wait.
     private func count(_ text: String) -> some View {
-        Text(verbatim: text).font(.footnote.monospacedDigit()).foregroundStyle(Palette.tertiary).padding(.trailing, 2)
+        Text(verbatim: text).font(.footnote.monospacedDigit()).foregroundStyle(Palette.tertiary).padding(.trailing, Space.s2)
     }
 
     /// `counted`: a row outside the seats, whose opening is counted.
@@ -96,6 +99,8 @@ struct WorkTimeline<Between: View>: View {
             }
         }
         if task.status == .needsYou, let openCard { return { openCard(task) } }
+        // Nothing worked on it yet: what it was given.
+        if task.status == .waiting { return { reading = task } }
         return nil
     }
 
@@ -125,7 +130,7 @@ private struct OutsideLimitInfo: View {
     var body: some View {
         IconButton("Outside the thread limit", systemImage: "info.circle") { explaining = true }
             // Its target in a row of the card's height.
-            .padding(.vertical, -6)
+            .padding(.vertical, -Space.s6)
             .notice("Outside the limit", isPresented: $explaining,
                           message: L10n.tr("It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do."))
     }
@@ -139,27 +144,28 @@ private struct GroupChatRow: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        HStack(spacing: 8) {
+        WordsRow(spacing: Space.s8) {
             Button(action: open) { line }.buttonStyle(.plain)
+        } beside: {
             // The glyph near the card's edge.
-            OutsideLimitInfo().padding(.trailing, -8)
+            OutsideLimitInfo().padding(.trailing, -Space.s8)
         }
     }
 
     private var line: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             WorkMark(status: reply.status.mark)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+            WordsRow(spacing: Space.s10) {
+                HStack(spacing: Space.s6) {
                     Image(systemName: "bubble.left.and.bubble.right").font(.footnote).foregroundStyle(Palette.secondary)
-                        .accessibilityLabel(L10n.tr("Group chat"))
+                        .accessibilityLabel(L10n.tr(model.bots[reply.group]?.isConversation == true ? "Conversation" : "Group chat"))
                     Text(model.bots[reply.group]?.name ?? L10n.tr("Group chat")).foregroundStyle(Palette.text).lineLimit(1)
                 }
                 Text(reply.line()).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let started = reply.startedAt {
-                Text(Date(milliseconds: started), style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Palette.tertiary)
+            } beside: {
+                if let started = reply.startedAt {
+                    Text(Date(milliseconds: started), style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Palette.tertiary)
+                }
             }
         }
         .contentShape(Rectangle())
@@ -183,10 +189,11 @@ private struct WorkRow: View {
 
     var body: some View {
         let offline = model.isOffline
-        HStack(spacing: 8) {
+        WordsRow(spacing: Space.s8) {
             if let open { Button(action: open) { line }.buttonStyle(.plain) } else { line }
+        } beside: {
             // The glyph near the card's edge, unless an action is there.
-            if outside { OutsideLimitInfo().padding(.trailing, actions.isEmpty ? -8 : 0) }
+            if outside { OutsideLimitInfo().padding(.trailing, actions.isEmpty ? -Space.s8 : 0) }
             if let primary = actions.first { button(primary).disabled(offline) }
         }
         .contextActions {
@@ -197,14 +204,14 @@ private struct WorkRow: View {
     }
 
     private var line: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             if let number {
                 Text(verbatim: "\(number)").font(.footnote.monospacedDigit()).foregroundStyle(Palette.tertiary).frame(width: 16)
             } else {
                 WorkMark(status: task.status)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+            WordsRow(spacing: Space.s10) {
+                HStack(spacing: Space.s6) {
                     source
                     Text(task.title).foregroundStyle(Palette.text).lineLimit(1)
                 }
@@ -213,11 +220,11 @@ private struct WorkRow: View {
                     .foregroundStyle(task.status == .failed || task.status == .stopped ? Palette.danger : Palette.secondary)
                     .lineLimit(2)
                 if let place = task.whereLine(home: model.hello?.home ?? "") { WhereLabel(place: place) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            WorkElapsed(task: task)
-            if open != nil, task.status.hasEnded {
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Palette.tertiary)
+            } beside: {
+                WorkElapsed(task: task)
+                if open != nil, task.status.hasEnded {
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Palette.tertiary)
+                }
             }
         }
         .contentShape(Rectangle())
@@ -250,8 +257,8 @@ private struct WorkRow: View {
         } else {
             IconButton(action.title, systemImage: action.symbol) { run(action) }
                 // Its target in a row of the card's height, the glyph near the card's edge.
-                .padding(.vertical, -6)
-                .padding(.trailing, -8)
+                .padding(.vertical, -Space.s6)
+                .padding(.trailing, -Space.s8)
         }
     }
 }
@@ -259,7 +266,7 @@ private struct WorkRow: View {
 /// A thread not in use: the ceiling, visible.
 private struct FreeRow: View {
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.s10) {
             WorkMark(status: .waiting).accessibilityHidden(true)
             Text(L10n.tr("Free")).foregroundStyle(Palette.tertiary)
         }

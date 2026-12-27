@@ -4,9 +4,10 @@
 
 use super::config::{self, Config};
 use super::launch::{self, Start};
-use super::process::{Out, Process};
+use super::launch_files::{self, Files};
+use super::process::{Out, Process, Refused};
 use super::{Reader, tool_call};
-use crate::acp::AUTH_REQUIRED;
+use crate::acp::{AUTH_REQUIRED, NO_ANSWER};
 use crate::events::{Event, Task, TaskChange, TaskEnd, TaskKind, ToolContent, TurnEnd, TurnOutcome};
 use crate::native::serve::{Client, INTERNAL_ERROR, INVALID_PARAMS, RESOURCE_NOT_FOUND, RpcError};
 use crate::native::to_acp;
@@ -33,6 +34,19 @@ fn own_turn_start() -> Duration {
 
 /// How long a session that didn't start gets to say why before it counts as a plain failure.
 const START_FAILURE_WAIT: Duration = Duration::from_secs(2);
+
+/// What the client hears of what Claude Code does between its prompts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tasks {
+    #[default]
+    None,
+    /// The work it runs in the background and the turns it begins by itself (`async_task_*`): a prompt ends with its
+    /// own turn, and one of Claude Code's own that follows is a task of its own.
+    OwnTurns,
+    /// The same, but a prompt goes on with the turn Claude Code owes for work that ended unheard, and what a subagent
+    /// it left running says is a turn of its own.
+    All,
+}
 
 /// How the turn a prompt waits for ended.
 enum Ended {
@@ -71,6 +85,8 @@ struct Turn {
 struct Waiting {
     /// The prompt's message.
     message: String,
+    /// It asks for a compaction Claude Code hasn't begun: a turn of its own that it owed goes first.
+    compacts: bool,
     answer: oneshot::Sender<Ended>,
 }
 
@@ -119,6 +135,14 @@ impl Turn {
         id
     }
 
+    /// At a `result` [`take_waiting`](Self::take_waiting) left the prompt waiting at: the turn that ended was one Claude
+    /// Code began by itself as the prompt was sent, when its words passed for the prompt's answer. Its task's id, unless
+    /// it was told as it began.
+    fn untold_own(&mut self) -> Option<String> {
+        let unread = self.waiting.as_ref().is_some_and(|w| self.unread.contains(&w.message));
+        (unread && self.own.is_none()).then(|| self.begin_own())
+    }
+
     /// The turn of its own Claude Code owes for background work that ended unheard: the one that ran goes on, or a
     /// new one begins.
     fn owe_own(&mut self) -> Owed {
@@ -135,8 +159,7 @@ pub struct Session {
     client: Arc<Client>,
     config: Mutex<Config>,
     turn: Mutex<Turn>,
-    /// The client takes background work as tasks (`async_task_*`).
-    tasks: bool,
+    tasks: Tasks,
     /// The `/` commands, sent once the client has the session's id.
     commands: Value,
     /// Claude Code exited: the session can't take another turn.
@@ -151,12 +174,16 @@ impl Session {
         id: &str,
         start: Start<'_>,
         params: &Value,
-        tasks: bool,
+        tasks: Tasks,
     ) -> Result<Arc<Self>, RpcError> {
         let cwd = params["cwd"].as_str().map(PathBuf::from).ok_or_else(|| RpcError::new(INVALID_PARAMS, "no cwd"))?;
         let env = launch::env(params);
         let bypass = bypass_allowed(&env);
-        let (process, mut rx) = Process::spawn(bin, &launch::args(id, start, params, bypass), &env, &cwd)?;
+        let mut args = launch::args(id, start, params, bypass);
+        let (files, named) = Files::write(&launch_files::dir(), id, &launch::files(params, bypass))
+            .map_err(|e| RpcError::kind("launch_files", format!("Claude Code didn't start: {e:#}")))?;
+        args.extend(named);
+        let (process, mut rx) = Process::spawn(bin, &args, files, &env, &cwd).map_err(not_started)?;
         let init = match process.control(json!({"subtype": "initialize"})).await {
             Ok(init) => init,
             Err(e) => {
@@ -207,7 +234,7 @@ impl Session {
     /// Runs one turn on `prompt` (ACP content blocks) and answers as `session/prompt` does.
     pub async fn prompt(&self, prompt: &Value) -> Result<Value, RpcError> {
         if self.ended.load(Ordering::Acquire) {
-            return Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended"));
+            return Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended."));
         }
         let uuid = uuid::Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
@@ -218,7 +245,8 @@ impl Session {
             if turn.early_cancel.take().is_some_and(|at| at.elapsed() < CANCEL_CROSSING) {
                 return Ok(json!({"stopReason": "cancelled"}));
             }
-            turn.waiting = Some(Waiting { message: uuid.clone(), answer: tx });
+            let compacts = crate::compaction::asked(prompt);
+            turn.waiting = Some(Waiting { message: uuid.clone(), compacts, answer: tx });
             turn.cancelled = false;
             turn.unread.insert(uuid.clone());
             if let Err(e) = self.process.send_user(&uuid, super::prompt::content(prompt)).await {
@@ -232,7 +260,7 @@ impl Session {
             Ok(Ended::Exited(why)) => {
                 Err(RpcError::new(INTERNAL_ERROR, format!("The Claude Code session has ended: {why}")))
             }
-            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended")),
+            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended.")),
         }
     }
 
@@ -253,15 +281,17 @@ impl Session {
         Ok(json!({"outcome": "injected"}))
     }
 
-    /// Stops the running turn, which then answers `cancelled`; with none running, the prompt it crossed with.
+    /// Stops the running turn, which then answers `cancelled`, or the one Claude Code began by itself; with none
+    /// running, the prompt it crossed with.
     pub async fn cancel(&self) {
         {
             let mut turn = self.turn.lock().await;
-            if turn.waiting.is_none() {
+            if turn.waiting.is_some() {
+                turn.cancelled = true;
+            } else if turn.own.is_none() {
                 turn.early_cancel = Some(Instant::now());
                 return;
             }
-            turn.cancelled = true;
         }
         // `cancel_queued`: the messages queued behind the running one (steering) are cancelled with it, not run after
         // it. Claude Code without `interrupt_cancel_queued_v1` ignores it and runs them as a turn of its own.
@@ -314,14 +344,23 @@ impl Session {
         Ok(json!({"configOptions": self.config.lock().await.options()}))
     }
 
-    /// Switches the model (`session/set_model`, or the `model` option).
+    /// Switches the model (`session/set_model`, or the `model` option). One the list doesn't name is still Claude
+    /// Code's to take: started on a full id (a settings file's `model: claude-fable-5-2`), it lists that id where the
+    /// alias was, yet takes the alias (`fable`, #1407); the session then stands on the listed model it runs.
     pub async fn set_model(&self, model: &str) -> Result<(), RpcError> {
-        let Some(known) = self.config.lock().await.knows(model) else {
-            return Err(RpcError::kind("model_not_found", format!("Claude Code has no model {model}")));
+        let listed = self.config.lock().await.knows(model);
+        let asked = listed.as_deref().unwrap_or(model);
+        let answer = match self.process.control(json!({"subtype": "set_model", "model": asked})).await {
+            Ok(answer) => answer,
+            Err(e) if !e.is::<Refused>() => return Err(RpcError::kind(NO_ANSWER, format!("{e:#}"))),
+            Err(_) if listed.is_none() => {
+                return Err(RpcError::kind("model_not_found", format!("Claude Code has no model {model}")));
+            }
+            Err(e) => return Err(e.into()),
         };
-        self.process.control(json!({"subtype": "set_model", "model": known})).await?;
         let mut config = self.config.lock().await;
-        config.model = known;
+        let runs = answer["model"].as_str().and_then(|m| config.knows(m));
+        config.model = listed.or(runs).unwrap_or_else(|| model.to_owned());
         config.effort = None;
         Ok(())
     }
@@ -365,16 +404,23 @@ impl Session {
             }
             return;
         }
-        if matches!(line["type"].as_str(), Some("assistant" | "stream_event")) {
-            self.own_turn_began().await;
+        // What a `/` command prints is no answer of the model's.
+        if matches!(line["type"].as_str(), Some("assistant" | "stream_event")) && line["local_command_source"].is_null()
+        {
+            self.spoke(&line).await;
         }
         let mode = line["permissionMode"].as_str().map(str::to_owned);
         let record = reader.read(line);
         for event in record.events {
             match event {
                 Event::TurnEnded(end) => self.turn_ended(end, &record.native, reader.take_unheard()).await,
-                Event::Task(_) if !self.tasks => {}
+                Event::Task(task) => self.report(task).await,
                 event => {
+                    if matches!(event, Event::Compaction(_))
+                        && let Some(waiting) = &mut self.turn.lock().await.waiting
+                    {
+                        waiting.compacts = false;
+                    }
                     if let Some(update) = to_acp::update(&event) {
                         self.send(update).await;
                     }
@@ -386,11 +432,17 @@ impl Session {
         }
     }
 
-    /// Claude Code is working with no prompt waiting: a turn it began by itself, reported as a task.
-    async fn own_turn_began(&self) {
+    /// `line` is a model's: with no prompt it can belong to, Claude Code began a turn by itself, reported as a task.
+    async fn spoke(&self, line: &Value) {
+        let subagent = !line["parent_tool_use_id"].is_null();
+        // In a chat, what a subagent it left running says is no turn of Claude Code's own, whose end would never come.
+        if subagent && self.tasks != Tasks::All {
+            return;
+        }
         let id = {
             let mut turn = self.turn.lock().await;
-            if turn.waiting.is_some() || turn.own.is_some() {
+            let prompted = turn.waiting.as_ref().is_some_and(|w| subagent || !w.compacts);
+            if prompted || turn.own.is_some() {
                 turn.owed = None;
                 return;
             }
@@ -406,13 +458,18 @@ impl Session {
     /// as the report).
     async fn turn_ended(self: &Arc<Self>, end: TurnEnd, result: &Value, unheard: bool) {
         self.fast_mode_reported(result).await;
-        let unheard_done = unheard && self.tasks && end.outcome == TurnOutcome::Completed;
-        let (waiting, own, owed) = {
+        let unheard_done = unheard && self.tasks == Tasks::All && end.outcome == TurnOutcome::Completed;
+        let (waiting, untold, own, owed) = {
             let mut turn = self.turn.lock().await;
             let waiting = turn.take_waiting();
+            let untold = turn.untold_own();
             let goes_on = unheard_done && waiting.as_ref().is_none_or(|(_, cancelled)| !cancelled);
-            if goes_on { (waiting, None, Some(turn.owe_own())) } else { (waiting, turn.own.take(), None) }
+            let (own, owed) = if goes_on { (None, Some(turn.owe_own())) } else { (turn.own.take(), None) };
+            (waiting, untold, own, owed)
         };
+        if let Some(id) = untold {
+            self.task(id, own_turn_started()).await;
+        }
         if let Some(id) = own {
             let ended = if end.outcome == TurnOutcome::Failed { TaskEnd::Failed } else { TaskEnd::Completed };
             // Why it failed, as a prompt's answer says it: the host moves to another agent on it.
@@ -469,7 +526,7 @@ impl Session {
     }
 
     async fn report(&self, task: Task) {
-        if !self.tasks {
+        if self.tasks == Tasks::None {
             return;
         }
         if let Some(update) = to_acp::update(&Event::Task(task)) {
@@ -516,6 +573,7 @@ impl Session {
         let answer = match request["subtype"].as_str() {
             Some("can_use_tool") => self.permission(request).await,
             Some("elicitation") => self.elicitation(request).await,
+            // interface-text-ok: Claude Code reads it
             other => Err(format!("{} is not supported", other.unwrap_or("this request"))),
         };
         if let Err(e) = self.process.answer(request_id, answer).await {
@@ -623,8 +681,15 @@ fn usage(usage: &Value) -> Option<Value> {
         count("cache_creation_input_tokens"),
         count("output_tokens"),
     );
-    Some(json!({"inputTokens": input, "cachedReadTokens": read, "cachedWriteTokens": write,
-        "outputTokens": output, "totalTokens": input + read + write + output}))
+    let mut acp = json!({"inputTokens": input, "cachedReadTokens": read, "cachedWriteTokens": write,
+        "outputTokens": output, "totalTokens": input + read + write + output});
+    // What it wrote, by TTL: the host's exact cache life (`codync_mem::cache_ttl`). ACP's `Usage` has no field for it.
+    let by_ttl = &usage["cache_creation"];
+    if by_ttl.is_object() {
+        let bucket = |key: &str| by_ttl[key].as_u64().unwrap_or(0);
+        acp["_meta"] = json!({"cacheWrites": {"5m": bucket("ephemeral_5m_input_tokens"), "1h": bucket("ephemeral_1h_input_tokens")}});
+    }
+    Some(acp)
 }
 
 /// The diff a `Write` waiting for permission would make: the file as it is now (none if it doesn't exist) against the
@@ -687,6 +752,19 @@ async fn start_error(start: Start<'_>, id: &str, e: &anyhow::Error, rx: &mut mps
     RpcError::new(INTERNAL_ERROR, format!("Claude Code didn't start: {e:#}"))
 }
 
+/// The answer to a session whose Claude Code the system didn't start: its own category when the command line is what it
+/// refused (a line break in an argument to a `.cmd`, or more than it takes), which no user can fix.
+fn not_started(e: anyhow::Error) -> RpcError {
+    use std::io::ErrorKind::{ArgumentListTooLong, InvalidFilename, InvalidInput};
+    match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
+        // `InvalidFilename` is what Windows answers to a command line past its limit.
+        Some(ArgumentListTooLong | InvalidFilename | InvalidInput) => {
+            RpcError::kind("launch_arguments", format!("Claude Code didn't start: {e:#}"))
+        }
+        _ => e.into(),
+    }
+}
+
 /// The `/` commands Claude Code's `initialize` answer lists, as `available_commands_update`.
 fn commands(init: &Value) -> Value {
     let listed: Vec<Value> = init["commands"]
@@ -727,6 +805,7 @@ fn permission_options(tool: &str, request: &Value) -> Vec<Value> {
 }
 
 /// Claude Code's answer to `can_use_tool` for the option picked (`None`: the request was cancelled).
+// interface-text-ok: Claude Code reads it
 fn permission_answer(picked: Option<&str>, input: &Value, request: &Value) -> Value {
     let allow = |updates: Option<Value>| {
         let mut answer = json!({"behavior": "allow", "updatedInput": input});
@@ -752,10 +831,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_command_line_the_system_refused_has_a_category_of_its_own() {
+        let kind = |error: std::io::Error| {
+            not_started(anyhow::Error::from(error).context("starting claude.cmd")).data.map(|d| d["errorKind"].clone())
+        };
+        let batch = std::io::Error::new(std::io::ErrorKind::InvalidInput, "batch file arguments are invalid");
+        assert_eq!(kind(batch), Some(json!("launch_arguments")));
+        assert_eq!(kind(std::io::ErrorKind::ArgumentListTooLong.into()), Some(json!("launch_arguments")));
+        // What Windows answers to a command line past its limit (ERROR_FILENAME_EXCED_RANGE).
+        #[cfg(windows)]
+        assert_eq!(kind(std::io::Error::from_raw_os_error(206)), Some(json!("launch_arguments")));
+        assert_eq!(kind(std::io::ErrorKind::NotFound.into()), None);
+    }
+
+    #[test]
     fn a_cancelled_turn_ends_at_its_result_with_messages_claude_code_never_read() {
         let mut turn = Turn::default();
         let (tx, _rx) = oneshot::channel();
-        turn.waiting = Some(Waiting { message: "prompt".to_owned(), answer: tx });
+        turn.waiting = Some(Waiting { message: "prompt".to_owned(), compacts: false, answer: tx });
         turn.unread.extend(["prompt".to_owned(), "steered".to_owned()]);
         assert!(turn.take_waiting().is_none(), "an unread message is still part of the turn");
         turn.cancelled = true;
@@ -768,7 +861,7 @@ mod tests {
     fn an_interrupt_that_dequeued_the_prompts_message_ends_its_wait() {
         let mut turn = Turn::default();
         let (tx, _rx) = oneshot::channel();
-        turn.waiting = Some(Waiting { message: "m1".to_owned(), answer: tx });
+        turn.waiting = Some(Waiting { message: "m1".to_owned(), compacts: false, answer: tx });
         turn.unread.insert("m1".to_owned());
         turn.cancelled = true;
         assert!(turn.take_dequeued(&json!({})).is_none(), "a running turn ends at its result");
@@ -790,6 +883,19 @@ mod tests {
                 "totalTokens": 55})
         );
         assert_eq!(super::answer(&end, &result, true).expect("cancelled")["stopReason"], "cancelled");
+        let by_ttl = json!({"usage": {"input_tokens": 3, "cache_creation_input_tokens": 7,
+            "cache_creation": {"ephemeral_5m_input_tokens": 2, "ephemeral_1h_input_tokens": 5}}});
+        let answer = super::answer(&end, &by_ttl, false).expect("a completed turn");
+        assert_eq!(answer["usage"]["_meta"]["cacheWrites"], json!({"5m": 2, "1h": 5}), "what it wrote, by TTL");
+        // Claude Code 2.1.337's own result line (a scripted model writes nothing to a cache): the split is there.
+        let fixture = include_str!("../fixtures/claude-2.1.337-tool-permission.jsonl");
+        let recorded = fixture
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|l| l["type"] == "result")
+            .expect("the fixture's result");
+        let answer = super::answer(&end, &recorded, false).expect("a completed turn");
+        assert_eq!(answer["usage"]["_meta"]["cacheWrites"], json!({"5m": 0, "1h": 0}));
     }
 
     #[test]

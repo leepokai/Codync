@@ -3,7 +3,8 @@
 
 use serde_json::{Value, json};
 
-use super::{After, App, Overlay, TraceMode};
+use super::super::l10n::tr;
+use super::{After, App, Overlay};
 use crate::analytics::reported::{App as Reporter, Reported, Screen, Track};
 
 /// What this run has reported: the launch, the screen on top, the conversation in view.
@@ -48,10 +49,6 @@ impl App {
                 self.track(Reported::ScreenViewed { screen });
             }
         }
-        // The full trace covers the conversation like a pushed screen: coming back isn't an opening.
-        if self.trace == TraceMode::Full {
-            return;
-        }
         let chat = self.selected.clone().filter(|_| self.chat_visible());
         if chat.is_some() && chat != self.seen.chat {
             self.track(Reported::ScreenViewed { screen: Screen::Chat });
@@ -59,10 +56,9 @@ impl App {
         self.seen.chat = chat;
     }
 
-    /// The screen the user is on, other than the conversation: the topmost overlay that is
-    /// one, else the full trace.
+    /// The screen the user is on, other than the conversation: the topmost overlay that is one.
     fn screen_on_top(&self) -> Option<Screen> {
-        let overlay = self.overlays.iter().rev().find_map(|o| match o {
+        self.overlays.iter().rev().find_map(|o| match o {
             Overlay::Usage(_) | Overlay::UsageChooser { .. } => Some(Screen::Usage),
             Overlay::Pair(_) => Some(Screen::Pairing),
             Overlay::Network(_) => Some(Screen::Network),
@@ -77,8 +73,7 @@ impl App {
             Overlay::Form(_) => Some(Screen::BotDetails),
             Overlay::Group(g) if g.group_id.is_some() => Some(Screen::BotDetails),
             _ => None,
-        });
-        overlay.or_else(|| (self.trace == TraceMode::Full).then_some(Screen::Trace))
+        })
     }
 
     pub(in crate::tui) fn track(&self, event: Reported) {
@@ -94,11 +89,8 @@ impl App {
 
     pub(super) fn analytics_set(&mut self, v: &Value) {
         self.analytics = v["enabled"].as_bool();
-        self.flash(if self.analytics == Some(true) {
-            "Sharing usage analytics"
-        } else {
-            "Not sharing usage analytics"
-        });
+        let shared = tr(if self.analytics == Some(true) { "On" } else { "Off" });
+        self.flash(&format!("{}: {shared}", tr("Share usage analytics")));
     }
 }
 
@@ -106,11 +98,12 @@ impl App {
 mod tests {
     use super::super::{Width, test_app};
     use super::*;
+    use crate::tui::manage::Scroll;
 
     #[tokio::test]
     async fn screens_count_as_they_open_and_chats_as_the_bot_changes() {
         let mut app = test_app();
-        app.overlays.push(Overlay::Usage(0));
+        app.overlays.push(Overlay::Usage(Scroll::default()));
         app.report_screen();
         assert_eq!(app.seen.screen, None, "nothing before the first hello");
         app.seen.opened = true;
@@ -119,7 +112,7 @@ mod tests {
         app.overlays.push(Overlay::Analytics(crate::tui::manage::AnalyticsSheet::default()));
         app.report_screen();
         assert_eq!(app.seen.screen, Some(Screen::Usage), "a sheet over it isn't a screen");
-        app.overlays.push(Overlay::Computer("b".into()));
+        app.overlays.push(Overlay::Computer(Box::new(crate::tui::manage::ComputerPage::new("b".into()))));
         app.report_screen();
         assert_eq!(app.seen.screen, Some(Screen::BotComputer));
         app.overlays.pop();
@@ -138,11 +131,6 @@ mod tests {
         assert_eq!(body, "all_work", "named as on the other clients");
 
         app.overlays.clear();
-        app.trace = TraceMode::Full;
-        app.report_screen();
-        assert_eq!(app.seen.screen, Some(Screen::Trace));
-
-        app.trace = TraceMode::Off;
         (app.width, app.selected) = (Width::Wide, Some("a".into()));
         app.report_screen();
         assert_eq!((app.seen.screen, app.seen.chat.as_deref()), (None, Some("a")));
@@ -150,10 +138,6 @@ mod tests {
         app.report_screen();
         assert_eq!(app.seen.chat.as_deref(), Some("b"));
 
-        app.trace = TraceMode::Full;
-        app.report_screen();
-        assert_eq!(app.seen.chat.as_deref(), Some("b"), "the full trace only covers the conversation");
-        app.trace = TraceMode::Off;
         (app.width, app.chat_page) = (Width::Narrow, false);
         app.report_screen();
         assert_eq!(app.seen.chat, None, "back to the list lets reopening the same bot count");

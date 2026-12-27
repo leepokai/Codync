@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, echoBot, openDetails, rosterRow, useEnglish, workBot } from './sandbox.ts'
+import { withoutDefaultLogins } from './app-model.ts'
+import { agents, api, attach, dropLoginProfile, echoBot, keyedLogin, openDetails, rosterRow, useEnglish, workBot } from './sandbox.ts'
 
 type MemorySettings = {
   rememberPerson?: boolean; harnessMemory?: boolean | null; codyncMemory?: boolean; dreamIdleMinutes?: number | null; dreamBatch?: number | null
@@ -132,6 +133,43 @@ test("dreaming follows the bot's agent on its model rule, or the agent the user 
     await expect.poll(async () => (await settings(page, botId!)).dreamAgent ?? null).toBeNull()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("a custom command bot's dreaming starts on the first agent with a login, and stays on the bot's when there is none", async () => {
+  const { browser, page } = await attach()
+  const name = `Dreaming login e2e ${Date.now()}`
+  let botId: string | undefined
+  let login: string | undefined
+  const open = async () => {
+    await rosterRow(page, name).click()
+    const details = await openDetails(page, 'Memory')
+    await details.getByRole('tab', { name: 'Dreams', exact: true }).click()
+    return details
+  }
+  const pickOne = async (details: Awaited<ReturnType<typeof open>>) => {
+    await details.getByTitle('Same as this bot', { exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'Pick one', exact: true }).click()
+  }
+  try {
+    botId = (await echoBot(page, name)).id
+    // Nothing to pick: the host would refuse a custom command without its command, so nothing is saved.
+    await withoutDefaultLogins(page)
+    const details = await open()
+    await pickOne(details)
+    await expect(details.getByTitle('Same as this bot', { exact: true })).toBeVisible()
+    expect((await settings(page, botId)).dreamAgent ?? null).toBeNull()
+
+    const keyed = (await agents(page)).find((b) => b.available && !b.loginProfiles?.length)!
+    login = await keyedLogin(page, keyed.id, 'E2E key') // Loads the window again.
+    await withoutDefaultLogins(page)
+    await pickOne(await open())
+    await expect.poll(async () => (await settings(page, botId!)).dreamAgent).toMatchObject({ backend: keyed.id, loginProfile: login })
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    if (login) await dropLoginProfile(page, login).catch(() => {})
+    await page.reload() // Back to the logins this computer has.
     await browser.close()
   }
 })

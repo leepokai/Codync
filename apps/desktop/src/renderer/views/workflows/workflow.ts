@@ -1,5 +1,6 @@
 // The workflow graph the desktop canvas shares with the host. No React.
 // Host validate (host/src/workflows/graph.rs) is authoritative on save.
+import { fill } from '../../../shared/fill.ts'
 
 export type NodeKind = 'trigger' | 'prompt' | 'agent' | 'condition' | 'approval' | 'output' | 'text' | 'note' | 'shape'
 export type PortType = 'text'
@@ -238,10 +239,18 @@ export function runStatusLabel(status: string | null | undefined) {
       return 'Failed'
     case 'stopped':
       return 'Stopped'
+    case 'skipped':
+      return 'Skipped'
     default:
       return ''
   }
 }
+
+/** What the computer calls a step that has no words of its own (`step_title` in `host/src/workflows/run.rs`). */
+const STEP_TITLES = new Set(['Agent', 'Approval', 'Chat', 'Condition', 'Manual', 'Note', 'Notification', 'Prompt', 'Schedule', 'Webhook'])
+
+/** A step's title: a prompt's first line or an approval's question stays as written. */
+export const stepTitle = (step: WorkflowStep, tr: (text: string) => string) => (STEP_TITLES.has(step.title) ? tr(step.title) : step.title)
 
 export function summaryLine(summary: WorkflowSummary | undefined) {
   if (!summary) return ''
@@ -300,9 +309,9 @@ export function emptyGraph(): Graph {
   return { nodes: [], edges: [], strokes: [] }
 }
 
-/** `Copy of {title}`, cut to the title limit. */
-export function copyTitle(title: string) {
-  const next = `Copy of ${title}`.trim()
+/** `Copy of {title}` (`named`, translated), cut to the title limit. */
+export function copyTitle(named: string, title: string) {
+  const next = fill(named, { title }).trim()
   return (next.length > MAX_TITLE ? next.slice(0, MAX_TITLE).trim() : next) || 'Workflow'
 }
 
@@ -339,7 +348,7 @@ export function connectionProblem(graph: Graph, fromId: string, toId: string, br
   if (from.kind === 'condition' && !branch) return 'A condition line needs a yes or no'
   if (from.kind !== 'condition' && branch) return 'Only a condition line has a yes or no'
   if (from.kind === 'condition' && graph.edges.some((edge) => edge.from === fromId && edge.branch === branch)) {
-    return `This condition already has a ${branch} line`
+    return branch === 'yes' ? 'This condition already has a yes line' : 'This condition already has a no line'
   }
   if (graph.edges.some((edge) => edge.from === fromId && edge.to === toId && (edge.branch ?? null) === (branch ?? null))) {
     return 'Those steps are already connected'
@@ -373,21 +382,3 @@ export function progressOf(graph: Graph, steps: Iterable<WorkflowStep>) {
   return { done, total }
 }
 
-export function runClock(startedAt: number, endedAt: number | null | undefined, now = Date.now()) {
-  const end = endedAt ?? now
-  const seconds = Math.max(0, Math.round((end - startedAt) / 1000))
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.floor(seconds / 60)
-  const rest = seconds % 60
-  if (minutes < 60) return rest ? `${minutes}m ${rest}s` : `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  return `${hours}h ${minutes % 60}m`
-}
-
-/** A time today, otherwise a short date. */
-export function runWhen(startedAt: number, now = Date.now()) {
-  const date = new Date(startedAt)
-  const today = new Date(now)
-  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-}

@@ -95,7 +95,7 @@ for path in ["apps/desktop/package-lock.json", "marketing/app-store-screenshots/
              "apps/android/gradle/libs.versions.toml", "apps/android/gradle/wrapper/gradle-wrapper.jar",
              "apps/android/gradlew", "apps/android/gradlew.bat", "apps/ios/Kit/Package.swift",
              "apps/Codync.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
-             "apps/Codync.xcodeproj/xcshareddata/xcschemes/iOS.xcscheme", "apps/project.yml",
+             "apps/Codync.xcodeproj/xcshareddata/xcschemes/iOS.xcscheme", "apps/project.yml", "tools/swift-plugins.json",
              "packaging/cua-driver/fetch.mjs", "apps/desktop/tools/native-host.mjs", "apps/desktop/electron.vite.config.ts",
              ".githooks/pre-commit", ".husky/pre-commit", "lefthook.yml", ".github/workflows/x.yml",
              ".github/actions/a/action.yml", ".gitattributes", ".gitmodules", ".cargo/config.toml",

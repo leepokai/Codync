@@ -48,8 +48,8 @@ impl StartedBy {
     }
 
     /// Who it is to the access rules: one trust domain ([`super::level`]).
-    pub fn sender(&self) -> Option<Sender> {
-        Sender::parse(&self.from).or_else(|| {
+    pub fn sender(&self, store: &Store) -> Option<Sender> {
+        Sender::parse(store, &self.from).or_else(|| {
             let invalid = self.client.is_empty()
                 || self.client == "*"
                 || [LOCAL, CLOUD].contains(&self.client.as_str())
@@ -57,6 +57,18 @@ impl StartedBy {
             (!invalid).then(|| Sender::App(self.client.clone()))
         })
     }
+}
+
+/// A message an app sent into its own thread, whose answer is what the thread ends with
+/// (`team::assistant::thread_answered`): kept on the task, so it outlives a host restart.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct Asked {
+    pub request: String,
+    /// The mailbox its answer goes to.
+    pub mailbox: String,
+    /// The message itself, once it is in the thread (`thread::send`): one no turn could be held to is answered by
+    /// itself (`outcome::not_held`).
+    pub entry: String,
 }
 
 /// How long an app's `clientRequestId` answers for what it made: a retry within it gets that back.
@@ -86,6 +98,10 @@ pub struct Target {
     pub result: Option<String>,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
+    /// It ended, and its thread works on a task that followed it there (`add_task`'s `after`): someone else's work.
+    pub followed: bool,
+    /// The user stopped it: only they start it again.
+    pub users_stop: bool,
     /// The bot's own work or the user's (`Source::own`), not a routine's run or another bot's request.
     pub own: bool,
 }
@@ -93,14 +109,14 @@ pub struct Target {
 /// `bot`'s task `id`, in its box or the archive.
 pub fn target(hub: &Hub, bot: &str, id: &str) -> Option<Target> {
     hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted)?;
-    let task = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
-    let task = task.or_else(|| super::archive::task(&hub.store, bot, id))?;
-    Some(target_of(hub, &task))
+    let task = super::archive::find(&hub.store, bot, id)?;
+    Some(target_of(hub, bot, &task))
 }
 
-/// What `task` is to an app's call.
-fn target_of(hub: &Hub, task: &Task) -> Target {
+/// What `bot`'s `task` is to an app's call.
+pub(super) fn target_of(hub: &Hub, bot: &str, task: &Task) -> Target {
     let level = level_of(task);
+    let works = |thread: &str| tasks::thread_works(&hub.store, bot, thread);
     Target {
         title: task.title.clone(),
         status: if tasks::asks_user(hub, task) { Status::NeedsYou } else { task.status },
@@ -110,13 +126,15 @@ fn target_of(hub: &Hub, task: &Task) -> Target {
         result: task.result.clone(),
         started_at: task.started_at,
         ended_at: task.ended_at,
+        followed: task.status.ended() && task.thread.as_deref().is_some_and(works),
+        users_stop: task.status == Status::Stopped && task.stopper() == tasks::Party::User,
         own: task.source.own(),
     }
 }
 
 /// The level `task` works at: an app's thread, its app's, which is the ceiling its turns run under (`access_of`); any
 /// other (the bot's, the user's, a routine's run) runs under none, whatever its agent's mode, so Allow. The one rule
-/// for what an app may act on and for which threads one may message (`peer::level`), so neither an app nor a thread
+/// for what an app may act on and for which threads one may message (`asks::level`), so neither an app nor a thread
 /// below Allow can have a thread without a ceiling act for it.
 pub(super) fn level_of(task: &Task) -> Level {
     task.started_by.as_ref().map_or(Level::Allow, |by| by.level)
@@ -133,21 +151,6 @@ pub fn launch(hub: &Arc<Hub>, bot: &str, text: &str, setup: Setup, by: &StartedB
     super::sources::add_thread_by(hub, bot, text, &[], setup, Some(by))
 }
 
-/// App `by` writes `text` to the thread of `bot`'s task `id` (`nonce`: a message sent twice is one); `check` sees the
-/// task under the box's lock first, so nothing changes it between the check and the message.
-pub fn message(
-    hub: &Arc<Hub>,
-    bot: &str,
-    id: &str,
-    text: &str,
-    nonce: &str,
-    by: &StartedBy,
-    check: impl Fn(&Target) -> Result<()>,
-) -> Result<Value> {
-    let looked = |task: &Task, _: &BotConfig| check(&target_of(hub, task));
-    super::thread::send(hub, bot, id, text, nonce, super::thread::Author::App(by), looked)
-}
-
 /// The bot `id`'s box rows an app may be shown: the bot's `work` rows (live, and ended in the last day).
 pub fn rows(hub: &Hub, cfg: &BotConfig) -> Vec<Value> {
     tasks::wire(hub, cfg).as_array().cloned().unwrap_or_default()
@@ -162,9 +165,11 @@ pub fn client_of(row: &Value) -> Option<&str> {
 /// when the box no longer holds one), so a turn of a thread being reopened never runs as one no app started.
 pub fn of_thread(store: &Store, cfg: &BotConfig) -> Option<StartedBy> {
     let bot = cfg.thread_of.as_deref()?;
-    let on = |task: &Task| task.thread.as_deref() == Some(cfg.id.as_str());
+    // A thread's side session in a conversation is that thread to the app's rules and the sandbox.
+    let thread = crate::store::group_chat_member(&cfg.id).filter(|_| cfg.is_thread_side()).unwrap_or(&cfg.id);
+    let on = |task: &Task| task.thread.as_deref() == Some(thread);
     let boxed = tasks::load(store, bot).into_iter().filter(on).max_by_key(|task| task.started_at);
-    boxed.or_else(|| super::archive::last_of(store, bot, &cfg.id))?.started_by
+    boxed.or_else(|| super::archive::last_of(store, bot, thread))?.started_by
 }
 
 /// What a thread an app started is told of it, beside what any thread the user opened is.

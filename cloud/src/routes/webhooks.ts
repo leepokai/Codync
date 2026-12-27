@@ -3,7 +3,7 @@
 import { Webhook } from "svix";
 import { forgetCloud } from "../cloud-machines";
 import type { Env } from "../index";
-import { ApiError, audit, notify, revokeGrants, type Ctx } from "./common";
+import { ApiError, audit, forgetsDeletedEmail, notify, revokeGrants, type Ctx } from "./common";
 import { deleteComputerIcons } from "./icons";
 
 export async function clerkWebhook(c: Ctx) {
@@ -48,8 +48,8 @@ async function deleteAccount(env: Env, userId: string, now: number): Promise<voi
     ...stmts,
     env.DB.prepare(
       `INSERT INTO accounts(user_id, status, created_at, deleted_at) VALUES (?1, 'deleted', ?2, ?2)
-       ON CONFLICT(user_id) DO UPDATE SET status = 'deleted', deleted_at = ?2`,
-    ).bind(userId, now),
+       ON CONFLICT(user_id) DO UPDATE SET status = 'deleted', deleted_at = ?2, email = IIF(?3, NULL, email)`,
+    ).bind(userId, now, forgetsDeletedEmail(env)),
     env.DB.prepare("UPDATE devices SET revoked_at = ? WHERE owner_user_id = ? AND revoked_at IS NULL").bind(now, userId),
     env.DB.prepare(
       `UPDATE access_requests SET status = 'cancelled', decided_at = ?1

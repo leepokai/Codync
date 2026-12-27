@@ -85,7 +85,7 @@ On the computer, show the pairing code:
 - **Any desktop app:** **Computers** in the bar of icons at the left of the window, then the **Pair phone** button on the computer.
 - **Terminal:** run `codync-host pair`, or press `P` in the terminal UI.
 
-On the phone, open Codync and sign in with Apple, Google or GitHub, or choose **Continue without an account**. If your account already has a computer, the first page offers it: tap **Pair a new computer** to set up another one here, or see below to use that one. No computer to install Codync on? Signed in, tap **Start a cloud computer** on the first page to run one on your own Boat or InstaBox account instead ([Codync Cloud](/docs/codync-cloud)). Tap **Continue**, then scan the code. The phone's camera app can scan it too. If you can't scan, copy the pairing link on the computer and paste it into the field under the viewfinder. To pair later, tap the account button at the top left of the Bots tab, then **Scan a computer's code**.
+On the phone, open Codync and sign in with Apple, Google or GitHub, or choose **Continue without an account**. If your account already has a computer, the first page offers it: tap **Pair a new computer** to set up another one here, or see below to use that one. No computer to install Codync on? Signed in, tap **Start a cloud computer** on the first page to run one on your own Boat, InstaBox, E2B or boxd account instead ([Codync Cloud](/docs/codync-cloud)). Tap **Continue**, then scan the code. The phone's camera app can scan it too. If you can't scan, copy the pairing link on the computer and paste it into the field under the viewfinder. To pair later, tap the account button at the top left of the Bots tab, then **Scan a computer's code**.
 
 The iPhone and Android apps have four tabs: **Bots** (your bots and chats), **Threads** (every thread your bots work in: what needs you, what is going on and what ended), **Workflows** (to look at your workflows and answer their approvals) and **Settings** (this phone's own settings). Each computer's settings, such as Extensions, voice chat and push notifications, are in **Manage computers**: tap the filter button at the top right of the Bots tab.
 
@@ -125,7 +125,7 @@ If the bot's agent isn't signed in, the chat shows a card saying it needs you to
 
 Open the bot and type in the box at the bottom. It says "Ask" followed by the bot's name. Press Return on the desktop, tap the send button on the iPhone, or press Enter in the terminal UI.
 
-While the bot works, a line under the last message shows what it's doing and for how long. Its reply arrives as a complete message. If it asks for approval, an approval card appears in the chat. Every tool call and step is one tap away in **Full conversation**.
+While the bot works, a line under the last message shows what it's doing and for how long. Its reply arrives as a complete message. If it asks for approval, an approval card appears in the chat. To follow its tool calls and thinking as it works, turn on **Show thinking details** in Settings, then tap or click that line.
 
 When the bot finishes or needs you, your iPhone gets a notification, unless the Codync app is open on it. See [Conversations](/docs/conversations).
 
@@ -142,8 +142,23 @@ for Portuguese system languages, including `pt` and `pt-BR`; unsupported
 languages use English. This changes the interface, not your conversations,
 bot names or commands.
 
-Queue status, routine notices and trace labels follow this choice too. Bot and
-routine names, custom tool titles and message contents stay as written.
+Queue status, routine notices, step labels, notifications, dates and times follow this choice too; on a phone, times
+keep its 12- or 24-hour setting. Bot and routine names, custom tool titles and message contents stay as written.
+
+Some words don't follow this choice:
+
+- **What your phone shows by itself** follows the phone's own language: the question when Codync first uses the camera or
+  the microphone, Codync's actions in Shortcuts, Siri phrases, widget settings, and Copy and Paste on the iPhone; the widget
+  picker and Quick Settings on Android.
+- **What your computer shows by itself** follows the computer's language: the reason Codync gives when macOS asks for a
+  permission, the Windows installer, and the badge on a Mac while a phone views its screen.
+- **What an agent or a command says** on your computer, such as the details of an error, stays as it was written.
+
+## Text size on the desktop
+
+Choose **Text size** in **Settings → General**, from 11 to 18 pt; the default is 12 pt. It changes your
+conversations and the rest of the window together. The **View** menu has the same steps: **Bigger**, **Smaller**
+and **Actual Size**, which goes back to the default.
 
 ## Next steps
 

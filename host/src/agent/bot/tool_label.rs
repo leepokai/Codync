@@ -1,8 +1,9 @@
 //! A tool call in words: which MCP server and tool an agent's title names, whichever way it wrote it, the sentence
 //! the apps show for it (in English; the apps translate it through their `{token}` phrases) and the kind of symbol
-//! they draw beside it. One label serves the working line, the steps, Full conversation, the approval card and the
-//! push: docs/features/chat-messages.md, "Tool calls".
+//! they draw beside it. One label serves the working line, the steps, the approval card and the push:
+//! docs/features/chat-messages.md, "Tool calls".
 
+use super::own_tool::OwnCall;
 use codync_agent::mcp_names::Renamed;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -51,17 +52,36 @@ pub struct ToolLabel {
     pub site: Option<String>,
 }
 
+impl ToolLabel {
+    /// What a request is called when its agent gives it no title.
+    pub const UNNAMED: &str = "Use a tool";
+
+    /// [`Self::UNNAMED`] as a label, for every app to say it in its language.
+    pub fn unnamed() -> Self {
+        Self {
+            server: String::new(),
+            name: String::new(),
+            title: Self::UNNAMED.into(),
+            icon: ToolIcon::Mcp,
+            site: None,
+        }
+    }
+}
+
 /// Why a call is shown by its tool's own name rather than a sentence of Codync's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fallback {
     /// One of Codync's servers, a tool with no sentence yet (a new tool, or one renamed).
     UnknownBuiltIn,
+    /// A call that names one of Codync's servers in a way [`own_tool`](super::own_tool) can't read: it has no label at all.
+    Unread,
 }
 
 impl Fallback {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::UnknownBuiltIn => "unknown_builtin",
+            Self::Unread => "unread",
         }
     }
 }
@@ -115,16 +135,31 @@ pub fn label(
 ) -> Option<(ToolLabel, Option<Fallback>)> {
     let (server, tool) = parse(title, dotted)?;
     let (server, ours) = requested(server, renamed);
+    Some(labeled(server, tool, input, ours, names))
+}
+
+/// The label of a call an agent named its own way ([`own_tool`](super::own_tool)).
+pub fn own_label(call: &OwnCall, names: &dyn Names) -> (ToolLabel, Option<Fallback>) {
+    labeled(call.server, &call.tool, &call.input, true, names)
+}
+
+/// Whether Codync's `server` has `tool`, as far as a sentence for it says.
+pub fn has(server: &str, tool: &str, names: &dyn Names) -> bool {
+    built_in(server, tool, &Value::Null, names).is_some()
+}
+
+/// The label of `tool` on `server`, `ours` one of Codync's.
+fn labeled(server: &str, tool: &str, input: &Value, ours: bool, names: &dyn Names) -> (ToolLabel, Option<Fallback>) {
     let made =
         |icon, title: String, site| ToolLabel { server: server.to_owned(), name: tool.to_owned(), title, icon, site };
     if ours && let Some((icon, title)) = built_in(server, tool, input, names) {
-        return Some((made(icon, title, None), None));
+        return (made(icon, title, None), None);
     }
     if ours && let Some(icon) = server_icon(server) {
-        return Some((made(icon, words(tool), None), Some(Fallback::UnknownBuiltIn)));
+        return (made(icon, words(tool), None), Some(Fallback::UnknownBuiltIn));
     }
     let (shown, site) = names.connector(server).unwrap_or_else(|| (brand(server), known_site(server)));
-    Some((made(ToolIcon::Mcp, format!("{shown} · {}", words(tool)), site), None))
+    (made(ToolIcon::Mcp, format!("{shown} · {}", words(tool)), site), None)
 }
 
 /// The symbol of each of Codync's servers.
@@ -154,17 +189,25 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
     let file = |key: &str| arg(key).map(|p| p.rsplit(['/', '\\']).next().unwrap_or(&p).to_owned());
     match (server, tool) {
         ("chat", "add_task") => with(I::Task, "Add task", "Add task: {title}", "{title}", arg("title")),
+        ("chat", "update_task") => with(I::Task, "Update task", "Update task: {title}", "{title}", task("task")),
         ("chat", "steer_task") => with(I::Task, "Steer task", "Steer task: {title}", "{title}", task("task")),
         ("chat", "recall_task") => with(I::Task, "Recall task", "Recall task: {title}", "{title}", task("task")),
         ("chat", "work_status") => Some((I::Task, "Check tasks".into())),
-        ("chat", "tell_thread") => {
-            with(I::Thread, "Message thread", "Message thread: {title}", "{title}", task("thread"))
-        }
-        ("chat", "answer_thread") => {
-            with(I::Thread, "Answer thread", "Answer thread: {title}", "{title}", task("thread"))
-        }
-        ("chat", "ask_chat") => Some((I::Question, "Ask the main chat".into())),
-        ("chat" | "team" | "codync", "message_bot") => Some(asking(server, arg("botId"), names)),
+        ("chat", "report_conclusion") => Some((I::Task, "Report conclusion".into())),
+        ("chat" | "codync", "send_message") => match input["to"].as_str() {
+            Some(to) if to.starts_with("thread:") => {
+                let id = &to["thread:".len()..];
+                with(
+                    I::Thread,
+                    "Message thread",
+                    "Message thread: {title}",
+                    "{title}",
+                    Some(names.task_title(id).unwrap_or_else(|| id.to_string())),
+                )
+            }
+            Some(to) if to.starts_with("bot:") => Some(asking(server, Some(to["bot:".len()..].to_string()), names)),
+            _ => Some((I::Message, "Send message".into())),
+        },
         ("chat", "request_decision") => Some((I::Decision, "Ask you to choose".into())),
         ("chat", "send_file") => with(I::File, "Send file", "Send file: {name}", "{name}", file("path")),
         ("chat", "publish_artifact") => {
@@ -180,7 +223,6 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
         ("chat" | "codync", "set_name") => with(I::Rename, "Rename", "Rename to {name}", "{name}", arg("name")),
         ("chat", "set_fallbacks") => Some((I::Fallbacks, "Set fallback agents".into())),
         ("chat", "react") => Some((I::React, "React".into())),
-        ("chat", "send_message") => Some((I::Message, "Send message".into())),
         ("team" | "manage" | "codync", "list_bots" | "list_team") => Some((I::Bot, "List bots".into())),
         ("manage", "create_bot") => with(I::Bot, "Create bot", "Create bot: {name}", "{name}", arg("name")),
         ("manage", "update_bot") => {
@@ -234,7 +276,7 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
     }
 }
 
-/// `message_bot`: a bot on another computer (`name@computer`) through the network, one here by its name.
+/// `send_message` to `bot:<id>`: a bot on another computer (`name@computer`) through the network, one here by its name.
 fn asking(server: &str, bot: Option<String>, names: &dyn Names) -> (ToolIcon, String) {
     let Some(bot) = bot else { return (ToolIcon::Bot, "Ask a bot for help".into()) };
     if let Some((name, computer)) = bot.split_once('@') {
@@ -309,6 +351,7 @@ pub fn connector_site(registry_name: Option<&str>, url: Option<&str>) -> Option<
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::borrow::Cow;
 
     struct Known;
     impl Names for Known {
@@ -339,6 +382,13 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_an_agent_names_its_own_way_reads_the_same() {
+        let input = Cow::Owned(json!({"title": "Fix login"}));
+        let (l, why) = own_label(&OwnCall { server: "chat", tool: "add_task".into(), input }, &Known);
+        assert_eq!((l.server.as_str(), l.title.as_str(), why), ("chat", "Add task: Fix login", None));
+    }
+
+    #[test]
     fn a_renamed_server_reads_as_codyncs() {
         let renamed = Renamed::from([("chat".to_owned(), "codync-chat".to_owned())]);
         for title in ["mcp__codync_chat__work_status", "codync-chat.work_status"] {
@@ -358,11 +408,11 @@ mod tests {
     fn codyncs_tools_read_as_sentences_with_their_arguments() {
         assert_eq!(of("mcp__chat__add_task", &json!({"title": "Fix login"})).0.title, "Add task: Fix login");
         assert_eq!(of("mcp__chat__add_task", &json!({})).0.title, "Add task");
-        assert_eq!(of("mcp__chat__tell_thread", &json!({"thread": "i1"})).0.title, "Message thread: Fix login");
-        assert_eq!(of("mcp__chat__tell_thread", &json!({"thread": "i9"})).0.title, "Message thread: i9");
-        let asked = of("mcp__team__message_bot", &json!({"botId": "b2"})).0;
+        assert_eq!(of("mcp__chat__send_message", &json!({"to": "thread:i1"})).0.title, "Message thread: Fix login");
+        assert_eq!(of("mcp__chat__send_message", &json!({"to": "thread:i9"})).0.title, "Message thread: i9");
+        let asked = of("mcp__chat__send_message", &json!({"to": "bot:b2"})).0;
         assert_eq!((asked.title.as_str(), asked.icon), ("Ask Scout for help", ToolIcon::Bot));
-        let far = of("mcp__team__message_bot", &json!({"botId": "Scout@mini"})).0;
+        let far = of("mcp__chat__send_message", &json!({"to": "bot:Scout@mini"})).0;
         assert_eq!((far.title.as_str(), far.icon), ("Ask Scout on mini for help", ToolIcon::Network));
         assert_eq!(of("mcp__workflows__run_workflow", &json!({})).0.icon, ToolIcon::Workflow);
         assert_eq!(

@@ -85,7 +85,7 @@ import Testing
     }
 
     @Test func everyReadersLogoLoadsFromTheKit() {
-        let named = ["claude-acp", "codex-acp", "antigravity-acp", "cursor", "github-copilot-cli", "grok-build", "amp-acp", "auggie", "junie", "kilo", "kimi", "mistral-vibe"]
+        let named = ["claude-acp", "codex-acp", "antigravity-acp", "cursor", "github-copilot-cli", "grok-build", "amp-acp", "auggie", "junie", "kilo", "kimi", "kimi-code", "mistral-vibe"]
         for registry in named {
             let service = UsageService(id: "agent", name: "Agent", shown: true, registry: registry)
             #expect(service.provider.logoAsset == "agent-\(registry)")

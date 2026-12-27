@@ -2,7 +2,6 @@ package com.codync.android.design
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,7 +63,8 @@ private val LocalOverlayHost = staticCompositionLocalOf<OverlayHost?> { null }
 }
 
 /**
- * Taps on a modal's card stop here instead of falling through to the [ModalDim] behind. Not a click: a clickable
- * would merge everything in the card into one element for TalkBack and the tests.
+ * Taps on what lies over something else stop here instead of falling through to it: from a modal's card to the [ModalDim]
+ * behind, from a bar or a card over the chat to the link in the message there. Not a click: a clickable would merge
+ * everything in the card into one element for TalkBack and the tests. The buttons in it, or around it, still get theirs.
  */
-fun Modifier.keepsTaps(): Modifier = pointerInput(Unit) { detectTapGestures() }
+fun Modifier.keepsTaps(): Modifier = pointerInput(Unit) {}

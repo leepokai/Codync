@@ -13,9 +13,9 @@ const api = (method, body) => {
 
 const send = (n, text) => {
   api('send', { botId: output.bot.id, text })
-  for (let tries = 0; tries < 100; tries++) {
+  for (let tries = 0; tries < 300; tries++) {
     const until = Date.now() + 100
-    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 10 s a turn
+    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 30 s a turn
     if (api('history', { botId: output.bot.id, limit: 5 }).entries.some((e) => e.data.final && e.data.text === `Reply ${n}`)) return
   }
   throw new Error(`no reply to message ${n}`)

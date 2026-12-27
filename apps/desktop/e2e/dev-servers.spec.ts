@@ -78,7 +78,7 @@ test('a failing command shows Failed to start, and its row opens the log with ho
   let botId: string | undefined
   try {
     botId = await openBot(page, `Dev server failure e2e ${Date.now()}`)
-    await start(page, botId, 'echo no such script; exit 3', 'docs')
+    await start(page, botId, 'echo no such script&& exit 3', 'docs')
     const pill = page.locator('.title-pill')
     await expect(pill).toContainText('Failed to start')
 

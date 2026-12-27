@@ -1,4 +1,5 @@
 use super::*;
+use crate::tui::manage::Scroll;
 
 #[tokio::test]
 async fn routines_keep_the_chat_draft_until_the_user_returns_to_chat() {
@@ -271,7 +272,7 @@ async fn lead_role_opens_from_the_keyboard_and_badge_without_changing_selection(
     assert!(app.overlays.is_empty(), "ordinary bots have no lead explanation");
     app.selected = Some("lead".into());
     app.on_key(KeyEvent::from(KeyCode::Char('I')));
-    assert!(matches!(app.overlays.last(), Some(Overlay::LeadAgent(0))));
+    assert!(matches!(app.overlays.last(), Some(Overlay::LeadAgent(_))));
     app.on_key(KeyEvent::from(KeyCode::Esc));
     assert!(app.overlays.is_empty());
     app.selected = Some("other".into());
@@ -285,7 +286,7 @@ async fn lead_role_opens_from_the_keyboard_and_badge_without_changing_selection(
         row: badge.y,
         modifiers: KeyModifiers::NONE,
     });
-    assert!(matches!(app.overlays.last(), Some(Overlay::LeadAgent(0))));
+    assert!(matches!(app.overlays.last(), Some(Overlay::LeadAgent(_))));
     assert_eq!(app.selected.as_deref(), Some("other"));
     app.on_key(KeyEvent::from(KeyCode::Enter));
     assert!(app.overlays.is_empty());
@@ -331,11 +332,11 @@ fn update_notices_name_the_side_that_needs_updating() {
     use crate::compat::Mismatch;
     assert_eq!(
         mismatch_text(&Mismatch::UpdateApp { minimum: "2.46.3".into() }, "Office Mac"),
-        "Update this app: the app on this computer needs Codync 2.46.3 or newer (Office Mac requires it)."
+        "Update this app: The app on this computer needs to be 2.46.3 or newer (Office Mac requires it)."
     );
     assert_eq!(
         mismatch_text(&Mismatch::UpdateHost { version: "2.20.0".into(), minimum: "2.46.3".into() }, "Office Mac"),
-        "Update Codync on Office Mac: it runs 2.20.0; that computer needs Codync 2.46.3 or newer. ^k → Check for updates."
+        "Update Codync: Codync on Office Mac is 2.20.0; that computer needs Codync 2.46.3 or newer. ^k → Check for updates"
     );
 }
 
@@ -398,6 +399,7 @@ async fn a_both_memories_confirm_turns_its_memory_on_only_when_confirmed() {
             note: String::new(),
             button: "Turn on",
             act: ConfirmAct::KeepBothMemories { bot: "b".into(), turn_on },
+            scroll: Scroll::default(),
         })
     };
 
@@ -435,4 +437,27 @@ async fn a_jump_enters_a_conversation_of_two_bots_only_for_a_card() {
     app.on_msg(conversation("needsYou"));
     app.jump(Mark::Need);
     assert_eq!(app.selected.as_deref(), Some("c"));
+}
+
+#[tokio::test]
+async fn a_grant_requests_card_is_allowed_with_a_and_declined_with_d() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let card = |id: &str, action_kind: &str| {
+        let v = json!({"botId": "lead", "id": id, "seq": 1, "turn": 1, "kind": "permission",
+            "data": {"title": "lead on laptop asks to use this computer: Files", "status": "pending", "action": "a1",
+                "actionKind": action_kind, "options": [{"optionId": "allow", "name": "", "kind": "allow_once"},
+                {"optionId": "deny", "name": "", "kind": "reject_once"}]}});
+        Entry::parse(&v).expect("a full entry parses").1
+    };
+    for (key, option) in [('d', "deny"), ('a', "allow")] {
+        let mut app = test_app();
+        app.bots.insert("lead".into(), Bot::parse(&json!({"id": "lead", "name": "Lead"})).expect("a bot"));
+        app.selected = Some("lead".into());
+        let e = card("g", "remoteGrant");
+        assert!(e.is_grant_request());
+        app.entries.entry("lead".into()).or_default().insert(e.seq, e);
+        app.on_key(KeyEvent::from(KeyCode::Char(key)));
+        assert_eq!(app.answering.get("g").map(String::as_str), Some(option), "{key}");
+    }
+    assert!(!card("c", "devServer").is_grant_request(), "another action's card keeps y / n");
 }

@@ -76,18 +76,17 @@ actor FakeRemote: RemoteTransport {
 
     /// The apps `mcpClients` lists; `mcpClientRevoke` takes one away.
     private var mcpApps = ["a", "b"]
-    private var holdsMcpApps = false
-    private var heldMcpApps: CheckedContinuation<Void, Never>?
-    /// The next `mcpClients` answers what it read only once `answerMcpApps` is called.
-    func holdNextMcpApps() { holdsMcpApps = true }
-    func answerMcpApps() { heldMcpApps?.resume(); heldMcpApps = nil }
 
-    private func readMcpApps(_ body: Data) async throws -> Data {
-        let reply = try respond("mcpClients", body)
-        if holdsMcpApps {
-            holdsMcpApps = false
-            await withCheckedContinuation { heldMcpApps = $0 }
-        }
+    private var holding: Set<String> = []
+    private var held: [String: CheckedContinuation<Void, Never>] = [:]
+    /// The next call of `method` answers what it read only once `answer` is called for it.
+    func holdNext(_ method: String) { holding.insert(method) }
+    func isHolding(_ method: String) -> Bool { held[method] != nil }
+    func answer(_ method: String) { held.removeValue(forKey: method)?.resume() }
+
+    private func reply(_ method: String, _ body: Data) async throws -> Data {
+        let reply = try respond(method, body)
+        if holding.remove(method) != nil { await withCheckedContinuation { held[method] = $0 } }
         return reply
     }
 
@@ -139,6 +138,8 @@ actor FakeRemote: RemoteTransport {
         switch method {
         case "agentModels":
             return Data(agentModelsAnswer.utf8)
+        case "agentSetup":
+            return Data(#"{"term":"t1"}"#.utf8)
         case "hello":
             return Data(hello.utf8)
         case "markRead":
@@ -169,6 +170,11 @@ actor FakeRemote: RemoteTransport {
         case "olderThreads":
             let row = #"{"botId":"b1","id":"t1","title":"Old","status":"done","thread":"th-1","createdAt":1,"endedAt":5}"#
             return Data(#"{"threads":[\#(row)],"more":false}"#.utf8)
+        case "botSandbox":
+            let id = (try JSONSerialization.jsonObject(with: body) as? [String: String])?["botId"] ?? ""
+            return Data(#"{"bot":{"id":"\#(id)","sandbox":{"hold":"codync","isolateApps":true,"inEffect":"codync","folders":[]}}}"#.utf8)
+        case "setComputerName":
+            return body
         case "createBot", "updateBot":
             // The host's reply bot, which never carries a custom icon (icons sync on their own).
             let id = (try JSONSerialization.jsonObject(with: body) as? [String: Any])?["id"] as? String ?? "new"
@@ -180,8 +186,7 @@ actor FakeRemote: RemoteTransport {
 
     nonisolated func call(_ method: String, body: Data, timeout: TimeInterval) async throws -> Data {
         if method == "setUsageOrder" { await receiveUsageOrder(body) }
-        if method == "mcpClients" { return try await readMcpApps(body) }
-        return try await respond(method, body)
+        return try await reply(method, body)
     }
 
     private func addEvents(_ c: AsyncThrowingStream<Data, Error>.Continuation) {
@@ -196,7 +201,31 @@ actor FakeRemote: RemoteTransport {
     private func addMailbox(_ c: AsyncStream<MailboxEvent>.Continuation) { mailboxSinks.append(c) }
 
     nonisolated func stream(_ request: HostStreamRequest) -> AsyncThrowingStream<Data, Error> {
-        AsyncThrowingStream { c in Task { await self.addEvents(c) } }
+        if case .term = request { return AsyncThrowingStream { c in Task { await self.playTerm(c) } } }
+        return AsyncThrowingStream { c in Task { await self.addEvents(c) } }
+    }
+
+    /// How each setup terminal subscription goes, in order; once they are used up, a subscription stays open and quiet.
+    enum TermRun: Sendable { case end, fail, exit(Int), outputThenFail(after: Duration) }
+    private var termRuns: [TermRun] = []
+    private(set) var termSubscriptions = 0
+    func scriptTerm(_ runs: [TermRun]) { termRuns = runs }
+    private func playTerm(_ c: AsyncThrowingStream<Data, Error>.Continuation) {
+        termSubscriptions += 1
+        guard !termRuns.isEmpty else { return }
+        switch termRuns.removeFirst() {
+        case .end: c.finish()
+        case .fail: c.finish(throwing: HostError.unreachable)
+        case let .outputThenFail(after):
+            c.yield(Data(#"{"type":"output","data":"T3BlbiB0aGlzIGxpbms="}"#.utf8))
+            Task {
+                try? await Task.sleep(for: after)
+                c.finish(throwing: HostError.unreachable)
+            }
+        case let .exit(code):
+            c.yield(Data(#"{"type":"exit","code":\#(code)}"#.utf8))
+            c.finish()
+        }
     }
 
     nonisolated func states() -> AsyncStream<LinkState> {
@@ -257,10 +286,10 @@ func context() -> (SharedStore.Context, String) {
     return (SharedStore.Context(accountID: "user_\(UUID().uuidString)", suite: suite), suite)
 }
 
-/// Polls until `condition` holds (2 s at most).
+/// Polls until `condition` holds (`limit` seconds at most).
 @MainActor
-func until(_ condition: @MainActor () async -> Bool) async -> Bool {
-    for _ in 0..<200 {
+func until(_ limit: Int = 2, _ condition: @MainActor () async -> Bool) async -> Bool {
+    for _ in 0..<limit * 100 {
         let satisfied = await condition()
         if satisfied { return true }
         try? await Task.sleep(for: .milliseconds(10))

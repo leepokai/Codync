@@ -3,6 +3,7 @@
 //! `↵` on a picked one shows it there), and its composer: the user writes to the thread of the bot's own task as to a
 //! chat.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
@@ -10,11 +11,13 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
-use super::super::app::{After, App, Editor, Entry, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared};
+use super::super::app::{
+    After, App, Editor, Entry, Kind, Lead, Overlay, Queued, ThreadItem, WorkTask, card_to_answer, is_shared,
+};
 use super::super::net::artifacts::ArtifactTo;
 use super::scroll::up_from_end;
 use super::{Fields, Input, Reply, Submit, ctrl, open_browser};
-use crate::analytics::reported::{Link, Reported};
+use crate::analytics::reported::{Link, Reported, Unfolded};
 use crate::chat::work::pull::Pull;
 use serde::Deserialize as _;
 
@@ -33,10 +36,10 @@ impl ThreadEntries {
         }
     }
 
-    /// `thread`'s entries, oldest first, without a message the user took back.
+    /// `thread`'s entries, oldest first, without those no list shows ([`Entry::hidden`]).
     pub fn of(&self, thread: &str) -> impl Iterator<Item = &Entry> {
         let held = self.0.get(thread).into_iter().flat_map(|held| held.values().map(|(_, e)| e));
-        held.filter(|e| e.data["removed"] != true)
+        held.filter(|e| !e.hidden())
     }
 
     /// The user's messages that wait for their turn in `thread`'s thread, oldest (the next to go) first. What the
@@ -144,17 +147,17 @@ impl ThreadSheet {
         app.task_of(&self.bot, &self.task)
     }
 
-    /// `tab` (`up`) or `⇧tab`: the pick moves to the next line of what the thread put in the chat, up or down; the
-    /// first press picks the newest.
+    /// `tab` (`up`) or `⇧tab`: the pick moves to the next line `↵` opens something from (`App::pickable`), up or down;
+    /// the first press picks the newest.
     pub(in crate::tui) fn step_pick(&mut self, app: &App, up: bool) {
-        let lines: Vec<&str> = app.shared(&self.bot, &self.thread).into_iter().map(|e| e.id.as_str()).collect();
-        let at = self.pick.as_deref().and_then(|p| lines.iter().position(|id| *id == p));
+        let lines = app.pickable(&self.bot, &self.thread);
+        let at = self.pick.as_deref().and_then(|p| lines.iter().position(|id| id == p));
         let next = match at {
             Some(at) if up => at.saturating_sub(1),
             Some(at) => (at + 1).min(lines.len().saturating_sub(1)),
             None => lines.len().saturating_sub(1),
         };
-        self.pick = lines.get(next).map(|id| (*id).to_owned());
+        self.pick = lines.get(next).map(|id| id.clone().into_owned());
     }
 }
 
@@ -169,6 +172,11 @@ impl App {
         self.lane(bot).into_iter().filter(|e| e.data["thread"]["id"] == thread && is_shared(e)).collect()
     }
 
+    /// What `thread`'s page picks with `tab`, oldest first: what it put in `bot`'s chat, and its conversations.
+    pub fn pickable(&self, bot: &str, thread: &str) -> Vec<Cow<'_, str>> {
+        self.thread_items(bot, thread).iter().filter_map(ThreadItem::pick).collect()
+    }
+
     /// What `s`'s thread put in its bot's chat, and the choice cards of its own transcript (a plan thread's), that
     /// `wanted` takes and the chat's keys act on, as in the chat: the picked one, else the newest.
     fn thread_card(&self, s: &ThreadSheet, wanted: impl Fn(&Entry) -> bool) -> Option<Entry> {
@@ -176,6 +184,13 @@ impl App {
         let mut cards: Vec<&Entry> = self.shared(&s.bot, &s.thread).into_iter().chain(own).collect();
         cards.sort_by_key(|e| e.created_at);
         card_to_answer(cards.into_iter().filter(|e| wanted(e)), s.pick.as_ref()).cloned()
+    }
+
+    /// What `S` sends now on `s`, as in a chat (`next_out`): the thread's next queued message, else its card whose answer
+    /// waits.
+    pub(in crate::tui) fn next_out_of(&self, s: &ThreadSheet) -> Option<String> {
+        let message = self.thread_entries.queued(&s.thread).first().map(|e| e.id.clone());
+        message.or_else(|| self.thread_card(s, Entry::answer_waits).map(|card| card.id))
     }
 
     /// The chat's keys on what the thread put in its bot's chat: y / a / n / N answer an approval (N then writes to
@@ -205,6 +220,13 @@ impl App {
                 if let Some(option) = e.answer_options().get((c as usize) - ('1' as usize)) {
                     self.answer(&e.id, option);
                 }
+            }
+            KeyCode::Char('o') if e.settled_request() => {
+                let count = self.thread_items(&s.bot, &s.thread).iter().find_map(|item| match item {
+                    ThreadItem::Requests(run, _) if run[0].id == e.id => Some(run.len()),
+                    _ => None,
+                });
+                self.toggle_requests(&e.id, count.unwrap_or(1));
             }
             KeyCode::Char('o') => {
                 if let Some(artifact) = e.artifact() {
@@ -380,14 +402,12 @@ impl App {
         s.scroll.set(0);
     }
 
-    /// `S` and `D` on the thread's waiting messages, as in a chat: the next one goes now, the last is taken back.
+    /// `S` and `D` on what waits in the thread, as in a chat: the next goes now, the last message is taken back.
     fn on_thread_queued(&mut self, s: &ThreadSheet, act: Queued) {
-        let queued = self.thread_entries.queued(&s.thread);
-        let picked = match act {
-            Queued::SendNow => queued.first(),
-            Queued::Remove => queued.last(),
+        let id = match act {
+            Queued::SendNow => self.next_out_of(s),
+            Queued::Remove => self.thread_entries.queued(&s.thread).last().map(|e| e.id.clone()),
         };
-        let id = picked.map(|e| e.id.clone());
         self.on_queued(act, json!({"botId": s.bot, "taskId": s.task}), id);
     }
 
@@ -503,8 +523,30 @@ impl App {
                 self.flash("No plan saved yet");
             }
             KeyCode::Enter if s.pick.is_some() => {
-                if let Some(entry) = s.pick.clone() {
-                    self.show_in_chat(&s, &entry);
+                let Some(entry) = s.pick.clone() else { return Some(Overlay::Thread(s)) };
+                let items = self.thread_items(&s.bot, &s.thread);
+                let picked = items.iter().find(|item| item.is_picked(Some(&entry)));
+                if let Some(ThreadItem::Talks(talks)) = picked {
+                    let count = talks.count;
+                    self.toggle_rows(entry, Unfolded::Talks, count);
+                    return Some(Overlay::Thread(s));
+                }
+                let lead = match picked {
+                    Some(ThreadItem::Conversation(e)) => Some(Lead::of(e)),
+                    _ => None,
+                };
+                match lead {
+                    // The page stays with no conversation to open: what came of it shows here.
+                    Some(lead) if !self.leads_away(&lead) => {
+                        self.follow(lead);
+                        return Some(Overlay::Thread(s));
+                    }
+                    Some(lead) => {
+                        self.leave_thread(&s);
+                        self.overlays.clear();
+                        self.follow(lead);
+                    }
+                    None => self.show_in_chat(&s, &entry),
                 }
                 return None;
             }
@@ -526,10 +568,17 @@ impl App {
             }
             KeyCode::Char('T') => s.full = !s.full,
             // `R`: a new name for it, the phones' Rename (`N` denies a card).
-            KeyCode::Char('R') if task.is_some() && self.renames() => {
-                let fields = rename_fields(s.bot.clone(), task.as_ref().expect("checked above"));
+            KeyCode::Char('R') if let Some(task) = task.as_ref().filter(|t| self.renames(t)) => {
+                let fields = rename_fields(s.bot.clone(), task);
                 self.overlays.push(Overlay::Thread(s));
                 self.overlays.push(Overlay::Fields(Box::new(fields)));
+                return None;
+            }
+            // `w`: what it was given, over it.
+            KeyCode::Char('w') if let Some(task) = task.as_ref() => {
+                let bot = s.bot.clone();
+                self.overlays.push(Overlay::Thread(s));
+                self.open_task_words(&bot, task);
                 return None;
             }
             // `p`: its pull request, in the browser.
@@ -586,9 +635,10 @@ impl App {
 
 /// `R` on a thread: its title in a field of its own.
 impl App {
-    /// The user may rename a thread here (any, a routine's run too): the host takes `renameWork` (`hello.renameThreads`).
-    pub(in crate::tui) fn renames(&self) -> bool {
-        self.rename_threads
+    /// The user may rename `task` here: the host takes `renameWork` (`hello.renameThreads`) and doesn't refuse it for
+    /// this one (`WorkTask::can_rename`).
+    pub(in crate::tui) fn renames(&self, task: &WorkTask) -> bool {
+        self.rename_threads && task.can_rename(self.routine_runs_talk)
     }
 
     /// `bot`'s task `task` took the name `title`: an older thread on its Details page, which no `work` brings again,
@@ -713,7 +763,7 @@ mod tests {
         app.thread_fetched("thread-1", Err("the computer is unreachable".into()));
         assert_eq!(fetched(&app), "failed");
         key(&mut app, 'r');
-        assert_eq!(fetched(&app), "loading", "r tries again");
+        assert_eq!(fetched(&app), "loading", "r try again");
         app.thread_fetched("thread-1", Ok(&json!({"entries": []})));
         app.thread_fetched("thread-1", Err("offline".into()));
         assert_eq!(fetched(&app), "loaded", "a failed reload keeps what it shows");
@@ -732,6 +782,36 @@ mod tests {
         let waiting = WorkTask { thread: None, ..app.bots["a"].work[0].clone() };
         app.open_thread("a", &waiting);
         assert!(app.overlays.is_empty());
+    }
+
+    #[tokio::test]
+    async fn r_renames_a_routines_run_only_where_the_host_does_and_another_bots_request_never() {
+        let mut app = test_app();
+        let task = |id: &str, source: Value| {
+            let thread = format!("thread-{id}");
+            json!({"id": id, "title": "Digest", "status": "done", "thread": thread, "source": source})
+        };
+        let work = [
+            task("own", Value::Null),
+            task("run", json!({"kind": "routine", "id": "r"})),
+            task("asked", json!({"kind": "request", "id": "mika"})),
+        ];
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
+        // The tasks whose thread page opens the name field on `R`, on a host that says `hello`.
+        let mut renamed = |hello: Value| -> Vec<String> {
+            app.on_msg(Msg::Reply(After::Hello, Ok(hello)));
+            let mut work = app.bots["a"].work.clone();
+            work.retain(|task| {
+                app.overlays.clear();
+                app.open_thread("a", task);
+                key(&mut app, 'R');
+                matches!(app.overlays.last(), Some(Overlay::Fields(_)))
+            });
+            work.into_iter().map(|task| task.id).collect()
+        };
+        assert_eq!(renamed(json!({"version": "2.60.0", "renameThreads": true})), ["own"], "it refuses the others");
+        let talks = json!({"version": "2.63.0", "renameThreads": true, "routineRunsTalk": true});
+        assert_eq!(renamed(talks), ["own", "run"]);
     }
 
     /// The open transcript's sheet.
@@ -940,6 +1020,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn what_a_thread_asked_another_bot_opens_their_conversation() {
+        let mut app = test_app();
+        let work = json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true}]);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "A ⇄ Reviewer", "kind": "group",
+            "members": ["a"], "conversation": {"peer": {"id": "r", "name": "Reviewer"}}}})));
+        let own = app.bots["a"].work[0].clone();
+        app.open_thread("a", &own);
+        let capsule = |id: &str, seq: i64, kind: &str, link: Value| {
+            let data = json!({"text": "", "from": "host", "conversation": link, "conversationAnchor": "round"});
+            json!({"type": "threadEntry", "thread": "thread-1", "entry": {"id": id, "botId": "thread-1", "seq": seq,
+                "rev": seq, "kind": kind, "turn": 1, "createdAt": seq, "data": data}})
+        };
+        let divider = json!({"id": "round", "botId": "c", "seq": 1, "kind": "notice", "turn": 1,
+            "data": {"text": "", "style": "round", "round": {"n": 1, "carries": []}}});
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": divider})));
+        let link = |state: &str, more: Value| {
+            let mut link = json!({"id": "c", "name": "Reviewer", "state": state});
+            link.as_object_mut().expect("a link").extend(more.as_object().expect("fields").clone());
+            link
+        };
+        app.on_msg(Msg::Event(capsule("quiet", 1, "notice", link("answered", json!({})))));
+        app.on_msg(Msg::Event(capsule("ask", 2, "notice", link("waiting", json!({})))));
+        let brought = link("answered", json!({"brought": true, "words": "Yes."}));
+        app.on_msg(Msg::Event(capsule("answer", 3, "user", brought)));
+        for picked in ["answer", "ask"] {
+            app.open_thread("a", &own);
+            app.on_key(KeyEvent::from(KeyCode::Tab));
+            while sheet(&app).pick.as_deref() != Some(picked) {
+                app.on_key(KeyEvent::from(KeyCode::Tab));
+            }
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            assert!(app.overlays.is_empty());
+            assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("round")), "{picked}");
+        }
+
+        // The line of folded talks opens in place.
+        app.open_thread("a", &own);
+        for _ in 0..3 {
+            app.on_key(KeyEvent::from(KeyCode::Tab));
+        }
+        assert_eq!(sheet(&app).pick.as_deref(), Some("talks/quiet"));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(app.pickable("a", "thread-1"), ["talks/quiet", "quiet", "ask", "answer"]);
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+
+        // With the conversation deleted the page stays: what came of it opens there, a round still open leads nowhere.
+        app.open_thread("a", &own);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "deleted": true}})));
+        for (capsule, shows) in [("answer", true), ("ask", false)] {
+            app.on_key(KeyEvent::from(KeyCode::Tab));
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            assert_eq!(sheet(&app).pick.as_deref(), Some(capsule));
+            assert_eq!(app.opened.contains(capsule), shows, "{capsule}");
+        }
+    }
+
+    #[tokio::test]
     async fn the_threads_cards_answer_in_the_thread_as_in_the_chat() {
         let mut app = test_app();
         let work = json!([{"id": "i", "title": "Fix login", "status": "needsYou", "thread": "thread-1", "talk": true}]);
@@ -994,10 +1132,11 @@ mod tests {
         // A picked file saves; a picked artifact opens in the browser.
         pick(&mut app, "file");
         app.on_key(KeyEvent::from(KeyCode::Char('f')));
-        assert!(hint(&app).starts_with("Downloading"), "{}", hint(&app));
+        assert!(hint(&app).starts_with("Loading…"), "{}", hint(&app));
+        app.hint = None;
         pick(&mut app, "art");
         app.on_key(KeyEvent::from(KeyCode::Char('o')));
-        assert!(hint(&app).starts_with("Opening the artifact"), "{}", hint(&app));
+        assert!(hint(&app).starts_with("Loading…"), "{}", hint(&app));
         assert!(matches!(app.overlays.last(), Some(Overlay::Thread(_))), "it stays open");
     }
 

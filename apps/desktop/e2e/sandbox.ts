@@ -1,9 +1,9 @@
-import { chromium, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
+import { chromium, errors, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { SANDBOX_PREFIX, sandboxName } from '../src/shared/dev-sandbox.ts'
 import type { HostSnapshot } from '../src/shared/ipc.ts'
@@ -16,8 +16,14 @@ const steerAgent = join(root, 'host/tests/fixtures/steer_agent.py')
 export const echoAgent = join(root, 'host/tests/fixtures/mode_agent.py')
 // A scripted agent that puts tasks in its box and is the thread that works them (host/tests/fixtures/work_agent.py).
 export const workAgent = join(root, 'host/tests/fixtures/work_agent.py')
+// A scripted agent that publishes artifacts and sends files (host/tests/fixtures/artifact_agent.py).
+const artifactAgent = join(root, 'host/tests/fixtures/artifact_agent.py')
 // The stand-in agent CLIs a `--cdp` sandbox's host puts first on its search path (host/tests/fixtures/bin/README.md).
 const standIns = join(root, 'host/tests/fixtures/bin')
+
+/** The dev server's URL of the e2e module `file` (next to the specs), which the page can `import()`: Vite serves a file
+ * outside the app at `/@fs/<absolute path>`, with forward slashes (`/@fs/D:/a/…` on Windows). */
+export const e2eModule = (file: string) => `/@fs/${join(__dirname, file).replace(/\\/g, '/').replace(/^\//, '')}`
 
 /** A scripted agent whose turn starts each of `calls` and stays on them until it is stopped. */
 export const toolCallAgent = (calls: { kind: string; title: string }[]) => `import json,sys
@@ -54,9 +60,18 @@ export function sandbox() {
 /** The sandbox host's bearer header, for its loopback API. */
 export const hostAuth = () => ({ Authorization: `Bearer ${readFileSync(join(sandbox().home, 'token'), 'utf8').trim()}` })
 
-/** Runs `run` on the sandbox host's own store (its SQLite database), opened for it alone. */
+/** The records of a JSON Lines log a scripted agent writes, none while it has written nothing (no file yet). Only lines
+ * that end in a newline count: the agent opens the file before it writes, so a read in between finds it empty or a line
+ * half written, which `JSON.parse` throws on, and a throw inside `expect.poll` ends the poll instead of retrying it. */
+export function jsonLines<T = any>(path: string): T[] {
+  if (!existsSync(path)) return []
+  return readFileSync(path, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as T)
+}
+
+/** Runs `run` on the sandbox host's own store (its SQLite database), opened for it alone. The running host writes there
+ * too: `run` waits its turn instead of failing with "database is locked". */
 export function hostStore<T>(run: (db: DatabaseSync) => T): T {
-  const db = new DatabaseSync(join(sandbox().home, 'codync.db'))
+  const db = new DatabaseSync(join(sandbox().home, 'codync.db'), { timeout: 10_000 })
   try {
     return run(db)
   } finally {
@@ -105,11 +120,49 @@ export function d1(sql: string): unknown[] {
  * doesn't leave it frozen for every later one: the next `attach()` thaws it. */
 const frozenNote = () => join(sandbox().home, 'e2e-frozen-host')
 
-/** Freezes the sandbox host, still connected and answering nothing, until the function it returns. Not on Windows. */
+/** The process listening on TCP `port`: `lsof`, or on Windows `netstat`'s owning PID column. */
+function listener(port: number) {
+  if (process.platform !== 'win32') return Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${port}`], { encoding: 'utf8' }).trim())
+  // "  TCP    0.0.0.0:19300    0.0.0.0:0    LISTENING    4242"
+  const row = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' })
+    .split(/\r?\n/)
+    .map((line) => line.trim().split(/\s+/))
+    .find((cols) => cols[3] === 'LISTENING' && cols[1]?.endsWith(`:${port}`))
+  if (!row) throw new Error(`Nothing listens on port ${port}.`)
+  return Number(row[4])
+}
+
+/** The binary the sandbox host runs from, for a bot on one of Codync's own adapters (`agent-native`). Not on Windows. */
+export function hostBinary() {
+  const pid = listener(sandbox().port)
+  if (process.platform === 'linux') return realpathSync(`/proc/${pid}/exe`)
+  return execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8' }).trim()
+}
+
+/**
+ * Stops (`freeze`) or lets go on a process. Windows has no SIGSTOP: ntdll's NtSuspendProcess / NtResumeProcess do the
+ * same for every thread of the process, called through PowerShell.
+ */
+function suspend(pid: number, freeze: boolean) {
+  if (process.platform !== 'win32') return void process.kill(pid, freeze ? 'SIGSTOP' : 'SIGCONT')
+  const call = freeze ? 'NtSuspendProcess' : 'NtResumeProcess'
+  const script = `Add-Type -Namespace E2E -Name Nt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int ${call}(IntPtr h);'
+$status = [E2E.Nt]::${call}((Get-Process -Id ${pid} -ErrorAction Stop).Handle)
+if ($status -ne 0) { throw "${call}: NTSTATUS $status" }`
+  try {
+    execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: 'pipe' })
+  } catch (error) {
+    // The process is gone: Get-Process finds no such ID.
+    if (!String((error as { stderr?: Buffer }).stderr ?? '').includes('Cannot find a process')) throw error
+    throw Object.assign(new Error(`No process ${pid}`), { code: 'ESRCH' })
+  }
+}
+
+/** Freezes the sandbox host, still connected and answering nothing, until the function it returns. */
 export function freezeHost() {
-  const pid = Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${sandbox().port}`], { encoding: 'utf8' }).trim())
+  const pid = listener(sandbox().port)
   writeFileSync(frozenNote(), String(pid))
-  process.kill(pid, 'SIGSTOP')
+  suspend(pid, true)
   return thawHost
 }
 
@@ -119,7 +172,7 @@ function thawHost() {
   const pid = Number(readFileSync(frozenNote(), 'utf8'))
   rmSync(frozenNote(), { force: true })
   try {
-    process.kill(pid, 'SIGCONT')
+    suspend(pid, false)
   } catch (error) {
     // The host it froze has gone since (the sandbox restarted): nothing to thaw.
     if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
@@ -143,7 +196,7 @@ export async function connect(options: { timeout?: number } = {}): Promise<{ bro
 
 /**
  * On CI's burn-in, slows the app down while this connection is open: each repeat of a test takes the next rate of
- * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack.md#burn-in). Not in
+ * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack/ci-jobs.md#burn-in). Not in
  * the run's global setup, which runs in no test.
  */
 async function slowDown(page: Page) {
@@ -254,6 +307,15 @@ export async function echoBot(page: Page, name: string, project?: string) {
   return bot
 }
 
+/** A bot on the scripted agent that publishes the artifact or sends the files a message names (`make-artifact`: one called
+ * `Weekly report`), and ends each turn with `Done.`. */
+export async function artifactBot(page: Page, name: string) {
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+    name, backend: 'custom', command: fixtureCommand(artifactAgent), connectors: [], skills: [], notify: false,
+  })
+  return bot
+}
+
 /** A bot on the scripted agent that adds a task to its box for `ADD <title>|<brief>`; it asks before it acts. As
  * `backend` (an agent the host knows by name gets that agent's sign-in card when it needs one). */
 export async function workBot(page: Page, name: string, backend = 'custom') {
@@ -284,6 +346,11 @@ export async function expectPlanUnavailable(page: Page, pick: () => Promise<void
   await expect(page.locator('.composer:not(.thread-chat .composer) .composer-input')).toHaveAttribute('data-value', before ?? '')
 }
 
+/** A task's row in `within`, not the row of a conversation named after it (`<bot> ⇄ <task>`): the bot's conversation
+ * with its thread is listed under Threads too while the bot answers there. */
+export const taskRow = (within: Locator, task: string) =>
+  within.locator('.work-row[data-work-status]', { hasText: task }).filter({ hasNotText: '⇄' })
+
 /** Has a `workBot` add the task `title`, whose thread works until it is stopped (`stopWork`), and waits for it. */
 export async function holdTask(page: Page, botId: string, title: string) {
   await api(page, 'send', { botId, text: `ADD ${title}|HOLD:e2e` })
@@ -291,18 +358,23 @@ export async function holdTask(page: Page, botId: string, title: string) {
 }
 
 type LoginProfile = { id: string; kind: 'account' | 'apiKey'; name: string | null; signedIn: boolean; vars: string[] }
-export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null; name?: string | null }; agentMcp?: boolean }
+export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; available?: boolean; curated?: boolean; defaultLogin?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null; name?: string | null }; agentMcp?: boolean }
 
 /** The agents the sandbox host knows, as its `hello` lists them. */
 export async function agents(page: Page) {
   return (await api<{ backends: Agent[] }>(page, 'hello', {})).backends
 }
 
-/** Whether the sandbox host runs `agent` from a stand-in script (docs/guides/test-stack.md#stand-in-agents). */
+/** Why a spec that needs a stand-in agent skips itself on Windows. */
+export const NO_STAND_INS = 'The stand-in agents are scripts: not on Windows.'
+
+/** Whether the sandbox host runs `agent` from a stand-in script (docs/guides/test-stack/stand-ins.md). */
 export const isStandIn = (agent: Agent) => agent.path === join(standIns, agent.id)
 
 /** The agent `id`, which must be the sandbox's stand-in of that name: no real agent runs and no real account is touched. */
 export async function standInAgent(page: Page, id: string) {
+  // Their `#!` line starts them, which Windows doesn't read: `dev.mjs` leaves them out there.
+  test.skip(process.platform === 'win32', NO_STAND_INS)
   const agent = (await agents(page)).find((b) => b.id === id)
   if (!agent || !isStandIn(agent)) throw new Error(`The sandbox host doesn't run the stand-in ${id}: start it with \`npm run dev -- --cdp\`.`)
   return agent
@@ -432,6 +504,23 @@ export async function signedInAccount(page: Page, agent: Agent, label: string, m
   return id
 }
 
+/** An API key login profile of agent `backend` on a made-up variable: the agent pickers list it, whatever this computer has.
+ *  The window reads the agents when it connects, not when another client changes them, so it is loaded again. */
+export async function keyedLogin(page: Page, backend: string, name: string) {
+  const { loginProfile } = await api<{ loginProfile: LoginProfile }>(page, 'addLoginProfile', { backend, kind: 'apiKey' })
+  await api(page, 'renameLoginProfile', { backend, loginProfile: loginProfile.id, name })
+  await api(page, 'setLoginProfileKeys', { loginProfile: loginProfile.id, vars: { E2E_MADE_UP_KEY: 'made-up-e2e-value' } })
+  await page.reload()
+  return loginProfile.id
+}
+
+/** Two agents outside `chain` a fallback can run on, each with a login ([`keyedLogin`]): CI's computers have none of their
+ *  own. Puts the made login profiles' ids in `made`, for the spec to drop. */
+export async function twoMoreAgents(page: Page, chain: string[], made: string[]) {
+  const more = (await agents(page)).filter((b) => b.available && !chain.includes(b.id)).slice(0, 2)
+  for (const agent of more) made.push(await keyedLogin(page, agent.id, 'E2E key'))
+}
+
 /**
  * Signs in at the stand-in's prompt in the open sign-in terminal, then leaves it with Done. Enter goes in once the sheet
  * has settled with the terminal focused: pressed as the prompt first shows, while the sheet still opens, the key was
@@ -467,11 +556,36 @@ export async function dropLoginProfile(page: Page, id: string) {
 /** The Back button of an open sign-in sheet. */
 const signInBack = (page: Page) => page.locator('.market-screen-header').getByRole('button', { name: 'Back' })
 
+/** The capsules in `transcript` that name `text`. A talk that is over and brought nothing there is behind a line of such
+ * talks: opened when no capsule shows. */
+export async function shownTalks(transcript: Locator, text: string): Promise<Locator> {
+  const capsules = transcript.locator('.conversation-capsule', { hasText: text }).filter({ visible: true })
+  await expect(async () => {
+    if (await capsules.count()) return
+    await transcript.locator('.fold-line-toggle[aria-expanded="false"]').last().click({ timeout: 500 })
+    await expect(capsules.last()).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 30_000 })
+  return capsules
+}
+
+/** Opens the page of a talk in `transcript` that names `text`, by its first capsule or its last (`which`), which may
+ * fold away as the talk ends. */
+export async function openTalk(transcript: Locator, text: string, which: 'first' | 'last' = 'first') {
+  await expect(async () => (await shownTalks(transcript, text))[which]().click({ timeout: 1000 })).toPass({ timeout: 30_000 })
+}
+
 /** Sends `text` from the open chat's composer (not the box of a thread open in the inspector). */
 export async function typeMessage(page: Page, text: string) {
   const box = page.locator('.composer:not(.thread-chat .composer) .composer-input')
   await box.fill(text)
   await box.press('Enter')
+}
+
+/** The running turn's steps in the open chat, its working line unfolded (with thinking details on). */
+export async function openSteps(page: Page): Promise<Locator> {
+  const line = page.locator('.working').first()
+  await line.locator('.working-toggle').click()
+  return line.locator('.working-steps')
 }
 
 /** Opens Settings from the rail, on its General page. */
@@ -486,11 +600,16 @@ export async function openVoiceSettings(page: Page) {
   await page.locator('.settings-item', { hasText: 'Voice chat' }).click()
 }
 
-/** Picks `option` in the settings picker now showing `current`. */
-export async function pick(page: Page, current: string, option: string) {
-  await page.locator(`.choice-picker[title="${current}"]`).click()
+/** The settings row titled exactly `label` (its detail note doesn't count). */
+export const valueRow = (page: Page, label: string) => page.locator('.value-row').filter({ has: page.getByText(label, { exact: true }) })
+
+/** Picks `option` in the settings picker now showing `current`, within the row titled `row` when given: two rows can
+ * show the same value (Notifications and Voice input shortcut both start "Off"). */
+export async function pick(page: Page, current: string, option: string, row?: string) {
+  const scope = row ? valueRow(page, row) : page
+  await scope.locator(`.choice-picker[title="${current}"]`).click()
   await page.getByRole('menuitemradio', { name: option, exact: true }).click()
-  await expect(page.locator(`.choice-picker[title="${option}"]`)).toBeVisible()
+  await expect(scope.locator(`.choice-picker[title="${option}"]`)).toBeVisible()
 }
 
 type Host = {
@@ -516,7 +635,8 @@ export async function frames(page: Page, count = 1) {
   }), count)
 }
 
-/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones aside).
+/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones aside,
+ * and those that follow a scroll position rather than time, like a scroller's blurred edges: none of these ever does).
  * One cancelled on the way (a slide that starts again from where it is) rejects its `finished` with an AbortError: the
  * one that took its place is waited for next. */
 export async function animationsDone(locator: Locator) {
@@ -524,22 +644,78 @@ export async function animationsDone(locator: Locator) {
     for (;;) {
       const running = all
         .flatMap((el) => el.getAnimations({ subtree: true }))
-        .filter((a) => a.effect?.getTiming().iterations !== Infinity && a.playState !== 'finished')
+        .filter((a) => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity && a.playState !== 'finished')
       if (running.length === 0) return
       await Promise.all(running.map((a) => a.finished.catch(() => undefined)))
     }
   })
 }
 
-/** Saves the part of `target` the window shows as a PNG at `path`. Use it, never `locator.screenshot()`: for an element that
- * doesn't fit the window Chromium lays the whole page out at that element's size first, and a capture that then gets no
- * frame leaves the app at that size for every spec after it. */
-export async function shoot(target: Locator, path?: string) {
-  await target.scrollIntoViewIfNeeded()
+/** A PNG of the whole window. At a window size a test emulates, Chromium resizes the app's real window for each capture, and
+ * on Linux such a capture now and then gets no frame and never returns, though the app goes on drawing. The next one finds
+ * the size already set, comes at once and has it put back: a capture takes 0.1 s, so one that takes 5 s is taken again. */
+async function windowPicture(page: Page) {
+  const take = () => page.screenshot({ timeout: 5_000 })
+  return take().catch((error) => {
+    if (error instanceof errors.TimeoutError) return take()
+    throw error
+  })
+}
+
+/** The part of `target` the window shows, as a PNG in base64, cut out of a picture of the whole window. */
+async function pictureOf(target: Locator) {
   const box = await target.boundingBox()
   if (!box) throw new Error('Nothing to shoot: the element is not on the page.')
   const page = target.page()
-  await page.screenshot({ path, clip: box })
+  const whole = (await windowPicture(page)).toString('base64')
+  return page.evaluate(async ({ whole, box }) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(whole), (c) => c.charCodeAt(0))]))
+    const scale = bitmap.width / innerWidth
+    const left = Math.max(0, box.x), top = Math.max(0, box.y)
+    const width = Math.min(innerWidth, box.x + box.width) - left, height = Math.min(innerHeight, box.y + box.height) - top
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(width * scale)
+    canvas.height = Math.round(height * scale)
+    canvas.getContext('2d')!.drawImage(bitmap, -left * scale, -top * scale)
+    return canvas.toDataURL('image/png').split(',')[1]!
+  }, { whole, box })
+}
+
+/** Saves the part of `target` the window shows as a PNG at `path`. Use it, never `locator.screenshot()` or a `clip`: for a
+ * picture of another size than the window Chromium resizes the page to it first, and a capture that then gets no frame
+ * never returns and leaves the app at that size for every spec after it. */
+export async function shoot(target: Locator, path: string) {
+  await target.scrollIntoViewIfNeeded()
+  const part = await pictureOf(target)
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, Buffer.from(part, 'base64'))
+}
+
+/** The least contrast (WCAG's, 1 to 21) a text or an icon in one color has with what the window shows behind it. */
+export async function contrast(mark: Locator) {
+  // It is hidden for the picture, which then has only its ground: the soft edges of letters are neither.
+  const ink = await mark.evaluate((el: HTMLElement) => {
+    el.style.visibility = 'hidden'
+    return getComputedStyle(el).color
+  })
+  const ground = await pictureOf(mark)
+  return mark.evaluate(async (el: HTMLElement, { ground, ink }) => {
+    el.style.visibility = ''
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(ground), (c) => c.charCodeAt(0))]))
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height + 1).getContext('2d')!
+    canvas.drawImage(bitmap, 0, 0)
+    canvas.fillStyle = ink
+    canvas.fillRect(0, bitmap.height, 1, 1)
+    /** The relative luminance of each pixel of `height` rows from `top`. */
+    const lights = (top: number, width: number, height: number) => {
+      const { data } = canvas.getImageData(0, top, width, height)
+      const light = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+      return Array.from({ length: width * height }, (_, i) =>
+        0.2126 * light(data[4 * i]! / 255) + 0.7152 * light(data[4 * i + 1]! / 255) + 0.0722 * light(data[4 * i + 2]! / 255))
+    }
+    const [own] = lights(bitmap.height, 1, 1) as [number]
+    return lights(0, bitmap.width, bitmap.height).reduce((least, its) => Math.min(least, (Math.max(own, its) + 0.05) / (Math.min(own, its) + 0.05)), 21)
+  }, { ground, ink })
 }
 
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits two painted frames for the

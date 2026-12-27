@@ -39,7 +39,7 @@ export interface IslandBot {
 export interface IslandOption {
   id: string
   label: string
-  /** allow_once | allow_always | reject_once | reject_always, or another the agent sent. */
+  /** allow_once | allow_conversation | allow_always | reject_once | reject_always, or another the agent sent. */
   kind: string
 }
 
@@ -51,6 +51,8 @@ export interface IslandPermission {
   bot: Pick<IslandBot, 'name' | 'shape' | 'color' | 'backend' | 'customIcon'>
   headline: string
   title: string
+  /** The request says more than fits here (a long command, a file's change, arguments): the chat shows it whole. */
+  more: boolean
   options: IslandOption[]
   /** The option on its way to the host. */
   answering: string | null
@@ -117,7 +119,7 @@ export const inTurn = (status: string) => status === 'working' || status === 'ne
 /** The bot is at work, in its chat or in the background: what the island shows and counts, as the tray does. */
 export const isActive = (b: Pick<IslandBot, 'status'>) => inTurn(b.status)
 export const isOpenMode = (mode: IslandMode) => mode !== 'hidden' && mode !== 'peek' && mode !== 'compact'
-/** Leaving the message tab hides its recording pill, so dictation still going there stops (keeping the words). */
+/** Leaving the message tab hides its dictation bar, so dictation still going there stops (keeping the words). */
 export const stopsDictation = (from: IslandTab, to: IslandTab, dictating: boolean) => dictating && from === 'message' && to !== 'message'
 
 export function islandMode(

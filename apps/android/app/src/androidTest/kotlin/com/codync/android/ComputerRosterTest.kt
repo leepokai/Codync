@@ -78,7 +78,7 @@ class ComputerRosterTest {
             val top = { name: String -> compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top }
             assertTrue(top("Mac two") < top("Linux one"))
             // TalkBack's Move up takes the Linux bot past a Mac bot: the list keeps it there.
-            val row = compose.onNode(hasContentDescription("Linux one,", substring = true)).fetchSemanticsNode()
+            val row = compose.onNodeWithContentDescription("Linux one on Linux fixture").fetchSemanticsNode()
             val moveUp = row.config[androidx.compose.ui.semantics.SemanticsActions.CustomActions].first { it.label == "Move up" }
             compose.runOnUiThread { moveUp.action() }
             compose.waitForIdle()
@@ -97,7 +97,10 @@ class ComputerRosterTest {
 
     @Test fun aChatWhoseComputerIsRemovedSaysSoUntilBack() = compose.withPreviewAccounts(mac, linux) { accounts ->
         runBlocking(Dispatchers.Main) {
-            requireNotNull(accounts.store(linux.id)).openBot("Linux bot")
+            // A bot of that computer's: the refresh opening a chat starts drops a chat its roster doesn't have.
+            val store = requireNotNull(accounts.store(linux.id))
+            seed(store, Bot("Linux bot", "Linux bot"))
+            store.openBot("Linux bot")
             accounts.close(linux.id)
         }
         assertTrue(accounts.state.value.removedChat)

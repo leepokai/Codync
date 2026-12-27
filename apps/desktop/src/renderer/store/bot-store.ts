@@ -13,6 +13,9 @@ import {
   type LoginProfile,
   type ModelPick,
   type ReplyQuote,
+  type SandboxChange,
+  normalizeScreen,
+  sandboxWhileSaving,
   type ScreenState,
   type SharedFile,
   type Usage,
@@ -20,7 +23,7 @@ import {
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
+import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup, type WorkTask } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
@@ -33,12 +36,15 @@ import { noteActiveDay } from '../lib/use-kofi-ask'
 import { updatePayload } from './bot-draft'
 import { BotExport } from './bot-import'
 import { FileDownloads } from './file-downloads'
+import { BotLead } from './bot-lead'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
+import { RemoteComputerCalls } from './bot-computers'
 import { BotSync, sleep } from './bot-sync'
 import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
 import { canRecall, canRecallStopped, refusalText, stopNotice, type RecallAnswer } from '@shared/recall'
 import { refilled } from '@shared/rewind'
+import { parseTaskWords, type TaskWords } from '@shared/task-words'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
 
@@ -71,9 +77,20 @@ const CARD_PAGES = 5
  * `rev`, then live). Port of kit's `BotStore`.
  */
 export class BotStore extends BotSync {
+  conversationJump: { botId: string; entryId: string } | null = null
+
+  jumpToExchange(botId: string, entryId?: string) {
+    this.conversationJump = entryId ? { botId, entryId } : null
+    this.changed()
+  }
+
+
   readonly fileDownloads = new FileDownloads(() => this.changed())
+  readonly lead = new BotLead(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly devServers = new DevServerCommands((op) => this.perform(op), (op) => this.withLink(op))
+  /** A bot's other computers (`botComputers` and the calls that change them). */
+  readonly remoteComputers = new RemoteComputerCalls((op) => this.withLink(op))
   readonly botExport = new BotExport(this)
 
   override retire() { this.fileDownloads.retire(); super.retire() }
@@ -195,13 +212,13 @@ export class BotStore extends BotSync {
 
   /** `doubleEsc`: the user pressed Esc twice in the chat (`useDoubleEsc`), which analytics tells from a press on Stop. */
   stop(botId: string, via?: 'doubleEsc') {
-    this.perform((c) => c.call('stop', via ? { botId, via } : { botId }), true)
+    void this.perform((c) => c.call('stop', via ? { botId, via } : { botId }), true)
   }
 
   /** Back to the head of the chain from a fallback: the bot's own agent, or with `taskId` that thread's; now if it's
    *  idle, else from its next turn. The host posts the chat line. */
   switchBack(botId: string, taskId?: string) {
-    this.perform((c) => c.call('switchBack', taskId ? { botId, taskId } : { botId }), true)
+    void this.perform((c) => c.call('switchBack', taskId ? { botId, taskId } : { botId }), true)
   }
 
   /** What a bot's chat runs on, picked in its message box (`setChatModel`): it becomes the bot's own, the agent it ran
@@ -212,7 +229,7 @@ export class BotStore extends BotSync {
 
   /** A turn waiting for a limit to reset stays as it is: its messages don't go out again. */
   cancelResend(botId: string, taskId?: string) {
-    this.perform((c) => c.call('cancelResend', taskId ? { botId, taskId } : { botId }))
+    void this.perform((c) => c.call('cancelResend', taskId ? { botId, taskId } : { botId }))
   }
 
   /** What rewinding to `entry` offers (`rewindPoint`): whether the bot's folder can go back too. One in a `thread` is
@@ -237,7 +254,7 @@ export class BotStore extends BotSync {
 
   /** The bot's agent starts over (`via`: the bot's menu, or `/new` typed in its chat); the chat gets its divider. */
   newSession(botId: string, via: 'menu' | 'command' = 'menu') {
-    this.perform((c) => c.call('newSession', { botId, via }))
+    void this.perform((c) => c.call('newSession', { botId, via }))
   }
 
   /** A finished call's line, with the rest of its transcript; the chat then shows the call's messages behind it. */
@@ -255,19 +272,19 @@ export class BotStore extends BotSync {
   callStarted(botId: string, call: string) {
     if (!this.bots.get(botId)?.lead) return
     // Its opening is the call's, like everything said on it.
-    this.perform((c) => c.call('callStarted', { botId, callId: call }))
+    void this.perform((c) => c.call('callStarted', { botId, callId: call }))
   }
 
   screenTakeover(on: boolean) {
-    this.perform(async (c) => {
-      this.screen = await c.call<ScreenState>('screenTakeover', { on })
+    void this.perform(async (c) => {
+      this.screen = normalizeScreen(await c.call<ScreenState>('screenTakeover', { on }))
       this.changed()
     }, true)
   }
 
   /** Only the computer itself may turn remote screen on. */
   async setScreenEnabled(on: boolean) {
-    this.screen = await (await this.ready()).call<ScreenState>('setScreenEnabled', { enabled: on })
+    this.screen = normalizeScreen(await (await this.ready()).call<ScreenState>('setScreenEnabled', { enabled: on }))
     this.changed()
   }
 
@@ -379,7 +396,7 @@ export class BotStore extends BotSync {
     return this.hello?.renameThreads === true
   }
 
-  /** A routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
+  /** A routine's run takes messages here, and can be renamed, like any thread (`hello.routineRunsTalk`). */
   get routineRunsTalk() {
     return this.hello?.routineRunsTalk === true
   }
@@ -481,13 +498,25 @@ export class BotStore extends BotSync {
       .catch((e: unknown) => this.setError(errorText(e)))
   }
 
-  /** Whether the Threads page can show `botId`'s thread `taskId`: in the bot's work, else found among the older threads;
+  /** The thread of task `taskId` and its bot, whichever that is: in its work, or among the older threads held. */
+  threadOf(taskId: string): { bot: Bot; task: WorkTask } | undefined {
+    for (const bot of this.bots.values()) {
+      const task = bot.work.find((t) => t.id === taskId && t.thread)
+      if (task) return { bot, task }
+    }
+    const older = this.olderThreads.held(taskId)
+    const bot = older && this.bots.get(older.botId)
+    return bot && older.thread ? { bot, task: older } : undefined
+  }
+
+  /** Whether `botId`'s thread `taskId` can be shown (`threadOf`): in a bot's work, else found among the older threads;
    * one that is gone says so. */
   async findThread(botId: string, taskId: string): Promise<boolean> {
-    if (this.bots.get(botId)?.work.some((t) => t.id === taskId)) return true
+    if (this.threadOf(taskId)) return true
     try {
-      const found = this.hello?.threadKeepDays !== undefined && await this.olderThreads.find(taskId, async (before) =>
+      if (this.hello?.threadKeepDays !== undefined) await this.olderThreads.find(taskId, async (before) =>
         (await this.ready()).call('olderThreads', { botId, ...(before === undefined ? {} : { before }) }))
+      const found = !!this.threadOf(taskId)
       if (!found) this.setError(trNow('That thread is no longer here'))
       return found
     } catch (e) {
@@ -529,7 +558,7 @@ export class BotStore extends BotSync {
     next[i] = { ...next[i]!, data: { ...next[i]!.data, reactions } }
     this.entries.set(entry.botId, next)
     this.changed()
-    this.perform(async (c) => {
+    void this.perform(async (c) => {
       const res = await c.call<{ entry: Entry }>('react', { entryId: entry.id, emoji })
       this.upsert(res.entry)
       this.changed()
@@ -560,6 +589,12 @@ export class BotStore extends BotSync {
     })
   }
 
+  /** Answers a folder trust card (an agent refused a folder it doesn't trust): Trust starts the agent trusting it and
+   *  resends the held messages; Not now leaves it untrusted. The card's own update follows on the events stream. */
+  answerFolderTrust(entry: Entry, trust: boolean) {
+    this.answer(entry, trust ? 'trust' : 'notNow', (c) => c.call('answerFolderTrust', { entryId: entry.id, trust }, 120_000))
+  }
+
   /** Presses one of a choice card's options (`request_decision`): the choice reaches the bot (or the thread that
    *  asked) as the user's next message, from the computer. */
   decide(entry: Entry, option: string) {
@@ -570,8 +605,9 @@ export class BotStore extends BotSync {
     })
   }
 
-  /** Has a queued message handled now (`steer`): the computer's update takes it out of the queue. One in a
-   *  `thread` is named by its bot and task, never by its own id. */
+  /** Has a queued message handled now (`steer`), or the answer a choice card waits with: the computer's update takes it
+   *  out of the queue, or the wait off its card. A message in a `thread` is named by its bot and task, never by its own
+   *  id. */
   steer(entry: Entry, thread?: ThreadRef) {
     this.answer(entry, 'steer', (c) => c.call('steer', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }))
   }
@@ -608,7 +644,7 @@ export class BotStore extends BotSync {
       id: a.id, name: a.name, size: a.size, uploaded: true, data: attachmentCache.get(a.id) ?? new Uint8Array(),
     }))
     if (back.length) this.draftFiles.set(draftKey, [...back, ...this.draftFiles.get(draftKey)])
-    if (res.pasted?.length) this.recalledPasted.set(draftKey, [...(this.recalledPasted.get(draftKey) ?? []), ...res.pasted])
+    if (res.pasted?.length) this.composerDrafts.addPasted(draftKey, res.pasted)
     if (res.replyTo && !thread) restoreReply?.(res.replyTo)
     this.lastRecall = { draftKey, at: Date.now(), text, via }
   }
@@ -642,13 +678,6 @@ export class BotStore extends BotSync {
     return true
   }
 
-  /** What was pasted into recalled messages now in draft `key`, taken for its next send. */
-  takeRecalledPasted(key: string): string[] {
-    const pasted = this.recalledPasted.get(key) ?? []
-    this.recalledPasted.delete(key)
-    return pasted
-  }
-
   /** Takes back a queued message (`unqueue`): gone at once, back if the computer refuses. */
   unqueue(entry: Entry, thread?: ThreadRef) {
     const show = (e: Entry) => {
@@ -657,7 +686,7 @@ export class BotStore extends BotSync {
       this.changed()
     }
     show({ ...entry, data: { ...entry.data, status: 'cancelled', removed: true } })
-    this.perform((c) => c.call('unqueue', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }), true, () => show(entry))
+    void this.perform((c) => c.call('unqueue', { botId: thread?.botId ?? entry.botId, taskId: thread?.taskId, entryId: entry.id }), true, () => show(entry))
   }
 
   /**
@@ -750,14 +779,14 @@ export class BotStore extends BotSync {
     if (!bot || unseen(bot) <= 0) return
     this.bots.set(botId, { ...bot, unread: bot.waiting, dot: bot.waiting > 0 ? 'needsYou' : null })
     this.changed()
-    this.perform((c) => c.call('markRead', { botId }), true)
+    void this.perform((c) => c.call('markRead', { botId }), true)
   }
 
   private patchBot(bot: Bot, change: Partial<BotDraft>) {
     const current = this.bots.get(bot.id)
     if (current) this.bots.set(bot.id, { ...current, ...change } as Bot)
     this.changed()
-    this.perform((c) => c.call('updateBot', { ...updatePayload(bot), ...change }), true)
+    void this.perform((c) => c.call('updateBot', { ...updatePayload(bot), ...change }), true)
   }
 
   setPinned(bot: Bot, pinned: boolean) {
@@ -784,17 +813,6 @@ export class BotStore extends BotSync {
     this.patchBot(bot, patch)
   }
 
-  /** Makes `bot` the lead, in place of the one before; a refusal gives the star back. */
-  setLead(bot: Bot) {
-    const before = [...this.bots.values()].find((b) => b.lead)?.id
-    const show = (lead: string | undefined) => {
-      for (const [id, b] of this.bots) this.bots.set(id, { ...b, lead: id === lead })
-      this.changed()
-    }
-    show(bot.id)
-    this.perform((c) => c.call('setLead', { botId: bot.id }), true, () => show(before))
-  }
-
   /** Whether the chat uses the default project's agent settings: from its switch in settings, shown at once (a
    * refusal turns it back), or from the chat's `offer` notice, whose buttons wait on the host. */
   setProjectSettings(bot: Bot, on: boolean, offer?: Entry) {
@@ -814,7 +832,41 @@ export class BotStore extends BotSync {
     }
     const before = bot.projectSettings
     if (before) show({ ...before, state: on ? 'on' : 'off' })
-    this.perform(op, true, () => show(before))
+    void this.perform(op, true, () => show(before))
+  }
+
+  private showSandbox(botId: string, sandbox: Bot['sandbox']) {
+    const current = this.bots.get(botId)
+    if (current) this.bots.set(botId, { ...current, sandbox })
+    this.changed()
+  }
+
+  /** The bots whose Sandbox change the host hasn't answered yet. */
+  readonly sandboxSaving = new Set<string>()
+
+  /** The bot's Sandbox setting, saved at once; the host refuses what can't be held, with the reason. One change at a
+   *  time: each list goes out whole, so a second one made of a list still being saved would undo or repeat the first. */
+  setBotSandbox(bot: Bot, change: SandboxChange, onRefused?: () => void) {
+    if (this.sandboxSaving.has(bot.id)) return
+    this.sandboxSaving.add(bot.id)
+    const before = bot.sandbox
+    if (before) this.showSandbox(bot.id, sandboxWhileSaving(before, change))
+    void this.perform(async (c) => {
+      const res = await c.call<{ bot: Bot }>('setBotSandbox', { botId: bot.id, change })
+      this.putHostBot(normalizeBot(res.bot))
+      this.changed()
+    }, true, () => { this.showSandbox(bot.id, before); onRefused?.() }).finally(() => {
+      this.sandboxSaving.delete(bot.id)
+      this.changed()
+    })
+  }
+
+  /** The bot's sandbox as it is now: the agent's own settings change without the host knowing. */
+  refreshBotSandbox(bot: Bot) {
+    void this.perform(async (c) => {
+      const res = await c.call<{ bot: Bot }>('botSandbox', { botId: bot.id })
+      this.showSandbox(bot.id, normalizeBot(res.bot).sandbox)
+    })
   }
 
   setHidden(bot: Bot, hidden: boolean) {
@@ -835,7 +887,7 @@ export class BotStore extends BotSync {
       if (bot) this.bots.set(id, { ...bot, position })
     })
     this.changed()
-    this.perform((c) => c.call('reorderBots', { ids }), true)
+    void this.perform((c) => c.call('reorderBots', { ids }), true)
   }
 
   delete(bot: Bot) {
@@ -844,7 +896,7 @@ export class BotStore extends BotSync {
     this.entries.delete(bot.id)
     this.onRosterChanged?.()
     this.changed()
-    this.perform((c) => c.call('deleteBot', { botId: bot.id }), true)
+    void this.perform((c) => c.call('deleteBot', { botId: bot.id }), true)
   }
 
   /** Creates a group chat (or opens the one these bots already share) and selects it. */
@@ -872,7 +924,7 @@ export class BotStore extends BotSync {
     this.bots.set(group.id, { ...group, name, members })
     this.changed()
     const draft: GroupDraft = { id: group.id, kind: 'group', name, description: group.description, members, pinned: group.pinned }
-    this.perform((c) => c.call('updateBot', draft), true)
+    void this.perform((c) => c.call('updateBot', draft), true)
   }
 
   /** What a voice call carried, from the computer: the loaded chat may not reach back to it. */
@@ -889,6 +941,11 @@ export class BotStore extends BotSync {
     return entries
   }
 
+  /** What `taskId` was handed out with and what was said about it since; `opened`: its details have just been opened. */
+  async taskWords(botId: string, taskId: string, opened: boolean): Promise<TaskWords> {
+    return parseTaskWords(await (await this.ready()).call('taskWords', { botId, taskId, opened }))
+  }
+
   /** Plan thread `taskId`'s plan: the latest, or `version`, with every version listed. */
   async readPlan(botId: string, taskId: string, version?: number): Promise<PlanText> {
     const raw = await (await this.ready()).call('readPlan', { botId, taskId, ...(version === undefined ? {} : { version }) })
@@ -897,7 +954,7 @@ export class BotStore extends BotSync {
 
   /** Stops one working task of the bot's box, or all of them without `taskId`. */
   stopWork(botId: string, taskId?: string, via?: 'doubleEsc') {
-    this.perform((c) => c.call('stopWork', { botId, ...(taskId ? { taskId } : {}), ...(via ? { via } : {}) }))
+    void this.perform((c) => c.call('stopWork', { botId, ...(taskId ? { taskId } : {}), ...(via ? { via } : {}) }))
   }
 
   /** Switches one task's model and its settings, and with `login` its agent and login (the bot's own setup stays): a
@@ -932,25 +989,25 @@ export class BotStore extends BotSync {
 
   /** Moves a waiting task to the front of the box. */
   workFirst(botId: string, taskId: string) {
-    this.perform((c) => c.call('workFirst', { botId, taskId }))
+    void this.perform((c) => c.call('workFirst', { botId, taskId }))
   }
 
   /** A task the usage guard holds (`waitsForUsage`) starts now beside what runs, or waits first for a seat; nothing
    * gives way to it. */
   workStartAnyway(botId: string, taskId: string) {
-    this.perform((c) => c.call('workStartAnyway', { botId, taskId }))
+    void this.perform((c) => c.call('workStartAnyway', { botId, taskId }))
   }
 
   /** Starts a waiting task now: the working task `insteadOf` gives way and starts again later (none: the host picks
    * the one that started last). */
   workCutIn(botId: string, taskId: string, insteadOf?: string) {
-    this.perform((c) => c.call('workCutIn', insteadOf ? { botId, taskId, insteadOf } : { botId, taskId }))
+    void this.perform((c) => c.call('workCutIn', insteadOf ? { botId, taskId, insteadOf } : { botId, taskId }))
   }
 
   /** Takes a waiting task, or one that ended, out of the box. */
   dropWork(botId: string, taskId: string) {
     // An older thread leaves the list at once; it comes back if the computer refuses.
-    this.perform((c) => c.call('dropWork', { botId, taskId }), false, this.olderThreads.drop(botId, taskId))
+    void this.perform((c) => c.call('dropWork', { botId, taskId }), false, this.olderThreads.drop(botId, taskId))
   }
 
   /** Names a task anew; sync brings a recent row with it, and an older thread's is named here once the computer saved it. */
@@ -962,7 +1019,7 @@ export class BotStore extends BotSync {
 
   /** Puts a stopped or failed task back in the box, last. */
   retryWork(botId: string, taskId: string) {
-    this.perform((c) => c.call('retryWork', { botId, taskId }))
+    void this.perform((c) => c.call('retryWork', { botId, taskId }))
   }
 
   /** What `backend` already has in the user's home, not the Codync skills and connectors a bot passes on. */

@@ -11,8 +11,7 @@
 //
 // `mutableContent: true` sets `mutable-content: 1` so the Notification Service Extension can replace the
 // generic alert with the host's end-to-end encrypted title/body (`data.sealed`).
-// `silent: true` (the phone's notification level) keeps the alert in the notification center without sound or waking
-// the screen: APNs `interruption-level: passive`, FCM `data.silent` for Android's quiet channel.
+// A previous host may still mark a filtered alert silent. Acknowledge it without contacting either provider.
 
 import { ApnsClient, Notification, PushType, Priority } from "@fivesheepco/cloudflare-apns2";
 import { FcmError, fcmClient } from "./fcm.ts";
@@ -141,6 +140,7 @@ export interface PushBody {
   data?: Record<string, unknown>;
   mutableContent?: boolean;
   silent?: boolean;
+  deduplicateOnly?: boolean;
   liveActivity?: { event?: "update" | "end"; timestamp?: number; staleDate?: number; contentState?: Record<string, unknown> };
 }
 
@@ -148,7 +148,7 @@ export interface PushBody {
 export function alertAps(body: PushBody & { alert: NonNullable<PushBody["alert"]> }): Record<string, unknown> {
   const aps: Record<string, unknown> = {
     alert: { title: (body.alert.title ?? "Codync").slice(0, 120), body: (body.alert.body ?? "").slice(0, 400) },
-    ...(body.silent === true ? { "interruption-level": "passive" } : { sound: "default" }),
+    sound: "default",
     "thread-id": body.threadId,
     category: body.category,
   };
@@ -186,6 +186,7 @@ async function push(req: Request, env: Env): Promise<Response> {
   const body = parsed as PushBody | null;
   const t = body?.ticket ? await openTicket(env, body.ticket) : null;
   if (!body || !t) return json({ error: "invalid ticket" }, 403);
+  if (t.k === "alert" && body.silent === true) return json({ ok: true }, 200);
   // ponytail: no per-ticket rate limit; add a Durable Object counter if tickets get abused.
   try {
     if (t.p === "fcm") {
@@ -267,8 +268,7 @@ export function fcmData(ticket: FcmTicket, body: PushBody): Record<string, strin
       return typeof value === "string" && value.length <= 64 ? [[key, value]] : [];
     }));
     const sealed: Record<string, string> = typeof data.sealed === "string" ? { sealed: data.sealed } : {};
-    const quiet: Record<string, string> = body.silent === true ? { silent: "1" } : {};
-    return { kind: "alert", ctx: ticket.c, computerId: ticket.h, botId: data.botId, ...sealed, ...quiet,
+    return { kind: "alert", ctx: ticket.c, computerId: ticket.h, botId: data.botId, ...sealed,
       title: body.alert.title.slice(0, 120), body: body.alert.body.slice(0, 400), category: body.category ?? "", ...link };
   }
   if (!body.liveActivity || !ticket.b || !ticket.r) throw new InvalidFcmPayload();
@@ -291,6 +291,8 @@ export async function pushBatch(req: Request, env: Env, deliver = push): Promise
   const results = await Promise.all(notifications.map(async (notification, index) => {
     if (!tickets[index]) return { index, status: 403 };
     if (!latest.has(index)) return { index, status: 200, superseded: true };
+    // A newer ticket can supersede an older recipient even when its level excludes this alert.
+    if (notification.deduplicateOnly === true) return { index, status: 200 };
     const response = await deliver(new Request(req.url, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(notification),
     }), env);

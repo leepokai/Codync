@@ -3,7 +3,9 @@
 //! find the project's `CLAUDE.md`, `.mcp.json`, skills or `.codex/config.toml` by itself. With the user's yes
 //! (`BotConfig::project_settings`), Codync links them into the bot's folder (`links`), trusts it for Codex as the
 //! project is (`trust`), and hands the project's `.mcp.json` servers to the session, run in the project (`mcp`, `run`).
-//! Live, not copied: an edit in the project is what the next session reads.
+//! Live, not copied: an edit in the project is what the next session reads. Two files are copies that every sync,
+//! before a session opens, brings up to date (`links`): settings with hooks, which are made to run in the project,
+//! and any file on Windows without Developer Mode.
 
 mod cache;
 mod links;
@@ -13,11 +15,12 @@ mod notice;
 mod offer;
 pub mod run;
 mod trust;
+pub(crate) use trust::codex_provider;
 
 pub use cache::Cache;
 pub(crate) use cache::snapshot;
 pub(crate) use migrate::migrate;
-pub use notice::mcp_failed;
+pub use notice::{hook_failed, mcp_failed};
 pub use offer::offer;
 
 use crate::LockExt;
@@ -222,16 +225,20 @@ fn file_wire(
     v
 }
 
+/// Logs a link that couldn't be made, and counts it once per bot and reason a host run.
 fn link_failed(hub: &Hub, cfg: &BotConfig, error: &anyhow::Error) {
     tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't link the project's agent settings");
-    let properties = Map::from_iter([("reason".to_owned(), json!(analytics::LinkFailure::of(error)))]);
-    analytics::capture(hub, Event::ProjectSettingsLinkFailed, properties);
+    let reason = analytics::LinkFailure::of(error);
+    if hub.project_settings.first_failure(&cfg.id, reason) {
+        let properties = Map::from_iter([("reason".to_owned(), json!(reason))]);
+        analytics::capture(hub, Event::ProjectSettingsLinkFailed, properties);
+    }
 }
 
 /// Makes the bot's folder match its saved answer: the project's links when it uses them, none when it doesn't, and
 /// Codex's trust with them, and the bot's snapshot ([`Cache`]) brought up to date. Re-reads the live row under the
-/// bot's settings lock so a stale config from before a newer `set` or delete never wins. Called before its agent
-/// starts and during migration. Blocking.
+/// bot's settings lock so a stale config from before a newer `set` or delete never wins. Called before a session
+/// opens and during migration. Blocking.
 pub fn sync(hub: &Hub, cfg: &BotConfig) {
     if !applies(cfg) || cfg.cwd.is_empty() {
         return;
@@ -409,6 +416,7 @@ pub fn set(hub: &Hub, id: &str, on: bool, via: Via) -> Result<Value> {
 pub fn instructions(cfg: &BotConfig) -> Option<String> {
     let project = linked(cfg)?;
     let servers = if gets_mcp_servers(cfg) { " and gives you its .mcp.json servers" } else { "" };
+    // interface-text-ok: the agent reads it
     Some(format!(
         "Your chat uses your default project's own agent settings: Codync links its instruction files, settings and skills into your folder{servers}, live. Paths in them are relative to {project}, not your folder. Where your folder has a file of the same name, yours comes first."
     ))

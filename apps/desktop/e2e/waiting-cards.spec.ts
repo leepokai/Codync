@@ -4,7 +4,9 @@ import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, echoBot, typeMessage } from './sandbox.ts'
 
 // The host decides which cards wait on the user (docs/design/notification-dots.md, "Cards that wait on you"): a
-// choice card and a login request keep their bot's amber dot after the turn ends, until answered or cancelled.
+// choice card and a login request keep their bot's amber dot after the turn ends, until answered or cancelled. An
+// answer starts a turn whose reply would leave the white unread dot if it landed after the chat was left, so each
+// answer's reply is read in the open chat before leaving it (#1270).
 const fixtures = join(resolve(__dirname, '../../..'), 'host/tests/fixtures')
 
 type Entry = { id: string; kind: string; data: { decision?: boolean; status?: string; connectionRequest?: { status?: string } } }
@@ -28,7 +30,9 @@ test('a choice card keeps its bot amber after the turn until a press or a typed 
     const botId = ids[0]!
     const row = page.locator('.roster-row', { hasText: name })
     const dot = row.locator('[data-dot]')
+    const amber = row.locator('[data-dot="needsYou"]')
     const elsewhere = () => page.locator('.roster-row', { hasText: other }).click()
+    const replies = page.locator('.transcript .message.agent', { hasText: 'reply:' })
 
     // Asked while another chat is open: the turn ends, the card still waits, so the row is amber.
     await elsewhere()
@@ -41,7 +45,9 @@ test('a choice card keeps its bot amber after the turn until a press or a typed 
     const card = page.locator('.decision-card').last()
     await card.getByRole('button', { name: 'Left', exact: true }).click()
     await expect(card.locator('button.decision-option')).toHaveCount(0)
+    await expect(replies).toHaveCount(1, { timeout: 20_000 })
     await elsewhere()
+    await expect(amber).toHaveCount(0)
     await expect(dot).toHaveCount(0)
 
     // Asked again, answered by a message typed in the chat's box: the dot goes too.
@@ -51,7 +57,9 @@ test('a choice card keeps its bot amber after the turn until a press or a typed 
     await expect(page.locator('.decision-card').last().locator('button.decision-option')).toHaveCount(2)
     await typeMessage(page, 'Green please')
     await expect.poll(async () => (await history(page, botId)).filter((e) => e.data.decision).at(-1)?.data.status).toBe('answered')
+    await expect(replies).toHaveCount(2, { timeout: 20_000 })
     await elsewhere()
+    await expect(amber).toHaveCount(0)
     await expect(dot).toHaveCount(0)
   } finally {
     for (const botId of ids) await api(page, 'deleteBot', { botId }).catch(() => {})

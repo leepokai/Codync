@@ -2,18 +2,21 @@
 //! password field, so a misled bot can't paste it into a page or chat that would show it.
 //! Before typing, the focused field is read from accessibility (which app, which web pages,
 //! whether it's secure): by Codync Screen on macOS and by the host over AT-SPI on Linux
-//! (`focus_linux.rs`), then the driver (or on Linux desktops it doesn't support, Codync Screen)
+//! (`codync_computer::atspi`), then the driver (or on Linux desktops it doesn't support, Codync Screen)
 //! types; by the host on Windows, which writes into the very control it checked
-//! (`focus_windows.rs`). Anything unreadable refuses.
+//! (`codync_computer::uia`). Anything unreadable refuses.
 
 #[cfg(not(windows))]
 use super::cua;
 #[cfg(target_os = "linux")]
-use super::helper_tools;
+use super::portal_tools;
 use super::{Screen, computer::Backend};
 use crate::hub::Hub;
 use crate::market::logins;
 use anyhow::{Result, anyhow};
+use codync_computer::FocusedField;
+#[cfg(target_os = "macos")]
+use codync_screen_protocol::FocusedFieldReply;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -36,17 +39,23 @@ struct LoginArgs {
 
 /// How a `type_login` call ended, as `login_typed` reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Outcome {
     Typed,
     /// The arguments, the saved login or its password couldn't be used.
     BadRequest,
     /// The focused field couldn't be read.
     Unreadable,
+    /// Linux: the window in front shows none of its controls to accessibility.
+    #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "only Linux tells it from another unread field"))]
+    NotShown,
     /// Windows: the app asked for isn't the one in front.
     #[cfg_attr(not(windows), expect(dead_code, reason = "only Windows reads just the front app"))]
     NotFront,
-    WrongSite,
+    /// The field is in another site's page, or in none: a window of the browser's own, or another app.
+    WrongSite {
+        in_page: bool,
+    },
     NotPassword,
     TypeFailed,
 }
@@ -62,17 +71,6 @@ impl Outcome {
     pub(super) fn refused(self, error: impl Into<anyhow::Error>) -> Refused {
         Refused { outcome: self, error: error.into() }
     }
-}
-
-/// The focused control, as `focusedField` reports it.
-#[derive(Debug, Default)]
-pub(super) struct Field {
-    pub(super) app: String,
-    pub(super) pid: Option<i64>,
-    /// The web pages the control sits in: none outside a page, more than one for a frame in a
-    /// page (Windows reports each; macOS and Linux only the nearest).
-    pub(super) pages: Vec<String>,
-    pub(super) secure: bool,
 }
 
 pub(super) fn tool() -> Value {
@@ -146,7 +144,14 @@ async fn deliver(
     wanted: Wanted,
     text: String,
 ) -> Result<Value, Refused> {
-    let app = super::focus_windows::fill(pid, text, move |field| check(field, &wanted.site, wanted.password)).await?;
+    use codync_computer::uia::{self, Refused as Uia};
+    let filled = uia::fill(pid, text, move |field| check(field, &wanted.site, wanted.password)).await;
+    let app = filled.map_err(|refused| match refused {
+        Uia::Unreadable(e) => Outcome::Unreadable.refused(e),
+        Uia::NotFront(e) => Outcome::NotFront.refused(e),
+        Uia::Check(refused) => refused,
+        Uia::TypeFailed(e) => Outcome::TypeFailed.refused(e),
+    })?;
     Ok(typed(&app))
 }
 
@@ -155,38 +160,38 @@ fn typed(app: &str) -> Value {
 }
 
 #[cfg(target_os = "macos")]
-async fn focused_field(screen: &Screen, pid: Option<i64>) -> Result<Field, Refused> {
-    let read = async { screen.link()?.request("focusedField", json!({"pid": pid})).await };
-    Ok(from_helper(&read.await.map_err(|e| Outcome::Unreadable.refused(e))?))
+async fn focused_field(screen: &Screen, pid: Option<i64>) -> Result<FocusedField, Refused> {
+    let read = async { screen.link()?.call(&codync_screen_protocol::FocusedField { pid }).await };
+    Ok(from_helper(read.await.map_err(|e| Outcome::Unreadable.refused(e))?))
 }
 
 /// Linux has one focus, in the active window, so `pid` can't pick another app.
 #[cfg(target_os = "linux")]
-async fn focused_field(_screen: &Screen, _pid: Option<i64>) -> Result<Field, Refused> {
-    super::focus_linux::focused_field().await
+async fn focused_field(_screen: &Screen, _pid: Option<i64>) -> Result<FocusedField, Refused> {
+    use codync_computer::atspi::{self, NotShown};
+    atspi::focused_field().await.map_err(|e| {
+        let outcome = if e.is::<NotShown>() { Outcome::NotShown } else { Outcome::Unreadable };
+        outcome.refused(e)
+    })
 }
 
 #[cfg(target_os = "macos")]
-fn from_helper(focus: &Value) -> Field {
-    Field {
-        app: focus["app"].as_str().unwrap_or_default().to_owned(),
-        pid: focus["pid"].as_i64(),
-        pages: focus["url"].as_str().map(str::to_owned).into_iter().collect(),
-        secure: focus["secure"] == true,
-    }
+fn from_helper(focus: FocusedFieldReply) -> FocusedField {
+    FocusedField { app: focus.app, pid: focus.pid, pages: focus.url.into_iter().collect(), secure: focus.secure }
 }
 
-/// Whether `field` may get `site`'s username, or its password: every page it sits in is the
-/// site's (without a page, the app is), and a password goes only into a password field.
-fn check(field: &Field, site: &str, password: bool) -> Result<(), Refused> {
+/// Whether `field` may get `site`'s username, or its password: every page it sits in is the site's (for an app's login,
+/// without a page, the app is), and a password goes only into a password field.
+fn check(field: &FocusedField, site: &str, password: bool) -> Result<(), Refused> {
     let wrong = if field.pages.is_empty() {
         (!logins::matches(site, None, &field.app)).then_some(&field.app)
     } else {
         field.pages.iter().find(|page| !logins::matches(site, Some(page), &field.app))
     };
     if let Some(place) = wrong {
-        return Err(Outcome::WrongSite.refused(anyhow!(
-            "The focused field is in {place}, not {site}. Open {site} and click its sign-in field first."
+        let wanted = if logins::is_website(site) { format!("a page of {site}") } else { site.to_owned() };
+        return Err(Outcome::WrongSite { in_page: !field.pages.is_empty() }.refused(anyhow!(
+            "The focused field is in {place}, not in {wanted}. Open {site} and click its sign-in field first."
         )));
     }
     if password && !field.secure {
@@ -198,7 +203,7 @@ fn check(field: &Field, site: &str, password: bool) -> Result<(), Refused> {
 }
 
 #[cfg(not(windows))]
-async fn type_text(screen: &Screen, bot: &str, backend: Backend, field: &Field, text: String) -> Result<Value> {
+async fn type_text(screen: &Screen, bot: &str, backend: Backend, field: &FocusedField, text: String) -> Result<Value> {
     let app = &field.app;
     match backend {
         Backend::Driver => {
@@ -216,7 +221,7 @@ async fn type_text(screen: &Screen, bot: &str, backend: Backend, field: &Field, 
             Ok(typed(app))
         }
         #[cfg(target_os = "linux")]
-        Backend::Helper => helper_tools::type_text(screen, text).await,
+        Backend::Portal => portal_tools::type_text(screen, text).await,
     }
 }
 
@@ -224,11 +229,11 @@ async fn type_text(screen: &Screen, bot: &str, backend: Backend, field: &Field, 
 mod tests {
     use super::*;
 
-    fn field(app: &str, pages: &[&str], secure: bool) -> Field {
-        Field { app: app.into(), pid: Some(1), pages: pages.iter().map(|p| (*p).to_owned()).collect(), secure }
+    fn field(app: &str, pages: &[&str], secure: bool) -> FocusedField {
+        FocusedField { app: app.into(), pid: Some(1), pages: pages.iter().map(|p| (*p).to_owned()).collect(), secure }
     }
 
-    fn outcome(field: &Field, password: bool) -> Option<Outcome> {
+    fn outcome(field: &FocusedField, password: bool) -> Option<Outcome> {
         check(field, "github.com", password).err().map(|r| r.outcome)
     }
 
@@ -238,9 +243,18 @@ mod tests {
         assert_eq!(outcome(&field("msedge", &[page], true), true), None);
         assert_eq!(outcome(&field("msedge", &[page], false), false), None);
         assert_eq!(outcome(&field("msedge", &[page], false), true), Some(Outcome::NotPassword));
-        assert_eq!(outcome(&field("msedge", &["https://github.com.evil.io/"], true), true), Some(Outcome::WrongSite));
-        assert_eq!(outcome(&field("msedge", &[], true), true), Some(Outcome::WrongSite));
-        assert_eq!(outcome(&field("", &[], true), true), Some(Outcome::WrongSite));
+        let (elsewhere, nowhere) = (Outcome::WrongSite { in_page: true }, Outcome::WrongSite { in_page: false });
+        assert_eq!(outcome(&field("msedge", &["https://github.com.evil.io/"], true), true), Some(elsewhere));
+        assert_eq!(outcome(&field("msedge", &[], true), true), Some(nowhere));
+        assert_eq!(outcome(&field("", &[], true), true), Some(nowhere));
+    }
+
+    #[test]
+    fn a_websites_login_never_goes_into_an_apps_own_window() {
+        let refused = check(&field("GitHub.com", &[], true), "github.com", true).unwrap_err();
+        assert_eq!(refused.outcome, Outcome::WrongSite { in_page: false });
+        assert!(format!("{:#}", refused.error).contains("not in a page of github.com"), "{:#}", refused.error);
+        assert!(check(&field("Slack", &[], true), "slack", true).is_ok(), "an app's login goes into the app");
     }
 
     #[test]
@@ -248,9 +262,16 @@ mod tests {
         let (site, other) = ("https://github.com/", "https://evil.io/");
         // A foreign frame in the site's page, and a frame of the site (or a faked one) in a foreign page.
         for pages in [[other, site], [site, other]] {
-            assert_eq!(outcome(&field("msedge", &pages, true), true), Some(Outcome::WrongSite), "{pages:?}");
+            let refused = Some(Outcome::WrongSite { in_page: true });
+            assert_eq!(outcome(&field("msedge", &pages, true), true), refused, "{pages:?}");
         }
         assert_eq!(outcome(&field("msedge", &["https://gist.github.com/x", site], true), true), None);
+    }
+
+    #[test]
+    fn an_outcome_is_reported_without_where_it_happened() {
+        assert_eq!(json!(Outcome::Typed), json!({"outcome": "typed"}));
+        assert_eq!(json!(Outcome::WrongSite { in_page: false }), json!({"outcome": "wrong_site", "in_page": false}));
     }
 
     #[test]

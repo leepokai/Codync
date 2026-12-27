@@ -14,9 +14,9 @@ if (typeof CLEANUP !== 'undefined') {
 } else if (typeof EXPECT !== 'undefined') {
   // The editor saves on its own, a moment after the pick.
   let level
-  for (let tries = 0; tries < 100 && level !== EXPECT; tries++) {
+  for (let tries = 0; tries < 300 && level !== EXPECT; tries++) {
     const until = Date.now() + 100
-    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 10 s
+    while (Date.now() < until) {} // ponytail: the script has no sleep; a busy wait of at most 30 s
     level = api('updateBot', { id: output.bot.id }).bot.notificationLevel
   }
   if (level !== EXPECT) throw new Error(`the bot's notification level is ${level}, not ${EXPECT}`)

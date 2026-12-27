@@ -5,10 +5,12 @@ use ratatui::layout::Position;
 use serde_json::json;
 use std::time::Instant;
 
+use super::super::l10n::{fill, keys, tr};
+use super::super::manage::Scroll;
 use super::editor::move_line;
 use super::{
-    After, App, Click, Confirm, ConfirmAct, Editor, Field, Focus, Goto, GroupField, Kind, Mark, NewBotField, Overlay,
-    PendingSend, Status, TraceMode, Width, mismatch_text, page, tilde,
+    After, App, Click, Confirm, ConfirmAct, Editor, Field, Focus, Goto, GroupField, HelpSheet, Kind, Mark, NewBotField,
+    Overlay, PendingSend, Status, Width, mismatch_text, page,
 };
 
 impl App {
@@ -50,9 +52,10 @@ impl App {
     fn top_editor(&mut self) -> Option<&mut Editor> {
         match self.overlays.last_mut()? {
             Overlay::Goto(g) => Some(&mut g.query),
-            Overlay::Help(e) => Some(e),
+            Overlay::Help(help) => Some(&mut help.filter),
             Overlay::NewBot(n) => (n.field == NewBotField::Name).then_some(&mut n.name),
             Overlay::Folder(p) => Some(&mut p.query),
+            Overlay::Computer(p) => p.add.as_mut().filter(|a| a.cursor.is_none()).map(|a| &mut a.path),
             Overlay::Group(g) => match g.field {
                 GroupField::Name => Some(&mut g.name),
                 GroupField::About => Some(&mut g.about),
@@ -62,6 +65,7 @@ impl App {
                 Field::Name => Some(&mut f.name),
                 Field::Instructions => Some(&mut f.instructions),
                 Field::Model => Some(&mut f.model),
+                Field::SandboxDomains | Field::SandboxPorts => Some(&mut f.sandbox_item),
                 _ => None,
             },
             Overlay::Market(m) => Some(&mut m.query),
@@ -206,10 +210,6 @@ impl App {
         self.chat_scroll = self.chat_scroll.saturating_add_signed(delta);
     }
 
-    pub(super) fn scroll_trace(&mut self, delta: isize) {
-        self.trace_scroll = self.trace_scroll.saturating_add_signed(delta);
-    }
-
     fn nav_key(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let half = page(self.chat_height) / 2;
@@ -219,15 +219,17 @@ impl App {
             return;
         }
         match k.code {
-            KeyCode::Char('c') if ctrl => self.flash("q quits"),
-            KeyCode::Char('d') if ctrl => self.scroll_focused(-half),
-            KeyCode::Char('u') if ctrl => self.scroll_focused(half),
+            KeyCode::Char('c') if ctrl => self.flash(&keys("q quit")),
+            KeyCode::Char('d') if ctrl => self.scroll_chat(-half),
+            KeyCode::Char('u') if ctrl => self.scroll_chat(half),
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('C') => self.open_connection(),
             KeyCode::Char('F') => self.retry_or_continue(),
             KeyCode::Char('I') if self.offers_install() => self.install_host(),
-            KeyCode::Char('I') if self.bot().is_some_and(|b| b.lead) => self.overlays.push(Overlay::LeadAgent(0)),
-            KeyCode::Char('?') => self.overlays.push(Overlay::Help(Editor::default())),
+            KeyCode::Char('I') if self.bot().is_some_and(|b| b.lead) => {
+                self.overlays.push(Overlay::LeadAgent(Scroll::default()));
+            }
+            KeyCode::Char('?') => self.overlays.push(Overlay::Help(HelpSheet::default())),
             KeyCode::Char('/') if !roster_page => self.open_find(),
             KeyCode::Char('f') if ctrl && !roster_page => self.open_find(),
             KeyCode::Char('!') => self.jump(Mark::Need),
@@ -273,6 +275,16 @@ impl App {
             {
                 self.answer_kind(c);
             }
+            // A grant request's card declines with `d`, as it reads (`a` allows, above).
+            KeyCode::Char('d')
+                if !roster_page && self.pending_of(Kind::Permission).is_some_and(super::Entry::is_grant_request) =>
+            {
+                self.answer_kind('n');
+            }
+            // A folder trust card, while it's open: before pin and new bot.
+            KeyCode::Char(c @ ('y' | 'n')) if !roster_page && self.open_folder_trust().is_some() => {
+                self.answer_folder_trust(c == 'y');
+            }
             // The chat's offer to use the project's agent settings, while it's open: before pin and new bot.
             KeyCode::Char(c @ ('p' | 'n')) if !roster_page && self.open_project_offer().is_some() => {
                 self.answer_project_offer(c == 'p');
@@ -292,75 +304,26 @@ impl App {
                 }
             }
             KeyCode::Esc | KeyCode::Backspace => {
-                if self.trace == TraceMode::Full {
-                    self.trace = TraceMode::Off;
-                    self.focus = Focus::Chat;
-                } else if self.reply.is_some() {
+                if self.reply.is_some() {
                     self.reply = None;
                 } else if self.leave_conversation() {
                 } else if narrow && self.chat_page {
                     self.chat_page = false;
                     self.focus = Focus::Roster;
-                } else if self.focus == Focus::Trace {
-                    self.focus = Focus::Chat;
                 }
             }
-            KeyCode::Tab | KeyCode::BackTab => self.cycle_focus(k.code == KeyCode::BackTab),
-            KeyCode::Char('h') | KeyCode::Left => self.focus_side(-1),
-            KeyCode::Char('l') | KeyCode::Right => self.focus_side(1),
+            KeyCode::Tab | KeyCode::BackTab => {
+                self.focus_pane(if self.focus == Focus::Roster { Focus::Chat } else { Focus::Roster });
+            }
+            KeyCode::Char('h') | KeyCode::Left => self.focus_pane(Focus::Roster),
+            KeyCode::Char('l') | KeyCode::Right => self.focus_pane(Focus::Chat),
             KeyCode::Char('j') | KeyCode::Down => self.line(1),
             KeyCode::Char('k') | KeyCode::Up => self.line(-1),
-            KeyCode::PageDown => self.scroll_focused(-page(self.chat_height)),
-            KeyCode::PageUp => self.scroll_focused(page(self.chat_height)),
-            KeyCode::Char('g') | KeyCode::Home => {
-                if self.focus == Focus::Trace {
-                    self.trace_scroll = 0;
-                } else {
-                    self.chat_scroll = usize::MAX / 2;
-                }
-            }
-            KeyCode::Char('G') | KeyCode::End => {
-                if self.focus == Focus::Trace {
-                    self.trace_scroll = usize::MAX / 2;
-                } else {
-                    self.chat_scroll = 0;
-                }
-            }
-            KeyCode::Char('{') => self.step_turn(-1),
-            KeyCode::Char('}') => self.step_turn(1),
+            KeyCode::PageDown => self.scroll_chat(-page(self.chat_height)),
+            KeyCode::PageUp => self.scroll_chat(page(self.chat_height)),
+            KeyCode::Char('g') | KeyCode::Home => self.chat_scroll = usize::MAX / 2,
+            KeyCode::Char('G') | KeyCode::End => self.chat_scroll = 0,
             KeyCode::Char('>') => self.toggle_steps(),
-            KeyCode::Char('t') => {
-                self.trace = if self.trace == TraceMode::Pane { TraceMode::Off } else { TraceMode::Pane };
-                if self.trace == TraceMode::Off && self.focus == Focus::Trace {
-                    self.focus = Focus::Chat;
-                }
-                if self.width == Width::Narrow || self.width == Width::Mid {
-                    self.trace = if self.trace == TraceMode::Off { TraceMode::Off } else { TraceMode::Full };
-                }
-            }
-            KeyCode::Char('T') => {
-                self.trace = if self.trace == TraceMode::Full { TraceMode::Off } else { TraceMode::Full };
-                self.focus = if self.trace == TraceMode::Full { Focus::Trace } else { Focus::Chat };
-            }
-            KeyCode::Char('o') => {
-                let Some(id) = self.selected.clone() else { return };
-                // The newest turn in this lane that did something.
-                self.trace_turn = self
-                    .lane(&id)
-                    .into_iter()
-                    .filter(|e| matches!(e.kind, Kind::Tool | Kind::Plan))
-                    .map(|e| e.turn)
-                    .max();
-                self.trace_scroll = 0;
-                if self.trace == TraceMode::Off {
-                    self.trace = if matches!(self.width, Width::Narrow | Width::Mid) {
-                        TraceMode::Full
-                    } else {
-                        TraceMode::Pane
-                    };
-                }
-                self.focus = Focus::Trace;
-            }
             KeyCode::Char('f') => self.open_workflows(),
             // On a fallback, the chat's own agent again (the key hint says so); else the compact roster.
             KeyCode::Char('b') if !roster_page && self.bot().is_some_and(super::Bot::on_fallback) => {
@@ -369,7 +332,7 @@ impl App {
                 }
             }
             KeyCode::Char('b') => self.compact = !self.compact,
-            KeyCode::Char('U') => self.overlays.push(Overlay::Usage(0)),
+            KeyCode::Char('U') => self.overlays.push(Overlay::Usage(Scroll::default())),
             KeyCode::Char('M') => self.open_memory(),
             // `B` is the same page from the chat, where the line over the composer names it.
             KeyCode::Char('R' | 'B') => self.open_details(),
@@ -402,27 +365,26 @@ impl App {
             KeyCode::Char('D') => self.unqueue_last(),
             KeyCode::Char('Y') => self.recall_last(),
             KeyCode::Char('X') => self.ask_stop_work(),
-            // A conversation of two bots can't be deleted, pinned or made the lead from here.
-            KeyCode::Char('*' | 'x' | 'p') if self.bot().is_some_and(|b| b.conversation) => {}
-            KeyCode::Char('*') => self.make_lead(),
+            KeyCode::Char('p') if self.bot().is_some_and(|b| b.conversation) => self.leave_to_chat(),
+            // A conversation of two bots can't be deleted or made the lead from here.
+            KeyCode::Char('*' | 'x') if self.bot().is_some_and(|b| b.conversation) => {}
+            KeyCode::Char('*') => self.toggle_lead(),
             KeyCode::Char('x') => {
                 // An older host keeps its lead.
                 let kept = self.bot().is_some_and(|b| b.lead) && !self.lead_choice_supported();
                 if let Some(b) = self.bot().filter(|_| !kept) {
-                    let (detail, note) = if b.group {
-                        ("Its conversation goes away.".into(), "Its bots stay.".into())
+                    let detail = if b.group {
+                        "Its bots and their own chats stay."
                     } else {
-                        (
-                            "Its conversation and settings go away.".into(),
-                            format!("Files in {} stay where they are.", tilde(&b.cwd, &self.home)),
-                        )
+                        "Files it changed on your computer stay as they are."
                     };
                     let c = Confirm {
-                        title: format!("Delete {}?", b.name),
-                        detail,
-                        note,
+                        title: fill(&tr("Delete {name}?"), &[("name", &b.name)]),
+                        detail: detail.into(),
+                        note: String::new(),
                         button: "Delete",
                         act: ConfirmAct::Delete(b.id.clone()),
+                        scroll: Scroll::default(),
                     };
                     self.overlays.push(Overlay::Confirm(c));
                 }
@@ -453,9 +415,7 @@ impl App {
         match m.kind {
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let d: isize = if m.kind == MouseEventKind::ScrollUp { -3 } else { 3 };
-                if self.hits.trace.contains(at) {
-                    self.scroll_trace(d);
-                } else if self.hits.chat.contains(at) {
+                if self.hits.chat.contains(at) {
                     self.scroll_chat(-d);
                 } else if self.hits.roster.contains(at) {
                     self.move_bot(d.signum());
@@ -464,7 +424,7 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 let hit = self.hits.clicks.iter().rev().find(|(r, _)| r.contains(at)).map(|(_, c)| c.clone());
                 match hit {
-                    Some(Click::LeadAgent) => self.overlays.push(Overlay::LeadAgent(0)),
+                    Some(Click::LeadAgent) => self.overlays.push(Overlay::LeadAgent(Scroll::default())),
                     Some(Click::Bot(id)) => {
                         self.overlays.clear();
                         self.select(&id);
@@ -485,7 +445,9 @@ impl App {
                     }
                     Some(Click::Composer) => self.start_typing(),
                     Some(Click::Steps) => self.toggle_steps(),
-                    Some(Click::Conversation(id)) => self.open_conversation(&id),
+                    Some(Click::Capsule(entry)) => self.open_capsule(&entry),
+                    Some(Click::Requests(entry)) => self.open_requests(&entry),
+                    Some(Click::Fold { id, what, count }) => self.toggle_rows(id, what, count),
                     Some(Click::ThreadAsk { bot, task }) => self.open_thread_ask(&bot, &task),
                     Some(Click::DevServers) => self.open_dev_servers(),
                     Some(Click::Section(name)) => {
@@ -498,9 +460,7 @@ impl App {
                     }
                     None => {
                         if self.overlays.is_empty() {
-                            if self.hits.trace.contains(at) {
-                                self.focus = Focus::Trace;
-                            } else if self.hits.chat.contains(at) {
+                            if self.hits.chat.contains(at) {
                                 self.focus = Focus::Chat;
                             } else if self.hits.roster.contains(at) {
                                 self.focus = Focus::Roster;
@@ -516,7 +476,7 @@ impl App {
 
 /// Paths a terminal pastes for dropped files (shell-escaped, quoted or `file://`), when every one is a file.
 fn dropped_files(s: &str) -> Option<Vec<std::path::PathBuf>> {
-    let words = if cfg!(windows) { windows_words(s.trim())? } else { shlex::split(s.trim())? };
+    let words = crate::command_words::split(s.trim())?;
     let paths: Vec<std::path::PathBuf> = words
         .into_iter()
         .map(|p| match p.strip_prefix("file://") {
@@ -526,37 +486,6 @@ fn dropped_files(s: &str) -> Option<Vec<std::path::PathBuf>> {
         .map(std::path::PathBuf::from)
         .collect();
     (!paths.is_empty() && paths.iter().all(|p| p.is_absolute() && p.is_file())).then_some(paths)
-}
-
-/// How Windows terminals paste paths: as they are, one with spaces in double quotes. A backslash is part of the path,
-/// not an escape as in a Unix shell. `None` for an unclosed quote.
-fn windows_words(s: &str) -> Option<Vec<String>> {
-    let (mut words, mut word, mut quoted) = (vec![], String::new(), false);
-    for c in s.chars() {
-        match c {
-            '"' => quoted = !quoted,
-            c if c.is_whitespace() && !quoted => {
-                if !word.is_empty() {
-                    words.push(std::mem::take(&mut word));
-                }
-            }
-            c => word.push(c),
-        }
-    }
-    if !word.is_empty() {
-        words.push(word);
-    }
-    (!quoted).then_some(words)
-}
-
-#[cfg(test)]
-mod windows_paste_tests {
-    #[test]
-    fn windows_paths_keep_their_backslashes_and_quoted_spaces() {
-        let words = super::windows_words(r#"C:\Users\me\a.png "C:\My Files\b c.txt""#);
-        assert_eq!(words, Some(vec![r"C:\Users\me\a.png".to_owned(), r"C:\My Files\b c.txt".to_owned()]));
-        assert_eq!(super::windows_words(r#""C:\open"#), None);
-    }
 }
 
 #[cfg(all(test, unix))]

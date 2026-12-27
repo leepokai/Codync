@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotDraft
@@ -33,12 +32,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.codync.android.core.LinkState
-import com.codync.android.core.Login
-import com.codync.android.core.LoginSeat
 import com.codync.android.core.NotificationLevel
-import com.codync.android.core.login
-import com.codync.android.core.restOf
-import com.codync.android.core.ScreenState
+import com.codync.android.core.computerUseImpossible
+import com.codync.android.core.computerUseNote
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.serialization.json.contentOrNull
@@ -59,12 +55,27 @@ import androidx.compose.ui.semantics.semantics
     val online = state.actualConnection is LinkState.Ready
     val bot = state.bots.firstOrNull { it.id == draft.id }
     LaunchedEffect(online) { if (online) store.refreshPlugins() }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(30.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s32)) {
         CardSection("Instructions", fold = "bot.instructions") { instructionsRow(draft, change) }
+        val modes = rememberModelCatalog(state, store::agentModels, draft.step.backend, draft.step.loginProfile, bot?.id)
+        // Where Codync summarizes the bot's chat (the host sends a choice) or it has a cache switch.
+        val compaction = compactionControl(draft, bot, backendName(state, bot?.backend ?: draft.backend), change)
         CardSection("Agent", fold = "bot.agent") {
-            fallbackBanner(state, store, bot)
-            agentRows(state, store, draft, change, bot)
+            agentSettingsRows(state, store, draft.step, { change(draft.copy(model = it.model, modelOptions = it.modelOptions)) }, bot,
+                { change(draft.withAgent(it)) }, AgentPanelPlace.Agent,
+                RunControls(draft.fastMode ?: false, { change(draft.copy(fastMode = it)) }, draft.mode, { change(draft.copy(mode = it)) }, modes, compaction),
+                CommandField(draft.command.orEmpty()) { change(draft.copy(command = it)) }, draft.fallbacks.orEmpty())
         }
+        // Only from a host that has fallbacks (its bots say).
+        draft.fallbacks?.let { list ->
+            FallbackList(state, store, draft.step, list, bot, { change(draft.copy(fallbacks = it)) }) {
+                row {
+                    SwitchRow("Let the bot change its fallbacks", "It can set this list itself, for example when you ask it to.", draft.selfFallbacks != false,
+                        { change(draft.copy(selfFallbacks = it)) })
+                }
+            }
+        }
+        ThreadSettings(state, store, draft, change, bot)
         CardSection("Profile", fold = "bot.profile") {
             avatarRows(state, store, draft, change, pickingAvatar) { pickingAvatar = !pickingAvatar }
             nameRow(draft, change); createdByRow(state, bot)
@@ -72,6 +83,7 @@ import androidx.compose.ui.semantics.semantics
         CardSection("Workspace", fold = "bot.workspace") {
             computerRow(state, online); placeRows(state, store, draft, change) { folders = true }
         }
+        if (bot != null) bot.sandbox?.let { BotSandboxCard(state, store, bot, it) }
         BotLimits(state, draft, change)
         ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {
@@ -86,7 +98,7 @@ import androidx.compose.ui.semantics.semantics
     CodyncSheet(folders, { folders = false }) {
         // With projects, as on the iPhone: from the default project, else the computer's home.
         val start = if (state.botProjects) draft.projects?.firstOrNull() else draft.cwd.ifEmpty { null }
-        FolderPicker(start ?: state.hello?.get("home")?.jsonPrimitive?.contentOrNull, online, state.computerName, store::listDirs, store::selectWorkspace) {
+        FolderPicker(start ?: state.hello?.get("home")?.jsonPrimitive?.contentOrNull, online, state.hostName, store::listDirs, store::selectWorkspace) {
             change(if (state.botProjects) draft.withProject(it) else draft.copy(cwd = it)); folders = false
         }
     }
@@ -112,16 +124,17 @@ import androidx.compose.ui.semantics.semantics
 private fun CardRows.avatarRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, picking: Boolean, toggle: () -> Unit) {
     row {
         val icon = draft.id?.let { state.icons["bot:$it"] }
-        Box(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { contentDescription = "Edit Bot avatar" }) {
+        val label = tr("Edit Bot avatar")
+        Box(Modifier.fillMaxWidth().plainButton(action = toggle).semantics { contentDescription = label }) {
             ValueRow("Avatar") {
-                Box(Modifier.clip(RoundedRectangle(10.dp)).background(Palette.bubbleAgent).padding(5.dp)) {
+                Box(Modifier.size(40.dp).clip(RoundedRectangle(Radius.tile(40.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                     CharacterAvatar(draft.avatarShape, draft.avatarColor, 28.dp, customImage = icon?.dataUrl, customTinted = icon?.tinted == true)
                 }
             }
         }
     }
     if (picking) row {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             AvatarPicker(draft.avatarShape, draft.avatarColor, { change(draft.copy(avatarShape = it)) }, { change(draft.copy(avatarColor = it)) })
             draft.id?.let { CustomIconEditor("bot:$it", state, store) }
         }
@@ -139,50 +152,18 @@ private fun CardRows.instructionsRow(draft: BotDraft, change: (BotDraft) -> Unit
 
 private fun CardRows.createdByRow(state: AppState, bot: Bot?) {
     val creator = bot?.createdBy ?: return
-    row { ValueRow("Created by", "${state.bots.firstOrNull { it.id == creator }?.name ?: "A bot"} · ${RelativeTime.calendarDay(bot.createdAt)}") }
-}
-
-/** While the bot runs on a fallback: which, and Switch back. */
-private fun CardRows.fallbackBanner(state: AppState, store: AppStore, bot: Bot?) {
-    val step = bot?.agentStep ?: return
-    row { FallbackBanner(state, store, bot, step) }
+    row { ValueRow("Created by", "${state.bots.firstOrNull { it.id == creator }?.name ?: tr("A bot")} · ${appFormat().date(bot.createdAt)}") }
 }
 
 private fun CardRows.computerRow(state: AppState, online: Boolean) = row {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         ValueRow("Computer", state.hostName)
         if (!online) OfflineNote()
     }
 }
 
-/** The agent, its model and permissions, the fallbacks that carry on for it and Thread settings' for its threads. */
-private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, bot: Bot?) {
-    row {
-        AgentModelPicker(state, store::agentModels, draft.backend, draft.model, draft.modelOptions, draft.fastMode ?: false, bot,
-            { model, options -> change(draft.copy(model = model, modelOptions = options)) }, { change(draft.copy(fastMode = it)) },
-            agents = pickerSeats(agentBackends(state), draft.login) + LoginSeat(Login("custom"), tr("Custom command")),
-            chooseAgent = { change(draft.withAgent(it)) },
-            mode = draft.mode, setMode = { change(draft.copy(mode = it)) },
-            // Only where Codync summarizes the bot's chat (the host sends a choice).
-            compaction = draft.compaction?.let { c -> CompactionControl(c, bot) { change(draft.copy(compaction = it)) } },
-            loginProfile = draft.loginProfile, store = store, botId = bot?.id) {
-                bot?.restOf(draft.login)?.let { Text(tr(it.line(RelativeTime.clock(it.until))), style = Type.caption, color = Palette.secondary) }
-                backends(state).firstOrNull { it.text("id") == draft.backend && !it.available }?.text("installHint")?.takeIf(String::isNotBlank)?.let {
-                    Text(it, style = Type.caption, color = Palette.warning)
-                }
-                if (draft.backend == "custom") FieldBox(draft.command.orEmpty(), { change(draft.copy(command = it.ifEmpty { null })) },
-                    "ACP command, e.g. my-agent --acp", style = Type.callout.monospaced, capitalize = false)
-            }
-    }
-    // Only from a host that has fallbacks (its bots say).
-    val list = draft.fallbacks ?: return
-    row { FallbackList(state, store, Fallback(draft.backend, model = draft.model, modelOptions = draft.modelOptions, loginProfile = draft.loginProfile), list, bot, { change(draft.copy(fallbacks = it)) }) }
-    row {
-        SwitchRow("Let the bot change its fallbacks", "It can set this list itself, for example when you ask it to.", draft.selfFallbacks != false,
-            { change(draft.copy(selfFallbacks = it)) })
-    }
-    threadSettingsRow(state, store, draft, change, bot)
-}
+/** The bot's own agent as a step of its chain. */
+private val BotDraft.step: Fallback get() = Fallback(backend, model = model, modelOptions = modelOptions, loginProfile = loginProfile)
 
 /** Where the bot works. */
 private fun CardRows.placeRows(state: AppState, store: AppStore, draft: BotDraft, change: (BotDraft) -> Unit, chooseFolder: () -> Unit) {
@@ -207,12 +188,7 @@ private fun CardRows.workspaceRows(state: AppState, draft: BotDraft, change: (Bo
                     MenuItem("Own folder", selected = draft.cwd.isEmpty()) { change(draft.copy(cwd = "")) },
                     MenuItem("Choose project folder…", selected = draft.cwd.isNotEmpty(), action = chooseFolder),
                 ) }, label = "Workspace") {
-                    Row(Modifier.outline().pill(androidx.compose.ui.graphics.Color.Transparent), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(if (draft.cwd.isEmpty()) tr("Own folder") else draft.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { "/" },
-                            style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Symbol("chevron.down", size = 13.dp, tint = Palette.secondary)
-                    }
+                    ChoicePill(if (draft.cwd.isEmpty()) tr("Own folder") else draft.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { "/" })
                 }
             }
             // The folder as the computer has it saved: a new bot has none yet, and an older host doesn't say.
@@ -224,7 +200,7 @@ private fun CardRows.workspaceRows(state: AppState, draft: BotDraft, change: (Bo
 /** Under the folder: whether it is a git repository, and the manual's page on what threads working at once do with and without git. */
 @Composable private fun GitLine(git: GitState) {
     val uri = LocalUriHandler.current
-    Row(Modifier.semantics { testTagsAsResourceId = true }.testTag("git-state"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.semantics { testTagsAsResourceId = true }.testTag("git-state"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
         Text(tr(git.title), Modifier.weight(1f, fill = false), style = Type.caption, color = Palette.secondary)
         IconButton("About working folders and git", "info.circle") { uri.open("https://codync.dev/docs/working-folders", OutboundLink.Docs) }
     }
@@ -244,14 +220,10 @@ private fun CardRows.notifyRow(state: AppState, draft: BotDraft, change: (BotDra
 
 private fun CardRows.computerUseRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
     val screen = state.screen ?: return
-    row { SwitchRow("Use the computer", computerUseDetail(screen), draft.computer, { change(draft.copy(computer = it)) }) }
-}
-
-/** What turning on "Use the computer" does on this computer, or what it needs first. */
-private fun computerUseDetail(screen: ScreenState): String = when {
-    !screen.controlReady -> "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."
-    screen.available -> "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
-    else -> "Let this bot see the screen and use the mouse and keyboard."
+    row {
+        SwitchRow("Use the computer", screen.computerUseNote(translator()), draft.computer, { change(draft.copy(computer = it)) },
+            enabled = draft.computer || !screen.computerUseImpossible)
+    }
 }
 
 // Only from a host that has it (its bots say).

@@ -192,7 +192,7 @@ pub const HARNESSES: &[Harness] = &[
         name: "Kimi Code",
         bins: &["kimi"],
         local: Some("{bin} acp"),
-        registry: Some("kimi"),
+        registry: Some("kimi-code"),
         setup: "Install Kimi Code (curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash) and run `kimi login`.",
         install: Some(Install::Scripts {
             unix: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",

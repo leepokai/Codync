@@ -7,6 +7,8 @@
 
 pub mod carry;
 pub mod chain;
+pub mod failed;
+pub mod jobs;
 pub mod login;
 pub mod network;
 pub mod reason;
@@ -15,14 +17,13 @@ pub mod rest;
 
 pub use reason::Reason;
 
-use crate::chat::oneshot::JobModel;
 use crate::hub::Hub;
-use crate::store::{BotConfig, DreamModelRule, Fallback, Store};
+use crate::store::{BotConfig, Fallback, Store};
 use anyhow::{Result, bail};
 use codync_agent::models_chain::Family;
 use serde_json::{Value, json};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 /// How many steps the bot's chain has, its own agent included.
 pub fn steps(cfg: &BotConfig) -> usize {
@@ -73,23 +74,6 @@ pub fn threads(cfg: &BotConfig) -> BotConfig {
     }
 }
 
-/// The bot as dreaming runs it, and on which model: the agent the user fixed for it (`dream_agent`) on its login and
-/// model, alone (no fallbacks, no Fast mode); else the bot's own agent on the model `dream_model_rule` picks.
-pub fn dreaming(cfg: &BotConfig) -> (BotConfig, JobModel) {
-    if let Some(agent) = &cfg.dream_agent {
-        return (BotConfig { fallbacks: Vec::new(), fast_mode: false, ..on(cfg, agent) }, JobModel::AsSet);
-    }
-    let agent = codync_agent::backends::agent_id(&cfg.backend);
-    match cfg.dream_model_rule {
-        DreamModelRule::Same => (cfg.clone(), JobModel::AsSet),
-        DreamModelRule::PerAgent if let Some(model) = cfg.dream_models.get(agent) => {
-            let picked = BotConfig { model: Some(model.clone()), model_options: BTreeMap::new(), ..cfg.clone() };
-            (picked, JobModel::AsSet)
-        }
-        DreamModelRule::Cheapest | DreamModelRule::PerAgent => (cfg.clone(), JobModel::Cheapest),
-    }
-}
-
 /// The rest of the agent heading `cfg`'s chain at `now`: its login's, else its own model's on it. None: it can answer
 /// again, so a conversation on a fallback goes back to it on its next turn (`headBack` on the wire).
 pub fn head_rest(store: &Store, cfg: &BotConfig, now: i64) -> Option<rest::Rest> {
@@ -125,14 +109,29 @@ pub fn step_rest(store: &Store, cfg: &BotConfig, step: usize, now: i64) -> Optio
     })
 }
 
-/// The first step, in order, that `passed` doesn't pass over (by its login, or its `step_key` on the model it runs)
-/// and that isn't resting at `now` (`step_rest`).
-pub fn first_step(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> Option<usize> {
-    (0..steps(cfg)).find(|&s| {
+/// The steps, in order, that `passed` doesn't pass over: by their login, or their `step_key` on the model they run at
+/// `now`.
+fn remaining(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> impl Iterator<Item = usize> {
+    (0..steps(cfg)).filter(move |&s| {
         let on = login(cfg, s);
-        let key = step_key(&on, model_for(store, cfg, s, now).as_deref());
-        !passed(&on) && !passed(&key) && step_rest(store, cfg, s, now).is_none()
+        !passed(&on) && !passed(&step_key(&on, model_for(store, cfg, s, now).as_deref()))
     })
+}
+
+/// The steps, in order, that `passed` doesn't pass over (`remaining`) and that aren't resting at `now` (`step_rest`).
+fn free_steps(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> impl Iterator<Item = usize> {
+    remaining(store, cfg, now, passed).filter(move |&s| step_rest(store, cfg, s, now).is_none())
+}
+
+/// The first of the steps that are free at `now` (`free_steps`).
+pub fn first_step(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> Option<usize> {
+    free_steps(store, cfg, now, passed).next()
+}
+
+/// Of the steps `passed` doesn't pass over (`remaining`), the one whose rest ends first: where what the user asked for
+/// goes when every one rests.
+pub fn earliest_step(store: &Store, cfg: &BotConfig, now: i64, passed: impl Fn(&str) -> bool) -> Option<usize> {
+    remaining(store, cfg, now, passed).min_by_key(|&s| step_rest(store, cfg, s, now).map_or(i64::MAX, |r| r.until))
 }
 
 /// The bot as a new turn of its starts at `now`: on the first step that isn't resting (its own agent when every one
@@ -237,16 +236,23 @@ pub fn resting(store: &Store, cfg: &BotConfig, now: i64) -> Vec<Value> {
     out
 }
 
-/// `cfg`'s chain, with Thread settings on its threads' too, and with dreaming's own agent that one.
+/// `cfg`'s chain, with Thread settings on its threads' too, and with an agent picked for dreaming its own (for its
+/// logins: a gateway changes only the models it runs).
 fn chains(cfg: &BotConfig) -> impl Iterator<Item = Cow<'_, BotConfig>> {
+    let dreaming = || jobs::Jobs::dreaming(cfg, &jobs::Gateways::default()).chain().clone();
     std::iter::once(Cow::Borrowed(cfg))
         .chain(cfg.thread_agent.is_some().then(|| Cow::Owned(threads(cfg))))
-        .chain(cfg.dream_agent.is_some().then(|| Cow::Owned(dreaming(cfg).0)))
+        .chain(cfg.dream_agent.is_some().then(|| Cow::Owned(dreaming())))
 }
 
 /// Whether a login `is` picks out is a step of one of `cfg`'s chains.
 fn uses(cfg: &BotConfig, is: impl Fn(&str) -> bool) -> bool {
-    chains(cfg).any(|c| (0..steps(&c)).any(|s| is(&login(&c, s))))
+    logins(cfg).any(|on| is(&on))
+}
+
+/// The login of every step of `cfg`'s chains.
+fn logins(cfg: &BotConfig) -> impl Iterator<Item = String> {
+    chains(cfg).flat_map(|c| (0..steps(&c)).map(|s| login(&c, s)).collect::<Vec<_>>())
 }
 
 /// Login `rested` started or stopped resting: every bot that uses it shows it.
@@ -290,13 +296,26 @@ pub fn end_rest(hub: &Hub, login: &str) {
 
 /// Agent `backend` is signed in now on `login_profile`, or on the computer's own login: that login's rests for
 /// being signed out are over (one for usage stays), so bots that moved on to a fallback come back on their next
-/// message. A turn waiting on a chain with that login goes out now, rested for it or not (one that stopped there while
-/// an agent above it rests for a limit, `go_back_to_top_when_ready`).
+/// message. A waiting turn that login refused as signed out goes out now (also one that stopped there while an agent above
+/// it rests for a limit, `go_back_to_top_when_ready`), as does one that waited while the user signed in again
+/// (`given_keys`); one that only waits for a limit doesn't (`resend::signed_in`).
 pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) {
     for login in rest::signed_out(&hub.store, backend, login_profile) {
         end_rest(hub, &login);
     }
-    resend::signed_in(hub, |l| login::backend_of(l) == backend && login::login_profile(l) == login_profile);
+    let on_login = |l: &str| login::backend_of(l) == backend && login::login_profile(l) == login_profile;
+    resend::signed_in(hub, on_login);
+}
+
+/// The user just gave agent `backend` a key or signed in to it on `login_profile`, or on the computer's own login: the
+/// models a provider refused there may answer now, and turns waiting for a limit go out once it's found signed in, maybe
+/// on another account. A look at its sign-in (`signed_in`) alone says nothing of either.
+pub fn given_keys(hub: &Hub, backend: &str, login_profile: Option<&str>) {
+    let on_login = |l: &str| login::backend_of(l) == backend && login::login_profile(l) == login_profile;
+    for login in rest::clear_refused(&hub.store, on_login) {
+        tell_bots(hub, &login);
+    }
+    resend::given_keys(hub, on_login);
 }
 
 /// Saved fallbacks, as many as the user likes, are each a known agent or a custom command, and no step twice (the
@@ -321,6 +340,7 @@ pub fn check(cfg: &BotConfig) -> Result<()> {
 
 /// What the chat calls agent `backend` on `login_profile` (the computer's own login: none): its name, with the login
 /// profile ("Claude Code (Work)").
+// interface-text-ok: the names of an agent and a login
 pub(crate) fn named(store: &Store, backend: &str, login_profile: Option<&str>) -> String {
     let agent = name(backend);
     match crate::agent::login_profiles::name_of(store, backend, login_profile) {
@@ -329,9 +349,26 @@ pub(crate) fn named(store: &Store, backend: &str, login_profile: Option<&str>) -
     }
 }
 
+/// Whether `chain` has another step on the login that `on`, the bot as it runs a step of it, is on.
+fn on_shared_login(chain: &BotConfig, on: &BotConfig) -> bool {
+    step_of(chain, &key_of(on)).is_some_and(|s| shares_login(chain, s))
+}
+
+/// What the chat calls the agent `cfg` runs, a step of `chain`: its name, with the login profile it runs on ("Claude
+/// Code (Work)"), and its model when the chain has another step on that login ("Claude Code · Opus"): what tells two
+/// steps on one agent apart.
+pub(crate) fn called(store: &Store, chain: &BotConfig, cfg: &BotConfig) -> String {
+    let name = named(store, &cfg.backend, cfg.login_profile.as_deref());
+    match cfg.model.as_deref().filter(|_| on_shared_login(chain, cfg)) {
+        Some(model) => format!("{name} · {}", Family::of(&cfg.backend, Some(model)).map_or(model, |f| f.name())),
+        None => name,
+    }
+}
+
 /// What the user calls agent `backend`.
 pub fn name(backend: &str) -> String {
     if backend == "custom" {
+        // interface-text-ok: what an agent of the user's own is called, among the agents' names
         return "Custom command".into();
     }
     if let Some(h) = codync_agent::backends::harness(backend) {
@@ -359,31 +396,6 @@ mod tests {
             })
             .collect();
         cfg
-    }
-
-    #[test]
-    fn dreaming_runs_the_fixed_agent_alone_or_the_bots_on_its_rules_model() {
-        let mut cfg = bot(&[("codex", None)]);
-        cfg.model_options.insert("effort".into(), "high".into());
-        cfg.fast_mode = true;
-        let run = |cfg: &BotConfig| {
-            let (job, model) = dreaming(cfg);
-            (job.backend, job.model, job.model_options.len(), model)
-        };
-        // Cheapest, the default: the job's own cheap model, on the bot's agent as it is.
-        assert_eq!(run(&cfg), ("claude".into(), Some("opus".into()), 1, JobModel::Cheapest));
-        cfg.dream_model_rule = DreamModelRule::Same;
-        assert_eq!(run(&cfg), ("claude".into(), Some("opus".into()), 1, JobModel::AsSet), "the bot's model, options");
-        cfg.dream_model_rule = DreamModelRule::PerAgent;
-        cfg.dream_models.insert("codex".into(), "gpt-6-luna".into());
-        assert_eq!(run(&cfg), ("claude".into(), Some("opus".into()), 1, JobModel::Cheapest), "none for Claude");
-        cfg.dream_models.insert("claude".into(), "sonnet".into());
-        assert_eq!(run(&cfg), ("claude".into(), Some("sonnet".into()), 0, JobModel::AsSet), "Claude's own pick");
-        cfg.dream_agent =
-            Some(Fallback { backend: "codex".into(), model: Some("gpt-6-luna".into()), ..Fallback::default() });
-        let (job, model) = dreaming(&cfg);
-        assert_eq!((job.backend.as_str(), job.model.as_deref(), model), ("codex", Some("gpt-6-luna"), JobModel::AsSet));
-        assert!(job.fallbacks.is_empty() && !job.fast_mode, "alone, whatever the bot's chain and rule");
     }
 
     #[test]
@@ -567,5 +579,18 @@ mod tests {
         assert_eq!(model_for(&store, &lone, 0, now).as_deref(), Some("sonnet"));
         assert_eq!(first_step(&store, &lone, now, |_| false), Some(0));
         assert!(head_rest(&store, &lone, now).is_some(), "its own model still rests");
+    }
+
+    #[tokio::test]
+    async fn a_look_at_the_sign_in_keeps_a_providers_refusal_and_a_key_ends_it() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let resting = || rest::model_resting(&hub.store, "opencode", "gateway/glm", 1).map(|r| r.reason);
+        rest::record_model(&hub.store, "opencode", "gateway/glm", Reason::ProviderAuth, 0, None);
+        signed_in(&hub, "opencode", None);
+        assert_eq!(resting(), Some(Reason::ProviderAuth), "its provider's key is as it was");
+        given_keys(&hub, "opencode", Some("a1"));
+        assert_eq!(resting(), Some(Reason::ProviderAuth), "another login got the key");
+        given_keys(&hub, "opencode", None);
+        assert_eq!(resting(), None);
     }
 }

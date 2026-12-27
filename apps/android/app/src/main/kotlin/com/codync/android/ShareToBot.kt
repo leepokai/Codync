@@ -11,7 +11,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,7 +93,7 @@ import kotlinx.coroutines.withContext
             if (status != null) shownStatus = status
             AnimatedVisibility(status != null, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-                Text(tr(shownStatus), Modifier.padding(horizontal = 2.dp), style = Type.footnote, color = if (error != null) Palette.danger else Palette.secondary)
+                Text(tr(shownStatus), Modifier.padding(horizontal = Space.s2), style = Type.footnote, color = if (error != null) Palette.danger else Palette.secondary)
             }
             when {
                 states.isEmpty() -> Text(tr("Open Codync and connect a computer first."), style = Type.body, color = Palette.secondary)
@@ -116,9 +115,9 @@ import kotlinx.coroutines.withContext
 /** A bot to pick: avatar, name (and its computer's, in Recent), and a check once picked. */
 @Composable private fun ShareBotRow(choice: ShareChoice, selected: Boolean, computer: String?, pick: () -> Unit) {
     Row(Modifier.fillMaxWidth().plainButton(role = Role.RadioButton, action = pick).semantics { this.selected = selected },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         BotAvatar(choice.bot, choice.state.bots, 36.dp, animated = false)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(choice.bot.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (computer != null) Text(computer, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -137,17 +136,17 @@ import kotlinx.coroutines.withContext
             runCatching { AttachmentFiles.thumbnail(ImageDecoder.createSource(resolver, file.uri), pixels).asImageBitmap() }.getOrNull()
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(40.dp).clip(RoundedRectangle(8.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Box(Modifier.size(40.dp).clip(RoundedRectangle(Radius.s)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
             val shown = image
             if (shown != null) Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Symbol(AttachmentIcon.symbol(file.name), size = 18.dp, tint = Palette.secondary)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(file.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             val size = file.size
             if (file.tooLarge) Text(tr("Larger than 100 MB"), style = Type.footnote, color = Palette.danger)
-            else if (size != null) Text(formatBytes(size), style = Type.footnote, color = Palette.secondary)
+            else if (size != null) Text(tr(formatBytes(size)), style = Type.footnote, color = Palette.secondary)
         }
     }
 }

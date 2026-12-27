@@ -1,3 +1,7 @@
+---
+description: Read when a bot on Kilo misbehaves, or before you change or drop what Codync works around in it.
+---
+
 # Kilo
 
 Rules: [README](README.md).

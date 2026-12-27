@@ -6,9 +6,8 @@
 # `welcome`, whose clearState undoes that; the flow makes its own bots there, the second with PROJECT_DIR, a git
 # repository, as its project, and ADD_DIR, another inside it, for the folder picker to add:
 #   project=$(mktemp -d) && git -C "$project" init -q && added="$project/added-repo" && git init -q "$added"
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project" -e ADD_DIR="$added" apps/maestro
+#   node tools/maestro-run.mjs --flows own-folder.yaml
+# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project" -e ADD_DIR="$added"
 appId: com.pokai.Codync.ios.dev
 tags:
   - bot-settings
@@ -41,9 +40,11 @@ onFlowComplete:
 - tapOn: ${output.project.name}
 - tapOn: "${output.project.name}, view details"
 - tapOn: "Settings"
+# Bot's folder is the line under the mode, so once it shows, the projects and the mode above it do too. Not centered:
+# the extra swipe that takes carries them under the tabs, where the hierarchy still has them and a tap hits a tab.
 - scrollUntilVisible:
-    element: "Worktree mode.*"
-    centerElement: true
+    element: "(?s)Bot's folder.*"
+- assertVisible: "Worktree mode.*"
 - assertVisible: ${output.project.folder}
 - assertVisible: "Default"
 - takeScreenshot: project-folder-settings
@@ -64,7 +65,6 @@ onFlowComplete:
 - tapOn: "Use this folder"
 - scrollUntilVisible:
     element: "Make default"
-    centerElement: true
 - tapOn: "Make default"
 - runScript:
     file: own-folder.js

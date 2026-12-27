@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import android.content.Context
 import androidx.compose.ui.unit.Dp
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +58,7 @@ import com.codync.android.core.MERGED
 import com.codync.android.core.MergedBot
 import com.codync.android.core.StatusGroup
 import com.codync.android.core.computerOrders
+import com.codync.android.core.fill
 import com.codync.android.core.folderName
 import com.codync.android.core.highestDot
 import com.codync.android.core.holds
@@ -220,7 +220,7 @@ private class RosterBlock(private val context: Context, val key: String, private
         ScrollEdge(Edge.Top, top + 64.dp)
         // The title over how its computers are connected; the desktop list header's buttons: the computers to show, Search and New.
         val summary = connectionSummary(shown)
-        ListHeader(app, account, "Bots", summary.filled(tr(summary.template)), searching, query, { query = it }, { searching = false; query = "" },
+        ListHeader(app, account, "Bots", TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, { searching = false; query = "" },
             Modifier.statusBarsPadding(), prompt = "Search bots") {
             ComputerFilterHeader(states, hidden, setHidden, { for (state in shown) accounts.store(state.computer.id)?.reconnect() }, manage, options)
             HeaderButton("magnifyingglass", "Search") { searching = true }
@@ -231,13 +231,13 @@ private class RosterBlock(private val context: Context, val key: String, private
         }
     }) {
         // Pull to refresh reconnects every computer and asks the account for its computers again (iOS `refreshable`).
-        PullToRefresh({ accounts.refreshRoster() }, Modifier.fillMaxSize(), indicatorTop = top + 50.dp) {
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 56.dp, bottom = bottomInset)) {
+        PullToRefresh({ accounts.refreshRoster() }, Modifier.fillMaxSize(), indicatorTop = top + GLASS_HEADER_HEIGHT) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = Space.s16, end = Space.s16, top = top + GLASS_HEADER_HEIGHT + Space.s6, bottom = bottomInset)) {
             // A newer app release (dismissible; everything still works). Computers update themselves, so a newer host gets no reminder here.
-            item("appUpdate") { AppUpdateReminder(Modifier.padding(vertical = 4.dp)) }
+            item("appUpdate") { AppUpdateReminder(Modifier.padding(vertical = Space.s4)) }
             // One computer: its update notice leads the list. A computer waiting for an update has its card instead; its bots may not be readable yet.
             if (!grouped) for (state in shown) state.mismatch?.let { mismatch -> item("update:${state.computer.id}") {
-                accounts.store(state.computer.id)?.let { store -> UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(vertical = 8.dp)) }
+                accounts.store(state.computer.id)?.let { store -> UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(vertical = Space.s8)) }
             } }
             // Only hidden bots: the Hidden section is the list.
             if (shown.all { roster(it.bots).isEmpty() && it.mismatch == null && hiddenBots(it.bots).isEmpty() }) item("empty") {
@@ -286,7 +286,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     }
     val target = lastOf(confirmDelete)
     val deleting = target?.second
-    ConfirmationDialog("Delete ${deleting?.name ?: "bot"}?", confirmDelete != null, { confirmDelete = null },
+    ConfirmationDialog(fill(tr("Delete {name}?"), "name" to deleting?.name.orEmpty()), confirmDelete != null, { confirmDelete = null },
         message = if (deleting?.kind == "group") "Its bots and their own chats stay." else "Files it changed on your computer stay as they are.") {
         // lastOf keeps the target through the fade-out and the press (dismiss clears confirmDelete first).
         listOfNotNull(target?.let { (id, bot) ->
@@ -314,7 +314,7 @@ private class RosterBlock(private val context: Context, val key: String, private
             extensions = { headingTapped(ComputerHeadingTarget.Extensions, extensions) }.takeIf { state.connection is LinkState.Ready && state.mismatch == null },
             drag = reorder.handle(id), dot = roster(state.bots).highestDot { it.dot },
             reconnect = { headingTapped(ComputerHeadingTarget.Reconnect) { store.reconnect() } }.takeIf { state.canReconnect })
-        state.mismatch?.let { UpdateNeededCard(state, it, store::requestHostUpdate, Modifier.padding(vertical = 8.dp)) }
+        state.mismatch?.let { UpdateNeededCard(state, it, store::requestHostUpdate, Modifier.padding(vertical = Space.s8)) }
     }
 }
 
@@ -400,8 +400,9 @@ private fun LazyListScope.hiddenLines(prefix: String, owners: List<Owner>, open:
  *  which can't be hidden, so Delete is always offered. */
 @Composable private fun HiddenBotRowItem(bot: Bot, state: AppState, store: AppStore, grouped: Boolean, face: RosterFace, actions: RosterActions) {
     val id = state.computer.id
+    val label = spokenName(bot, state, grouped)
     Box(Modifier.fillMaxWidth().contextActions(onClick = { store.openBot(bot.id) }, preview = {
-        Box(Modifier.padding(horizontal = 8.dp)) { BotRow(bot, state, face) }
+        Box(Modifier.padding(horizontal = Space.s8)) { BotRow(bot, state, face) }
     }) {
         listOf(
             MenuItem("Unhide", icon = "eye") {
@@ -409,7 +410,7 @@ private fun LazyListScope.hiddenLines(prefix: String, owners: List<Owner>, open:
                 store.command("updateBot", buildJsonObject { put("id", bot.id); put("hidden", false) }, "roster:" + bot.id)
             },
         ) + sharedItems(bot, id, store, actions) + MenuItem("Delete", icon = "trash", destructive = true) { actions.delete(id, bot) }
-    }.semantics { contentDescription = if (grouped) "${bot.name}, on ${state.hostName}" else bot.name }.graphicsLayer { alpha = 0.5f }) {
+    }.semantics { contentDescription = label }.graphicsLayer { alpha = 0.5f }) {
         BotRow(bot, state, face)
     }
 }
@@ -496,8 +497,10 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
 @Composable private fun BotRowItem(bot: Bot, state: AppState, store: AppStore, drag: ContextDrag?, step: (Int) -> Boolean, sections: List<String>,
     grouped: Boolean, face: RosterFace, actions: RosterActions) {
     val id = state.computer.id
+    val label = spokenName(bot, state, grouped)
+    val translate = translator()
     Box(Modifier.fillMaxWidth().contextActions(onClick = { store.openBot(bot.id) }, reorder = drag, preview = {
-        Box(Modifier.padding(horizontal = 8.dp)) { BotRow(bot, state, face) }
+        Box(Modifier.padding(horizontal = Space.s8)) { BotRow(bot, state, face) }
     }) {
         listOfNotNull(
             MenuItem(if (bot.pinned) "Unpin" else "Pin", icon = if (bot.pinned) "pin.slash" else "pin") {
@@ -508,6 +511,9 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
             MenuItem("Make lead agent", icon = "star") {
                 store.command("setLead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
             }.takeIf { !bot.lead && bot.kind != "group" && state.supportsLeadChoice },
+            MenuItem("Remove as lead agent", icon = "star.slash", detail = "Its routines, like Check in, keep running") {
+                store.command("removeLead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
+            }.takeIf { bot.lead && state.supportsLeadRemoval },
             // The lead stays in the list.
             MenuItem("Hide from list", icon = "eye.slash") {
                 store.command("updateBot", buildJsonObject { put("id", bot.id); put("hidden", true) }, "roster:" + bot.id)
@@ -516,20 +522,23 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
             MenuItem("Delete", icon = "trash", destructive = true) { actions.delete(id, bot) }.takeIf { !bot.lead || state.supportsLeadChoice },
         )
     }.semantics {
-        // With several computers, which one it's on.
-        contentDescription = if (grouped) "${bot.name}, on ${state.hostName}" else bot.name
+        contentDescription = label
         // TalkBack's way to reorder (the drag needs a touch and hold, then a move).
         if (drag != null) customActions = listOf(-1 to "Move up", 1 to "Move down").map { (offset, title) ->
-            CustomAccessibilityAction(title) { step(offset) }
+            CustomAccessibilityAction(translate(title)) { step(offset) }
         }
     }) {
         BotRow(bot, state, face)
     }
 }
 
+/** What TalkBack calls a roster row: its bot, and with several computers ([grouped]) which one it's on. */
+@Composable private fun spokenName(bot: Bot, state: AppState, grouped: Boolean): String =
+    if (grouped) fill(tr("{bot} on {computer}"), "bot" to bot.name, "computer" to state.hostName) else bot.name
+
 /** A roster row's avatar face: with Original picture the agent's picture on every row (a hidden one included; a group's,
  *  its members' agents); otherwise the character, with its agent's logo in the corner while [logos]. */
-private fun rosterFace(bot: Bot, state: AppState, logos: Boolean, style: AgentPortrait): RosterFace {
+@Composable private fun rosterFace(bot: Bot, state: AppState, logos: Boolean, style: AgentPortrait): RosterFace {
     val original = style == AgentPortrait.Original
     if (bot.kind == "group") {
         return if (original) RosterFace.GroupPictures(bot.memberBots(state.bots).map { agentRegistry(state, it.runningAgent) }) else RosterFace.Character
@@ -544,23 +553,23 @@ private fun rosterFace(bot: Bot, state: AppState, logos: Boolean, style: AgentPo
 
 /** One bot: avatar with its needs-you badge and [face], name and day, then the live activity or last message and its chat's dot. */
 @Composable internal fun BotRow(bot: Bot, state: AppState, face: RosterFace = RosterFace.Character) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(vertical = Space.s10), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         AvatarWithStatus(bot, state.bots, 46.dp, face)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     if (bot.pinned) Symbol("pin.fill", size = 13.dp, tint = Palette.tertiary)
                     Text(bot.name, Modifier.weight(1f, fill = false), style = Type.body.semibold, color = Palette.text, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                     if (state.screen?.agentBot == bot.id) Symbol("cursorarrow.motionlines", size = 14.dp, tint = Palette.accent,
                         contentDescription = tr("Using the computer"))
                 }
-                Spacer(Modifier.width(8.dp))
-                if (bot.lastAt > 0) Text(RelativeTime.day(bot.lastAt, yesterday = tr("Yesterday")), style = Type.subheadline,
+                Spacer(Modifier.width(Space.s8))
+                if (bot.lastAt > 0) Text(appFormat().day(bot.lastAt), style = Type.subheadline,
                     color = if (bot.dot != null) Palette.text else Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Box(Modifier.weight(1f)) { Preview(bot, state) }
                 // Its chat's dot, said (iOS `BotRow`).
                 bot.dot?.let { NotificationDotView(it) }
@@ -573,7 +582,7 @@ private fun rosterFace(bot: Bot, state: AppState, logos: Boolean, style: AgentPo
 @Composable private fun Preview(bot: Bot, state: AppState) {
     val line = botLine(bot, translator())
     when {
-        line != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        line != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             val color = if (line.kind == BotLineKind.NeedsYou) Palette.warning else Palette.secondary
             when (line.kind) {
                 BotLineKind.NeedsYou -> ThinkingOrb(ThinkingOrbState.Listening, 16.dp, color)
@@ -582,12 +591,20 @@ private fun rosterFace(bot: Bot, state: AppState, logos: Boolean, style: AgentPo
             }
             Text(line.text, style = Type.subheadline, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        bot.status == "failed" -> Text(messagePreview(bot.lastMessage ?: "Something went wrong"), style = Type.subheadline, color = Palette.danger,
+        bot.status == "failed" -> Text(messagePreview(bot.lastLine() ?: tr("Something went wrong")), style = Type.subheadline, color = Palette.danger,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        else -> Text(messagePreview(bot.lastMessage ?: if (bot.kind == "group") "${bot.members.size} bots"
+        else -> Text(messagePreview(bot.lastLine() ?: if (bot.kind == "group") fill(tr("{count} bots"), "count" to "${bot.members.size}")
             else "${backendName(state, bot.backend)} · ${bot.folderName ?: tr("Own folder")}"),
             style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** The bot's newest message as the list shows it: the user's own says so in the app's language. */
+@Composable private fun Bot.lastLine(): String? = lastLine(translator())
+
+internal fun Bot.lastLine(translate: (String) -> String): String? {
+    val mine = lastMessage?.takeIf { lastMine && it.startsWith("You: ") } ?: return lastMessage
+    return fill(translate("You: {text}"), "text" to mine.removePrefix("You: "))
 }
 
 /** The first non-empty line, without Markdown markers (CodyncKit `MessagePreview`). */
@@ -597,12 +614,12 @@ internal fun messagePreview(text: String): String {
 }
 
 @Composable private fun EmptyRoster(canCreate: Boolean, hasComputer: Boolean, create: () -> Unit, showComputers: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = Space.s40), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.s14)) {
         CharacterAvatar("cloud", "green", 72.dp)
-        Text("No bots yet", style = Type.title3.semibold, color = Palette.text)
-        Text(if (hasComputer) "Create a bot for each kind of work — a reviewer, a fixer, a docs writer — and point it at a project."
-            else "Ask one of your account's computers for access, or pair one with its code.",
+        Text(tr("No bots yet"), style = Type.title3.semibold, color = Palette.text)
+        Text(tr(if (hasComputer) "Create a bot for each kind of work — a reviewer, a fixer, a docs writer — and point it at a project."
+            else "Ask one of your account's computers for access, or pair one with its code."),
             style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
         if (canCreate) PrimaryButton("Create your first bot", action = create)
         else if (!hasComputer) PrimaryButton("Computers", action = showComputers)
@@ -612,11 +629,12 @@ internal fun messagePreview(text: String): String {
 /** The account capsule: who's signed in, opening the account sheet. */
 @Composable internal fun AccountSwitcherButton(state: AccountContext, open: () -> Unit) {
     val (source, pressed) = rememberPress()
-    val email = state.account.current?.email
+    val account = state.account.current?.title ?: tr("Local pairing")
+    val label = tr("Switch account")
     Row(Modifier.height(44.dp).glass(Capsule(), pressed = pressed)
         .clickable(source, null, role = Role.Button, onClick = open)
-        .semantics { contentDescription = "Switch account"; stateDescription = email ?: "Local pairing" }
-        .padding(start = 7.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        .semantics { contentDescription = label; stateDescription = account }
+        .padding(start = Space.s8, end = Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         AccountAvatar(state, 30.dp)
         Symbol("chevron.down", size = 21.dp, tint = Palette.secondary)
     }
@@ -627,12 +645,20 @@ internal fun messagePreview(text: String): String {
         listOf(MenuItem("New bot", icon = "plus", action = newBot),
             MenuItem("New group chat", icon = "person.2", enabled = groupEnabled, action = newGroup))
     }, Modifier.size(44.dp).glass(Capsule()), enabled = enabled, label = "New") {
-        Symbol("plus", size = 30.dp, tint = Palette.text.copy(alpha = if (enabled) 1f else 0.35f))
+        Symbol("plus", Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.35f }, size = 30.dp, tint = Palette.text)
     }
 }
 
-internal fun backendName(state: AppState, id: String): String =
-    state.hello?.get("backends")?.let { it as? kotlinx.serialization.json.JsonArray }
-        ?.firstOrNull { (it as? kotlinx.serialization.json.JsonObject)?.get("id") == JsonPrimitive(id) }
-        ?.let { ((it as kotlinx.serialization.json.JsonObject)["name"] as? JsonPrimitive)?.content }
-        ?: when (id) { "claude" -> "Claude Code"; "codex" -> "Codex"; "opencode" -> "OpenCode"; "grok" -> "Grok Build"; "gemini" -> "Gemini CLI"; else -> "Custom agent" }
+/** An agent's name: the one the computer gives it, else its product's. */
+@Composable internal fun backendName(state: AppState, id: String): String = backendNamer(state)(id)
+
+/** [backendName] as a function, for code outside composition. */
+@Composable internal fun backendNamer(state: AppState): (String) -> String {
+    val custom = tr("Custom agent")
+    return { id ->
+        state.hello?.get("backends")?.let { it as? kotlinx.serialization.json.JsonArray }
+            ?.firstOrNull { (it as? kotlinx.serialization.json.JsonObject)?.get("id") == JsonPrimitive(id) }
+            ?.let { ((it as kotlinx.serialization.json.JsonObject)["name"] as? JsonPrimitive)?.content }
+            ?: when (id) { "claude" -> "Claude Code"; "codex" -> "Codex"; "opencode" -> "OpenCode"; "grok" -> "Grok Build"; "gemini" -> "Gemini CLI"; else -> custom }
+    }
+}

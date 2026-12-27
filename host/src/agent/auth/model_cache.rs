@@ -1,13 +1,14 @@
 //! The model lists this computer read, kept per agent and login profile (`kv` `models.<backend>/<profile>`): reading
 //! one starts the agent and switches it to each model (seconds), so a model panel opens on the kept one at once.
 
-use super::models::models;
+use super::models::{TimedOut, models};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
+use crate::market::vault;
 use crate::store::{Store, now_ms};
 use anyhow::Result;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -79,23 +80,53 @@ async fn fetch(
 ) -> Result<Value> {
     let read_and_keep = async {
         let started = Instant::now();
-        let answer = read(hub.clone(), backend.to_owned(), login_profile.map(str::to_owned)).await;
+        let mut answer = read(hub.clone(), backend.to_owned(), login_profile.map(str::to_owned)).await;
+        if let (Ok(list), Some(kept)) = (&mut answer, Kept::read(&hub.store, backend, login_profile)) {
+            fill_unread(list, &kept.list);
+        }
         keep(hub, backend, login_profile, &answer);
         let properties = json!({
             "agent": backend,
             "outcome": match &answer {
+                // Handled: too many models to read each one's settings in time.
+                Ok(list) if list["settingsUnread"].is_u64() => "partial",
                 Ok(_) => "loaded",
                 // Handled: the agent isn't installed, so it wasn't started.
                 Err(error) if error.is::<super::NotDownloaded>() => "not_installed",
+                Err(error) if error.is::<TimedOut>() => "timed_out",
+                // The agent's saved keys are in a vault the credential store kept shut, or nothing opened (#1370).
+                Err(error) if error.is::<vault::Locked>() => "vault_locked",
                 Err(_) => "failed",
             },
             "background": background,
             "seconds": started.elapsed().as_secs(),
+            "providers": answer.as_ref().map_or(0, codync_agent::acp::models::provider_count),
         });
         analytics::capture(hub, Event::ModelListFetched, properties.as_object().cloned().unwrap_or_default());
         answer
     };
     Box::pin(hub.model_lists.get(backend, login_profile, Box::pin(read_and_keep))).await
+}
+
+/// Gives the models whose settings weren't read in time this time the ones `kept` has: one slow read doesn't take
+/// away what an earlier one found.
+fn fill_unread(list: &mut Value, kept: &Value) {
+    let known: HashMap<&str, &Value> = kept["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["options"].as_array().is_some_and(|options| !options.is_empty()))
+        .filter_map(|m| Some((m["id"].as_str()?, &m["options"])))
+        .collect();
+    for model in list["models"].as_array_mut().into_iter().flatten().filter(|m| m["optionsUnread"] == true) {
+        let Some(options) = model["id"].as_str().and_then(|id| known.get(id)) else { continue };
+        let options = (*options).clone();
+        if let Some(model) = model.as_object_mut() {
+            model.insert("options".into(), options);
+            model.remove("optionsError");
+            model.remove("optionsUnread");
+        }
+    }
 }
 
 /// Keeps a list just read, and sends it to open model panels when it differs from the kept one.
@@ -114,7 +145,8 @@ fn keep(hub: &Hub, backend: &str, login_profile: Option<&str>, answer: &Result<V
 }
 
 /// Reads the lists of the logins the bots run on, when they aren't kept or are old, one at a time a little after the host
-/// starts: the first model panel on a computer opens with its list.
+/// starts: the first model panel on a computer opens with its list. One with saved keys is read only once something
+/// opened the vault ([`vault::is_open`]); until then its list is read as a panel asks for it.
 pub async fn warm(hub: Arc<Hub>) {
     if codync_agent::backends::agent_checks_off() {
         return;
@@ -133,10 +165,17 @@ pub async fn warm(hub: Arc<Hub>) {
         })
         .collect();
     for (backend, profile) in logins {
-        if !Kept::read(&hub.store, &backend, profile.as_deref()).is_some_and(|kept| kept.is_fresh()) {
+        let fresh = Kept::read(&hub.store, &backend, profile.as_deref()).is_some_and(|kept| kept.is_fresh());
+        if !fresh && !waits_for_vault(&hub.store, &backend, profile.as_deref()) {
             let _ = fetch(&hub, &backend, profile.as_deref(), true, read_agent).await;
         }
     }
+}
+
+/// Whether reading this login's list now would open the vault, which only something the user does may.
+fn waits_for_vault(store: &Store, backend: &str, login_profile: Option<&str>) -> bool {
+    // One that can't tell is read, and says why it couldn't be.
+    !vault::is_open(store) && super::launch_reads_vault(store, backend, login_profile).unwrap_or(false)
 }
 
 /// A login was just signed in (maybe to another account or plan): its kept list answers once more and is read again.
@@ -199,6 +238,7 @@ impl Kept {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LockExt;
     use tokio::sync::broadcast::error::TryRecvError;
 
     /// Answers `test.answer` (none: signed out) and counts its reads in `test.reads`.
@@ -234,6 +274,18 @@ mod tests {
         answer(hub, "claude", None, wanted, stand_in).await
     }
 
+    /// The read at start is nobody's ask, so it brings up no keychain prompt.
+    #[test]
+    fn a_login_with_saved_keys_waits_at_start_until_something_opens_the_vault() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("memory store");
+        *store.secret_key.locked() = Some(zeroize::Zeroizing::new(vec![7; 32]));
+        vault::write(&store, "agent-env:codex", r#"{"HTTPS_PROXY":"http://proxy"}"#).expect("saved");
+        assert!(!waits_for_vault(&store, "codex", None), "it is open");
+        *store.secret_key.locked() = None;
+        assert!(waits_for_vault(&store, "codex", None));
+        assert!(!waits_for_vault(&store, "claude", None), "it has nothing in the vault");
+    }
+
     #[test]
     fn a_kept_list_reads_back_and_junk_does_not() {
         let store = Store::open(std::path::Path::new(":memory:")).expect("memory store");
@@ -245,6 +297,23 @@ mod tests {
             assert!(Kept::read(&store, "claude", None).is_none(), "{junk}");
         }
         assert_ne!(key("gemini", Some("pro-7")), key("gemini", None));
+    }
+
+    #[test]
+    fn a_slow_read_keeps_the_settings_an_earlier_one_found() {
+        let effort = json!([{"id": "effort"}]);
+        let kept = json!({"models": [{"id": "a", "options": effort}, {"id": "b", "options": effort},
+            {"id": "c", "options": effort}]});
+        let mut list = json!({"settingsUnread": 3, "models": [
+            {"id": "a", "options": []},
+            {"id": "b", "options": [], "optionsUnread": true, "optionsError": "took too long"},
+            {"id": "c", "options": [], "optionsUnread": true},
+            {"id": "new", "options": [], "optionsUnread": true, "optionsError": "took too long"}]});
+        fill_unread(&mut list, &kept);
+        assert_eq!(list["models"][0]["options"], json!([]), "read: it has none now");
+        assert_eq!(list["models"][1], json!({"id": "b", "options": effort}));
+        assert_eq!(list["models"][2], json!({"id": "c", "options": effort}), "no model read this time had settings");
+        assert_eq!(list["models"][3]["optionsError"], "took too long", "never read");
     }
 
     #[tokio::test]

@@ -12,7 +12,7 @@ way open with a sentence or two, read aloud like any reply and part of the call 
 
 ## On-device voice
 
-- `apps/ios/Kit/Sources/CodyncUI/Call/` (iPhone) and `apps/desktop/src/renderer/views/call/` (desktop): `CallView` (the call bar) over a `VoiceEngine`; `OnDeviceEngine` is the default audio loop. On the Mac the desktop app runs speech recognition in `codync-speech` (`apps/desktop/native/speech-macos/`, driven by `apps/desktop/src/main/speech.ts`).
+- `apps/ios/Kit/Sources/CodyncUI/Call/` (iPhone) and `apps/desktop/src/renderer/views/call/` (desktop): `CallView` (the call bar) over a `VoiceEngine`; `OnDeviceEngine` is the default audio loop. Both hear with Apple's recognizers, on the Mac in a helper: [on-device speech](on-device-speech.md).
 - Android: `CallBar` (`apps/android/app/.../VoiceControls.kt`) over the same `VoiceEngine` set, ported into `apps/android/core` (`VoiceEngine.kt`, `CloudSpeechEngine.kt`, `GeminiLiveEngine.kt`, `OpenAIRealtimeEngine.kt`, `Calls.kt`) with the phone's audio in the app (`VoiceAudioPorts.kt`, `WebRtcPeer.kt`). On device is `VoiceSession` (`LocalVoiceAudio.kt`): the call's language (Voice chat settings → Language, the phone's by default) is heard by Android's on-device recognizer on Android 13+, fed the call's own microphone (`PlatformSpeech.kt`; Android asks before downloading a language), with the bundled Vosk model for English where Android has none; each reply is read by an installed offline voice for the language it's written in, and a reply with no installed voice stays in chat with a notice; `VoiceService` (a microphone foreground service) holds audio focus and the Bluetooth/wired route for the call. Settings keys match the iPhone's (`callEngine`, `callMode.<provider>`, …).
 - UI follows Grok Bot: a floating capsule over the top of the chat (`ChatView` overlay), and the
   chat stays readable and usable underneath. Left to right: the bot's avatar (pulses while
@@ -28,21 +28,23 @@ way open with a sentence or two, read aloud like any reply and part of the call 
 - Desktop: the capsule sits 16 CSS pixels below the window top and explicitly excludes itself
   from Electron's window-drag region so the gear, mute and end buttons receive mouse clicks.
   The iPhone places its capsule below native navigation; the terminal has no call controls.
-- Speech → text with `SFSpeechRecognizer` (on-device when the language supports it) in the language
-  picked under Voice chat → Language (`callLanguage`; empty follows the system's first language the
-  recognizer has, from `Locale.preferredLanguages`; `SFSpeechRecognizer()` only when none is, since its
-  `Locale.current` is English in the app, whose only bundle localization is English, #321). A pause ends an
-  utterance and sends it as the call's message (`BotStore.send` with the call's id), so it takes the normal
-  path: queued while the bot works, folded into its next turn. It and the bot's replies show in the call's
-  conversation, not in the chat (below).
+- Speech → text with Apple's recognizers ([on-device speech](on-device-speech.md)) in the language
+  picked under Voice chat → Language (`callLanguage`; empty follows the system's first language a
+  recognizer has, from `Locale.preferredLanguages`; `Locale.current` comes last, since it is English in the
+  app, whose only bundle localization is English, #321). The first call in a language waits for its speech
+  model: the bar says how much of it is here ("Getting English (United States) speech ready… 42%"), and
+  hanging up stops the download. A pause ends an utterance and sends it as the call's message
+  (`BotStore.send` with the call's id), so it takes the normal path: queued while the bot works, folded into
+  its next turn. It and the bot's replies show in the call's conversation, not in the chat (below).
 - Each new final reply (`data.final`) is read aloud with `AVSpeechSynthesizer` in the reply's own
   language; markdown and code blocks are dropped (`SpokenText`). The mic pauses while it speaks.
   An approval request is announced, answered in the chat.
 - Gear: voice engine (below), and for On device the pause length before sending (1 / 1.5 / 2.5 s) and reading speed; kept on the phone.
 - Ending the call calls `endCall` (older apps `logCall`); the call's line is described below.
 - The host receives recognized text; the Cloudflare transport sees encrypted channel frames.
-  Codync does not forward microphone audio to the host. Speech recognition may use Apple services
-  when on-device recognition is unavailable. `UIBackgroundModes: audio` permits
+  Codync does not forward microphone audio to the host. The iPhone, and a Mac with Apple silicon from
+  macOS 26, recognize all of it on the device; before macOS 26 or on a Mac with Intel, Apple's servers may
+  hear a language the Mac can't recognize itself. `UIBackgroundModes: audio` permits
   background microphone capture and speech playback during an active call.
 - While a call is listening or speaking, it retains the computer's transport across
   foreground/background transitions. Ending or failing the last call releases that
@@ -55,31 +57,25 @@ way open with a sentence or two, read aloud like any reply and part of the call 
 
 The composer's mic (beside send / call, as in Grok Bot) types what you say into the box with the
 same on-device recognizer and the call's language setting; nothing is sent until you send it.
-Words appear as they're recognized, after what's already typed. On-device `SFSpeechRecognizer`
-(iOS 18+, macOS 15+) starts its transcript over after a pause of a second or two without a final
-result; `SpeechSegments` (iOS `Call/OnDeviceSpeech.swift`, desktop `views/chat/speech-segments.ts`,
-used by dictation and the on-device call) keeps each segment and puts the next after it. A segment
-ends on a final result or on recognition metadata on a result that isn't final (the desktop speech
-helper sends it as `ends`); without either, a result a second or more after the last one starts a
-new segment unless it begins with at least half of the last one (ignoring case and punctuation),
-and quicker results are revisions. Android's `SpeechRecognizer` ends at the pause with `onResults`,
-so it needs none of this. While it listens the mic becomes
-a recording pill (stop, the time, dots that follow your voice), on the iPhone and the desktop, and
-a call takes the microphone from it. On the desktop, dictation ends only on the pill's stop (or the
-shortcut's tap), which waits for the last words, on an error (shown in the window), or when another
-window takes the speech helper; it doesn't stop on a pause. On the iPhone the pill's stop keeps what
-was recognized so far. The desktop island's message field has the same mic and pill.
+Words appear as they're recognized, after what's already typed, through any pause. The first dictation in a
+language waits for its speech model ([speech models](on-device-speech/models.md)): the bar
+says how much of it is here and its X stops the download. Android's `SpeechRecognizer` ends at a pause with
+`onResults`. While it listens, the [dictation bar](voice-call/dictation-bar.md) takes the row's place on every client, and
+a call takes the microphone from it. On the iPhone and the desktop, dictation ends only on the bar's stop or send (or the
+shortcut's tap), which wait for the last words, on its X, on an error, or when something else takes the microphone:
+another window on the desktop, a phone call or Siri on the iPhone. The desktop island's message field has
+the same mic and bar.
 
 A `chevron.up` beside the composer's mic picks dictation's engine, kept on the device apart from the
 call engine (`dictationEngine`): **On device** (the above), or **OpenAI** / **Gemini** on the user's
 own key. With a provider, the mic first checks that the computer holds its key (`voiceStatus`; no key
 opens Voice chat settings before anything is recorded), then records; nothing is typed while recording.
-On the desktop the pill (and its time) appears with the first sound the open microphone delivers, so
+On the desktop the bar appears with the first sound the open microphone delivers, so
 nothing said while it shows is lost. **Limit:** on the iPhone and Android it appears as soon as the
 microphone is open, so with one slow to deliver sound the words said before its first sound are lost.
 On every client a first sound 500 ms or more after the microphone opened sends `dictation_sound_late`
 ([events](../reference/analytics-events.md)). The
-pill's stop turns the pill into "Transcribing…" and the whole recording goes through
+bar's stop turns the bar into "Transcribing…" and the whole recording goes through
 `voiceTranscribe` with the call settings' speech-to-text model; the text lands after what's in the
 box when it arrives (typing goes on while it records). The recording goes in 20 s pieces (one
 channel message each on the iPhone; under the host's 2 MB request body on the desktop), three at a
@@ -87,8 +83,8 @@ time, joined in order; a tail under half a second stays with the piece before, a
 that fails fails the dictation. Under half a second of audio in all is dropped. Send while dictating
 with a provider finishes it first (`finish` with a completion on every client) and sends the typed
 and dictated text as one message once the transcript is in; a failed transcription sends nothing and
-leaves the box. (On device, the desktop's Send waits for the helper's last words; the phones send
-what was recognized so far, as the pill's stop does.)
+leaves the box. (On device, Send waits for the last words on the desktop and the iPhone; Android sends
+what was recognized so far, as its bar's stop does.)
 Starting a call or switching chats drops a dictation still recording or transcribing. The
 recording's length counts toward the provider's minutes this month. The island's mic stays
 on-device (its window doesn't reach the host).
@@ -96,21 +92,18 @@ on-device (its window doesn't reach the host).
 - Desktop (`views/chat/dictation.ts`, the model, tested with a stub platform; the helper,
   microphone and host wired in `dictation-platform.ts`; pieces in `dictation-pieces.ts`; menu in
   `DictationEngineMenu.tsx`): on-device speech is the speech helper, macOS only. Linux and Windows
-  show the mic too, for a provider; **On device** is hidden and old dictation selections use OpenAI. An unpackaged `npm run dev` can't use the helper: macOS stops it because the dev
-  Electron has no speech usage description, so test it in a packaged build (`dist:mac:dev`), like
-  calls.
+  show the mic too, for a provider; **On device** is hidden and old dictation selections use OpenAI. When an
+  unpackaged `npm run dev` has it: [checking on-device speech](on-device-speech/checking.md).
 - Desktop: the speech helper serves one window at a time. When another window starts it (the
   island while the chat window dictates or calls, or the other way round), `main/speech.ts` tells
   the window that lost it (`stopped`) and ignores that window's stop.
-- iPhone (`Chat/Dictation.swift`, pill in `Chat/RecordingPill.swift`, menu in
-  `Chat/DictationEngineMenu.swift`, dots shared with the call bar in `LevelDots.swift`):
-  `SFSpeechRecognizer` on device, set up as the call sets it up (`Call/OnDeviceSpeech.swift`). Why it couldn't
-  start or stopped early shows in the *Couldn't dictate* dialog: a denied permission, no microphone route (some
-  simulators), no recognizer for the language, a recognizer error ("Couldn't hear you. Check the microphone and
-  Speech Recognition in Settings."), and a provider's errors (no key, no connection). A pause with nothing said ends
-  it without a dialog, as on Android.
-- Android (`Dictation.kt`, pill and engine menu in `DictationControls.kt`, dots shared with the call
-  bar): Android's on-device recognizer (Android 12+) in the call's language. Where the phone has none,
+- iPhone (`Chat/Dictation.swift`, bar in `Chat/DictationBar.swift`, menu in
+  `Chat/DictationEngineMenu.swift`): on device it hears as the
+  call does (`Call/OnDeviceSpeech.swift`). Why it couldn't start or stopped early shows in the *Couldn't dictate*
+  dialog, with the words so far kept: a denied permission, no microphone route (some simulators), a speech model that
+  can't be downloaded, no recognizer for the language, recognition that keeps stopping, and a provider's errors (no
+  key, no connection).
+- Android (`Dictation.kt`, bar and engine menu in `DictationControls.kt`): Android's on-device recognizer (Android 12+) in the call's language. Where the phone has none,
   or it lacks the language, the phone's own recognizer listens instead, and that one may send the
   audio to its provider (Google on most phones). A provider records through `AndroidMic`; the key
   check, microphone and transcription sit behind `DictationService`, so `DictationTest` runs on the JVM.
@@ -126,7 +119,7 @@ while the island is on, else into the chat window's composer (when no chat is op
 no computer has one).
 One more tap stops it and sends what was said once the last words are in, or, with *Tap again to:
 Stop without sending* (`voiceShortcutTap`, a renderer pref), only stops it and leaves the words in the
-field; the pill's stop always leaves them unsent, and an error leaves nothing for the tap to send.
+field; the bar's stop always leaves them unsent, and an error leaves nothing for the tap to send.
 Double-tapping to stop counts as that one tap, not a new start. While a call is on (any engine),
 the shortcut does nothing: the call has the microphone.
 
@@ -141,7 +134,8 @@ the shortcut does nothing: the call has the microphone.
 - The renderer side is `Dictation.shortcutKey` (`views/chat/dictation.ts`), shared by the
   composer and the island's model; `VoiceKeyRouter` (`shared/voice-shortcut.ts`) decides whether
   a tap starts, sends or does nothing. The chat window queues taps for its composer in
-  `views/chat/voice-shortcut-keys.ts`.
+  `views/chat/voice-shortcut-keys.ts`, where a double tap also opens an
+  [artifact's folded box](artifacts/viewer.md#message-button-and-box).
 - macOS only: Windows and Linux have no ⌘ or on-device speech, and a modifier-only shortcut
   there would need a native keyboard hook. The iPhone, Android and the terminal UI have no global
   keyboard shortcut.
@@ -166,8 +160,9 @@ The 2.2.1 (22) review requested a screen recording on a **physical device** for
 Guideline 2.5.4. Record these steps using a connected computer and a bot:
 
 1. Open its conversation and tap the waveform button with an empty composer.
-2. Allow microphone and Speech Recognition access. Speak a short request and
-   show the recognized message and the bot's spoken reply.
+2. Allow microphone access and wait for the language's speech model, the first
+   time. Speak a short request and show the recognized message and the bot's
+   spoken reply.
 3. While a long reply is being read, return to the Home Screen. Keep recording
    long enough to demonstrate audible playback continuing in the background.
 4. Return to Codync and end the call.
@@ -191,7 +186,8 @@ bring their own provider key; Codync never pays for or resells minutes.
 ### Engines
 
 The gear's first section is **Voice engine**. Each client remembers what the running engine was built from
-(engine, mode, models, voice; On device: its language; `engineChoice`). When the voice settings close and that
+(engine, mode, models, voice; On device: its language, on the desktop also the pause, which the speech helper is
+started with; `engineChoice`). When the voice settings close and that
 differs, the call ends that engine and starts the new one without hanging up: same call, one "Voice chat" line
 at the end, cloud minutes counted up to the switch, mute kept, a fallback notice cleared. A call that fell back
 to On device tries the picked cloud engine again the same way. Desktop and Android check whenever a voice
@@ -276,7 +272,8 @@ in the system browser. Metadata may be absent; clients do not invent citations o
 **Default models follow the provider.** Nothing pins a model version: once a day (and whenever a
 key is saved or the model list is opened) the host reads each keyed provider's model list and
 keeps its newest model per mode (`voice::newest`, stored as `voice-defaults.<provider>`), and
-`voiceStatus` / `voiceModels` report them as `defaults`. OpenAI's list is dated, so its newest
+`voiceStatus` / `voiceModels` report them as `defaults`. A closed vault (as
+after a start) skips the daily read. OpenAI's list is dated, so its newest
 generation wins, full models over `mini`; Gemini's names carry the version, plain names over
 `-lite` / variants; dated snapshots and previews never become defaults. Clients remember the
 last `defaults` they saw (`callDefaults.<provider>`) and refresh them at every call. The ids
@@ -297,7 +294,7 @@ the provider shows its speech-to-text picker too. When dictation's engine is a p
 engine isn't, that provider gets its own section below with just the key and speech-to-text picker
 ("For dictation in the message box."), so its key can be added without switching the call engine; its **Test** lists the key's models instead of minting a call credential. The model list comes from the provider through the computer (`voiceModels`: OpenAI `GET /v1/models`
 ids sorted into realtime, transcribe and tts models; Gemini `GET v1beta/models` by
-`bidiGenerateContent` / `generateContent` and name; translation and diarization models left out), fetched after a successful test and each time the form opens. The call bar
+`bidiGenerateContent` / `generateContent` and name (`gemini-live-1`, listed without methods, by name; not `gemini-live-duplex-1`: calls don't use its API); no translation or diarization models), fetched after a successful test and each time the form opens. The call bar
 shows the provider's name next to the dots whenever audio leaves the device.
 
 ### Where the key lives
@@ -317,6 +314,13 @@ shows the provider's name next to the dots whenever audio leaves the device.
   `voiceSession {provider, model, voice}` → `{credential}`, `voiceModels {provider}` → `{models,
   transcribe, speech}`, `voiceTranscribe {provider, model, audio}` (base64 16 kHz WAV) → `{text}`,
   `voiceSpeak {provider, model, voice, text}` → `{audio, format}`.
+- **Time limits.** The host gives the provider 15 s to answer, OpenAI transcription included (a server of the user's
+  own too); Gemini transcription gets 55 s, just under the 60 s every app waits for it, and text to speech 60 s (the
+  apps wait 90 s). A provider
+  that answers 503 or 429 is asked up to twice more, after 1 s and 2 s or its `Retry-After`, all within that time;
+  one that asks for more than 5 s, or leaves less than a third of the time, fails at once. So a used-up quota (429)
+  shows its error about 3 s late. A request that fails reports `voice_request_failed`
+  ([analytics events](../reference/analytics-events.md)).
 - The long-lived key is used for minting a short-lived credential at call start (OpenAI
   `POST /v1/realtime/client_secrets`, 10 minutes; Gemini `POST v1alpha/auth_tokens`, one use) and
   listing models. The client's audio session only ever sees that credential.
@@ -409,7 +413,8 @@ carries audio and talks to these methods:
   first, each said once per change, within the same 15 s), the "still working" names the task when only the box
   works, and an approval or choice card a thread raised in the chat names its task (`Mika needs the user's approval
   for "Fix login" in the background: …`); a thread's choice card adds that it takes a press in the chat or a message in its
-  thread, since what the user says on the call goes to the bot in the chat. `bot_status` names the task with a pending approval (`approval.work`). It sends each as a `call` event `{call, owner, kind: reply | notice | progress, text, seq}`, worded for the
+  thread, since what the user says on the call goes to the bot in the chat. `bot_status` names the task with a pending approval (`approval.work`). It sends each as a `call` event `{call, owner, kind: reply | notice | progress, text, activity?, seq}` (`activity`: a
+  progress line without the name, for the Live Activity and Android's notification), worded for the
   call's mode as `startCall` last gave it: a realtime voice gets replies shortened for speech, approvals with their
   options ("Mika needs the user's approval: … (options: …)") and progress; an on-device or speech-to-text call gets
   replies as written (its engine shortens them), approvals for the listener ("Mika needs your approval in the chat:
@@ -454,18 +459,20 @@ carries audio and talks to these methods:
   and pick up again when it ends with `shouldResume`; otherwise the bar says "Audio paused by another app. Tap to
   resume." (as Android does). Route changes (AirPods) restart the iPhone's audio engine (`AVAudioEngineConfigurationChange`);
   the desktop restarts the microphone (and moves OpenAI's track) on `devicechange`. The desktop's on-device engine
-  uses the speech helper's own microphone and isn't restarted.
-- On-device recognition that stops with an error mid-call sends what was heard and listens again. The iPhone
-  (`OnDeviceEngine`, counted by `RecognitionFailures`) and Android (`VoiceSession`) fail the call with the error
-  (iPhone: "Couldn't hear you. Check the microphone and Speech Recognition in Settings.", `provider`) after three in
-  a row that each failed within 2 s of listening (no speech assets, Siri and Dictation off); words heard, or a
-  recognition that ran longer, start the count over. The desktop's on-device engine fails when the speech helper gives
-  up again within 1 s of its last restart.
+  uses the speech helper's own microphone: the helper goes on with the new one by itself and keeps the words
+  (`Microphone.mac`), and with none left the call fails (`microphone`).
+- On-device recognition that stops with an error mid-call starts again: the iPhone and the desktop keep the words
+  before it, Android sends them. After three in a row that each failed within 2 s of listening the call fails
+  (`provider`; "Speech recognition stopped working. Try again, or pick OpenAI or Gemini for voice."); words heard, or a
+  recognition that ran longer, start the count over (`RecognitionFailures` in `apps/speech-apple`, Android's
+  `VoiceSession`). A desktop call whose speech helper another window took (dictation in the island) takes it back, and
+  fails when that happens again within a second.
 - After the voice's turn, playback that reports no progress for 4 s returns the call to listening, so a stuck player
   (#214) can't hold the bot's replies back (`onStall`, counted as stuck `speaking`).
 - Each engine of a call sends one `voice_call_quality` when it's replaced or the call ends: milliseconds until ready,
   reconnects, the first phase stuck too long (connecting or reconnecting over 20 s, or the stalled player), and why
-  it failed (`microphone`, `connection`, `provider`).
+  it failed (`microphone`, `connection`, `provider`). An on-device call's speech model download counts neither in the
+  time until ready nor as stuck (`CallQuality.downloading`): it sends its own `speech_model_download`.
 - Tests replay recorded provider streams through the engines with a scripted socket, microphone and speaker: kit
   `CallRecoveryTests`, desktop `call-recovery.test.ts`, Android `VoiceEnginesTest` (Gemini over MockWebServer, OpenAI
   over a fake peer).

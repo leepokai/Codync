@@ -34,6 +34,8 @@ pub fn word(status: WorkStatus) -> &'static str {
 pub enum Source {
     /// A run of one of the bot's routines.
     Routine,
+    /// Another bot asked for it, on a host before 2.63.0 (a later one makes no task of a request).
+    Request,
 }
 
 /// How a thread is approved (its row's `permissions`): the mode it works in on the agent and login it runs on (its
@@ -82,6 +84,8 @@ pub struct WorkTask {
     pub wait_agent: Option<String>,
     /// It gave way to another task once, and starts again from its brief.
     pub cut_in: bool,
+    /// How often something was said about it since it was handed out.
+    pub later: usize,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
     /// What its thread reported, or why it failed.
@@ -234,16 +238,23 @@ impl ThreadFallback {
     }
 }
 
+/// A task's folder on another computer (`remote`), when it names one.
+fn remote_folder(v: &Value) -> Option<Folder> {
+    let remote = crate::remote_work::folder::RemoteFolder::deserialize(v).ok()?;
+    (!remote.computer.is_empty() && !remote.path.is_empty()).then(|| Folder::Remote(remote.named()))
+}
+
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
-/// runs there.
+/// runs there. Work its agent gives no name has the host's words for one.
 fn background(v: &Value) -> Option<(String, i64)> {
     let tasks: Vec<&Value> = v.as_array()?.iter().filter(|t| t["id"].is_string()).collect();
     let first = tasks.first()?;
     let words = |key: &str, t: &Value| t[key].as_str().filter(|w| !w.is_empty()).map(str::to_owned);
+    let name = |t: &Value| words("name", t).map(|name| tr(&name).into_owned());
     let text = if let [one] = tasks.as_slice() {
-        [words("name", one), words("activity", one)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+        [name(one), words("activity", one)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
     } else {
-        tasks.iter().filter_map(|t| words("name", t)).collect::<Vec<_>>().join(", ")
+        tasks.iter().filter_map(|t| name(t)).collect::<Vec<_>>().join(", ")
     };
     Some((text, first["startedAt"].as_i64().unwrap_or_default()))
 }
@@ -254,6 +265,8 @@ pub enum Folder {
     /// The folder Codync made for a thread without a bot (`ownFolder`): shown as "Own folder", not its id.
     Own,
     Path(String),
+    /// A folder on another computer (the task's `remote`), as everything names it: `vps:/srv/app`.
+    Remote(String),
 }
 
 impl WorkTask {
@@ -269,18 +282,22 @@ impl WorkTask {
             wait: Wait::deserialize(&v["wait"]).ok(),
             wait_agent: v["wait"]["agent"].as_str().filter(|a| !a.is_empty()).map(str::to_owned),
             cut_in: v["cutIn"] == true,
+            later: v["later"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or_default(),
             started_at: v["startedAt"].as_i64(),
             ended_at: v["endedAt"].as_i64(),
             result: text("result"),
             source: match v["source"]["kind"].as_str() {
                 Some("routine") => Some(Source::Routine),
+                Some("request") => Some(Source::Request),
                 _ => None,
             },
             branch: v["worktree"]["branch"].as_str().filter(|b| !b.is_empty()).map(str::to_owned),
-            folder: v["folder"]
-                .as_str()
-                .filter(|f| !f.is_empty())
-                .map(|f| if v["ownFolder"] == true { Folder::Own } else { Folder::Path(f.to_owned()) }),
+            folder: remote_folder(&v["remote"]).or_else(|| {
+                v["folder"]
+                    .as_str()
+                    .filter(|f| !f.is_empty())
+                    .map(|f| if v["ownFolder"] == true { Folder::Own } else { Folder::Path(f.to_owned()) })
+            }),
             talk: v["talk"] == true,
             talk_files: v["talkFiles"] == true,
             seat: v["seat"].as_bool(),
@@ -376,7 +393,7 @@ impl WorkTask {
                 None if !self.activity.is_empty() => tr(&self.activity).into_owned(),
                 None => tr(word(WorkStatus::Working)).into_owned(),
             },
-            WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
+            WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => tr(&self.result).into_owned(),
             WorkStatus::Done if self.plan_open => tr(PLAN_OPEN_LINE).into_owned(),
             status => tr(word(status)).into_owned(),
         }
@@ -395,7 +412,18 @@ impl WorkTask {
     /// Try again is offered on a task that failed or was stopped, unless another bot asked for it: that bot has
     /// its answer already. A routine's task runs the routine again.
     pub fn can_retry(&self) -> bool {
-        matches!(self.status, WorkStatus::Failed | WorkStatus::Stopped)
+        matches!(self.status, WorkStatus::Failed | WorkStatus::Stopped) && self.source != Some(Source::Request)
+    }
+
+    /// The user may rename it (`renameWork`): any thread but another bot's request, whose owner named it. A routine's
+    /// run only where the host's routine runs take messages (`hello.routineRunsTalk`): an older host refuses to rename
+    /// one.
+    pub fn can_rename(&self, routine_runs_talk: bool) -> bool {
+        match self.source {
+            Some(Source::Routine) => routine_runs_talk,
+            Some(Source::Request) => false,
+            None => true,
+        }
     }
 
     /// A thread has it and it may give way to a task that cuts in: only work the bot added that holds a seat. A
@@ -603,6 +631,15 @@ impl Background {
     }
 }
 
+/// The choice card a thread waits on: its task's card (`card`) among what it put in its bot's chat (`shared`), else the
+/// latest of its own transcript's (`own`, a plan thread's), while it is pending; a card taken back or answered is none
+/// (the desktop's `waitingCard`). The agent goes on after `request_decision`, so its page draws it last.
+pub fn waiting_card<'a>(own: &[&'a Entry], shared: &[&'a Entry], card: Option<&str>) -> Option<&'a Entry> {
+    let waits = |e: &&Entry| e.kind == Kind::Decision && e.pending() && e.data["removed"] != true;
+    card.and_then(|id| shared.iter().copied().find(|e| e.id == id && waits(e)))
+        .or_else(|| own.iter().copied().rfind(waits))
+}
+
 /// Whether the chat entry `e`, which a thread put in its bot's chat, is one its thread's page shows (`App::shared`): a
 /// card, answered or not, its agent's sign-in card, a file, a voice note, an artifact.
 pub fn is_shared(e: &Entry) -> bool {
@@ -756,22 +793,35 @@ mod tests {
         };
         let source = |source: Value| with("working", json!({"source": source})).source;
         assert_eq!(source(json!({"kind": "routine", "id": "r1"})), Some(Source::Routine));
+        assert_eq!(source(json!({"kind": "request", "id": "mika"})), Some(Source::Request));
         assert_eq!(
             (source(Value::Null), source(json!({"kind": "webhook"}))),
             (None, None),
             "absent or unknown: the bot's own"
         );
+        let folder = |more: Value| with("working", more).folder;
+        assert_eq!(
+            folder(json!({"folder": "/home/me/bot", "remote": {"computer": "vps", "path": "/srv/app"}})),
+            Some(Folder::Remote("vps:/srv/app".into())),
+            "a thread working on another computer names it there"
+        );
+        let made = json!({"computer": "vps", "path": "/srv/app", "worktree": true,
+            "made": {"path": "/srv/app-wt", "cwd": "/srv/app-wt/web", "branch": "codync/x"}});
+        assert_eq!(folder(json!({"remote": made})), Some(Folder::Remote("vps:/srv/app-wt/web".into())));
+        assert_eq!(folder(json!({"folder": "/p/app"})), Some(Folder::Path("/p/app".into())));
         let branch = |worktree: Value| with("working", json!({"worktree": worktree})).branch;
         assert_eq!(branch(json!({"branch": "codync/fix-login", "path": "/w"})).as_deref(), Some("codync/fix-login"));
         assert_eq!(branch(Value::Null), None);
 
         let routine = json!({"source": {"kind": "routine", "id": "r1"}});
+        let request = json!({"source": {"kind": "request", "id": "mika"}});
         let retries = |status: &str, more: &Value| with(status, more.clone()).can_retry();
         assert!(retries("failed", &Value::Null) && retries("stopped", &routine), "a routine's task runs it again");
+        assert!(!retries("failed", &request), "the asking bot has its answer");
         assert!(!retries("done", &Value::Null) && !retries("working", &Value::Null));
         let gives = |status: &str, more: &Value| with(status, more.clone()).gives_way();
         assert!(gives("working", &Value::Null) && gives("needsYou", &Value::Null));
-        assert!(!gives("working", &routine) && !gives("waiting", &Value::Null));
+        assert!(!gives("working", &routine) && !gives("working", &request) && !gives("waiting", &Value::Null));
 
         // Cutting in needs every thread busy, a task that gives way, and a first in line a freed thread would start.
         let boxed = |tasks: Vec<Value>| WorkTask::list(&Value::Array(tasks));

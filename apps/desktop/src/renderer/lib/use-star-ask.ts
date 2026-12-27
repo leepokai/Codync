@@ -16,7 +16,7 @@ export function useStarAsk() {
     if (due) {
       analytics.track({ event: 'star_prompt_answered', ask: due, starred })
     }
-    if (starred) window.codync.app.openExternal(STAR_REPO)
+    if (starred) void window.codync.app.openExternal(STAR_REPO)
   }
   return { due: dueStarAsk(state, prompts), prompts, answer }
 }

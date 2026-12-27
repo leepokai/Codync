@@ -5,7 +5,8 @@ Cloudflare Worker for accounts and the off-LAN relay (spec: [docs/reference/remo
 - **`/v1` API** (`src/api.ts`, route groups in `src/routes/`): Clerk-authenticated account routes (devices, claims, computers, access
   requests, grants), `Codync-Sig`-authenticated host routes (`/v1/host/*`), the Clerk webhook, and a
   15-minute cron that expires requests and prunes nonces, a 5-minute cron that runs the release gate
-  while a release waits behind GitHub's latest mark or the Homebrew tap trails it (`src/release-gate.ts`), and the public routine
+  while a release waits behind GitHub's latest mark or the Homebrew tap trails it (`src/release-gate.ts`), on dev a daily cron for
+  [idle dev accounts](../docs/guides/dev-app.md#idle-dev-accounts) (`src/idle-accounts.ts`), and the public routine
   webhook route `POST /v1/hooks/:computerId/:routineId` (spec §7.8). D1 schema: `migrations/` (later files rebuild some tables).
 - **Cloud assistant connector** (`src/routes/assistant.ts`, spec §7.9): the MCP server at `mcp.codync.dev/mcp`
   (dev `dev-mcp.codync.dev`, same Worker) that ChatGPT, Claude and other MCP clients sign in to with the Codync
@@ -68,7 +69,9 @@ Every secret across the Workers, GitHub and local files, and what to do when one
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `CLERK_SECRET_KEY` | secret | JWKS for session tokens |
+| `CLERK_SECRET_KEY` | secret | JWKS for session tokens; on dev, also the daily cleanup of [idle dev accounts](../docs/guides/dev-app.md#idle-dev-accounts) |
+| `IDLE_ACCOUNTS`, `IDLE_ACCOUNTS_DELETE_FROM` | var, dev only | `delete` lets that cleanup delete (else it only lists), from this UTC time on (`2027-01-18T08:10Z`); no time, no deletion |
+| `FORGET_DELETED_EMAIL` | var, dev only | `1`: the row of a deleted account loses its email (`src/routes/webhooks.ts`), and a session token still valid can't put it back; production is unchanged |
 | `CLERK_WEBHOOK_SECRET` | secret | Svix signature on `/v1/webhooks/clerk` (`user.deleted`) |
 | `DEVICE_CERT_KEY` | secret | Ed25519 private key (JWK JSON) that signs device certificates (`POST /v1/devices/certificate`); hosts compile in its public half (`host/src/environment.rs`), `CODYNC_DEVICE_CERT_KEY` on a host overrides it for a self-hosted cloud. Kept in the git-ignored `.env.development` / `.env.production` as `CODYNC_DEVICE_CERT_KEY` |
 | `RELEASE_GATE_TOKEN` | secret, main only | fine-grained GitHub token, *Actions: write* on `leepokai/Codync`: dispatches the release gate |
@@ -79,7 +82,7 @@ Every secret across the Workers, GitHub and local files, and what to do when one
 | `PAIRING_CODE_LIMITER` | rate limit binding | short pairing codes typed per account and per IP, 10 per minute, a miss counting twice |
 | `CLOUD_SECRET_KEYS` | secret, optional | Codync Cloud: `id:base64` AES-256 keys (space-separated, the first seals) that seal the provider keys users give it and each cloud computer's keeper vault key (`src/secrets.ts`; [bring your own cloud](../docs/plans/codync-cloud.md#bring-your-own-cloud)); unset = no cloud computers. Make one with `echo "k1:$(openssl rand -base64 32)"`; never reuse one across environments |
 | `CLOUD_KEY_LIMITER` | rate limit binding | provider keys saved per account (each save calls the provider), 5 per minute |
-| `BOAT_API_URL`, `INSTABOX_API_URL`, `CLOUD_AUTO_STOP_SECONDS` | var, dev/e2e only | Boat and InstaBox base URLs; provider auto-stop (Boat's trial needs ≤ 7200; InstaBox ignores it and pauses a machine idle for 30 minutes) |
+| `BOAT_API_URL`, `INSTABOX_API_URL`, `E2B_API_URL`, `BOXD_API_URL`, `CLOUD_AUTO_STOP_SECONDS` | var, dev/e2e only | The providers' base URLs; provider auto-stop (Boat's trial needs ≤ 7200; InstaBox ignores it and pauses a machine idle for 30 minutes) |
 | `POSTHOG_HOST`, `ANALYTICS_ENV` | var | PostHog's ingestion host for the Worker's own events (`src/analytics.ts`: a Codync Cloud computer's wakes, only while its host shares analytics); unset = nothing sent. `ANALYTICS_ENV=dev` (dev only) marks them `env: dev` |
 | `HOST_RELEASES_URL` | var, dev only | the release channel cloud computers install and update from; unset: GitHub's releases ([dev release channel](../docs/guides/development.md#dev-release-channel)) |
 | `CLOUD_HOST_ENV`, `CLOUD_HOST_BINARY_URL`, `CLOUD_MACHINE_PREFIX` | var, dev/e2e only | a cloud computer's host service environment (`CODYNC_…=value`, e.g. its cloud URL, analytics off); a host build to boot instead of the release; the machine name prefix ([cloud computer testing](../docs/guides/cloud-computer-testing.md)) |

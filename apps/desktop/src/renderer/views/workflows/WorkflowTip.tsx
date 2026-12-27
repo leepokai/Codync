@@ -1,3 +1,4 @@
+import { Tip } from '../../components/Choices'
 import type { ReactNode } from 'react'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -13,12 +14,9 @@ export function chord(...keys: string[]): string {
 export function WorkflowTip({ label, keys, below = false, children }: { label: string; keys?: string; below?: boolean; children: ReactNode }) {
   const tr = useTr()
   return (
-    <span className={`workflow-tip${below ? ' below' : ''}`}>
-      {children}
-      <span className="workflow-tip-bubble" role="tooltip" aria-hidden>
-        <Text size="caption" weight="medium">{tr(label)}</Text>
-        {keys ? <span className="workflow-tip-key">{keys}</span> : null}
-      </span>
-    </span>
+    <Tip below={below} content={<>
+      <Text size="caption" weight="medium">{tr(label)}</Text>
+      {keys ? <span className="workflow-tip-key">{keys}</span> : null}
+    </>}>{children}</Tip>
   )
 }

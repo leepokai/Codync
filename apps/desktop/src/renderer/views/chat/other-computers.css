@@ -1,0 +1,59 @@
+/* The bot's other computers, under its own computer in the Computer tab (and in its settings): a card per computer. */
+.other-computers-title {
+  padding: var(--space-6) var(--space-2) 0;
+}
+
+.other-computers-note {
+  padding: var(--space-12) var(--space-14);
+}
+
+/* The Network page's link sits on the note's leading edge, as its words do. */
+.other-computers-link {
+  align-self: flex-start;
+}
+
+.other-computer {
+  padding: var(--space-4) 0;
+  font-size: var(--text-body);
+  color: var(--text);
+}
+
+/* A computer whose Codync is too old: there, with the reason, but nothing to change. */
+.other-computer.unavailable {
+  opacity: 0.6;
+}
+
+.other-computer-header {
+  padding: var(--space-8) var(--space-14);
+}
+
+/* A switch without its own label fills its row by default (.switch); here it keeps the track's width, so the
+   computer's name and each grant's words beside it get the rest. */
+.other-computer .switch {
+  flex: none;
+  width: auto;
+}
+
+.other-computer-grant {
+  padding: var(--space-8) var(--space-14);
+}
+
+.other-computer-list {
+  padding: var(--space-6) var(--space-14) var(--space-8);
+}
+
+.other-computer-item {
+  min-height: 24px;
+}
+
+.other-computer-line {
+  padding: 0 var(--space-14) var(--space-8);
+}
+
+/* Another computer's name beside a tool's name or a folder. */
+.computer-tag {
+  flex: none;
+  gap: var(--space-4);
+  max-width: 140px;
+  padding: var(--space-2) var(--space-6);
+}

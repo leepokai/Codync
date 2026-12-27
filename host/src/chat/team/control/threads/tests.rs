@@ -1,3 +1,4 @@
+use super::super::clients::Inbox;
 use super::*;
 use crate::access::{Row, Sender};
 use crate::chat::calls::context::tests::{bot, hub};
@@ -113,8 +114,7 @@ async fn an_app_sees_its_own_threads_and_others_only_with_the_scope_never_a_plai
     assert_eq!(titles(&call(&hub, &a, "thread_list", &json!({"botId": "b1"})).await.unwrap()), Vec::<String>::new());
     let mine = json!({"botId": "b1", "taskId": "mine"});
     assert_eq!(refused(&hub, &a, "thread_read", mine.clone()).await, Code::NotFound);
-    let send = json!({"botId": "b1", "taskId": "mine", "message": "go on"});
-    assert_eq!(refused(&hub, &a, "thread_send", send).await, Code::NotFound);
+    assert_eq!(refused(&hub, &a, "send_message", say("mine", &json!({}))).await, Code::NotFound);
 }
 
 #[tokio::test]
@@ -133,6 +133,23 @@ async fn an_apps_thread_runs_at_its_level_after_a_restart_too_and_says_who_start
     );
     let held = |t: &str| work::ceiling_of(&hub, &hub.store.bot(t).unwrap().unwrap().config).1;
     assert!(held("thread-b") && !held("thread-a") && !held("thread-c"), "only Auto is held, and said so");
+    // Its user let apps' threads run outside the sandbox: each at the level it was given, still as an app's thread.
+    let isolate =
+        |on: bool| crate::sandbox::set(&hub, "b1", serde_json::from_value(json!({"isolateApps": on})).unwrap());
+    isolate(false).unwrap();
+    assert_eq!(
+        (access("thread-a"), access("thread-b"), access("thread-c")),
+        (Access::Ask, Access::Auto, Access::Allow)
+    );
+    assert!(!held("thread-b"));
+    let runs = |t: &str| crate::sandbox::app_thread(&hub.store, &hub.store.bot(t).unwrap().unwrap().config);
+    for thread in ["thread-a", "thread-b"] {
+        let app = runs(thread).expect("an app's thread below Allow");
+        assert_eq!((app.profile, app.own_servers), (crate::sandbox::Profile::Off, true), "{thread}");
+    }
+    assert!(runs("thread-c").is_none() && runs("thread-d").is_none(), "at Allow, and the user's own");
+    isolate(true).unwrap();
+    assert_eq!(access("thread-b"), Access::Ask, "on again: as before");
     let row = &work::wire(&hub, &bot_cfg("b1"))[0];
     assert_eq!(row["startedBy"]["label"], "App a");
     assert!(row.get("source").is_none(), "to an older app it is the user's thread");
@@ -245,26 +262,26 @@ async fn a_bots_own_row_holds_writes_to_its_threads_whatever_another_bot_allows(
     hub.store.save_bot(&bot_cfg("b1")).unwrap();
     put_task(&hub, "b1", "mine", "thread-m", Some(("f", Level::Auto)), json!({}));
     // Allow on another bot lets it in; b1's own row is Ask, below the thread's Auto.
-    // `thread_send` delivers stamped at Ask (`min`), while `thread_pending(answer)` keeps `within`.
+    // `thread_update` delivers stamped at Ask (`min`), while `thread_pending(answer)` keeps `within`.
     let rows = vec![Row::new("app:f", "b1", Level::Ask), Row::new("app:f", "b9", Level::Allow)];
     let f = Principal { scopes: vec![Scope::Threads], ..Principal::new("f", "App f", Sender::App("f".into()), rows) };
-    let send = json!({"botId": "b1", "taskId": "mine", "message": "go on"});
-    let sent = call(&hub, &f, "thread_send", &send).await.expect("delivered under min");
+    let send = words("mine", &json!({}));
+    let sent = call(&hub, &f, "thread_update", &send).await.expect("delivered under min");
     let entry = hub.store.entry(sent["entryId"].as_str().expect("id")).expect("saved");
     assert_eq!(entry.data["level"], "ask");
     assert_eq!(entry.data["mcp"]["client"], "f");
     assert_eq!(entry.data["mcp"]["from"], "app:f");
     let answer = json!({"botId": "b1", "taskId": "mine", "action": "answer", "requestId": "x", "option": "A"});
     assert_eq!(refused(&hub, &f, "thread_pending", answer).await, Code::ModeEscalationDenied);
-    // Read on b1 refuses `thread_send` even though b9 is Allow.
+    // Read on b1 refuses `thread_update` even though b9 is Allow.
     let read_rows = vec![Row::new("app:f", "b1", Level::Read), Row::new("app:f", "b9", Level::Allow)];
     let f_read =
         Principal { scopes: vec![Scope::Threads], ..Principal::new("f", "App f", Sender::App("f".into()), read_rows) };
-    assert_eq!(refused(&hub, &f_read, "thread_send", send).await, Code::CapabilityDenied);
+    assert_eq!(refused(&hub, &f_read, "thread_update", send).await, Code::CapabilityDenied);
 }
 
 #[tokio::test]
-async fn an_app_acts_only_on_threads_within_its_level_and_sends_under_min() {
+async fn an_app_acts_only_on_threads_within_its_level_and_only_asks_someone_elses() {
     let hub = hub();
     hub.store.save_bot(&bot_cfg("b1")).unwrap();
     let all = [Scope::Threads, Scope::AllThreads];
@@ -278,19 +295,15 @@ async fn an_app_acts_only_on_threads_within_its_level_and_sends_under_min() {
         args["how"] = "stop".into();
         assert_eq!(refused(&hub, &auto, tool, args).await, Code::ModeEscalationDenied, "{tool}");
     }
-    // `thread_send` delivers to a freer thread stamped with the app's Auto level (`min`).
-    let mut send_free = free.clone();
-    send_free["message"] = "go on".into();
-    let sent = call(&hub, &auto, "thread_send", &send_free).await.expect("delivered under min");
-    let entry = hub.store.entry(sent["entryId"].as_str().expect("id")).expect("saved");
-    assert_eq!(entry.data["level"], "auto");
-    assert_eq!(entry.data["mcp"]["label"], "App a");
-    // If the target thread's agent is known to have no careful mode, `thread_send` refuses before delivery.
+    // A thread someone else started is only asked: its work is never the app's to change.
+    assert_eq!(refused(&hub, &auto, "thread_update", words("free", &json!({}))).await, Code::CapabilityDenied);
+    // If its agent is known to have no careful mode, the message is refused before anything is written.
     let thread_f = hub.store.bot("thread-f").unwrap().unwrap().config;
     hub.ceilings.note_modes(&thread_f, None);
-    let mut blocked = free.clone();
-    blocked["message"] = "cannot hold".into();
-    assert_eq!(refused(&hub, &auto, "thread_send", blocked).await, Code::CapabilityDenied);
+    let auto = Principal { inbox: Some(Inbox { asker: "a".into(), mailbox: "m".into() }), ..auto };
+    let blocked = call(&hub, &auto, "send_message", &say("free", &json!({}))).await.expect_err("refused");
+    assert!(code(&blocked) == Code::CapabilityDenied && blocked.to_string().contains("cant_hold"), "{blocked}");
+    assert!(crate::chat::team::conversation::of(&hub.store, "thread-f").is_empty(), "no conversation is opened for it");
     hub.ceilings.forget("thread-f");
     assert!(call(&hub, &auto, "thread_read", &free).await.is_ok(), "reading is fine");
     // So is one with no approval of its own on a bot that approves by itself.
@@ -299,12 +312,6 @@ async fn an_app_acts_only_on_threads_within_its_level_and_sends_under_min() {
     put_task(&hub, "b2", "inherits", "thread-i", None, json!({}));
     let inherits = json!({"botId": "b2", "taskId": "inherits", "how": "stop"});
     assert_eq!(refused(&hub, &auto, "thread_steer", inherits).await, Code::ModeEscalationDenied);
-    // Sending to one in the agent's default mode delivers stamped at Auto too.
-    put_task(&hub, "b1", "default", "thread-d", None, json!({"approval": {"mode": null}}));
-    let default = json!({"botId": "b1", "taskId": "default", "message": "go on"});
-    let sent = call(&hub, &auto, "thread_send", &default).await.expect("delivered under min");
-    let entry = hub.store.entry(sent["entryId"].as_str().expect("id")).expect("saved");
-    assert_eq!(entry.data["level"], "auto");
     // Only answering writes: any other action reads, and one it doesn't know is refused.
     let odd = json!({"botId": "b1", "taskId": "mine", "action": "Answer"});
     assert_eq!(refused(&hub, &auto, "thread_pending", odd).await, Code::InvalidRequest);
@@ -427,27 +434,26 @@ async fn an_app_never_ends_or_reruns_the_owners_work_nor_goes_past_its_live_thre
     assert_eq!(refused(&hub, &full, "thread_steer", now).await, Code::InvalidRequest, "no other work gives way");
     let interrupt = json!({"botId": "b1", "taskId": "run"});
     assert_eq!(refused(&hub, &full, "thread_interrupt", interrupt).await, Code::CapabilityDenied, "nor is stopped");
-    // Its own thread that ended, while as many of its threads as it may have are going: neither a retry nor a
-    // message reopens it.
+    // Its own thread that ended, while as many of its threads as it may have are going: neither a retry nor new
+    // words start it again.
     put_task(&hub, "b1", "ended", "thread-e", Some(("a", Level::Ask)), json!({}));
     let mut all: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
     let task = all.iter_mut().find(|t| t["id"] == "ended").unwrap();
-    (task["status"], task["endedAt"]) = (json!("stopped"), json!(5));
+    (task["status"], task["endedAt"]) = (json!("failed"), json!(5));
     hub.store.kv_set("work.b1", &json!(all).to_string()).unwrap();
     for n in 0..MAX_LIVE {
         put_task(&hub, "b1", &format!("live-{n}"), &format!("thread-{n}"), Some(("a", Level::Ask)), json!({}));
     }
     let retry = json!({"botId": "b1", "taskId": "ended", "how": "retry"});
     assert_eq!(refused(&hub, &full, "thread_steer", retry).await, Code::RateLimited);
-    let send = json!({"botId": "b1", "taskId": "ended", "message": "again"});
-    assert_eq!(refused(&hub, &full, "thread_send", send).await, Code::RateLimited);
-    // A retry of a message it sent already sends nothing, so the limit doesn't stop it: it gets that message back.
-    let nonce = calls::request_key(&full, "thread_send", "k1");
+    assert_eq!(refused(&hub, &full, "thread_update", words("ended", &json!({}))).await, Code::RateLimited);
+    // A retry of words it gave already gives nothing, so the limit doesn't stop it: it gets that message back.
+    let nonce = calls::request_key(&full, "thread_update", "k1");
     let first = hub
         .add_entry(&Lane::main("thread-e"), EntryKind::User, 1, &json!({"text": "again", "clientNonce": nonce}))
         .unwrap();
-    let retry = json!({"botId": "b1", "taskId": "ended", "message": "again", "clientRequestId": "k1"});
-    let replayed = call(&hub, &full, "thread_send", &retry).await.unwrap();
+    let retry = words("ended", &json!({"clientRequestId": "k1"}));
+    let replayed = call(&hub, &full, "thread_update", &retry).await.unwrap();
     assert_eq!((&replayed["entryId"], &replayed["replayed"]), (&json!(first.id), &json!(true)));
     // Past its seven days the same id is a new message, which a retry then gets back.
     hub.store.backdate_entry(&first.id, crate::store::now_ms() - 8 * super::super::clients::DAY_MS);
@@ -455,9 +461,9 @@ async fn an_app_never_ends_or_reruns_the_owners_work_nor_goes_past_its_live_thre
     let task = all.iter_mut().find(|t| t["id"] == "ended").unwrap();
     (task["status"], task["endedAt"]) = (json!("working"), Value::Null);
     hub.store.kv_set("work.b1", &json!(all).to_string()).unwrap();
-    let late = call(&hub, &full, "thread_send", &retry).await.unwrap();
+    let late = call(&hub, &full, "thread_update", &retry).await.unwrap();
     assert!(late["replayed"] == false && late["entryId"] != json!(first.id), "{late}");
-    let again = call(&hub, &full, "thread_send", &retry).await.unwrap();
+    let again = call(&hub, &full, "thread_update", &retry).await.unwrap();
     assert_eq!((&again["entryId"], &again["replayed"]), (&late["entryId"], &json!(true)));
     // Tried again on a new thread since: a retry of that message still gets it back, never a second one.
     let mut all: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
@@ -466,7 +472,7 @@ async fn an_app_never_ends_or_reruns_the_owners_work_nor_goes_past_its_live_thre
     let mut fresh = bot_cfg("thread-n");
     fresh.thread_of = Some("b1".into());
     hub.store.save_bot(&fresh).unwrap();
-    let moved = call(&hub, &full, "thread_send", &retry).await.unwrap();
+    let moved = call(&hub, &full, "thread_update", &retry).await.unwrap();
     assert_eq!((&moved["entryId"], &moved["replayed"]), (&late["entryId"], &json!(true)));
 }
 
@@ -478,7 +484,7 @@ async fn a_refused_message_leaves_an_archived_thread_in_the_archive() {
     // Its own thread that ended long ago, in the archive with its thread bot parked.
     put_task(&hub, "b1", "old", "thread-o", Some(("a", Level::Ask)), json!({}));
     let mut old: Value = serde_json::from_str::<Vec<Value>>(&hub.store.kv_get("work.b1").unwrap()).unwrap().remove(0);
-    (old["status"], old["endedAt"]) = (json!("stopped"), json!(5));
+    (old["status"], old["endedAt"]) = (json!("done"), json!(5));
     hub.store.kv_set("work.b1", "[]").unwrap();
     hub.store.archive_tasks("b1", &[("old".into(), Some("thread-o".into()), 5, old.to_string())]).unwrap();
     hub.store.park_thread(&hub.store.bot("thread-o").unwrap().unwrap().config).unwrap();
@@ -486,8 +492,8 @@ async fn a_refused_message_leaves_an_archived_thread_in_the_archive() {
     for n in 0..MAX_LIVE {
         put_task(&hub, "b1", &format!("live-{n}"), &format!("thread-{n}"), Some(("a", Level::Ask)), json!({}));
     }
-    let send = json!({"botId": "b1", "taskId": "old", "message": "again"});
-    assert_eq!(refused(&hub, &full, "thread_send", send).await, Code::RateLimited);
+    let update = words("old", &json!({}));
+    assert_eq!(refused(&hub, &full, "thread_update", update).await, Code::RateLimited);
     assert!(hub.store.archived_task("b1", "old").unwrap().is_some(), "it stays in the archive");
     assert!(hub.store.parked_thread("thread-o").unwrap().is_some(), "its thread stays parked");
     let boxed: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
@@ -552,6 +558,158 @@ async fn thread_read_steps_show_what_a_tool_returned_held_to_the_size_asked() {
     }
     let summary = call(&hub, &a, "thread_read", &json!({"botId": "b1", "taskId": "mine"})).await.unwrap();
     assert_eq!(summary["lastReply"], "Fixed the build.", "{summary}");
+}
+
+/// `args` with `more`.
+fn with(mut args: Value, more: Value) -> Value {
+    let Value::Object(more) = more else { panic!("an object") };
+    args.as_object_mut().unwrap().extend(more);
+    args
+}
+
+/// A message to the thread of `task`, with `more` options.
+fn say(task: &str, more: &Value) -> Value {
+    with(json!({"to": format!("thread:{task}"), "text": "go on"}), more.clone())
+}
+
+/// New words for the work of `task`, a thread of `b1`, with `more` options.
+fn words(task: &str, more: &Value) -> Value {
+    with(json!({"botId": "b1", "taskId": task, "text": "go on"}), more.clone())
+}
+
+#[tokio::test]
+async fn an_option_that_does_nothing_for_whom_it_is_to_is_refused_not_ignored() {
+    let hub = hub();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    put_task(&hub, "b1", "mine", "thread-m", Some(("a", Level::Ask)), json!({}));
+    let a = app("a", Level::Ask, &[Scope::Threads]);
+    for more in [
+        json!({"replyTo": "x"}),
+        json!({"now": true}),
+        json!({"intent": "resume"}),
+        json!({"mode": "steer"}),
+        json!({"text": " "}),
+        json!({"text": "x".repeat(MAX_MESSAGE + 1)}),
+        json!({"clientRequestId": "k".repeat(201)}),
+    ] {
+        assert_eq!(refused(&hub, &a, "send_message", say("mine", &more)).await, Code::InvalidRequest, "{more}");
+    }
+    for more in [
+        json!({"text": " "}),
+        json!({"text": "x".repeat(MAX_MESSAGE + 1)}),
+        json!({"title": "x".repeat(1000)}),
+        json!({"clientRequestId": "k".repeat(201)}),
+    ] {
+        assert_eq!(refused(&hub, &a, "thread_update", words("mine", &more)).await, Code::InvalidRequest, "{more}");
+    }
+    assert!(hub.store.messages_after(&Lane::main("thread-m"), 0, 5).unwrap().is_empty(), "nothing went");
+    let unseen = refused(&hub, &a, "send_message", say("theirs", &json!({}))).await;
+    assert_eq!(unseen, Code::NotFound);
+}
+
+/// Its thread ended and the bot's next task (`add_task`'s `after`) works on in the same session: that work isn't the
+/// app's to write into, stop or answer for, and once it ended too the app's own thread works again when asked to.
+#[tokio::test]
+async fn an_app_never_reaches_the_work_that_followed_its_own_in_the_same_session() {
+    let hub = hub();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    put_task(&hub, "b1", "mine", "thread-m", Some(("a", Level::Ask)), json!({}));
+    put_task(&hub, "b1", "next", "thread-m", None, json!({}));
+    let end = |id: &str| {
+        let mut all: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
+        let task = all.iter_mut().find(|t| t["id"] == id).unwrap();
+        (task["status"], task["endedAt"]) = (json!("done"), json!(5));
+        hub.store.kv_set("work.b1", &json!(all).to_string()).unwrap();
+    };
+    end("mine");
+    let mut session = hub.attach_bot_for_test("thread-m");
+    let mut choice = crate::chat::decision::card(
+        "Which?",
+        &["A".into(), "B".into()],
+        None,
+        crate::chat::decision::Answers::OptionsOrOwnWords,
+    );
+    choice["thread"] = json!({"id": "thread-m"});
+    let card = hub.add_entry(&Lane::main("b1"), EntryKind::Notice, 1, &choice).unwrap().id;
+    let a = app("a", Level::Ask, &[Scope::Threads]);
+    let update = words("mine", &json!({}));
+    let named = json!({"botId": "b1", "taskId": "mine"});
+    let answer = json!({"action": "answer", "requestId": card, "option": "A"});
+    for (tool, args) in [
+        ("thread_update", update.clone()),
+        ("thread_interrupt", named.clone()),
+        ("thread_pending", with(named, answer)),
+    ] {
+        let error = call(&hub, &a, tool, &args).await.expect_err("refused");
+        assert_eq!(code(&error), Code::InvalidRequest, "{tool} {args}");
+        assert!(error.to_string().contains("another task"), "{tool}: {error:#}");
+    }
+    assert!(session.try_recv().is_err(), "nothing reached that session");
+    assert!(hub.store.messages_after(&Lane::main("thread-m"), 0, 5).unwrap().is_empty());
+    end("next");
+    let again = call(&hub, &a, "thread_update", &update).await.unwrap();
+    assert_eq!(again["state"], "ended", "{again}");
+}
+
+/// Another session here started it: one that sees it (both are "a session on this computer") still only asks
+/// it, as each session is a party of its own.
+#[tokio::test]
+async fn a_thread_another_session_started_is_that_sessions() {
+    let hub = hub();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    put_task(&hub, "b1", "mine", "thread-m", Some(("local", Level::Ask)), json!({}));
+    let mut all: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
+    all[0]["startedBy"]["from"] = "session:one".into();
+    hub.store.kv_set("work.b1", &json!(all).to_string()).unwrap();
+    let session = |s: &str| {
+        let rows = vec![Row::new("session:*", "*", Level::Auto)];
+        Principal::new("local", s, Sender::Session(s.into()), rows)
+    };
+    let update = words("mine", &json!({}));
+    assert!(call(&hub, &session("one"), "thread_update", &update).await.is_ok());
+    assert_eq!(refused(&hub, &session("two"), "thread_update", update).await, Code::CapabilityDenied);
+}
+
+/// What `thread_update` does goes by how the work stands; the work the user stopped starts again for them alone, and a
+/// name they gave stays.
+#[tokio::test]
+async fn an_app_gives_its_threads_work_new_words_in_every_state_but_the_users_stop() {
+    let hub = hub();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    let a = app("a", Level::Ask, &[Scope::Threads]);
+    for id in ["waits", "works", "ended", "own-stop", "users-stop"] {
+        put_task(&hub, "b1", id, &format!("thread-{id}"), Some(("a", Level::Ask)), json!({}));
+    }
+    let mut all: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
+    for task in &mut all {
+        let id = task["id"].as_str().unwrap().to_owned();
+        match id.as_str() {
+            "waits" => (task["status"], task["thread"]) = (json!("waiting"), Value::Null),
+            "ended" => (task["status"], task["endedAt"]) = (json!("done"), json!(5)),
+            "own-stop" => {
+                (task["status"], task["endedAt"], task["stoppedBy"]) = (json!("stopped"), json!(5), json!("app"));
+            }
+            "users-stop" => {
+                (task["status"], task["endedAt"], task["stoppedBy"]) = (json!("stopped"), json!(5), json!("user"));
+            }
+            _ => task["titleBy"] = "user".into(),
+        }
+    }
+    hub.store.kv_set("work.b1", &json!(all).to_string()).unwrap();
+    let _busy = hub.attach_bot_for_test("thread-works");
+    for (id, state) in [("waits", "waiting"), ("works", "working"), ("ended", "ended"), ("own-stop", "ended")] {
+        let named = words(id, &json!({"title": "Renamed"}));
+        let done = call(&hub, &a, "thread_update", &named).await.unwrap();
+        assert_eq!((&done["state"], &done["titled"]), (&json!(state), &json!(id != "works")), "{id}: {done}");
+        let boxed: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
+        let title = boxed.iter().find(|t| t["id"] == id).unwrap()["title"].clone();
+        assert_eq!(title == "Renamed", id != "works", "{id}: {title}");
+    }
+    let refusal = call(&hub, &a, "thread_update", &words("users-stop", &json!({}))).await.expect_err("the user's");
+    assert_eq!(code(&refusal), Code::CapabilityDenied);
+    assert!(refusal.to_string().contains("only they start it again"), "{refusal:#}");
+    let retry = json!({"botId": "b1", "taskId": "users-stop", "how": "retry"});
+    assert_eq!(refused(&hub, &a, "thread_steer", retry).await, Code::CapabilityDenied);
 }
 
 /// A worker tool call from a client that doesn't take tasks.

@@ -18,7 +18,7 @@ In the terminal UI the same workflow is a vertical list of steps when it is a si
 
 On iPhone and Android a workflow shows as its steps in order, read only, with **Mode** choosing how much of each step to show.
 
-A workflow is also a script. On the desktop, the script button opens it. A script the canvas can draw stays a graph. A script that decides its steps while it runs keeps its trigger on the canvas, and the steps show up on the run. Saving the script changes the next run. If it was saved somewhere else, the message is "This workflow was edited somewhere else".
+A workflow is also a script. On the desktop, the script button opens it. A script the canvas can draw stays a graph, a condition with several steps on a side included. A script it can't draw, such as one that decides its steps while it runs, keeps its trigger on the canvas, and the steps show up on the run. Saving the script changes the next run. If it was saved somewhere else, the message is "This workflow was edited somewhere else".
 
 ## Build it by talking
 
@@ -26,7 +26,7 @@ On the desktop, a chat sits beside the canvas (the button at the top right of th
 
 ### From a bot's chat
 
-You can also ask any bot in its own chat to make a workflow or run one. The bot asks before every save and every run with an approval card, even when its permissions are set to skip approvals. A bot sees and changes only the workflows it made; the ones you made in the apps stay out of its reach. To use another bot's workflow, ask that bot.
+You can also ask any bot in its own chat to make a workflow or run one. The bot asks before every save and every run with an approval card, even when its permissions are set to skip approvals. The card for a new workflow says what starts it: a time, a webhook or only you (Manual). A bot sees and changes only the workflows it made; the ones you made in the apps stay out of its reach. To use another bot's workflow, ask that bot.
 
 ## Run
 
@@ -34,13 +34,15 @@ On the desktop, choose Run to start the whole workflow, or run one trigger or on
 
 Pause keeps schedules and webhooks from starting a new run. You can still run it yourself. Pausing does not stop the run that is already going.
 
-An assistant step shows up in that bot's chat as its own turn. An approval waits until you accept or reject it. Rejecting stops the run. On iPhone and Android, open the run (a notification for it opens it too) and tap **Approve** or **Reject** on the step; that is the one thing a phone does in a run. A step you ran on its own from the desktop has no run: its notification opens the step by itself, with the same two buttons. On the desktop, clicking a workflow's system notification opens that workflow. An output either posts into a bot's chat or sends you a notification.
+An assistant step shows up in that bot's chat as its own turn. If its agent can't start, the step fails with the reason, and the bot goes on with your next message. An approval waits until you accept or reject it. Rejecting stops the run. On iPhone and Android, open the run (a notification for it opens it too) and tap **Approve** or **Reject** on the step; that is the one thing a phone does in a run. A step you ran on its own from the desktop has no run: its notification opens the step by itself, with the same two buttons. On the desktop, clicking a workflow's system notification opens that workflow. An output either posts into a bot's chat or sends you a notification.
 
 A step that runs more than 20 times in one run (a loop that never ends) fails with "This step repeated too many times".
 
 ## Webhooks and schedules
 
 A trigger can be manual, a schedule, or a webhook. The schedule uses the same time and time zone fields as a routine. A webhook has a URL and a secret. The secret is hidden until you reveal it. Rotating it asks you to confirm, and the previous secret stops working.
+
+A schedule or a webhook runs the steps its trigger leads to. A workflow made in a chat or from a script has a line from the trigger to its first step; on the canvas, you draw it. If a scheduled run ends without doing anything, that line is missing.
 
 Someone calling the webhook while a run is already going gets a busy response and can try again later. A paused workflow refuses the call.
 

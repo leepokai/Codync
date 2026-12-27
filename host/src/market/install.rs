@@ -51,6 +51,7 @@ pub(super) fn install_options(server: &Value) -> Vec<Value> {
                    "required": h["isRequired"].as_bool().unwrap_or(false), "placeholder": h["value"]})
         });
         let inputs: Vec<Value> = variables.chain(headers).collect();
+        // interface-text-ok: every app words the option from its `kind`
         out.push(json!({"id": format!("remote:{i}"), "kind": "remote", "label": "Hosted", "inputs": inputs}));
     }
     // Some servers list a remote per region; one of each kind is enough.
@@ -99,7 +100,7 @@ fn arguments<'a>(
             None => None,
             Some(key) => match input(&key).or_else(|| a["default"].as_str().map(str::to_owned)) {
                 Some(v) => Some(v),
-                None if a["isRequired"].as_bool().unwrap_or(false) => bail!("{key} is required"),
+                None if a["isRequired"].as_bool().unwrap_or(false) => bail!("{key} is required."),
                 None => continue,
             },
         };
@@ -124,7 +125,7 @@ fn fill_value(a: &Value, input: &dyn Fn(&str) -> Option<String>) -> Result<Optio
             Some(x) => {
                 values.insert(k.as_str(), x);
             }
-            None if v["isRequired"].as_bool().unwrap_or(false) => bail!("{k} is required"),
+            None if v["isRequired"].as_bool().unwrap_or(false) => bail!("{k} is required."),
             None => return Ok(None),
         }
     }
@@ -203,7 +204,7 @@ impl InstallRefused {
     /// An argument with a `{name}` part the registry doesn't describe (issue #711's kind of entry).
     pub const UNDESCRIBED_PART: Self = Self {
         category: "undescribed_argument",
-        message: "this server's arguments have parts the registry doesn't describe; add it as a custom connector",
+        message: "This server's arguments have parts the registry doesn't describe. Add it as a custom connector.",
     };
 }
 
@@ -218,12 +219,12 @@ impl std::error::Error for InstallRefused {}
 /// Puts the user's values into a URL's `{name}` parts, or their defaults.
 fn fill_url(url: &str, variables: &Value, input: &dyn Fn(&str) -> Option<String>) -> Result<String> {
     if undescribed(url, variables) {
-        bail!("this server's URL has parts the registry doesn't describe; add it as a custom connector");
+        bail!("This server's URL has parts the registry doesn't describe. Add it as a custom connector.");
     }
     let mut values = BTreeMap::new();
     for (k, v) in variables.as_object().into_iter().flatten() {
         let value =
-            input(k).or_else(|| v["default"].as_str().map(str::to_owned)).ok_or_else(|| anyhow!("{k} is required"))?;
+            input(k).or_else(|| v["default"].as_str().map(str::to_owned)).ok_or_else(|| anyhow!("{k} is required."))?;
         values.insert(k.as_str(), value);
     }
     Ok(fill_parts(url, |k| values.get(k).cloned()))
@@ -245,7 +246,7 @@ fn fill(template: Option<&str>, value: &str) -> String {
 /// the identifier; server metadata cannot pin an otherwise floating image.
 pub(super) fn package_reference(p: &Value) -> Result<String> {
     let id = p["identifier"].as_str().ok_or_else(|| anyhow!("package has no identifier"))?;
-    let unpinned = || anyhow!("{id} has no pinned version in the MCP Registry, so it can't be installed safely");
+    let unpinned = || anyhow!("{id} has no pinned version in the MCP Registry, so it can't be installed safely.");
     let pinned = |v: &str| !v.is_empty() && v != "latest" && !v.contains(['^', '~', '*', ' ']);
     if p["registryType"] == "oci" {
         let valid = if let Some((_, digest)) = id.split_once('@') {
@@ -288,7 +289,7 @@ fn runnable(server: &Value, option: &str) -> Result<()> {
     let Some(index) = option.strip_prefix("package:").and_then(|i| i.parse::<usize>().ok()) else { return Ok(()) };
     let needs = package_runtime(&server["packages"][index]).map(Runtime::command);
     if let Some(command) = needs.filter(|c| runtime::missing(c)) {
-        bail!("This way of running it needs {command}, which isn't installed on this computer");
+        bail!("This way of running it needs {command}, which isn't installed on this computer.");
     }
     Ok(())
 }
@@ -343,7 +344,7 @@ async fn install_server(
                     Some(v) => {
                         c.env.insert(k.to_owned(), v);
                     }
-                    None if e["isRequired"].as_bool().unwrap_or(false) => bail!("{k} is required"),
+                    None if e["isRequired"].as_bool().unwrap_or(false) => bail!("{k} is required."),
                     None => {}
                 }
             }
@@ -355,7 +356,7 @@ async fn install_server(
                 arguments(p["runtimeArguments"].as_array().into_iter().flatten(), &input)?
             };
             let package = arguments(p["packageArguments"].as_array().into_iter().flatten(), &input)?;
-            let command = command.ok_or_else(|| anyhow!("this package type isn't supported"))?;
+            let command = command.ok_or_else(|| anyhow!("This package type isn't supported."))?;
             let mut args = match command {
                 "npx" => vec!["-y".to_owned()],
                 "docker" => {
@@ -391,7 +392,7 @@ async fn install_server(
                     Some(v) => {
                         c.headers.insert(k.to_owned(), fill(h["value"].as_str(), &v));
                     }
-                    None if h["isRequired"].as_bool().unwrap_or(false) => bail!("{k} is required"),
+                    None if h["isRequired"].as_bool().unwrap_or(false) => bail!("{k} is required."),
                     None => {}
                 }
             }
@@ -413,10 +414,10 @@ async fn install_server(
 /// Adds every server in a pasted MCP config: the `mcpServers` / `servers` JSON that
 /// Claude, Cursor, VS Code and most READMEs use, or one server's own entry.
 pub async fn import_connectors(store: &crate::store::Store, config: &str) -> Result<Value> {
-    let v: Value = serde_json::from_str(config.trim()).context("that isn't JSON")?;
+    let v: Value = serde_json::from_str(config.trim()).map_err(|e| anyhow!("That isn't valid JSON: {e}"))?;
     let servers = config_servers(&v);
     if servers.is_empty() {
-        bail!("no MCP servers in that config");
+        bail!("There are no MCP servers in that config.");
     }
     let all = connectors(store)?;
     let mut pending = vec![];

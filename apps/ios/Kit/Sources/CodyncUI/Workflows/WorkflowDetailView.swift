@@ -30,7 +30,7 @@ public struct WorkflowDetailView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: Space.s24) {
                 if model.deletedWorkflows.contains(workflowId) {
                     Text(L10n.tr("This workflow was deleted"))
                         .font(.body)
@@ -51,7 +51,7 @@ public struct WorkflowDetailView: View {
                     Spinner()
                 }
             }
-            .padding(20)
+            .padding(Space.s20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Palette.background)
@@ -64,7 +64,7 @@ public struct WorkflowDetailView: View {
                 Button {
                     showingDisplay = true
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: Space.s4) {
                         Image(systemName: display.symbol)
                         Text(L10n.tr("Mode"))
                     }
@@ -95,19 +95,19 @@ public struct WorkflowDetailView: View {
         let nodes = stepNodes(detail)
         let numbers = detail.graph.stepNumbers()
         if display == .lines {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Space.s10) {
                 Text(L10n.tr("Steps"))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .accessibilityAddTraits(.isHeader)
-                    .padding(.leading, 2)
+                    .padding(.leading, Space.s2)
                 WorkflowStepFlow(graph: detail.graph, schedules: scheduleLines, botName: botName)
                 if let footer = stepsFooter(detail) {
                     Text(L10n.tr(footer))
                         .font(.caption)
                         .foregroundStyle(Palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 2)
+                        .padding(.horizontal, Space.s2)
                 }
             }
         } else {
@@ -136,17 +136,17 @@ public struct WorkflowDetailView: View {
     @ViewBuilder private var runHistory: some View {
         if !runs.isEmpty {
             let shown = Array(runs.prefix(3))
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Space.s10) {
                 Text(L10n.tr("Run history"))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .accessibilityAddTraits(.isHeader)
-                    .padding(.leading, 2)
+                    .padding(.leading, Space.s2)
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, run in
                         runButton(run)
                         if index < shown.count - 1 || runs.count > shown.count {
-                            Hairline().padding(.horizontal, 16)
+                            Hairline().padding(.horizontal, Space.s16)
                         }
                     }
                     if runs.count > shown.count {
@@ -154,15 +154,15 @@ public struct WorkflowDetailView: View {
                             Text(L10n.tr("Show older runs"))
                                 .foregroundStyle(Palette.text)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 14)
+                                .padding(.horizontal, Space.s16)
+                                .padding(.vertical, Space.s14)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
             }
         }
     }
@@ -171,20 +171,20 @@ public struct WorkflowDetailView: View {
     private func runButton(_ run: WorkflowRunSummary) -> some View {
         Button { openedRun = WorkflowRunRoute(.run(run.id)) } label: {
             runLine(run)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.horizontal, Space.s16)
+                .padding(.vertical, Space.s14)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
     private func runLine(_ run: WorkflowRunSummary) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: Space.s12) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(WorkflowCopy.runTitle(run.number)).foregroundStyle(Palette.text)
                 Text(runSubtitle(run)).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s8)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Palette.tertiary)
@@ -214,7 +214,7 @@ public struct WorkflowDetailView: View {
         var parts: [String] = []
         if let status = WorkflowCopy.status(run.status) { parts.append(L10n.tr(status)) }
         if run.startedAt > 0 {
-            parts.append(Date(milliseconds: run.startedAt).formatted(date: .abbreviated, time: .omitted))
+            parts.append(AppFormat.date(Date(milliseconds: run.startedAt)))
         }
         if let ended = run.endedAt {
             parts.append(WorkflowCopy.duration(from: run.startedAt, to: ended))
@@ -223,7 +223,7 @@ public struct WorkflowDetailView: View {
     }
 
     private func savedLine(_ detail: WorkflowDetail) -> String {
-        let time = Date(milliseconds: detail.updatedAt).formatted(date: .abbreviated, time: .shortened)
+        let time = AppFormat.dateTime(Date(milliseconds: detail.updatedAt))
         return L10n.tr("Version \(detail.revision) · Saved \(time)")
     }
 
@@ -297,13 +297,27 @@ struct WorkflowNodeLine: View {
     var number: Int?
     var parentNumbers: [Int] = []
     var botName: (String) -> String?
+    /// The width its words keep beside the symbol, about 6 ems of them.
+    @ScaledMetric(relativeTo: .body) private var leastWords: CGFloat = 100
 
     var body: some View {
-        let heading = WorkflowCopy.heading(node, botName: botName)
-        let summary = WorkflowCopy.summary(node, botName: botName, schedule: schedule)
-        let detail = L10n.tr(summary)
-        let showsDetail = !summary.isEmpty && detail != heading
-        HStack(alignment: .center, spacing: 10) {
+        // Steps that run side by side share the page: the words go under the symbol where that leaves them too little.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.s10) {
+                mark
+                words.frame(minWidth: 0, idealWidth: leastWords, maxWidth: .infinity, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: Space.s6) {
+                mark
+                words
+            }
+        }
+        .padding(.vertical, Space.s8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var mark: some View {
+        HStack(spacing: Space.s10) {
             if let number {
                 Text("\(number)")
                     .font(.body.monospaced().weight(.semibold))
@@ -311,28 +325,33 @@ struct WorkflowNodeLine: View {
                     .frame(minWidth: 16, alignment: .trailing)
             }
             Image(systemName: WorkflowCopy.symbol(node.kind))
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
+                .fixedTextSize()
                 .foregroundStyle(Palette.text)
                 .frame(width: 32, height: 32)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(heading)
-                    .font(showsDetail ? .caption : .body.weight(.medium))
-                    .foregroundStyle(showsDetail ? Palette.secondary : Palette.text)
-                    .lineLimit(1)
-                if showsDetail {
-                    Text(detail)
-                        .font(.body)
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(2)
-                }
-                if !parentNumbers.isEmpty {
-                    WorkflowSourceLine(numbers: parentNumbers)
-                }
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
+        }
+    }
+
+    private var words: some View {
+        let heading = WorkflowCopy.heading(node, botName: botName)
+        let summary = WorkflowCopy.summary(node, botName: botName, schedule: schedule)
+        let showsDetail = !summary.isEmpty && summary != heading
+        return VStack(alignment: .leading, spacing: Space.s2) {
+            Text(heading)
+                .font(showsDetail ? .caption : .body.weight(.medium))
+                .foregroundStyle(showsDetail ? Palette.secondary : Palette.text)
+                .lineLimit(2)
+            if showsDetail {
+                Text(summary)
+                    .font(.body)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(2)
+            }
+            if !parentNumbers.isEmpty {
+                WorkflowSourceLine(numbers: parentNumbers)
             }
         }
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -11,8 +11,6 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.*
 import com.codync.android.core.*
-import com.codync.android.design.systemScript
-import com.codync.android.design.translate
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.installations.FirebaseInstallations
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -203,16 +201,16 @@ class PushService : FirebaseMessagingService() {
                     NotificationDisplay.task(context, scope, computerId, watch)
                     return
                 }
-                if (computer.notificationLevel == NotificationLevel.Off || PushDelivery.foreground) return
-                var alert = PushAlert(title = context.getString(R.string.app_name), body = "A bot has an update.")
+                if (computer.notificationLevel == NotificationLevel.Off || PushDelivery.foreground || data["silent"] == "1") return
+                var alert = PushAlert(title = context.getString(R.string.app_name), body = context.translated("A bot has an update."))
                 try {
                     if (local.hasIdentity()) {
                         val sealed = requireNotNull(data["sealed"]).takeIf { it.length <= 8192 } ?: return
-                        alert = PushAlert.decode(local.identity().openPush(sealed, computerId).toString(Charsets.UTF_8))
+                        alert = PushAlert.decode(local.identity().openPush(sealed, computerId).toString(Charsets.UTF_8)).shown(context::translated)
                     }
                 } catch (_: Exception) { /* Locked/unavailable key: show only a generic fallback. */ }
                 NotificationDisplay.alert(context, scope, computerId, botId, alert, data["category"], token(data["workflowId"]), token(data["runId"]),
-                    token(data["stepId"]), token(data["threadId"]), channel = NotificationDisplay.alertChannel(data))
+                    token(data["stepId"]), token(data["threadId"]))
             } catch (_: Exception) { /* A malformed push cannot crash the Firebase service. */ }
             }
         }
@@ -222,10 +220,6 @@ class PushService : FirebaseMessagingService() {
 internal object NotificationDisplay {
     const val ALERTS = "codync-alerts"
     const val TASKS = "codync-tasks"
-    /** Alerts the computer's or the bot's level holds the sound of: no sound, no heads-up. */
-    const val QUIET = "codync-quiet"
-    /** The channel a chat's alert goes on: the relay marks a silent push `silent: "1"`. */
-    fun alertChannel(data: Map<String, String>) = if (data["silent"] == "1") QUIET else ALERTS
     /** The tapped alert's kind (the host's `AlertKind`), for `notification_opened`. */
     const val ALERT_KIND = "codync:alertKind"
     const val WORKFLOW_ID = "codync:workflowId"
@@ -237,14 +231,8 @@ internal object NotificationDisplay {
     private const val ALERT_ID = 1
     fun channels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(ALERTS, "Bot updates", NotificationManager.IMPORTANCE_HIGH))
-        manager.createNotificationChannel(NotificationChannel(TASKS, "Delegated tasks", NotificationManager.IMPORTANCE_LOW))
-        manager.createNotificationChannel(NotificationChannel(QUIET, translated(context, "Quiet updates"), NotificationManager.IMPORTANCE_LOW))
-    }
-    private fun translated(context: Context, text: String): String {
-        val tag = context.resources.configuration.locales[0].toLanguageTag()
-        val language = AppLanguageStore.get(context)
-        return translate(text, language.resolved(tag), systemScript(tag) != null, AppLanguageStore.phrases(context, language, tag))
+        manager.createNotificationChannel(NotificationChannel(ALERTS, context.translated("Bot updates"), NotificationManager.IMPORTANCE_HIGH))
+        manager.createNotificationChannel(NotificationChannel(TASKS, context.translated("Delegated tasks"), NotificationManager.IMPORTANCE_LOW))
     }
     private fun open(context: Context, scope: String, computer: String, bot: String, workflowId: String? = null, runId: String? = null,
         stepId: String? = null, threadId: String? = null): Intent {
@@ -266,17 +254,17 @@ internal object NotificationDisplay {
         val intent = open(context, scope, computer, bot, workflowId, runId, stepId, threadId).apply { alertKind?.let { putExtra(ALERT_KIND, it) } }
         val pending = PendingIntent.getActivity(context, if (alertKind != null) 1 else 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val generic = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(context.getString(R.string.app_name)).setContentText("A bot has an update.").build()
+            .setContentTitle(context.getString(R.string.app_name)).setContentText(context.translated("A bot has an update.")).build()
         return NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notification).setContentIntent(pending)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(generic).setGroup("$scope/$computer")
     }
     /** The alert's title, what happened and its text; with the chat's face, a conversation from the bot. */
     fun alert(context: Context, scope: String, computer: String, bot: String, alert: PushAlert, kind: String?, workflowId: String? = null, runId: String? = null,
-        stepId: String? = null, threadId: String? = null, channel: String = ALERTS) {
+        stepId: String? = null, threadId: String? = null) {
         channels(context)
         // A thread's alert has its own slot: its bot's chat, and the other threads under it, keep theirs.
         val tag = alertTag(scope, computer, threadId ?: bot)
-        val builder = builder(context, scope, computer, bot, channel, kind.orEmpty(), workflowId, runId, stepId, threadId).setContentTitle(alert.title).setContentText(alert.body)
+        val builder = builder(context, scope, computer, bot, ALERTS, kind.orEmpty(), workflowId, runId, stepId, threadId).setContentTitle(alert.title).setContentText(alert.body)
             .setSubText(alert.subtitle).setStyle(NotificationCompat.BigTextStyle().bigText(alert.body))
             .setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .addExtras(android.os.Bundle().apply { putString(ALERT_KIND, kind) })
@@ -293,8 +281,8 @@ internal object NotificationDisplay {
      */
     fun task(context: Context, scope: String, computer: String, watch: TaskWatch) {
         channels(context)
-        val text = when (watch.status) { "working" -> watch.activity.ifEmpty { "Working…" }; "needsYou" -> watch.activity.ifEmpty { "Needs approval" }
-            "failed" -> "Could not finish"; else -> "Done" }
+        val text = context.translated(when (watch.status) { "working" -> watch.activity.ifEmpty { "Working…" }; "needsYou" -> watch.activity.ifEmpty { "Needs approval" }
+            "failed" -> "Failed"; else -> "Done" })
         val tag = "$scope/$computer/${watch.botId}"
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 36) {
@@ -329,10 +317,11 @@ internal object NotificationDisplay {
             .setOngoing(!watch.finished).setOnlyAlertOnce(true).setAutoCancel(watch.finished).setCategory(Notification.CATEGORY_PROGRESS)
             .setWhen(watch.startedAt).setShowWhen(true).setUsesChronometer(!watch.finished)
             .setTimeoutAfter(if (watch.finished) 60_000 else maxOf(1, watch.deadline - System.currentTimeMillis()))
-            .apply { if (needs) addAction(Notification.Action.Builder(null, "Review", open).build()) }
+            .apply { if (needs) addAction(Notification.Action.Builder(null, context.translated("Review"), open).build()) }
         // Promotion (the Lock Screen Live update and the status bar chip) arrived in Android 16 QPR1.
         if (LiveUpdates.supported) notification.setRequestPromotedOngoing(!watch.finished)
-            .setShortCriticalText(when (watch.status) { "needsYou" -> "Needs you"; "failed" -> "Failed"; "idle" -> "Done"; else -> null })
+            .setShortCriticalText(when (watch.status) { "needsYou" -> context.translated("Needs you"); "failed" -> context.translated("Failed")
+                "idle" -> context.translated("Done"); else -> null })
         return notification.build()
     }
 

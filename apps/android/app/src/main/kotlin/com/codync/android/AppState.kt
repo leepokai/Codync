@@ -119,6 +119,7 @@ data class AppState(
     /** A bot whose details open over its chat once it shows, and on which page: a heading or a row of the view of all bots' work. */
     val detailsRequest: Pair<String, DetailsTab>? = null,
     /** A bot and the task of its whose card its chat brings into view once it holds it (a needs-you row of the view of all bots' work). */
+    val conversationJump: Pair<String, String>? = null,
     val cardRequest: Pair<String, WorkTask>? = null,
     /** Workflows open between the roster and a chat: the list, or one workflow and an optional run. */
     val workflow: WorkflowRoute? = null,
@@ -129,7 +130,6 @@ data class AppState(
     val workflowMessage: String? = null,
     /** Bumps when a workflow event should reload an open detail or run, without touching a dirty graph. */
     val workflowTick: Int = 0,
-    val trace: Boolean = false,
     /** The last queued message brought back to a message box (`recallQueued`): the box flashes and takes its quote. */
     val lastRecall: Recall? = null,
     val busy: Set<String> = emptySet(),
@@ -160,6 +160,8 @@ data class AppState(
     val screen: ScreenState? = null,
     /** The computer's network as phones see it (`null`: the host predates it). */
     val network: NetworkView? = null,
+    /** How many `botComputers` events each bot had: an open Computer tab reads its other computers again when it moves. */
+    val botComputersHeard: Map<String, Int> = emptyMap(),
     /** The apps given MCP access here, as last read (`null`: not read yet). */
     val mcpApps: List<McpApp>? = null,
     /** The computer's installs, running on their own or just ended (`agentSetups`). */
@@ -178,6 +180,8 @@ data class AppState(
     val hostUpdate: HostUpdate? = null,
     /** Codync Cloud runs this computer (the account's list says, `AccountStore.refreshCloud`): asleep isn't offline. */
     val cloudHosting: CloudPlacement? = null,
+    /** This cloud computer has been behind this app for longer than its update takes (`watchCloudUpdate`): it stopped updating. */
+    val cloudUpdateStalled: Boolean = false,
     /** The Codync cloud's emergency floor for this app version (`426 appUpdateRequired`), as the account last heard it. */
     val appFloor: String? = null,
     val error: String? = null,
@@ -205,8 +209,6 @@ data class AppState(
     internal val unlimitedThreads: Boolean get() = hello?.get("unlimitedThreads")?.jsonPrimitive?.booleanOrNull == true
     /** The most threads a bot may be set to (`hello.maxThreadsLimit`; 6 from a host before it). */
     internal val maxThreadsLimit: Int get() = hello?.get("maxThreadsLimit")?.jsonPrimitive?.intOrNull?.coerceIn(1, MAX_THREADS) ?: OLD_MAX_THREADS
-    /** The computer's name, as its hello gives it. */
-    internal val computerName: String get() = hello?.get("name")?.jsonPrimitive?.contentOrNull ?: "Computer"
     /** The computer's home folder, which a folder on it shows as `~`; empty before its hello. */
     /** A thread without a bot gets a folder of its own when none is sent (`hello.threadFolders`). */
     internal val threadFolders: Boolean get() = hello?.get("threadFolders")?.jsonPrimitive?.booleanOrNull == true
@@ -223,7 +225,7 @@ data class AppState(
     internal val threadOptions: Boolean get() = hello?.get("threadOptions")?.jsonPrimitive?.booleanOrNull == true
     /** Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts. */
     internal val renamesThreads: Boolean get() = hello?.get("renameThreads")?.jsonPrimitive?.booleanOrNull == true
-    /** Whether a routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
+    /** Whether a routine's run takes messages here, and can be renamed, like any thread (`hello.routineRunsTalk`). */
     internal val routineRunsTalk: Boolean get() = hello?.get("routineRunsTalk")?.jsonPrimitive?.booleanOrNull == true
     internal val home: String get() = hello?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()
 

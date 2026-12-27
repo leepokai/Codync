@@ -1,17 +1,31 @@
+---
+description: Read before you finish a Dependabot pull request, or raise, pin or add a dependency.
+---
+
 # Dependency updates
 
 Every dependency stays on its latest stable release, majors included. [Dependabot](https://docs.github.com/en/code-security/dependabot)
 opens the pull requests every week (`.github/dependabot.yml`; a [security update](#security-updates) at once), and a
 bot of ours finishes each one like [a change of our own](after-code-change.md) and merges it into `dev`.
 
+## Contents
+
+- [What Dependabot opens](#what-dependabot-opens)
+- [Security updates](#security-updates)
+- [Security](#security)
+- [Processing a Dependabot pull request](#processing-a-dependabot-pull-request)
+- [Swift packages in apps/project.yml](#swift-packages-in-appsprojectyml)
+- [Package plugins](#package-plugins)
+- [Peer ranges held open](#peer-ranges-held-open)
+
 ## What Dependabot opens
 
 | Ecosystem | Folders | Commit and title prefix |
 |---|---|---|
-| npm | `/apps/desktop`, `/web`, `/cloud`, `/relay`, `/private-relay`, `/discord`, `/tools/agent-upstream` | `build(deps)`, `build(deps-dev)` |
+| npm | `/apps/desktop`, `/web`, `/web/lint`, `/cloud`, `/relay`, `/private-relay`, `/discord`, `/tools/agent-upstream`, `/tools/ui-screenshots` | `build(deps)`, `build(deps-dev)` |
 | bun | `/marketing/app-store-screenshots` | `build(deps)`, `build(deps-dev)` |
 | cargo | `/host` (the whole workspace), `/apps/screen-linux` | `build(deps)` |
-| gradle | `/apps/android` (`gradle/libs.versions.toml` and the build scripts) | `build(deps)` |
+| gradle | `/apps/android` (`gradle/libs.versions.toml`, the build scripts and the Gradle wrapper) | `build(deps)` |
 | swift | `/apps/ios/Kit` | `build(deps)` |
 | github-actions | `/` (`.github/workflows/`) | `ci(deps)` |
 
@@ -19,15 +33,23 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
 - **Into `dev`** (`target-branch: dev`), never `main`; a security update opens on `main` and is
   [moved to `dev`](#security-updates) at once.
 - **Grouped**: one pull request per folder for all its minor and patch updates (the `minor` group); each major update
-  is a pull request of its own, so its migration has room. At most 5 open pull requests per folder.
+  is a pull request of its own, so its migration has room. At most 5 open pull requests per folder. The Gradle wrapper
+  (`gradle-wrapper.properties` with its checksum, the wrapper jar and scripts) has a group of its own, `gradle-wrapper`,
+  so a new Gradle (majors included) arrives alone instead of waiting behind the Android libraries; CI's
+  `gradle/actions/setup-gradle` checks the wrapper jar against Gradle's published checksums, and
+  `distributionSha256Sum` pins the distribution.
 - **Cooldown**: Dependabot offers a release only once it is 7 days old. A freshly published version is the one most
   likely to be a hijacked or broken release (a stolen maintainer token, a malicious version, one yanked hours later),
   and those are usually caught and pulled within days, before Dependabot would ever offer it to us. Seven days is
   also the least zizmor's `dependabot-cooldown` audit accepts. It applies to version updates only:
   [security updates](#security-updates) come at once.
 - **Not covered**: the Swift packages pinned in `apps/project.yml` (Clerk, WebRTC; Dependabot can't read XcodeGen
-  specs, so they are bumped by hand), the Rust toolchain files, Node and Java versions in CI, and `host/vendor/`
-  (a patched copy, not a dependency). `cloud/machines` and `apps/desktop/src` have no dependencies.
+  specs) and the command-line tools we download by version (Maestro, the security scanners, …), which
+  [a script of ours checks](dependency-updates/tools.md); the Rust toolchain files, Node and Java versions in CI, and
+  `host/vendor/` (a patched copy, not a dependency). `cloud/machines` and `apps/desktop/src` have no dependencies.
+- **`/apps/screen-linux`** builds on `host/crates/computer` and `host/crates/screen-protocol`, which Dependabot reads
+  without the host's workspace above them: both write their lints and dependencies out instead of inheriting them
+  (`screen-linux-crates-stand-alone` in `tools/repo-lint.mjs`).
 - **When it starts**: Dependabot reads `.github/dependabot.yml` only from the default branch, `main`, so a change to it
   takes effect with the next release. Its first run after that opens pull requests for every folder at once, not at
   the weekly time. The outside-files exception below waits for the same release: `pull_request_target` runs
@@ -79,7 +101,7 @@ only, and for a security update of a folder with a `target-branch` the folder's 
   steer agents and reviewers (`AGENTS.md`, `.claude/`, …), which Dependabot never touches: it is GitHub's own app
   (login `dependabot[bot]`, user type `Bot`), it opens branches in this repository only, and only people with write
   access can push onto them. Anyone else's pull request is still checked in full
-  ([build and dependency changes from outside](security-check.md#build-and-dependency-changes-from-outside)).
+  ([build and dependency changes from outside](security-check/outside-code.md#build-and-dependency-changes-from-outside)).
 - **Once we push to its branch, CI runs as ours**, with our secrets, and the walk runs its install scripts on this
   Mac. So the diff is read first (step 1 below).
 - `gradle/actions/setup-gradle` is on v6 with the MIT `cache-provider: basic` in every workflow that uses it
@@ -106,31 +128,102 @@ on `main` is one the `to-dev` job didn't move: move it by hand first):
    .claude/worktrees/deps-<n> origin/<headRef>`, so the open pull request is reused and no new one opened.
 4. **Make it work there.** A major bump's migration (API changes, config renames, new lint errors) is done in the same
    pull request, as is anything that must move with it: WebRTC is pinned in both `apps/ios/Kit/Package.swift` and
-   `apps/project.yml` (then `xcodegen generate --spec apps/project.yml`), the two `rust-toolchain.toml` files move
-   together. Fix what the bump breaks; never pin an old version to dodge a migration.
+   `apps/project.yml` (then `xcodegen generate --spec apps/project.yml`; `tools/check-pins.py` fails until they
+   agree), a Swift package with a plugin we reviewed needs it [read again](#package-plugins), the two
+   `rust-toolchain.toml` files move together. Another open Dependabot pull request that only works on
+   top of this major (tailwind-merge 3 supports only Tailwind 4) is folded into this one: its bump goes on this
+   branch, the body says it supersedes that pull request, and that one is closed with a link to this one once it
+   merges. Fix what the bump breaks; never pin an old version to dodge a migration.
 5. **Version bump**: when the update reaches shipped code (`apps/`, `host/`, `packaging/`) and the version equals the
-   latest `v*` tag, `tools/bump-version.py patch` (a crate's own version too, per AGENTS.md "Versioning & releases").
+   latest `v*` tag, `tools/bump-version.py patch` (a crate's own version too: [which bump](versioning.md#which-bump)).
    Most weeks `dev` is already ahead and nothing is needed.
 6. **Run after-code-change** from that worktree:
    `{"change": "<the bump, what moved and what the release notes say changed; the flows that use it>", "localReview": true}`,
    with `"atLeast": "standard"` when it reaches shipped code, so the walk runs on the affected client. It walks it,
    waits for CI, Greptile and Codex, settles their findings and merges with a merge commit once
-   [the gate](clean-code.md#into-dev-through-a-pull-request) passes (5/5 when it touches `.github/` or another
-   sensitive path). A title over 72 characters is retitled by the gate step (`gh pr edit --title`).
+   [the gate](clean-code/pull-requests.md#into-dev-through-a-pull-request) passes (5/5 when it touches `.github/` or another
+   sensitive path; no score while
+   [Greptile is out of credits](clean-code/pull-requests.md#when-greptile-is-out-of-credits), when the local reviewer is what reads it). A title over 72 characters is retitled by the gate step (`gh pr edit --title`).
 7. **Leave the rest to Dependabot.** After a merge it rebases its other open pull requests itself. One we pushed to it
    no longer touches: never comment `@dependabot recreate` or `rebase` on it (that drops our commits); merge
    `origin/dev` into it instead.
 
-A pull request that can't be made to pass in two rounds stays open with a comment saying why, and is reported to the
-maintainer. To skip a version for good, comment `@dependabot ignore this major version` (or `minor`/`dependency`) and
+A pull request whose findings need a decision, or that can't be made to pass, stays open with a comment saying why, and
+is reported to the maintainer. To skip a version for good, comment `@dependabot ignore this major version` (or `minor`/`dependency`) and
 say why in the report.
+
+## Swift packages in apps/project.yml
+
+Dependabot can't read XcodeGen specs, so the remote packages pinned in `apps/project.yml` (Clerk for the iPhone app,
+WebRTC for Codync Screen on the Mac) get no pull requests. `tools/check-pins.py` checks them for newer releases, and
+that their pins agree:
+
+- **Agreement (fails)**: a package URL pinned in more than one place, `apps/project.yml` and every tracked
+  `Package.swift` (WebRTC is in `apps/ios/Kit/Package.swift` too), must have the same requirement everywhere, and the
+  tracked `Package.resolved` of `apps/Codync.xcodeproj` must exist and hold every package the project resolves
+  (`apps/project.yml`'s and those of its local packages, `apps/ios/Kit`), at each exact pin's version. `.git`, case and
+  a trailing slash in the URL don't count; a trailing `# comment` in `apps/project.yml` is ignored, and a block it
+  can't read stops it with a message. It runs offline on the staged copies in the pre-commit hook when a commit
+  changes `apps/project.yml`, a `Package.swift` or a `Package.resolved`, and in CI's *Repository lint* on every pull request and push to `dev`, so a
+  Dependabot bump of `apps/ios/Kit` that leaves `apps/project.yml` behind fails until both move.
+- **Upgrading one**: the version in every place it is pinned, `xcodegen generate --spec apps/project.yml`, then the
+  packages resolved again (`xcodebuild -resolvePackageDependencies -project apps/Codync.xcodeproj`, which rewrites the
+  tracked `Package.resolved`).
+
+## Package plugins
+
+A Swift package's build-tool plugin runs code on the computer that builds. Xcode runs one only after someone trusted
+it, and keeps the answers in `~/Library/org.swift.swiftpm/security/plugins.json`: package, plugin and the package's
+commit. Our builds can't answer its prompt, so the answers come from the repository:
+
+- **`tools/swift-plugins.json`** lists each plugin we read: package, plugin, version, commit (`fingerprint`) and what
+  it runs (`review`). Today that is SwiftTerm's `SwiftTermBuildInfoPlugin` (`apps/ios/Kit`).
+- **`tools/trust-swift-plugins.py`** adds that list to Xcode's, in front (Xcode reads only a plugin's first entry), and
+  drops nothing already trusted there. `tools/xcodebuild.sh`, `kit.yml`, `ios-e2e.yml` and Xcode Cloud
+  (`apps/ci_scripts/ci_post_clone.sh`) run it before they build.
+- **Xcode refuses the rest**: a plugin that isn't listed, or a listed one at another commit. The build fails with
+  `Validate plug-in “<plugin>” in package “<package>”` among its failed commands, before the plugin or its tools are
+  compiled. Macros have the same check, with nothing trusted: no package we build has one.
+- **`tools/check-pins.py`** fails a pull request whose `Package.resolved` holds a listed plugin's package at
+  another commit, before anything builds.
+- **The lint** (`package-checks-off` in `tools/repo-lint.mjs`, and Claude Code's `bash-guard.mjs`) refuses the options
+  that turn these checks or SwiftPM's sandbox off, anywhere in the repository.
+
+**A build or the pin check stopped at a plugin?** Read what it runs, at the commit in `Package.resolved` (the pin
+check's message links the changes): the plugin's folder under `Plugins/`, and every tool it starts, with what those
+read, write and download. It must not use the network, or write outside its work folder. A tool that comes from
+another package runs too, and Xcode ties the approval to the plugin's own package only, so name that package in
+`review` and read it at its bumps. Then add or update the entry in the same pull request. One that shouldn't run on
+our computers isn't listed, and the bump waits.
+
+**Every new version of a listed package is read again**, with an unchanged plugin too: Xcode ties the approval to the
+whole package's commit, because a plugin's tool can be built from any file in it. A package with no plugin needs
+nothing.
+
+`tools/trust-swift-plugins-xcode-test.py` checks this against the Xcode it runs on, with made-up packages: no plugin
+builds, a new plugin is refused, a reviewed one builds, a changed one is refused. The made-up plugin is trusted in a
+scratch home folder only; like any build through `tools/xcodebuild.sh`, the test adds our reviewed list to your own if
+it isn't there yet. `kit.yml` runs it before the iPhone tests.
+
+**In CI, Xcode itself checks on release pull requests into `main`, at night and by hand**, when `kit.yml` and
+`ios-e2e.yml` run ([an accepted trade-off](test-stack/ci-jobs.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev)). A pull request into `dev` gets the pin check and `tools/trust-swift-plugins-test.py`; a new plugin
+in a package shows only when Xcode builds it. So build a package bump on a Mac before it merges, and run the Xcode
+test there after a change to `tools/trust-swift-plugins.py`.
+
+**Unverified** until the first release archive that has it: that Xcode Cloud reads the list as Xcode here and on
+GitHub's runners does. If it doesn't, the archive stops at `Validate plug-in` and nothing is submitted.
 
 ## Peer ranges held open
 
 - **`web/` on ESLint 10.** `eslint-config-next` bundles `eslint-plugin-react` 7.37, `eslint-plugin-import` 2.32 and
-  `eslint-plugin-jsx-a11y` 6.10, whose `eslint` peer range stops at 9. `web/package.json`'s `overrides` point those
+  `eslint-plugin-jsx-a11y` 6.10, whose `eslint` peer range stops at 9. `web/lint/package.json`'s `overrides` point those
   three plugins' `eslint` at ours (`$eslint`), so `npm ci` resolves. Every rule the site's config turns on runs on 10;
   a few it leaves off (`react/jsx-equals-spacing`, `react/jsx-tag-spacing`, `react/jsx-curly-spacing`,
   `react/jsx-one-expression-per-line`, `import/order`) call APIs ESLint 10 removed and crash, so they stay off
-  (`web/eslint.config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
+  (`web/lint/config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
   the overrides and that comment in the same pull request.
+- **TypeScript 7 in `web/`.** Next builds with the TypeScript 7 CLI. Its ESLint config still
+  loads the TypeScript 6 compiler API through typescript-eslint. `npm run lint` installs
+  the locked tools in `web/lint` so they resolve that API. When eslint-config-next,
+  typescript-eslint and ts-api-utils support the new API, move lint back into the website
+  package and remove its separate Dependabot directory.

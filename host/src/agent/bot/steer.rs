@@ -3,9 +3,10 @@
 
 use super::{Actor, Cmd, Done, Inflight, Queued};
 use crate::analytics::{self, Steer, TurnSource};
+use crate::chat::decision::{self, AnswerWait, Expiry};
 use crate::chat::team::{Hold, RequestStatus};
 use crate::chat::uploads;
-use crate::store::{EntryKind, Lane};
+use crate::store::{Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::Steered;
 use serde_json::{Value, json};
@@ -14,6 +15,15 @@ use tokio::sync::mpsc;
 
 /// How long the agent may take to say whether a steered message joined its turn.
 const STEER_ANSWER: Duration = Duration::from_secs(15);
+
+/// What becomes of a message the running turn can't take (`steer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Otherwise {
+    /// The user's turn stops for it: *Send now*.
+    StopTurn,
+    /// It waits, first in line: the answer to a card (`answers`), which no one asked to stop anything for.
+    Wait,
+}
 
 /// A queued message handed to the agent to join its running turn, until the agent answers.
 pub(super) struct InFlight {
@@ -48,12 +58,14 @@ impl Actor {
 
     /// A message that holds a turn to `hold` joins the running one, which covers it: what the turn passes on goes no
     /// higher than that message from here on, also after a host restart (the mark is saved before the agent has it).
-    fn join_hold(&mut self, hold: Hold) {
+    /// `own`: the message is between this computer's own bots and threads.
+    fn join_hold(&mut self, hold: Hold, own: bool) {
         let held = self.hub.ceilings.held(&self.cfg.id);
         let joined = held.joined(hold);
-        if joined == held {
+        if joined == held && (self.own_row || !own) {
             return;
         }
+        self.own_row |= own;
         self.turn_carried = Some(self.turn_carried.unwrap_or(Hold::FREE).joined(hold));
         self.hub.ceilings.hold(&self.cfg.id, joined);
         if Inflight::load(&self.hub.store, &self.cfg.id).is_some() {
@@ -62,8 +74,8 @@ impl Actor {
     }
 
     /// `steer`: the agent takes the message into its running turn when it can (`_session/steering`). Otherwise the
-    /// user's turn stops for it, or, behind other work, it goes first in line.
-    pub(super) async fn steer(&mut self, entry_id: String) {
+    /// user's turn stops for it (unless it is to `Wait`), or, behind other work, it goes first in line.
+    pub(super) async fn steer(&mut self, entry_id: String, otherwise: Otherwise) {
         // Already with the agent.
         if self.steers_in_flight.contains_key(&entry_id) {
             return;
@@ -80,23 +92,29 @@ impl Actor {
         if self.turn.is_some()
             && let Some(data) = entry_data.as_ref()
         {
-            let msg_hold = crate::chat::work::level::hold(thread_by.as_ref(), [data]);
+            let msg_hold = crate::chat::work::level::hold(&self.hub.store, thread_by.as_ref(), [data]);
             if !self.hub.ceilings.held(&self.cfg.id).covers(msg_hold) {
-                analytics::message_steered(&self.hub, &self.cfg.backend, Steer::Held);
+                analytics::message_steered(&self.hub, &self.cfg.backend, Steer::Held, self.is_answer(&entry_id));
+                self.answer_waits(&entry_id, AnswerWait::Held);
                 return;
             }
             if own {
-                self.join_hold(msg_hold);
+                self.join_hold(msg_hold, crate::chat::work::level::from_own(thread_by.as_ref(), data));
             }
         }
         if own && self.hand_to_agent(entry_id.clone(), &text) {
+            return;
+        }
+        if otherwise == Otherwise::Wait {
+            self.move_first(at);
+            self.answer_waits(&entry_id, if own { AnswerWait::Agent } else { AnswerWait::OtherTurn });
             return;
         }
         // Another thread's message, a cross-domain app message, or Codync's word of a conflict never stops a turn:
         // an agent that can't take it mid-turn reads it next.
         if entry_data.as_ref().is_some_and(|data| {
             crate::chat::work::never_interrupts(data)
-                || crate::chat::work::level::is_cross_domain_mcp(thread_by.as_ref(), data)
+                || crate::chat::work::level::is_cross_domain_mcp(&self.hub.store, thread_by.as_ref(), data)
         }) {
             return;
         }
@@ -108,7 +126,7 @@ impl Actor {
         } else {
             Steer::MovedUp
         };
-        analytics::message_steered(&self.hub, &self.cfg.backend, how);
+        analytics::message_steered(&self.hub, &self.cfg.backend, how, self.is_answer(&entry_id));
     }
 
     /// Hands the message to the agent to join its running turn (`steered` gets the answer); false when it can't steer.
@@ -118,19 +136,23 @@ impl Actor {
             return false;
         };
         let (acp, hub, bot) = (conn.acp.clone(), self.hub.clone(), self.cfg.id.clone());
-        // What the user wrote to a thread says so, as when it starts a turn of its own.
-        let threaded = self.cfg.is_thread()
-            && !self.cfg.plain
-            && self.hub.store.entry(&entry_id).is_some_and(|e| e.data["from"] != "host");
-        let text = if threaded { crate::chat::work::in_thread(text, None) } else { text.to_owned() };
+        // What was written to a thread says by whom, as when it starts a turn of its own.
+        let written = self.hub.store.entry(&entry_id).filter(|e| e.data["from"] != "host");
+        let text = match written.filter(|_| self.cfg.is_thread() && !self.cfg.plain) {
+            Some(e) => {
+                let by = crate::chat::work::WrittenBy::of(crate::chat::work::users_words(&e.data));
+                crate::chat::work::in_thread(text, by, None)
+            }
+            None => text.to_owned(),
+        };
         // A turn that just ended doesn't take it: it stays queued for the next one.
         let prompt = json!([{"type": "text", "text": text}]);
         // What the agent writes from here may answer it: a reply of its own, after the message in the chat.
         self.close_seg();
-        // A question of its bot's: what the thread writes from here answers it, unless the agent leaves it for later.
-        crate::chat::work::reply::heard(&self.hub, &self.cfg, std::slice::from_ref(&entry_id));
         self.steers_in_flight.insert(entry_id.clone(), InFlight { taken_back: false });
         self.mark_steering(&entry_id, true);
+        // A steer the agent hasn't answered ties it to this host: the row goes before the steer does.
+        self.forget_row();
         tokio::spawn(async move {
             let answer = tokio::time::timeout(STEER_ANSWER, acp.session(&sid).steer(prompt)).await;
             let outcome = answer.unwrap_or_else(|_| Err(anyhow!("the agent didn't answer the steer")));
@@ -159,9 +181,9 @@ impl Actor {
         self.renumber_waiting();
     }
 
-    /// Puts `item` first in line; a compaction that is due still goes before it.
+    /// Puts `item` first in line; a rebase that is due still goes before it.
     fn put_first(&mut self, item: Queued) {
-        let first = self.queue.iter().position(|q| !matches!(q, Queued::Compact { .. })).unwrap_or(self.queue.len());
+        let first = self.queue.iter().position(|q| !matches!(q, Queued::Rebase(_))).unwrap_or(self.queue.len());
         self.queue.insert(first, item);
     }
 
@@ -188,6 +210,7 @@ impl Actor {
     /// The agent ended the running turn. Its answer to a steer travels apart from this, and a message it took belongs
     /// to this turn, so the end waits for every answer (at most `STEER_ANSWER`).
     pub(super) async fn turn_ended(&mut self, done: Done, done_tx: &mpsc::UnboundedSender<Done>) {
+        self.mark_missed_answers();
         if self.steers_in_flight.is_empty() {
             self.on_turn_done(done, done_tx).await;
         } else {
@@ -210,8 +233,8 @@ impl Actor {
         }
     }
 
-    /// A message the agent took is the running turn's, sent; one it left for later goes next; any other stays queued,
-    /// unless the user took it back meanwhile.
+    /// A message the agent took is the running turn's, sent; one it left for later goes next, as an answer to a card does
+    /// either way; any other stays queued, unless the user took it back meanwhile.
     fn steered(&mut self, entry_id: &str, outcome: &Result<Steered>) {
         let Some(steer) = self.steers_in_flight.remove(entry_id) else { return };
         self.mark_steering(entry_id, false);
@@ -219,17 +242,22 @@ impl Actor {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't steer; the message waits");
         }
         let how = steer_outcome(outcome);
-        analytics::message_steered(&self.hub, &self.cfg.backend, how);
-        if how != Steer::Joined {
-            crate::chat::work::reply::unheard(&self.hub, &self.cfg, entry_id);
-        }
+        let answer = self.is_answer(entry_id);
+        analytics::message_steered(&self.hub, &self.cfg.backend, how, answer);
         // A Stop meanwhile dropped it from the queue (and marked it cancelled).
         let Some(at) = self.queued_at(entry_id) else { return };
         if how != Steer::Joined {
             if steer.taken_back {
                 self.unqueue(entry_id);
-            } else if how == Steer::Next {
+                return;
+            }
+            if how == Steer::Next || answer {
                 self.move_first(at);
+            }
+            // Once that turn has ended (`turn_ended`; not where the agent goes on by itself), its own starts right away.
+            if self.held_done.is_none() || self.agent_turn.is_some() {
+                let why = if how == Steer::Next { AnswerWait::Next } else { AnswerWait::Failed };
+                self.answer_waits(entry_id, why);
             }
             return;
         }
@@ -241,6 +269,7 @@ impl Actor {
         if let Some(mut e) = self.hub.store.entry(entry_id) {
             e.data["status"] = json!(RequestStatus::Sent);
             self.hub.set_entry_turn(entry_id, self.turn, &e.data);
+            self.answer_heard(&e);
             // What the user wrote to a thread is in its task's next report, as when it starts a turn (what its chat
             // passed on is not theirs).
             if self.cfg.is_thread() && crate::chat::work::users_words(&e.data) {
@@ -302,7 +331,8 @@ impl Actor {
         }
     }
 
-    /// Takes the queued message out: it never goes out and the chat no longer shows it. Its saved `data`.
+    /// Takes the queued message out: it never goes out and the chat no longer shows it; a card it answered asks again.
+    /// Its saved `data`.
     pub(super) fn take_out(&mut self, entry_id: &str, recalled: bool) -> Option<Value> {
         let at = self.queued_at(entry_id)?;
         self.queue.remove(at);
@@ -314,10 +344,28 @@ impl Actor {
             e.data["recalled"] = crate::store::now_ms().into();
         }
         self.hub.set_entry(entry_id, &e.data);
-        crate::chat::work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
+        if self.cfg.is_thread() {
+            crate::chat::work::taken_out(&self.hub, &self.cfg, |id| id == entry_id);
+        }
+        self.answer_taken_back(&e);
         // The roster previews the chat's newest message.
         self.hub.emit_bot(&self.cfg.id);
         Some(e.data)
+    }
+
+    /// Stop drops a message that waits: it never goes out, and a card it answered expires. The answer that went with a
+    /// task when it gave its thread up was cancelled then (`work::thread::answers_left`): its card stays answered.
+    pub(super) fn cancel_waiting(&self, mut e: Entry) {
+        if e.data["status"] == json!(RequestStatus::Cancelled) {
+            return;
+        }
+        e.data["status"] = json!(RequestStatus::Cancelled);
+        self.hub.set_entry(&e.id, &e.data);
+        // Taken back while the agent still had to say whether it takes it: that can't take it out any more.
+        if self.cfg.is_thread() && self.steers_in_flight.get(&e.id).is_some_and(|steer| steer.taken_back) {
+            crate::chat::work::taken_out(&self.hub, &self.cfg, |id| id == e.id);
+        }
+        decision::unanswered(&self.hub, &e, Expiry::Stopped);
     }
 
     /// The user's messages still queued in the bot's own chat, written again as its newest entries (the old copies

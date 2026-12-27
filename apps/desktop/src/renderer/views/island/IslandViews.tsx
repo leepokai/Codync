@@ -1,9 +1,13 @@
+import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useRef } from 'react'
+import { fill } from '@shared/fill'
 import type { IslandBot, IslandPermission } from '@shared/island'
 import { CharacterAvatar } from '../../components/Avatar'
 import { Button, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { RecordingPill } from '../../components/RecordingPill'
+import { ScrollPage } from '../../components/PageFrame'
+import { DictationBar } from '../../components/DictationBar'
+import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { useCompositionReset } from '../../lib/use-composition-reset'
 import { useModel } from '../../lib/observable'
@@ -20,6 +24,7 @@ const veil = (color: string, alpha: number) => `radial-gradient(120% 90% at 50% 
  * right. With no notch to hide, the middle says what's going on.
  */
 export function Wings({ model, peek }: { model: IslandModel; peek: boolean }) {
+  const tr = useTr()
   const focus = model.focus
   const others = model.others(4)
   const swap = useSwap(focus?.ref)
@@ -27,7 +32,7 @@ export function Wings({ model, peek }: { model: IslandModel; peek: boolean }) {
   const cluster = useRef<HTMLSpanElement>(null)
   useFlip(cluster)
   if (!focus) return null
-  const label = focus.status === 'needsYou' ? 'Needs you' : `${model.activeCount} working`
+  const label = focus.status === 'needsYou' ? tr('Needs you') : fill(tr('{count} working'), { count: String(model.activeCount) })
   return (
     <div className={`island-wings ${peek ? 'peeking' : ''}`}>
       {model.screen.notch || peek ? null : <span className="island-wings-label">{label}</span>}
@@ -72,7 +77,7 @@ export function Overview({ model }: { model: IslandModel }) {
   const steps = focus.steps.length ? focus.steps : [{ title: focus.detail, kind: 'other' }]
   return (
     <div className="island-row-cards">
-      <button className={`island-card island-focus ${others.length ? '' : 'alone'}`} onClick={() => model.openBot(focus.ref)} title={tr('Open conversation')}>
+      <Action className={`island-card island-focus ${others.length ? '' : 'alone'}`} onClick={() => model.openBot(focus.ref)} title={tr('Open conversation')}>
         <span key={focus.ref} className={`island-swap-slot ${swap}`}>
           <BigCharacter bot={focus} size={70} mood={moodOf(focus)} badge={badgeOf(focus)} />
           <span className="island-focus-text">
@@ -85,11 +90,11 @@ export function Overview({ model }: { model: IslandModel }) {
             ))}
           </span>
         </span>
-      </button>
+      </Action>
       {others.length ? (
         <div ref={pills} className="island-card island-pills">
           {others.map((b) => (
-            <button
+            <Action
               key={b.ref}
               data-flip={b.ref}
               className={`island-pill ${arrivals.has(b.ref) ? 'island-swap' : ''}`}
@@ -102,7 +107,7 @@ export function Overview({ model }: { model: IslandModel }) {
                 <StatusDot bot={b} />
               </span>
               <span className="truncate">{b.name}</span>
-            </button>
+            </Action>
           ))}
         </div>
       ) : null}
@@ -126,9 +131,10 @@ export function Empty({ model }: { model: IslandModel }) {
 }
 
 /** Deny on the left, the main allow on the right. */
-const optionOrder = (kind: string) => ({ reject_always: 0, reject_once: 1, allow_always: 2, allow_once: 3 })[kind] ?? 1.5
+const optionOrder = (kind: string) => ({ reject_always: 0, reject_once: 1, allow_always: 2, allow_conversation: 3, allow_once: 4 })[kind] ?? 1.5
 
 export function Approval({ model, card }: { model: IslandModel; card: IslandPermission }) {
+  const tr = useTr()
   const options = [...card.options].sort((a, b) => optionOrder(a.kind) - optionOrder(b.kind))
   const swap = useSwap(card.entryId)
   return (
@@ -136,10 +142,11 @@ export function Approval({ model, card }: { model: IslandModel; card: IslandPerm
       <div className="island-card island-alert" style={{ background: `${veil(AMBER, 0.42)}, var(--island-card)` }}>
         <div key={card.entryId} className={`island-swap-slot ${swap}`}>
           <BigCharacter bot={card.bot} size={56} mood="needsYou" badge="needsYou" onOpen={() => model.openBot(card.ref)} />
-          <div className="island-alert-text">
+          <ScrollPage className="island-alert-text">
             <AgentRow color={card.bot.color} name={card.bot.name} subtitle={`${card.bot.backend} ${card.headline.charAt(0).toLowerCase()}${card.headline.slice(1)}`} />
-            {card.title ? <div className="island-code">{card.title}</div> : null}
+            {card.title ? <div className="island-code"><Text truncate>{card.title}</Text></div> : null}
             <div className="island-buttons">
+              {card.more ? <Button kind="secondary" onClick={() => model.openBot(card.ref)}>{tr('Open conversation')}</Button> : null}
               {options.map((o) => (
                 <Button key={o.id} kind={o.kind === 'allow_once' ? 'primary' : 'secondary'} disabled={card.answering !== null} onClick={() => model.respond(card, o.id)}>
                   {card.answering === o.id ? <Spinner size={12} /> : null}
@@ -148,7 +155,7 @@ export function Approval({ model, card }: { model: IslandModel; card: IslandPerm
                 </Button>
               ))}
             </div>
-          </div>
+          </ScrollPage>
         </div>
       </div>
       <MiniColumn bots={model.others(3).filter((b) => b.ref !== card.ref)} onOpen={(ref) => model.openBot(ref)} />
@@ -165,12 +172,12 @@ export function Notice({ model, bot, failed }: { model: IslandModel; bot: Island
       <div className="island-card island-alert" style={{ background: `${veil(failed ? RED : GREEN, failed ? 0.5 : 0.42)}, var(--island-card)` }}>
         <div key={`${failed}:${bot.ref}`} className={`island-swap-slot ${swap}`}>
           <BigCharacter bot={bot} size={58} mood="idle" badge={failed ? 'failed' : 'finished'} onOpen={() => model.openBot(bot.ref)} />
-          <div className="island-alert-text">
+          <ScrollPage className="island-alert-text">
             <AgentRow color={bot.color} name={bot.name} subtitle={failed ? bot.backend : tr('{backend} is done').replaceAll('{backend}', () => bot.backend)} />
             {failed ? (
               <>
                 <div className="island-title">{tr('{name} stopped.').replaceAll('{name}', () => bot.name)}</div>
-                <div className="island-error">{bot.error ?? bot.detail}</div>
+                <Text as="div" lines={2} className="island-error">{bot.error ? tr(bot.error) : bot.detail}</Text>
               </>
             ) : (
               <div className="island-title truncate">{bot.detail}</div>
@@ -179,7 +186,7 @@ export function Notice({ model, bot, failed }: { model: IslandModel; bot: Island
               <Button onClick={() => model.openBot(bot.ref)}>Open conversation</Button>
               <Button kind="secondary" onClick={() => model.dismissNotice()}>OK</Button>
             </div>
-          </div>
+          </ScrollPage>
         </div>
       </div>
       <MiniColumn bots={model.others(3).filter((b) => b.ref !== bot.ref)} onOpen={(ref) => model.openBot(ref)} />
@@ -195,6 +202,7 @@ export function Message({ model }: { model: IslandModel }) {
   const tr = useTr()
   const hint = dictation.error ?? model.voiceTip
   const swap = useSwap(bot?.ref)
+  const isDictating = dictation.phase !== 'idle'
   const composition = useCompositionReset(() => model.compositionReset())
   if (!bot) return null
   return (
@@ -205,7 +213,7 @@ export function Message({ model }: { model: IslandModel }) {
         </span>
         <div className="island-message-body">
           <div className="island-agent">
-            <button
+            <Action
               key={bot.ref}
               className={`island-chip ${swap}`}
               style={{ background: withAlpha(avatarColor(bot.color), 0.16), color: `color-mix(in srgb, ${avatarColor(bot.color)} 55%, white)` }}
@@ -213,19 +221,19 @@ export function Message({ model }: { model: IslandModel }) {
               title={tr('Choose a bot')}
             >
               <CharacterAvatar customIcon={bot.customIcon} shape={bot.shape} color={bot.color} size={18} mood={moodOf(bot)} dark />
-              {bot.name}
+              <span className="truncate">{bot.name}</span>
               <Icon name="chevron.down" size={8} weight="bold" scaled={false} />
-            </button>
-            <span className="island-agent-subtitle">{`${bot.backend} · ${bot.folder}`}</span>
+            </Action>
+            <span className="truncate truncate-first island-agent-subtitle">{`${bot.backend} · ${bot.folder}`}</span>
           </div>
-          <form
-            className="island-field"
+          <EntryForm
+            className={`island-field${isDictating ? ' dictating' : ''}${isDictating && !model.draft ? ' bar-alone' : ''}`}
             onSubmit={(e) => {
               e.preventDefault()
               model.send()
             }}
           >
-            <input
+            <TextInput
               autoFocus
               aria-label={tr('Message {name}').replaceAll('{name}', () => bot.name)}
               placeholder={tr('Message {name}…').replaceAll('{name}', () => bot.name)}
@@ -236,17 +244,19 @@ export function Message({ model }: { model: IslandModel }) {
                 if (e.key === 'Escape') model.close()
               }}
             />
-            {dictation.listening ? (
-              <RecordingPill startedAt={dictation.startedAt} sample={() => dictation} onStop={() => dictation.finish()} color="#ffffff" />
+            {isDictating ? (
+              <DictationBar dictation={dictation} />
             ) : dictation.available ? (
-              <button type="button" className="island-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(model.draft)}>
+              <Action type="button" className="island-mic" aria-label={tr('Dictate')} title={tr('Dictate')}
+                // The focus stays in the field, where typing goes on.
+                onMouseDown={(e) => e.preventDefault()} onClick={() => dictation.start(model.draft)}>
                 <Icon name="mic" size={12} weight="medium" scaled={false} />
-              </button>
+              </Action>
             ) : null}
-            <button type="submit" className="island-send" aria-label={tr('Send')} title={tr('Send')} disabled={!model.draft.trim()}>
+            <Action type="submit" className="island-send" aria-label={tr('Send')} title={tr('Send')} disabled={!model.draft.trim() && !dictation.hasWordsToCome}>
               <Icon name="arrow.up" size={12} weight="bold" scaled={false} />
-            </button>
-          </form>
+            </Action>
+          </EntryForm>
           {hint ? <span className="island-hint">{tr(hint)}</span> : null}
         </div>
       </div>

@@ -18,7 +18,7 @@ data class Bot(
     val name: String = "",
     val kind: String = "agent",
     val members: List<String> = emptyList(),
-    /** Set on a conversation between two bots, a `group` the lists don't show; null for any other chat. */
+    /** Set on a conversation between bots or threads, a `group` the lists don't show; null for any other chat. */
     val conversation: BotConversation? = null,
     val description: String = "",
     val avatarColor: String = "blue",
@@ -79,6 +79,22 @@ data class Bot(
     val compactionTokens: CompactionTokens? = null,
     /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
     val agentCompactSize: Long? = null,
+    /** Compact while idle, beside [compaction] (null exactly where that is); [idleCompactionFrom] `agent` where the user's
+     *  own agent settings decide it ([CacheSetting]). */
+    val idleCompaction: Boolean? = null,
+    val idleCompactionFrom: String? = null,
+    /** What Compact while idle runs: the agent's own compact command (`/compact`), or null where it has none and Codync
+     *  starts a new session with a summary. */
+    val idleCompactionVia: String? = null,
+    /** The user's own time (minutes) and size (tokens) for Compact while idle; null: the recommended ones. */
+    val idleCompactionAfter: Int? = null,
+    val idleCompactionSize: Long? = null,
+    /** What to show beside them; null where the bot has no such switch, or from a host without them: no rows to show. */
+    val idleCompactionAdvice: IdleAdvice? = null,
+    /** Keep the cache warm: the agent's own keep-warm pings, only for an agent that sends them; null while
+     *  [cacheWarmingFrom] is `agent` when unknown. */
+    val cacheWarming: Boolean? = null,
+    val cacheWarmingFrom: String? = null,
     /** Moves whenever memory changes, so an open memory screen fetches it again. */
     val memoryRev: Long? = null,
     val autoName: Boolean = false,
@@ -86,10 +102,14 @@ data class Bot(
     val startedAt: Long? = null,
     val workingChat: String? = null,
     val lastMessage: String? = null,
+    /** The user wrote [lastMessage]: it begins with "You: ". False from an older host. */
+    val lastMine: Boolean = false,
     val lastAt: Long = 0,
     @Serializable(with = BotStatusSerializer::class)
     val status: String = "idle",
     val activity: String = "",
+    /** Who answers in the group or on the page now, and who comes after them; empty for a bot's own chat. */
+    val answering: List<Answering> = emptyList(),
     val backend: String = "",
     val pinned: Boolean = false,
     /** The computer's lead bot: the host makes the first, and the user may pick another (`setLead`) or delete it. Placed in the roster like any bot, never hidden. */
@@ -121,6 +141,7 @@ data class Bot(
     val threadMode: String? = null,
     val threadFastMode: Boolean? = null,
     val threadCompaction: Compaction? = null,
+    val runningMode: String? = null,
     /** The fallback it runs on right now; null on its own agent. */
     val agentStep: AgentStep? = null,
     /** Agents of its chain resting now. */
@@ -153,6 +174,9 @@ data class Bot(
      *  Continue. Null from an older host: no setting to show. */
     val pauseNearLimit: Boolean? = null,
     val pauseNearLimitPercent: Int? = null,
+    /** The agent's own messaging between sessions of the computer, allowed in Limits (off by default). Null for an agent
+     *  with none Codync can close, or an older host: no switch to show. */
+    val agentMessaging: Boolean? = null,
     /** Its limits on runaway work, by key (`limits`, each off by default; a group's on its room turns). Null from an older
      *  host: none to show. Keys this app doesn't know are kept and never shown. */
     val limits: Map<String, Limit>? = null,
@@ -179,6 +203,9 @@ data class Bot(
     val customIcon: CustomIcon? = null,
     /** Its default project's agent settings and whether its chat uses them; null without any, and from an older host. */
     val projectSettings: ProjectSettings? = null,
+    /** What its Sandbox section shows; null for a group, and from an older host. */
+    @Serializable(with = BotSandboxSerializer::class)
+    val sandbox: BotSandbox? = null,
 ) {
     /** Whether its saved project [path] is in a git repository; false for one it hasn't saved yet. */
     fun isGitProject(path: String): Boolean = projects.zip(projectGitRepos).any { (project, git) -> project == path && git }
@@ -200,9 +227,9 @@ data class Bot(
     /** An agent bot unless its agent said it has no Fast mode, or one that has it on (so it can be turned off). */
     val fastModeShown: Boolean get() = kind != "group" && (fastMode || fastModeSupport != "unsupported")
 
-    /** Why Fast mode isn't in effect, when the agent turned it off itself. */
-    val fastModeRefusal: String? get() = if (fastMode && fastModeSupport == "refused")
-        "The agent turned it off: ${fastModeIssue ?: "not available"}. Switch it off and on to try again." else null
+    /** Why Fast mode isn't in effect, when the agent turned it off itself, looked up with [tr]. */
+    fun fastModeRefusal(tr: (String) -> String): String? = if (fastMode && fastModeSupport == "refused")
+        tr(fill("The agent turned it off: {reason}. Switch it off and on to try again.", "reason" to (fastModeIssue ?: "not available"))) else null
 
     /** A group's bots, in member order, from [bots]. */
     fun memberBots(bots: List<Bot>): List<Bot> = members.mapNotNull { id -> bots.firstOrNull { it.id == id } }
@@ -240,7 +267,7 @@ object HostClient {
     suspend fun bots(channel: EncryptedChannel): List<Bot> {
         // The host exposes its roster through revision-ordered events, like iOS.
         // This finite read never advances the caller's durable mirror cursor.
-        return deadline(20_000, "The computer didn't send its bots in time.") { botSnapshot(channel.events(0)) }
+        return rosterSnapshot(channel.events(0))
     }
 
     fun decodeBot(event: JsonObject): Bot? {

@@ -116,24 +116,26 @@ export const hostKeyOptions = (h: string, dir?: string) => [
 /** OpenSSH's hybrid ML-KEM key exchange (9.9+): a session recorded today stays sealed against a future quantum computer. */
 export const PQ_KEX = 'mlkem768x25519-sha256'
 
-/** Whether `ssh -Q kex` lists ML-KEM. Windows' built-in OpenSSH and older Linux ones don't, and reject a name they don't know. */
-export const listsPqKex = (stdout: string) => stdout.split(/\r?\n/).some((line) => line.trim() === PQ_KEX)
-
+/** Best first. The second is all that OpenSSH 8.5 to 9.8 has. */
 const PQ_FIRST = [PQ_KEX, 'sntrup761x25519-sha512@openssh.com']
 
 /**
- * The `KexAlgorithms` to sign in with when this ssh has ML-KEM (`pq`), else null: the post-quantum key exchanges
- * first (on macOS `/etc/ssh/crypto.conf` puts classical P-256 first, and the client's order decides), then the list
- * `ssh -G` resolved for the host. A command-line option replaces the config's own list, so that list is carried in
- * whole: a key exchange the user's config enables for an older server stays. `^` only when nothing was resolved.
+ * The `KexAlgorithms` to sign in with: the post-quantum key exchanges this ssh has (`supported`: what `ssh -Q kex`
+ * printed; it rejects a name it doesn't know) first, then the list `ssh -G` resolved for the host. Null when it has
+ * none, as Windows' built-in one. The client's order decides, and not every ssh puts them first by itself: macOS'
+ * `/etc/ssh/crypto.conf` starts with classical P-256, OpenSSH 8.9 with classical X25519. A command-line option replaces
+ * the config's own list, so that list is carried in whole: a key exchange the user's config enables for an older server
+ * stays. `^` only when nothing was resolved.
  */
-export function pqKexAlgorithms(pq: boolean, resolved: string | null): string | null {
-  if (!pq) return null
-  if (!resolved) return `^${PQ_FIRST.join(',')}`
-  return [...PQ_FIRST, ...resolved.split(',').filter((k) => !PQ_FIRST.includes(k))].join(',')
+export function pqKexAlgorithms(supported: string, resolved: string | null): string | null {
+  const known = new Set(supported.split(/\r?\n/).map((line) => line.trim()))
+  const first = PQ_FIRST.filter((k) => known.has(k))
+  if (first.length === 0) return null
+  if (!resolved) return `^${first.join(',')}`
+  return [...first, ...resolved.split(',').filter((k) => !first.includes(k))].join(',')
 }
 
-/** Null keeps ssh's own choice (an ssh without ML-KEM rejects a name it doesn't know). */
+/** Null keeps ssh's own choice. */
 export const kexOptions = (kex: string | null) => kex ? ['-o', `KexAlgorithms=${kex}`] : []
 
 function targetOptions(p: SSHProfile) {

@@ -95,3 +95,59 @@ struct FolderPage: View {
         open(next)
     }
 }
+
+/// A folder on another computer: its subfolders (`remoteBrowse`, only inside what that computer lets the bot see),
+/// each pushing its own page, filtered by the search field. Use this folder takes the folder shown.
+struct RemoteFolderPage: View {
+    let botId: String
+    let computer: String
+    let path: String
+    let online: Bool
+    let use: (String) -> Void
+    @Environment(BotStore.self) private var model
+    @State private var folders: [String]?
+    @State private var error: String?
+    @State private var filter = ""
+
+    private var shown: [String] { (folders ?? []).filter { filter.isEmpty || $0.folderName.localizedCaseInsensitiveContains(filter) } }
+
+    var body: some View {
+        List {
+            if let folders {
+                Section {
+                    ForEach(shown, id: \.self) { folder in
+                        NavigationLink(value: FolderRoute.remote(computer: computer, path: folder)) {
+                            Label(folder.folderName, systemImage: "folder")
+                        }
+                    }
+                    if shown.isEmpty { NoteRow(folders.isEmpty ? "No subfolders. You can use this folder." : "No matching folders.") }
+                } header: {
+                    Text(verbatim: "\(computer):\(path)").textCase(nil).lineLimit(1).truncationMode(.middle)
+                }
+            } else if error == nil {
+                Section { LoadingRow() }
+            }
+            if let error { Section { ErrorRow(error) } }
+        }
+        .searchField($filter, prompt: L10n.tr("Filter this folder"), shown: !(folders ?? []).isEmpty)
+        .navigationTitle(path.folderName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                UseFolderButton(saving: false, enabled: online) { use(path) }
+            }
+        }
+        .task(id: model.connection) { await read() }
+    }
+
+    private func read() async {
+        do {
+            folders = try await model.remoteBrowse(botId: botId, computer: computer, path: path)
+            error = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

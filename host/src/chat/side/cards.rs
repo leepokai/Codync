@@ -6,11 +6,15 @@
 //! `respondPermission` hands a press on one to [`answer`].
 
 use crate::LockExt;
+use crate::agent::bot::Scripts;
+use crate::agent::bot::tool_label::ToolLabel;
 use crate::hub::Hub;
-use crate::remote::push::{self, AlertKind, AlertSource};
+use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{Permission, Request};
+use codync_agent::events::Event;
+use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
@@ -30,10 +34,13 @@ type Pick = (String, Option<String>);
 pub struct Cards(Mutex<HashMap<String, mpsc::UnboundedSender<Pick>>>);
 
 /// The user's press on approval card `card` (`respondPermission`, a voice call): a side question's goes to [`answer`],
-/// any other to the actor that asked.
-pub fn press(hub: &Hub, card: &Entry, option: Option<String>) -> Result<()> {
+/// one of Codync's own actions' to its row (no actor needs to hold it), any other to the actor that asked.
+pub fn press(hub: &Arc<Hub>, card: &Entry, option: Option<String>) -> Result<()> {
     if card.data["side"] == true {
         return answer(hub, &card.id, option.as_deref());
+    }
+    if card.data["action"].is_string() {
+        return crate::actions::press(hub, card, option.as_deref());
     }
     let owner = crate::chat::work::card_actor(card);
     hub.send_cmd(&owner, crate::agent::bot::Cmd::Permission { entry_id: card.id.clone(), option_id: option })
@@ -115,6 +122,8 @@ pub(crate) struct Waiting {
     tx: mpsc::UnboundedSender<Pick>,
     rx: mpsc::UnboundedReceiver<Pick>,
     open: HashMap<String, Open>,
+    /// The scripts its agent runs, which a request may name without saying them.
+    scripts: Scripts,
 }
 
 /// A card shown and the agent's request behind it.
@@ -127,7 +136,14 @@ struct Open {
 impl Waiting {
     pub(crate) fn new(hub: &Arc<Hub>) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        Self { hub: hub.clone(), tx, rx, open: HashMap::new() }
+        Self { hub: hub.clone(), tx, rx, open: HashMap::new(), scripts: Scripts::default() }
+    }
+
+    /// Notes what the side agent's next request may only name.
+    pub(crate) fn hear(&mut self, event: &Event) {
+        if let Event::ToolStarted(call) | Event::ToolUpdated(call) = event {
+            self.scripts.hear(call);
+        }
     }
 
     /// Whether a card waits on the user.
@@ -138,8 +154,16 @@ impl Waiting {
     /// Shows the side agent's `request` (asking `permission`) as an approval card in `cfg`'s chat, in the turn the
     /// chat is on, and tells the user it needs them.
     pub(crate) fn ask(&mut self, cfg: &BotConfig, request: Request, permission: &Permission) -> Result<()> {
-        let title = permission.tool.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| "Use a tool".into());
-        let mut data = crate::agent::bot::permission_card(permission, &title, &cfg.cwd);
+        let named = permission.tool.title.as_deref().filter(|t| !t.is_empty());
+        let title = named.unwrap_or(ToolLabel::UNNAMED).to_owned();
+        let held = self.hub.ceilings.access(&cfg.id);
+        let (mut data, cut) = crate::agent::bot::approval_card(permission, &title, &cfg.cwd, held, &self.scripts);
+        if cut {
+            crate::analytics::approval_cut(&self.hub, &cfg.backend);
+        }
+        if named.is_none() {
+            data["tool"] = json!(ToolLabel::unnamed());
+        }
         data["side"] = true.into();
         let turn = self.hub.store.live_turn(&cfg.id);
         let card = self
@@ -151,8 +175,8 @@ impl Waiting {
             &self.hub,
             cfg,
             None,
-            &format!("{} needs you", cfg.name),
-            &title,
+            Words::Ours(&format!("{} needs you", cfg.name)),
+            Words::of(&title, named.is_none()),
             AlertKind::NeedsInput,
             AlertSource::Card,
             None,

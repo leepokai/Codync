@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,10 +30,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentModels
@@ -41,6 +44,8 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Login
 import com.codync.android.core.LoginSeat
 import com.codync.android.core.ModelOption
+import com.codync.android.core.chainModel
+import com.codync.android.core.headings
 import com.codync.android.core.listValue
 import com.codync.android.core.selected
 import com.codync.android.core.settings
@@ -64,7 +69,8 @@ private const val NEWEST = 6
  * the mode show as they are. Picking a
  * model keeps the panel open, so its settings can follow; another model starts without settings. [bot] is nil for a
  * thread without one. [status] is its first row on a fallback or a thread's own pick ([ModelStatusRow]); [seatNote] says
- * when a resting login of the agent row resets.
+ * when a resting login of the agent row resets. A bot's settings open it for each agent the bot runs on: a custom one's
+ * [command] is typed on top, and a fallback is removed at the bottom ([remove]).
  */
 @Composable internal fun ModelPanel(state: AppState, store: AppStore, backend: String, loginProfile: String?, model: String?,
     options: Map<String, String>, choose: (String?, Map<String, String>) -> Unit, fast: Boolean?, setFast: ((Boolean) -> Unit)?,
@@ -73,24 +79,32 @@ private const val NEWEST = 6
     status: (@Composable () -> Unit)? = null,
     seatNote: (Login) -> String? = { null }, readOnly: Boolean = false, locked: String? = null,
     /** The saved bot or thread bot whose permissions this panel changes; null for a plan thread, a fallback's own settings or a draft. */
-    botId: String? = null, modifier: Modifier = Modifier) {
+    botId: String? = null, modifier: Modifier = Modifier, load: ModelLoad = store::agentModels,
+    /** Logins listed but not to be picked now: their model list hasn't come, and their default model runs elsewhere. */
+    unavailable: Set<Login> = emptySet(),
+    /** Models not to be picked ("" the agent's default): the chain's other steps run them on this login. */
+    taken: Set<String> = emptySet(),
+    command: CommandField? = null, remove: (() -> Unit)? = null,
+    /** What the place that opened the panel reads again after a pull: its own Permissions' list. */
+    refreshed: suspend () -> Unit = {}) {
     // A plan thread reads permissions as Read only and a fallback only shows its settings: neither asks for bot-only modes.
     val scopedBotId = botId?.takeIf { setMode != null && !readOnly && locked == null }
-    val models = rememberModelCatalog(state, store::agentModels, backend, loginProfile, scopedBotId)
+    val models = rememberModelCatalog(state, load, backend, loginProfile, scopedBotId)
     val catalog = models.catalog
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var showsOlder by remember { mutableStateOf(false) }
     // The model in use as the list has it: "" for Default.
     val value = catalog.listValue(model)
-    val choices = (catalog ?: AgentModels(emptyList())).options(model).map { it.id.orEmpty() to tr(it.name) }
+    val choices = (catalog ?: AgentModels(emptyList())).options(model, translator())
     val typed = query.trim()
-    val found = if (typed.isEmpty()) choices else choices.filter { it.second.contains(typed, ignoreCase = true) }
+    val found = if (typed.isEmpty()) choices else choices.filter { it.matches(typed) }
     // What's typed, offered as a model ID when nothing listed has it.
-    val custom = typed.takeUnless { t -> t.isEmpty() || choices.any { it.first == t || it.second == t } }
+    val custom = typed.takeUnless { t -> t.isEmpty() || choices.any { it.id == t || it.label == t } }
     // The models under "More models"; none while searching.
     val older = if (typed.isEmpty()) found.drop(NEWEST) else emptyList()
     val shown = if (typed.isEmpty() && !showsOlder) found.take(NEWEST) else found
+    val headings = shown.headings()
     val listed = !catalog?.models.isNullOrEmpty()
     // Why reading the list failed (the list kept before stays above it), or why it shows nothing (more).
     val empty = if (models.loading) null else models.failure
@@ -102,69 +116,97 @@ private const val NEWEST = 6
         else catalog.showsFast(backend, fast == true, bot)
     // A pick ends the search's typing: the keyboard goes, so Back then closes the panel instead of only the keyboard.
     val keyboard = LocalSoftwareKeyboardController.current
-    fun pick(id: String) { keyboard?.hide(); if (id != value) choose(id.ifEmpty { null }, emptyMap()) }
+    fun isTaken(id: String) = id != value && chainModel(id).orEmpty() in taken
+    fun pick(id: String) { keyboard?.hide(); if (id != value && !isTaken(id)) choose(id.ifEmpty { null }, emptyMap()) }
     // The one in use is never folded away.
-    LaunchedEffect(catalog == null) { if (found.drop(NEWEST).any { it.first == value }) showsOlder = true }
+    LaunchedEffect(catalog == null) { if (found.drop(NEWEST).any { it.id == value }) showsOlder = true }
 
     Column(modifier.fillMaxSize()) {
         status?.invoke()
-        PanelTop(state, store, backend, Login(backend, loginProfile), seats, pickSeat, seatNote, loadingFirst = models.loading && catalog == null,
+        PanelTop(state, store, backend, Login(backend, loginProfile), seats, unavailable, pickSeat, seatNote, loadingFirst = models.loading && catalog == null,
             searching = searching) { searching = !searching; if (!searching) query = "" }
         AnimatedVisibility(searching, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            SearchField(query, { query = it }, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), prompt = "Search or enter a model ID",
+            SearchField(query, { query = it }, Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s8), prompt = "Search or enter a model ID",
                 autoFocus = true)
         }
+        if (!searching && backend == "custom" && command != null) Box(Modifier.padding(horizontal = Space.s16, vertical = Space.s8)) {
+            FieldBox(command.command, { command.set(it.ifEmpty { null }) }, "ACP command, e.g. my-agent --acp", style = Type.callout.monospaced,
+                fill = Palette.surface, capitalize = false)
+        }
         // Pull down: the computer reads the list from the agent again; the indicator stays until it has.
-        PullToRefresh(models::refresh, Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                items(shown, key = { it.first }) { (id, name) ->
-                    ModelRow(name, catalog?.models?.firstOrNull { it.id == id }?.description, on = id == value) { pick(id) }
+        PullToRefresh({ models.refresh(); refreshed() }, Modifier.weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.s8, end = Space.s8, bottom = Space.s8),
+                verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                items(shown, key = { it.id.orEmpty() }) { choice ->
+                    val id = choice.id.orEmpty()
+                    Column {
+                        headings[choice.id]?.let { ProviderHeading(it, Modifier.padding(horizontal = Space.s12)) }
+                        ModelRow(choice.name, catalog?.models?.firstOrNull { it.id == id }?.description, on = id == value, taken = isTaken(id)) { pick(id) }
+                    }
                 }
                 if (older.isNotEmpty()) item {
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { showsOlder = !showsOlder }
-                        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        .padding(horizontal = Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                         Text(if (showsOlder) tr("Fewer models") else tr("More models (%d)").format(older.size), style = Type.subheadline,
                             color = Palette.secondary)
                         Symbol(if (showsOlder) "chevron.up" else "chevron.down", size = 10.dp, tint = Palette.secondary)
                     }
                 }
                 if (custom != null) item {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { pick(custom); query = "" }
-                        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = !isTaken(custom), role = Role.Button) { pick(custom); query = "" }
+                        .padding(horizontal = Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                         Symbol("plus", size = 12.dp, tint = Palette.secondary)
                         Text(custom, Modifier.weight(1f, fill = false), style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.weight(1f))
-                        Text(tr("Model ID"), style = Type.caption, color = Palette.tertiary)
+                        Text(tr(if (isTaken(custom)) "Already in this list" else "Model ID"), style = Type.caption, color = Palette.tertiary)
                     }
                 }
-                if (empty != null) item { Text(tr(empty), Modifier.padding(12.dp), style = Type.caption, color = Palette.tertiary) }
+                if (empty != null) item { Text(tr(empty), Modifier.padding(Space.s12), style = Type.caption, color = Palette.tertiary) }
             }
         }
         // While searching, the list gets the room the keyboard leaves.
         if (!searching) SettingsCard(catalog, models.modeCatalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
-            fast == true, bot?.fastModeRefusal, compaction, readOnly,
-            locked, ownModes)
-        if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            fast == true, bot?.fastModeRefusal(translator()), compaction, readOnly,
+            locked)
+        if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = Space.s20, end = Space.s20, bottom = Space.s12),
+            verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             for ((text, tone) in notes) Text(text, style = Type.caption, color = tone)
         }
+        if (!searching && remove != null) RemoveFallback(remove)
     }
 }
 
-/** The agent in use ([current]), a menu of the agents' logins (a resting one with when it resets, [seatNote]) and "Add login
- *  profile"; then a spinner while the first list loads, and search. */
-@Composable private fun PanelTop(state: AppState, store: AppStore, backend: String, current: Login, seats: List<LoginSeat>, pickSeat: (Login) -> Unit,
+/** Remove fallback, well under the settings card, so a finger off the effort's track never lands on it. */
+@Composable private fun ColumnScope.RemoveFallback(remove: () -> Unit) {
+    Box(Modifier.padding(top = Space.s14, bottom = Space.s8).align(Alignment.CenterHorizontally).heightIn(min = 48.dp).clip(Capsule())
+        .plainButton(action = remove).semantics { testTagsAsResourceId = true }.testTag("remove-fallback").padding(horizontal = Space.s24),
+        contentAlignment = Alignment.Center) {
+        Text(tr("Remove fallback"), style = Type.body, color = Palette.danger)
+    }
+}
+
+/** The provider ([name]) of the models under it, in a list of an agent that has several. */
+@Composable private fun ProviderHeading(name: String, modifier: Modifier) =
+    Text(name, modifier.fillMaxWidth().padding(top = Space.s10, bottom = Space.s2).semantics { heading() }, style = Type.caption, color = Palette.tertiary,
+        maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+/** The agent in use ([current]), a menu of the agents' logins (a resting one with when it resets, [seatNote];
+ *  one that is [unavailable] says why) and "Add login profile"; then a spinner while the first list loads, and search. */
+@Composable private fun PanelTop(state: AppState, store: AppStore, backend: String, current: Login, seats: List<LoginSeat>, unavailable: Set<Login>, pickSeat: (Login) -> Unit,
     seatNote: (Login) -> String?, loadingFirst: Boolean, searching: Boolean, toggleSearch: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     val addsLogin = agentBackends(state).firstOrNull { it.id == backend && it.loginProfiles != null }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s16, bottom = Space.s8), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         // The chip takes what the row has left and ellipsizes, so a long name ("Claude Code (not installed) · …") never
         // squeezes Search out of the row.
+        val unknown = tr("Model list not loaded")
         Box(Modifier.weight(1f)) { DropdownMenu({
+            // The login under the agent's name, as in iOS's menu: a long one (an email) wraps badly beside it.
             seats.map { seat ->
-                MenuItem(seat.name, selected = seat.login == current, verbatim = true, detail = seatNote(seat.login)) { if (seat.login != current) pickSeat(seat.login) }
+                val off = seat.login in unavailable
+                MenuItem(seat.agent, selected = seat.login == current, verbatim = true, enabled = !off,
+                    detail = listOfNotNull(seat.account, if (off) unknown else seatNote(seat.login)).joinToString(" · ").ifEmpty { null }) { if (seat.login != current) pickSeat(seat.login) }
             } +
                 listOfNotNull(addsLogin?.let { MenuItem("Add login profile", icon = "plus", divider = true) { adding = true } })
         }, Modifier.clip(Capsule()), label = "Agent") {
@@ -174,23 +216,26 @@ private const val NEWEST = 6
                     overflow = TextOverflow.Ellipsis)
             }
         } }
-        if (loadingFirst) Spinner(14.dp, Modifier.semantics { contentDescription = "Loading available models" })
+        val loading = tr("Loading available models")
+        if (loadingFirst) Spinner(14.dp, Modifier.semantics { contentDescription = loading })
         IconButton(if (searching) "Close search" else "Search models", if (searching) "xmark" else "magnifyingglass", action = toggleSearch)
     }
     if (addsLogin != null) CodyncSheet(adding, { adding = false }) { AgentSheet(addsLogin, state, store, opensLogins = true, startLogin = current.loginProfile.orEmpty()) }
 }
 
-/** A model: its [name] and what it's for ([about]), checked and filled when it's the one in use ([on]). */
-@Composable private fun ModelRow(name: String, about: String?, on: Boolean, pick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedRectangle(14.dp))
-        .background(if (on) Palette.bubbleAgent else Color.Transparent).clickable(role = Role.Button, onClick = pick)
-        .semantics { this.selected = on }.padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+/** A model: its [name] and what it's for ([about]), checked and filled when it's the one in use ([on]); one [taken] by
+ *  another step of the chain can't be picked, and says so. */
+@Composable private fun ModelRow(name: String, about: String?, on: Boolean, taken: Boolean, pick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedRectangle(Radius.m))
+        .background(if (on) Palette.bubbleAgent else Color.Transparent).clickable(enabled = !taken, role = Role.Button, onClick = pick)
+        .semantics { this.selected = on }.padding(horizontal = Space.s12, vertical = Space.s10),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Text(name, style = Type.body, color = if (taken) Palette.secondary else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!about.isNullOrEmpty()) Text(about, style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Symbol("checkmark", Modifier.alpha(if (on) 1f else 0f), size = 14.dp, tint = Palette.text)
+        if (taken) Text(tr("Already in this list"), style = Type.caption, color = Palette.tertiary)
+        else Symbol("checkmark", Modifier.alpha(if (on) 1f else 0f), size = 14.dp, tint = Palette.text)
     }
 }
 
@@ -202,12 +247,12 @@ private const val NEWEST = 6
  */
 @Composable private fun SettingsCard(catalog: AgentModels?, modeCatalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
     mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?,
-    compaction: CompactionControl?, readOnly: Boolean, locked: String?, ownModes: AgentModels?) {
+    compaction: CompactionControl?, readOnly: Boolean, locked: String?) {
     val settings: List<ModelOption> = catalog.settings(model)
     val error = catalog.selected(model)?.optionsError
     if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null && !readOnly) return
-    Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp).fillMaxWidth().clip(RoundedRectangle(20.dp)).background(Palette.surface)
-        .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.padding(start = Space.s12, end = Space.s12, bottom = Space.s10).fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.surface)
+        .padding(Space.s14), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
         for (option in settings) {
             if (option.isReasoning) {
                 ReasoningSlider(option, options[option.id]) { level ->
@@ -218,10 +263,10 @@ private const val NEWEST = 6
                     { setOptions(options + (option.id to it)) }, label = option.name)
             }
         }
-        error?.let { Text(it, style = Type.caption, color = Palette.warning) }
+        error?.let { Text(tr(it), style = Type.caption, color = Palette.warning) }
         if (setFast != null && locked != null) {
             Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 Symbol("bolt", size = 14.dp, tint = Palette.secondary)
                 Text(tr("Fast mode"), Modifier.weight(1f), style = Type.subheadline, color = Palette.secondary)
                 Text(tr(if (fast) "Fast" else "Standard"), style = Type.subheadline, color = Palette.secondary)
@@ -233,6 +278,6 @@ private const val NEWEST = 6
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked, ownModes)
+        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked)
     }
 }

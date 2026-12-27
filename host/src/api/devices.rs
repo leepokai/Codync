@@ -57,8 +57,10 @@ const LOCAL_ONLY: &[&str] = &[
     "networkHook",
     "manageCall",
     "memoryCall",
+    "remoteCall",
     "routineCall",
     "workflowCall",
+    "awaitAction",
     // A project MCP server Codync runs for a bot (`codync-host mcp project`) telling it didn't start.
     "projectMcpFailed",
     "composioCall",
@@ -66,8 +68,12 @@ const LOCAL_ONLY: &[&str] = &[
     // `codync-host mcp remote` telling how its server answered.
     "connectorHealth",
     "connectorRuntime",
-    // `codync-host mcp local` telling it couldn't start a connector.
+    // `codync-host mcp local` telling it couldn't start a connector, or that one answered.
     "connectorFailed",
+    "connectorRan",
+    // A relay recording what a server lists, and a sandboxed session reading it (`mcp::listed`).
+    "mcpListed",
+    "mcpListing",
     "connectorCall",
     // It can point a connector that holds credentials at any program; no app edits connectors yet.
     "updateConnector",
@@ -163,7 +169,7 @@ impl RejectCode {
 
     pub fn message(self) -> &'static str {
         match self {
-            Self::Unauthorized => "This device isn't allowed on this computer. Pair it again.",
+            Self::Unauthorized => "This device isn't allowed on the computer. Pair it again.",
             Self::Revoked => "This device's access was removed on the computer.",
             Self::LeaseExpired => "The computer can't confirm this device's access right now. Try again shortly.",
             Self::BadSignature => "The device's signature didn't check out.",

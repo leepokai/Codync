@@ -363,6 +363,26 @@ final class GeminiCall {
         #expect(events == [.voiceCallQuality(.openai, readyMs: nil, reconnects: 0, stuck: .connecting, failure: .none)])
     }
 
+    /// Getting a language's speech model is neither a stuck call nor a slow start: the wait counts from when it's here.
+    @Test func qualityLeavesASpeechDownloadOut() {
+        var events: [AnalyticsEvent] = []
+        var now = ContinuousClock.now
+        let quality = CallQuality(capture: { events.append($0) }, now: { now })
+        for isHere in [true, false] {
+            quality.begin(.onDevice)
+            now += .seconds(1)
+            quality.downloading(true)
+            now += CallQuality.stuckAfter
+            guard isHere else { break }
+            quality.downloading(false)
+            now += .seconds(2)
+            quality.phase(.listening)
+        }
+        quality.report()
+        #expect(events == [.voiceCallQuality(.onDevice, readyMs: 2000, reconnects: 0, stuck: .none, failure: .none),
+                           .voiceCallQuality(.onDevice, readyMs: nil, reconnects: 0, stuck: .none, failure: .none)])
+    }
+
     @Test func qualitySaysWhetherGoogleSearchWasOnOnlyWhenItWas() {
         var events: [AnalyticsEvent] = []
         let quality = CallQuality(capture: { events.append($0) })

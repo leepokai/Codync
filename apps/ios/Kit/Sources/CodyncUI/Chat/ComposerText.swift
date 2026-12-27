@@ -18,8 +18,18 @@ struct ComposerText {
 
     /// Where the field put the caret, in characters, when it reports one with nothing selected.
     private var editCaret: Int? {
-        guard case .selection(let range) = selection?.indices, range.isEmpty, range.upperBound <= text.endIndex else { return nil }
+        guard let range = selectedRange, range.isEmpty else { return nil }
         return text.distance(from: text.startIndex, to: range.lowerBound)
+    }
+
+    /// The field's selection as a range of `text`, nil when its indices don't fall on `text`'s characters: the field
+    /// can hand back UTF-16 indices of an older, longer text, which pass a plain `<= endIndex` check and then trap when
+    /// used on CJK or emoji text.
+    private var selectedRange: Range<String.Index>? {
+        guard case .selection(let range) = selection?.indices,
+              let lower = text.position(of: range.lowerBound), let upper = text.position(of: range.upperBound),
+              lower <= upper else { return nil }
+        return lower..<upper
     }
 
     mutating func replace(with replacement: String) {
@@ -31,8 +41,8 @@ struct ComposerText {
 
     /// Where typing goes while nothing is selected; the end of the text before the field reports a selection.
     var caret: String.Index? {
-        guard let selection else { return text.endIndex }
-        guard case .selection(let range) = selection.indices, range.isEmpty, range.upperBound <= text.endIndex else { return nil }
+        guard selection != nil else { return text.endIndex }
+        guard let range = selectedRange, range.isEmpty else { return nil }
         return range.lowerBound
     }
 
@@ -48,17 +58,26 @@ struct ComposerText {
 
     mutating func insertNewline() {
         guard !text.isEmpty else { return }
-        let range = if case .selection(let range) = selection?.indices,
-                       range.upperBound <= text.endIndex {
-            range
-        } else {
-            text.endIndex..<text.endIndex
-        }
+        let range = selectedRange ?? text.endIndex..<text.endIndex
         // A newline after a lone carriage return forms one Character; count scalars.
         let offset = text.unicodeScalars.distance(from: text.startIndex, to: range.lowerBound)
         var replacement = text
         replacement.replaceSubrange(range, with: "\n")
         replace(with: replacement)
         selection = TextSelection(insertionPoint: text.unicodeScalars.index(text.startIndex, offsetBy: offset + 1))
+    }
+}
+
+private extension String {
+    /// `index` as a character position of this string, or nil when it isn't one. The index may come from another
+    /// string and be in either UTF-8 or UTF-16 (a bridged string's), and every standard conversion
+    /// (`String.Index(_:within:)`, `utf16Offset(in:)`) traps when it lies past this string's end in its own encoding.
+    /// Padding to at least `utf8.count` UTF-16 units keeps that conversion in bounds whatever the encoding; the
+    /// prefix it reads is this string's own, so the offset is right.
+    func position(of index: Index) -> Index? {
+        guard index <= endIndex else { return nil }
+        let offset = index.utf16Offset(in: self + String(repeating: " ", count: utf8.count))
+        guard offset <= utf16.count else { return nil }
+        return Index(Index(utf16Offset: offset, in: self), within: self)
     }
 }

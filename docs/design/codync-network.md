@@ -1,3 +1,7 @@
+---
+description: Read before you change how computers, bots and cloud assistants reach each other, or when you ask why the network is built on iroh.
+---
+
 # codync-network and cloud assistants: design
 
 Why the user's computers, their bots and hosted assistants connect the way they do, the options weighed, and
@@ -7,6 +11,21 @@ what comes next. How it behaves today: [codync-network](../features/codync-netwo
 Status (2026-10-26): built on `feat/codync-network`. The cloud side (`mcp.codync.dev`, Clerk, the zone rule) is
 deployed to dev and production; the host side ships in 2.28.0. The crate is on crates.io (0.1.0) and mirrored to
 leepokai/codync-network.
+
+## Contents
+
+- [Goals](#goals)
+- [Why iroh](#why-iroh)
+- [How two computers reach each other](#how-two-computers-reach-each-other)
+- [Relays for production (planned)](#relays-for-production-planned)
+- [Membership and trust](#membership-and-trust)
+- [Addresses](#addresses)
+- [Several networks: one node each](#several-networks-one-node-each)
+- [Letters, quiet by design](#letters-quiet-by-design)
+- [A server (VPS)](#a-server-vps)
+- [Cloud assistants](#cloud-assistants)
+- [Who sees what](#who-sees-what)
+- [Next, in order](#next-in-order)
 
 ## Goals
 
@@ -47,7 +66,10 @@ the bill (the 2026-10-17 incident).
 2. **Through an iroh relay** when no direct path works. Traffic stays end-to-end encrypted between the two
    computers; iroh can start on the relay and move to a direct path once one opens.
 3. **Later**: a letter for a computer that's off waits in the sender's outbox for up to 24 hours, retried every
-   30 seconds; a computer that comes back says hello and gets it. Rosters are compared every 6 hours.
+   30 seconds; a computer that comes back says hello and gets it, in the order they were sent (a new letter goes after
+   the ones still waiting for that computer). Letters that carry a level keep an order of their own: a computer from before
+   0.6 takes none of them, and they never hold up the others (`Inner::waits_before`). The app can take a waiting letter back (`Node::forget`). Rosters are
+   compared every 6 hours.
 
 Two computers keep one connection open (iroh's 5 s keep-alive) and use it both ways, whichever opened it
 (`node/conns.rs`). A computer keeps a connection another one opened once that one is a member, checked when it
@@ -122,7 +144,11 @@ optional.
 ## Addresses
 
 - `agent@computer`, like an email or SSH address. A bare name finds the nearest bot (this computer first); a taken
-  computer name gets a number (`desk-2`); a bot's address name is never reused for another bot.
+  computer name gets a number (`desk-2`); a bot's address name is never
+  reused for another bot.
+- Rules go by a computer's name, so the computer that admits one gives it a name no other computer joined under in its
+  copy of the roster, removed ones included (`Roster::free_name`). A name is 1–40 bytes of visible characters, without
+  spaces, `/`, `@` or `.`, and is never `*`, which a rule reads as every computer (`check_name`).
 - A computer can be in several networks; the `.network` suffix names one (`reviewer@desk.home`), the way a DNS
   search domain resolves short names: a short address is taken where only one network has it.
 
@@ -145,10 +171,19 @@ A computer in several networks runs one node per network, each with its own key,
 
 ## Letters, quiet by design
 
-- Letters, not calls: the sender goes on at once and the reply arrives as a new turn. Nothing waits on another
-  agent, so an idle or busy agent costs nothing.
-- The receiving computer enforces the budget: 8 handoffs per chain, a burst of 5 letters per pair of agents then
-  one every 2 minutes, the same words twice within 10 minutes refused. Notices don't wake anyone. Letter ids make
+- Letters, not calls, between agents: the sender goes on at once and the reply arrives as a new turn. Nothing waits
+  on another agent, so an idle or busy agent costs nothing. **Calls** are for a computer's own code, never an agent:
+  one host asks another to do something and waits for the answer (a bot's tool working on another computer,
+  [remote computers](../features/remote-computers.md)). A call opens its own stream on the connection the two computers
+  keep: the request, then length-prefixed frames (`Started`, `Chunk`s of at most 512 KiB, then `Done` with the SHA-256
+  of every chunk, or `Failed`), so an answer of any size goes in pieces within the 1 MiB frame. No outbox: a call to a
+  computer that is away fails after one try (within 24 s, `AWAY_WITHIN`), never waits for it. `Cancel {id}` stops one, as does the caller stopping to read. The network
+  only checks the caller is a member and hands the call to the app with the caller's key; the app decides what each
+  `op` does and who may. A computer from before calls can't read one and closes the stream with no answer, which
+  the caller reads as "too old". A connection a letter finds stale stays open while calls run on it.
+- The receiving computer enforces the budget: a burst of 5 letters per pair of agents then one every 2 minutes, the
+  same words twice within 10 minutes refused. A chain's handoffs are counted, not capped (the 8-handoff cap went in
+  0.6): the receiving app holds its own brake on rounds. Notices don't wake anyone. Letter ids make
   retries arrive once.
 - `reply_to` and `meta` carry collaboration modes (hand-off, review, broadcast) without changing the protocol.
 - Who can take a letter (`Reach`): a Codync bot (the host starts its turn), a Claude Code session (its inbox

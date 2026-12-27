@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import * as crypto from 'node:crypto'
 import * as path from 'node:path'
 import { environmentProfile, hostEnvironmentError } from '../environment.ts'
+import * as hostSetup from '../host-setup.ts'
 import { loadMainModule, settle } from './main-module.ts'
 
 export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platform?: string; devPort?: string; installed?: boolean; missingBinary?: boolean; restartMarker?: boolean } = {}) {
@@ -13,6 +14,8 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
   const calls: string[][] = []
   const order: string[] = []
   const fetched: string[] = []
+  /** `codync-host login on|off` runs, apart from the service commands the update tests follow. */
+  const logins: string[] = []
   const timers = new Map<number, { callback: () => void; ms: number }>()
   let timerId = 0
   const behavior = {
@@ -23,8 +26,15 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
     updateRequested: null as number | null,
     reachable: true,
     wrongBinary: false,
+    /** Another program answers on the host's port. */
+    portTaken: false,
+    tokenReadable: true,
+    binaryReadable: true,
     binaryEnvironment: identity.environment as string,
     runningEnvironment: identity.environment as string,
+    /** The app's Open at login. */
+    launchAtLogin: false,
+    loginStatus: 0,
   }
   const service = () => {
     if (!behavior.installed) throw new Error('No service')
@@ -43,7 +53,11 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
     mkdirSync: () => {},
     writeFileSync: (_name: string, value: string) => { Object.assign(persisted, JSON.parse(value)) },
     promises: {
-      readFile: async (name: string) => name.endsWith('/token') ? 'fixture-token' : binaryBytes,
+      readFile: async (name: string) => {
+        const token = name.endsWith('/token')
+        if (!(token ? behavior.tokenReadable : behavior.binaryReadable)) throw new Error('EACCES')
+        return token ? 'fixture-token' : binaryBytes
+      },
     },
   }
   const module = loadMainModule<typeof import('../../main/host-controller.ts')>('host-controller', {
@@ -56,6 +70,11 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
           callback(null, JSON.stringify({ environment: behavior.binaryEnvironment }), '')
           return
         }
+        if (args[0] === 'login') {
+          logins.push(args[1]!)
+          callback(behavior.loginStatus ? { code: behavior.loginStatus } : null, '', '')
+          return
+        }
         calls.push([...args]); order.push(args[0]!)
         const status = args[0] === 'stop' ? behavior.stopStatus : behavior.installStatus
         callback(status ? { code: status } : null, '', status ? 'service command failed' : '')
@@ -64,7 +83,9 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
     electron: { app: { isPackaged: true, getPath: () => '/prefs' } },
     './environment': { identity },
     '../shared/environment': { hostEnvironmentError },
+    '../shared/host-setup': hostSetup,
     './screen': { unregisterScreenAgent: () => { order.push('unregisterScreen') } },
+    './login-item': { launchAtLogin: () => behavior.launchAtLogin },
   }, {
     __dirname: '/app/out/main',
     process: { env: options.devPort ? { CODYNC_PORT: options.devPort } : {}, resourcesPath: '/bundle' },
@@ -73,7 +94,8 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
     fetch: async (url: string) => {
       fetched.push(url)
       if (!behavior.reachable) throw new Error('Host offline')
-      return { ok: true, json: async () => ({ environment: behavior.runningEnvironment, computerId: 'fixture-computer', busy: behavior.busy, updateRequested: behavior.updateRequested, binaryPath: binary, binaryHash: behavior.wrongBinary ? 'stale' : crypto.createHash('sha256').update(binaryBytes).digest('hex') }) }
+      if (behavior.portTaken) return { ok: false, status: 404, json: async () => { throw new Error('not JSON') } }
+      return { ok: true, status: 200, json: async () => ({ environment: behavior.runningEnvironment, computerId: 'fixture-computer', busy: behavior.busy, updateRequested: behavior.updateRequested, binaryPath: binary, binaryHash: behavior.wrongBinary ? 'stale' : crypto.createHash('sha256').update(binaryBytes).digest('hex') }) }
     },
   })
   const host = new module.HostController()
@@ -85,5 +107,5 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
     }
     await settle()
   }
-  return { host, prefs: module.prefs, persisted, calls, order, fetched, behavior, tick }
+  return { host, prefs: module.prefs, persisted, calls, order, fetched, logins, behavior, tick }
 }

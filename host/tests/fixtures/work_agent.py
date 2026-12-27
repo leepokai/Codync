@@ -1,35 +1,43 @@
 """Deterministic ACP agent for the tests of a bot's box: a bot that adds and steers work, and the thread that does it.
 
-In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<here or worktree>]`, `STEER how|title[|brief, or the title that gives way]`,
-`TELL title|words[|now][|reply]` (passes words on to a thread, or with `reply` asks it), `ANSWER title|answer[|for]` (`answer_thread`; `for`: on its card, for the user), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
+In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<here or worktree>]`, `STEER how|title[|the title that gives way]`,
+`UPDATE title|words[|<new title>]` (gives a task new words), `TELL title|words` (asks a thread, or tells it something),
+`STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result, thread's steps and, while it works, phase). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
-`release-<name>` is there), `ASK` asks the user to
+`release-<name>` is there; `PERM_DENY`: it can be refused) and reports it `approved`, `refused` or, answered with no option, `dismissed`, `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
-`NEST` tries what a thread may not, `BOTQ:<bot id> <words>;` asks another bot (`message_bot`, its result logged to `message_bot.jsonl`), `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
-one out (both once it is released), `REMOVE` deletes its folder once released (as a project's rules may ask of a
+`NEST` tries what a thread may not, `BOTQ:<bot id> <words>;` asks another bot (`send_message`, its result logged to `bot_messages.jsonl`), `CHATQ:<question>;` asks its own bot (`send_message`, its result logged to `own_bot.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
+one out (both once it is released), `HISTORY:<id>,<id>` written to a thread searches its history for "Report", then
+from each id (each result logged to `search_history.jsonl`), `REMOVE` deletes its folder once released (as a project's rules may ask of a
 worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
 turn while that command still runs: asked by the host for its report once that command ended, it reports, or (`AGAIN`
-in its brief) answers only "Still waiting for it". `SILENT` ends its turn without a word, then reports when the host
+in its brief) answers only "Still waiting for it". `WRAP` runs its chat server behind a helper process that leads a
+session of its own and keeps it up, as Freehand does (#1288). `SILENT` ends its turn without a word, then reports when the host
 asks for it, or (`MUTE`) says nothing again, or (`HANG`) makes a tool call that never ends. `WORKFLOW:<name>` (to a host that asked for
 `asyncTasks` in `initialize`, which `initialize.jsonl` logs, of an agent started with `tasks`) starts a workflow the way Claude's adapter reports one and
 ends its turn; once `release-<name>` is there the workflow ends and the agent begins a turn by itself that reports
 (`AFTER:<seconds>` in the brief: it ends after that long; `GAP:<seconds>`: the agent's own turn begins that long
 after the workflow's end, as Claude's does once it has read the notice; `STOP`: the workflow is stopped instead, and no such turn
 follows; `LOST`: the same, the workflow lost (gone without an end); `JOIN`: the workflow ends as its
-turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command. `LOOP` makes the same tool call six
+turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command; `SHELL:<name>` reports another background command (`npm test`) that ends once `release-<name>` is there, after which the agent begins a turn by itself that reports (with `STOP`: it is stopped, no such turn follows, and asked by the host what came of it the agent answers `Asked: it was stopped`; `WOKEN:<name>`: that turn goes on until `release-<name>` is there); with `LATE` the server listens only once `release-serve` is there. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
-A thread's question (`ask_chat`) the chat answers with `answer_thread` (`Chat: <the question>`) and `(pass)`;
-`QUIET` in it: it doesn't answer; `DECIDE`: it tries `request_decision` first (logged to `chat_decision.jsonl`)
-and answers that only the user can decide.
+A thread's question (each `CHATQ:` in a brief, or in the words that joined its turn, once its `HOLD` ends) the bot's side session answers with its reply,
+`Chat: <the question>`; `QUIET` in it: it passes, so no answer comes; `DECIDE`: it asks the user
+with `request_decision` (logged to `chat_decision.jsonl`), and what they choose is its answer; `HANDOUT:<name>`: it hands out a
+task of that name, which holds until `release-<name>`, and answers with its report; `CHANGE`: it changes the thread's task
+with `update_task` (logged to `update_task.jsonl`).
+A side of a conversation hands its own chat what its turns came to (`report_conclusion`), but not what goes to whoever
+asked, nor anything in a turn that goes on after a restart.
 The watchdog's turn in the chat answers `Watchdog: <why the task looks stuck>`, or `(pass)` for a task whose title
 has `PASS`.
 
 A routine run and another bot's request read the same words in the routine's instruction or the request, and also
 `SEND` (a message to the user), `PROGRESS` (saves the routine's progress note), `FOLLOW` (sets a follow-up) and
-`PASS` (nothing to tell).
+`PASS` (nothing to tell); a request also `SHELL:<name>`. With `REPORTS:<n>` in a request, each side hands its own chat
+`n` lines instead of its replies, also the side that was asked.
 
 What the chat passes on to a working task's thread is a turn of its own unless it joins the running one: it answers
 `Heard <the words>`.
@@ -43,11 +51,11 @@ does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
 session can't be picked up again. `claude`: it says it is Claude's adapter, so it takes the instructions as a system prompt;
-each `session/load` is logged to `loads.jsonl`, and `COMPACT` in a thread's message summarizes its context. It always advertises `session/fork`, which no thread may take. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
-ends with `joined <the message>`; the bot's question (`tell_thread`'s `reply`) it answers at once with `Answer: <the question>` (`SLOW` in it: after 3 seconds), and
-the answer's turn in the chat replies `Answered: <the answer>`. A `no-start` file in its folder: it doesn't start.
+each `session/load` is logged to `loads.jsonl`, and `COMPACT` in a thread's message summarizes its context. It advertises `session/fork` (each one logged to `forks.jsonl`) unless run with `no-fork`. `steer`: it takes a message into its running turn (`_session/steering`), and the turn's reply
+ends with `joined <the message>`. A `no-start` file in its folder: it doesn't start.
 A `signedout` file: every prompt fails asking to sign in (ACP's -32000). `thread-signedout` / `thread-limit`: a thread's
-turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit. A brief that
+turn does its work and then fails, asking to sign in or the way Claude's adapter reports a usage limit; `chat-limit`:
+a chat's prompt fails so at once. A brief that
 says `SIGNIN` does that once: its turn leaves a `sign-in-asked` file and fails asking to sign in, and the message,
 sent again, goes through.
 
@@ -62,7 +70,9 @@ logged to `modes.jsonl` (with whether a turn was running), and in `bypassPermiss
 nothing (its report says `bypassed`), as Claude Code doesn't.
 """
 
+import atexit
 import hashlib
+import xml.etree.ElementTree as ET
 import json
 import os
 import pathlib
@@ -75,7 +85,7 @@ import tempfile
 import threading
 import time
 
-from prompt_tags import check, find, first, has, note, strip_tags
+from prompt_tags import came_home, check, find, first, has, note, strip_tags
 
 sys.stdin.reconfigure(encoding="utf-8")
 sys.stdout.reconfigure(encoding="utf-8")
@@ -85,6 +95,7 @@ if pathlib.Path("no-start").exists():
 
 CAN_LOAD = "no-load" not in sys.argv
 CAN_STEER = "steer" in sys.argv
+CAN_FORK = "no-fork" not in sys.argv
 # Like Claude's adapter, it reports its background work to a host that asks (`asyncTasks`).
 HAS_TASKS = "tasks" in sys.argv
 AGENT = next((arg.removeprefix("as=") for arg in sys.argv if arg.startswith("as=")), None)
@@ -116,8 +127,11 @@ left = {}
 output_lock = threading.Lock()
 cancel = threading.Event()
 permission = threading.Event()
+# The option picked for the approval it asked for; none when it was dismissed.
+picked = {}
 servers = []
-forked = set()
+# The bot this process works for: as the instructions of its thread name it, or else the one whose folder it is in.
+own_bot = {"id": pathlib.Path.cwd().parent.name}
 # The host asked for the work it runs in the background (`asyncTasks`).
 reports_tasks = False
 count = 0
@@ -191,7 +205,7 @@ def relayed(text):
     said = []
     for report in find(text, "task_report"):
         head, _, body = re.sub(r"^</?[a-z_]+(?: [^>]*)?>\n?", "", report.body, flags=re.M).partition("\n")
-        # Each names its task's id after its title, for tell_thread: what the chat says leaves it out.
+        # Each names its task's id after its title, for `task_id`: what the chat says leaves it out.
         said.append(body.strip() or re.sub(r'^Your task ("[^"]*") \([^)]*\)', r"\1", head))
     return "Relayed: " + " | ".join(said)
 
@@ -219,13 +233,13 @@ def ask():
     return said(chat_tool("request_decision", {"question": "Which?", "options": ["A", "B"]}), "Asked: ")[:90]
 
 
-def elsewhere(kind, text):
+def elsewhere(kind, text, session):
     """A routine run's turn, or one that answers another bot's request: what its words say it does."""
-    notes = []
+    notes = start_shell(session, text, kind)
     if "ASK" in text:
         notes.append(ask())
     if "SEND" in text:
-        notes.append(said(chat_tool("send_message", {"text": "hi"}), "Sent: ")[:70])
+        notes.append(said(chat_tool("send_message", {"to": "user", "text": "hi"}), "Sent: ")[:70])
     if "NEST" in text:
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
     routine = re.search(r"save_progress with id (\S+)", text)
@@ -235,6 +249,7 @@ def elsewhere(kind, text):
     if "FOLLOW" in text:
         arguments = {"minutes": 5, "note": "look again"}
         notes.append(said(server_tool("routines", "follow_up", arguments), "Follow-up: ")[:60])
+    notes.extend(ask_bot(text))
     hold(text)
     # A word the thread that asked doesn't hold on itself.
     hold(text, "PAUSE")
@@ -246,23 +261,41 @@ def ask_bot(words):
     bot = re.search(r"BOTQ:(\S+) ([^;]+);", words)
     if not bot:
         return []
-    result = server_tool("team", "message_bot", {"botId": bot.group(1), "message": bot.group(2)})
-    log("message_bot.jsonl", result)
+    result = chat_tool("send_message", {"to": "bot:" + bot.group(1), "text": bot.group(2)})
+    log("bot_messages.jsonl", result)
     return [said(result, "Asked bot: ")[:200]]
 
 
-def tell_sibling(thread, words, reply=False):
-    result = chat_tool("tell_thread", {"thread": thread, "text": words, "reply": reply})
+def ask_own_bot(words):
+    """A thread asks the bot whose work it does, at the address its instructions gave it."""
+    result = chat_tool("send_message", {"to": "bot:" + own_bot["id"], "text": words})
+    log("own_bot.jsonl", result)
+    return result
+
+
+def tell_sibling(thread, words):
+    result = chat_tool("send_message", {"to": "thread:" + thread, "text": words})
     log("peer.jsonl", result)
-    return said(result, "Sent: ")[:60]
+    return said(result, "Sent: ")[:200 if result.get("isError") else 60]
+
+
+def ask_sibling(words):
+    """`PEERQ:<title>;`: asks the working thread listed with that title or app (nothing waits for its answer)."""
+    sibling = re.search(r"PEERQ:([^;]+);", words)
+    if not sibling:
+        return []
+    listed = json.loads(chat_tool("work_status", {})["content"][0]["text"])["working"]
+    thread = next(line.split(" · ")[0] for line in listed.splitlines() if sibling.group(1) in line)
+    return [tell_sibling(thread, "what will you change?")]
 
 
 def heard_sibling(text):
-    """A turn on another thread's message: a question is answered."""
-    message = first(text, "thread_message")
-    words = message.lines()[-1]
-    if "It waits for your answer" in message.body:
-        return f"Answered {words}: " + tell_sibling(message.get("thread"), "only new files")
+    """A turn on another thread's message."""
+    words = first(text, "thread_message").lines()[-1]
+    hold(words)
+    if words.startswith("status please"):
+        chat_tool("report_conclusion", {"text": "Query history B"})
+        return "Heard thread: " + words
     return "Heard thread: " + words
 
 
@@ -271,20 +304,15 @@ def work(text, session):
     task = next(b for b in find(text, "task_brief") if b.get("turn") in ("first", "next"))
     title = task.get("title")
     brief = "\n".join(task.lines()[1:] if task.get("turn") == "next" else task.lines())
-    notes = ["next" if task.get("turn") == "next" else "forked" if session in forked else "briefed",
+    # A thread's session may be a fork of its bot's chat (forks.jsonl says): either way its task starts from its brief.
+    notes = ["next" if task.get("turn") == "next" else "briefed",
              "saw the chat" if "[The chat you come from, so far]" in text else "no chat"]
     if note(text, "cut_in") is not None:
         notes.append("again")
-    asked = re.search(r"CHATQ:([^;]+);", brief)
-    if asked:
-        result = chat_tool("ask_chat", {"question": asked.group(1)})
-        log("ask_chat.jsonl", result)
+    for asked in re.findall(r"CHATQ:([^;]+);", brief):
+        result = ask_own_bot(asked)
         notes.append(said(result, "Chat said: ")[:120])
-    sibling = re.search(r"PEERQ:([^;]+);", brief)
-    if sibling:
-        listed = json.loads(chat_tool("work_status", {})["content"][0]["text"])["working"]
-        thread = next(line.split(" · ")[0] for line in listed.splitlines() if sibling.group(1) in line)
-        notes.append(tell_sibling(thread, "what will you change?", reply=True))
+    notes.extend(ask_sibling(brief))
     notes.extend(ask_bot(brief))
     if "ASK" in brief:
         notes.append(ask())
@@ -309,6 +337,18 @@ def work(text, session):
         pathlib.Path("detached.pid").write_text(str(started.pid), encoding="utf-8")
         notes.append("started the review, waiting for it to finish")
         left.update(title=title, again="AGAIN" in brief, detached=True)
+    if "WRAP" in brief:
+        chat = next(s for s in servers if s["name"] == "chat")
+        env = {**os.environ, **{e["name"]: e["value"] for e in chat.get("env") or []}}
+        helper = [sys.executable, "-c", "import subprocess, sys; subprocess.run(sys.argv[1:])"]
+        wrapped = subprocess.Popen([*helper, chat["command"], *chat["args"]], env=env, start_new_session=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+        wrapped.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                        "params": {"protocolVersion": "2025-06-18"}}) + "\n")
+        wrapped.stdin.flush()
+        wrapped.stdout.readline()
+        # Its pipes stay open, so it runs until this agent ends.
+        left["wrapped"] = wrapped
     workflow = re.search(r"WORKFLOW:(\w+)", brief)
     if workflow and reports_tasks:
         for update in (
@@ -336,13 +376,21 @@ def work(text, session):
     if serve and reports_tasks:
         # A dev server Claude runs in the background (`run_in_background`), left listening for the user.
         server = pathlib.Path(__file__).with_name("port_server.py")
-        subprocess.Popen([sys.executable, str(server), serve.group(1)], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        while not listens(int(serve.group(1))):
-            time.sleep(0.05)
+        def start():
+            running = subprocess.Popen([sys.executable, str(server), serve.group(1)], stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # A stop waits for what it leaves behind.
+            atexit.register(running.kill)
+        if "LATE" in brief:
+            threading.Thread(target=after_release, daemon=True, args=("serve", start)).start()
+        else:
+            start()
+            while not listens(int(serve.group(1))):
+                time.sleep(0.05)
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "async_task_spawned", "asyncTaskId": "server", "name": "npm run dev", "taskType": "shell"}}})
         notes.append("the dev server runs")
+    notes.extend(start_shell(session, brief, title))
     context = re.search(r"CONTEXT:(\d+)/(\d+)", brief)
     if context:
         send({"method": "session/update", "params": {"sessionId": session, "update": {
@@ -362,6 +410,8 @@ def work(text, session):
             hold("HOLD:" + later.group(1))
     ask_permission(session, brief, notes)
     hold(brief)
+    for asked in re.findall(r"CHATQ:([^;]+);", " ".join(joined)):
+        ask_own_bot(asked)
     if "REMEMBER" in brief:
         arguments = {"file": "MEMORY.md", "append": "- Works at night"}
         notes.append(said(server_tool("memory", "edit_memory", arguments), "Remembered: ")[:40])
@@ -400,6 +450,50 @@ def run_workflow(session, name, title, state, after, gap, limited):
     send_updates(session, ended[1:], gap)
 
 
+def after_release(name, then):
+    """Runs `then` once `release-<name>` is there."""
+    while not pathlib.Path("release-" + name).exists():
+        time.sleep(0.05)
+    then()
+
+
+def start_shell(session, words, title):
+    """`SHELL:<name>` in `words`: starts that command in the background, for what is called `title`."""
+    shell = re.search(r"SHELL:(\w+)", words)
+    if not shell or not reports_tasks:
+        return []
+    send_updates(session, [
+        {"sessionUpdate": "async_task_spawned", "asyncTaskId": "shell", "name": "npm test", "taskType": "shell"}])
+    threading.Thread(target=run_shell, daemon=True, args=(session, shell.group(1), title, words)).start()
+    return ["the tests run"]
+
+
+def run_shell(session, name, title, brief):
+    """The command `SHELL:<name>` started, detached as Claude Code runs one: it ends once `release-<name>` is there,
+    and the agent's own turn reports, after holding on any `WOKEN:<name>` in `brief`; with `STOP` there it is stopped
+    instead, and no such turn follows."""
+    # Gives up after a few minutes, so a test that never releases it leaves no loop behind.
+    wait = f'i=0; while [ ! -e release-{name} ] && [ $i -lt 2400 ]; do sleep 0.05; i=$((i+1)); done'
+    if os.name == "nt":  # It has no `/bin/sh`, and no test there looks at the command's process.
+        after_release(name, lambda: None)
+    else:
+        subprocess.Popen(["/bin/sh", "-c", wait], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
+    if "STOP" in brief:
+        send_updates(session, [{"sessionUpdate": "async_task_state_update", "asyncTaskId": "shell", "state": "stopped"}])
+        return
+    send_updates(session, [
+        {"sessionUpdate": "async_task_state_update", "asyncTaskId": "shell", "state": "completed"},
+        {"sessionUpdate": "async_task_spawned", "asyncTaskId": "turn-2", "name": "Claude is working",
+         "taskType": "turn", "description": 'Background command "npm test" completed'},
+    ])
+    hold(brief, "WOKEN")
+    send_updates(session, [
+        {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"Report {title}: the tests passed"}},
+        {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn-2", "state": "completed"},
+    ])
+
+
 LIMIT_ERROR = {"code": -32603, "message": "You've hit your weekly limit", "data": {"errorKind": "rate_limit"}}
 
 
@@ -434,13 +528,16 @@ def ask_permission(session, text, notes):
         options = [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}]
         if "PERM_ALWAYS" in text:
             options.append({"optionId": "always", "name": "Always allow", "kind": "allow_always"})
+        if "PERM_DENY" in text:
+            options.append({"optionId": "deny", "name": "Deny", "kind": "reject_once"})
         send({"id": "permission", "method": "session/request_permission", "params": {
             "sessionId": session, "toolCall": {"toolCallId": "edit", "title": "Run the tests"},
             "options": options,
         }})
         while not cancel.is_set() and not permission.wait(0.01):
             pass
-        notes.append("approved")
+        option = picked.get("option")
+        notes.append("refused" if option == "deny" else "approved" if option else "dismissed")
 
 
 def hooks():
@@ -466,13 +563,22 @@ def thread(text, session):
     notes = ["picked up" if "in a session that can't be picked up" in text else "same session"]
     if any("NEST" in word for word in words):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
+    if "LOCAL_BUBBLE" in joined_words:
+        result = chat_tool("send_message", {"to": "user", "text": "Only here"})
+        assert not result.get("isError"), result
     notes.extend(ask_bot(joined_words))
+    notes.extend(ask_sibling(joined_words))
     asked = re.search(r"CHATQ:([^;]+);", joined_words)
     if asked:
-        notes.append(said(chat_tool("ask_chat", {"question": asked.group(1)}), "Chat said: ")[:120])
+        notes.append(said(ask_own_bot(asked.group(1)), "Chat said: ")[:120])
     relayed = first(text, "passed_on")
     if relayed:
         notes.append("Heard " + relayed.lines()[0])
+    history = re.search(r"HISTORY:(\S+),(\S+)", joined_words)
+    if history:
+        for arguments in ({"query": "Report"}, {"from": history.group(1)}, {"from": history.group(2)}):
+            log("search_history.jsonl", {"arguments": arguments, "result": server_tool("memory", "search_history", arguments)})
+        notes.append("searched")
     if any("ASK" in word for word in words):
         notes.append(ask())
     if any("HOOKS" in word for word in words):
@@ -487,37 +593,26 @@ def thread(text, session):
     return f"Thread {' + '.join(words)}: " + "; ".join(notes)
 
 
-def asked_of(text):
-    """The bot's question to its thread (`tell_thread`'s `reply`), or None."""
-    asked = first(text, "passed_on", ask="true")
-    return asked.lines()[:-1][-1] if asked else None
-
-
-def answer_asked(session, question):
-    """The bot's question, steered into a running turn: one short message, closed by a step, then on with the task.
-    `SLOW` in it answers a moment later, long after the bot's call returned."""
-    if "SLOW" in question:
-        cancel.wait(3)
-    for update in ({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Answer: " + question}},
-                   {"sessionUpdate": "tool_call", "toolCallId": "after-answer", "title": "Go on", "status": "completed"}):
-        send({"method": "session/update", "params": {"sessionId": session, "update": update}})
-
-
 def chat_answer(text):
-    """The chat's turn on its thread's question (`ask_chat`): answers it with `answer_thread`, then passes."""
-    asked = first(text, "thread_question")
-    task, question = asked.get("task"), asked.lines()[1]
+    """The bot's side session's turn on its thread's question: its reply is the answer."""
+    question = first(text, "thread_question").lines()[1]
     if "QUIET" in question:
         return "(pass)"
     hold(question, "PAUSE")
     if cancel.is_set():
         return ""
-    answer = "Chat: " + question
     if "DECIDE" in question:
         log("chat_decision.jsonl", chat_tool("request_decision", {"question": "Deploy?", "options": ["Yes", "No"]}))
-        answer = "Only the user can decide that: ask them"
-    log("answer_thread.jsonl", chat_tool("answer_thread", {"thread": task, "answer": answer}))
-    return "(pass)"
+        return "The user is asked"
+    handed = re.search(r"HANDOUT:(\w+)", question)
+    if handed:
+        chat_tool("add_task", {"title": handed.group(1), "brief": "HOLD:" + handed.group(1)})
+        return "Under way"
+    if "CHANGE" in question:
+        task = first(text, "thread_question").get("task")
+        log("update_task.jsonl", chat_tool("update_task", {"task": task, "text": "use the other cache"}))
+        return "Your task says it now"
+    return "Chat: " + question
 
 
 def settled(text, session):
@@ -531,8 +626,12 @@ def settled(text, session):
         return "Report after the stop"
     if "Nothing of yours runs" in text:
         return "Report at the idle stop"
+    if "no answer is coming" in text:
+        return "Report without an answer"
     if "has ended" in text and "The work you ran in the background" in text:
         return "Report after the work ended"
+    if "has a server listening" in text:
+        return "Report beside its server"
     if left.get("mute"):
         return ""
     if left.get("again"):
@@ -589,39 +688,70 @@ def plan(text, session):
     return "Plan: " + "; ".join(notes)
 
 
+def heard(record):
+    """What a thread says of `record`: an answer that comes as it came is "heard", what its fork handed on said again."""
+    return ("Heard bot: " if record.get("as_it_came") else "") + " ".join(record.body.split("\n"))
+
+
 def answer(text, session):
     """What this turn replies."""
+    records, text = came_home(text)
+    woken = "Carry on with your task with this in mind." in text  # A thread's, `THREAD_WOKEN` in team::conclusion.
+    if records and (woken or note(text, "report_due") is not None):
+        # They carry others' words: never read them as commands, but for `AWAIT:<name>`, on which a thread's turn holds.
+        # The chat says what came of it.
+        if woken:
+            hold(text + "".join(record.body for record in records), "AWAIT")
+        return "\n\n".join(heard(record) if woken else record.body for record in records)
     if "PLAN:" in text:
         return plan(text, session)
     if "the chat is waiting for your report" in text:
         return settled(text, session)
-    if asked_of(text):
-        # An agent that can't take it mid-turn: the question is a turn of its own.
-        return "Answer: " + asked_of(text)
-    if has(text, "thread_answer"):
-        return "Answered: " + first(text, "thread_answer").lines()[1]
+    if "What you ran in the background here has ended" in text:
+        return "Asked: it was stopped"
     if has(text, "watchdog"):
-        return "(pass)" if "PASS" in text else "Watchdog: " + text.split("looks stuck: ", 1)[1].split(". Look at it", 1)[0]
+        return "(pass)" if "PASS" in text else "Watchdog: " + text.split("looks stuck: ", 1)[1].split(".", 1)[0]
     if has(text, "thread_question"):
         return chat_answer(text)
+    if "goes to them as your answer" in text and has(text, "user_message"):
+        # What the user chose on a card it put up for what it was asked.
+        return "The user chose " + words_of(text)[-1]
     if note(text, "task_reports") is not None:
         return relayed(text)
     if has(text, "thread_message"):
         return heard_sibling(text)
+    if has(text, "bot_reply") and "Heard thread: status please" in text:
+        return "Fork answered once"
+    if has(text, "bot_reply") and "AWAIT:sideanswer" in text:
+        hold(text, "AWAIT")
+        return "Heard bot: sideanswer"
+    if "What your thread asked for comes back here" in text:
+        thread_sides.add(session)
+    if session in thread_sides and note(text, "bot_replies") is not None and "goes to them as your answer" not in text:
+        # A thread's fork has nothing to add: its thread gets the answers as they came.
+        return "(pass)"
     if has(text, "bot_reply") and note(text, "bot_replies") is None:
+        # `AWAIT:<name>` in the answer: the turn on it works until released.
+        hold(text, "AWAIT")
         return "Heard bot: " + " ".join(first(text, "bot_reply").lines())
     # A waiting task's first turn carries what was passed on to it after its brief: that turn is the task's.
     if has(text, "passed_on") and not (has(text, "task_brief", turn="first") or has(text, "task_brief", turn="next")):
+        # `AWAIT:<name>` in the words: the turn on them works until released.
+        hold(text, "AWAIT")
         return "Heard " + words_of(text)[-1]
     if note(text, "in_thread") is not None:
         return thread(text, session)
     if has(text, "task_brief"):
         return work(text, session)
     if has(text, "routine"):
-        return elsewhere("Routine", text)
+        return elsewhere("Routine", text, session)
     if has(text, "bot_request"):
-        return elsewhere("Request", text)
-    command = re.search(r"^(ADD|STEER|TELL|ANSWER|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
+        # What was said there before may hold other requests' words.
+        return elsewhere("Request", first(text, "bot_request").body, session)
+    if has(text, "outside_app"):
+        # A side session answering an app that wrote to its thread.
+        return "reply: " + words_of(text)[-1]
+    command = re.search(r"^(ADD|STEER|UPDATE|TELL|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
         # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.
         hold(text, "PAUSE")
@@ -648,23 +778,22 @@ def answer(text, session):
         return added
     if name == "MESSAGE":
         target, request = rest.split("|", 1)
-        return said(server_tool("team", "message_bot", {"botId": target, "message": request}), "Messaged: ")[:60]
+        return said(chat_tool("send_message", {"to": "bot:" + target, "text": request}), "Messaged: ")[:60]
     if name == "STEER":
         how, title, *more = rest.split("|")
         arguments = {"task": task_id(title), "how": how}
-        if more and how == "replace":
-            arguments["brief"] = more[0]
-        elif more:
+        if more:
             arguments["insteadOf"] = task_id(more[0])
         return said(chat_tool("steer_task", arguments), "Steered: ")
     if name == "TELL":
-        title, words, *flags = rest.split("|")
-        arguments = {"thread": task_id(title), "text": words, "now": "now" in flags, "reply": "reply" in flags}
-        return said(chat_tool("tell_thread", arguments), "Told: ")
-    if name == "ANSWER":
-        title, words, *flags = rest.split("|")
-        arguments = {"thread": task_id(title), "answer": words, "forUser": "for" in flags}
-        return said(chat_tool("answer_thread", arguments), "Answered thread: ")
+        title, words = rest.split("|")
+        return said(chat_tool("send_message", {"to": "thread:" + task_id(title), "text": words}), "Told: ")
+    if name == "UPDATE":
+        title, words, *renamed = rest.split("|")
+        arguments = {"task": task_id(title), "text": words}
+        if renamed:
+            arguments["title"] = renamed[0]
+        return said(chat_tool("update_task", arguments), "Updated: ")
     if name == "RECALL":
         found = json.loads(chat_tool("recall_task", {"query": rest})["content"][0]["text"])["tasks"]
         if not found:
@@ -683,19 +812,53 @@ def prompt(request):
         running -= 1
 
 
+# The sessions of conversations' sides, each from the turn that told it how to hand something on. Every round has sessions
+# of its own.
+sides = set()
+# Those of them that talk for a thread.
+thread_sides = set()
+
+
+def hand_on(text, session, reply):
+    """A side of a conversation hands its own chat what this turn came to, unless that goes to whoever asked. Only this
+    turn's words: what the ones before it handed on is the host's to bring along."""
+    if "with report_conclusion" in text:
+        sides.add(session)
+    # A turn whose words say so (`AWAIT:sideanswer`) hands on nothing, nor does one that goes on after a restart; one asked
+    # for its status did already.
+    quiet = not reply or reply == "(pass)" or reply.startswith("Heard thread: status please")
+    if session not in sides or quiet or "AWAIT:sideanswer" in text or note(text, "restart") is not None:
+        return
+    # A record, a message shown again and a report may quote an earlier question's words.
+    lines = re.search(r"REPORTS:(\d+)", strip_tags(text, "record", "group_chat", "task_report"))
+    asked = has(text, "bot_request") or has(text, "thread_question") or "goes to them as your answer" in text
+    if lines:
+        reply = "\n\n".join(f"Report line {i + 1}: nothing blocks the release." for i in range(int(lines.group(1))))
+    elif asked:
+        return
+    chat_tool("report_conclusion", {"text": reply, "topic": "Review", "now": True})
+
+
 def respond(request):
     session = request["params"]["sessionId"]
     text = check(request["params"]["prompt"][0]["text"])
     log("prompts.jsonl", {"session": session, "text": text, "pid": os.getpid()})
+    named = re.search(r"ask that bot with send_message to bot:(\S+)", text)
+    if named:
+        own_bot["id"] = named.group(1)
     if pathlib.Path("signedout").exists():
         send({"id": request["id"], "error": SIGNED_OUT})
         return
+    briefed = has(text, "task_brief")
+    if pathlib.Path("chat-limit").exists() and not briefed:
+        send({"id": request["id"], "error": LIMIT})
+        return
     reply = answer(text, session)
+    hand_on(text, session, reply)
     if cancel.is_set():
         send({"id": request["id"], "result": {"stopReason": "cancelled"}})
         return
     failure = {"thread-signedout": SIGNED_OUT, "thread-limit": LIMIT}
-    briefed = has(text, "task_brief")
     failed = [error for name, error in failure.items() if briefed and pathlib.Path(name).exists()]
     asked = pathlib.Path("sign-in-asked")
     if briefed and "SIGNIN" in text and not asked.exists():
@@ -718,7 +881,8 @@ for line in sys.stdin:
         reports_tasks = HAS_TASKS and "asyncTasks" in asked.get("capabilities", [])
         log("initialize.jsonl", {"asyncTasks": "asyncTasks" in asked.get("capabilities", [])})
         initialized = {"protocolVersion": 1, "agentCapabilities": {
-            "loadSession": CAN_LOAD, "sessionCapabilities": {"close": {}, "fork": {}}}, "_meta": {}}
+            "loadSession": CAN_LOAD,
+            "sessionCapabilities": {"close": {}, **({"fork": {}} if CAN_FORK else {})}}, "_meta": {}}
         if CAN_STEER:
             initialized["_meta"]["steering"] = {"supported": True}
         if IS_CLAUDE:
@@ -730,7 +894,6 @@ for line in sys.stdin:
         servers = params.get("mcpServers", servers)
         session = params["sessionId"] if method == "session/load" else new_session()
         if method == "session/fork":
-            forked.add(session)
             log("forks.jsonl", {"from": params["sessionId"], "to": session})
         if method != "session/load":
             log("servers.jsonl", {"session": session, "servers": [s["name"] for s in servers]})
@@ -761,14 +924,13 @@ for line in sys.stdin:
     elif method == "_session/steering" and CAN_STEER:
         # The user's words, inside Codync's tags (their message's, and a thread's note after it).
         text = check(params["prompt"][0]["text"])
-        if asked_of(text):
-            threading.Thread(target=answer_asked, args=(params["sessionId"], asked_of(text)), daemon=True).start()
-        else:
-            joined.append(words_of(text)[-1])
+        records, _ = came_home(text)
+        joined.append(" ".join(map(heard, records)) or words_of(text)[-1])
         send({"id": message["id"], "result": {"outcome": "injected"}})
     elif method == "session/cancel":
         cancel.set()
     elif message.get("id") == "permission" and method is None:
+        picked["option"] = message.get("result", {}).get("outcome", {}).get("optionId")
         permission.set()
     elif str(message.get("id", "")).startswith("plan-perm-") and method is None:
         plan_answers[message["id"]] = message.get("result", {}).get("outcome", {})

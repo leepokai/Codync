@@ -3,19 +3,18 @@
 //! each one its own bubble. What the agent writes as its reply stays in the trace, unless
 //! it sent nothing in the turn: then its last text becomes the reply, as before.
 
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, Handed, Handover, hand_over};
 use crate::hub::Hub;
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::oneshot;
 
 /// The tool that shares a file with the user.
 pub const SEND_FILE: &str = "send_file";
 
 /// How to talk to the user: part of every bot's instructions (`context`).
-pub const INSTRUCTIONS: &str = "In your chat with the user, the user sees only what you send with send_message; \
+pub const INSTRUCTIONS: &str = "In your chat with the user, the user sees only what you send with send_message to user; \
 text you write as your reply never reaches them. Send a message whenever you have something worth telling them: \
 short and plain, one thought per message, in the user's language. Lead with the result, then what needs the user. \
 Use send_file(path, name?) to share a generated regular file (any type, up to 100 MiB); a local path in text is not a download. To speak your message, send_file(path, text) with the voice note's audio and the message: it plays at the top of that message. Don't send just to acknowledge, to say you started or are still working, or to repeat yourself. \
@@ -59,16 +58,15 @@ Leave it out when you answer the message you were just sent.";
 pub fn tools() -> Value {
     json!([{
         "name": "send_message",
-        "description": "Send the user one chat message (Markdown). It shows right away as its own bubble on their phone and computer; send several for several thoughts.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "text": {"type": "string", "description": "The message, as the user should read it."},
-                "reply_to": {"type": "string", "description": REPLY_TO},
-            },
-            "required": ["text"],
-        },
-        "annotations": {"readOnlyHint": false, "idempotentHint": false},
+        "description": "Send one message. user posts only here (a thread stays in its own window). bot:<address> asks another bot, or your own when you are one of its threads. thread:<taskId> from work_status asks a thread of your bot's or tells it something: a copy of it reads that and answers, and its work goes on as it was. Several addresses in one call ask all of them the same: they answer at the same time and you read all of it in one turn. group:<id> puts your words in a group you are in and asks nobody; bot:<id> beside it asks that member there. What a task should do changes only with update_task, one that ended too. Replies arrive later, never wait or poll.",
+        "inputSchema":{"type":"object","additionalProperties":false,"required":["to","text"],"properties":{
+            "to":{"type":"string","description":"user, bot:<list_bots id>, thread:<work_status taskId> or group:<list_bots id>. Several, separated by commas, get the same message."},
+            "text":{"type":"string","minLength":1},
+            "quote":{"type":"string","description":REPLY_TO},
+            "replyTo":{"type":"string","description":"Answer the open request with this id in its conversation."}
+        }},
+        "annotations":{"readOnlyHint":false,"idempotentHint":false},
+        "_meta":{"anthropic/alwaysLoad":true},
     }, {
         "name": SEND_FILE,
         "description": "Share one regular file with the user in the chat you are answering (your own chat, or the group's room). Any file type, including empty files, up to 100 MiB. The host saves an immutable copy. Paths are absolute or relative to your working directory. With text, the file is a voice note (mp3, m4a, wav or aac, up to 20 MiB) that plays at the top of that message, which counts as one you sent. A successful response means the file message was published; do not repeat it.",
@@ -89,7 +87,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
     if name == crate::chat::reactions::TOOL {
         let (emoji, to) =
             (args["emoji"].as_str().unwrap_or_default().to_owned(), args["to"].as_str().map(str::to_owned));
-        deliver(hub, bot, |reply| Cmd::React { emoji, to, reply }).await?;
+        deliver(hub, bot, Handed::Reaction, |reply| Cmd::React { emoji, to, reply }).await?;
         return Ok(json!({"reacted": true}));
     }
     if name != "send_message" {
@@ -97,7 +95,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
     }
     let text = message_text(args["text"].as_str().unwrap_or_default())?;
     let (quote, sent) = reply_quote(hub, &landing(hub, bot, bot.to_owned()), args);
-    deliver(hub, bot, |reply| Cmd::SendToUser { text, quote, reply }).await?;
+    deliver(hub, bot, Handed::Message, |reply| Cmd::SendToUser { text, quote, reply }).await?;
     Ok(sent)
 }
 
@@ -132,13 +130,8 @@ fn message_text(text: &str) -> Result<String> {
 }
 
 /// Hands the bot's actor a command for its running turn and waits for its answer.
-async fn deliver(hub: &Hub, bot: &str, cmd: impl FnOnce(oneshot::Sender<Result<()>>) -> Cmd) -> Result<()> {
-    let (reply, delivered) = oneshot::channel();
-    hub.send_cmd(bot, cmd(reply))?;
-    tokio::time::timeout(DELIVERY_TIMEOUT, delivered)
-        .await
-        .map_err(|_| anyhow!("the bot didn't take the message in time"))?
-        .map_err(|_| anyhow!("the bot shut down"))?
+async fn deliver(hub: &Hub, bot: &str, handed: Handed, cmd: impl FnOnce(Handover<()>) -> Cmd) -> Result<()> {
+    hand_over(hub, bot, handed, DELIVERY_TIMEOUT, cmd).await
 }
 
 struct CancelCopy(Arc<std::sync::atomic::AtomicBool>);
@@ -162,11 +155,16 @@ async fn send_file(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     // from.
     let (quote, sent) = reply_quote(hub, &landing(hub, bot, crate::chat::work::owner(&hub.store, bot)), args);
     let guard = CancelCopy(Arc::new(std::sync::atomic::AtomicBool::new(false)));
-    let (reply, delivered) = oneshot::channel();
-    hub.send_cmd(bot, Cmd::SendFile { path: path.to_owned(), name, text, quote, cancelled: guard.0.clone(), reply })?;
-    let result = tokio::time::timeout(Duration::from_mins(1), delivered).await;
-    let delivered = result.map_err(|_| anyhow!("file sharing timed out; check the conversation before retrying"))?;
-    delivered.map_err(|_| anyhow!("file sharing interrupted"))??;
+    let cancelled = guard.0.clone();
+    hand_over(hub, bot, Handed::File, Duration::from_mins(1), |reply| Cmd::SendFile {
+        path: path.to_owned(),
+        name,
+        text,
+        quote,
+        cancelled,
+        reply,
+    })
+    .await?;
     Ok(sent)
 }
 
@@ -174,17 +172,17 @@ async fn send_file(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
 mod tests {
     use super::*;
 
-    /// Issue #402: a bot can reply-quote a message, so `send_message` and `send_file` take an optional `reply_to` id.
+    /// Issue #402: a bot can reply-quote a message, so `send_message` and `send_file` take an optional quote id.
     #[test]
-    fn send_tools_take_an_optional_reply_to() {
+    fn send_tools_take_an_optional_quote() {
         let tools = tools();
-        for name in ["send_message", SEND_FILE] {
+        for (name, field) in [("send_message", "quote"), (SEND_FILE, "reply_to")] {
             let tool = tools.as_array().into_iter().flatten().find(|t| t["name"] == name).expect("tool is listed");
             let schema = &tool["inputSchema"];
-            assert_eq!(schema["properties"]["reply_to"]["type"], "string", "{name} takes reply_to");
+            assert_eq!(schema["properties"][field]["type"], "string", "{name} takes {field}");
             assert!(
-                !schema["required"].as_array().into_iter().flatten().any(|r| r == "reply_to"),
-                "{name}'s reply_to is optional"
+                !schema["required"].as_array().into_iter().flatten().any(|r| r == field),
+                "{name}'s {field} is optional"
             );
         }
     }

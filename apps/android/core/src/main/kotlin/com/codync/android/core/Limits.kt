@@ -37,10 +37,9 @@ val WORK_LIMITS = listOf(
         LimitUnit.Count, 4, 100, 4, 16),
     LimitSpec("waitingTasks", "Limit waiting tasks", "The bot can't add more tasks to its box while this many wait to start.",
         LimitUnit.Count, 5, 100, 5, 20),
-    LimitSpec("threadMessages", "Limit messages between threads",
-        "One task's thread can't send the bot's other threads more than this many messages.", LimitUnit.Count, 5, 100, 5, 20),
-    LimitSpec("botRounds", "Limit bot-to-bot rounds",
-        "How many times bots can pass a request back and forth before it stops.", LimitUnit.Count, 2, 50, 2, 8),
+    LimitSpec("conversationRounds", "Limit conversation rounds",
+        "How many times bots and threads, here or on other computers, can pass messages on in a row before one more to this bot stops.",
+        LimitUnit.Count, 2, 50, 2, 8),
     LimitSpec("followUpChain", "Limit follow-ups in a row",
         "After this many follow-ups in a row without a word from you, the bot stops and asks you.", LimitUnit.Count, 4, 100, 4, 24),
     LimitSpec("waitingFollowUps", "Limit waiting follow-ups", "The bot can't set more follow-ups while this many wait.",
@@ -69,8 +68,11 @@ val SESSION_WAKES = LimitSpec("sessionWakes", "Limit session wake-ups",
     "A coding agent session on this computer is woken by new letters at most this many times an hour. Off: every letter can wake it.",
     LimitUnit.PerHour, 2, 60, 2, 12)
 
-/** [mine] with each limit it didn't change from [base] taken from [fresh]: a limit changed elsewhere is kept. */
-fun rebasedLimits(mine: Map<String, Limit>?, base: Map<String, Limit>?, fresh: Map<String, Limit>?): Map<String, Limit>? {
+/**
+ * [mine] with each limit it didn't change from [base] taken from [fresh]: a limit changed elsewhere is kept. One that differs
+ * in [sent] (a save on the way) was changed here too, even when it's back at [base] by now.
+ */
+fun rebasedLimits(mine: Map<String, Limit>?, base: Map<String, Limit>?, fresh: Map<String, Limit>?, sent: Map<String, Limit>?): Map<String, Limit>? {
     if (mine == null || fresh == null) return fresh ?: mine
-    return fresh + mine.filter { (key, limit) -> base?.get(key) != limit }
+    return fresh + mine.filter { (key, limit) -> base?.get(key) != limit || sent?.get(key) != limit }
 }

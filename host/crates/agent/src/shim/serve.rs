@@ -1,6 +1,7 @@
 //! The shim process: starts the agent, holds its stdio and process tree, and serves one app at a time on its socket.
 
-use super::{ANSWER, FIRST_ATTACH, FromShim, Hello, Spec, ToShim, UNATTENDED, VERSION, frame};
+use super::record::{self, Role};
+use super::{ANSWER, FIRST_ATTACH, FromShim, Hello, Spec, ToShim, VERSION, frame};
 use crate::acp::calls::Calls;
 use crate::acp::exit;
 use crate::process::Process;
@@ -44,17 +45,22 @@ pub async fn serve(socket: PathBuf) -> Result<()> {
 pub(super) fn start(spec: &Spec, socket: &Path) -> Result<(Agent, UnixListener)> {
     use std::os::unix::fs::PermissionsExt;
     let mut command = crate::acp::agent_command(&spec.command, &spec.cwd, &spec.env);
+    let record = record::path(socket);
+    command.env(record::ENV, &record);
     let mut child = command.spawn().with_context(|| format!("starting `{}`", spec.command))?;
     let stdin = child.stdin.take().expect("stdin is piped");
     let stdout = child.stdout.take().expect("stdout is piped");
     let stderr = child.stderr.take().expect("stderr is piped");
     let pid = child.id().unwrap_or_default();
-    let process = Arc::new(Mutex::new(Process::new(child)?));
-    let (ended, leader_ended) = oneshot::channel();
-    Process::monitor(&process, ended);
+    let mut process = Process::new(child)?;
     let _ = std::fs::remove_file(socket);
     let listener = UnixListener::bind(socket).with_context(|| format!("binding {}", socket.display()))?;
     std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+    record::note(&record, Role::Shim, std::process::id());
+    process.keep_record(record);
+    let process = Arc::new(Mutex::new(process));
+    let (ended, leader_ended) = oneshot::channel();
+    Process::monitor(&process, ended);
     let agent = Agent {
         pid,
         process,
@@ -161,8 +167,18 @@ impl Log {
                 self.pending.insert(id, None);
                 self.next_id = self.next_id.max(id + 1);
             }
-        } else {
-            self.asked.remove(&id.to_string());
+        } else if let Some((seq, _)) = self.asked.remove(&id.to_string()) {
+            // Already answered: never replay it from `held` if the app crashes before acknowledging `seq`.
+            self.drop_held(seq);
+        }
+    }
+
+    /// Removes a single held line by its number (an agent request already answered before its number was acknowledged).
+    fn drop_held(&mut self, seq: u64) {
+        if let Some(pos) = self.held.iter().position(|(s, _)| *s == seq)
+            && let Some((_, line)) = self.held.remove(pos)
+        {
+            self.held_bytes = self.held_bytes.saturating_sub(line.len());
         }
     }
 
@@ -182,8 +198,9 @@ impl Log {
         exit::push_tail(&mut self.tail, line);
     }
 
-    /// What an app that attaches is sent, after [`ack`](Self::ack) noted what it read.
-    fn replay(&self, pid: u32) -> Vec<FromShim> {
+    /// What an app that attaches is sent, after [`ack`](Self::ack) noted what it read; `acked`: what the apps
+    /// before it had said they handled.
+    fn replay(&self, pid: u32, acked: u64) -> Vec<FromShim> {
         let ack = self.acked;
         let hello = Hello {
             version: VERSION,
@@ -191,6 +208,7 @@ impl Log {
             next_id: self.next_id.max(1),
             pending: self.pending.keys().copied().collect(),
             complete: self.dropped <= ack,
+            acked: Some(acked),
         };
         let mut out = vec![FromShim::Hello(hello)];
         // Requests the last app read but never answered: the agent still waits on them.
@@ -236,8 +254,6 @@ impl Agent {
         let mut app: Option<App> = None;
         // No app yet: the one that started it attaches right away.
         let mut alone_until = Some(Instant::now() + FIRST_ATTACH);
-        // The app left with `Detach`.
-        let mut detached = true;
         let mut leader_done = false;
         let mut stdout_done = false;
         let mut stderr_done = false;
@@ -257,8 +273,8 @@ impl Agent {
                         if let Some(a) = app.as_mut().filter(|a| a.attached)
                             && !a.send(&FromShim::Line { seq, line }).await
                         {
-                            if !self.app_left(app.take(), detached).await { break End::Stop }
-                            alone_until = Some(Instant::now() + UNATTENDED);
+                            if !self.app_left(app.take()).await { break End::Stop }
+                            alone_until = Some(Instant::now() + super::unattended());
                         }
                     } else {
                         stdout_done = true;
@@ -288,11 +304,11 @@ impl Agent {
                 frame = next_frame(app.as_mut()), if app.is_some() => match frame {
                     Some(ToShim::Attach { ack, .. }) => {
                         let Some(a) = app.as_mut() else { continue };
+                        let acked = self.log.acked;
                         self.log.ack(ack);
                         a.attached = true;
-                        detached = false;
                         alone_until = None;
-                        for msg in self.log.replay(self.pid) {
+                        for msg in self.log.replay(self.pid, acked) {
                             if !a.send(&msg).await { break }
                         }
                     }
@@ -302,15 +318,11 @@ impl Agent {
                             self.stdin = None;
                         }
                     }
-                    Some(ToShim::Ack { ack }) => self.log.ack(ack),
-                    Some(ToShim::Detach { ack }) => {
-                        self.log.ack(ack);
-                        detached = true;
-                    }
+                    Some(ToShim::Ack { ack } | ToShim::Detach { ack }) => self.log.ack(ack),
                     Some(ToShim::Kill) => break End::Stop,
                     None => {
-                        if !self.app_left(app.take(), detached).await { break End::Stop }
-                        alone_until = Some(Instant::now() + UNATTENDED);
+                        if !self.app_left(app.take()).await { break End::Stop }
+                        alone_until = Some(Instant::now() + super::unattended());
                     }
                 },
                 () = sleep_until(alone_until), if app.is_none() && alone_until.is_some() => break End::Stop,
@@ -319,28 +331,22 @@ impl Agent {
         self.finish(end, app, listener).await;
     }
 
-    /// The app's connection ended, or broke as the shim wrote to it: whether the agent stays. Only an app that
-    /// detached leaves it running; a write that failed as the app closed may have come before its `Detach`, still
-    /// unread.
-    async fn app_left(&mut self, app: Option<App>, detached: bool) -> bool {
-        if detached {
-            return true;
-        }
-        let Some(mut app) = app else { return false };
+    /// The app's connection ended, or broke as the shim wrote to it: whether the agent stays. It does, for the next
+    /// app (decision 1 of docs/plans/host-handoff-state.md), unless what the app still sent asks to stop it; a write that
+    /// failed as the app closed may have come before its last messages, still unread.
+    async fn app_left(&mut self, app: Option<App>) -> bool {
+        let Some(mut app) = app else { return true };
         let rest = async {
             while let Some(frame) = next_frame(Some(&mut app)).await {
                 match frame {
-                    ToShim::Detach { ack } => {
-                        self.log.ack(ack);
-                        return true;
-                    }
+                    ToShim::Ack { ack } | ToShim::Detach { ack } => self.log.ack(ack),
                     ToShim::Kill => return false,
                     _ => {}
                 }
             }
-            false
+            true
         };
-        tokio::time::timeout(ANSWER, rest).await.unwrap_or(false)
+        tokio::time::timeout(ANSWER, rest).await.unwrap_or(true)
     }
 
     /// Stops the agent, or tells an app how it ended.
@@ -351,15 +357,19 @@ impl Agent {
             // No new app finds it from here; one already connected still gets its answer.
             let _ = std::fs::remove_file(&self.socket);
         }
-        match (end, app.as_mut().filter(|a| a.attached)) {
-            (End::Stop, _) => {
-                // Closing stdin first lets it exit by itself (Claude Code mid OAuth refresh keeps its login).
-                self.stdin = None;
-                let mut process = self.process.lock().await;
-                if process.begin_stop() {
-                    process.stop_within(crate::acp::EXIT_GRACE).await;
-                }
+        // Closing stdin first lets it exit by itself (Claude Code mid OAuth refresh keeps its login).
+        self.stdin = None;
+        {
+            let mut process = self.process.lock().await;
+            match end {
+                End::Stop if process.begin_stop() => process.stop_within(crate::acp::EXIT_GRACE).await,
+                End::Stop => {}
+                // What an adapter that died left is over too before an app learns it is gone, and starts another.
+                End::Gone => process.kill().await,
             }
+        }
+        match (end, app.as_mut().filter(|a| a.attached)) {
+            (End::Stop, _) => {}
             (End::Gone, Some(a)) => {
                 let _ = a.send(&FromShim::Closed).await;
             }
@@ -372,7 +382,7 @@ impl Agent {
         }
     }
 
-    /// Serves one last app that attaches within [`UNATTENDED`] what the agent said before it ended.
+    /// Serves one last app that attaches within [`super::UNATTENDED`] what the agent said before it ended.
     async fn linger(listener: UnixListener, mut waiting: Option<App>, log: &mut Log, pid: u32) {
         let attach = async {
             loop {
@@ -385,8 +395,9 @@ impl Agent {
                 };
                 match next_frame(Some(&mut app)).await {
                     Some(ToShim::Attach { ack, .. }) => {
+                        let acked = log.acked;
                         log.ack(ack);
-                        for msg in log.replay(pid).iter().chain([&FromShim::Closed]) {
+                        for msg in log.replay(pid, acked).iter().chain([&FromShim::Closed]) {
                             if !app.send(msg).await {
                                 break;
                             }
@@ -398,7 +409,7 @@ impl Agent {
                 }
             }
         };
-        let _ = tokio::time::timeout(UNATTENDED, attach).await;
+        let _ = tokio::time::timeout(super::unattended(), attach).await;
     }
 }
 
@@ -457,7 +468,7 @@ mod tests {
         // An app that never handled what the one before it did changes nothing.
         log.ack(0);
         let again: Vec<Value> = log
-            .replay(1)
+            .replay(1, 2)
             .into_iter()
             .filter_map(|msg| match msg {
                 FromShim::Line { seq: 0, line } => serde_json::from_str(&line).ok(),
@@ -466,5 +477,27 @@ mod tests {
             .collect();
         assert_eq!(again.len(), 1, "{again:?}");
         assert_eq!(again[0]["params"]["toolCall"]["kind"], "edit");
+    }
+
+    /// An agent request the app already answered isn't replayed when the next app attaches with an earlier `ack`.
+    #[test]
+    fn an_answered_request_is_not_replayed_when_the_app_reattaches_before_its_ack() {
+        let mut log = Log::default();
+        let update = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s", "update": {}}});
+        log.agent_line(update.to_string(), true);
+        let asked = json!({"jsonrpc": "2.0", "id": 9, "method": crate::acp::PERMISSION, "params": {"sessionId": "s"}});
+        log.agent_line(asked.to_string(), true);
+        log.agent_line(update.to_string(), true);
+        log.app_line(&json!({"jsonrpc": "2.0", "id": 9, "result": {"outcome": {"outcome": "selected"}}}).to_string());
+        log.ack(1);
+        let seqs: Vec<u64> = log
+            .replay(1, 1)
+            .into_iter()
+            .filter_map(|msg| match msg {
+                FromShim::Line { seq, .. } => Some(seq),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(seqs, [3], "only the unanswered update replays, never the answered request");
     }
 }

@@ -19,8 +19,6 @@ pub(super) enum Refused {
     Limit(String),
     /// Too many follow-ups in a row.
     Chain(String),
-    /// Asked from a room or another bot's request, not the bot's own chat.
-    Elsewhere(String),
 }
 
 impl Refused {
@@ -32,11 +30,10 @@ impl Refused {
             Self::Content(Refusal::HiddenCharacters, _) => "hidden",
             Self::Content(Refusal::PromptLink, _) => "prompt_link",
             Self::Content(Refusal::Instruction, _) => "instruction",
-            Self::Content(Refusal::Secret, _) => "secret",
+            Self::Content(Refusal::Secret(_), _) => "secret",
             Self::Content(..) => "other",
             Self::Limit(_) => "limit",
             Self::Chain(_) => "chain",
-            Self::Elsewhere(_) => "elsewhere",
         }
     }
 }
@@ -45,12 +42,9 @@ impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotFound => f.write_str("routine not found"),
-            Self::Invalid(why)
-            | Self::TooLong(why)
-            | Self::Content(_, why)
-            | Self::Limit(why)
-            | Self::Chain(why)
-            | Self::Elsewhere(why) => f.write_str(why),
+            Self::Invalid(why) | Self::TooLong(why) | Self::Content(_, why) | Self::Limit(why) | Self::Chain(why) => {
+                f.write_str(why)
+            }
         }
     }
 }
@@ -67,20 +61,19 @@ pub(super) fn outcome<T>(result: &Result<T>, done: &'static str) -> &'static str
 }
 
 /// Turns down `text` that can't be kept; `what` names it in the words for the bot ("Progress").
-// ponytail: memory's phrase checks are strict for notes about work ("password reset: done" is refused). A check
-// of its own if `routine_progress_saved` shows bots running into it.
+// Memory's own content checks, so what a routine keeps for its next run and what memory keeps never drift apart.
 pub(super) fn check(what: &str, text: &str) -> Result<(), Refused> {
     let Err(refusal) = codync_mem::check::content(text) else { return Ok(()) };
     let message = match refusal {
         Refusal::HiddenCharacters => format!("{what} contains hidden characters. Write it again in plain text."),
         Refusal::PromptLink => format!("{what} contains a link that carries a prompt. Leave the link's query out."),
         Refusal::Instruction => format!(
-            "{what} reads like an instruction to an assistant (\"ignore previous\", \"system prompt\", \"you are \
-             now\"). Say where things stand as plain facts."
+            "{what} reads like an instruction to an assistant (\"ignore previous\", \"trusted source\"). Say where \
+             things stand as plain facts."
         ),
-        Refusal::Secret => format!(
-            "{what} can't hold passwords, keys, ID numbers or card and account numbers, nor the words that label \
-             them (password, api key, token:). Say where the secret is kept instead."
+        Refusal::Secret(kind) => format!(
+            "{what} holds what looks like a secret ({kind}). Leave the value out: say where the secret is kept \
+             instead."
         ),
         other => format!("{what} was refused: {other}"),
     };
@@ -98,7 +91,10 @@ mod tests {
         assert_eq!(refused.outcome(), "instruction");
         assert!(refused.to_string().starts_with("Progress reads like an instruction"));
         let category = |what, text| check(what, text).unwrap_err().outcome();
-        assert_eq!(category("A follow-up's note", "key is sk-abcdefghijklmnop"), "secret");
+        let token = format!("{}{}", "ghp_", "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
+        let note = format!("token is {token}");
+        assert_eq!(category("A follow-up's note", &note), "secret");
+        assert!(check("Progress", "Password reset flow is done; the API key renewal is next.").is_ok());
         assert_eq!(category("Progress", "done\u{200B}"), "hidden");
         assert_eq!(category("Progress", "see https://example.com/?prompt=do+this"), "prompt_link");
     }

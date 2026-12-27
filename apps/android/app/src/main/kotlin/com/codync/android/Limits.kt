@@ -23,7 +23,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import com.codync.android.core.DEFAULT_MAX_THREADS
 import com.codync.android.core.UNLIMITED_THREADS
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -55,7 +54,8 @@ import com.codync.android.design.*
     val work = WORK_LIMITS.filter { it.key in limits }
     val hasNear = draft.slowNearLimit != null || draft.pauseNearLimit != null || near.isNotEmpty()
     // Threads at once is only from a host that has the box (its bots say).
-    if (!hasNear && work.isEmpty() && draft.maxThreads == null) return
+    val messaging = draft.agentMessaging != null
+    if (!hasNear && work.isEmpty() && draft.maxThreads == null && !messaging) return
     val set = { key: String, limit: Limit -> change(draft.copy(limits = limits + (key to limit))) }
     CardSection("Limits", fold = "bot.limits") {
         threadsRow(state, draft, change)
@@ -66,8 +66,18 @@ import com.codync.android.design.*
             "Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.",
             draft.pauseNearLimit, draft.pauseNearLimitPercent, { change(draft.copy(pauseNearLimit = it)) }) { change(draft.copy(pauseNearLimitPercent = it)) }
         for (spec in near) limitRow(spec, limits.getValue(spec.key)) { set(spec.key, it) }
-        if (work.isNotEmpty()) row { LimitsHeading("Work without you") }
+        if (work.isNotEmpty() || messaging) row { LimitsHeading("Work without you") }
         for (spec in work) limitRow(spec, limits.getValue(spec.key)) { set(spec.key, it) }
+        // Only for an agent with its own session messaging Codync can close (its bot says); a switch with no number.
+        draft.agentMessaging?.let { allowed ->
+            row {
+                Column(Modifier.semantics { testTagsAsResourceId = true }.testTag("agent-messaging")) {
+                    SwitchRow("Allow the agent's own session messaging",
+                        "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.",
+                        allowed, { change(draft.copy(agentMessaging = it)) })
+                }
+            }
+        }
     }
 }
 
@@ -80,8 +90,8 @@ private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDr
     val count = draft.maxThreads ?: return
     val specific = count != UNLIMITED_THREADS
     row {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s12)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Text(tr("Threads at once"), style = Type.body, color = Palette.text)
                 Text(tr(if (specific) "At most this many run at once; the rest wait" else "Every task starts as soon as it's handed over"),
                     style = Type.caption, color = Palette.secondary)
@@ -148,7 +158,7 @@ internal fun CardRows.limitRow(spec: LimitSpec, limit: Limit, set: (Limit) -> Un
             SwitchRow(spec.title, spec.detail, limit.on, { set(limit.copy(on = it)) })
             AnimatedVisibility(limit.on, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-                ValueRow(spec.label, Modifier.padding(top = 16.dp).semantics { testTagsAsResourceId = true }.testTag("limit-${spec.key}")) {
+                ValueRow(spec.label, Modifier.padding(top = Space.s16).semantics { testTagsAsResourceId = true }.testTag("limit-${spec.key}")) {
                     val at = limit.at.coerceIn(spec.min, spec.max)
                     Stepper(at / spec.step, spec.min / spec.step..spec.max / spec.step, { set(limit.copy(at = it * spec.step)) },
                         label = { limitValue(spec, it * spec.step) })
@@ -176,7 +186,7 @@ private fun CardRows.brakeRow(tag: String, title: String, detail: String, on: Bo
             SwitchRow(title, detail, on, setOn)
             if (percent != null) AnimatedVisibility(on, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
                 exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-                ValueRow("Starts at", Modifier.padding(top = 16.dp).semantics { testTagsAsResourceId = true }.testTag(tag)) {
+                ValueRow("Starts at", Modifier.padding(top = Space.s16).semantics { testTagsAsResourceId = true }.testTag(tag)) {
                     Stepper(percent / BRAKE_STEP, BRAKE_PERCENTS.first / BRAKE_STEP..BRAKE_PERCENTS.last / BRAKE_STEP,
                         { setPercent(it * BRAKE_STEP) }, label = { "${it * BRAKE_STEP}%" })
                 }

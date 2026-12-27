@@ -4,8 +4,7 @@
 # asks the host for the link, and signed-out-approve.js answers the computer's question once the phone shows what to
 # compare.
 # Pairing finishes setup, so it runs on its own, apart from `smoke`:
-#   maestro --device "<simulator udid>" test --include-tags signed-out-pairing \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows signed-out-pairing.yaml --phones ios
 # maestro-run: not in CI: tools/ci-e2e-pair.sh runs it.
 appId: com.pokai.Codync.ios.dev
 tags:
@@ -66,6 +65,11 @@ tags:
 - waitForAnimationToEnd
 - tapOn: "Computers, .*Filter conversations"
 - tapOn: "Manage computers"
-- assertVisible: "Connection"
+# On a Mac not set up for computer use, the two rows that say so put this one below the iPhone's screen (GitHub's Macs
+# since 2026-12-19); a long computer name pushes it further down.
+- scrollUntilVisible:
+    element: "Connection"
+    centerElement: true
+    timeout: 60000
 - assertVisible: "Wi-Fi/Tailscale only"
 - assertNotVisible: "Add to account"

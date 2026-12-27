@@ -57,6 +57,9 @@ const capture = (answer) => { const f = (p) => { f.prompt = p; return answer }; 
 {
   const { r, calls } = await run({ ...base, 'gate:': [ready] })
   check(r.outcome === 'released' && !calls.some((c) => c.startsWith('fix:')), 'a clean gate merges without a fix round')
+  const merge = capture(merged)
+  await run({ ...base, merge, 'gate:': [ready] })
+  check(merge.prompt.includes(`pr-gate.py 600 --approve-ci ${sha('a')}`) && merge.prompt.indexOf('greptile.note') < merge.prompt.indexOf('gh pr merge'), 'the merge reads the gate once more and posts why there is no Greptile score first')
 }
 {
   const merge = capture(merged)
@@ -84,8 +87,15 @@ for (const [report, why] of [[null, 'did not finish'], [{ ...afterCodeChange, bl
   check(r.outcome === 'released' && gates(calls) === 2, 'a thread answered and resolved lets the gate pass on its next read: ' + calls)
 }
 {
-  const { r, calls } = await run({ ...base, 'gate:': [notReady, notReady, notReady, notReady, ready], 'fix:': [fixed, fixed, fixed, fixed] })
-  check(r.outcome === 'stopped' && !calls.includes('merge') && gates(calls) === 4, 'stops after 4 rounds without merging')
+  // No cap on rounds: real fixes go on until the gate passes.
+  const { r, calls } = await run({ ...base, 'gate:': [notReady, notReady, notReady, notReady, notReady, ready], 'fix:': [fixed, fixed, fixed, fixed, fixed] })
+  check(r.outcome === 'released' && gates(calls) === 6, 'five rounds of fixes, then the release: ' + calls)
+}
+{
+  // Rounds that only rerun or reply, with no code changed, stop after three in a row.
+  const rerunOnly = { ...fixed, applied: [], rerun: ['run 1'] }
+  const { r, calls } = await run({ ...base, 'gate:': Array(6).fill(notReady), 'fix:': Array(6).fill(rerunOnly) })
+  check(r.outcome === 'stopped' && !calls.includes('merge') && gates(calls) === 4, 'rounds that change nothing stop: ' + calls)
 }
 for (const status of ['timed_out', 'failed']) {
   const { r, calls } = await run({ ...base, 'gate:': [{ ...ready, status }] })
@@ -98,8 +108,11 @@ for (const status of ['timed_out', 'failed']) {
   check(again.r.outcome === 'released', 'allowMinAppRaise releases it')
 }
 {
-  const { r, calls } = await run({ ...base, prepare: { status: 'real_agents_failed', detail: 'codex failed' } })
-  check(r.outcome === 'stopped' && !calls.some((c) => c.startsWith('gate:')), 'a failed real-agent check stops before the PR gate')
+  const { r, calls } = await run({ ...base, prepare: { status: 'failed', detail: 'push refused' } })
+  check(r.outcome === 'stopped' && !calls.some((c) => c.startsWith('gate:')), 'a failed prepare stops before the PR gate')
+  const prepare = capture(prepared)
+  await run({ ...base, prepare, 'gate:': [ready] })
+  check(!/check\.mjs|cargo build|codync-host serve/.test(prepare.prompt), 'no agent runs here: every one, Cursor included, runs in CI on the release branch')
 }
 {
   const withFinding = { ...ready, findings: ['greptile: P2 naming'] }
@@ -133,7 +146,7 @@ for (const status of ['timed_out', 'failed']) {
   const { r } = await run({ ...base, prepare, inspect: { ...facts, needs_bump: true }, 'gate:': [ready] })
   check(r.outcome === 'released' && /bump-version\.py patch\|minor/.test(prepare.prompt) && /Auto Tag creates v2\.52\.1/.test(r.next) && /Don't poll/.test(r.next), 'shipped code with the version at the tag bumps; CI does the tag and the release runs, nothing polls them: ' + r.next)
   const docsOnly = await run({ ...base, prepare, inspect: { ...facts, needs_bump: true, ships_code: false }, 'gate:': [ready] })
-  check(docsOnly.r.outcome === 'released' && !/bump-version/.test(prepare.prompt) && /no bump/.test(prepare.prompt) && !/cargo build/.test(prepare.prompt) && !/Auto Tag creates/.test(docsOnly.r.next), 'no shipped code: no bump, no real agents, no tag')
+  check(docsOnly.r.outcome === 'released' && !/bump-version/.test(prepare.prompt) && /no bump/.test(prepare.prompt) && !/cargo build/.test(prepare.prompt) && !/Auto Tag creates/.test(docsOnly.r.next), 'no shipped code: no bump, no tag')
 }
 {
   const cleanup = capture(cleaned)
@@ -186,10 +199,7 @@ for (const status of ['timed_out', 'failed']) {
   const own = { number: 650, head: 'release/2.52.1', cross_repository: false }
   const prepare = capture({ ...prepared, pr: 650 })
   const again = await run({ ...base, prepare, 'gate:': [ready], inspect: { ...facts, open_prs: [own] } })
-  check(again.r.outcome === 'released' && /Skip this step when #650/.test(prepare.prompt), 'the merge run reuses the gated PR without rerunning the real agents')
-  const plain = capture({ ...prepared, pr: 650 })
-  const first = await run({ ...base, prepare: plain, 'gate:': [ready], inspect: { ...facts, open_prs: [own] } }, { merge: false })
-  check(first.r.outcome === 'ready' && !/Skip this step/.test(plain.prompt), 'a run without merge on an open release PR still runs the real agents')
+  check(again.r.outcome === 'released' && /#650/.test(prepare.prompt), 'the merge run reuses the gated PR')
   const raised = { ...base, inspect: { ...facts, min_app_raised: true, min_app: '2.51.0 -> 2.52.0' }, 'gate:': [ready] }
   const approved = await run(raised, { merge: false, allowMinAppRaise: true })
   check(approved.r.outcome === 'ready' && /merge: true/.test(approved.r.next) && /allowMinAppRaise: true/.test(approved.r.next), 'a ready MIN_APP release names both args for the merge run: ' + approved.r.next)

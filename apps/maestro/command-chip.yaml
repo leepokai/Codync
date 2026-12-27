@@ -57,9 +57,10 @@ onFlowComplete:
 - tapOn: ".*merge these.*"
 - waitForAnimationToEnd
 - tapOn: "Send"
+# "Ask …" is back once the turn has ended: its agent can't start, which a busy computer's host took 15 s to find out.
 - extendedWaitUntil:
     visible: "Ask .*"
-    timeout: 10000
+    timeout: 60000
 - runScript:
     file: command-chip.js
     env:

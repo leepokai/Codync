@@ -6,7 +6,7 @@ import './attachments.css'
 export function ZoomableImage({ children, onZoom }: { children: ReactNode; onZoom?: () => void }) {
   const { ref, zoomed, style, handlers } = useImageZoom(onZoom)
   return (
-    <div ref={ref} className={`zoom-box${zoomed ? ' zoomed' : ''}`} style={style} onDragStart={(e) => e.preventDefault()} {...handlers}>
+    <div ref={ref} className={`zoom-box ${zoomed ? 'zoomed' : ''}`} style={style} onDragStart={(e) => e.preventDefault()} {...handlers}>
       {children}
     </div>
   )

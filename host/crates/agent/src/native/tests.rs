@@ -1,9 +1,11 @@
 //! The readers on lines the real CLIs wrote (`fixtures/`, recorded against a scripted model server: Claude Code
-//! 2.1.337 running `Bash` after a permission request, Claude Code 2.1.345 running `/compact` (cut from a real run),
-//! Codex 0.174.0 running a command).
+//! 2.1.337 running `Bash` after a permission request, Claude Code 2.1.345 and 2.1.354 running `/compact` (cut from real
+//! runs), Codex 0.174.0 running a command).
 
 use super::*;
-use crate::events::{ToolContent, TurnEnd, TurnOutcome};
+use crate::events::{
+    Compaction, CompactionState, HookFailure, Task, TaskChange, TaskEnd, ToolContent, TurnEnd, TurnOutcome,
+};
 use serde_json::json;
 
 const CLAUDE: &str = include_str!("fixtures/claude-2.1.337-tool-permission.jsonl");
@@ -115,14 +117,13 @@ fn claude_background_tasks_start_report_progress_once_and_end() {
     let started = read(json!({"type": "system", "subtype": "task_started", "task_id": "b1", "task_type": "local_bash",
         "description": "npm run dev", "tool_use_id": "toolu_9"}));
     assert!(matches!(&started[0], Event::Task(t) if t.id == "b1"
-        && t.change == crate::events::TaskChange::Started { kind: crate::events::TaskKind::Shell,
+        && t.change == TaskChange::Started { kind: crate::events::TaskKind::Shell,
             name: "npm run dev".into(), description: Some("npm run dev".into()), tool_call: Some("toolu_9".into()) }));
     let progress = json!({"type": "system", "subtype": "task_progress", "task_id": "b1", "description": "listening"});
     assert_eq!(read(progress.clone()).len(), 1);
     assert!(read(progress).is_empty(), "a repeated report says nothing new");
     let ended = read(json!({"type": "system", "subtype": "task_notification", "task_id": "b1", "status": "killed"}));
-    assert!(matches!(&ended[0], Event::Task(t)
-        if t.change == crate::events::TaskChange::Ended(crate::events::TaskEnd::Stopped)));
+    assert!(matches!(&ended[0], Event::Task(t) if t.change == TaskChange::Ended(TaskEnd::Stopped)));
 }
 
 /// Up to the first `result` of a capture: whether a background task ended unheard there.
@@ -143,23 +144,47 @@ fn a_background_end_after_the_last_request_is_unheard_and_one_before_it_isnt() {
     assert!(!unheard_at_result(include_str!("fixtures/claude-2.1.337-background-heard.jsonl")));
 }
 
+/// Claude Code's `task_started` of a command, and its list of background tasks.
+fn claude_task_started(id: &str, background: bool) -> Value {
+    json!({"type": "system", "subtype": "task_started", "task_id": id, "task_type": "local_bash", "description": id,
+        "is_backgrounded": background})
+}
+
+fn claude_tasks_listed(ids: &[&str]) -> Value {
+    json!({"type": "system", "subtype": "background_tasks_changed",
+        "tasks": ids.iter().map(|id| json!({"task_id": id})).collect::<Vec<_>>()})
+}
+
 #[test]
-fn claude_background_work_it_stops_listing_or_exits_with_is_lost_but_a_foreground_command_isnt() {
-    use crate::events::{TaskChange, TaskEnd};
+fn a_foreground_claude_command_is_told_only_once_it_goes_to_the_background() {
     let mut reader = claude::Reader::new();
     let mut read = |line: Value| reader.read(line).events;
-    let start = |id: &str, background: bool| {
-        json!({"type": "system", "subtype": "task_started", "task_id": id,
-        "task_type": "local_bash", "description": id, "is_backgrounded": background})
-    };
+    let report = |subtype: &str, id: &str, more: &str| json!({"type": "system", "subtype": subtype, "task_id": id, "description": more, "status": more});
+    assert_eq!(read(claude_task_started("quick", false)), []);
+    assert_eq!(read(report("task_progress", "quick", "half way")), []);
+    assert_eq!(read(report("task_notification", "quick", "completed")), []);
+    assert_eq!(read(claude_task_started("slow", false)), []);
+    let moved = read(claude_tasks_listed(&["slow"]));
+    assert!(
+        matches!(&moved[..], [Event::Task(t)] if t.id == "slow" && matches!(t.change, TaskChange::Started { .. })),
+        "{moved:?}"
+    );
+    assert_eq!(read(claude_tasks_listed(&["slow"])), [], "told once");
+    let ended = read(report("task_notification", "slow", "completed"));
+    assert!(matches!(&ended[..], [Event::Task(t)] if t.change == TaskChange::Ended(TaskEnd::Completed)), "{ended:?}");
+    assert_eq!(read(report("task_notification", "slow", "completed")), [], "an end said twice is one");
+    assert!(reader.take_unheard(), "the model hears of the one that went to the background");
+}
+
+#[test]
+fn claude_background_work_it_stops_listing_or_exits_with_is_lost_but_a_foreground_command_isnt() {
+    let mut reader = claude::Reader::new();
+    let mut read = |line: Value| reader.read(line).events;
+    let (start, listed) = (claude_task_started, claude_tasks_listed);
     read(start("bg", true));
     read(start("fg", false));
     read(start("later", true));
     assert!(read(start("bg", true)).is_empty(), "a repeated start is one");
-    let listed = |ids: &[&str]| {
-        json!({"type": "system", "subtype": "background_tasks_changed",
-        "tasks": ids.iter().map(|id| json!({"task_id": id})).collect::<Vec<_>>()})
-    };
     let lost = read(listed(&["later"]));
     assert!(matches!(&lost[..], [Event::Task(t)] if t.id == "bg" && t.change == TaskChange::Ended(TaskEnd::Lost)));
     assert!(read(listed(&["later"])).is_empty(), "a lost task ends once");
@@ -169,9 +194,7 @@ fn claude_background_work_it_stops_listing_or_exits_with_is_lost_but_a_foregroun
     assert!(matches!(&paused[..], [Event::Task(t)] if t.change == TaskChange::Ended(TaskEnd::Stopped)));
     assert!(read(listed(&["later"])).is_empty(), "a paused task leaving the list isn't lost too");
     assert!(!reader.take_unheard(), "the model hears nothing of a stop, so no turn of its own is owed");
-    let mut left = reader.lose_running();
-    left.sort();
-    assert_eq!(left, ["fg", "later"], "Claude Code exited: whatever still ran goes");
+    assert_eq!(reader.lose_running(), ["later"], "Claude Code exited: what ran in the background goes");
     assert!(!reader.take_unheard());
 }
 
@@ -184,9 +207,69 @@ fn claude_compaction_starts_and_ends_under_one_id() {
         .read(json!({"type": "system", "subtype": "compact_boundary",
         "compact_metadata": {"trigger": "auto"}}))
         .events;
-    assert!(matches!(&start[..], [Event::Compaction(c)] if c.id == "claude-1" && !c.done));
+    assert_eq!(compactions(&start), [("claude-1", CompactionState::Running)]);
     assert_eq!(again, []);
-    assert!(matches!(&end[..], [Event::Compaction(c)] if c.id == "claude-1" && c.done));
+    assert_eq!(compactions(&end), [("claude-1", CompactionState::Done)]);
+}
+
+fn compactions(events: &[Event]) -> Vec<(&str, CompactionState)> {
+    events
+        .iter()
+        .filter_map(|e| if let Event::Compaction(c) = e { Some((c.id.as_str(), c.state)) } else { None })
+        .collect()
+}
+
+/// Claude Code 2.1.354 answers a `/compact` that failed with a successful `result`: only its status says so.
+#[test]
+fn a_failed_claude_compaction_is_told_as_failed_and_the_next_one_takes_its_number() {
+    let mut reader = claude::Reader::after(2);
+    let mut read = |fixture: &str| lines(fixture).flat_map(|l| reader.read(l).events).collect::<Vec<_>>();
+    let failed = read(include_str!("fixtures/claude-2.1.354-compact-failed.jsonl"));
+    assert_eq!(compactions(&failed), [("claude-3", CompactionState::Running), ("claude-3", CompactionState::Failed)]);
+    let next = read(include_str!("fixtures/claude-2.1.345-compact.jsonl"));
+    let done = ("claude-3", CompactionState::Done);
+    assert_eq!(compactions(&next), [("claude-3", CompactionState::Running), done, done], "as its transcript counts");
+}
+
+/// A background job that ends while Claude Code compacts is news to the summarized session: it owes a turn about it.
+#[test]
+fn a_job_that_ends_during_a_claude_compaction_is_still_unheard_at_its_end() {
+    assert!(unheard_at_result(include_str!("fixtures/claude-2.1.354-compact-job-ends.jsonl")));
+    assert!(!unheard_at_result(include_str!("fixtures/claude-2.1.354-compact-failed.jsonl")), "it still ran");
+}
+
+/// A model call that sent `context` tokens, then the end of its turn; the turn's reported context use.
+fn claude_turn_use(reader: &mut claude::Reader, context: Option<u64>) -> Option<u64> {
+    if let Some(context) = context {
+        reader.read(json!({"type": "stream_event", "event": {"type": "message_start", "message": {"usage":
+            {"input_tokens": 3, "cache_read_input_tokens": context - 3, "cache_creation_input_tokens": 0}}}}));
+    }
+    let end = reader.read(json!({"type": "result", "subtype": "success", "is_error": false,
+        "modelUsage": {"claude-opus-5-5": {"contextWindow": 1_000_000}}}));
+    end.events.into_iter().find_map(|e| match e {
+        Event::Usage(usage) => Some(usage.used),
+        _ => None,
+    })?
+}
+
+#[test]
+fn a_claude_compaction_turn_does_not_report_the_context_from_before_it() {
+    let mut reader = claude::Reader::new();
+    assert_eq!(claude_turn_use(&mut reader, Some(200_974)), Some(200_974));
+    for line in lines(include_str!("fixtures/claude-2.1.345-compact.jsonl")).filter(|l| l["type"] != "result") {
+        reader.read(line);
+    }
+    assert_eq!(claude_turn_use(&mut reader, None), None, "no model call has measured the summarized context yet");
+    assert_eq!(claude_turn_use(&mut reader, Some(59_000)), Some(59_000), "the next turn's does");
+}
+
+#[test]
+fn a_failed_claude_compaction_still_reports_the_context_it_left() {
+    let mut reader = claude::Reader::new();
+    claude_turn_use(&mut reader, Some(200_974));
+    reader.read(json!({"type": "system", "subtype": "status", "status": "compacting"}));
+    reader.read(json!({"type": "system", "subtype": "status", "status": null, "compact_result": "failed"}));
+    assert_eq!(claude_turn_use(&mut reader, None), Some(200_974));
 }
 
 #[test]
@@ -365,7 +448,8 @@ fn claudes_compaction_summary_finishes_the_compaction_instead_of_reading_as_the_
             "message": {"role": "user", "content": "This session continues from an earlier one: …"}}))
         .events;
     assert!(
-        matches!(&events[..], [Event::Compaction(c)] if c.done && c.summary.as_deref().is_some_and(|s| s.starts_with("This session"))),
+        matches!(&events[..], [Event::Compaction(c)] if c.state == CompactionState::Done
+            && c.summary.as_deref().is_some_and(|s| s.starts_with("This session"))),
         "{events:?}"
     );
 }
@@ -377,7 +461,7 @@ fn claudes_streamed_summary_named_by_the_boundary_finishes_the_compaction() {
     let summaries: Vec<&str> = events
         .iter()
         .filter_map(|e| match e {
-            Event::Compaction(c) if c.done => c.summary.as_deref(),
+            Event::Compaction(c) => c.summary.as_deref(),
             _ => None,
         })
         .collect();
@@ -398,7 +482,7 @@ fn claudes_summary_after_a_boundary_without_an_anchor_finishes_the_compaction() 
     let summaries: Vec<&str> = events
         .iter()
         .filter_map(|e| match e {
-            Event::Compaction(c) if c.done => c.summary.as_deref(),
+            Event::Compaction(c) => c.summary.as_deref(),
             _ => None,
         })
         .collect();
@@ -419,16 +503,50 @@ fn a_codex_mcp_call_is_titled_by_its_server_and_tool() {
 }
 
 #[test]
+fn a_claude_hook_that_fails_is_told_and_one_that_refuses_or_passes_is_not() {
+    let hook = |outcome: &str, exit: i64| {
+        json!({"type": "system", "subtype": "hook_response", "hook_id": "h", "hook_name": "PreToolUse:Bash",
+            "hook_event": "PreToolUse", "output": "x", "stdout": "", "stderr": "Cannot find module '/own/x.mjs'",
+            "exit_code": exit, "outcome": outcome, "session_id": "s"})
+    };
+    let mut reader = claude::Reader::default();
+    assert_eq!(
+        reader.read(hook("error", 1)).events,
+        [Event::HookFailed(HookFailure {
+            event: "PreToolUse".to_owned(),
+            exit_code: Some(1),
+            error: "Cannot find module '/own/x.mjs'".to_owned(),
+        })]
+    );
+    assert_eq!(reader.read(hook("error", 2)).events, []);
+    assert_eq!(reader.read(hook("success", 0)).events, []);
+}
+
+#[test]
 fn what_the_adapters_send_reads_back_as_the_same_events() {
     let events = [
         Event::Text { text: "hi".to_owned(), notice: None },
         Event::Thought { text: "hmm".to_owned() },
         Event::UserText { text: "do it".to_owned() },
         Event::ModeChanged { mode: Some("plan".to_owned()) },
-        Event::Task(crate::events::Task {
-            id: "t1".to_owned(),
-            change: crate::events::TaskChange::Ended(crate::events::TaskEnd::Completed),
+        Event::HookFailed(HookFailure {
+            event: "PreToolUse".to_owned(),
+            exit_code: Some(127),
+            error: "sh: ./guard: not found".to_owned(),
+        }),
+        Event::Task(Task { id: "t1".to_owned(), change: TaskChange::Ended(TaskEnd::Completed), error: None }),
+        Event::Compaction(Compaction { id: "c1".to_owned(), state: CompactionState::Running, ..Compaction::default() }),
+        Event::Compaction(Compaction {
+            id: "c1".to_owned(),
+            state: CompactionState::Done,
+            summary: Some("the gist".to_owned()),
             error: None,
+        }),
+        Event::Compaction(Compaction {
+            id: "c1".to_owned(),
+            state: CompactionState::Failed,
+            summary: None,
+            error: Some("fetch failed".to_owned()),
         }),
     ];
     for event in events {
@@ -475,7 +593,28 @@ fn a_claude_edit_carries_its_diff_and_file_for_a_preview() {
 fn a_resumed_claude_session_numbers_its_next_compaction_after_the_transcripts() {
     let mut reader = claude::Reader::after(2);
     let events = reader.read(json!({"type": "system", "subtype": "compact_boundary"})).events;
-    assert!(matches!(&events[..], [Event::Compaction(c)] if c.id == "claude-3" && c.done), "{events:?}");
+    assert_eq!(compactions(&events), [("claude-3", CompactionState::Done)]);
+}
+
+/// What a summary left is known at the next model call, before the rest of the turn fills the context again (#1626).
+#[test]
+fn claudes_first_model_call_after_a_compaction_says_what_it_left() {
+    let mut reader = claude::Reader::new();
+    let call = |reader: &mut claude::Reader, tokens: u64| {
+        let usage = json!({"input_tokens": 10, "cache_read_input_tokens": tokens - 10, "output_tokens": 1});
+        let start = json!({"type": "message_start", "message": {"usage": usage}});
+        let events = reader.read(json!({"type": "stream_event", "event": start})).events;
+        events.into_iter().filter_map(|e| if let Event::Usage(u) = e { u.used } else { None }).collect::<Vec<_>>()
+    };
+    assert_eq!(call(&mut reader, 169_000), [0; 0]);
+    reader.read(json!({"type": "system", "subtype": "compact_boundary"}));
+    assert_eq!(call(&mut reader, 154_000), [154_000]);
+    assert_eq!(call(&mut reader, 160_000), [0; 0], "the rest is told as the turn ends");
+
+    // Codync stops Claude Code after a compaction of its own: the reopened session's first call says it.
+    let mut reopened = claude::Reader::after(1);
+    assert_eq!(call(&mut reopened, 50_000), [50_000]);
+    assert_eq!(call(&mut reopened, 110_000), [0; 0]);
 }
 
 #[test]

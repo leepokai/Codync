@@ -3,14 +3,12 @@ package com.codync.android
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +57,7 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
  * A bot's work rows with what they need around them (the desktop's `LiveWork`): each row's actions and the Stop and
  * Cut in dialogs. [content] places the rows: its `rows(tasks, list)` adds one per task to a card, as [WorkRowList] says.
  * A row that needs the user goes to its card in the chat ([openCard], which finds it there; null where that chat isn't
- * at hand). Any other row of a task a thread has or had opens its thread ([openThread]). A row waiting for usage offers
+ * at hand). Any other row of a task a thread has or had opens its thread ([openThread]); one that waits without one opens what it was given ([TaskWordsSheet]). A row waiting for usage offers
  * the bot's settings ([openSettings]).
  */
 @Composable internal fun WorkRowsHost(bot: Bot, state: AppState, store: AppStore, openCard: ((WorkTask) -> Unit)?, openThread: (WorkTask) -> Unit,
@@ -68,6 +66,8 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
     val enabled = state.actualConnection is LinkState.Ready && workKey(bot.id) !in state.busy
     val chat = state.entries.filter { it.botId == bot.id }
     var question by remember(bot.id) { mutableStateOf<WorkQuestion?>(null) }
+    // The waiting task whose brief and later words show.
+    var reading by remember(bot.id) { mutableStateOf<WorkTask?>(null) }
     content { tasks, list ->
         for ((index, task) in tasks.withIndex()) row {
             val ask = task.card?.takeIf { task.status == WorkStatus.NeedsYou }?.ask(translator())
@@ -79,16 +79,19 @@ internal enum class WorkRowList { Plain, Numbered, Outside }
                     openThread(task)
                 } }
                 task.status == WorkStatus.NeedsYou && openCard != null -> { { openCard(task) } }
+                // Nothing worked on it yet: what it was given.
+                task.status == WorkStatus.Waiting -> { { reading = task } }
                 else -> null
             }
             val counted = if (list == WorkRowList.Outside) open?.let { { Analytics.capture(AnalyticsEvent.OutsideThreadOpened(OutsideThreadKind.Thread)); it() } } else open
-            WorkRow(task, ask ?: taskLine(task, translator()), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, counted, state.home,
+            WorkRow(task, ask ?: taskLine(task, translator(), appFormat()::clock), workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit), enabled, counted, state.home,
                 number = (index + 1).takeIf { list == WorkRowList.Numbered }, outside = list == WorkRowList.Outside, source = { SourceMark(task, state.bots) }) {
                 store.runWork(it, task, bot, ask = { question = it }, settings = openSettings)
             }
         }
     }
     WorkQuestionDialogs(question) { question = null }
+    CodyncSheet(reading, { reading = null }) { task -> TaskWordsSheet(bot, bot.work.firstOrNull { it.id == task.id } ?: task, store) }
 }
 
 /** What Stop or Cut in asks about before it acts (iOS `WorkQuestion`): [task] of [bot]'s, on [store]'s computer. */
@@ -128,28 +131,27 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
     val ended = task.status.ended
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).contextActions(onClick = open) {
         actions.map { action -> MenuItem(action.title, icon = action.symbol, destructive = action.destructive, enabled = enabled) { run(action) } }
-    }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (number == null) WorkMark(task.status)
-            else Text("$number", Modifier.widthIn(min = 16.dp), style = Type.footnote.monospacedDigit, color = Palette.tertiary, textAlign = TextAlign.Center)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    source()
-                    Text(task.title, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Text(subtitle, style = Type.footnote, color = if (ended && task.status != WorkStatus.Done) Palette.danger else Palette.secondary,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                whereLine(task, home)?.let { WhereLabel(it) }
+    }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+        if (number == null) WorkMark(task.status)
+        else Text("$number", Modifier.widthIn(min = 16.dp), style = Type.footnote.monospacedDigit, color = Palette.tertiary, textAlign = TextAlign.Center)
+        WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+                source()
+                Text(task.title, style = Type.body, color = Palette.text, maxLines = 1)
             }
+            Text(subtitle, style = Type.footnote, color = if (ended && task.status != WorkStatus.Done) Palette.danger else Palette.secondary,
+                maxLines = 2)
+            whereLine(task, home)?.let { WhereLabel(it) }
+        }) {
             WorkElapsed(task)
             if (open != null && ended) Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
+            if (outside) OutsideLimitInfo()
+            val primary = actions.firstOrNull() ?: return@WordsRow
+            // Icon-only, but Cut in: no icon says it.
+            if (primary == WorkAction.CutIn) Text(tr(primary.title), Modifier.plainButton(enabled) { run(primary) }.outline().pill(Color.Transparent),
+                style = Type.footnote.medium, color = Palette.text)
+            else IconButton(primary.title, primary.symbol, enabled = enabled) { run(primary) }
         }
-        if (outside) OutsideLimitInfo()
-        val primary = actions.firstOrNull() ?: return@Row
-        // Icon-only, but Cut in: no icon says it.
-        if (primary == WorkAction.CutIn) Text(tr(primary.title), Modifier.plainButton(enabled) { run(primary) }.outline().pill(Color.Transparent),
-            style = Type.footnote.medium, color = Palette.text)
-        else IconButton(primary.title, primary.symbol, enabled = enabled) { run(primary) }
     }
 }
 
@@ -170,18 +172,20 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
  * group's chat, where its words and cards are.
  */
 @Composable internal fun GroupChatRow(reply: GroupChat, bots: List<Bot>) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val group = bots.firstOrNull { it.id == reply.group }
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         WorkMark(reply.status)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Symbol("bubble.left.and.bubble.right", size = 13.dp, tint = Palette.secondary, contentDescription = tr("Group chat"))
-                Text(bots.firstOrNull { it.id == reply.group }?.name ?: tr("Group chat"), style = Type.body, color = Palette.text,
+        WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+                Symbol("bubble.left.and.bubble.right", size = 13.dp, tint = Palette.secondary, contentDescription = tr(if (group?.conversation != null) "Conversation" else "Group chat"))
+                Text(group?.name ?: tr("Group chat"), style = Type.body, color = Palette.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(groupChatLine(reply, translator()), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }) {
+            reply.startedAt?.let { Elapsed(it) }
+            OutsideLimitInfo()
         }
-        reply.startedAt?.let { Elapsed(it) }
-        OutsideLimitInfo()
     }
 }
 
@@ -195,7 +199,7 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
 
 /** A thread the bot could still start, among the ones that run: one faint row, so the ceiling is visible. */
 @Composable internal fun FreeRow() {
-    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(10.dp).border(1.5.dp, Palette.border, CircleShape)) }
         Text(tr("Free"), style = Type.body, color = Palette.tertiary)
     }
@@ -220,14 +224,14 @@ internal fun AppStore.runWork(action: WorkAction, task: WorkTask, bot: Bot, ask:
  * [text] (the folder or the branch unless said), cut in the middle when it doesn't fit.
  */
 @Composable internal fun WhereLabel(where: WhereLine, modifier: Modifier = Modifier, text: String = whereText(where)) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Symbol(where.kind.symbol, size = 12.dp, tint = Palette.tertiary)
         Text(text, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
     }
 }
 
 /** What a where line says: its folder or branch, or "Own folder" in the user's language. */
-@Composable internal fun whereText(where: WhereLine) = if (where.kind == WhereKind.Own) tr(where.text) else where.text
+@Composable internal fun whereText(where: WhereLine) = if (where.verbatim) where.text else tr(where.text)
 
 /** How long a thread has had a task (iOS `WorkElapsed`): counting while it works, fixed once it ended. */
 @Composable internal fun WorkElapsed(task: WorkTask) {

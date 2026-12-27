@@ -3,7 +3,6 @@ package com.codync.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -14,6 +13,7 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Fallback
 import com.codync.android.core.Login
 import com.codync.android.core.WireJson
+import com.codync.android.core.stepLoginIds
 import com.codync.android.design.*
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -71,27 +71,25 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
     val fix = { step: Fallback? -> store.setMemorySetting(bot, "dreamAgent", step?.let { WireJson.encodeToJsonElement(it) } ?: JsonNull) }
     val fixed = bot.dreamAgent
     row {
-        SettingRow("Agent") {
+        ValueRow("Agent") {
             ChoicePicker(fixed != null, listOf(false to tr("Same as this bot"), true to tr("Pick one")), { pick ->
-                // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here.
+                // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here with a login.
                 val start = backends.firstOrNull { it.id == bot.backend }?.let { Login(it.id, bot.loginProfile) }
-                    ?: backends.firstOrNull { it.available }?.let { Login(it.id) }
+                    ?: backends.firstOrNull { it.available && it.stepLoginIds.isNotEmpty() }?.let { Login(it.id, it.stepLoginIds.first()) }
                 fix(if (pick) start?.let(picked) else null)
             })
         }
     }
     if (fixed != null) {
-        row {
-            AgentStepRow("Dreaming's agent", state, store, fixed, bot, { fix(it) }) { login ->
-                fix(if (login.backend == fixed.backend) fixed.copy(loginProfile = login.loginProfile) else picked(login))
-            }
-        }
+        agentSettingsRows(state, store, fixed, fix, bot, chooseAgent = { login ->
+            fix(if (login.backend == fixed.backend) fixed.copy(loginProfile = login.loginProfile) else picked(login))
+        }, place = AgentPanelPlace.Dreaming)
     } else {
         row {
             val catalog = rememberModelCatalog(state, store::agentModels, bot.backend, bot.loginProfile).catalog
             val rules = listOf("same" to tr("Same as the bot"), "cheapest" to cheapestLabel(backends.firstOrNull { it.id == bot.backend }, catalog),
                 "perAgent" to tr("Per agent"))
-            SettingRow("Model") { ChoicePicker(bot.dreamModelRule ?: "cheapest", rules, { store.setMemorySetting(bot, "dreamModelRule", JsonPrimitive(it)) }) }
+            ValueRow("Model") { ChoicePicker(bot.dreamModelRule ?: "cheapest", rules, { store.setMemorySetting(bot, "dreamModelRule", JsonPrimitive(it)) }) }
         }
         if (bot.dreamModelRule == "perAgent") {
             val available = backends.filter { it.available }
@@ -101,13 +99,13 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
         }
     }
     row {
-        SettingRow("Runs after quiet time") {
+        ValueRow("Runs after quiet time") {
             ChoicePicker(bot.dreamIdleMinutes ?: DEFAULT_IDLE, DREAM_IDLE.map { it to tr("{count} min").replace("{count}", "$it") },
                 { store.setMemorySetting(bot, "dreamIdleMinutes", JsonPrimitive(it)) })
         }
     }
     row {
-        SettingRow("Messages a run") {
+        ValueRow("Messages a run") {
             ChoicePicker(bot.dreamBatch ?: DEFAULT_BATCH, DREAM_BATCH.map { it to "$it" }, { store.setMemorySetting(bot, "dreamBatch", JsonPrimitive(it)) })
         }
     }
@@ -116,7 +114,7 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
 /** The Cheapest choice for agent [backend]: the model it runs on, by its name where the agent's list has it. */
 @Composable private fun cheapestLabel(backend: AgentBackend?, catalog: AgentModels?): String {
     val id = backend?.cheapest ?: return tr("Cheapest · uses the bot's model")
-    return tr("Cheapest · {name}").replace("{name}", catalog?.models?.firstOrNull { it.id == id }?.name ?: id)
+    return tr("Cheapest · {name}").replace("{name}", catalog?.models?.firstOrNull { it.id == id }?.label ?: id)
 }
 
 /** Per agent: the model dreaming runs on while the bot is on [backend], Cheapest (none named) first. */
@@ -124,22 +122,16 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
     val catalog = rememberModelCatalog(state, store::agentModels, backend.id, null).catalog
     val listed = catalog?.models.orEmpty().filter { it.id != catalog?.agentDefault?.id }
     val chosen = bot.dreamModels?.get(backend.id)
-    val options = listOf("" to cheapestLabel(backend, catalog)) + listed.map { it.id to it.name } +
+    val options = listOf("" to cheapestLabel(backend, catalog)) + listed.map { it.id to it.label } +
         listOfNotNull(chosen?.takeIf { c -> listed.none { it.id == c } }?.let { it to it })
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         AgentIcon(agentRegistry(state, backend.id), 18.dp)
-        Text(backend.name, Modifier.weight(1f), style = Type.body, color = Palette.text)
-        ChoicePicker(chosen ?: "", options, { id ->
-            val map = bot.dreamModels.orEmpty().toMutableMap().apply { if (id.isEmpty()) remove(backend.id) else put(backend.id, id) }
-            store.setMemorySetting(bot, "dreamModels", JsonObject(map.mapValues { JsonPrimitive(it.value) }))
-        })
-    }
-}
-
-@Composable private fun SettingRow(title: String, picker: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(tr(title), Modifier.weight(1f), style = Type.body, color = Palette.text)
-        picker()
+        ValueRow(backend.name, Modifier.weight(1f)) {
+            ChoicePicker(chosen ?: "", options, { id ->
+                val map = bot.dreamModels.orEmpty().toMutableMap().apply { if (id.isEmpty()) remove(backend.id) else put(backend.id, id) }
+                store.setMemorySetting(bot, "dreamModels", JsonObject(map.mapValues { JsonPrimitive(it.value) }))
+            })
+        }
     }
 }
 

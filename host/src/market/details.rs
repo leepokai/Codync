@@ -67,14 +67,14 @@ pub async fn details(store: &Store, id: &str, port: u16) -> Result<Value> {
         let app = composio::connections(store)?
             .into_iter()
             .find(|c| c.toolkit == toolkit)
-            .ok_or_else(|| anyhow!("Unknown connector"))?;
+            .ok_or_else(|| anyhow!("unknown connector"))?;
         return Ok(json!({
             "id": id, "name": app.name, "source": Source::Composio, "registryName": null, "url": null,
             "command": null, "signIn": SignIn::None, "keys": [], "auth": "none", "needsReconnect": !app.active(),
             "health": null, "tools": [], "toolCount": null, "error": null,
         }));
     }
-    let c = super::connectors(store)?.into_iter().find(|c| c.id == id).ok_or_else(|| anyhow!("Unknown connector"))?;
+    let c = super::connectors(store)?.into_iter().find(|c| c.id == id).ok_or_else(|| anyhow!("unknown connector"))?;
     let checked = verify::tools(store, &c, port).await;
     checked_page(store, c, checked)
 }
@@ -146,8 +146,13 @@ mod tests {
         }))
         .expect("remote");
         let store = store_with(&[local, remote]);
+        let now = std::time::Instant::now();
+        for _ in 0..3 {
+            super::super::unavailable::count_failure("local", now);
+        }
 
         let page = details(&store, "local", 0).await.expect("local page");
+        assert!(!super::super::unavailable::paused("local", now), "a page that lists its tools ends its pause");
         assert_eq!((page["source"].clone(), page["signIn"].clone()), (json!("local"), json!("key")));
         assert_eq!(page["keys"], json!(["API_KEY"]));
         assert_eq!((page["toolCount"].clone(), page["error"].clone()), (json!(0), Value::Null), "{page}");

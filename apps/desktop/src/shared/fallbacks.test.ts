@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clockTime } from './clock-time.ts'
-import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, fallbackShort, freeLogins, mixesAgents, modelFallbackPhrase, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, freeStep, type Login, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
+import { addChoices, chatFallback, chatRun, dreamLogin, familyName, fallbackPhrase, fallbackShort, firstLogin, freeLogins, mixesAgents, modelFallbackPhrase, plainLogin, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, freeStep, type Login, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 import type { AgentModels } from './agent-models.ts'
@@ -34,6 +34,25 @@ test('a rest that ended no longer counts', () => {
   assert.equal(restOf(bot, { backend: 'claude' }, now - 2)?.reason, 'usageLimit')
 })
 
+test('a thread without a bot starts on an agent with a login, and on one at all when none has', () => {
+  const agent = (id: string, more: Partial<Backend> = {}): Backend => ({ id, name: id, available: true, command: '', installHint: '', defaultLogin: false, ...more })
+  const keyed = { loginProfiles: [{ id: 'k', kind: 'apiKey' as const, name: 'Key', signedIn: true }] }
+  const [dirac, goose, codex, claude] = [agent('dirac'), agent('goose', keyed), agent('codex', { defaultLogin: true }), agent('claude', { defaultLogin: true })]
+  assert.deepEqual(plainLogin([dirac, goose, codex, claude], true), { backend: 'claude', loginProfile: null })
+  assert.deepEqual(plainLogin([dirac, goose, codex], true), { backend: 'goose', loginProfile: 'k' }, 'its login is the profile')
+  assert.deepEqual(plainLogin([dirac, goose, codex], false), { backend: 'codex', loginProfile: null }, 'a host without logins for threads')
+  assert.deepEqual(plainLogin([agent('kiro', { available: false }), dirac], true), { backend: 'dirac', loginProfile: null }, 'never an unknown agent')
+  assert.equal(firstLogin([dirac]), undefined)
+})
+
+test("dreaming's own agent starts on the bot's, a custom command's on the first login, and on none without one", () => {
+  const agent = (id: string, defaultLogin: boolean): Backend => ({ id, name: id, available: true, command: '', installHint: '', defaultLogin })
+  const [dirac, codex] = [agent('dirac', false), agent('codex', true)]
+  assert.deepEqual(dreamLogin({ backend: 'dirac', loginProfile: 'k' }, [codex, dirac]), { backend: 'dirac', loginProfile: 'k' })
+  assert.deepEqual(dreamLogin({ backend: 'custom' }, [dirac, codex]), { backend: 'codex', loginProfile: null })
+  assert.equal(dreamLogin({ backend: 'custom' }, [dirac]), undefined, 'the host refuses a custom command without its command')
+})
+
 test('an agent comes again in the chain only on another of its login profiles', () => {
   const claude: Backend = { id: 'claude', name: 'Claude Code', available: true, command: '', installHint: '',
     loginProfiles: [{ id: 'a1', kind: 'account', name: 'Work', signedIn: true }, { id: 'a2', kind: 'apiKey', name: null, signedIn: false }] }
@@ -41,6 +60,9 @@ test('an agent comes again in the chain only on another of its login profiles', 
   assert.deepEqual(freeLogins(claude, [{ backend: 'claude' }]), ['a1'], "the bot's own agent, on the computer's login")
   assert.deepEqual(freeLogins(claude, [{ backend: 'claude', loginProfile: 'a1' }, { backend: 'codex' }]), [null])
   assert.deepEqual(freeLogins({ ...claude, loginProfiles: undefined }, [{ backend: 'claude' }]), [], 'an agent with one login')
+  assert.deepEqual(freeLogins({ ...claude, defaultLogin: false }, []), ['a1'], "the computer's own login isn't there")
+  assert.deepEqual(addChoices([claude, { ...claude, id: 'dirac', defaultLogin: false, loginProfiles: [] }], { backend: 'claude' }, [{ backend: 'claude' }], () => null)
+    .filter((c) => c.step.backend === 'dirac'), [], "an agent without a login isn't offered")
   // A rest is one login's: the login profile's leaves the computer's own free.
   const bot = normalizeBot({ id: 'b', resting: [{ agent: 'claude', loginProfile: 'a1', until: now + 1, reason: 'usageLimit' }] })
   assert.equal(restOf(bot, { backend: 'claude' }, now), null)
@@ -54,6 +76,9 @@ test('the banner names the fallback, and when the own agent is back if it says',
   const called = (login: { backend: string; loginProfile?: string | null }, own: boolean) =>
     `${name(login.backend)}${login.loginProfile ? ' (Work)' : own ? ' (Default login profile)' : ''}`
   assert.equal(stepBanner(normalizeBot({ id: 'b', backend: 'claude' }), called, now), null)
+  const switched = normalizeBot({ id: 'b', backend: 'claude', mode: 'bypassPermissions', runningMode: 'workspace', agentStep: step })
+  assert.equal(switched.runningMode, 'workspace')
+  assert.equal(switched.mode, 'bypassPermissions')
   const resting = normalizeBot({ id: 'b', backend: 'claude', agentStep: step, resting: [{ agent: 'claude', until: at3, reason: 'usageLimit' }] })
   assert.equal(stepBanner(resting, called, now), `Using Codex: Claude Code reached its usage limit, resets ${time(at3)}`)
   const failing = normalizeBot({ id: 'b', backend: 'claude', agentStep: step, resting: [{ agent: 'claude', until: now - 1, reason: 'usageLimit' }] })

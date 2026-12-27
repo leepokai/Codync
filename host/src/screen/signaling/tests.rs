@@ -1,6 +1,7 @@
 use super::*;
+use crate::screen::IceConfig;
 use crate::screen::helper::Link;
-use crate::screen::{IceConfig, protocol::HelperStatus};
+use codync_screen_protocol::Status;
 use std::sync::{Mutex, atomic::AtomicI64};
 use tokio::sync::broadcast;
 
@@ -9,7 +10,7 @@ fn fixture(trickle: bool) -> (Arc<Screen>, mpsc::UnboundedReceiver<String>) {
     let screen = Arc::new(Screen::new(Some(true), events));
     let (tx, rx) = mpsc::unbounded_channel();
     *screen.link.locked() = Some(Arc::new(Link { id: 1, tx, pending: Mutex::default(), next_id: AtomicI64::new(1) }));
-    *screen.status.locked() = HelperStatus { capture: true, trickle, ..HelperStatus::default() };
+    *screen.status.locked() = Status { capture: true, trickle, ..Status::default() };
     (screen, rx)
 }
 
@@ -18,8 +19,9 @@ fn prepared(screen: &Screen, requested: bool) -> String {
     result["session"].as_str().unwrap().to_owned()
 }
 
-fn candidate(n: usize) -> Value {
-    json!({"type": "candidate", "candidate": format!("candidate:{n} 1 UDP 1 192.0.2.1 5000 typ relay"), "sdpMLineIndex": 0})
+fn candidate(n: usize) -> Candidate {
+    let candidate = format!("candidate:{n} 1 UDP 1 192.0.2.1 5000 typ relay");
+    Candidate::Candidate { candidate, sdp_m_line_index: 0, sdp_mid: None }
 }
 
 async fn answer(screen: &Arc<Screen>, requests: &mut mpsc::UnboundedReceiver<String>, session: &str) {
@@ -32,7 +34,7 @@ async fn answer(screen: &Arc<Screen>, requests: &mut mpsc::UnboundedReceiver<Str
     let request = request.unwrap();
     let request: Value = serde_json::from_str(&request).unwrap();
     assert_eq!(request["params"]["trickle"], true);
-    screen.helper_candidate(session, candidate(1));
+    screen.helper_candidate(session, &candidate(1));
     let link = screen.link().unwrap();
     link.pending
         .locked()
@@ -71,11 +73,11 @@ async fn private_stream_is_ready_before_offer_and_keeps_late_candidates_in_order
     assert!(screen.candidates(&session, "phone").is_err());
     answer(&screen, &mut requests, &session).await;
     let first = stream.next().await;
-    assert_eq!(first.unwrap(), candidate(1));
-    screen.helper_candidate(&session, candidate(2));
-    screen.helper_candidate(&session, json!({"type": "complete"}));
+    assert_eq!(first.unwrap(), json!(candidate(1)));
+    screen.helper_candidate(&session, &candidate(2));
+    screen.helper_candidate(&session, &Candidate::Complete);
     let second = stream.next().await;
-    assert_eq!(second.unwrap(), candidate(2));
+    assert_eq!(second.unwrap(), json!(candidate(2)));
     let completed = stream.next().await;
     assert_eq!(completed.unwrap()["type"], "complete");
     let result = screen.offer("phone", "again", &session, None).await;
@@ -120,13 +122,13 @@ async fn overflow_and_post_completion_candidates_fail_without_delivering_stale_d
         ready.unwrap();
         answer(&screen, &mut requests, &session).await;
         if post_completion {
-            screen.helper_candidate(&session, json!({"type": "complete"}));
+            screen.helper_candidate(&session, &Candidate::Complete);
         } else {
             for n in 2..=128 {
-                screen.helper_candidate(&session, candidate(n));
+                screen.helper_candidate(&session, &candidate(n));
             }
         }
-        screen.helper_candidate(&session, candidate(129));
+        screen.helper_candidate(&session, &candidate(129));
         let error = stream.next().await;
         assert_eq!(error.unwrap()["type"], "error");
         let ended = stream.next().await;
@@ -160,7 +162,7 @@ async fn connected_media_survives_candidate_subscription_loss() {
     screen.takeover("phone", true);
     drop(stream);
     // Candidates already in flight after the channel disconnects must not fail healthy media.
-    screen.helper_candidate(&session, candidate(2));
+    screen.helper_candidate(&session, &candidate(2));
     let stale_upload = screen.candidate(&session, "phone", Candidate::Complete).await;
     assert!(stale_upload.is_err(), "detached candidates never reuse the old signaling exchange");
     assert!(screen.owns_session(&session, "phone"));
@@ -180,7 +182,7 @@ async fn completed_exchange_survives_subscription_loss_only_after_delivery_and_a
         let ready = stream.as_mut().unwrap().next().await;
         ready.unwrap();
         answer(&screen, &mut requests, &session).await;
-        screen.helper_candidate(&session, json!({"type": "complete"}));
+        screen.helper_candidate(&session, &Candidate::Complete);
         if delivered {
             let candidate = stream.as_mut().unwrap().next().await;
             assert_eq!(candidate.unwrap()["type"], "candidate");
@@ -230,19 +232,6 @@ async fn late_connected_notifications_cannot_revive_failed_or_closed_sessions() 
     screen.session_closed(&session);
     screen.session_connected(&session);
     assert!(!screen.owns_session(&session, "phone"));
-}
-
-#[test]
-fn candidate_bounds_and_completion_apply_to_both_directions() {
-    let mut progress = Progress::default();
-    for n in 0..128 {
-        progress.accept(&serde_json::from_value(candidate(n)).unwrap()).unwrap();
-    }
-    assert!(progress.accept(&serde_json::from_value(candidate(128)).unwrap()).is_err());
-    progress.accept(&Candidate::Complete).unwrap();
-    assert!(progress.accept(&Candidate::Complete).is_err());
-    let invalid = Candidate::Candidate { candidate: "candidate:bad\nline".into(), sdp_m_line_index: 0, sdp_mid: None };
-    assert!(invalid.validate().is_err());
 }
 
 #[tokio::test]

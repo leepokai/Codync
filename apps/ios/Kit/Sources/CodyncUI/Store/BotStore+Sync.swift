@@ -127,7 +127,8 @@ extension BotStore {
         case let .icons(icons, revision):
             applyIcons(icons, revision: revision)
         case let .hello(id, hostRev, newUsage, newScreen, newNetwork, setups, _):
-            if let hostId, hostId != id {
+            let otherHost = hostId.map { $0 != id } ?? false
+            if otherHost {
                 // Different host database: start over.
                 resetMirror()
             }
@@ -143,6 +144,12 @@ extension BotStore {
             windowFloors = requestedSince > 0 && !hostRewound ? loadedFloors() : [:]
             catchUpRev = hostRev
             bump(rev)
+            if otherHost || hostRewound {
+                Analytics.shared.capture(.mirrorStartedOver(cause: otherHost ? .otherHost : .hostRewound, during: .stream))
+                // This stream started at the old cursor and brings nothing below it: what the mirror let go of (the
+                // bots, above all) comes back only from a stream at rev 0 (#1391).
+                if requestedSince > 0 { restartEvents() }
+            }
         case .bot(let received):
             let bot = putHostBot(received)
             dropEndedThreads()
@@ -221,9 +228,14 @@ extension BotStore {
             }
         case let .workflow(event):
             applyWorkflow(event)
+        case let .botComputers(botId):
+            botComputersReload[botId, default: 0] += 1
         }
-        // Workflow events carry no rev and are not part of the bot mirror.
-        if case .workflow = event { return }
+        // Workflow and bot computers events carry no rev and are not part of the bot mirror.
+        switch event {
+        case .workflow, .botComputers: return
+        default: break
+        }
         scheduleSave()
     }
 
@@ -313,12 +325,22 @@ extension BotStore {
         threadEntries = threadEntries.filter { named.contains($0.key) }
     }
 
-    func upsert(_ e: Entry) {
-        refetched?.insert(e.id)
-        var list = entries[e.botId] ?? []
+    func upsert(_ e: Entry) { upsert([e], of: e.botId) }
+
+    /// Entries of one chat that came together, so whoever shows it hears of them once.
+    func upsert(_ new: [Entry], of botId: String) {
+        // Only while it is on: writing through the optional tells whoever read it (each open chat, by `canLoadOlder`) even while
+        // it is nil.
+        if refetched != nil { refetched?.formUnion(new.map(\.id)) }
+        var list = entries[botId] ?? []
+        let changed = new.filter { Self.place($0, in: &list) }
+        if !changed.isEmpty { entries[botId] = list }
+    }
+
+    /// Whether `list` changed: a late API response mustn't undo a newer SSE update.
+    private static func place(_ e: Entry, in list: inout [Entry]) -> Bool {
         if let i = list.firstIndex(where: { $0.id == e.id }) {
-            // A late API response mustn't undo a newer SSE update.
-            guard e.rev >= list[i].rev else { return }
+            guard e.rev >= list[i].rev else { return false }
             list[i] = e
         } else {
             // Replace the optimistic copy of a message we sent.
@@ -332,7 +354,7 @@ extension BotStore {
                 list.append(e)
             }
         }
-        entries[e.botId] = list
+        return true
     }
 
     func setUsage(_ u: Usage) {

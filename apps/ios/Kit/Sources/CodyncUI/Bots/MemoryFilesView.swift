@@ -12,6 +12,10 @@ struct MemoryFilesList: View {
     @State private var action: MemoryNoteAction?
     @Environment(BotStore.self) private var host
 
+    private static let chevron: CGFloat = 12
+    /// One folder deeper: under its folder's name.
+    private static let indent = chevron + Space.s6
+
     var body: some View {
         let live = (shared ? files.yours : files.bot).files.filter { !$0.deleted }
         CardSection("Notes") {
@@ -27,7 +31,7 @@ struct MemoryFilesList: View {
                 }
             }
         } accessory: {
-            if !live.isEmpty { Text(live.count.formatted()).font(.caption).foregroundStyle(Palette.tertiary) }
+            if !live.isEmpty { Text(AppFormat.number(live.count)).font(.caption).foregroundStyle(Palette.tertiary) }
             if host.editsMemory {
                 IconButton("New note", systemImage: "plus") { open(.note(.new, shared: shared)) }
             }
@@ -40,18 +44,18 @@ struct MemoryFilesList: View {
         return Button {
             withAnimation(Motion.layout) { expanded.formSymmetricDifference([path]) }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Palette.tertiary)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .frame(width: 12)
+                    .frame(width: Self.chevron)
                 Text("\(name)/").fontWeight(.medium)
-                Spacer(minLength: 8)
-                Text(count.formatted()).foregroundStyle(Palette.tertiary)
+                Spacer(minLength: Space.s8)
+                Text(AppFormat.number(count)).foregroundStyle(Palette.tertiary)
             }
-            .padding(.leading, CGFloat(depth) * 18)
-            .padding(.vertical, 4)
+            .padding(.leading, CGFloat(depth) * Self.indent)
+            .padding(.vertical, Space.s4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -62,17 +66,17 @@ struct MemoryFilesList: View {
         Button {
             open(.read(file.name, shared: shared))
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(name)
                 if let description = file.description {
                     Text(description).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
                 }
                 if file.tokens > cap {
-                    Text("\(file.tokens) tokens, over the \(cap) cap").font(.caption).foregroundStyle(Palette.attention)
+                    Text(L10n.fill(L10n.tr("{tokens} tokens, over the recommended {cap}"), ["tokens": AppFormat.number(file.tokens), "cap": AppFormat.number(cap)])).font(.caption).foregroundStyle(Palette.attention)
                 }
             }
-            .padding(.leading, CGFloat(depth) * 18 + 18)
-            .padding(.vertical, 4)
+            .padding(.leading, CGFloat(depth + 1) * Self.indent)
+            .padding(.vertical, Space.s4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }

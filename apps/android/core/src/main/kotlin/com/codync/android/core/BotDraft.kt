@@ -56,6 +56,8 @@ data class BotDraft(
     val slowNearLimitPercent: Int? = null,
     val pauseNearLimit: Boolean? = null,
     val pauseNearLimitPercent: Int? = null,
+    /** [Bot.agentMessaging]; null where the bot has no such switch, so it isn't sent. */
+    val agentMessaging: Boolean? = null,
     /** Its limits ([Bot.limits]), all of them, by key; null where the host has none, so they aren't sent. The host merges
      *  them into the saved ones key by key. */
     val limits: Map<String, Limit>? = null,
@@ -74,6 +76,13 @@ data class BotDraft(
     val threadMode: String? = null,
     val threadFastMode: Boolean? = null,
     val threadCompaction: Compaction? = null,
+    /** Its cache switches ([CacheSetting]: [Bot.idleCompaction], [Bot.cacheWarming]); null where it has none or its agent's own
+     *  settings decide it, so it isn't sent. */
+    val idleCompaction: Boolean? = null,
+    val cacheWarming: Boolean? = null,
+    /** Compact while idle's time (minutes) and size (tokens); null, sent as null to a host that has them, is the recommended one. */
+    val idleCompactionAfter: Int? = null,
+    val idleCompactionSize: Long? = null,
 ) {
     /** A saved bot keeps a name; only a new one goes without (the host names it after its first conversations). */
     val isValid: Boolean get() = name.isNotBlank()
@@ -96,11 +105,20 @@ data class BotDraft(
             !on -> return copy(threadAgent = null, threadFallbacks = emptyList(), threadMode = null, threadFastMode = null, threadCompaction = null)
             backend != "custom" -> copy(threadAgent = Fallback(backend, model = model, modelOptions = modelOptions, loginProfile = loginProfile),
                 threadFallbacks = fallbacks.orEmpty())
-            else -> (backends.firstOrNull { it.available } ?: backends.firstOrNull())
+            else -> (backends.firstOrNull { it.available && it.stepLoginIds.isNotEmpty() } ?: backends.firstOrNull())
                 ?.let { copy(threadAgent = it.stepOn(emptyList()), threadFallbacks = emptyList()) } ?: return this
         }
         return if (!options) threads
         else threads.copy(threadMode = mode, threadFastMode = fastMode == true && threads.threadAgent?.backend == backend, threadCompaction = compaction)
+    }
+    /** The cache switches its summarizing menu shows, from [bot] as the host sent them: this draft's value where the user
+     *  picks it, the bot's (read only) where its agent's own settings decide. */
+    fun cacheSwitches(bot: Bot?): List<CacheSwitch> = listOfNotNull(
+        CacheSwitch.of(CacheSetting.IdleCompaction, idleCompaction, bot?.idleCompaction, bot?.idleCompactionFrom, bot?.idleCompactionVia),
+        CacheSwitch.of(CacheSetting.Warming, cacheWarming, bot?.cacheWarming, bot?.cacheWarmingFrom))
+    fun withCacheSetting(setting: CacheSetting, on: Boolean): BotDraft = when (setting) {
+        CacheSetting.IdleCompaction -> copy(idleCompaction = on)
+        CacheSetting.Warming -> copy(cacheWarming = on)
     }
     /** The threads' permissions as Thread settings show them: their own, else the chat's. */
     val threadModeShown: String? get() = threadMode ?: mode
@@ -136,9 +154,10 @@ data class BotDraft(
         val normalized = if (backend == "custom") this else copy(command = saved?.command?.takeIf { backend == saved.backend })
         // updateBot merges a patch: null clears model, command or the connector choice, but an unset
         // switch or fallback list must stay out (the host's booleans and lists don't take null). Thread settings' agent goes
-        // as null (off) only to a host that has it.
+        // as null (off) only to a host that has it, and so do Compact while idle's recommended time and size.
         val fields = WireJson.encodeToJsonElement(normalized).jsonObject.filterNot { (key, value) ->
             value == JsonNull && key in UNSET || key == "notificationLevel" && value == JsonNull && saved == null || key == "threadAgent" && threadFallbacks == null ||
+                value == JsonNull && key in IDLE_CHOICES && saved?.idleCompactionAdvice == null ||
                 // A host with projects keeps the bot in its own folder: a project goes in [projects], never [cwd].
                 key == "cwd" && projects != null }
         // No ceiling goes as null, in place of the number the draft holds for it.
@@ -151,19 +170,21 @@ data class BotDraft(
     /**
      * This draft with each field it hasn't changed from [base] (the bot as the form loaded it) taken from [fresh] (the
      * bot as the host has it now), so saving the form keeps a change made elsewhere: a bot that manages the team,
-     * another device.
+     * another device. A field that differs in [sent] (the draft a save on the way carries) was edited here too, even when
+     * it's back at [base] by now.
      */
-    fun rebased(base: BotDraft, fresh: BotDraft): BotDraft {
-        val (mine, old, new) = listOf(this, base, fresh).map { WireJson.encodeToJsonElement(it).jsonObject }
-        val merged: BotDraft = WireJson.decodeFromJsonElement(JsonObject(mine.mapValues { (key, value) -> if (value == old[key]) new.getValue(key) else value }))
+    fun rebased(base: BotDraft, fresh: BotDraft, sent: BotDraft = base): BotDraft {
+        val (mine, old, new, out) = listOf(this, base, fresh, sent).map { WireJson.encodeToJsonElement(it).jsonObject }
+        val merged: BotDraft = WireJson.decodeFromJsonElement(JsonObject(mine.mapValues { (key, value) -> if (value == old[key] && out[key] == old[key]) new.getValue(key) else value }))
         // Limits one at a time: one changed here keeps one changed elsewhere.
-        return merged.copy(limits = rebasedLimits(limits, base.limits, fresh.limits))
+        return merged.copy(limits = rebasedLimits(limits, base.limits, fresh.limits, sent.limits))
     }
 
     companion object {
         /** A new bot starts with a random face, like iOS. */
         val AVATAR_COLORS = listOf("black", "brown", "red", "orange", "yellow", "green", "cyan", "blue", "violet", "magenta", "gray")
-        private val UNSET = setOf("fastMode", "notify", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants", "compaction", "maxThreads", "threadWorktrees", "slowNearLimit", "slowNearLimitPercent", "pauseNearLimit", "pauseNearLimitPercent", "limits", "threadFallbacks", "projects", "worktreeMode", "sharedFolders", "threadMode", "threadFastMode", "threadCompaction")
+        private val UNSET = setOf("fastMode", "notify", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants", "compaction", "idleCompaction", "cacheWarming", "maxThreads", "threadWorktrees", "slowNearLimit", "slowNearLimitPercent", "pauseNearLimit", "pauseNearLimitPercent", "agentMessaging", "limits", "threadFallbacks", "projects", "worktreeMode", "sharedFolders", "threadMode", "threadFastMode", "threadCompaction")
+        private val IDLE_CHOICES = setOf("idleCompactionAfter", "idleCompactionSize")
         /** Who reaches a bot and the login profile it runs on belong to its computer, not its setup. */
         private val TEMPLATE_SKIPS =
             setOf("id", "pinned", "hidden", "loginProfile", "fallbacks", "selfFallbacks", "offeredToNetwork", "reachableByAssistants",
@@ -177,7 +198,12 @@ data class BotDraft(
             bot.modelOptions, bot.fastMode, bot.pinned, bot.hidden, bot.notify, bot.notificationLevel, bot.connectors, bot.skills, bot.computer, bot.manageTeam ?: false, bot.fallbacks, bot.selfFallbacks,
             bot.offeredToNetwork, bot.reachableByAssistants, bot.mode, bot.compaction, bot.loginProfile, bot.maxThreads, bot.threadWorktrees,
             slowNearLimit = bot.slowNearLimit, slowNearLimitPercent = bot.slowNearLimitPercent,
-            pauseNearLimit = bot.pauseNearLimit, pauseNearLimitPercent = bot.pauseNearLimitPercent, limits = bot.limits,
+            pauseNearLimit = bot.pauseNearLimit, pauseNearLimitPercent = bot.pauseNearLimitPercent,
+            agentMessaging = bot.agentMessaging, limits = bot.limits,
+            // One the agent's own settings decide is never sent back as the bot's.
+            idleCompaction = bot.idleCompaction.takeIf { bot.idleCompactionFrom == null },
+            cacheWarming = bot.cacheWarming.takeIf { bot.cacheWarmingFrom == null },
+            idleCompactionAfter = bot.idleCompactionAfter, idleCompactionSize = bot.idleCompactionSize,
             // A host with projects says where threads work: what tells its bots from an older host's.
             projects = bot.projects.takeIf { bot.worktreeMode != null }, worktreeMode = WorktreeMode.of(bot.worktreeMode),
             sharedFolders = bot.sharedFolders,

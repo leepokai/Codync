@@ -13,11 +13,6 @@ use mxc_sdk::v1::configs::{ProcessContainerConfig, ProcessContainerUi, ProcessCo
 
 use crate::{Error, Network, Policy, Support};
 
-// As Codex: tracelogging 1.2.3 (pinned in Cargo.toml) leaves the import library of the ETW functions it calls, which
-// are documented Advapi32 exports, to the application.
-#[link(name = "advapi32")]
-unsafe extern "system" {}
-
 const TOO_OLD: &str =
     "Sandbox needs Windows 11 24H2 or 25H2 with the August 2026 update (build 26100.9278 / 26200.9278) or later";
 
@@ -103,6 +98,7 @@ fn request(policy: &Policy, argv: &[OsString]) -> Result<v1::ContainerRequest, E
     let action = match policy.network {
         Network::On => v1::NetworkAction::Allow,
         Network::Off => v1::NetworkAction::Deny,
+        Network::Ports(_) => return Err(Error::Unenforceable(crate::WINDOWS_PORTS.into())),
     };
     let network = v1::NetworkPolicy {
         egress: Some(v1::NetworkEgressPolicy { default: Some(action), ..Default::default() }),

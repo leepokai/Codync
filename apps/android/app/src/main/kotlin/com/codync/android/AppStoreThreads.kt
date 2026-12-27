@@ -32,6 +32,19 @@ internal suspend fun AppStore.loadThread(botId: String, threadId: String) {
 }
 
 /**
+ * What [botId]'s task [taskId] was handed out with and what was said about it since; [opened] when its details have just
+ * been opened. Throws what the computer said, and for an answer this app can't read.
+ */
+internal suspend fun AppStore.taskWords(botId: String, taskId: String, opened: Boolean): TaskWords {
+    val request = buildJsonObject {
+        put("botId", botId)
+        put("taskId", taskId)
+        put("opened", opened)
+    }
+    return TaskWords.decode(hostCall("taskWords", request, 20_000)) ?: throw IllegalStateException("Couldn't complete the action.")
+}
+
+/**
  * Plan thread [taskId]'s plan (`readPlan`): the latest, or [version], with every version listed. Throws what the computer
  * said ("no plan saved yet" before its first save, [isNoPlanYet]), and for an answer this app can't read.
  */
@@ -76,16 +89,18 @@ internal fun AppStore.receiveThreads(events: List<MirrorEvent>) = mutableState.u
 
 /**
  * The user writes [text] to the thread of [botId]'s task [taskId], with the files of its box's draft [draftKey], which
- * leaves the draft. It shows at once (`AppState.threadSends`), and one the computer refuses (a task that takes no
- * message, one that ended too long ago) stays with why, to send again or drop.
+ * leaves the draft (none: words on one of its cards, no files). It shows at once (`AppState.threadSends`), and one the
+ * computer refuses (a task that takes no message, one that ended too long ago) stays with why, to send again or drop.
  */
-internal fun AppStore.sendToThread(botId: String, taskId: String, draftKey: String, text: String) {
-    val files = state.value.drafts[draftKey]?.files.orEmpty()
+internal fun AppStore.sendToThread(botId: String, taskId: String, text: String, draftKey: String? = null) {
+    val files = draftKey?.let { state.value.drafts[it]?.files }.orEmpty()
     if (text.isBlank() && files.isEmpty()) return
     val send = PendingSend(UUID.randomUUID().toString(), botId, text.trim(), System.currentTimeMillis(), files = files)
     lastSentNonce = send.nonce
-    mutableState.update { it.copy(drafts = it.drafts - draftKey) }
-    persistDrafts()
+    if (draftKey != null) {
+        mutableState.update { it.copy(drafts = it.drafts - draftKey) }
+        persistDrafts()
+    }
     deliverToThread(taskId, send)
 }
 
@@ -195,7 +210,7 @@ internal fun AppStore.openThread(bot: Bot, taskId: String, open: () -> Unit) {
     if (now.withOlder(bot).work.any { it.id == taskId }) return open()
     action("openThread") {
         val found = if (threadKeepDays(now.hello) == null) null
-        else findOlderThread(taskId) { before ->
+        else findOlderThread(taskId, { state.value.olderThreadsGeneration }) { before ->
             hostQuery("olderThreads", buildJsonObject { put("botId", bot.id); before?.let { put("before", it) } })
         }
         if (found == null) return@action mutableState.update { it.copy(error = "That thread is no longer here") }
@@ -205,11 +220,14 @@ internal fun AppStore.openThread(bot: Bot, taskId: String, open: () -> Unit) {
     }
 }
 
-/** The older thread [taskId], page by page through [query] (the host's `olderThreads`); null once none are left. */
-internal suspend fun findOlderThread(taskId: String, query: suspend (before: Long?) -> JsonElement): OlderThread? {
+/** The older thread [taskId], page by page through [query] (the host's `olderThreads`); null once none are left.
+ *  Asked from the start again when the list was dropped meanwhile ([generation]): a page from before may hold a thread that went. */
+internal suspend fun findOlderThread(taskId: String, generation: () -> Int, query: suspend (before: Long?) -> JsonElement): OlderThread? {
+    val asked = generation()
     var before: Long? = null
     while (true) {
         val page = OlderThreads.decode(query(before).jsonObject)
+        if (generation() != asked) return findOlderThread(taskId, generation, query)
         page.threads.firstOrNull { it.task.id == taskId }?.let { return it }
         val next = page.before
         if (!page.more || next == null || next == before) return null

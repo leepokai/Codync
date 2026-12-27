@@ -64,7 +64,7 @@ test('a catalog connector removed from Installed shows Add again at once', async
     // Hosted, with a token so it signs in nowhere. Never the container, even where Docker
     // is: removing it takes its network interface down, and the next spec's page load failed with
     // ERR_NETWORK_CHANGED on Linux CI, a blank window until its timeout. connector-container-token covers the container.
-    await sheet.getByRole('button', { name: /^Hosted by / }).click()
+    await sheet.getByRole('radio', { name: /^Hosted by / }).click()
     await sheet.getByPlaceholder('Authorization', { exact: true }).fill('Bearer e2e-catalog-added-token')
     await sheet.getByRole('button', { name: 'Connect', exact: true }).click()
     await expect(row.locator('.market-row-added')).toBeVisible({ timeout: 60_000 })

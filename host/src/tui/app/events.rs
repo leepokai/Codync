@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
+use super::super::l10n::{fill, tr};
 use super::{After, App, Bot, BotWork, Dir, Entry, Focus, Kind, Msg, Overlay, merge_toggles};
 
 /// An entry the mirror doesn't hold, below the floor its bot's loaded chat had when this
@@ -94,7 +95,9 @@ impl App {
             }
             Msg::FileDownload { id, status, done } => {
                 if self.download.as_ref().is_some_and(|job| job.id == id) {
-                    self.flash(&status.unwrap_or_else(|error| format!("Download failed: {error}")));
+                    let failed =
+                        |error: String| tr(&fill("Download failed: {error}", &[("error", &error)])).into_owned();
+                    self.flash(&status.unwrap_or_else(failed));
                     if done {
                         self.download = None;
                     }
@@ -156,6 +159,8 @@ impl App {
                 self.memory_moved(&v["bot"]);
             }
             Some("artifact") => self.artifact_changed(&v["artifact"]),
+            // Not a rev event: a bot's other computers changed, which its open Computer page lists again.
+            Some("botComputers") => self.bot_computers_changed(v["botId"].as_str().unwrap_or_default()),
             Some("threadEntry") => self.thread_entries.keep(v["thread"].as_str(), &v["entry"]),
             Some("entry") => {
                 if let Some((bot, e)) = Entry::parse(&v["entry"])
@@ -244,6 +249,7 @@ impl App {
         let Some(old) = old else { return };
         self.threads_ended(&old.work, &new.work);
         self.follow_threads(&new.id);
+        self.follow_task_words(&new.id);
         self.keep_details_cursor(&new.id, BotWork::of(Some(&old)));
     }
 
@@ -287,6 +293,9 @@ impl App {
             self.pair_reply(&after, r);
             return;
         }
+        if matches!(after, After::SandboxSaved | After::SandboxItem(..)) {
+            self.sandbox_saving = false;
+        }
         let v = match r {
             Ok(v) => v,
             Err(e) => {
@@ -301,6 +310,7 @@ impl App {
                     After::Tracked | After::ThreadPr { .. } => {}
                     After::History(id) => {
                         self.history_busy.remove(&id);
+                        self.led_to = None;
                     }
                     // A background receipt: it is retried, not shown.
                     After::Read(id) => self.read_failed(id),
@@ -327,6 +337,10 @@ impl App {
                             p.busy = false;
                         }
                     }
+                    After::SandboxItem(field, typed) => {
+                        self.sandbox_item_refused(field, &typed);
+                        self.flash(&e);
+                    }
                     _ => self.flash(&e),
                 }
                 return;
@@ -336,6 +350,7 @@ impl App {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Rewound(bot) => self.rewound(&bot, &v),
             After::Recalled(to) => self.recalled(&to, &v),
+            After::BotSandbox | After::SandboxSaved | After::SandboxItem(..) => self.sandbox_answered(&v),
             After::Nothing
             | After::Read(_)
             | After::Tracked
@@ -358,6 +373,7 @@ impl App {
             }
             After::Hello => {
                 self.custom_icons = v["icons"].is_object();
+                self.sandbox_gaps = serde_json::from_value(v["sandbox"]["gaps"].clone()).unwrap_or_default();
                 self.mismatch = crate::compat::check(env!("CARGO_PKG_VERSION"), crate::compat::MIN_HOST, &v);
                 v["name"].as_str().unwrap_or("computer").clone_into(&mut self.host);
                 v["version"].as_str().unwrap_or_default().clone_into(&mut self.host_version);
@@ -375,6 +391,7 @@ impl App {
                 self.unlimited_threads = v["unlimitedThreads"] == true;
                 self.threads_limit = v["maxThreadsLimit"].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(6);
                 self.rename_threads = v["renameThreads"] == true;
+                self.routine_runs_talk = v["routineRunsTalk"] == true;
                 self.plan_threads = v["planThreads"] == true;
                 self.notification_levels = v["notificationLevels"] == true;
                 self.thread_options = v["threadOptions"] == true;
@@ -414,6 +431,7 @@ impl App {
                         self.entries.entry(bot).or_default().entry(e.seq).or_insert(e);
                     }
                 }
+                self.reveal_led_to();
             }
             After::WorkspaceSelected(id) => {
                 if matches!(self.overlays.last(), Some(Overlay::Folder(p)) if p.request_id == id)
@@ -524,7 +542,7 @@ impl App {
                     super::kofi::sent();
                     self.entries.entry(bot).or_default().entry(e.seq).or_insert(e);
                 }
-                self.flash("Sent");
+                self.flash("Message sent.");
             }
             Err(error) => self.flash(&format!("{error} Draft kept; Enter retries, Ctrl+C clears text.")),
         }
@@ -617,6 +635,19 @@ mod tests {
         assert!(!app.has_fast_mode("codex", None), "Fast mode goes with the list that dropped it");
         app.on_event(&json!({"type": "models", "loginProfile": null, "models": {"models": []}}));
         assert!(app.models_for("codex", None).is_some(), "an event without its agent is passed over");
+    }
+
+    #[test]
+    fn a_model_of_an_agent_with_several_providers_is_named_with_its_own() {
+        let mut app = test_app();
+        app.keep_models(
+            App::model_key("opencode", None),
+            &json!({"models": [{"id": "plain", "name": "Plain"}, {"id": "or/gpt", "name": "OpenRouter / GPT-5.4",
+                "group": {"name": "OpenRouter", "model": "GPT-5.4", "label": "GPT-5.4"}}]}),
+        );
+        let names: Vec<_> =
+            app.models_for("opencode", None).and_then(Option::as_ref).into_iter().flatten().map(|m| &m.name).collect();
+        assert_eq!(names, ["Plain", "GPT-5.4 · OpenRouter"]);
     }
 
     #[test]

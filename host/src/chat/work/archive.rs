@@ -64,7 +64,7 @@ pub(super) fn put(hub: &Hub, bot: &str, old: &[Task], left: &[Task]) -> Result<(
     let rows: Vec<_> = old
         .iter()
         .filter_map(|task| {
-            let data = serde_json::to_string(&Task { report: None, ..task.clone() }).ok()?;
+            let data = serde_json::to_string(&Task { report: None, earlier: Vec::new(), ..task.clone() }).ok()?;
             Some((task.id.clone(), task.thread.clone(), task.ended_at.unwrap_or_else(now_ms), data))
         })
         .collect();
@@ -152,6 +152,11 @@ pub(super) fn task(store: &Store, bot: &str, id: &str) -> Option<Task> {
     read(&store.archived_task(bot, id).ok().flatten()?)
 }
 
+/// `bot`'s task `id`, in its box or the archive.
+pub(super) fn find(store: &Store, bot: &str, id: &str) -> Option<Task> {
+    tasks::load(store, bot).into_iter().find(|t| t.id == id).or_else(|| task(store, bot, id))
+}
+
 /// The archived task `thread` worked last, of `bot`'s.
 pub(super) fn last_of(store: &Store, bot: &str, thread: &str) -> Option<Task> {
     let all = store.archived_by_thread(bot, thread).ok()?;
@@ -207,7 +212,7 @@ fn delete_old(hub: &Arc<Hub>) -> bool {
     let old = match hub.store.drop_archived_before(before) {
         Ok(old) => old,
         Err(error) => {
-            host_error!(hub, "couldn't delete old threads", error = format!("{error:#}"));
+            host_error!(hub, "couldn't delete old threads", error: &error);
             return false;
         }
     };
@@ -311,13 +316,13 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
         .into_iter()
         .map(|(bot, task)| {
             let thread = task.thread.as_deref().and_then(|id| thread(&hub.store, &bot, id));
-            let on = thread.as_ref().map(|c| tasks::runs(&hub.store, c));
+            let on = thread.as_ref().map(|c| tasks::runs(hub, c));
             let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
             let own_approval = tasks::keeps_own(&task, &own);
             let runs_on = on.as_ref().map(|on| on.agent.clone());
             let plan = super::plan::row_fields(&hub.store, &task, status);
-            let mut row = tasks::row(task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
+            let mut row = tasks::row(&task, status, "", None, false, thread.as_ref().map(|c| &c.cwd), runs_on);
             if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
             }
@@ -449,7 +454,14 @@ mod tests {
     #[test]
     fn a_plan_whose_question_card_waits_needs_you_and_is_not_marked_open() {
         let hub = ended_plan(&[]);
-        hub.set_runtime(THREAD, |rt| rt.status = crate::hub::BotStatus::NeedsYou);
+        let data = crate::chat::decision::card(
+            "Which branch?",
+            &["main".into(), "dev".into()],
+            None,
+            crate::chat::decision::Answers::OptionsOnly,
+        );
+        // Its turn is over and its actor stopped with it, so no runtime says that it waits.
+        hub.add_entry(&Lane::main(THREAD), EntryKind::Notice, 1, &data).expect("a card");
         let cfg = hub.store.bot("b1").expect("read").expect("a bot").config;
         let row = &tasks::wire(&hub, &cfg)[0];
         assert_eq!(
@@ -530,6 +542,21 @@ mod tests {
         assert_eq!(approvals(json!({})).as_deref(), Some("bypassPermissions"), "a change while parked");
         let own = json!({"approval": {"mode": "plan"}});
         assert_eq!(approvals(own).as_deref(), Some("plan"), "the user's own approvals stay");
+    }
+
+    #[test]
+    fn a_thread_back_from_the_archive_falls_back_as_its_bot_does_now() {
+        let hub = ended_thread(10);
+        super::super::age(&hub, "b1");
+        let codex = crate::store::Fallback { backend: "codex".into(), ..Default::default() };
+        let moved = BotConfig { login_profile: Some("p1".into()), fallbacks: vec![codex], ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&moved).expect("saved");
+        super::super::bot_changed(&hub, &moved);
+        bring_back(&hub, "b1", "t1").expect("back");
+        let row = hub.store.bot(THREAD).expect("read").expect("its thread bot").config;
+        assert_eq!(row.login_profile, None, "its own login stays");
+        let behind: Vec<_> = row.fallbacks.iter().map(|f| (f.backend.as_str(), f.login_profile.as_deref())).collect();
+        assert_eq!(behind, [("claude", Some("p1")), ("codex", None)], "a change while parked");
     }
 
     #[tokio::test]

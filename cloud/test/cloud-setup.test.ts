@@ -85,6 +85,22 @@ describe("cloud computer setup", () => {
     expect(lines.join("\n")).not.toMatch(/xhost|XAUTHORITY|DISPLAY=:[01]\b/);
   });
 
+  it("keeps the agents off a desktop the provider's user runs, before their host starts", () => {
+    const lines = setupScript(env({})).trimEnd().split("\n");
+    const at = (needle: string) => lines.findIndex((l) => l.includes(needle));
+    const guard = at("codync-desktop-guard.service");
+    for (const table of ["iptables", "ip6tables"]) {
+      expect(lines[guard]).toContain(`'ExecStart=/usr/sbin/${table} -I OUTPUT -o lo -p tcp --dport 14500 -m owner --uid-owner codync-agent -j REJECT'`);
+    }
+    expect(guard).toBeGreaterThan(at("useradd --create-home"));
+    // Written as one quoted argument a line, so none may hold a quote of its own.
+    expect(lines[guard]!.match(/'/g)!.length % 2).toBe(0);
+    expect(lines[guard]).toContain("'Description=Keeps the agents off the desktop of the provider' 'Before=boxd-desktop.service'");
+    // Without the rule, that desktop is turned off instead.
+    expect(lines[at("enable --now codync-desktop-guard")]).toContain("|| sudo -n systemctl mask --now boxd-desktop.service");
+    expect(at("enable --now codync-desktop-guard")).toBeLessThan(at('"$AH/.local/bin/codync-host" install'));
+  });
+
   it("refuses anything but plain CODYNC_ settings and URLs", () => {
     expect(hostEnv(" CODYNC_SLEEP_IDLE_SECS=20 ")).toEqual([["CODYNC_SLEEP_IDLE_SECS", "20"]]);
     expect(() => hostEnv("PATH=/tmp")).toThrow();

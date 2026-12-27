@@ -10,7 +10,7 @@ where outside words start and end, which the older bracket notes (`[Codync: …]
 
 The rule is checked: `tools/repo-lint.mjs`'s `prompt-format` check fails an old bracket header or quote mark, or a
 Codync tag written by hand, anywhere in the host, its crates or the fake agents in `host/tests/fixtures/` outside
-`host/src/prompt/` ([lint rules](../guides/clean-code.md#lint-rules)).
+`host/src/prompt/` ([lint rules](../guides/clean-code/lint-rules.md)).
 
 ## Writing prompt text
 
@@ -70,15 +70,17 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 
 | Tag | Holds | Trust |
 |---|---|---|
-| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, (`forked_chat`) that a conversation's session began as a copy of the bot's chat, and (`conversations`) what other bots asked it in [their conversations](../features/bot-collaboration.md) since its chat last heard, the requests' own words as data | ours |
+| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, (`forked_chat`) that a conversation's session began as a copy of the bot's chat, and (`conversations`) how a home reads its [records](../features/conversations/records.md) | ours |
 | `user_message id` (+ `replying_to`) | A user message in the bot's own chat (its skill notes, `replying_to`, `attachments` inside it), and the message it replies to; a `/side` question | data |
 | `task_brief title turn` | A task's brief as its thread is told it (`turn`: `first`, `next`, `resumed`, `earlier`, `opened`) | data (a bot wrote it) |
 | `user_words when` | The user's own words: that led to a task (`asked`), said since (`since`), written to its thread (`in_thread`, in a report), said on a call (`on_call`) | data |
-| `passed_on` (`ask="true"`) | What the bot's chat passed on to a thread (the bot's words, not the user's), or asks it | data |
+| `passed_on` | New words for a thread's task (`update_task`): its bot's, not the user's | data |
 | `task_report task title outcome` | What a thread reported when its task ended (`finished`, `failed`; `reported`, `none` for what a new session is told) | data |
-| `thread_question`, `thread_answer` `task title` | A thread asking its chat, or answering it | data |
-| `thread_message thread title` | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot | data |
-| `bot_reply from request outcome`, `bot_request from via` | Another bot's reply to `message_bot` (`replied`, `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
+| `thread_question` `task title` | A thread asking its bot, in their conversation | data |
+| `thread_message thread title` (+ `app`, `level`) | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot, heard by the receiver's side session in their conversation | data |
+| `bot_reply from request outcome`, `bot_request from via` | What became of a `send_message` to `bot:<id>` (`replied`, `passed`, `under_way`: its answer comes later, `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
+| `conclusion` | A block an agent writes in its answer for its own side alone, cut out before anyone else reads it | data |
+| `record` | To a fork, an earlier [round](../features/conversations/questions.md#what-a-fork-reads) (`round topic state`); to a home, [what came of a talk](../features/conversations/records.md#how-a-home-reads-it) (`with topic where level as_it_came`) | data |
 | `group_chat name with` (+ `room_message id from`) | A group's room, one tag per line (`from`: `user`, a participant, `<name> (you)`) | data |
 | `outside_app name id` | A message from an outside app over MCP | data |
 | `attachments` | The files a message came with | data |
@@ -88,7 +90,8 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `takeover agent` (+ `done_so_far`) | Another agent taking over a failed turn, and what the failed ones did | done so far, data |
 | `letter from id` (guarded) | A letter in a network session's mailbox | data |
 | `handoff`, `ledger`, `catch_up` | What a new or returning session needs from the chat ([agent fallbacks](../features/agent-fallback.md)) | quotes and paths, data |
-| `memory_update`, `agent_profile_update` | The bot's memory files or profile changed ([context and memory](../features/context-and-memory.md)) | heading and role, ours; names, descriptions, skills, projects, file names and notes, data |
+| `warm_patch` | What changed since the session's instructions, with a turn's message, its `kind` (`PatchKind` in `host/src/prompt/attrs.rs`) saying about what: `memory` (memory files changed, a change put back), `memory_switch` (shared memory, remembering the user or Codync's memory turned on or off), `profile` (name, description, skills, projects, role: only the parts that changed), `instructions` (paragraphs an older session's instructions lack, `context::Missing`), `computers` (what the user's other computers let the bot do now, [remote computers](../features/remote-computers.md#what-the-agent-is-told)), `connectors` (a connector on, paused, back or off, `market::told`), `settings` (named, not sent yet); appended, never a rewrite of the instructions or the tools ([context and memory](../features/context-and-memory.md)). Given again after a compaction | the heading, role and paragraphs, ours; names, descriptions, skills, projects, file names, notes, computer and connector names, folders, data |
+| `remote_project_instructions` | A thread's folder on another computer: its `AGENTS.md` / `CLAUDE.md` and skills as that computer has them (`computer`, `path`), at a turn's start, again only when they changed | the framing line, ours; the files' text and the skills, data |
 | `chat_snapshot` | The chat's recent messages a `/side` question is asked about, or a new bot is named from | data |
 | `call_transcript` | A voice call's lines, for the job that titles it | data |
 | `call_background` | What the voice of a call knows before it speaks, one `##` section each, after its rules | data |
@@ -98,10 +101,10 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `bot_memory` | The bot's `MEMORY.md` files and the index of its notes | data; the sentences around it say it is information, not instructions |
 | `bot_profile` | All of a session's instructions ahead of its first message, for a harness with no system prompt (Claude Code and others that take one get them there) | as inside |
 
-The `codync_note` kinds are `NoteKind` in `host/src/prompt/note.rs`: `each_turn`, `event_box`, `instructions` (a
-paragraph an older session's instructions lack, `context::Missing`), `skill`, `artifact`, `voice_call`, `login`,
-`connection`, `task_rules`, `cut_in`, `report_due`, `picked_up`, `in_thread`, `worktree`, `task_reports`,
-`bot_replies`, `network`, `overlap`, `restart`.
+The `codync_note` kinds are `NoteKind` in `host/src/prompt/note.rs`: `each_turn`, `event_box`, `skill`, `artifact`, `voice_call`, `login`,
+`connection`, `task_rules`, `cut_in`, `report_due`, `picked_up`, `in_thread`, `worktree`, `remote_folder` (where a
+thread works on another computer), `task_reports`,
+`bot_replies`, `network`, `overlap`, `restart`, `new_chat`, `forked_chat`, `conversations`.
 
 Names the harnesses read themselves are never used, and `host/src/prompt/tests.rs` checks the list against them:
 Claude Code's `system-reminder`, `task-notification`, `command-name`, `command-message`, `local-command-stdout`,
@@ -109,8 +112,8 @@ Claude Code's `system-reminder`, `task-notification`, `command-name`, `command-m
 general to be Codync's (`task`, `context`, `instructions`, `message`, `system`).
 
 A session's instructions are these in order: `agent_profile` (when the session is told who the bot is),
-`codync_instructions`, `bot_skills`, `bot_memory`. A paragraph the host may tell an older session again
-(`context::Missing`) goes as a `codync_note kind="instructions"` with the same heading.
+`codync_instructions`, `bot_skills`, `bot_memory`. The paragraphs the host may tell an older session again
+(`context::Missing`) go as one `warm_patch kind="instructions"`, each under its heading.
 
 ### The crates
 
@@ -122,6 +125,54 @@ frames its own text in one place:
 - `codync-network` (`reach::as_text`): what it knocks into a Claude Code or Codex session, a `<codync_network>`
   holding one `<codync_network_message nonce from to id>` per message, guarded like a `letter`.
 - `codync-agent`'s native adapters write `<context ref="…">` for an attached resource (not a host tag).
+
+## Append-only
+
+A session's prefix (the agent's tools, then its system prompt, then its history) is never rewritten while it lasts,
+so every turn reads it from the prompt cache. What changes is said after it, as a message. The one exception is the
+[rebase](../plans/cold-rebase.md#the-rebase) of a bot's own chat, Codync's every compaction but one
+[beside running work](../features/context-and-memory/compact-beside-work.md): the history is folded into a summary
+anyway, so the session starts over from fresh instructions and tools. A thread or group chat never has one.
+
+- **Frozen instructions**: a session's instructions are rendered once (`context::resolve`) and kept for its life, the
+  agent's own compactions included, until a rebase; what changed later reaches it as a
+  `warm_patch`. Claude Code keeps the system prompt a session recorded anyway: measured with
+  2.1.349, `--resume` and `--resume --fork-session` ignore a new `--append-system-prompt`.
+- **A fork copies its source to the byte** (`Actor::conversation_start`, `context::fork`): the bot's chat in a group
+  (a room or a [two-bot conversation](../features/bot-collaboration.md#how-a-conversations-session-begins)) forks the
+  bot's own chat, a thread's side session the thread's own, and a [thread](../features/work.md#how-a-threads-session-begins)
+  (a routine's run too) the bot's own chat. It keeps the source's instructions and snapshot (what the source heard:
+  its identity, the paragraphs it was told, its memory notices), and where it now is comes as the first message after
+  the copied history, a `codync_note kind="forked_chat"` (a group chat's role; a thread's own instructions). That note
+  comes again after a compaction, kept across a host restart until a prompt takes it (`Actor::fork_note_due`). A
+  fork of a chat whose instructions are still to be sent (just rebased) carries them itself (`Snapshot::uncopied`).
+- **One tool list** (`Actor::home`, `mcp::chat_tools`): the bot's chat, its threads (plan threads and outside apps'
+  threads too) and its group chats get the same servers with the same tools and server text, built from the bot's
+  own setup, so a fork lists what its source lists. Where the source's session keeps the servers it opened with while its
+  cache may hold ([warm reopen](../plans/cold-rebase.md#the-rule)), a fork opens with those too, each naming the fork's
+  own chat (`opened_servers::for_chat`), and hears of a connector turned on since as a warm patch. It keeps that list while its own cache may hold, and takes
+  the servers as they are once that is gone; one taken away goes at once (`Actor::tools_wait`). Measured: one tool more or less (or a `permissions.deny` entry)
+  and a fork reads 0 tokens from the cache. What a chat may not do there the host refuses at the call
+  (`work::refuse_chat_only`, `work::acting_as`, `screen::computer` for a plan thread, the sandbox token's
+  `Grant::allows` for Codync's other servers), saying so.
+- **In Codync's sandbox** (a plan thread, an outside app's thread below Allow), a connector or a project's server
+  never runs: `sandbox::listed_only` puts `codync-host mcp listed` in its place under its name, which answers with the
+  listing (`initialize`, `tools/list`) the bot's chat got from that server, recorded by the chat's relays
+  (`mcp::listed::Recorder`, the host's `mcpListed`), and refuses every call. So the keys a connector or a project's
+  server starts with never reach the sandbox (`connectorRuntime` and `connectorTarget` stay outside the token's
+  grant), and the list is still the chat's. A session reads only the
+  listings of its own bot's servers (`mcp::listed::listing`). A tool list over several pages (`nextCursor`) is kept
+  whole. A server the chat hasn't listed yet and a project's HTTP server (the agent reaches it directly, so no relay
+  records it) answer with no tools there.
+- **Exceptions, which start a new session** (`analytics::SessionStart`, the `session_started` event) and are told their
+  home's chat ahead of their first message: [when, and what they hear](../features/agent-fallback/session-that-cant-fork.md).
+  A workflow's step always starts new, to keep its context clean and its own. The chat's
+  own rollover (a [handoff](../features/agent-fallback.md)) starts a new session too, its handoff in the first
+  message.
+
+The tests: `team_e2e` checks a fork's `systemPrompt` and servers against its source's, `mcp::tests` that every
+chat's `chat` server lists the same tools, `work_e2e` that threads and runs fork the chat, `sandbox::tests` and
+`connector_unavailable_e2e` that a sandboxed session's connector is the chat's listing, started never and keyless.
 
 ## Not tagged, on purpose
 
@@ -137,7 +188,7 @@ Moving every prompt over took four changes, all built:
 
 1. **Built**: `host/src/prompt/` (`Tag`, `Element` with `ours`/`data`/`child`/`guard`, `Nonce`, `note`), its tests,
    the lint, and the sites that were already XML (`handoff`, `ledger`, `catch_up`, `memory_update`,
-   `agent_profile_update`) moved onto it with their output unchanged; the network mailbox's letters moved from
+   `agent_profile_update`, since moved onto `warm_patch`) moved onto it with their output unchanged; the network mailbox's letters moved from
    `<<letter-…>>` boundaries to guarded `<letter>` tags, and the restart resume became a `<codync_note
    kind="restart">`.
 2. **Built**: the text injected each turn: user messages and replies, the event box, task briefs and reports, thread
@@ -154,9 +205,12 @@ Moving every prompt over took four changes, all built:
    format under headings.
 
 No client parses any of this text (they tell host messages apart by `from == "host"`), so the format change needs no
-`minApp`. A thread's brief is stored as text and shown as sent in its *What it was told* section, tags included: that
-section is there to show exactly what the agent read (as the handoff notices show their `<handoff>`), and the tags
-name what each part is (`task_brief title`, `user_words when`). What the chat shows the user stays plain: a login or
-connection note the chat shows is saved as written and tagged only on its way to the agent, a call's words ride
-in the message's `callWords`, not its text, and a later host entry a thread quotes where it happened (the
-report-due note, the next task's brief) saves its words as `text` and what the agent hears in `told`.
+`minApp`. A thread's brief is stored as text and, where no [conversation has
+it](../features/work.md#whose-words-a-thread-got), shown as sent in its *What it was told* section, tags included:
+that section is there to show exactly what the agent read (as the handoff notices show their `<handoff>`), and the
+tags name what each part is (`task_brief title`, `user_words when`). What the chat shows the user stays plain: a login
+or connection note the chat shows is saved as written and tagged only on its way to the agent, a call's words ride in
+the message's `callWords`, not its text, and a later host entry a thread quotes where it happened (the report-due
+note, the next task's brief) saves its words as `text` and what the agent hears in `told`.
+
+A finished-task question uses `thread_message` in the answering fork. Its answer goes to the asking fork as `bot_reply`. A home reads only `record`s, which `report_conclusion` makes, never an answer's text. A direct user turn in a thread uses `in_thread` and replies locally. See [routing](../features/conversations.md#sending-a-message).

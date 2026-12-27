@@ -6,20 +6,30 @@
 mod keys;
 mod server;
 
-pub use server::Refused as ServerRefused;
-
+use crate::analytics::{Refused, category};
 use crate::remote::managed::is_managed;
 use crate::store::Store;
 use anyhow::{Result, anyhow, bail};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use keys::{Access, Upstream};
+use reqwest::header::{HeaderMap, RETRY_AFTER};
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
+use tokio::time::Instant;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// Writing out or reading aloud takes a model longer than the other requests.
+const GENERATE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The apps wait 60 s for a transcription: ending just before them, the user gets this computer's answer.
+const TRANSCRIBE_TIMEOUT: Duration = Duration::from_secs(55);
+/// The waits before a busy provider is asked again, when it doesn't say how long (`retry_after`).
+const RETRY_WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(2)];
+/// A provider that asks for a longer wait isn't asked again: the person hears so now.
+const LONGEST_WAIT: Duration = Duration::from_secs(5);
 /// Speech to text: keep the speaker's language and script, and coding terms as written.
+// interface-text-ok: the speech model reads it
 const TRANSCRIBE_HINT: &str = "Keep the speaker's language and script. Keep code, file and product names as written.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,14 +98,21 @@ fn defaults(store: &Store, p: Provider) -> Defaults {
 pub async fn refresh_loop(hub: std::sync::Arc<crate::hub::Hub>) {
     loop {
         for p in Provider::ALL {
-            if keys::configured(&hub.store, p).unwrap_or(false)
-                && let Err(e) = models(&hub.store, p).await
-            {
-                tracing::info!(
+            if !keys::configured(&hub.store, p).unwrap_or(false) {
+                continue;
+            }
+            match read_models(&hub.store, p).await {
+                Ok(list) => {
+                    for model in list.left_out {
+                        let properties = serde_json::Map::from_iter([("model".into(), model.into())]);
+                        crate::analytics::capture(&hub, crate::analytics::Event::VoiceModelLeftOut, properties);
+                    }
+                }
+                Err(e) => tracing::info!(
                     provider = p.id(),
                     error = format!("{e:#}"),
                     "voice model refresh failed; keeping the last defaults"
-                );
+                ),
             }
         }
         tokio::time::sleep(REFRESH_EVERY).await;
@@ -105,37 +122,76 @@ pub async fn refresh_loop(hub: std::sync::Arc<crate::hub::Hub>) {
 /// Model ids and voices go into provider requests: letters, digits, `-`, `.`, `_`.
 fn checked(s: &str) -> Result<&str> {
     let ok = !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c));
-    if ok { Ok(s) } else { bail!("`{s}` isn't a model or voice name") }
+    if ok { Ok(s) } else { bail!("“{s}” isn't a model or voice name.") }
 }
 
-/// A request nobody answered, apart from one answered with an error (`refused`).
-#[derive(Debug)]
-struct Unreachable(&'static str);
-
-impl std::fmt::Display for Unreachable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Can't reach {}.", self.0)
-    }
+/// A request nobody answered: too late (`timeout`), or the connection failed (`unreachable`).
+fn unanswered(who: &str, error: &reqwest::Error) -> anyhow::Error {
+    let category = if error.is_timeout() { "timeout" } else { "unreachable" };
+    Refused::error(category, format!("Can't reach {who}."))
 }
-
-impl std::error::Error for Unreachable {}
 
 /// An answer that isn't a success, as an error: the provider's own message ("Incorrect API key provided…")
 /// says what to fix.
 fn refused(who: &str, status: StatusCode, body: &[u8]) -> anyhow::Error {
     let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
-    anyhow!(v["error"]["message"].as_str().map_or_else(|| format!("{who} answered {status}."), str::to_owned))
+    let message = v["error"]["message"].as_str().map_or_else(|| format!("{who} answered {status}."), str::to_owned);
+    Refused::error(if is_busy(status) { "busy" } else { "refused" }, message)
 }
 
-/// `who` answers: the provider, or the user's own server (`Access::name`).
-async fn send(who: &'static str, req: reqwest::RequestBuilder) -> Result<Value> {
-    let res = req.timeout(TIMEOUT).send().await.map_err(|_| Unreachable(who))?;
-    let status = res.status();
-    let body = res.bytes().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(refused(who, status, &body));
+/// The body of `who`'s answer: the provider, or the user's own server (`Access::name`). A busy one is asked
+/// again, all within the request's own time limit (`TIMEOUT` for one without).
+async fn answer(who: &str, req: reqwest::RequestBuilder) -> Result<Vec<u8>> {
+    let (client, req) = req.build_split();
+    let mut req = req.map_err(|e| unanswered(who, &e))?;
+    let limit = *req.timeout_mut().get_or_insert(TIMEOUT);
+    let deadline = Instant::now() + limit;
+    let mut waits = RETRY_WAITS.into_iter();
+    loop {
+        let again = req.try_clone();
+        let res = client.execute(req).await.map_err(|e| unanswered(who, &e))?;
+        let status = res.status();
+        let asked = retry_after(res.headers());
+        let body = res.bytes().await;
+        if status.is_success() {
+            return Ok(body.map_err(|e| unanswered(who, &e))?.into());
+        }
+        let error = refused(who, status, &body.unwrap_or_default());
+        let (true, Some(next), Some(usual)) = (is_busy(status), again, waits.next()) else { return Err(error) };
+        let wait = asked.unwrap_or(usual);
+        // A third of the limit is the least worth asking with again.
+        if wait > LONGEST_WAIT || Instant::now() + wait + limit / 3 > deadline {
+            return Err(error);
+        }
+        tokio::time::sleep(wait).await;
+        // Read after the wait, which can end late.
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(error);
+        }
+        req = next;
+        *req.timeout_mut() = Some(left);
     }
-    Ok(serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+/// Too many people ask at once, or this key did: the same request can work a moment later.
+fn is_busy(status: StatusCode) -> bool {
+    matches!(status, StatusCode::SERVICE_UNAVAILABLE | StatusCode::TOO_MANY_REQUESTS)
+}
+
+/// How long a busy provider asks to be left alone: seconds, or the time to come back. `None` when it doesn't say.
+fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+    let value = headers.get(RETRY_AFTER)?.to_str().ok()?;
+    if let Ok(seconds) = value.parse() {
+        return Some(Duration::from_secs(seconds));
+    }
+    let at = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+    Some((at.to_utc() - chrono::Utc::now()).to_std().unwrap_or_default())
+}
+
+/// `answer`, read as JSON.
+async fn send(who: &str, req: reqwest::RequestBuilder) -> Result<Value> {
+    Ok(serde_json::from_slice(&answer(who, req).await?).unwrap_or(Value::Null))
 }
 
 /// A credential for one call's audio session: an `OpenAI` client secret (10 minutes)
@@ -227,21 +283,21 @@ pub async fn set_key(store: &Store, p: Provider, key: &str) -> Result<Value> {
 /// must not hold the address and never goes to `OpenAI` (the user adds an `OpenAI` key again).
 pub async fn set_server(store: &Store, p: Provider, url: &str) -> Result<Value> {
     if p != Provider::OpenAi {
-        return Err(ServerRefused::error("unsupported", "Only the OpenAI engine can use another server."));
+        return Err(Refused::error("unsupported", "Only the OpenAI engine can use another server."));
     }
     if is_managed(store) {
-        return Err(ServerRefused::error("unsupported", "A cloud computer's OpenAI key works with OpenAI only."));
+        return Err(Refused::error("unsupported", "A cloud computer's OpenAI key works with OpenAI only."));
     }
     let url = server::parse(url)?;
     if url.is_some()
         && let Some(key) = keys::own(store, p)?
     {
         check(store, p, &Access::direct(p, &key, url.clone())).await.map_err(|e| {
-            if e.is::<Unreachable>() {
-                return ServerRefused::error("unreachable", e.to_string());
+            if matches!(category(&e), "timeout" | "unreachable") {
+                return Refused::error("unreachable", e.to_string());
             }
             let why = e.to_string();
-            ServerRefused::error(
+            Refused::error(
                 "refused",
                 format!(
                     "The saved key doesn't work with this server ({}). Remove the key, save the server, then add the server's key.",
@@ -274,7 +330,20 @@ pub async fn session(store: &Store, p: Provider, model: &str, voice: &str) -> Re
 /// Models the key can use, from the provider's own list: realtime (conversation),
 /// transcribe (speech to text) and speech (text to speech).
 pub async fn models(store: &Store, p: Provider) -> Result<Value> {
+    Ok(read_models(store, p).await?.answer)
+}
+
+/// What a provider's model list came to.
+struct Listed {
+    /// `voiceModels`' answer.
+    answer: Value,
+    /// Google's live models left out of it because the list doesn't say how they are used (`unsaid`).
+    left_out: Vec<String>,
+}
+
+async fn read_models(store: &Store, p: Provider) -> Result<Listed> {
     let access = keys::access(store, p)?;
+    let mut left_out = Vec::new();
     let entries: Vec<Model> = match p {
         Provider::OpenAi => {
             let v = send(access.name(p), access.request(p, Method::GET, "/v1/models")).await?;
@@ -295,20 +364,9 @@ pub async fn models(store: &Store, p: Provider) -> Result<Value> {
         }
         Provider::Gemini => {
             let v = send(access.name(p), access.request(p, Method::GET, "/v1beta/models?pageSize=1000")).await?;
-            v["models"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|m| {
-                    let methods = m["supportedGenerationMethods"].as_array()?;
-                    Some(Model {
-                        id: m["name"].as_str()?.trim_start_matches("models/").to_owned(),
-                        live: methods.iter().any(|x| x == "bidiGenerateContent"),
-                        generate: methods.iter().any(|x| x == "generateContent"),
-                        created: None,
-                    })
-                })
-                .collect()
+            let listed = v["models"].as_array().map(Vec::as_slice).unwrap_or_default();
+            left_out = unsaid(listed);
+            listed.iter().filter_map(gemini_model).collect()
         }
     };
     let (realtime, transcribe, speech) = classify(p, &entries);
@@ -335,7 +393,8 @@ pub async fn models(store: &Store, p: Provider) -> Result<Value> {
         (realtime, transcribe, speech)
     };
     store.kv_set(&defaults_key(p), &serde_json::to_string(&defaults)?)?;
-    Ok(json!({"models": realtime, "transcribe": transcribe, "speech": speech, "defaults": defaults}))
+    let answer = json!({"models": realtime, "transcribe": transcribe, "speech": speech, "defaults": defaults});
+    Ok(Listed { answer, left_out })
 }
 
 /// The provider's current model among `ids`, skipping dated snapshots and previews.
@@ -388,6 +447,32 @@ struct Model {
     created: Option<i64>,
 }
 
+/// Models Google lists without `supportedGenerationMethods` whose docs say they hold a `BidiGenerateContent` call
+/// (#1550).
+const GEMINI_LIVE_UNSAID: [&str; 1] = ["gemini-live-1"];
+/// Models listed the same way that only speak the Live Interactions API, which calls don't use.
+const GEMINI_OTHER_API: [&str; 1] = ["gemini-live-duplex-1"];
+
+/// Gemini's live models in `entries` that Google lists without their methods and Codync doesn't know: a call may be
+/// able to use them, so each belongs in one of the two lists above.
+fn unsaid(entries: &[Value]) -> Vec<String> {
+    let known = |id: &str| GEMINI_LIVE_UNSAID.contains(&id) || GEMINI_OTHER_API.contains(&id);
+    let bare = entries.iter().filter(|m| m["supportedGenerationMethods"].is_null());
+    bare.filter_map(|m| m["name"].as_str()?.strip_prefix("models/"))
+        .filter(|id| id.starts_with("gemini") && id.contains("live") && !known(id))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// One entry of Google's model list.
+fn gemini_model(entry: &Value) -> Option<Model> {
+    let id = entry["name"].as_str()?.trim_start_matches("models/").to_owned();
+    let methods = entry["supportedGenerationMethods"].as_array();
+    let can = |method: &str| methods.is_some_and(|m| m.iter().any(|x| x == method));
+    let live = can("bidiGenerateContent") || (methods.is_none() && GEMINI_LIVE_UNSAID.contains(&id.as_str()));
+    Some(Model { live, generate: can("generateContent"), id, created: None })
+}
+
 /// Sorts a provider's model list into what each voice mode can use. Translation,
 /// diarization and live-transcription models can't serve either mode.
 fn classify(p: Provider, models: &[Model]) -> (Vec<String>, Vec<String>, Vec<String>) {
@@ -432,6 +517,7 @@ fn spoken_names(store: &Store) -> Vec<String> {
     names
 }
 
+// interface-text-ok: the speech model reads it
 fn names_hint(names: &[String]) -> String {
     format!("Names that may come up: {}.", names.join(", "))
 }
@@ -456,6 +542,7 @@ pub async fn transcribe(store: &Store, p: Provider, model: &str, audio: &str) ->
                         .as_bytes(),
                 );
             };
+            // interface-text-ok: the transcription model reads it
             field("prompt", &format!("{TRANSCRIBE_HINT} {}", names_hint(&names)));
             // Only gpt-transcribe takes keywords; the older models reject the field.
             if model.starts_with("gpt-transcribe") {
@@ -479,10 +566,12 @@ pub async fn transcribe(store: &Store, p: Provider, model: &str, audio: &str) ->
         }
         Provider::Gemini => {
             let body = json!({"contents": [{"parts": [
+                // interface-text-ok: the speech model reads it
                 {"text": format!("Transcribe this audio exactly as spoken. {TRANSCRIBE_HINT} {} Reply with the transcript only; reply with nothing if there is no speech.", names_hint(&names))},
                 {"inlineData": {"mimeType": "audio/wav", "data": audio}},
             ]}]});
-            let v = send(access.name(p), gemini_generate(&access, model).json(&body)).await?;
+            let req = gemini_generate(&access, model).timeout(TRANSCRIBE_TIMEOUT).json(&body);
+            let v = send(access.name(p), req).await?;
             v["candidates"][0]["content"]["parts"]
                 .as_array()
                 .into_iter()
@@ -506,20 +595,9 @@ pub async fn speak(store: &Store, p: Provider, model: &str, voice: &str, text: &
             // A compatible server answers WAV, so it needs no AAC encoder; every client plays both.
             let format = if access.upstream == Upstream::Compatible { "wav" } else { "aac" };
             let body = json!({"model": model, "voice": voice, "input": text, "response_format": format});
-            let who = access.name(p);
-            let res = access
-                .request(p, Method::POST, "/v1/audio/speech")
-                .json(&body)
-                .timeout(TIMEOUT * 4)
-                .send()
-                .await
-                .map_err(|_| Unreachable(who))?;
-            let status = res.status();
-            let bytes = res.bytes().await.map_err(|_| anyhow!("{who} sent no audio."))?;
-            if !status.is_success() {
-                return Err(refused(who, status, &bytes));
-            }
-            Ok(json!({"audio": STANDARD.encode(&bytes), "format": format}))
+            let req = access.request(p, Method::POST, "/v1/audio/speech").json(&body).timeout(GENERATE_TIMEOUT);
+            let audio = answer(access.name(p), req).await?;
+            Ok(json!({"audio": STANDARD.encode(audio), "format": format}))
         }
         Provider::Gemini => {
             let body = json!({
@@ -545,7 +623,7 @@ pub async fn speak(store: &Store, p: Provider, model: &str, voice: &str, text: &
 fn gemini_generate(access: &Access, model: &str) -> reqwest::RequestBuilder {
     access
         .request(Provider::Gemini, Method::POST, &format!("/v1beta/models/{model}:generateContent"))
-        .timeout(TIMEOUT * 4)
+        .timeout(GENERATE_TIMEOUT)
 }
 
 /// 16-bit mono PCM wrapped in a WAV header (Gemini speech is raw PCM).
@@ -571,6 +649,8 @@ fn wav(pcm: &[u8], rate: u32) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analytics::category;
+    use tokio::time::Instant;
 
     #[test]
     fn status_says_calls_can_use_google_search() {
@@ -589,6 +669,126 @@ mod tests {
             axum::serve(listener, Router::new().route("/v1/models", routing::get(list))).await.unwrap();
         });
         url
+    }
+
+    /// A scripted provider: request `n` gets `answers[n]`, as (seconds it takes, status, `Retry-After`). The
+    /// seconds pass on tokio's clock only, so no test waits for them. Also returns how many requests arrived.
+    async fn provider(answers: Answers) -> (Access, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let (url, hits) = serve(answers).await;
+        (Access::direct(Provider::OpenAi, "key", Some(url)), hits)
+    }
+
+    type Answers = &'static [(u64, u16, Option<&'static str>)];
+
+    async fn serve(answers: Answers) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use axum::{Json, Router, http::HeaderMap};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let hits = std::sync::Arc::new(AtomicUsize::new(0));
+        let seen = hits.clone();
+        let answer = move || {
+            let (takes, status, retry_after) = answers[seen.fetch_add(1, Ordering::SeqCst)];
+            async move {
+                if takes > 0 {
+                    tokio::time::pause();
+                    tokio::time::advance(Duration::from_secs(takes)).await;
+                    tokio::time::resume();
+                }
+                let mut headers = HeaderMap::new();
+                if let Some(value) = retry_after {
+                    headers.insert("retry-after", value.parse().unwrap());
+                }
+                let said = if status == 200 { json!({"text": "hello"}) } else { json!({"error": {"message": "No."}}) };
+                (StatusCode::from_u16(status).unwrap(), headers, Json(said))
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, Router::new().fallback(answer)).await.unwrap() });
+        (url, hits)
+    }
+
+    /// What asking a provider for its models ends in (the error's category, or `ok`) and after how many requests,
+    /// having waited at least `seconds`.
+    async fn asked(answers: Answers, seconds: u64) -> (&'static str, usize) {
+        let (access, hits) = provider(answers).await;
+        let started = Instant::now();
+        let ended = send("OpenAI", access.request(Provider::OpenAi, Method::GET, "/v1/models")).await;
+        let outcome = ended.as_ref().map_or_else(category, |_| "ok");
+        assert!(started.elapsed() >= Duration::from_secs(seconds), "{answers:?}: {:?}", started.elapsed());
+        (outcome, hits.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    #[tokio::test]
+    async fn a_busy_provider_is_asked_twice_more() {
+        assert_eq!(asked(&[(0, 503, None), (0, 429, None), (0, 200, None)], 3).await, ("ok", 3));
+        assert_eq!(asked(&[(0, 503, None), (0, 503, None), (0, 503, None)], 3).await, ("busy", 3));
+        assert_eq!(asked(&[(0, 500, None)], 0).await, ("refused", 1));
+    }
+
+    #[tokio::test]
+    async fn a_busy_provider_is_asked_again_when_it_says() {
+        assert_eq!(asked(&[(0, 429, Some("2")), (0, 200, None)], 2).await, ("ok", 2));
+        assert_eq!(asked(&[(0, 429, Some("soon")), (0, 200, None)], 1).await, ("ok", 2), "unreadable: the usual wait");
+        assert_eq!(asked(&[(0, 503, Some("Wed, 21 Oct 2015 07:28:00 GMT")), (0, 200, None)], 0).await, ("ok", 2));
+        // Longer than a person waits: the error now, not a retry too early.
+        assert_eq!(asked(&[(0, 429, Some("6"))], 0).await, ("busy", 1));
+        assert_eq!(asked(&[(0, 429, Some("Fri, 01 Jan 2100 00:00:00 GMT"))], 0).await, ("busy", 1));
+    }
+
+    #[tokio::test]
+    async fn asking_again_stays_within_the_requests_own_time_limit() {
+        assert_eq!(asked(&[(12, 503, None)], 12).await, ("busy", 1), "too little of 15 s left");
+        let (access, _) = provider(&[(16, 503, None), (16, 200, None)]).await;
+        send("Gemini", gemini_generate(&access, "gemini-x")).await.expect("60 s hold both");
+        let (access, _) = provider(&[(30, 503, None), (31, 200, None)]).await;
+        let late = send("Gemini", gemini_generate(&access, "gemini-x")).await.unwrap_err();
+        assert_eq!(category(&late), "timeout", "60 s in all, not for each request");
+    }
+
+    #[tokio::test]
+    async fn speech_from_a_busy_openai_is_asked_for_again() {
+        let (url, _) = serve(&[(0, 503, None), (0, 200, None)]).await;
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        keys::save(&store, Provider::OpenAi, "key").unwrap();
+        server::save(&store, Some(&url)).unwrap();
+        let spoken = speak(&store, Provider::OpenAi, "tts-1", "alloy", "Hi").await.unwrap();
+        assert_eq!(spoken["audio"], STANDARD.encode(r#"{"text":"hello"}"#));
+    }
+
+    #[tokio::test]
+    async fn gemini_may_take_longer_than_the_default_timeout() {
+        let (access, _) = provider(&[(16, 200, None)]).await;
+        let v = send("Gemini", gemini_generate(&access, "gemini-x")).await.unwrap();
+        assert_eq!(v["text"], "hello");
+    }
+
+    #[tokio::test]
+    async fn a_failed_request_is_a_timeout_a_dead_connection_or_a_refusal() {
+        let models = |access: &Access| access.request(Provider::OpenAi, Method::GET, "/v1/models");
+        let (slow, _) = provider(&[(16, 200, None)]).await;
+        let late = send("OpenAI", models(&slow)).await.unwrap_err();
+        assert_eq!((late.to_string().as_str(), category(&late)), ("Can't reach OpenAI.", "timeout"));
+        let (refusing, _) = provider(&[(0, 401, None)]).await;
+        let refused = send("OpenAI", models(&refusing)).await.unwrap_err();
+        assert_eq!((refused.to_string().as_str(), category(&refused)), ("No.", "refused"));
+        let dead = Access::direct(Provider::OpenAi, "key", Some("http://127.0.0.1:9".to_owned()));
+        assert_eq!(category(&send("OpenAI", models(&dead)).await.unwrap_err()), "unreachable");
+    }
+
+    /// Read as an empty answer, it would lose what was said without a word.
+    #[tokio::test]
+    async fn an_answer_cut_off_halfway_is_a_failure() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.read(&mut [0; 4096]).await.unwrap();
+            socket.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 99\r\n\r\n{\"text\": \"hel").await.unwrap();
+        });
+        let access = Access::direct(Provider::OpenAi, "key", Some(url));
+        let cut = send("OpenAI", access.request(Provider::OpenAi, Method::GET, "/v1/models")).await.unwrap_err();
+        assert_eq!(category(&cut), "unreachable");
     }
 
     #[tokio::test]
@@ -643,10 +843,6 @@ mod tests {
             (&defaults["transcribe"], &defaults["speech"]),
             (&json!("whisper-large-v3"), &json!("whisper-large-v3"))
         );
-    }
-
-    fn category(error: &anyhow::Error) -> &'static str {
-        error.downcast_ref::<ServerRefused>().expect("a categorized refusal").category
     }
 
     /// A cloud computer's keeper sends the key to `OpenAI` only: no server is taken or shown, even one left saved.
@@ -726,6 +922,35 @@ mod tests {
         assert_eq!(pick(&realtime).as_deref(), Some("gpt-realtime-2.1"));
         assert_eq!(pick(&transcribe).as_deref(), Some("gpt-transcribe"));
         assert_eq!(pick(&speech).as_deref(), Some("gpt-4o-mini-tts"));
+    }
+
+    #[test]
+    fn gemini_live_1_can_be_picked_though_google_does_not_say_how_it_is_used() {
+        let listed = json!([
+            {"name": "models/gemini-4-live", "supportedGenerationMethods": ["bidiGenerateContent"]},
+            {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-live-1"},
+            {"name": "models/gemini-live-duplex-1"},
+        ]);
+        let models: Vec<Model> = listed.as_array().unwrap().iter().filter_map(gemini_model).collect();
+        let (realtime, transcribe, speech) = classify(Provider::Gemini, &models);
+        assert_eq!(realtime, ["gemini-4-live", "gemini-live-1"], "never the one on another API");
+        assert_eq!(transcribe, ["gemini-3.8-flash"]);
+        assert!(speech.is_empty(), "{speech:?}");
+        assert_eq!(newest(Provider::Gemini, &models, &realtime).as_deref(), Some("gemini-4-live"));
+    }
+
+    #[test]
+    fn a_new_gemini_live_model_listed_without_its_methods_is_reported() {
+        let named = |name: &str| json!({"name": name});
+        let listed = [
+            named("models/gemini-live-1"),
+            named("models/gemini-live-duplex-1"),
+            named("models/gemini-live-2"),
+            named("models/embedding-3"),
+            json!({"name": "models/gemini-4-live", "supportedGenerationMethods": ["bidiGenerateContent"]}),
+        ];
+        assert_eq!(unsaid(&listed), ["gemini-live-2"]);
     }
 
     #[test]

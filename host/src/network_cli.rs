@@ -1,11 +1,12 @@
 //! `codync-host network`: this computer's network of the user's computers (codync-network).
 
 use crate::local_api::{local_call, local_call_for};
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::Subcommand;
 use codync_network::AgentKind;
 use codync_network::hooks::{HookEvent, hook_input, hook_output};
 use serde_json::{Value, json};
+use std::io::IsTerminal;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 
@@ -60,6 +61,11 @@ enum Action {
     Promote { computer: String },
     /// Make this computer the owner with the network's recovery code.
     Recover { code: String },
+    /// What bots of the user's other computers may do on this one (files, shell, screen), and what they did.
+    Grants {
+        #[command(subcommand)]
+        action: Option<GrantsAction>,
+    },
     /// Run by a coding agent's hook: tells its session, at its next step, that letters wait for it.
     Hook { agent: HookAgent },
     /// Gives the coding agents installed here (or the ones named) a Network mailbox: adds the
@@ -70,6 +76,46 @@ enum Action {
         #[arg(long)]
         remove: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum GrantsAction {
+    /// Every grant on this computer (the default).
+    List,
+    /// Sets what one bot of another computer may do here; with no grant flags, revokes it.
+    Set {
+        /// The other computer, by its name in the network.
+        computer: String,
+        /// The bot's address name on it, or `*` for every one of its bots.
+        bot: String,
+        /// Read, write and search files in the folders.
+        #[arg(long)]
+        files: bool,
+        /// Run commands in the folders, as this computer's user (also gives files).
+        #[arg(long)]
+        shell: bool,
+        /// See and control this computer's screen.
+        #[arg(long)]
+        screen: bool,
+        /// Run the shell's commands without the sandbox: they reach everything this computer's user can, Codync's own
+        /// data included, not only the folders.
+        #[arg(long)]
+        no_sandbox: bool,
+        /// Give it to a cloud computer's bot without being asked whether you trust its provider.
+        #[arg(long)]
+        yes: bool,
+        /// A folder on this computer the files and shell stay in (repeat for more).
+        #[arg(long = "folder")]
+        folders: Vec<String>,
+    },
+    /// What another computer lets one of this computer's bots do there, asked now.
+    Ask {
+        computer: String,
+        /// The bot's address name here.
+        bot: String,
+    },
+    /// What other computers' bots did here, newest first.
+    Activity,
 }
 
 /// The agents whose hooks name their sessions the way their MCP servers do (checked against each).
@@ -129,6 +175,7 @@ pub async fn run(args: NetworkArgs) -> Result<()> {
             local_call(port, "networkPromote", json!({"computer": computer, "network": network})).await?;
             println!("{computer} is an admin.");
         }
+        Action::Grants { action } => grants(port, network, action.unwrap_or(GrantsAction::List)).await?,
         Action::Hook { agent } => hook(port, agent.kind()).await,
         Action::Setup { agents, remove } => setup::run(port, agents, remove).await?,
         Action::Recover { code } => {
@@ -136,6 +183,39 @@ pub async fn run(args: NetworkArgs) -> Result<()> {
             println!("This computer is the owner now. Remove the lost one with `codync-host network remove <name>`.");
         }
     }
+    Ok(())
+}
+
+async fn grants(port: u16, network: Option<String>, action: GrantsAction) -> Result<()> {
+    let answer = match action {
+        GrantsAction::List => local_call(port, "remoteGrants", json!({})).await?,
+        GrantsAction::Set { computer, bot, files, shell, screen, no_sandbox, yes, folders } => {
+            let sandbox = if no_sandbox { "off" } else { "on" };
+            let mut body = json!({"network": network, "computer": computer, "bot": bot, "files": files, "shell": shell,
+                "screen": screen, "sandbox": sandbox, "folders": folders, "confirmCloud": yes});
+            let answer = local_call(port, "setRemoteGrants", body.clone()).await?;
+            if let Some(warning) = answer["confirm"].as_str() {
+                eprintln!("{warning}");
+                if !std::io::stdin().is_terminal() {
+                    bail!("Nothing was given. Add `--yes` if you trust that provider.");
+                }
+                if !crate::ask::ask_yes_no("Allow it? [y/N] ").await? {
+                    bail!("Nothing was given.");
+                }
+                body["confirmCloud"] = true.into();
+                local_call(port, "setRemoteGrants", body).await?
+            } else {
+                answer
+            }
+        }
+        GrantsAction::Ask { computer, bot } => {
+            let body = json!({"network": network, "computer": computer, "bot": bot});
+            local_call_for(port, "remoteGrantsThere", body, crate::remote_work::ASK_GRANTS_FOR + Duration::from_secs(5))
+                .await?
+        }
+        GrantsAction::Activity => local_call(port, "remoteActivity", json!({})).await?,
+    };
+    println!("{}", serde_json::to_string_pretty(&answer)?);
     Ok(())
 }
 

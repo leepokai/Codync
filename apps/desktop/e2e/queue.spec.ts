@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { canRecall, canRecallStopped } from '../src/shared/recall.ts'
-import { api, attach, steerBot, typeMessage } from './sandbox.ts'
+import { api, attach, shoot, steerBot, typeMessage } from './sandbox.ts'
 
 type History = { entries: { kind: string; data: { text?: string; status?: string; removed?: boolean; attachments?: { id: string }[] } }[] }
 
@@ -28,6 +28,9 @@ test('a long queue scrolls, with its oldest message in reach', async () => {
 
     await expect(page.locator('.composer .composer-input')).toBeInViewport()
     const list = page.locator('.queued-list')
+    const count = page.locator('.queued-count')
+    await expect(count).toHaveText('Queued · 40 ↓')
+    await expect(list.getByRole('list')).toHaveAccessibleName('Queued · 40')
     const box = await list.boundingBox()
     expect(box!.y).toBeGreaterThan(0)
     expect(box!.height).toBeLessThan(260)
@@ -35,14 +38,17 @@ test('a long queue scrolls, with its oldest message in reach', async () => {
     await expect(row('Waiting 1')).toBeInViewport()
     await expect(row('Waiting 40')).not.toBeInViewport()
 
+    await shoot(page.locator('.queued-tray'), test.info().outputPath('queue-long.png'))
     await list.hover()
     await page.mouse.wheel(0, 2000)
     await expect(row('Waiting 40')).toBeInViewport()
+    await expect(count).toHaveText('Queued · 40')
     await row('Waiting 40').getByRole('button', { name: 'Remove' }).click()
     await expect(queued).toHaveCount(39)
     await page.mouse.wheel(0, -2000)
     await expect(row('Waiting 1')).toBeInViewport()
 
+    await expect(count).toHaveText('Queued · 39 ↓')
     // One typed here scrolls into view; the ones the computer got from elsewhere didn't.
     await typeMessage(page, 'typed here')
     await expect(row('typed here')).toBeInViewport()
@@ -70,6 +76,7 @@ test('a message sent while the bot works waits above the composer, then goes out
     await expect.poll(() => started(page, bot.id, 'first')).toBe(true)
     await typeMessage(page, 'second')
     await expect(queued.filter({ hasText: 'second' })).toBeVisible()
+    await expect(page.locator('.queued-count')).toHaveCount(0)
     await expect(transcript).not.toContainText('second')
     await queued.filter({ hasText: 'second' }).getByRole('button', { name: 'Send now' }).click()
     // It joined the running turn: the chat shows it, and the reply took it in.
@@ -83,8 +90,8 @@ test('a message sent while the bot works waits above the composer, then goes out
     await queued.filter({ hasText: 'never sent' }).getByRole('button', { name: 'Remove' }).click()
     await expect(queued).toHaveCount(0)
     await expect(transcript).not.toContainText('never sent')
-    const { entries } = await api<History>(page, 'history', { botId })
-    expect(entries.find((e) => e.data.text === 'never sent')).toBeUndefined()
+    // The row goes at once (`unqueue`), before the computer has taken the message back.
+    await expect.poll(async () => (await api<History>(page, 'history', { botId })).entries.find((e) => e.data.text === 'never sent')).toBeUndefined()
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})
@@ -214,6 +221,39 @@ test('↑ right after a Stop brings the stopped message back with the one it dro
     await page.keyboard.press('ArrowUp')
     await expect(input).toHaveText('')
     await expect(transcript).toContainText('rename the button')
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('a Stop right behind a message stops it, and one sent after the Stop is answered', async () => {
+  const { browser, page } = await attach()
+  const name = `Stop crossing e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const bot = await steerBot(page, name, 2)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const transcript = page.locator('.transcript')
+    const answers = transcript.locator('.message.agent', { hasText: 'Done' })
+    const userStatus = async (text: string) =>
+      (await api<History>(page, 'history', { botId })).entries.find((e) => e.kind === 'user' && e.data.text === text)?.data.status
+
+    // The Stop goes out the moment the computer has the message: mostly before its agent does.
+    await typeMessage(page, 'stop this one')
+    await expect.poll(() => userStatus('stop this one'), { intervals: [1] }).toBeDefined()
+    await api(page, 'stop', { botId })
+    await typeMessage(page, 'answer this one')
+
+    // The first answer is to the second message: the stopped one, run to its end, would still hold that one in the queue.
+    await expect(answers).toHaveCount(1)
+    expect(await userStatus('answer this one')).toBe('sent')
+    // Never handed to the agent, or its turn cut short.
+    await expect(transcript).toContainText(/Not sent — stopped|Stopped\./)
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

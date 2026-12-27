@@ -6,9 +6,12 @@
 //! others work only at the start of a message. A command shows as a capsule (the chip style) where it acts
 //! (`capsule_pieces`; docs/design/visual-language.md, "Slash commands").
 
+use std::borrow::Cow;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::json;
 
+use super::super::l10n::tr;
 use super::{After, App, Bot, Editor};
 use crate::agent::bot::CommandSource;
 use crate::analytics::reported::{ChipPlace, PlanPickedAt, Reported};
@@ -74,16 +77,20 @@ impl SlashCommand {
     /// row icon, in words: the agent's name for its own commands and skills), then what it does.
     pub fn about(&self) -> String {
         let label = match self.action {
-            SlashAction::Skill => "Codync",
+            SlashAction::Skill => Cow::Borrowed("Codync"),
             SlashAction::Agent { source: CommandSource::Command | CommandSource::Skill, .. }
             | SlashAction::DevServers
             | SlashAction::Side
             | SlashAction::NewSession
-            | SlashAction::Plan => self.title.as_str(),
-            SlashAction::Agent { source: CommandSource::Plugin, .. } => "plugin",
-            SlashAction::Agent { source: CommandSource::Mcp, .. } => "MCP",
+            | SlashAction::Plan => Cow::Borrowed(self.title.as_str()),
+            SlashAction::Agent { source: CommandSource::Plugin, .. } => tr("plugin"),
+            SlashAction::Agent { source: CommandSource::Mcp, .. } => Cow::Borrowed("MCP"),
         };
-        if self.detail.is_empty() { label.to_owned() } else { format!("{label} · {}", self.detail.replace('\n', " ")) }
+        if self.detail.is_empty() {
+            label.into_owned()
+        } else {
+            format!("{label} · {}", self.detail.replace('\n', " "))
+        }
     }
 }
 
@@ -141,20 +148,21 @@ impl App {
     fn built_in(&self) -> Vec<SlashCommand> {
         let servers = self.bot().filter(|bot| !bot.dev_servers.is_empty()).map(|bot| SlashCommand {
             name: "servers".into(),
-            title: "Dev servers".into(),
+            title: tr("Dev servers").into_owned(),
             detail: bot.dev_servers.iter().map(|server| server.name.as_str()).collect::<Vec<_>>().join(", "),
             action: SlashAction::DevServers,
         });
         let side =
             self.bot().filter(|bot| !bot.group && crate::compat::at_least(&self.host_version, SIDE_SINCE)).map(|bot| {
                 // Where no OS sandbox holds the bot's agent, the row says why (the host's words, as on every client).
-                let detail = bot.side_unavailable.clone();
+                let detail = bot
+                    .side_unavailable
+                    .as_deref()
+                    .unwrap_or("Ask one question about the chat so far, read only, without a new turn");
                 SlashCommand {
                     name: "side".into(),
-                    title: "Side question".into(),
-                    detail: detail.unwrap_or_else(|| {
-                        "Ask one question about the chat so far, read only, without a new turn".into()
-                    }),
+                    title: tr("Side question").into_owned(),
+                    detail: tr(detail).into_owned(),
                     action: SlashAction::Side,
                 }
             });
@@ -164,21 +172,21 @@ impl App {
             .filter(|bot| !bot.group && crate::compat::at_least(&self.host_version, NEW_SESSION_SINCE))
             .map(|_| SlashCommand {
                 name: "new".into(),
-                title: "New session".into(),
-                detail: NEW_SESSION_DETAIL.into(),
+                title: tr("New session").into_owned(),
+                detail: tr(NEW_SESSION_DETAIL).into_owned(),
                 action: SlashAction::NewSession,
             });
         // A bot's own chat, on a host that has plan threads; still listed where the bot has no plan mode here, as
         // unavailable, so picking it says why.
         let plan = self.bot().filter(|bot| !bot.group && self.plan_threads).map(|bot| SlashCommand {
             name: "plan".into(),
-            title: "Plan".into(),
-            detail: if bot.plan_unavailable.is_some() {
+            title: tr("Plan").into_owned(),
+            detail: tr(if bot.plan_unavailable.is_some() {
                 PLAN_UNAVAILABLE_DETAIL
             } else {
                 "Plan it in a read-only thread before any work starts"
-            }
-            .into(),
+            })
+            .into_owned(),
             action: SlashAction::Plan,
         });
         servers.into_iter().chain(side).chain(new_session).chain(plan).collect()
@@ -603,7 +611,11 @@ mod tests {
         app.drafts.insert("b".into(), super::Editor::with("/"));
         assert_eq!(names(&app), ["side", "new", "pdf", "review", "compact", "plan"]);
         let about: Vec<String> = app.slash_commands().iter().skip(3).map(super::SlashCommand::about).collect();
-        assert_eq!(about, ["custom · Review the changes", "custom", "custom · what to plan"], "marked with the agent");
+        assert_eq!(
+            about,
+            ["Custom command · Review the changes", "Custom command", "Custom command · what to plan"],
+            "marked with the agent"
+        );
         app.drafts.insert("b".into(), super::Editor::with("/cust"));
         assert!(names(&app).is_empty(), "the agent's name isn't a command's");
         app.drafts.insert("b".into(), super::Editor::with("/rev"));
@@ -635,7 +647,14 @@ mod tests {
         let about: Vec<String> = app.slash_commands().iter().skip(2).map(super::SlashCommand::about).collect();
         assert_eq!(
             about,
-            ["Codync · PDFs", "custom · Shrink", "custom · Explain", "plugin", "MCP · A PR", "custom"],
+            [
+                "Codync · PDFs",
+                "Custom command · Shrink",
+                "Custom command · Explain",
+                "plugin",
+                "MCP · A PR",
+                "Custom command"
+            ],
             "Codync's skill, the agent's name for its commands and skills, then the other sources in words"
         );
     }

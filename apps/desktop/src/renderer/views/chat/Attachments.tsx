@@ -1,14 +1,18 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isAudioName, isImageName, type Attachment, type SharedFile } from '@shared/models'
 import { Icon } from '../../components/Icon'
+import { AnchoredMenu, useContextMenu } from '../../components/Menu'
 import { IconButtonBase, ModalHeader, Sheet, SheetPage } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { imageActionEvent } from '../../lib/image-analytics.ts'
+import { copyText } from '../../lib/image-clipboard'
 import { analytics } from '../../store/analytics'
 import { useStoreRef } from '../../store/context'
 import { byteCount } from './file-card'
 import { ImageContextMenu } from './ImageContextMenu'
+import { thumbnailPlace } from './image-place.ts'
 import { leavingViewer } from './message-copy'
 import { imageBytes, useImageCopy, type MessageMenu } from './use-image-actions'
 import { ZoomableImage } from './ZoomableImage'
@@ -25,7 +29,8 @@ export function attachmentSymbol(name: string) {
   return 'doc'
 }
 
-/** Files sent with a message: images as pictures (click for full size), other files as cards. */
+/** Files sent with a message: images as pictures (click for full size), other files as cards; right-click either for
+ * the message's menu (`menu`), with the file's own copy items in place of Copy. */
 export function AttachmentList({ attachments, botId, menu }: { attachments: Attachment[]; botId: string; menu?: MessageMenu }) {
   const [viewing, setViewing] = useState<Attachment | null>(null)
   return (
@@ -33,22 +38,40 @@ export function AttachmentList({ attachments, botId, menu }: { attachments: Atta
       {attachments.map((file) =>
         isImageName(file.name) ? (
           <ImageContextMenu key={file.id} source={{ file, botId }} menu={menu}>
-            <button className="attachment-image-button" aria-label={file.name} onClick={() => setViewing(file)}>
+            <Action className="attachment-image-button" aria-label={file.name} onClick={() => setViewing(file)}>
               <AttachmentImage source={{ file, botId }} fit="thumbnail" />
-            </button>
+            </Action>
           </ImageContextMenu>
         ) : (
-          <HStack key={file.id} gap={8} className="attachment-file">
-            <Icon name={attachmentSymbol(file.name)} size={16} color="var(--secondary)" />
-            <VStack gap={1} shrink>
-              <Text size="subheadline" tone="text" truncate className="attachment-file-name">{file.name}</Text>
-              <Text size="caption2" tone="tertiary">{byteCount(file.size)}</Text>
-            </VStack>
-          </HStack>
+          <AttachmentCard key={file.id} file={file} menu={menu} />
         ),
       )}
       <AttachmentViewer source={viewing && { file: viewing, botId }} close={() => setViewing(null)} menu={menu} />
     </VStack>
+  )
+}
+
+/** A file that isn't a picture, as a card. Its menu is Copy name, then the message's (a failed one's Delete: a message
+ * with only files has no bubble to carry it). */
+function AttachmentCard({ file, menu }: { file: Attachment; menu?: MessageMenu }) {
+  const context = useContextMenu()
+  return (
+    <>
+      <HStack gap={8} className="attachment-file" onContextMenu={context.onContextMenu}>
+        <Icon name={attachmentSymbol(file.name)} size={16} color="var(--secondary)" />
+        <VStack gap={2}>
+          <Text size="subheadline" tone="text" truncate className="attachment-file-name">{file.name}</Text>
+          <Text size="caption2" tone="tertiary">{byteCount(file.size)}</Text>
+        </VStack>
+      </HStack>
+      <AnchoredMenu
+        open={context.open}
+        onClose={context.close}
+        point={context.point}
+        reactions={menu?.reactions}
+        items={() => [{ title: 'Copy name', icon: 'square.on.square', action: () => void copyText(file.name) }, ...(menu?.items() ?? [])]}
+      />
+    </>
   )
 }
 
@@ -135,7 +158,7 @@ export function AttachmentImage({ source, fit }: { source: ImageSource; fit: 'ic
   }, [store, source.file.id])
   if (!url) {
     return (
-      <div className={`attachment-placeholder ${fit}`}>
+      <div className={`attachment-placeholder ${fit}`} style={(fit === 'thumbnail' && thumbnailPlace(source.file)) || undefined}>
         <Icon name="photo" size={13} color="var(--tertiary)" />
       </div>
     )

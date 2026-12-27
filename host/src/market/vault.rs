@@ -53,6 +53,13 @@ pub async fn unlock(hub: Arc<crate::hub::Hub>) -> Result<()> {
     tokio::time::timeout(wait, read).await.map_err(|_| unavailable())??
 }
 
+/// Whether nothing would ask the user to unlock the credential store: the vault is open, or a cloud computer's keeper
+/// holds it. Work nobody asked for (at start, on a timer) leaves a closed one shut, so no keychain prompt comes up
+/// unasked.
+pub fn is_open(store: &Store) -> bool {
+    is_managed(store) || store.secret_key.locked().is_some()
+}
+
 /// Where a folder key (`key_in_folder`) is kept.
 fn key_file() -> std::path::PathBuf {
     crate::service::data_dir().join("vault.key")
@@ -96,7 +103,7 @@ fn folder_key(path: &std::path::Path) -> Result<Vec<u8>> {
 
 fn new_key() -> Result<Vec<u8>> {
     let mut key = vec![0; 32];
-    getrandom::fill(&mut key).map_err(|_| anyhow!("Could not generate credential key"))?;
+    getrandom::fill(&mut key).map_err(|_| anyhow!("could not generate credential key"))?;
     Ok(key)
 }
 
@@ -171,10 +178,22 @@ fn unlock_secret_service() -> Result<(), dbus_secret_service::Error> {
     }
 }
 
+/// The vault is closed: nothing opened it since the host started, or the credential store didn't.
+#[derive(Debug)]
+pub struct Locked;
+
+impl std::fmt::Display for Locked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "Secure credential storage is locked or unavailable. Unlock Keychain on macOS, or start and unlock a Secret Service keyring in this Linux user's D-Bus session (Windows keeps it in Credential Manager). Credentials are never saved as plain text.",
+        )
+    }
+}
+
+impl std::error::Error for Locked {}
+
 fn unavailable() -> anyhow::Error {
-    anyhow!(
-        "Secure credential storage is locked or unavailable. Unlock Keychain on macOS, or start and unlock a Secret Service keyring in this Linux user's D-Bus session (Windows keeps it in Credential Manager). Credentials are never saved as plain text."
-    )
+    Locked.into()
 }
 
 /// Whether `slot` holds a record, answered without opening the vault.
@@ -224,27 +243,27 @@ pub fn delete(store: &Store, slot: &str) -> Result<()> {
 pub(crate) fn seal(key: &[u8], aad: &[u8], plain: &[u8]) -> Result<String> {
     let cipher = XChaCha20Poly1305::new_from_slice(key).map_err(|_| unavailable())?;
     let mut nonce = [0; 24];
-    getrandom::fill(&mut nonce).map_err(|_| anyhow!("Could not generate credential nonce"))?;
+    getrandom::fill(&mut nonce).map_err(|_| anyhow!("could not generate credential nonce"))?;
     let sealed = cipher
         .encrypt(&nonce.into(), Payload { msg: plain, aad })
-        .map_err(|_| anyhow!("Could not encrypt credentials"))?;
+        .map_err(|_| anyhow!("could not encrypt credentials"))?;
     let bytes: Vec<u8> = nonce.into_iter().chain(sealed).collect();
     Ok(STANDARD.encode(bytes))
 }
 
 /// Opens what [`seal`] made with the same `key` and `aad`; anything else fails.
 pub(crate) fn open(key: &[u8], aad: &[u8], sealed: &str) -> Result<Zeroizing<Vec<u8>>> {
-    let bytes = STANDARD.decode(sealed).map_err(|_| anyhow!("Invalid encrypted credential record"))?;
+    let bytes = STANDARD.decode(sealed).map_err(|_| anyhow!("invalid encrypted credential record"))?;
     if bytes.len() < 24 {
-        bail!("Invalid encrypted credential record");
+        bail!("invalid encrypted credential record");
     }
     let cipher = XChaCha20Poly1305::new_from_slice(key).map_err(|_| unavailable())?;
     let plain = cipher
         .decrypt(
-            &XNonce::try_from(&bytes[..24]).map_err(|_| anyhow!("Invalid credential nonce"))?,
+            &XNonce::try_from(&bytes[..24]).map_err(|_| anyhow!("invalid credential nonce"))?,
             Payload { msg: &bytes[24..], aad },
         )
-        .map_err(|_| anyhow!("Could not decrypt credentials; the stored record was preserved"))?;
+        .map_err(|_| anyhow!("could not decrypt credentials; the stored record was preserved"))?;
     Ok(Zeroizing::new(plain))
 }
 

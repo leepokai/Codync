@@ -5,7 +5,7 @@ import Testing
 @testable import CodyncUI
 
 /// The chat shows user messages and the bot's messages (Grok Bot's `send_message`), each its
-/// own bubble; what the bot writes along the way, and room passes, stay in the trace.
+/// own bubble; what the bot writes along the way, and room passes, stay out of it.
 @Test func chatShowsOnlyMessagesForTheUser() {
     func entry(_ seq: Int64, _ kind: String, _ text: String? = nil, final: Bool? = nil) -> Entry {
         var data = EntryData(text: text)
@@ -65,17 +65,6 @@ import Testing
     let pendingItems = ChatItem.build([optimistic])
     let deliveredItems = ChatItem.build([delivered])
     #expect(pendingItems.map(\.id) == deliveredItems.map(\.id))
-}
-
-/// The trace unfolds the turn running now, not a queued message that already holds the next turn.
-@Test func traceRunningTurnSkipsQueuedMessages() {
-    func entry(_ id: String, turn: Int64, status: String? = nil) -> Entry {
-        Entry(id: id, seq: 0, botId: "b", rev: 0, kind: "user", turn: turn,
-              data: EntryData(text: id, status: status), createdAt: 0, updatedAt: 0)
-    }
-    let entries = [entry("u1", turn: 1), entry("t1", turn: 1), entry("q", turn: 2, status: "queued")]
-    #expect(Entry.runningTurn(entries, working: true) == 1)
-    #expect(Entry.runningTurn(entries, working: false) == nil)
 }
 
 /// The working indicator unfolds the running turn's work, without what the chat or memory already show.
@@ -266,14 +255,92 @@ import Testing
     #expect(entries.showingRoutineRuns(true) == entries)
 }
 
-@Test func requestsInARowInOneConversationBetweenBotsAreOneLine() {
-    func asked(_ seq: Int64, _ conversation: String) -> Entry {
-        var data = EntryData(text: "Review it")
-        data.conversation = ConversationLink(id: conversation, name: "Dex", status: "completed")
-        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data, createdAt: seq, updatedAt: 0)
+@Test func everyRoundHasItsCapsuleAndTalksInARowThatBroughtNothingAreOneLineWhateverTimeIsBetween() {
+    func row(_ seq: Int64, _ link: ConversationLink?, hours: Int64 = 0) -> Entry {
+        var data = EntryData(text: "Shipped")
+        data.conversation = link
+        return Entry(id: "e\(seq)", seq: seq, botId: "b", rev: seq, kind: "notice", turn: 1, data: data, createdAt: hours * 3_600_000 + seq, updatedAt: 0)
     }
-    let runs = ChatItem.build([asked(1, "dex"), asked(2, "dex"), asked(3, "owen"), asked(4, "dex")]).compactMap { item -> [String]? in
-        if case .conversation(let run) = item.kind { run.map(\.id) } else { nil }
+    func talk(_ state: String, work: Bool? = nil, brought: Bool? = nil) -> ConversationLink {
+        ConversationLink(id: "dex", name: "Dex", state: state, work: work, brought: brought)
     }
-    #expect(runs == [["e1", "e2"], ["e3"], ["e4"]])
+    func shape(_ entries: [Entry]) -> [String] {
+        ChatItem.build(entries).compactMap { item in
+            switch item.kind {
+            case .conversation(let entry, _): entry.id
+            case .talks(let run): "\(run.count) talks"
+            case .entry: "row"
+            default: nil
+            }
+        }
+    }
+    #expect(shape([row(1, talk("answered", brought: true)), row(2, talk("answered", brought: true))]) == ["e1", "e2"])
+    #expect(shape([row(1, talk("answered")), row(2, talk("failed")), row(3, talk("passed"), hours: 5), row(4, nil, hours: 5),
+                   row(5, talk("answered"), hours: 5)]) == ["3 talks", "row", "1 talks"])
+    #expect(shape([row(1, talk("answered")), row(2, talk("waiting")), row(3, talk("done", work: true)), row(4, talk("answered"))])
+        == ["1 talks", "e2", "e3", "1 talks"])
+}
+
+/// In a conversation between bots, one bot's chat and each thread of its ask under their own name.
+@Test func aChatAndAThreadAskingInARowAreNamedApart() {
+    let asked: [(author: String, thread: String?)] = [("a", nil), ("a", nil), ("a", "t1"), ("a", "t1"), ("a", "t2"), ("b", nil)]
+    let entries = asked.enumerated().map { index, from in
+        var data = EntryData(text: "Is it safe?")
+        data.final = true
+        data.author = from.author
+        data.fromThread = from.thread.map { ThreadSender(taskId: $0, title: "Fix login", botId: from.author) }
+        return Entry(id: "e\(index)", seq: Int64(index), botId: "c", rev: Int64(index), kind: "agent", turn: 1, data: data, createdAt: 0, updatedAt: 0)
+    }
+    let named = ChatItem.build(entries).compactMap { if case .entry(_, let groupStart) = $0.kind { groupStart } else { nil } }
+    #expect(named == [true, false, true, false, true, true])
+}
+
+@Test func whatLedToEachOfTwoAnswersAtOnceIsOneLineUnderItsOwn() throws {
+    func entry(_ id: String, _ turn: Int64, _ author: String, _ kind: String, _ more: String) throws -> Entry {
+        let data = try JSONDecoder().decode(EntryData.self, from: Data(#"{"author":"\#(author)",\#(more)}"#.utf8))
+        return Entry(id: id, seq: turn, botId: "g", rev: turn, kind: kind, turn: turn, data: data, createdAt: 0, updatedAt: 0)
+    }
+    func tool(_ id: String, _ turn: Int64, _ author: String) throws -> Entry { try entry(id, turn, author, "tool", #""bookkeeping":false"#) }
+    func says(_ id: String, _ turn: Int64, _ author: String) throws -> Entry { try entry(id, turn, author, "agent", #""text":"x","final":true"#) }
+    let entries = try [tool("passed", 1, "b"), tool("a1", 2, "a"), tool("b1", 3, "b"), tool("a2", 2, "a"),
+                       says("b says", 3, "b"), says("a says", 2, "a"), says("b again", 4, "b")]
+    func rows(_ steps: Bool) -> [String] {
+        ChatItem.build(entries, steps: steps).compactMap { item in
+            switch item.kind {
+            case .entry(let e, _): e.id
+            case .steps(let steps): steps.map(\.id).joined(separator: " ")
+            default: nil
+            }
+        }
+    }
+    #expect(rows(true) == ["b says", "b1", "a says", "a1 a2", "b again"])
+    #expect(rows(false) == ["b says", "a says", "b again"])
+}
+
+@Test func theStepsBeforeAQuestionOnTheWayAreWithThoseOfTheAnswer() throws {
+    func entry(_ id: String, _ turn: Int64, _ kind: String, _ more: String) throws -> Entry {
+        let data = try JSONDecoder().decode(EntryData.self, from: Data(#"{"author":"a",\#(more)}"#.utf8))
+        return Entry(id: id, seq: 1, botId: "g", rev: 1, kind: kind, turn: turn, data: data, createdAt: 0, updatedAt: 0)
+    }
+    let entries = try [entry("before", 2, "tool", #""bookkeeping":false"#),
+                       entry("asks", 0, "agent", #""text":"x","final":true,"request":{"to":[{"id":"b","name":"Bo"}]}"#),
+                       entry("after", 2, "tool", #""bookkeeping":false"#), entry("answers", 2, "agent", #""text":"x","final":true"#)]
+    let rows = ChatItem.build(entries, steps: true).compactMap { item in
+        switch item.kind {
+        case .entry(let e, _): e.id
+        case .steps(let steps): steps.map(\.id).joined(separator: " ")
+        default: nil
+        }
+    }
+    #expect(rows == ["asks", "answers", "before after"])
+}
+
+@Test func aMessageThatAsksOthersOrWasWrittenElsewhereSaysSoOverIt() throws {
+    let more = ["", #","request":{"to":[{"id":"b","name":"Bo"}]}"#, #","request":{"to":[{"id":"b","name":"Bo"}]}"#, #","fromChat":true"#]
+    let entries = try more.enumerated().map { at, more in
+        let data = try JSONDecoder().decode(EntryData.self, from: Data(#"{"author":"a","text":"x","final":true\#(more)}"#.utf8))
+        return Entry(id: "\(at)", seq: Int64(at), botId: "g", rev: 1, kind: "agent", turn: 1, data: data, createdAt: 0, updatedAt: 0)
+    }
+    let heads = ChatItem.build(entries).compactMap { if case let .entry(_, groupStart) = $0.kind { groupStart } else { nil } }
+    #expect(heads == [true, true, false, true])
 }

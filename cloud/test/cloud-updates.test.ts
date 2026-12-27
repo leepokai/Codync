@@ -95,6 +95,16 @@ describe("cloud host updates", () => {
     expect(calls(fetch)).not.toContain("POST https://boat.dev/api/v1/sandboxes/bx_test/stop");
   });
 
+  it("puts a computer to sleep when its host declines the release it couldn't install", async () => {
+    const { host } = await withPhone("ios/2.22.0; minHost=2.20.0");
+    await env.DB.prepare("INSERT OR REPLACE INTO host_releases(version, min_app) VALUES (?, ?)").bind("2.25.0", "2.21.0").run();
+    const fetch = boat("archiving");
+    const declined = await call("POST", "/v1/host/sleep", { key: host.sign, body: { wakeAt: null, declineUpdate: "2.25.0" } });
+    expect(declined.status).toBe(200);
+    expect(declined.body).toEqual({});
+    expect(calls(fetch)).toContain("POST https://boat.dev/api/v1/sandboxes/bx_test/stop");
+  });
+
   it("keeps each release its channel marks latest, with its MIN_APP, and drops any above it", async () => {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM host_releases"),

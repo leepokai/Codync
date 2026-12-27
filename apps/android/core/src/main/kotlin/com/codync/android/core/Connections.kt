@@ -60,10 +60,13 @@ fun externalHttps(value: String): URI {
     val field: String? = null, val location: String? = null, val site: String? = null,
     val backend: String? = null, val logo: String? = null,
     /** Agent sign-in requests: the login profile to sign in (or give keys), when it isn't the computer's own login. */
-    val loginProfile: String? = null) {
+    val loginProfile: String? = null,
+    /** Folder trust requests: the folder the agent refused to start in until it's trusted. */
+    val folder: String? = null) {
     val canConnect: Boolean get() = status == "pending" && when (kind) {
         "login", "secret" -> true
         "agent" -> !backend.isNullOrBlank()
+        "folderTrust" -> !folder.isNullOrBlank()
         "app" -> !toolkit.isNullOrBlank()
         "connection" -> !connectorId.isNullOrBlank() || !registryName.isNullOrBlank()
         else -> false
@@ -142,7 +145,8 @@ class AppConnectionSession(parent: CoroutineScope, private val transport: AppCon
         mutableState.update { it.copy(status = response.status, connectionId = response.id) }
         return when (response.status) {
             "active" -> { mutableState.update { it.copy(connected = true, error = null) }; true }
-            "failed", "expired" -> { mutableState.update { it.copy(error = "Sign-in ${response.status}. Close and try again.") }; true }
+            "failed" -> { mutableState.update { it.copy(error = "Sign-in failed. Close and try again.") }; true }
+            "expired" -> { mutableState.update { it.copy(error = "Sign-in expired. Close and try again.") }; true }
             else -> false // Unknown statuses retain their actual value and never imply success.
         }
     }

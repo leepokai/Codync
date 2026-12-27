@@ -80,6 +80,8 @@ import Testing
     #expect(saved.warning == "Saved. MEMORY.md is over its size; dreaming will move detail into notes.")
     #expect(try decode(#"{"saved": true, "file": "a.md", "hash": "c", "warnings": ["file_too_long"]}"#).warning
         == "Saved. This note is over 2,000 tokens.")
+    #expect(try decode(#"{"saved": true, "file": "a.md", "hash": "c", "warnings": ["no_description"]}"#).warning
+        == "Saved. This note has no description: add one saying when to read it.")
     #expect(try decode(#"{"saved": true, "file": "a.md", "hash": null, "warnings": []}"#).warning == nil)
     let conflict = try decode(#"{"conflict": {"file": "MEMORY.md", "content": "- Lives in Taipei\n", "hash": "cd"}}"#)
     #expect(conflict.conflict == MemoryConflict(file: "MEMORY.md", content: "- Lives in Taipei\n", hash: "cd"))

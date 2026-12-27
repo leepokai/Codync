@@ -7,6 +7,10 @@
 # With the file `limit` there, a turn fails after `release` as Claude's adapter reports a usage limit; so does the
 # resume. With the file `broken` there, a process exits as soon as it starts.
 # "... quota" streams Antigravity's quota notice, waits for `release` and answers `refusal`.
+# "... count" streams "1 ", "2 ", … every 20 ms, with a tool call after every 20th, until `release`; then notes how
+# many in `counted` and says "Done.".
+# "CHAT <tool> <json>" calls that tool of Codync's chat server through its real helper and says "Answer: " with what
+# came back, which may wait across a host restart.
 # Run with the argument "modes", its sessions list Manual and Bypass permissions (opening in Manual) and each mode
 # switch is noted in modes.log.
 import json, os, subprocess, sys, threading, time
@@ -25,6 +29,7 @@ if os.path.exists("broken"):
     sys.exit(1)
 
 sid = "s1"
+servers = []
 answers = {}
 lock = threading.Lock()
 
@@ -46,13 +51,31 @@ def ping():
     with open("pinged", "w") as f:
         f.write(json.dumps(ev.answer))
 
+def chat_call(tool, arguments):
+    server = next(s for s in servers if s["name"] == "chat")
+    with subprocess.Popen([server["command"], *server["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          env={**os.environ, **{e["name"]: e["value"] for e in server.get("env", [])}},
+                          encoding="utf-8") as mcp:
+        def rpc(identifier, method, params):
+            mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "id": identifier, "method": method, "params": params}) + "\n")
+            mcp.stdin.flush()
+            return json.loads(mcp.stdout.readline())
+        rpc(1, "initialize", {"protocolVersion": "2025-06-18"})
+        result = rpc(2, "tools/call", {"name": tool, "arguments": arguments})["result"]
+        mcp.stdin.close()
+        return result
+
 def limited(rid):
     send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32603,
         "message": "Internal error: You've hit your limit \u00b7 resets 3pm (Asia/Taipei)", "data": {"errorKind": "rate_limit"}}})
 
 def turn(rid, text):
     stop = "end_turn"
-    if "Codync restarted" in text:
+    if text.split("\n\n")[-1].startswith("CHAT "):
+        _, tool, arguments = text.split("\n\n")[-1].split(" ", 2)
+        result = chat_call(tool, json.loads(arguments))
+        say(("Refused: " if result.get("isError") else "Answer: ") + result["content"][0]["text"])
+    elif "Codync restarted" in text:
         if os.path.exists("limit"):
             return limited(rid)
         say("Resumed.")
@@ -72,6 +95,31 @@ def turn(rid, text):
                         {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}})
         ev.wait()
         say("Answered: " + json.dumps(ev.answer.get("outcome", {})))
+    elif "agy_quoted" in text:
+        say("\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n")
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+            "sessionUpdate": "tool_call", "toolCallId": "q1", "title": "Check", "kind": "read", "status": "completed"}}})
+        say("Finished.")
+    elif "agy_quota" in text:
+        say("Started.")
+        say("\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n")
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+            "sessionUpdate": "plan", "entries": [{"content": "Waiting for restart", "status": "in_progress"}]}}})
+        while not os.path.exists("release"):
+            time.sleep(0.05)
+    elif text.endswith("count"):
+        n = 0
+        while not os.path.exists("release"):
+            n += 1
+            say(f"{n} ")
+            if n % 20 == 0:
+                send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                    "sessionUpdate": "tool_call", "toolCallId": f"c{n}", "title": f"Count {n}", "kind": "read",
+                    "status": "completed"}}})
+            time.sleep(0.02)
+        with open("counted", "w") as f:
+            f.write(str(n))
+        say("Done.")
     elif text.endswith("quota"):
         say("Usage Limit Reached")
         while not os.path.exists("release"):
@@ -102,6 +150,7 @@ for line in sys.stdin:
     if meth == "initialize":
         send({"jsonrpc": "2.0", "id": m["id"], "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}})
     elif meth in ("session/new", "session/load"):
+        servers = m["params"].get("mcpServers") or servers
         result = {"sessionId": sid} if meth == "session/new" else {}
         if "modes" in sys.argv[1:]:
             result["modes"] = {"currentModeId": "default", "availableModes": [

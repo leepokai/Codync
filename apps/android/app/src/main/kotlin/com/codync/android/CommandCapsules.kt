@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -44,7 +43,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.Palette
+import com.codync.android.design.Text
 import com.codync.android.design.Type
+import com.codync.android.design.translator
 import kotlin.math.roundToInt
 
 /** A command word of a text: its `/<name>`'s range and the command it stands for ([SlashCommands.marks]). */
@@ -121,6 +122,7 @@ internal data class CommandMark(val range: IntRange, val command: SlashCommand)
 private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scrolled: Int, fill: Color) {
     val first = result.getLineForOffset(range.first)
     val last = result.getLineForOffset(range.last)
+    // design-value-ok: keeps the fills of two lines apart, inside the line's own height
     val inset = 1.dp.toPx()
     for (line in first..last) {
         val left = if (line == first) result.getBoundingBox(range.first).left else result.getLineLeft(line)
@@ -141,11 +143,12 @@ private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scr
     val slot = with(LocalDensity.current) { CapsuleShape.slot.toSp() }
     val icon = with(LocalDensity.current) { CapsuleShape.icon.toSp() }
     val padding = with(LocalDensity.current) { CapsuleShape.padding.toSp() }
+    val translate = translator()
     // Where each capsule stands in the drawn text.
     val drawn = mutableListOf<IntRange>()
     val styled = buildAnnotatedString {
         var afterCapsule = false
-        SlashCommands.sentPieces(text, marks).forEach { piece ->
+        SlashCommands.sentPieces(text, marks, translate).forEach { piece ->
             when (piece) {
                 is SentPiece.Words -> {
                     // The space after a capsule makes room for its right padding.

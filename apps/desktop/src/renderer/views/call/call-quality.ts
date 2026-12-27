@@ -25,6 +25,7 @@ export class CallQuality {
   private searches = 0
   /** When the current connecting phase began. */
   private since = 0
+  private isDownloading = false
 
   private capture: (event: AnalyticsEvent) => void
   private now: () => number
@@ -47,6 +48,15 @@ export class CallQuality {
     this.last = 'starting'
     this.googleSearch = false
     this.searches = 0
+    this.isDownloading = false
+  }
+
+  /** The language's speech model is on its way, or here: the call's start is counted from when it is. */
+  downloading(isDownloading: boolean) {
+    if (isDownloading === this.isDownloading) return
+    this.isDownloading = isDownloading
+    this.startedAt = this.now()
+    this.since = this.startedAt
   }
 
   phase(phase: VoicePhase, failure: VoiceFailureKind | null) {
@@ -91,7 +101,7 @@ export class CallQuality {
   }
 
   private checkStuck() {
-    if (this.stuck !== 'none' || this.now() - this.since < CallQuality.stuckMs) return
+    if (this.isDownloading || this.stuck !== 'none' || this.now() - this.since < CallQuality.stuckMs) return
     this.stuck = this.last === 'starting' ? 'connecting' : 'reconnecting'
   }
 }

@@ -7,6 +7,8 @@ import { Text } from '../../components/Text'
 import { activeClients, clientDetail, mcpLevels, mcpRuns, readMcpAccess, type McpAccess, type McpClient, type McpLevel } from '../../lib/mcp-access'
 import { newestRead, serially } from '../../lib/latest-only'
 import { useModel } from '../../lib/observable'
+import { fill } from '@shared/fill'
+import { levelLabel, newAppLevel } from '../../lib/access-rules'
 import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
 import { errorText, liveClient } from './parts'
@@ -71,14 +73,16 @@ export function McpAccessSection({ store }: { store: BotStore }) {
           // Sessions here and cloud assistants are rows of the access rules, on the Network page.
           ...clients.map((client) => (
             <HStack key={client.id} gap={8} className="settings-row settings-appear">
-              <VStack grow className="settings-stack">
+              <VStack grow="words" className="settings-stack">
                 <span>{client.label}</span>
                 <Text size="caption" tone="tertiary">{clientDetail(client, tr)}</Text>
               </VStack>
-              <ChoicePicker selection={client.runs ? 'runs' : 'threads'} options={runsOptions} onChange={(r) => void run('mcpClientUpdate', { id: client.id, runs: r === 'runs' })} />
-              <ChoicePicker selection={client.access} options={levelOptions} onChange={(level: McpLevel) => void run('mcpClientUpdate', { id: client.id, access: level })} />
-              <IconButton title="Renew for 30 days" icon="arrow.clockwise" onClick={() => void run('mcpClientUpdate', { id: client.id, renew: true })} />
-              <IconButton title="Revoke access" icon="xmark.circle" onClick={() => setConfirmRevoke(client)} />
+              <HStack gap={8} wrap>
+                <ChoicePicker selection={client.runs ? 'runs' : 'threads'} options={runsOptions} onChange={(r) => void run('mcpClientUpdate', { id: client.id, runs: r === 'runs' })} />
+                <ChoicePicker selection={client.access} options={levelOptions} onChange={(level: McpLevel) => void run('mcpClientUpdate', { id: client.id, access: level })} />
+                <IconButton title="Renew for 30 days" icon="arrow.clockwise" onClick={() => void run('mcpClientUpdate', { id: client.id, renew: true })} />
+                <IconButton title="Revoke access" icon="xmark.circle" onClick={() => setConfirmRevoke(client)} />
+              </HStack>
             </HStack>
           )),
         ]}
@@ -86,7 +90,7 @@ export function McpAccessSection({ store }: { store: BotStore }) {
       <Dialog
         open={naming !== null}
         title={tr('Give an app access')}
-        message={tr('It starts at Auto on any bot, for 30 days. You can change it after.')}
+        message={fill(tr('It starts at {level} on any bot, for 30 days. You can change it after.'), { level: tr(levelLabel(newAppLevel(store.network?.accessRules ?? []))) })}
         actions={[{ title: 'Create', disabled: !(naming ?? '').trim(), action: create }]}
         onClose={() => setNaming(null)}
       >

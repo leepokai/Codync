@@ -146,6 +146,9 @@ data class WorkTask(
     val cutIn: Boolean = false,
     val createdAt: Long = 0,
     val startedAt: Long? = null,
+    /** Since when it does what [activity] says (its turn's start, or its background work's), the working line's clock:
+     * not [startedAt], which counts the task's whole time (#1592). Null while nothing runs, and from an older host. */
+    val activeSince: Long? = null,
     val endedAt: Long? = null,
     /** What its thread reported, or why it failed. */
     val result: String = "",
@@ -161,6 +164,8 @@ data class WorkTask(
     val folder: String? = null,
     /** [folder] is the one Codync made for a thread without a bot, which reads "Own folder". False from an older host. */
     val ownFolder: Boolean = false,
+    /** How often something was said about it since it was handed out: its words ([TaskWords]) are read again as it grows. */
+    val later: Int = 0,
     /** The agent its thread runs on (a backend id); null for the bot's own, and from an older host. */
     val agent: String? = null,
     /** It takes one of the bot's seats, as the host says (a thread the user started takes none); null from an older host ([takesSeat]). */
@@ -223,6 +228,8 @@ data class WorkTask(
     val planOpen: Boolean = false,
     /** The card in its bot's chat it waits on, as its host says; null when none does, and from an older host. */
     val card: TaskCard? = null,
+    /** The folder on another computer its thread works in ([WorkSerializer] reads it); null for one here. */
+    val remote: RemoteFolder? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -233,8 +240,13 @@ data class WorkTask(
     /** It takes one of the bot's seats (`maxThreads`): the host's word, else a live task. */
     val takesSeat: Boolean get() = seat ?: status.live
 
-    /** The user may rename it: any thread, a routine's run too; not another bot's request, whose owner named it. */
-    val canRename: Boolean get() = source?.kind != SourceKind.Request
+    /** The user may rename it: any thread but another bot's request, whose owner named it. A routine's run only where the
+     *  host's routine runs take messages ([routineRunsTalk]): an older host refuses to rename one. */
+    fun canRename(routineRunsTalk: Boolean): Boolean = when (source?.kind) {
+        SourceKind.Routine -> routineRunsTalk
+        SourceKind.Request -> false
+        null -> true
+    }
 
     /** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
     val asksInChat: Boolean get() = status == WorkStatus.NeedsYou && wait?.kind != WaitKind.LimitReset
@@ -310,15 +322,17 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val compaction = fields["compaction"]?.takeUnless { it == JsonNull }
                 ?.let { runCatching { json.json.decodeFromJsonElement(Compaction.serializer(), it) }.getOrNull() }
             val card = fields["card"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(TaskCard.serializer(), JsonObject(it)) }.getOrNull() }
+            // One this app can't read is a folder here.
+            val remote = RemoteFolder.decode(fields["remote"])
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
                 JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "group" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
-                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - "card" - PLAN_FIELDS)) }.getOrNull()
+                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - "card" - "remote" - PLAN_FIELDS)) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, group = group, loginProfile = loginProfile, pr = pr,
                     origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
                     awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
                     fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen,
-                    fastMode = fastMode, compaction = compaction, card = card)
+                    fastMode = fastMode, compaction = compaction, card = card, remote = remote)
         }
     }
 }
@@ -438,6 +452,8 @@ const val NO_BOT_GROUP = "bot:plain"
 /** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's; [rows],
  *  its [plans], then its [threads]. */
 data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>) {
+    /** Shows [title] as it is: a bot's, a folder's, a routine's or a computer's own name, not one of our words. */
+    val verbatim: Boolean get() = key != NO_BOT_GROUP && key != OWN_FOLDER_GROUP
     /** Its threads that aren't plans. */
     val threads: List<ThreadRow<T>> get() = rows.filter { it.task.kind != TaskKind.Plan }
     /** The key its Plans heading folds under, in the same set as its own. */
@@ -450,8 +466,8 @@ data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title:
 data class ThreadSections<T>(val needsYou: List<ThreadRow<T>>, val groups: List<ThreadGroup<T>>, val recent: List<ThreadRow<T>>,
     val byStatus: List<Pair<StatusGroup, List<ThreadRow<T>>>> = emptyList())
 
-/** Where a task's thread works: its folder, else its worktree's. */
-val WorkTask.wherePath: String? get() = listOfNotNull(folder, worktree?.path).firstOrNull { it.isNotEmpty() }
+/** Where a task's thread works: on another computer `computer:/path`, else its folder, else its worktree's. */
+val WorkTask.wherePath: String? get() = listOfNotNull(remote?.named, folder, worktree?.path).firstOrNull { it.isNotEmpty() }
 
 /** When a thread last moved: it ended, else it started, else it was added. */
 private val WorkTask.lastActive: Long get() = endedAt ?: startedAt ?: createdAt
@@ -601,10 +617,18 @@ fun workActions(task: WorkTask, work: List<WorkTask>, maxThreads: Int?, slowNear
 enum class WhereKind(val symbol: String) { Folder("folder"), Branch("arrow.triangle.branch"), Own("folder") }
 
 /** Where a task's thread works, as its row and its thread's header say it: [text] after the symbol, and the full [path] a tap copies (null when the host didn't say). */
-data class WhereLine(val kind: WhereKind, val text: String, val path: String?)
+data class WhereLine(val kind: WhereKind, val text: String, val path: String?) {
+    /** Shows [text] as it is: a folder's or a branch's name, not "Own folder". */
+    val verbatim: Boolean get() = kind != WhereKind.Own
+}
 
 /** The branch of a thread in a worktree of its own, else the folder it works in, the computer's [home] as `~` ([homeRelative]); null for a task no thread has taken. */
 fun whereLine(task: WorkTask, home: String): WhereLine? {
+    // On another computer: its name before the path there, as the bot names it (`vps:/srv/app`); never this one's `~`.
+    task.remote?.let { remote ->
+        val kind = if (remote.made != null && remote.made.branch.isNotEmpty()) WhereKind.Branch else WhereKind.Folder
+        return WhereLine(kind, remote.named, remote.named)
+    }
     val path = task.folder ?: task.worktree?.path?.takeIf(String::isNotEmpty)
     task.worktree?.let { return WhereLine(WhereKind.Branch, it.branch, path) }
     // The folder Codync made for it: a phrase the view looks up, not its id.
@@ -647,31 +671,22 @@ data class ThreadTranscript(val told: Entry?, val rest: List<Entry>)
  *  of the user's. */
 val Entry.isToldToThread: Boolean get() = kind == "user" && (data.text("from") == "host" || data["mcp"] is JsonObject)
 
-/** [entries] without the messages taken back: the first thing the host told the thread, and the rest in order (what the host told it later stays in its place). */
+/** What the screens list of [entries] ([Entry.isShown]): the first thing the host told the thread, and the rest in order (what the host told it later stays in its place). */
 fun threadTranscript(entries: List<Entry>): ThreadTranscript {
-    val kept = entries.filterNot(Entry::isRemoved)
+    val kept = entries.filter(Entry::isShown)
     // Another thread's message, an outside app's or the chat's answer is never what it was told first, even where the
     // transcript starts with one.
     val told = kept.firstOrNull { it.isToldToThread && it.toldLine { phrase -> phrase }.isEmpty() }
-    return ThreadTranscript(told, kept.filterNot { it === told }.cardsLast())
+    return ThreadTranscript(told, kept.filterNot { it === told })
 }
 
-/** A plan thread's own choice cards still waiting for the user go after the other entries of the turn that posted them:
- *  the agent may go on after `request_decision`, and the card the user answers belongs at the bottom; an answered card
- *  stays before what its answer made. Entries keep their order otherwise (the
- *  desktop's `cardsLast`, iOS `cardsLast`). */
-fun List<Entry>.cardsLast(): List<Entry> {
-    val out = mutableListOf<Entry>()
-    var start = 0
-    while (start < size) {
-        var end = start + 1
-        while (end < size && this[end].turn == this[start].turn) end++
-        val (cards, rest) = subList(start, end).partition { it.isDecision && it.data.text("status") == "pending" }
-        out += rest + cards
-        start = end
-    }
-    return out
-}
+private val Entry.isPendingCard: Boolean get() = isDecision && data.text("status") == "pending" && !isRemoved
+
+/** The choice card a thread waits on: its task's card ([cardId]) among [chat]'s, else the latest of its [own]
+ *  transcript's (a plan thread's), while it is pending; a card taken back or answered is none (the desktop's
+ *  `waitingCard`, iOS `waitingCard`). The agent goes on after `request_decision`, so it is the thread's last row. */
+fun waitingCard(own: List<Entry>, chat: List<Entry>, cardId: String?): Entry? =
+    cardId?.let { id -> chat.firstOrNull { it.id == id && it.isPendingCard } } ?: own.lastOrNull { it.isPendingCard }
 
 /** A message of the user's that waits in the thread: what the host told it, the chat passing words on included, never does. */
 private val Entry.waitsInThread: Boolean get() = isQueued && !isToldToThread

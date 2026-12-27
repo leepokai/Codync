@@ -1,9 +1,10 @@
-import type { AnalyticsEvent, SignInFailure, SignInProvider } from './analytics'
+import type { AnalyticsEvent, SignInEnd, SignInProvider, TextMenuAction } from './analytics'
 import type { SharedFile } from './models'
 import type { SSHBridge } from './ssh'
 import type { ScreenAgentState } from './computer-access'
 import type { AlertKind, DesktopAlert, DeviceLevel } from './alerts'
 import type { IslandRect, IslandScreen, IslandSummary } from './island'
+import type { SpeechEvent, SpeechLanguages } from './speech'
 import type { VoiceKey, VoiceShortcut } from './voice-shortcut'
 import type { ErrorReport } from './error-report'
 import type { Appearance } from './appearance'
@@ -196,19 +197,26 @@ export interface AccountState {
   cloudURL: string | null
 }
 
-export type SpeechEvent =
-  /** `ends`: the recognizer marked the end of what was said, without a final result (it starts over after a pause). */
-  | { type: 'partial' | 'final'; text: string; ends?: boolean }
-  | { type: 'level'; value: number }
-  | { type: 'started' }
-  | { type: 'stopped' }
-  | { type: 'error'; message: string }
-
 /** A dropped, pasted or picked file: its name and bytes. */
 export type PickedFile = { name: string; data: Uint8Array }
 
-/** One event's JSON from a stream, and when the main process passed it on (its clock, ms). */
-export type StreamData = (line: string, sentAt?: number) => void
+/** When the main process passed a stream event on, and when the computer last woke from sleep before that (its clock, ms). */
+export type StreamStamp = { sentAt: number; awakeSince: number }
+
+/** One event's JSON from a stream, and its stamp when the main process passed it on. */
+export type StreamData = (line: string, stamp?: StreamStamp) => void
+
+/** The editing commands of a text field's menu. */
+export type TextEdit = Exclude<TextMenuAction, 'suggestion' | 'learn'>
+
+/** What a right-click in a text field found: where, the misspelled word under it ('' for none), and what can be done. */
+export interface TextMenuTarget {
+  x: number
+  y: number
+  misspelled: string
+  suggestions: string[]
+  can: Record<TextEdit, boolean>
+}
 
 export interface CodyncBridge {
   platform: 'darwin' | 'linux' | 'win32'
@@ -244,21 +252,24 @@ export interface CodyncBridge {
     state(): Promise<AccountState>
     onChange(cb: (s: AccountState) => void): () => void
     /** Why it ended without an account; null once signed in (or while another sign-in runs). */
-    signIn(provider: SignInProvider): Promise<SignInFailure | null>
+    signIn(provider: SignInProvider): Promise<SignInEnd | null>
     signOut(): Promise<void>
     /** Deletes the signed-in Codync account in Clerk; false when it couldn't (nothing changed). */
     deleteAccount(): Promise<boolean>
     /** The signed-in session's JWT for the Codync cloud. */
     token(): Promise<string>
   }
-  /** On-device speech recognition (macOS: SFSpeechRecognizer in a helper; unavailable on Linux). */
+  /** On-device speech recognition (macOS: Apple's, in a helper; unavailable on Linux and Windows). */
   speech: {
     available: boolean
-    /** The languages it can transcribe, as locale identifiers. */
-    locales(): string[]
-    /** `locale` null: the computer's language. */
-    start(locale: string | null): void
+    /** `setting`: the saved language, however it's written. */
+    languages(setting: string): Promise<SpeechLanguages>
+    /** `locale` null: the computer's language. `pause`: a quiet this many seconds long ends what's being said; null only when it's stopped. */
+    start(locale: string | null, pause: number | null): void
+    /** Closes the microphone; the last words still come, then `stopped`. A speech model on its way goes on downloading. */
     stop(): void
+    /** Stops, a speech model's download too. */
+    cancelDownload(): void
     onEvent(cb: (e: SpeechEvent) => void): () => void
     /** The voice input shortcut (Settings → General); always `off` without on-device speech. */
     shortcut(): Promise<VoiceShortcut>
@@ -273,6 +284,10 @@ export interface CodyncBridge {
     supported: boolean
     level(): Promise<DeviceLevel>
     setLevel(level: DeviceLevel): Promise<DeviceLevel>
+    /** Windows settings turned this app's notifications off: its last toast was refused, and none has shown since. */
+    blocked(): Promise<boolean>
+    /** Opens Windows Settings at Notifications. */
+    openSettings(): Promise<void>
     /** Shown only when the level sounds for it; a click opens its bot. */
     show(alert: DesktopAlert): void
   }
@@ -336,13 +351,22 @@ export interface CodyncBridge {
     finish(id: string): Promise<void>
     cancel(id: string): Promise<void>
   }
+  /** The right-click menu of the chat window's text fields (`main/text-menu.ts`). */
+  textMenu: {
+    onOpen(cb: (target: TextMenuTarget) => void): () => void
+    /** Runs in the field that has the focus. */
+    edit(command: TextEdit): void
+    /** Adds a word to the spelling dictionary: false when it wasn't taken. */
+    learn(word: string): Promise<boolean>
+  }
   app: {
     /** Whether someone is looking at this window (shown, and the computer in use), then each change. */
     attended(): Promise<boolean>
     onAttended(cb: (attended: boolean) => void): () => void
     /** Error tracking: an uncaught error in this window (shared/error-report.ts). */
     reportError(report: ErrorReport): void
-    openExternal(url: string): void
+    /** Opens a web or mail address (or macOS settings) in its app: false when it isn't one, or nothing opened it. */
+    openExternal(url: string): Promise<boolean>
     copy(text: string): void
     /** The remote screen keyboard took or lost focus: while it has it, shortcuts go to the other computer, not the menu. */
     remoteKeyboard(on: boolean): void

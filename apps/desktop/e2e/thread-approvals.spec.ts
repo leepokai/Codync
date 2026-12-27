@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, sandbox, workAgent } from './sandbox.ts'
+import { api, attach, jsonLines, sandbox, workAgent } from './sandbox.ts'
 
 // A task's thread works in its bot's Approvals as they are now, not as they were when it started
 // (docs/features/work.md, Approvals). The scripted agent host/tests/fixtures/work_agent.py, started with `modes`,
@@ -16,9 +16,7 @@ const work = async (page: Page, botId: string) => (await api<{ bot: { status: st
 
 /** The modes the agent switched the thread on task `title` to, as `mode:inTurn`. */
 function threadModes(botId: string, title: string) {
-  const lines = (file: string) => existsSync(join(workspace(botId), file))
-    ? readFileSync(join(workspace(botId), file), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
-    : []
+  const lines = (file: string) => jsonLines(join(workspace(botId), file))
   const session = lines('prompts.jsonl').find((p) => p.text.includes('<task_brief ') && p.text.includes(`"${title}"`))?.session
   if (!session) return []
   return lines('modes.jsonl').filter((m) => m.session === session).map((m) => `${m.mode}:${m.inTurn}`)

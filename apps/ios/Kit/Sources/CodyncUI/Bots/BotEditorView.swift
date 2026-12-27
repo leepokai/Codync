@@ -75,7 +75,7 @@ struct BotSettingsForm: View {
     var body: some View {
         Group {
             if scrolls {
-                ScrollView { sections.padding(20) }
+                ScrollView { sections.padding(Space.s20) }
                     .scrollDismissesKeyboard(.interactively)
             } else {
                 sections
@@ -101,59 +101,39 @@ struct BotSettingsForm: View {
         }
     }
 
-    private var modelPicker: some View {
-        AgentModelPicker(backend: draft.backend, loginProfile: draft.loginProfile, selection: $draft.model, options: $draft.modelOptions,
-                         fastMode: Binding(get: { draft.fastMode ?? false }, set: { on in
-                             withAnimation(Motion.reduced(Motion.fade, reduceMotion)) { draft.fastMode = on }
-                         }), bot: bot,
-                         agents: model.loginSeats(model.hello?.backends ?? [], on: draft.login)
-                             + [LoginSeat(login: AgentLogin(backend: "custom"), agent: L10n.tr("Custom command"))],
-                         onAgentChange: { draft.setAgent($0) },
-                         command: $draft.command,
-                         installHint: model.hello?.backends.first { $0.id == draft.backend && !$0.available }?.installHint,
-                         restLine: bot?.rest(of: draft.login).map { L10n.tr($0.line) }, mode: $draft.mode, botId: bot?.id,
-                         compaction: compaction)
+    /// The bot's own agent and its permissions.
+    private var ownAgent: some View {
+        AgentSettingsRows(step: $draft.step, bot: bot, onAgentChange: { draft.setAgent($0) },
+                          fast: Binding(get: { draft.fastMode ?? false }, set: { on in
+                              withAnimation(Motion.reduced(Motion.fade, reduceMotion)) { draft.fastMode = on }
+                          }), mode: $draft.mode, compaction: compaction, botSettings: bot == nil ? nil : $draft,
+                          command: $draft.command, fallbacks: draft.fallbacks ?? [], place: .agent)
     }
 
-    /// While the bot runs on a fallback: which, and Switch back.
-    @ViewBuilder private var fallbackBanner: some View {
-        if let bot, let step = bot.agentStep { FallbackBanner(bot: bot, step: step) }
-    }
-
-    /// Only from a host that has fallbacks (its bots say).
-    @ViewBuilder private var fallbackList: some View {
-        if draft.fallbacks != nil {
-            FallbackList(draft: $draft, bot: bot)
-            SwitchRow("Let the bot change its fallbacks", detail: "It can set this list itself, for example when you ask it to.",
-                      isOn: Binding(get: { draft.selfFallbacks ?? true }, set: { draft.selfFallbacks = $0 }))
-        }
-    }
-
-    /// Thread settings, from a host that has it: its threads' agent and fallbacks show once it's on, in its row (one
-    /// setting, no lines inside it).
+    /// Thread settings, from a host that has it: its threads' agent and their permissions show under the switch once it's
+    /// on, their fallbacks in a card of their own.
     @ViewBuilder private var threadSettings: some View {
         if draft.threadFallbacks != nil {
-            VStack(alignment: .leading, spacing: 16) {
+            CardSection("Threads", fold: "bot.threads") {
                 SwitchRow("Thread settings", detail: "Threads run on an agent, model and fallbacks of their own, apart from the chat's.",
                           isOn: Binding(get: { draft.threadAgent != nil }, set: { on in
                               withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
                                   draft.setThreadSettings(on, backends: model.hello?.backends ?? [], options: model.changesThreadOptions)
                               }
                           }))
-                if draft.threadAgent != nil {
+                if let agent = draft.threadAgent {
                     // Nothing is set once Thread settings is off.
-                    AgentStepRow(title: "Threads' agent",
-                                 agent: Binding(get: { draft.threadAgent ?? BotFallback(backend: "") },
-                                                set: { new in if draft.threadAgent != nil { draft.threadAgent = new } }),
-                                 bot: bot, onAgentChange: { draft.setThreadAgent($0) },
-                                 fastMode: threadOption(Binding(get: { draft.threadsFastMode }, set: { draft.threadFastMode = $0 })),
-                                 mode: threadOption(Binding(get: { draft.threadsMode }, set: { draft.threadMode = $0 })),
-                                 compaction: compaction.flatMap { _ in
-                                     threadOption(Binding(get: { draft.threadsCompaction ?? .off }, set: { draft.threadCompaction = $0 }))
-                                 })
-                    FallbackList(draft: $draft, bot: bot, threads: true)
+                    AgentSettingsRows(step: Binding(get: { draft.threadAgent ?? agent }, set: { new in if draft.threadAgent != nil { draft.threadAgent = new } }),
+                                      bot: bot, onAgentChange: { draft.setThreadAgent($0) },
+                                      fast: threadOption(Binding(get: { draft.threadsFastMode }, set: { draft.threadFastMode = $0 })),
+                                      mode: threadOption(Binding(get: { draft.threadsMode }, set: { draft.threadMode = $0 })),
+                                      compaction: compaction.flatMap { _ in
+                                          threadOption(Binding(get: { draft.threadsCompaction ?? .off }, set: { draft.threadCompaction = $0 }))
+                                      }, place: .threads)
+                        .transition(.opacity)
                 }
             }
+            if draft.threadAgent != nil { FallbackList(draft: $draft, bot: bot, threads: true).transition(.opacity) }
         }
     }
 
@@ -162,7 +142,7 @@ struct BotSettingsForm: View {
         model.changesThreadOptions ? binding : nil
     }
 
-    /// Only where the host summarizes this bot's chat (its bot says): in the agent picker's bottom row.
+    /// Only where the host summarizes this bot's chat (its bot says): in the model panel's bottom row.
     private var compaction: Binding<CompactionThreshold>? {
         guard bot?.compaction != nil, draft.compaction != nil else { return nil }
         return Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 })
@@ -183,14 +163,9 @@ struct BotSettingsForm: View {
                     },
                 ]
             } label: {
-                HStack(spacing: 6) {
-                    Text(draft.cwd.isEmpty ? L10n.tr("Own folder") : (draft.cwd as NSString).lastPathComponent).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
-                }
-                .foregroundStyle(Palette.text)
-                .outlinedPill()
+                MenuValueLabel(draft.cwd.isEmpty ? L10n.tr("Own folder") : (draft.cwd as NSString).lastPathComponent)
             }
-            .help(draft.cwd.isEmpty ? "A persistent workspace allocated for this bot" : draft.cwd)
+            .help(draft.cwd.isEmpty ? L10n.tr("A persistent workspace allocated for this bot") : draft.cwd)
         }
         // From a host that says, for any folder (one Codync made too).
         if let bot, bot.threadWorktrees != nil {
@@ -199,32 +174,30 @@ struct BotSettingsForm: View {
     }
 
     private var sections: some View {
-        VStack(alignment: .leading, spacing: 30) {
+        VStack(alignment: .leading, spacing: Space.s32) {
             CardSection("Instructions", fold: "bot.instructions") { instructions }
-            CardSection("Agent", fold: "bot.agent") {
-                fallbackBanner
-                modelPicker
-                fallbackList
-                threadSettings
-            }
-            .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot?.agentStep)
+            CardSection("Agent", fold: "bot.agent") { ownAgent }
+                .animation(Motion.reduced(Motion.layout, reduceMotion), value: bot?.agentStep)
+            // Only from a host that has fallbacks (its bots say).
+            if draft.fallbacks != nil { FallbackList(draft: $draft, bot: bot) }
+            threadSettings
 
             CardSection("Profile", fold: "bot.profile") {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Space.s12) {
                     Button {
                         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { pickingAvatar.toggle() }
                     } label: {
                         ValueRow("Avatar") {
                             CharacterAvatar(shape: draft.avatarShape, color: draft.avatarColor, size: 28, customIcon: draft.id.flatMap { model.icons["bot:\($0)"] })
-                                .padding(5)
-                                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .frame(width: 40, height: 40)
+                                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(40), style: .continuous))
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Edit Bot avatar")
+                    .accessibilityLabel(L10n.tr("Edit Bot avatar"))
                     if pickingAvatar {
-                        VStack(spacing: 16) {
+                        VStack(spacing: Space.s16) {
                             AvatarPicker(shape: $draft.avatarShape, color: $draft.avatarColor)
                             if let id = draft.id { CustomIconEditor(target: "bot:\(id)") }
                         }
@@ -232,10 +205,10 @@ struct BotSettingsForm: View {
                     }
                 }
                 Field("Name") {
-                    TextField("Name", text: $draft.name).fieldBox()
+                    TextField(L10n.tr("Name"), text: $draft.name).fieldBox()
                 }
                 if let bot, let creator = bot.createdBy {
-                    ValueRow("Created by", value: "\(model.bots[creator]?.name ?? "A bot") · \(Date(milliseconds: bot.createdAt).formatted(date: .abbreviated, time: .omitted))")
+                    ValueRow("Created by", value: "\(model.bots[creator]?.name ?? L10n.tr("A bot")) · \(AppFormat.date(Date(milliseconds: bot.createdAt)))")
                 }
             }
 
@@ -255,6 +228,8 @@ struct BotSettingsForm: View {
                               isOn: Binding(get: { worktrees }, set: { draft.threadWorktrees = $0 }))
                 }
             }
+
+            if let bot, let sandbox = bot.sandbox { BotSandboxSection(bot: bot, sandbox: sandbox) }
 
             BotLimits(draft: $draft, unlimitedThreads: model.hello?.unlimitedThreads == true,
                       mostThreads: model.hello?.maxThreadsLimit ?? Bot.olderMaxThreads)
@@ -276,13 +251,10 @@ struct BotSettingsForm: View {
                     }
                     .transition(.opacity)
                 }
-                if model.screen != nil, !inDetails {
-                    SwitchRow("Use the computer", detail: model.screen?.controlReady != true
-                        ? "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."
-                        : model.screen?.available == true
-                        ? "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
-                        : "Let this bot see the screen and use the mouse and keyboard.",
+                if let screen = model.screen, !inDetails {
+                    SwitchRow("Use the computer", detail: screen.computerUseNote,
                               isOn: Binding(get: { draft.computer ?? false }, set: { draft.computer = $0 }))
+                        .disabled(screen.computerUseImpossible && draft.computer != true)
                 }
                 // Only from a host that has it (its bots say).
                 if model.bots.values.contains(where: { $0.manageTeam != nil }) {
@@ -326,7 +298,6 @@ struct Field<Content: View>: View {
     let label: String
     var detail: String?
     @ViewBuilder let content: Content
-    @Environment(\.noteLines) private var noteLines
 
     init(_ label: String, detail: String? = nil, @ViewBuilder content: () -> Content) {
         self.label = label
@@ -335,12 +306,11 @@ struct Field<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr(label)).foregroundStyle(Palette.text)
                 if let detail {
                     Text(L10n.tr(detail)).font(.caption).foregroundStyle(Palette.secondary).lineSpacing(2)
-                        .lineLimit(noteLines)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -353,22 +323,24 @@ struct Field<Content: View>: View {
 struct SwitchRow: View {
     let title: String
     var detail: String?
+    /// How many lines the note takes, where it isn't the app's own: that one always shows whole.
+    var detailLines: Int?
     @Binding var isOn: Bool
-    @Environment(\.noteLines) private var noteLines
 
-    init(_ title: String, detail: String? = nil, isOn: Binding<Bool>) {
+    init(_ title: String, detail: String? = nil, detailLines: Int? = nil, isOn: Binding<Bool>) {
         self.title = title
         self.detail = detail
+        self.detailLines = detailLines
         _isOn = isOn
     }
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr(title)).foregroundStyle(Palette.text)
                 if let detail {
                     Text(L10n.tr(detail)).font(.caption).foregroundStyle(Palette.secondary).lineSpacing(2)
-                        .lineLimit(noteLines)
+                        .lineLimit(detailLines)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -391,14 +363,20 @@ private struct FieldBox: ViewModifier {
     func body(content: Content) -> some View {
         content
             .textFieldStyle(.plain)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
+            .padding(.horizontal, Space.s14)
+            .padding(.vertical, Space.s12)
             .background(fill ?? (cardStyle == .outlined ? Palette.surface : Palette.background),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     }
 }
 
 extension BotDraft {
+    /// The bot's own agent as a step of its chain. Setting it keeps the rest of the draft: another agent goes through `setAgent`.
+    var step: BotFallback {
+        get { BotFallback(backend: backend, loginProfile: loginProfile, model: model, modelOptions: modelOptions) }
+        set { (model, modelOptions) = (newValue.model, newValue.modelOptions) }
+    }
+
     /// A saved bot keeps a name; only a new one goes without (the host names it after its first conversations).
     var isValid: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty }
 

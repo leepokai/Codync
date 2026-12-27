@@ -30,7 +30,7 @@ public struct CodyncSwitch: ToggleStyle {
             Button {
                 withAnimation(Motion.reduced(Motion.hover, reduceMotion)) { configuration.isOn.toggle() }
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: Space.s12) {
                     configuration.label
                     Spacer(minLength: 0)
                     Capsule()
@@ -38,7 +38,7 @@ public struct CodyncSwitch: ToggleStyle {
                         .frame(width: 34, height: 20)
                         .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                             // Black and white: the knob takes the opposite ink of an on track.
-                            Circle().fill(configuration.isOn ? Palette.onAccent : .white).padding(2)
+                            Circle().fill(configuration.isOn ? Palette.onAccent : Palette.white).padding(Space.s2)
                         }
                 }
                 .contentShape(Rectangle())
@@ -67,7 +67,7 @@ public struct PrimaryButtonStyle: ButtonStyle {
 
 /// A quieter filled button next to a primary one.
 public struct SecondaryButtonStyle: ButtonStyle {
-    /// A small pill on one line, for a row that holds its buttons beside its text.
+    /// A small pill, for a row that holds its buttons beside its text (`WordsRow`).
     var compact = false
 
     public init(compact: Bool = false) { self.compact = compact }
@@ -87,10 +87,11 @@ private struct StyledButton: View {
     var body: some View {
         configuration.label
             .font(compact ? .footnote.weight(.medium) : .body.weight(.medium))
-            .lineLimit(compact ? 1 : nil)
+            // Words too long for the button go onto another line: what a button does is never cut short.
+            .multilineTextAlignment(.center)
             .foregroundStyle(foreground)
-            .padding(.horizontal, compact ? 12 : 18)
-            .padding(.vertical, compact ? 6 : 11)
+            .padding(.horizontal, compact ? Space.s12 : Space.s20)
+            .padding(.vertical, compact ? Space.s6 : Space.s12)
             .background(fill, in: Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? Motion.pressScale : 1)
@@ -110,78 +111,65 @@ public extension ButtonStyle where Self == SecondaryButtonStyle {
 
 // MARK: - Menus
 
-/// Picks one value: shows the current choice in a pill with a chevron, opens the system menu.
+/// Picks one value: shows the current choice in a pill with a chevron, opens the system menu. As wide as its value,
+/// which takes a second line rather than more than the width there is.
 public struct ChoicePicker<ID: Hashable>: View {
     @Binding var selection: ID
     let options: [(id: ID, label: String)]
-    var fill: Color
-    var fitsAvailableWidth: Bool
-    /// A full-width row on `surface`, with the chevron at the trailing edge. Step sheets use this.
-    var wide: Bool
-    /// A picture before each label, in the menu and on the pill (an agent's logo).
-    var image: ((ID) -> Image?)?
     /// A line under each option in the menu.
     var detail: ((ID) -> String)?
 
-    public init(selection: Binding<ID>, options: [(id: ID, label: String)], fill: Color = .clear, fitsAvailableWidth: Bool = false,
-                wide: Bool = false, image: ((ID) -> Image?)? = nil, detail: ((ID) -> String)? = nil) {
+    public init(selection: Binding<ID>, options: [(id: ID, label: String)], detail: ((ID) -> String)? = nil) {
         _selection = selection
         self.options = options
-        self.fill = fill
-        self.fitsAvailableWidth = fitsAvailableWidth
-        self.wide = wide
-        self.image = image
         self.detail = detail
     }
 
     public var body: some View {
         DropdownMenu {
             options.map { option in
-                MenuItem(option.label, image: image?(option.id), selected: option.id == selection,
+                MenuItem(option.label, selected: option.id == selection,
                          detail: detail.map { L10n.tr($0(option.id)) }) { selection = option.id }
             }
         } label: {
-            let row = HStack(spacing: 6) {
-                if let picture = image?(selection) {
-                    picture.resizable().scaledToFit().frame(width: 16, height: 16)
-                }
-                Text(L10n.tr(options.first { $0.id == selection }?.label ?? "Choose")).lineLimit(1)
-                if wide { Spacer(minLength: 12) }
+            HStack(spacing: Space.s6) {
+                Text(L10n.tr(options.first { $0.id == selection }?.label ?? "Choose")).lineLimit(2).multilineTextAlignment(.leading)
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
             }
             .font(.body)
             .foregroundStyle(Palette.text)
-            if wide {
-                row.padding(.horizontal, 16)
-                    .padding(.vertical, 16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            } else {
-                row.pill(fill: fill)
-                    .overlay {
-                        if fill == .clear { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.border) }
-                    }
-            }
+            .outlinedPill()
         }
-        .fixedSize(horizontal: !fitsAvailableWidth && !wide, vertical: true)
         .help(L10n.tr(options.first { $0.id == selection }?.label ?? "Choose"))
     }
 }
 
-/// Picks one of a few values side by side: the replacement for `.segmented`.
+/// Picks one of a few values side by side, or one under the other where a label's longest word has no room in its part:
+/// the replacement for `.segmented` (Android `SegmentedChoice`).
 public struct SegmentedChoice<ID: Hashable>: View {
     @Binding var selection: ID
     let options: [(id: ID, label: String)]
     @Namespace private var thumb
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
 
     public init(selection: Binding<ID>, options: [(id: ID, label: String)]) {
         _selection = selection
         self.options = options
     }
 
+    /// How wide the longest word of the labels is: a text tells no layout.
+    private var longestWord: CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
+        let size = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits).pointSize
+        let font = UIFont.systemFont(ofSize: size, weight: .medium)
+        return options.flatMap { L10n.tr($0.label).words }.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+    }
+
     public var body: some View {
-        HStack(spacing: 2) {
+        // Capsules, as long as a label takes one line.
+        let shape = RoundedRectangle(cornerRadius: Radius.xl - Space.s2, style: .continuous)
+        SegmentParts(least: longestWord + 2 * Space.s4) {
             ForEach(options, id: \.id) { option in
                 let on = option.id == selection
                 Button {
@@ -190,28 +178,70 @@ public struct SegmentedChoice<ID: Hashable>: View {
                     Text(L10n.tr(option.label))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(on ? Palette.text : Palette.secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, Space.s4)
+                        .padding(.vertical, Space.s8)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
                             if on {
-                                Capsule().fill(Palette.background).matchedGeometryEffect(id: "thumb", in: thumb)
+                                shape.fill(Palette.background).matchedGeometryEffect(id: "thumb", in: thumb)
                             }
                         }
-                        .contentShape(Capsule())
+                        .contentShape(shape)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(3)
-        .background(Palette.bubbleUser, in: Capsule())
+        .padding(Space.s2)
+        .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
     }
 }
 
-public extension EnvironmentValues {
-    /// How many lines a row's note shows; the details sheet keeps long ones (skill descriptions) to two.
-    @Entry var noteLines: Int? = nil
+/// `SegmentedChoice`'s labels in equal parts of the width, all as tall as the one that takes the most lines: beside one
+/// another, or one under the other where a part would be narrower than `least`.
+private struct SegmentParts: Layout {
+    let least: CGFloat
+    private let gap = Space.s2
+
+    private struct Plan {
+        let stacked: Bool
+        let part: CGSize
+
+        func origin(of index: Int, gap: CGFloat) -> CGPoint {
+            stacked ? CGPoint(x: 0, y: (part.height + gap) * CGFloat(index)) : CGPoint(x: (part.width + gap) * CGFloat(index), y: 0)
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let plan = plan(proposal.width, subviews)
+        let last = plan.origin(of: max(subviews.count - 1, 0), gap: gap)
+        return CGSize(width: last.x + plan.part.width, height: last.y + plan.part.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let plan = plan(bounds.width, subviews)
+        for (index, label) in subviews.enumerated() {
+            let origin = plan.origin(of: index, gap: gap)
+            label.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: ProposedViewSize(plan.part))
+        }
+    }
+
+    private func plan(_ width: CGFloat?, _ labels: Subviews) -> Plan {
+        let count = CGFloat(labels.count)
+        let share = width.map { ($0 - gap * (count - 1)) / count } ?? labels.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let stacked = share < least
+        let part = max(0, stacked ? width ?? share : share)
+        return Plan(stacked: stacked, part: CGSize(width: part, height: labels.map { $0.sizeThatFits(ProposedViewSize(width: part, height: nil)).height }.max() ?? 0))
+    }
+}
+
+private extension String {
+    var words: [String] {
+        var found: [String] = []
+        enumerateSubstrings(in: startIndex..., options: .byWords) { word, _, _, _ in word.map { found.append($0) } }
+        return found
+    }
 }
 
 /// Grok Bot's page tabs: plain labels, the chosen one on a light capsule.
@@ -237,7 +267,7 @@ public struct TabChoice<ID: Hashable>: View {
     }
 
     private func tabs(small: Bool) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Space.s2) {
             ForEach(options, id: \.id) { option in
                 let on = option.id == selection
                 Button {
@@ -247,8 +277,8 @@ public struct TabChoice<ID: Hashable>: View {
                         .font(small ? .footnote : .subheadline)
                         .foregroundStyle(on ? Palette.text : Palette.secondary)
                         .lineLimit(1)
-                        .padding(.horizontal, small ? 10 : 12)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, small ? Space.s10 : Space.s12)
+                        .padding(.vertical, Space.s6)
                         .background {
                             if on { Capsule().fill(Palette.bubbleAgent).matchedGeometryEffect(id: "pill", in: pill) }
                         }
@@ -265,24 +295,27 @@ public struct TabChoice<ID: Hashable>: View {
 public struct ChoiceList<ID: Hashable>: View {
     @Binding var selection: ID
     let options: [(id: ID, label: String, detail: String?)]
+    /// Those that can't be picked: their detail says why.
+    let disabled: Set<ID>
 
-    public init(selection: Binding<ID>, options: [(id: ID, label: String, detail: String?)]) {
+    public init(selection: Binding<ID>, options: [(id: ID, label: String, detail: String?)], disabled: Set<ID> = []) {
         _selection = selection
         self.options = options
+        self.disabled = disabled
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.s14) {
             ForEach(options, id: \.id) { option in
                 Button { selection = option.id } label: {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L10n.tr(option.label)).foregroundStyle(Palette.text)
+                    HStack(spacing: Space.s10) {
+                        VStack(alignment: .leading, spacing: Space.s2) {
+                            Text(L10n.tr(option.label)).foregroundStyle(Palette.text).opacity(disabled.contains(option.id) ? 0.4 : 1)
                             if let detail = option.detail, !detail.isEmpty {
                                 Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary)
                             }
                         }
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Space.s8)
                         Image(systemName: "checkmark")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Palette.text)
@@ -291,18 +324,18 @@ public struct ChoiceList<ID: Hashable>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(disabled.contains(option.id))
                 .accessibilityAddTraits(option.id == selection ? .isSelected : [])
             }
         }
     }
 }
 
-/// Label on the left, value on the right: the replacement for `LabeledContent`.
+/// Label on the left, value on the right, or under it where both don't fit: the replacement for `LabeledContent`.
 public struct ValueRow<Value: View>: View {
     let label: String
     let detail: String?
     let value: Value
-    @Environment(\.noteLines) private var noteLines
 
     public init(_ label: String, detail: String? = nil, @ViewBuilder value: () -> Value) {
         self.label = label
@@ -317,19 +350,16 @@ public struct ValueRow<Value: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(L10n.tr(label)).foregroundStyle(Palette.text)
-                if let detail {
-                    Text(L10n.tr(detail))
-                        .font(.caption)
-                        .foregroundStyle(Palette.secondary)
-                        .lineLimit(noteLines)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        WordsRow {
+            Text(L10n.tr(label)).foregroundStyle(Palette.text)
+            if let detail {
+                Text(L10n.tr(detail))
+                    .font(.caption)
+                    .foregroundStyle(Palette.secondary)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 12)
+        } beside: {
             value.foregroundStyle(Palette.secondary)
         }
     }
@@ -350,7 +380,7 @@ public struct SearchField: View {
     }
 
     public var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary)
             TextField(L10n.tr(prompt), text: $text).textFieldStyle(.plain).plainTextInput()
                 .focused($focused)
@@ -360,12 +390,12 @@ public struct SearchField: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.tertiary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
+                .accessibilityLabel(L10n.tr("Clear search"))
             }
         }
         .font(.body)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Space.s14)
+        .padding(.vertical, Space.s10)
         .background(Palette.bubbleAgent, in: Capsule())
     }
 }
@@ -384,13 +414,13 @@ public struct Disclosure<Label: View, Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             Button {
                 withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { isExpanded.toggle() }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s6) {
                     label
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Space.s8)
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Palette.secondary)
@@ -399,7 +429,7 @@ public struct Disclosure<Label: View, Content: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityValue(L10n.tr(isExpanded ? "Expanded" : "Collapsed"))
             if isExpanded { content }
         }
     }
@@ -411,15 +441,15 @@ struct ChipLabel<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Space.s4) {
             content
             Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.tertiary)
         }
         .font(.subheadline)
         .foregroundStyle(Palette.secondary)
         .lineLimit(1)
-        .padding(.horizontal, 8)
-        .frame(height: 34)
+        .padding(.horizontal, Space.s8)
+        .frame(minHeight: 34)
         .contentShape(Rectangle())
     }
 }
@@ -431,13 +461,13 @@ extension View {
     /// A value in an outlined pill, like ChatGPT's settings dropdowns (outline or fill, never both).
     func outlinedPill() -> some View {
         pill(fill: .clear)
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.border))
+            .overlay(RoundedRectangle(cornerRadius: Radius.s, style: .continuous).strokeBorder(Palette.border))
     }
 
     func pill(fill: Color = Palette.background) -> some View {
         padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.vertical, Space.s8)
+            .background(fill, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
     }
 
     /// Grok Bot's list cards (routines, the computer switch): an outline on the page, no fill. `dashed` for what
@@ -450,3 +480,23 @@ extension View {
     }
 }
 
+/// The value of a settings row whose menu isn't a plain choice (`ChoicePicker`), in the same outlined pill: `value` as it is.
+struct MenuValueLabel: View {
+    let value: String
+    var icon: String?
+
+    init(_ value: String, icon: String? = nil) {
+        self.value = value
+        self.icon = icon
+    }
+
+    var body: some View {
+        HStack(spacing: Space.s6) {
+            if let icon { Image(systemName: icon).font(.footnote) }
+            Text(verbatim: value).lineLimit(1)
+            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
+        }
+        .foregroundStyle(Palette.text)
+        .outlinedPill()
+    }
+}

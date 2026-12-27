@@ -71,6 +71,10 @@ public final class BotStore {
     public internal(set) var workflowReload = 0
     /// Bumped when an open run should reload. Run and step events do not reload a graph.
     public internal(set) var workflowRunReload = 0
+    /// Per bot, bumped when its other computers changed (`botComputers` event): its open Computer page asks again.
+    public internal(set) var botComputersReload: [String: Int] = [:]
+    /// The bots whose Sandbox change the host hasn't answered yet.
+    public internal(set) var sandboxSaving: Set<String> = []
     public internal(set) var deletedWorkflows: Set<String> = []
     /// The host's version and `minApp`, kept even when the rest of its `hello` can't be read.
     public internal(set) var hostVersion: HostVersion?
@@ -80,10 +84,27 @@ public final class BotStore {
     public internal(set) var hostUpdate: HostUpdate?
     /// Who runs it when it's a Codync Cloud computer, as the account lists it; nil for the user's own.
     public internal(set) var cloudHosting: CloudHosting?
-    public internal(set) var bots: [String: Bot] = [:]
-    public internal(set) var entries: [String: [Entry]] = [:]
+    /// This cloud computer has been behind this app for longer than its update takes (`watchCloudUpdate`): it stopped updating.
+    public internal(set) var cloudUpdateStalled = false
+    @ObservationIgnored var cloudUpdateWatch: Task<Void, Never>?
+    public internal(set) var bots: [String: Bot] = [:] { didSet { botsById.changed(to: bots) } }
+    public internal(set) var entries: [String: [Entry]] = [:] {
+        didSet {
+            chatRows.changed(to: entries)
+            chatEntries.changed(to: entries)
+            chatPages.changed(to: entries)
+        }
+    }
     /// Threads' transcripts as they come in, by thread id: never part of a chat, and gone with the thread.
-    public internal(set) var threadEntries: [String: [Entry]] = [:]
+    public internal(set) var threadEntries: [String: [Entry]] = [:] { didSet { transcripts.changed(to: threadEntries) } }
+    @ObservationIgnored private let botsById = ObservedByKey<Bot, Bot?> { $0 }
+    @ObservationIgnored private let chatRows = ObservedByKey<[Entry], [Entry]> { ($0 ?? []).filter { $0.isShown && $0.isChat } }
+    @ObservationIgnored private let chatEntries = ObservedByKey<[Entry], [Entry]> { ($0 ?? []).filter(\.isShown) }
+    /// Whether the computer can be asked for what came before: it needs an entry the computer numbered, a step's too.
+    @ObservationIgnored private let chatPages = ObservedByKey<[Entry], Bool> {
+        ($0 ?? []).contains { $0.isShown && $0.seq > 0 && $0.seq != Int64.max }
+    }
+    @ObservationIgnored private let transcripts = ObservedByKey<[Entry], [Entry]> { $0 ?? [] }
     /// Ended threads older than the bots' `work` carries, as far as the Threads list paged them (`BotStore+OlderThreads`).
     public internal(set) var olderThreads = OlderThreadList()
     /// Moved on when the older threads start over (a new `hello`, another keep choice): a page asked before is dropped.
@@ -235,6 +256,7 @@ public final class BotStore {
         composerDrafts = Self.chatDrafts(storage.composerDrafts[computer.id] ?? [:])
         restoreComposerFiles()
         loadCache()
+        watchCloudUpdate()
     }
 
     // MARK: derived
@@ -287,10 +309,17 @@ public final class BotStore {
     }
 
     /// A Codync Cloud computer older than this app's `minHost`: the cloud updates it on its own (this app's
-    /// `Codync-App` header asks for it), so it reads as updating, not as something for the user to do.
-    public var isCloudUpdating: Bool {
+    /// `Codync-App` header asks for it), so nobody has to update it.
+    public var awaitsCloudUpdate: Bool {
         if case .updateHost = mismatch { cloudHosting != nil } else { false }
     }
+
+    /// The cloud is moving this computer to the host this app needs, and that hasn't taken longer than it should: it
+    /// reads as updating, not as something for the user to do.
+    public var isCloudUpdating: Bool { awaitsCloudUpdate && !cloudUpdateStalled }
+
+    /// The cloud's update of this computer never landed: the card says so instead of spinning for good.
+    public var isCloudUpdateStalled: Bool { awaitsCloudUpdate && cloudUpdateStalled }
 
     /// A Codync Cloud computer that's asleep, or on its way up: a connection or a message wakes it, so it isn't offline.
     public var isAsleep: Bool {
@@ -339,6 +368,14 @@ public final class BotStore {
     /// "Make lead agent" (`setLead`) and the lead's Delete wait for a supported host.
     public var supportsLeadChoice: Bool { hostSupported }
 
+    /// The first host that goes without a lead on request (`removeLead`).
+    static let removeLeadHost = "2.66.0"
+
+    /// "Remove as lead agent" (`removeLead`) shows only on a host that has it.
+    public var supportsLeadRemoval: Bool {
+        hostSupported && hostVersion.map { !AppVersion.isBelow($0.version, Self.removeLeadHost) } ?? false
+    }
+
     /// A queued message is sent now (`steer`) or taken back (`unqueue`) on a supported host; before that it only shows.
     public var supportsQueueActions: Bool { hostSupported }
 
@@ -373,19 +410,23 @@ public final class BotStore {
         hello?.backends.first { $0.id == id }?.registry ?? id
     }
 
-    /// An agent as the Agent pickers list it.
-    func agentLabel(_ backend: Backend) -> String {
-        backend.available ? backend.name : "\(backend.name) (not installed)"
-    }
-
     /// `backends` as the Agent pickers list them, once per login (`Backend.loginSeats`).
     func loginSeats(_ backends: [Backend], on: AgentLogin, logins: (Backend) -> [String?]? = { _ in nil }) -> [LoginSeat] {
-        backends.flatMap { $0.loginSeats(label: agentLabel($0), on: on, logins: logins($0)) }
+        backends.flatMap { backend in
+            let label = backend.available ? backend.name : L10n.tr(backend.pickerName)
+            return backend.loginSeats(label: label, on: on, logins: logins(backend))
+        }
     }
 
-    /// The agents a chat's box can switch its bot to, once per login: the installed ones and the one in use (`readyLogins`).
+    /// `login` as the Agent pickers name it, listed or not.
+    func seat(of login: AgentLogin) -> LoginSeat {
+        loginSeats(hello?.backends.filter { $0.id == login.backend } ?? [], on: login) { _ in [login.loginProfile] }.first
+            ?? LoginSeat(login: login, agent: backendName(login.backend))
+    }
+
+    /// The agents a chat's box can switch its bot to, once per login: the installed ones and the one in use.
     public func readySeats(on: AgentLogin) -> [LoginSeat] {
-        loginSeats((hello?.backends ?? []).filter { $0.available || $0.id == on.backend }, on: on) { $0.readyLogins(on: on) }
+        loginSeats((hello?.backends ?? []).filter { $0.available || $0.id == on.backend }, on: on)
     }
 
     /// The bots hidden from the list, never the plain box; unsorted: `HiddenRoster.items` orders them.
@@ -393,30 +434,45 @@ public final class BotStore {
     /// The box of threads that run without a bot: a hidden bot of the host's own, listed only on the Threads tab.
     public var plainBox: Bot? { bots.values.first(where: \.plain) }
 
-    /// Everything in a bot's or group's chat this device has, oldest first (trace included).
-    /// A chat as the views read it. A message taken back (`unqueue`) stays only in `entries`, for `upsert`'s rev guard
-    /// against a late response.
-    public func chat(_ botId: String) -> [Entry] { (entries[botId] ?? []).filter { $0.data.removed != true } }
+    /// Everything in a bot's or group's chat this device has, oldest first (steps included).
+    /// A chat as the views read it (`Entry.isShown`). The rest stays only in `entries`, for `upsert`'s rev guard against
+    /// a late response.
+    /// Like `bot`, `messages` and `transcript`, it follows its own key alone (`ObservedByKey`), so it is read from the
+    /// storage: `entries` itself would tell the view of every chat.
+    public func chat(_ botId: String) -> [Entry] { chatEntries.read(botId, in: _entries) }
+
+    /// The chat's messages: `chat` without the steps between them, so a turn's steps don't draw them again.
+    func messages(_ botId: String) -> [Entry] { chatRows.read(botId, in: _entries) }
+
+    /// A thread's transcript as it came in so far.
+    func transcript(_ threadId: String) -> [Entry] { transcripts.read(threadId, in: _threadEntries) }
+
+    public func bot(_ id: String) -> Bot? { botsById.read(id, in: _bots) }
 
     /// Not while everything is fetched again (`refetchAll`): a page would sit below entries about to go.
     public func canLoadOlder(_ botId: String) -> Bool {
-        refetched == nil && !historyComplete.contains(botId) && chat(botId).contains { $0.seq > 0 && $0.seq != Int64.max }
+        refetched == nil && !historyComplete.contains(botId) && chatPages.read(botId, in: _entries)
     }
 
     /// A group's bots that still exist.
-    public func members(of group: Bot) -> [Bot] { group.members.compactMap { bots[$0] } }
+    public func members(of group: Bot) -> [Bot] { group.members.compactMap(bot) }
 
     /// The conversations between two bots: in no list, but their waiting cards still count.
     public var conversations: [Bot] { bots.values.filter(\.isConversation) }
 
     /// Display name of an entry's author; one that isn't this computer's is the other side of a conversation.
     public func authorName(_ id: String?) -> String {
-        id.flatMap { id in bots[id]?.name ?? conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name }
-            ?? "A deleted bot"
+        id.flatMap { id in bot(id)?.name ?? conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name }
+            ?? L10n.tr("A deleted bot")
     }
 
     /// The model list `login` offers as this computer gave it last.
     func models(for login: AgentLogin) -> AgentModels? { modelLists[Self.listed(login)] }
+
+    /// The model `pick` runs on, as its chip says it: its name and effort level, as the desktop's chip.
+    func chipName(_ pick: ThreadPick) -> String {
+        AgentModels.chipText(models(for: pick.login), model: pick.model.id, options: pick.model.options, default: L10n.tr("Default"))
+    }
 
     func keepModels(_ list: AgentModels, for login: AgentLogin) { modelLists[Self.listed(login)] = list }
 

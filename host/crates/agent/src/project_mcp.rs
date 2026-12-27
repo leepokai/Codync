@@ -74,7 +74,7 @@ pub enum ClaudeHome {
 }
 
 impl ClaudeHome {
-    fn settings(&self) -> PathBuf {
+    pub(crate) fn settings(&self) -> PathBuf {
         match self {
             Self::Default(home) => home.join(".claude/settings.json"),
             Self::ConfigDir(dir) => dir.join("settings.json"),

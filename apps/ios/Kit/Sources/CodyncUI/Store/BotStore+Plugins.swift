@@ -116,9 +116,7 @@ extension BotStore {
         return answer
     }
 
-    /// The agent list a reply carries replaces the one on screen. The reply is awaited before this is called:
-    /// `hello?.backends = try await …` tells the screens of the change as the request leaves, so they draw the old
-    /// list again and miss the new one.
+    /// The agent list a reply carries replaces the one on screen.
     private func showBackends(_ backends: [Backend]) {
         hello?.backends = backends
     }

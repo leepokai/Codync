@@ -2,8 +2,7 @@
 # why there's none, and Use the computer, which is there and no longer on Details. The phone must already be signed in
 # and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from
 # `welcome`; the flow makes its own bot there:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags computer-tab \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows computer-tab.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
   - computer-tab
@@ -43,12 +42,12 @@ onFlowComplete:
 - assertVisible: "Connected"
 - assertVisible: "Use the computer.*"
 # The host's own screen waits for a tap when it can show (nothing streams before); a sandbox host without Codync Screen
-# says how to set it up instead.
+# says how to set it up instead, and one without a desktop (CI) that there is no screen.
 - runFlow:
     when:
       notVisible: "Tap to see the screen"
     commands:
-      - assertVisible: ".*Permissions are set separately on each computer\\."
+      - assertVisible: ".*(Permissions are set separately on each computer|This computer has no screen)\\."
 - takeScreenshot: computer-tab
 - tapOn: "Details"
 - assertNotVisible: "Use the computer.*"

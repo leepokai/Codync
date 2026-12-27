@@ -2,15 +2,32 @@
 
 use crate::remote::{claim, managed, relay};
 use crate::{hub::Hub, market, screen, update, usage, voice};
-use codync_agent::registry;
+use codync_agent::{native::claude::launch_files, registry};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinSet;
 
-/// Starts the host's background work. Answers the tasks that run the computer's agent CLIs, for [`stop_agent_checks`].
-pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
+/// Starts the host's background work, the host listening on `bind`. Answers the tasks that run the computer's agent CLIs, for [`stop_agent_checks`].
+pub fn start(hub: &Arc<Hub>, bind: std::net::IpAddr) -> JoinSet<()> {
     // First: the lists of agents below (the lead bot's default one) wait for its first download.
-    tokio::spawn(registry::refresh_loop());
+    tokio::spawn(registry::refresh_loop({
+        let hub = hub.clone();
+        move |outcome| crate::analytics::agent_registry_missing(&hub, outcome)
+    }));
+    registry::report_installs({
+        let hub = hub.clone();
+        move |installed| crate::analytics::agent_build_installed(&hub, &installed)
+    });
+    if !hub.built_in_schedules() {
+        tracing::info!(
+            "a test's host: no check-in, dreaming or idle compaction on its own clock (CODYNC_BUILT_IN_SCHEDULES=on runs them)"
+        );
+    }
+    if !crate::test_host::users_mcp_servers() {
+        tracing::info!(
+            "a test's host: agents get Codync's MCP servers alone (CODYNC_USER_MCP_SERVERS=on adds the user's own)"
+        );
+    }
     tokio::spawn({
         let hub = hub.clone();
         async move {
@@ -20,6 +37,8 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
         }
     });
     tokio::spawn(remark_agent_skills(hub.clone()));
+    // What agents of a host that crashed left; each start of one looks again.
+    tokio::task::spawn_blocking(|| launch_files::sweep_all(&launch_files::root(&crate::service::data_dir())));
     tokio::spawn(crate::logging::rotate_loop(hub.clone()));
     tokio::spawn(crate::icons::cleanup_loop(hub.clone()));
     tokio::spawn(market::refresh_first_page());
@@ -39,13 +58,17 @@ pub fn start(hub: &Arc<Hub>) -> JoinSet<()> {
     tokio::spawn(update::automatic_loop(hub.clone()));
     tokio::spawn(update::release_watch());
     tokio::spawn(screen::serve_helpers(hub.clone()));
+    tokio::spawn(screen::watch_capabilities(hub.clone()));
     tokio::spawn(relay::run(hub.clone()));
     tokio::spawn(claim::run_ticket(hub.clone()));
     tokio::spawn(managed::sleep_loop(hub.clone()));
     tokio::spawn(managed::on_start(hub.clone()));
-    tokio::spawn(crate::remote::discovery::run(hub.clone()));
+    // One that listens on this computer alone has no address a phone could dial.
+    if !bind.is_loopback() {
+        tokio::spawn(crate::remote::discovery::run(hub.clone()));
+    }
     #[cfg(target_os = "linux")]
-    tokio::spawn(screen::supervise_linux_helper(hub.screen.clone()));
+    tokio::spawn(screen::supervise_linux_helper(hub.clone()));
     agent_checks
 }
 

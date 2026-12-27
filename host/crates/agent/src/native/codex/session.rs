@@ -3,13 +3,17 @@
 //! as requests.
 
 use super::Reader;
+use super::approval::{self, McpCalls};
+use super::commands::Commands;
 use super::config::{self, Config};
 use super::input;
 use super::question;
+use super::skills::{self, Skill};
 use crate::acp::{AUTH_REQUIRED, Acp, Incoming, Request};
 use crate::events::{Event, ToolCall, ToolContent, TurnEnd, TurnOutcome};
 use crate::native::serve::{Client, INTERNAL_ERROR, INVALID_PARAMS, RpcError};
 use crate::native::to_acp;
+use anyhow::Context;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -23,6 +27,9 @@ const CANCEL_CROSSING: Duration = Duration::from_secs(1);
 
 /// How often a running command's output goes to the client again (ACP resends the whole of it each time).
 const OUTPUT_EVERY: Duration = Duration::from_millis(250);
+
+/// How long Codex gets to say what it still runs, or to end one of those: the turn's answer waits for it.
+const COMMANDS_WAIT: Duration = Duration::from_secs(5);
 
 /// How the session's thread opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +58,11 @@ enum Ended {
 pub struct Session {
     /// The thread's id, which is the ACP session's.
     pub id: String,
+    cwd: String,
+    /// The skills Codex has on, listed as `/` commands.
+    skills: Mutex<Vec<Skill>>,
+    /// Held while the skills are listed again, so an older answer never replaces a newer one.
+    relisting: Mutex<()>,
     acp: Arc<Acp>,
     client: Arc<Client>,
     config: Mutex<Config>,
@@ -66,6 +78,10 @@ pub struct Session {
     totals: Mutex<Value>,
     /// Each running command's output so far, and when the client last got it.
     output: Mutex<HashMap<String, (String, Option<Instant>)>>,
+    /// The running MCP calls, which Codex's approvals of them go on.
+    mcp_calls: Mutex<McpCalls>,
+    /// The running commands, for a client that is told which of them its turns leave running.
+    commands: Option<Mutex<Commands>>,
     ended: AtomicBool,
 }
 
@@ -89,27 +105,39 @@ impl Changes {
 
 impl Session {
     /// Starts `bin app-server` in `params.cwd` and opens the thread; `history` gets the thread's past turns, as
-    /// `session/load` replays them.
+    /// `session/load` replays them. `tells` the client which commands its turns leave running.
     pub async fn start(
         client: Arc<Client>,
         bin: &Path,
         start: Start<'_>,
         params: &Value,
         history: bool,
+        tells: bool,
     ) -> Result<Arc<Self>, RpcError> {
         let cwd = params["cwd"].as_str().ok_or_else(|| RpcError::new(INVALID_PARAMS, "no cwd"))?;
         let command = format!("{} app-server", crate::shell::quote(&bin.to_string_lossy()));
         let (acp, inbox) = Acp::spawn(&command, cwd, &[])?;
         let opened = async {
             let info = json!({"name": "codync", "title": "Codync", "version": env!("CARGO_PKG_VERSION")});
-            acp.request("initialize", json!({"clientInfo": info})).await?;
+            let mut hello = json!({"clientInfo": info});
+            if tells {
+                // Codex lists what it runs only for a client that takes its experimental methods.
+                hello["capabilities"] = json!({"experimentalApi": true});
+            }
+            acp.request("initialize", hello).await?;
             acp.notify("initialized", json!({})).await?;
             let opened = acp.request(start.method(), thread_params(start, params, history)).await?;
-            let models = acp.request("model/list", json!({})).await.map(|m| m["data"].clone()).unwrap_or_default();
-            anyhow::Ok((opened, models))
+            let (models, skills) =
+                tokio::join!(acp.request("model/list", json!({})), acp.request("skills/list", json!({"cwds": [cwd]})));
+            // A Codex without `skills/list` goes on with `/compact` alone.
+            let skills = skills.unwrap_or_else(|e| {
+                tracing::warn!(target: "agent", error = format!("{e:#}"), "listing Codex's skills");
+                Value::Null
+            });
+            anyhow::Ok((opened, models.map(|m| m["data"].clone()).unwrap_or_default(), skills))
         }
         .await;
-        let (opened, models) = match opened {
+        let (opened, models, skills) = match opened {
             Ok(opened) => opened,
             Err(e) => {
                 acp.kill_nested().await;
@@ -119,6 +147,9 @@ impl Session {
         let id = opened["thread"]["id"].as_str().unwrap_or_default().to_owned();
         let session = Arc::new(Self {
             id,
+            cwd: cwd.to_owned(),
+            skills: Mutex::new(skills::from_list(&skills)),
+            relisting: Mutex::default(),
             acp,
             client,
             config: Mutex::new(Config::new(&opened, models.as_array().cloned().unwrap_or_default())),
@@ -129,6 +160,8 @@ impl Session {
             early_cancel: Mutex::default(),
             totals: Mutex::default(),
             output: Mutex::default(),
+            mcp_calls: Mutex::default(),
+            commands: tells.then(Mutex::default),
             ended: AtomicBool::new(false),
         });
         let mut reader = Reader::new();
@@ -142,9 +175,45 @@ impl Session {
 
     /// Sends the `/` commands, once the client has the session's answer.
     pub async fn announce(&self) {
-        self.send(json!({"sessionUpdate": "available_commands_update", "availableCommands": [
-            {"name": "compact", "description": "Summarize the conversation so far to free up context"}]}))
-            .await;
+        let commands = skills::commands(&self.skills.lock().await);
+        self.report(&commands).await;
+    }
+
+    /// Codex's skills changed on disk (`skills/changed`): the client gets the new list.
+    async fn relist_skills(&self) {
+        let _one_at_a_time = self.relisting.lock().await;
+        let listed = match self.acp.request("skills/list", json!({"cwds": [self.cwd], "forceReload": true})).await {
+            Ok(listed) => skills::from_list(&listed),
+            Err(e) => {
+                tracing::warn!(target: "agent", error = format!("{e:#}"), "listing Codex's changed skills");
+                return;
+            }
+        };
+        let changed = {
+            let mut skills = self.skills.lock().await;
+            let changed = *skills != listed;
+            *skills = listed;
+            changed
+        };
+        if changed {
+            self.announce().await;
+        }
+    }
+
+    /// `prompt` as Codex's input, with the skill it opens with.
+    async fn input(&self, prompt: &Value) -> Value {
+        let mut input = input::user_input(prompt);
+        if let (Some(items), Some(skill)) = (input.as_array_mut(), skills::picked(prompt, &self.skills.lock().await)) {
+            items.push(skill);
+        }
+        input
+    }
+
+    /// Tells the client `event`, where ACP has an update for it.
+    async fn report(&self, event: &Event) {
+        if let Some(update) = to_acp::update(event) {
+            self.send(update).await;
+        }
     }
 
     async fn send(&self, update: Value) {
@@ -168,9 +237,7 @@ impl Session {
                 for method in ["item/started", "item/completed"] {
                     let line = json!({"method": method, "params": {"threadId": self.id, "item": item}});
                     for event in reader.read(line).events {
-                        if let Some(update) = to_acp::update(&event) {
-                            self.send(update).await;
-                        }
+                        self.report(&event).await;
                     }
                 }
             }
@@ -180,7 +247,7 @@ impl Session {
     /// Runs one turn on `prompt` and answers as `session/prompt` does; `/compact` compacts the thread instead.
     pub async fn prompt(&self, prompt: &Value) -> Result<Value, RpcError> {
         if self.ended.load(Ordering::Acquire) {
-            return Err(RpcError::new(INTERNAL_ERROR, "The Codex session has ended"));
+            return Err(RpcError::new(INTERNAL_ERROR, "The Codex session has ended."));
         }
         if self.early_cancel.lock().await.take().is_some_and(|at| at.elapsed() < CANCEL_CROSSING) {
             return Ok(json!({"stopReason": "cancelled"}));
@@ -195,7 +262,7 @@ impl Session {
             self.acp.request("thread/compact/start", json!({"threadId": self.id})).await
         } else {
             let sent = std::mem::take(&mut *self.changed.lock().await);
-            let started = self.acp.request("turn/start", self.turn_params(prompt, &sent)).await;
+            let started = self.acp.request("turn/start", self.turn_params(&self.input(prompt).await, &sent)).await;
             if started.is_err() {
                 // Codex took none of it: the next turn sends it again, unless the client has changed it since.
                 self.changed.lock().await.keep_newer(sent);
@@ -214,6 +281,7 @@ impl Session {
         {
             self.end_stopped_commands(kept).await;
         }
+        self.report_left_running().await;
         match ended {
             Ok(Ended::Turn(end)) => {
                 let usage = turn_usage(&before, &*self.totals.lock().await);
@@ -225,13 +293,13 @@ impl Session {
                 })
             }
             Ok(Ended::Exited(why)) => Err(RpcError::new(INTERNAL_ERROR, format!("The Codex session has ended: {why}"))),
-            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Codex session has ended")),
+            Err(_) => Err(RpcError::new(INTERNAL_ERROR, "The Codex session has ended.")),
         }
     }
 
     /// `turn/start`'s params, with what the client `changed` since the last turn (Codex keeps it for later turns).
-    fn turn_params(&self, prompt: &Value, changed: &Changes) -> Value {
-        let mut params = json!({"threadId": self.id, "input": input::user_input(prompt)});
+    fn turn_params(&self, input: &Value, changed: &Changes) -> Value {
+        let mut params = json!({"threadId": self.id, "input": input});
         for (key, value) in changed.mode.as_ref().and_then(Value::as_object).into_iter().flatten() {
             params[key] = value.clone();
         }
@@ -268,7 +336,7 @@ impl Session {
     /// Adds `prompt` to the running turn (`turn/steer`); with none running it waits for a prompt.
     pub async fn steer(&self, prompt: &Value) -> Result<Value, RpcError> {
         let Some(turn) = self.turn.lock().await.clone() else { return Ok(json!({"outcome": "promptRequired"})) };
-        let params = json!({"threadId": self.id, "expectedTurnId": turn, "input": input::user_input(prompt)});
+        let params = json!({"threadId": self.id, "expectedTurnId": turn, "input": self.input(prompt).await});
         match self.acp.request("turn/steer", params).await {
             Ok(_) => Ok(json!({"outcome": "injected"})),
             Err(e) => {
@@ -320,6 +388,65 @@ impl Session {
         }
     }
 
+    /// Once a turn ended: tells the client which commands run on, for it to wait on and to keep this agent for. A
+    /// thread Codex doesn't answer about keeps none of the others' from it.
+    async fn report_left_running(&self) {
+        let Some(commands) = &self.commands else { return };
+        let threads = commands.lock().await.threads();
+        let asked = threads.iter().map(|thread| self.report_left_in(thread, commands));
+        for told in futures::future::join_all(asked).await {
+            if let Err(e) = told {
+                tracing::debug!(target: "agent", error = format!("{e:#}"), "asking Codex what its turn left running");
+            }
+        }
+    }
+
+    async fn report_left_in(&self, thread: &str, commands: &Mutex<Commands>) -> anyhow::Result<()> {
+        if self.cancelled.load(Ordering::Acquire) {
+            self.end_started(thread, commands).await?;
+        }
+        let listed = self.running_in(thread).await?;
+        // Held while they are told, so none's end reaches the client before its start.
+        let mut commands = commands.lock().await;
+        for task in commands.left(thread, listed.as_deref()) {
+            self.report(&Event::Task(task)).await;
+        }
+        Ok(())
+    }
+
+    /// Ends what a stopped turn started in `thread` and left running, as `end_stopped_commands` does where the client
+    /// isn't told of it.
+    async fn end_started(&self, thread: &str, commands: &Mutex<Commands>) -> anyhow::Result<()> {
+        let listed = self.running_in(thread).await?.unwrap_or_default();
+        let started = commands.lock().await.unheard(&listed);
+        let end = |process| self.terminals("terminate", json!({"threadId": thread, "processId": process}));
+        for ended in futures::future::join_all(started.into_iter().map(end)).await {
+            if let Err(e) = ended {
+                tracing::debug!(target: "agent", error = format!("{e:#}"), "ending a stopped turn's command");
+            }
+        }
+        Ok(())
+    }
+
+    /// What Codex still runs in `thread`; `None` when it refuses to say.
+    async fn running_in(&self, thread: &str) -> anyhow::Result<Option<Vec<Value>>> {
+        match self.terminals("list", json!({"threadId": thread})).await {
+            Ok(listed) => Ok(listed["data"].as_array().cloned()),
+            Err(e) if e.is::<crate::acp::RpcError>() => {
+                tracing::debug!(target: "agent", error = format!("{e:#}"), "Codex doesn't list what it runs");
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// One of Codex's `thread/backgroundTerminals/` methods.
+    async fn terminals(&self, method: &str, params: Value) -> anyhow::Result<Value> {
+        let method = format!("thread/backgroundTerminals/{method}");
+        let answer = tokio::time::timeout(COMMANDS_WAIT, self.acp.request(&method, params)).await;
+        answer.with_context(|| format!("no answer to {method}"))?
+    }
+
     pub async fn set_mode(&self, mode: &str) -> Result<(), RpcError> {
         let params = self.config.lock().await.switch(mode);
         let params = params.ok_or_else(|| RpcError::new(INVALID_PARAMS, format!("no mode {mode}")))?;
@@ -369,6 +496,10 @@ impl Session {
     async fn pump(self: Arc<Self>, mut reader: Reader, mut inbox: mpsc::UnboundedReceiver<Incoming>) {
         while let Some(incoming) = inbox.recv().await {
             match incoming {
+                Incoming::Notification { method, .. } if method == "skills/changed" => {
+                    let session = self.clone();
+                    tokio::spawn(async move { session.relist_skills().await });
+                }
                 Incoming::Notification { method, params } => {
                     if let Some(turn) = self.started(&method, &params).await {
                         // A cancel that came while the turn was starting stops it now.
@@ -383,6 +514,11 @@ impl Session {
                 Incoming::Update(_) => {}
                 Incoming::Closed { stderr_tail } => {
                     self.ended.store(true, Ordering::Release);
+                    if let Some(commands) = &self.commands {
+                        for task in commands.lock().await.lost() {
+                            self.report(&Event::Task(task)).await;
+                        }
+                    }
                     if let Some(waiting) = self.waiting.lock().await.take() {
                         let _ = waiting.send(Ended::Exited(stderr_tail));
                     }
@@ -403,6 +539,13 @@ impl Session {
         if line["method"] == "thread/tokenUsage/updated" {
             *self.totals.lock().await = line["params"]["tokenUsage"]["total"].clone();
         }
+        // Before any request after this line is asked: Codex starts an MCP call before asking to approve it.
+        self.mcp_calls.lock().await.saw(&line);
+        if let Some(commands) = &self.commands
+            && let Some(task) = commands.lock().await.saw(&line)
+        {
+            self.report(&Event::Task(task)).await;
+        }
         for event in reader.read(line).events {
             match event {
                 Event::TurnEnded(end) => {
@@ -420,9 +563,7 @@ impl Session {
                     {
                         self.output.lock().await.remove(&call.id);
                     }
-                    if let Some(update) = to_acp::update(&event) {
-                        self.send(update).await;
-                    }
+                    self.report(&event).await;
                 }
             }
         }
@@ -442,9 +583,7 @@ impl Session {
             text.clone()
         };
         let call = ToolCall { id, content: Some(vec![ToolContent::Text(text)]), ..ToolCall::default() };
-        if let Some(update) = to_acp::update(&Event::ToolUpdated(Box::new(call))) {
-            self.send(update).await;
-        }
+        self.report(&Event::ToolUpdated(Box::new(call))).await;
     }
 
     /// One of Codex's requests, answered from the client; anything unknown is left to answer itself.
@@ -484,29 +623,41 @@ impl Session {
                 raw.insert(key.to_owned(), params[key].clone());
             }
         }
-        self.ask_permission(&params["itemId"], kind, title.as_str().unwrap_or(kind), Value::Object(raw), true).await
+        let call = pending_call(&params["itemId"], kind, title.as_str().unwrap_or(kind), &Value::Object(raw));
+        self.ask_permission(call, true).await
     }
 
     /// Codex's approval of an MCP tool call (an empty form marked `codex_approval_kind: mcp_tool_call`) as
-    /// `session/request_permission`, its answer as Codex's elicitation reply: once, for the session where Codex offers
-    /// it, refused, or cancelled.
+    /// `session/request_permission` on the running call it is about (`McpCalls::claim`), its answer as Codex's
+    /// elicitation reply: once, for the session where Codex offers it, refused, or cancelled. One whose call can't be
+    /// told apart gets a card of its own, marked with why (`_meta.codync.unmatchedApproval`).
     async fn tool_approval(&self, params: &Value) -> Value {
-        static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let meta = &params["_meta"];
+        let (server, tool, arguments) = (&params["serverName"], &meta["tool_name"], &meta["tool_params"]);
         // Titled as other agents title an MCP call, so a plan thread's gate knows Codync's own tools.
-        let tool = meta["tool_name"].as_str().unwrap_or("a tool");
-        let title = format!("{tool} ({} MCP Server)", params["serverName"].as_str().unwrap_or("an"));
-        let id = format!("codex-mcp-approval-{}", ASKED.fetch_add(1, Ordering::Relaxed));
-        let raw = json!({"server": params["serverName"], "tool": meta["tool_name"], "arguments": meta["tool_params"],
-            "message": params["message"]});
-        let picked = self.ask_permission(&id.into(), "other", &title, raw, offers_session(meta)).await;
-        tool_approval_reply(picked.as_deref(), meta)
+        // interface-text-ok: the names of a tool and its server
+        let title = format!("{} ({} MCP Server)", tool.as_str().unwrap_or("a tool"), server.as_str().unwrap_or("an"));
+        // A request with no thread is the session's own.
+        let thread = params["threadId"].as_str().unwrap_or(&self.id);
+        let claimed = self.mcp_calls.lock().await.claim(thread, server, tool, arguments);
+        let raw = json!({"server": server, "tool": tool, "arguments": arguments, "message": params["message"]});
+        let call = match claimed {
+            Ok(id) => pending_call(&id.into(), "other", &title, &raw),
+            Err(why) => {
+                tracing::debug!(target: "agent", reason = why.as_str(), "no running MCP call for Codex's approval");
+                let id = format!("codex-mcp-approval-{}", uuid::Uuid::new_v4());
+                let mut call = pending_call(&id.into(), "other", &title, &raw);
+                call["_meta"] = json!({"codync": {"unmatchedApproval": why.as_str()}});
+                call
+            }
+        };
+        let picked = self.ask_permission(call, approval::offers_session(meta)).await;
+        approval::reply(picked.as_deref(), meta)
     }
 
-    /// Asks the client about one tool call, with "for this session" where `session` offers it: the option picked, `None`
+    /// Asks the client about `tool_call`, with "for this session" where `session` offers it: the option picked, `None`
     /// if cancelled.
-    async fn ask_permission(&self, id: &Value, kind: &str, title: &str, raw: Value, session: bool) -> Option<String> {
-        let tool_call = json!({"toolCallId": id, "title": title, "kind": kind, "status": "pending", "rawInput": raw});
+    async fn ask_permission(&self, tool_call: Value, session: bool) -> Option<String> {
         let option = |id: &str, name: &str, kind: &str| json!({"optionId": id, "name": name, "kind": kind});
         let mut options = vec![option("allow-once", "Yes", "allow_once")];
         if session {
@@ -528,7 +679,7 @@ impl Session {
         if params["mode"] != "form" || !params["requestedSchema"].is_object() {
             return json!({"action": "decline"});
         }
-        if is_tool_approval(params) {
+        if approval::is_tool_approval(params) {
             return self.tool_approval(params).await;
         }
         self.form(&params["message"], &params["requestedSchema"]).await
@@ -552,29 +703,9 @@ impl Session {
     }
 }
 
-/// Whether an MCP elicitation is Codex's own approval of a tool call: marked so, with nothing to fill in.
-fn is_tool_approval(params: &Value) -> bool {
-    params["_meta"]["codex_approval_kind"] == "mcp_tool_call"
-        && params["requestedSchema"]["properties"].as_object().is_none_or(Map::is_empty)
-}
-
-/// Whether Codex's MCP tool approval offers to remember the answer for the session (its `persist`).
-fn offers_session(meta: &Value) -> bool {
-    let persist = &meta["persist"];
-    persist == "session" || persist.as_array().is_some_and(|p| p.iter().any(|m| m == "session"))
-}
-
-/// Codex's reply to its MCP tool approval for the option picked: "for this session" only where its `persist` offers
-/// it (else once); a refusal declines, a cancelled card cancels.
-fn tool_approval_reply(picked: Option<&str>, meta: &Value) -> Value {
-    match picked {
-        Some("allow-always") if offers_session(meta) => {
-            json!({"action": "accept", "content": null, "_meta": {"persist": "session"}})
-        }
-        Some("allow-once" | "allow-always") => json!({"action": "accept", "content": null, "_meta": null}),
-        Some(_) => json!({"action": "decline", "content": null, "_meta": null}),
-        None => json!({"action": "cancel", "content": null, "_meta": null}),
-    }
+/// A permission request's `toolCall` for the call `id`, waiting on the answer.
+fn pending_call(id: &Value, kind: &str, title: &str, raw: &Value) -> Value {
+    json!({"toolCallId": id, "title": title, "kind": kind, "status": "pending", "rawInput": raw})
 }
 
 /// Codex's decision for the option picked: a refusal goes on with the turn, a cancelled card ends it.
@@ -592,9 +723,7 @@ fn decision(picked: Option<&str>) -> &'static str {
 /// gives it, and the client switches it to the mode it wants (`session/set_mode`).
 fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
     let mut config = codex_config();
-    for (name, server) in input::mcp_servers(&params["mcpServers"]) {
-        config.insert(format!("mcp_servers.{name}"), server);
-    }
+    add_servers(&mut config, &params["mcpServers"]);
     let mut out = json!({"cwd": params["cwd"], "config": config});
     // Inside the app's sandbox Codex runs none of its own (Seatbelt can't nest).
     if crate::footprint::outer_sandbox() && !config.contains_key("sandbox_mode") {
@@ -612,6 +741,16 @@ fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
         }
     }
     out
+}
+
+/// Adds Codync's MCP `servers` to the `config` overrides: in the `mcp_servers` table of a client that sent one, which
+/// would replace them otherwise (Codex applies the overrides in no set order).
+fn add_servers(config: &mut Map<String, Value>, servers: &Value) {
+    let servers = input::mcp_servers(servers);
+    match config.get_mut("mcp_servers").and_then(Value::as_object_mut) {
+        Some(table) => table.extend(servers),
+        None => config.extend(servers.into_iter().map(|(name, server)| (format!("mcp_servers.{name}"), server))),
+    }
 }
 
 /// The config the client gave this adapter in `CODEX_CONFIG` (a JSON object), as `config` overrides.
@@ -646,16 +785,19 @@ fn rpc_error(e: &anyhow::Error) -> RpcError {
     }
 }
 
-/// The tokens a turn used, from the thread's totals before it and after it, as ACP's `usage`.
+/// The tokens a turn used, from the thread's totals before it and after it, as ACP's `usage`. Codex counts what it
+/// read from and wrote to the cache within `inputTokens` (unverified for the writes by a run, as for the reads by its
+/// `TokenUsage` docs), so both come out of it.
 fn turn_usage(before: &Value, after: &Value) -> Option<Value> {
     if !after.is_object() {
         return None;
     }
     let used = |key: &str| after[key].as_u64().unwrap_or(0).saturating_sub(before[key].as_u64().unwrap_or(0));
-    let cached = used("cachedInputTokens");
+    let (cached, written) = (used("cachedInputTokens"), used("cacheWriteInputTokens"));
     Some(json!({
-        "inputTokens": used("inputTokens").saturating_sub(cached),
+        "inputTokens": used("inputTokens").saturating_sub(cached + written),
         "cachedReadTokens": cached,
+        "cachedWriteTokens": written,
         "outputTokens": used("outputTokens"),
         "thoughtTokens": used("reasoningOutputTokens"),
         "totalTokens": used("totalTokens"),
@@ -670,12 +812,12 @@ mod tests {
     fn a_turns_usage_is_what_the_threads_totals_grew_by() {
         let before = json!({"inputTokens": 100, "cachedInputTokens": 60, "outputTokens": 10,
             "reasoningOutputTokens": 4, "totalTokens": 110});
-        let after = json!({"inputTokens": 250, "cachedInputTokens": 160, "outputTokens": 30,
-            "reasoningOutputTokens": 9, "totalTokens": 280});
+        let after = json!({"inputTokens": 250, "cachedInputTokens": 160, "cacheWriteInputTokens": 30,
+            "outputTokens": 30, "reasoningOutputTokens": 9, "totalTokens": 280});
         assert_eq!(
             turn_usage(&before, &after),
-            Some(json!({"inputTokens": 50, "cachedReadTokens": 100, "outputTokens": 20, "thoughtTokens": 5,
-                "totalTokens": 170}))
+            Some(json!({"inputTokens": 20, "cachedReadTokens": 100, "cachedWriteTokens": 30, "outputTokens": 20,
+                "thoughtTokens": 5, "totalTokens": 170}))
         );
         assert_eq!(turn_usage(&Value::Null, &Value::Null), None);
     }
@@ -695,24 +837,14 @@ mod tests {
     }
 
     #[test]
-    fn codexs_mcp_tool_approval_is_a_permission_card_and_only_its_offered_session_grant_is_kept() {
-        let approval = json!({"mode": "form", "serverName": "chat", "message": "Allow save_plan?",
-            "requestedSchema": {"type": "object", "properties": {}},
-            "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_name": "save_plan", "persist": ["session", "always"]}});
-        assert!(is_tool_approval(&approval));
-        let mut form = approval.clone();
-        form["requestedSchema"]["properties"] = json!({"name": {"type": "string"}});
-        assert!(!is_tool_approval(&form), "a form with a field is the server's own question");
-        assert!(!is_tool_approval(&json!({"mode": "form", "requestedSchema": {"properties": {}}})));
-
-        let meta = &approval["_meta"];
-        assert_eq!(tool_approval_reply(Some("allow-once"), meta)["action"], "accept");
-        assert_eq!(tool_approval_reply(Some("allow-always"), meta)["_meta"], json!({"persist": "session"}));
-        assert_eq!(tool_approval_reply(Some("allow-always"), &json!({}))["_meta"], Value::Null, "not offered: once");
-        assert!(offers_session(meta) && offers_session(&json!({"persist": "session"})));
-        assert!(!offers_session(&json!({"persist": "always"})), "no card option it would quietly drop");
-        assert_eq!(tool_approval_reply(Some("reject"), meta)["action"], "decline");
-        assert_eq!(tool_approval_reply(None, meta)["action"], "cancel");
+    fn codyncs_servers_join_a_table_the_client_sent() {
+        let servers = json!([{"name": "chat", "command": "/bin/codync", "args": [], "env": []}]);
+        let mut config = Map::new();
+        config.insert("mcp_servers".into(), json!({"tracker": {"enabled": false}}));
+        add_servers(&mut config, &servers);
+        assert_eq!(config.len(), 1, "no key beside the table to be replaced by it: {config:?}");
+        assert_eq!(config["mcp_servers"]["tracker"], json!({"enabled": false}));
+        assert_eq!(config["mcp_servers"]["chat"]["command"], "/bin/codync");
     }
 
     #[test]

@@ -1,10 +1,78 @@
 <!--
-App Store "What's New" for the iPhone app. Write it in the change that bumps the version:
-a `## <version>` section with one `### <locale>` per App Store language (zh-Hant, en-US),
-listing what iPhone users notice, without emoji (the App Store rejects them; asc-submit.py drops
-any left). tools/asc-submit.py reads the released version's section;
-a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
+App Store "What's New" for the iPhone app. Only the release branch writes it, from the "What's New:
+iPhone" bullets in the merged pull requests' descriptions; a pull request into dev that changes a
+section fails (docs/guides/development.md#store-notes). A `## <version>` section has one
+`### <locale>` per App Store language (zh-Hant, en-US), listing what iPhone users notice, without
+emoji (the App Store rejects them; asc-submit.py drops any left), each under the App Store's 4000
+characters. Keep what they notice most and fold small fixes into the last line: a release pull
+request with a longer one fails (tools/store_release.py). tools/asc-submit.py reads the released
+version's section; a version without one gets the bullets as they are, else a generic "Bug fixes
+and improvements" line. Delete old sections.
 -->
+
+## 2.66.0
+### zh-Hant
+- Mac 和 Windows 電腦重新開機後，要先打開電腦上的 Codync，手機才連得到。想讓它自己啟動，請到電腦上 Codync 的「設定」打開「登入時開啟」。現在結束 Codync 也會停下那台電腦的 Bot，只關閉視窗則不會。
+- Bot 可以在你的其他電腦上工作：在 Bot 詳細資料的「電腦」頁打開同一網路裡的電腦，選好資料夾，再決定要給「檔案」、「Shell」或「使用電腦」。在那台電腦上按「允許」後生效；新 thread 也能選那台電腦上的資料夾。
+- Bot 設定新增「沙盒」（測試版，預設關閉）：Bot 只能改自己的資料夾、專案和你加的資料夾，看不到你的憑證；網路也能限制成允許清單。
+- 推送通知預設改成「重要」：Bot 回你、做完工作，以及需要你處理時才通知；thread 的回覆和例行任務留在 app 裡，不會通知。原本是「全部」的電腦也會變成「重要」；想收到每一則，請在「管理電腦」重新選「全部」。
+- Bot 之間、Bot 和 thread 之間的每次對話，在聊天裡收成一顆膠囊，寫明對方是誰、目前進度和帶回的結論；點開就到那一輪，每則訊息都標明是誰說的。只有真的失敗時才會變紅。
+- 群組裡 tag 好幾位，他們會同時回答，最後 tag 的那位讀完大家的看法再整理；沒 tag 時只有一位回答。
+- 點 thread 的標題，就能看到這份工作原本的說明，和之後加了什麼、誰說的。
+- 移除「完整對話」頁。想看 Bot 做了哪些步驟，請到「設定」的「對話」打開「顯示思考細節」，在它工作時點狀態那行；做完之後，只有終端機的 thread 頁還列得出步驟。
+- Bot 切換到其他 agent 時，聊天會顯示雙方名稱、切換原因和用量重置時間。模型按鈕也會寫出推理強度，例如「Opus · High」。
+- 「壓縮對話」新增「閒置時壓縮」（預設開）：你離開時先摘要長對話，讓下一則訊息更省用量；還在等背景工作的對話也會摘要，工作照常跑完。「閒置多久」和「對話多大」才壓縮可以自己選；設得太小時，會為那個對話自動調高並告訴你。
+- Bot 還在忙時也能回答選項卡：Claude、Codex 和 omp 馬上讀到，其他 agent 在這一輪結束後讀到，也可以按「立即送出」。
+- 等你決定的事更好找：Bot 在對話裡要你選擇時，選項卡也會出現在它的聊天，按哪一張都可以；thread 的選項卡會留在對話最下方，計畫問你的問題會列在「需要你」。
+- Codync Cloud 現在也能用你自己的 boxd 帳號建立雲端電腦。雲端電腦的 Bot 要取得你其他電腦的存取權前，會先提醒你並請你確認。
+- 核准卡片會列出完整的指令、檔案變更和參數；iPad 上的卡片也變寬了。回答過的請求收成一行，直接說做了什麼，相鄰的會合在一起，點開可看指令與錯誤。
+- Bot 的 Agent 和備用 agent 改成一列一個，點一下就能換模型、推理強度，或移除備用 agent。
+- 長按主助理可以取消它的主助理身分，讓電腦不設主助理。
+- 捲動聊天更順：圖片載入時訊息不再跳動。要選取部分文字，請長按訊息再點「選取文字」，程式碼和表格也能選。
+- 語音輸入時，訊息框變成一條顯示聲波的長列，可以取消、停止或直接送出。「在本機」聽寫和通話聽得更準，聲音不離開 iPhone；第一次用某個語言時會先下載語音模型。
+- 選單、通知、核准卡片、錯誤訊息和日期都會用你選的語言，不再夾雜英文。
+- 打開 Artifact 時，頁面會延伸到螢幕最底；訊息框收成右下角的按鈕，點一下就展開。
+- 「+」選單新增「相機」，直接拍照附加到訊息。
+- Bot 傳來的圖片可以從分享選單「儲存影像」，GIF 會保留動畫。
+- 沒送出的訊息點「再試一次」就重送；要刪除請長按。
+- 模型清單依 provider 分組，也能搜尋 provider。
+- agent 清單只列出有登入的 agent；要加入其他的，到「擴充套件」登入或加上 API key。
+- 例行任務的 agent 沒登入或沒安裝時，會暫停並只通知一次，恢復後自動繼續。Bot 的用量用完時，整理記憶、命名和 /side 會改由備用 agent 完成。
+- 「限制對話來回次數」取代原本對 Bot 來回和 thread 訊息的兩個限制。它預設關閉，之前開過的請重新打開。
+- 長名稱、大字體和小螢幕都排得好，按鈕和說明一定完整顯示；VoiceOver 可以從最新訊息往上捲動。
+- 修正長聊天、中日文輸入和背景儲存時的閃退，並改善終端機連線和 Linux 遠端螢幕的穩定性。
+- 修正 Windows 上用 npm 安裝的 Claude Code 無法啟動、Codex 的背景程式被關掉，以及 Kimi Code 的 /compact 沒有真的摘要。
+- 修正回覆剛結束時按「停止」會誤開通話、點訊息框空白處會誤開後面的連結，以及打開短聊天時畫面跳動。
+### en-US
+- After a Mac or Windows computer restarts, open Codync on it so your phone can reach it. Or turn on Open at login in its Settings. Quitting Codync now stops that computer's bots too; closing the window doesn't.
+- Bots can work on your other computers: on the Computer page of a bot's details, turn on a computer in the same network, pick its folders, then choose Files, Shell or Use the computer. It takes effect once someone taps Allow there.
+- A bot's settings have a Sandbox (Beta, off by default): the bot can change only its own folder, its projects and the folders you add, and can't see your credentials. Its network can be limited too.
+- Push notifications now default to Important: a bot's replies, finished work and anything that needs you. Thread replies and routines stay in the app. Computers set to All move to Important too; pick All again in Manage computers.
+- Each talk between bots, or a bot and a thread, is one capsule in the chat: who it is with, how it stands and what it brought back. Tap to open that round. It turns red only when something really failed.
+- Tag several bots in a group and they answer at the same time; the last one you tag sums up. Tag nobody and one answers.
+- Tap a thread's title to see what its work was given, what was added later and who said it.
+- The Full conversation page is gone. To follow a bot's steps, turn on Show thinking details in Settings, under Chat, then tap its status while it works.
+- When a bot switches to another agent, the chat names both, says why and shows when usage resets. The model button now includes the effort, such as Opus · High.
+- Summarize long chats gains Compact while idle (on by default): it summarizes a long chat while you're away, so your next message uses less.
+- Answer a choice card while the bot works: Claude, Codex and omp read it right away, other agents once the turn ends, or tap Send now.
+- When a bot needs your choice in a conversation, the card shows in its chat too; answer either one. A plan's question shows under Needs you.
+- Codync Cloud computers can run on your own boxd account. You're reminded before a cloud computer's bot gets access to another computer.
+- Approval cards show the whole command and file changes. Once answered, a request is one line that says what it did.
+- A bot's agent and fallbacks are one clear row each: tap one to change its model or effort, or to remove a fallback.
+- Chats scroll more smoothly and stay in place as pictures load. To select part of a message, hold it and tap Select Text.
+- Dictating turns the message box into one bar with your voice's waveform, to discard, stop or send. On device dictation and calls hear you better and keep your voice on the iPhone; a language's speech model downloads the first time.
+- Menus, notifications, approval cards, errors and dates follow the language you chose.
+- Camera in the + menu takes a photo and attaches it to your message.
+- Save a bot's picture with Save Image in the share sheet; GIFs stay animated.
+- Tap Try again to resend a message, or touch and hold to delete it.
+- Agent lists show only agents with a login.
+- Touch and hold your lead agent to remove the role.
+- A routine whose agent isn't signed in or installed pauses, tells you once and resumes by itself once the agent works.
+- Limit conversation rounds replaces the limits on bot rounds and thread messages. It starts off: turn it on again if you used them.
+- Long names, large text and small screens lay out cleanly, and VoiceOver scrolls up from the latest message.
+- Fixes crashes in long chats, when typing Chinese or Japanese and when saving in the background, and makes terminals and Linux remote screens more reliable.
+- Fixes Claude Code installed with npm not starting on Windows, Codex's background programs being closed there, and /compact on Kimi Code.
+- Fixes Stop starting a call as a reply ends, taps beside the message box opening a link behind it, and short chats jumping as they open.
 
 ## 2.64.3
 ### zh-Hant

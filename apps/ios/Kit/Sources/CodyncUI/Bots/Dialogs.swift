@@ -17,13 +17,13 @@ private struct DeleteBotConfirmation: ViewModifier {
 
     func body(content: Content) -> some View {
         content.confirmation(
-            "Delete \(bot?.name ?? "bot")?",
+            L10n.fill(L10n.tr("Delete {name}?"), ["name": bot?.name ?? ""]),
             isPresented: Binding(get: { bot != nil }, set: { if !$0 { bot = nil } }),
             message: bot?.isGroup == true ? "Its bots and their own chats stay." : "Files it changed on your computer stay as they are."
         ) {
             // Captured now: the dialog clears `bot` before running the action.
             let target = bot
-            return [DialogAction("Delete bot and its conversation", destructive: true) {
+            return [DialogAction(target?.isGroup == true ? "Delete group chat" : "Delete bot and its conversation", destructive: true) {
                 if let target { model.delete(target) }
                 onDeleted()
             }]

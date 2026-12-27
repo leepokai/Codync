@@ -1,7 +1,7 @@
 # Cloud assistants on the Network: addresses, mailboxes, one access model
 
-Status (2026-11-30): approved with the owner's answers below (Decisions); built in the rollout order A → B → C → D, one
-PR each into `dev`. **A, B and C are built and merged into `dev`** (#708, #703, #710), their deviations listed under each rollout item; **D (cleanup) waits on its gates** ([§10](#10-d-cleanup-not-started)). The owner decided that cloud assistants (ChatGPT, Claude on the web,
+Status (2026-11-30): approved (Decisions); built in the rollout order A → B → C → D, one
+PR each into `dev`. **A, B and C are built and merged into `dev`** (#708, #703, #710), their deviations listed under each rollout item; **D (cleanup) waits on its gates** ([§10](#10-d-cleanup-not-started)). Cloud assistants (ChatGPT, Claude on the web,
 Grok, any hosted MCP client on `mcp.codync.dev`) get a Network address and a mailbox, like coding agents' sessions
 already do. This page is phase 1: the design and the order to build it in. Read first: [cloud
 assistants](../features/cloud-assistants.md), [codync-network](../features/codync-network.md) (sections "Coding agents'
@@ -136,12 +136,12 @@ cloud flag and #649's three levels. The network rules are its rows for other com
   `cloud:` rows for that client **and** its row for the sending computer; the stricter wins (what package 4
   planned). The sending computer is a member, so its word for the client is as good as its word for any of its
   agents.
-- **Defaults** (no row), chosen so a new user's inbound rules just work (owner, 2026-11-29): `auto` wherever a
+- **Defaults** (no row), chosen so a new user's inbound rules just work (2026-11-29): `auto` wherever a
   sender can be held to it. `session:*` `auto`; a new token app `auto`; computers the network's default (`auto`);
   `cloud:*` `deny` while cloud assistants are off or the computer isn't in the account, and turning them on sets
   `cloud:* → * auto`. No default is ever `allow` for anything that can be held to a ceiling: `allow` exists only on a
   row the user set to it.
-- **Where `auto` can't hold**, the owner's answers:
+- **Where `auto` can't hold**:
   - **Letters into a session's mailbox** are delivered by default: a session can't be held to a ceiling, so its own
     agent settings govern what it does with a letter. The one exception where a level means "delivered" (session
     mailbox rows offer `deny` and delivered).
@@ -354,10 +354,10 @@ the first app version that has C, and write its line in compatibility.md (what a
   `docs/features/cloud-assistants.md`, `docs/features/mcp-access.md`, relay §7.9, compatibility.md, and the manual
   pages that mention the Cloud assistants switch.
 
-## Decisions (owner, 2026-11-29)
+## Decisions (2026-11-29)
 
 1. Defaults are `auto` wherever a sender can be held to it, for ease of use; no default and no migration is ever
-   `allow` for anything that can be ceilinged (owner, 2026-11-29, replacing the earlier "migrates to `allow`"). An
+   `allow` for anything that can be ceilinged (2026-11-29, replacing the earlier "migrates to `allow`"). An
    existing "Cloud assistants on" becomes `cloud:* → * auto`; sessions and new token apps default to `auto`; #649's
    `full` becomes `allow` only for an app the user explicitly set to Full. Where `auto` can't hold: letters into a
    session's mailbox are delivered by default, and a bot whose agent can't be held to `auto`
@@ -373,4 +373,4 @@ the first app version that has C, and write its line in compatibility.md (what a
 6. Renaming and forgetting assistants from phones: yes.
 7. Assistants' letters on disk for 30 days, 100 per computer: yes.
 8. Bots and sessions here may always write to `x@cloud`: not a setting, no rule, no UI, no migration. The access
-   table governs only what this computer can enforce as a receiver (owner, 2026-11-29).
+   table governs only what this computer can enforce as a receiver (2026-11-29).

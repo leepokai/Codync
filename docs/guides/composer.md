@@ -1,8 +1,20 @@
+---
+description: "Read before you change a message box, on any client: its row of buttons, keys, drafts, attachments or queued messages."
+---
+
 # Composer behavior and regression checks
 
 The Electron composer keeps the draft behavior previously fixed in `080b602`
 (per-conversation drafts) and `f0abd80` (Shift-Return). Drafts also survive restarting
 the client.
+
+## Contents
+
+- [Text and keyboard](#text-and-keyboard)
+- [Attachments](#attachments)
+- [Queued messages](#queued-messages)
+- [Draft lifetime](#draft-lifetime)
+- [Verification](#verification)
 
 ## Text and keyboard
 
@@ -16,15 +28,44 @@ the client.
   ([commands](../features/marketplace.md#commands)) that copies as its `/<name>`. Drawing a
   capsule replaces the element's children, which the browser's undo can't follow, so the
   field keeps its own undo and redo (`composer-history.ts`: ⌘Z / Ctrl+Z, ⇧⌘Z,
-  Ctrl+Shift+Z / Ctrl+Y and the Edit menu; letters typed in a row are one step).
+  Ctrl+Shift+Z / Ctrl+Y and the Edit menu; letters typed in a row are one step). Its
+  right-click menu, with the spelling suggestions, is the one of
+  [every desktop text field](../design/ui-conventions.md#text-fields-right-click-menu-desktop).
 - The call, send, stop and interrupt actions share one button. Its symbol and
   colors transition without replacing the button or losing keyboard focus.
+  On the phones Call is wider than the others, so a chat's box, a group's too, keeps
+  Call's room whichever shows: the microphone and its engine menu stay where they are
+  when a reply ends, and a tap meant for them never starts a call. That menu takes a tap
+  up to the end of the capsule it shares with the microphone. The boxes that never call
+  (a thread's, a new thread's, an artifact's) keep no such room, and the desktop's four
+  are one size.
+- **A press meant for Stop never starts a call.** The button turns into Call under the finger when a reply ends, so
+  Call takes a press only once it has been there for 500 ms, and only one that began on it: a press that began on Stop
+  does nothing when it is let go, however long it was held, also when it slid off the button and back. The same after Send and Interrupt, so the second tap of a
+  double tap on Send doesn't call either. An ignored press starts the 500 ms again, for taps in a row. A box that opens
+  with Call calls at once, and Send, Stop and Interrupt never wait. One guard per client: `call-guard.ts` on the
+  desktop, `CallGuard.swift`, `CallGuard.kt`. 500 ms is about what it takes to see the change (some 250 ms) and to hold
+  back a finger already moving (some 200 ms), longer than the gap in a double tap (Android's limit is 300 ms), and what
+  [Chromium](https://chromium.googlesource.com/chromium/src/+/main/ui/views/input_event_activation_protector.cc) (the
+  double-click time, 500 ms) and Firefox (`security.notification_enable_delay`) give a prompt that opens under the
+  pointer. The button is not greyed out or disabled meanwhile: a keyboard keeps its focus there and
+  VoiceOver or TalkBack reads "Call", not "dimmed". Their activation has no press to look at, so it counts from when it
+  acts. On the desktop a held Enter acts once. `call_press_ignored` counts what was held back
+  ([events](../reference/analytics-events.md)). The terminal UI has no calls.
+- Over an open artifact it is the same composer with a draft of its own, and it folds
+  into a button: Collapse, a sent message, Escape on the desktop and Back on Android fold it
+  ([the artifact viewer](../features/artifacts/viewer.md#message-button-and-box)).
 - Attachment rows, mention suggestions and the conversation inspector animate
   both opening and closing. Rapid toggles cancel pending reveal callbacks.
   Reduced Motion removes these transitions.
 - iOS keeps its native multiline field, keyboard and existing Motion animations.
   Programmatic draft replacements clear the previous `TextSelection` before changing
   the string; iOS 18 can otherwise trap while converting stale indices to UTF-16.
+  The field can still hand back a selection of an older, longer draft, in UTF-16
+  indices that pass a plain `<= endIndex` check and trap on CJK or emoji text (the
+  `/` list crash), so `ComposerText` reads the caret only after mapping it onto the
+  current text (`String.position(of:)`; `String.Index(_:within:)` traps here too).
+  Android's `TextFieldState` keeps Int offsets bounded by the text, so it has no such case.
   Keyboard edits bind directly to the local text and selection to preserve IME input.
   With a hardware keyboard (iPhone/iPad), Return inserts a newline at the cursor
   and ⌘↩ sends (send state only); on Android, Enter inserts a newline and
@@ -42,11 +83,16 @@ ImageIO creates display-sized thumbnails off the main actor; the desktop app
 back to the filename chip, as do non-image files. Multiple attachments scroll
 horizontally and remain removable individually.
 
+On the desktop ⌘V / Ctrl+V in the field attaches a copied image or file; text
+copied with it still goes into the field as plain text, marked as pasted, as
+on the phones (`pasteAction` in `views/chat/composer-files.ts`).
+
 On the iPhone a copied image goes in through the field's own Paste (its edit
 menu, ⌘V) or **Paste** in the + menu. To offer Paste, the composer only checks
 whether the clipboard holds an image (`hasImages`, and `changeCount` while the
 field edits: no content read, no paste notice); it never suggests the clipboard
-on its own and attaches nothing until the user pastes. Picking a photo or image file uses the same preview.
+on its own and attaches nothing until the user pastes. Picking a photo or image file, or taking one with + → Camera
+([the camera card](../features/file-attachments.md#the-camera-card)), uses the same preview.
 A draft containing only attachments shows Send, including when another reply is
 running (the message is queued).
 
@@ -64,14 +110,17 @@ While the bot works anywhere (its own chat, a room, a routine), the user's queue
 wait above the box, oldest first, one line each: the desktop's tray tucked under the composer's top edge
 (`views/chat/QueuedMessages.tsx`), the phones' card over the box (`Chat/QueuedMessages.swift`,
 `QueuedMessages.kt`), the terminal's band over its input (`view/queue.rs`). An idle bot takes the next message at once,
-so the chat keeps showing that one.
+so the chat keeps showing that one. An option pressed on a choice card that waits for the turn is in none of these lists
+(`isShown` on the desktop, iPhone and Android, `Entry::hidden` in the terminal): its card says that it waits and has its
+*Send now* ([choice cards](../features/chat-messages.md#choice-cards)).
 
 A long queue stays bounded, so the chat keeps its room. The desktop's tray stops at about four and a half rows and the
-phones' card at 190 pt/dp, and they scroll, staying where they are with the oldest row (next to go) in view, except
+phones' scrolling area at 190 pt/dp. When the rows overflow, a caption above them shows the total and a down arrow
+while more rows are below. At the end only the total remains. The oldest row (next to go) stays in view except
 that a message sent from that device scrolls to its new row. The terminal shows at most three rows and counts the rest.
 
 Each row has icon-only Edit (`pencil`), Send now (`arrow.turn.down.right`) and Remove (`trash`); the terminal has `S`
-(send the oldest now), `D` (take back the newest) and `Y` (edit the newest; `E` on a thread's page). On the terminal a host older than
+(send the oldest now, or with none the answer a choice card waits with), `D` (take back the newest) and `Y` (edit the newest; `E` on a thread's page). On the terminal a host older than
 2.39.0 has none of them, so the rows only show (the desktop, iPhone and Android, whose `minHost` is 2.58.1, only wait for the host's
 `hello`); one older than 2.59.1 has no Edit, on every client. Remove hides the message at once and
 brings it back if the host refuses. While Send now waits on the agent (the entry's `steering`), the desktop, iPhone
@@ -105,6 +154,13 @@ computer, independently of transcript caches. iOS uses its account-scoped
 SharedStore defaults with a separate map per computer. Start over and Delete account on iOS erase
 these values with the rest of the account data; signing out keeps them. Retired desktop/iOS stores cannot
 write late edits over a newly opened store.
+
+The iPhone's box (`Chat/Composer.swift`) owns its text, the store keeps a copy, and each follows the other. When the
+text changes, one watcher takes out a command that Backspace cut into and saves the box as it then is, in the same
+step; another puts a draft saved from elsewhere (a rewind's message, a recalled queued message) into the box. Never
+save the text the change came with: that is the command less its last letter (`/pd`), which the second watcher puts
+back into the box while the emptied box is saved in turn, and so on until SwiftUI stops them. Android has no such
+loop: `CommandEdits` (`MessageComposer.kt`) doesn't save the edit that took a command out, only the text it leaves.
 
 The terminal saves text under `CODYNC_HOME` (normally `~/.codync`), in a private,
 atomically replaced `tui-drafts-<URL hash>.json` file for each host endpoint.
@@ -140,6 +196,19 @@ retired stores, and send acknowledgements arriving after new text is entered.
 
 The desktop's `e2e/command-capsules.spec.ts` walks the `/` list mid-text, picking, stepping over
 and removing a capsule, undo, Shift-Return, sending and `/plan`'s capsule in the box and the bubble.
+On the iPhone, `ComposerCapsuleTests.swift` puts the real box in a window and presses Backspace twice after `/new `:
+the first takes the space, the second the whole command, out of the box and its saved draft. On both phones the
+`command-chip` Maestro flow picks a skill, erases it, picks it again and sends it with words after it.
+
+`ComposerRowTests.swift` on the iPhone and `ComposerRowTest.kt` on Android (instrumented) lay out the real box and change
+its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must
+keep no room for Call. Android's also taps the capsule's end, over a layer that takes taps as the chat behind the box
+does, and the menu must open.
+
+The guard's own tests move its clock (`call-guard.test.ts`, `CallGuardTests.swift`, `CallGuardTest.kt`). On the real box,
+`StopBecomesCallTest.kt` (Android, instrumented) and the desktop's `e2e/stop-becomes-call.spec.ts` hold the button down
+while the reply ends and let go on Call. On the iPhone the `stop-becomes-call` Maestro flow does, with a script on the
+computer that ends the reply while the finger is down.
 
 For a host-free visual check using the actual Electron renderer components:
 

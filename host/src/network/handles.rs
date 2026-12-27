@@ -6,13 +6,15 @@ use std::collections::HashMap;
 
 /// An address name's longest, in characters.
 pub const MAX_LEN: usize = 40;
+/// The longest with the number a taken name gets (`numbered`): a dash and at most 20 digits more.
+pub const MAX_NUMBERED: usize = MAX_LEN + 21;
 
 /// A bot or computer name as an address holds it: lowercase letters and digits (any script),
-/// `_`, and dashes for everything else.
+/// `_`, and dashes for everything else, a letter that draws as nothing included.
 pub fn handle(name: &str) -> String {
     let mut out = String::new();
     for c in name.trim().chars().flat_map(char::to_lowercase) {
-        if c.is_alphanumeric() || c == '_' {
+        if (c.is_alphanumeric() && !codync_network::is_unseen(c)) || c == '_' {
             out.push(c);
         } else if !out.is_empty() && !out.ends_with('-') {
             out.push('-');
@@ -31,6 +33,12 @@ pub fn numbered(base: &str, taken: usize, free: impl Fn(&str) -> bool) -> String
         .expect("a number is free")
 }
 
+/// The address name of the bot `id` called `name`: its name's, or the first numbered one no other bot or session was
+/// ever given (`given`: every name handed out so far, and to whom).
+pub fn name_of(id: &str, name: &str, given: &HashMap<String, String>) -> String {
+    numbered(&handle(name), given.len(), |h| given.get(h).is_none_or(|holder| holder == id))
+}
+
 /// Address names both ways, for the bots this computer offers.
 #[derive(Default)]
 pub struct Handles {
@@ -39,12 +47,12 @@ pub struct Handles {
 }
 
 impl Handles {
-    /// Names for `(bot id, bot name)`: its name's, or the first numbered one no other bot was ever
-    /// given. `given` (name → bot) holds every name handed out so far and takes the new ones.
+    /// Names for `(bot id, bot name)` ([`name_of`]). `given` (name → bot) holds every name handed out so far and
+    /// takes the new ones.
     pub fn of(bots: impl IntoIterator<Item = (String, String)>, given: &mut HashMap<String, String>) -> Self {
         let mut handles = Self::default();
         for (id, name) in bots {
-            let free = numbered(&handle(&name), given.len(), |h| given.get(h).is_none_or(|bot| *bot == id));
+            let free = name_of(&id, &name, given);
             given.insert(free.clone(), id.clone());
             handles.to_bot.insert(free.clone(), id.clone());
             handles.to_handle.insert(id, free);
@@ -71,6 +79,7 @@ mod tests {
         assert_eq!(handle("  Owen's bot!! "), "owen-s-bot");
         assert_eq!(handle("審查員"), "審查員");
         assert_eq!(handle("@/."), "bot");
+        assert_eq!(handle("coder\u{3164}"), "coder");
         assert_eq!(handle(&"x".repeat(60)).len(), MAX_LEN);
     }
 

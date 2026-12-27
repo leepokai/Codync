@@ -1,0 +1,42 @@
+{
+  "about": "Where git may hold images and videos, read by tools/media-check.mjs (pre-push, pre-commit, Repository lint, Tool tests) and tools/pr-validation.py. A pull request's screenshots are never committed: docs/guides/after-code-change.md#screenshots. `homes` are regular expressions, matched from the start of the path, valid in both JavaScript and Python.",
+  "extensions": ["png", "apng", "jpg", "jpeg", "gif", "webp", "avif", "heic", "heif", "bmp", "tif", "tiff", "ico", "icns", "psd", "pdf", "mp4", "m4v", "mov", "webm", "mkv", "avi"],
+  "maxBytes": 1000000,
+  "homes": [
+    { "path": "(.+/)?[^/]+\\.xcassets/", "holds": "Apple asset catalogs: app icons, agent and provider icons" },
+    { "path": "apps/.+/(resources|Resources|assets)/", "holds": "the desktop, iPhone and Android apps' own resources" },
+    { "path": "apps/android/.+/res/", "holds": "Android resources" },
+    { "path": "host/crates/[^/]+/assets/", "holds": "the published crates' icons and README figures" },
+    { "path": "host/tests/fixtures/", "holds": "files the host's tests read" },
+    { "path": "web/(public|app)/", "holds": "the website: its icons, pictures of the apps and the demo" },
+    { "path": "marketing/[^/]+/public/", "holds": "App Store and Google Play artwork" },
+    { "path": "docs/images/", "holds": "README, docs and release note figures" },
+    { "path": "docs/design/", "holds": "reference pictures the designs follow" }
+  ],
+  "frozen": [
+    "docs/reviews/translation-notices-2026-11-03/android-chat.png",
+    "docs/reviews/translation-notices-2026-11-03/android-trace.png",
+    "docs/reviews/translation-notices-2026-11-03/desktop-chat.png",
+    "docs/reviews/translation-notices-2026-11-03/desktop-trace.png",
+    "docs/reviews/translation-notices-2026-11-03/ios-chat.png",
+    "docs/reviews/translation-notices-2026-11-03/ios-trace.png",
+    "docs/reviews/translation-pt-br-2026-11-03/android.png",
+    "docs/reviews/translation-pt-br-2026-11-03/ios.png",
+    "docs/reviews/translation-ru-2026-11-03/android.png",
+    "docs/reviews/translation-ru-2026-11-03/desktop.png",
+    "docs/reviews/translation-ru-2026-11-03/ios.png",
+    "docs/screenshots/android-account.png",
+    "docs/screenshots/android-roster.png",
+    "docs/screenshots/desktop-macos.png",
+    "docs/screenshots/launch-film.jpg",
+    "docs/screenshots/mcp-access/android-mcp-access.png",
+    "docs/screenshots/mcp-access/android-revoke.png",
+    "docs/screenshots/mcp-access/desktop-mcp-access.png",
+    "docs/screenshots/mcp-access/desktop-revoke.png",
+    "docs/screenshots/mcp-access/desktop-thread-started-by.png",
+    "docs/screenshots/mcp-access/desktop-token-redacted.png",
+    "docs/screenshots/mcp-access/iphone-mcp-access.png",
+    "docs/screenshots/mcp-access/iphone-revoke.png",
+    "docs/screenshots/mcp-access/tui-mcp-access.png"
+  ]
+}

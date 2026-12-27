@@ -9,6 +9,7 @@ import { DropdownMenu } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import type { MenuItem } from '../../components/Menu'
 import { Text } from '../../components/Text'
+import { cacheSwitches } from '../../lib/compaction-options'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { useAgentModels, type AgentModelsState } from '../bots/agent-models'
@@ -18,14 +19,15 @@ import { ModelPicker, type PickerStatus } from '../bots/ModelPicker'
 import { initials, readySeats } from '../bots/seats'
 import { useLoginName } from '../bots/use-login-name'
 
-/** One thing a conversation runs on, as a quiet chip that opens its choices. */
-export function Option({ title, items, leading, label, disabled = false, strong = false, search }: { title: string; items: () => MenuItem[]; leading: ReactNode; label: string; disabled?: boolean; strong?: boolean; search?: string }) {
+/** One thing a conversation runs on, as a quiet chip that opens its choices. The app's own word for one (`own`) keeps its
+ * room beside names. */
+export function Option({ title, items, leading, label, own = false, disabled = false, strong = false, search }: { title: string; items: () => MenuItem[]; leading: ReactNode; label: string; own?: boolean; disabled?: boolean; strong?: boolean; search?: string }) {
   const tr = useTr()
   return (
     <DropdownMenu items={items} title={tr(title)} className="thread-option" disabled={disabled} search={search}>
       {leading}
-      <Text size="caption" tone={strong ? 'text' : 'secondary'} truncate>{label}</Text>
-      {disabled ? null : <Icon name="chevron.down" size={8} color="var(--tertiary)" />}
+      <Text size="caption" tone={strong ? 'text' : 'secondary'} truncate={own ? 'whole' : 'first'}>{label}</Text>
+      {disabled ? null : <Icon name="chevron.down" size={8} color="var(--tertiary)" className="thread-option-more" />}
     </DropdownMenu>
   )
 }
@@ -45,7 +47,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
   const own = useAgentModels(bot.backend, bot.loginProfile, bot.id)
   const running = useAgentModels(run.login.backend, run.login.loginProfile ?? null)
   const save = (change: Partial<ReturnType<typeof draftOf>>) => void store.save(normalized({ ...draftOf(bot), ...change }, bot)).catch((e: unknown) => store.setError(String(e)))
-  const ways = useModeMenu(bot.mode, own, (mode) => save({ mode }))
+  const ways = useModeMenu(bot.runningMode ?? bot.mode, run.fallback ? running : own, (mode) => save({ mode }))
   const choose = (login: Login, model: ModelPick) => {
     if (picks) void store.setChatModel(bot.id, login, model)
     else if (sameLogin(login, bot)) save({ model: model.id, modelOptions: model.options })
@@ -58,6 +60,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
     pick: (b, loginProfile) => choose({ backend: b.id, loginProfile }, b.id === run.login.backend ? run.model : DEFAULT_MODEL),
   })
   const state = picks ? chatFallback(bot, now) : null
+  const switches = cacheSwitches(bot, save, store.backendName(bot.backend))
   return (
     <ModelPicker
       backend={run.login.backend}
@@ -66,9 +69,9 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
       set={(m) => choose(run.login, m)}
       fast={(own.catalog?.fastMode || bot.fastMode) ? { on: bot.fastMode, set: (on) => save({ fastMode: on }) } : null}
       modes={ways}
-      compaction={bot.compaction !== null ? {
+      compaction={bot.compaction !== null || switches.warm ? {
         selection: bot.compaction, sizes: bot.compactionTokens, own: bot.agentCompactSize,
-        pick: (compaction) => save({ compaction }),
+        pick: (compaction) => save({ compaction }), ...switches,
       } : null}
       locked={run.fallback ? tr("The bot's own settings, which its fallbacks follow. Change them in Settings.") : null}
       status={state && fallbackStatus(state, store.hello?.backends ?? [], name, now, tr, () => store.switchBack(bot.id))}
@@ -86,7 +89,7 @@ export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: 
   return (
     <span className="thread-option static" title={tr('Agent')}>
       <AgentIcon registry={store.agentRegistry(agent)} size={14} />
-      <Text size="caption" truncate>{store.backendName(agent)}</Text>
+      <Text size="caption" truncate="first">{store.backendName(agent)}</Text>
     </span>
   )
 }

@@ -6,4 +6,12 @@ doc-valid-idents = ["SQLite", "OpenCode", "JSON-RPC", "ChatGPT", ".."]
 # A poisoned std mutex still holds good data: one panicking bot must not take the daemon down.
 disallowed-methods = [
     { path = "std::sync::Mutex::lock", reason = "use LockExt::locked(), which recovers a poisoned lock" },
+    # The terminal UI: a text written past src/tui/view/buffer.rs is cut without a "…", and no test measures it.
+    { path = "ratatui::buffer::Buffer::set_line", reason = "use put_line, put_lines or scroll_lines" },
+    { path = "ratatui::buffer::Buffer::set_span", reason = "use put or put_line" },
+    { path = "ratatui::buffer::Buffer::set_string", reason = "use put, rput or put_text" },
+    { path = "ratatui::buffer::Buffer::set_stringn", reason = "use put, rput or put_text" },
+]
+disallowed-types = [
+    { path = "ratatui::widgets::Paragraph", reason = "use put_text, put_lines or scroll_lines (src/tui/view/buffer.rs)" },
 ]

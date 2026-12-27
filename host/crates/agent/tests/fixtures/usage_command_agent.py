@@ -5,6 +5,8 @@ import json, os, sys
 
 log = os.environ["USAGE_AGENT_LOG"]
 command = os.environ["USAGE_AGENT_COMMAND"]
+# Signed out: sessions and Grok's billing are refused with ACP's sign-in error.
+signed_out = os.environ.get("USAGE_AGENT_SIGNED_OUT") == "1"
 
 
 def send(message):
@@ -20,6 +22,11 @@ def answer(request, result):
     send({"jsonrpc": "2.0", "id": request["id"], "result": result})
 
 
+def refuse(request):
+    error = {"code": -32000, "message": "Authentication required"}
+    send({"jsonrpc": "2.0", "id": request["id"], "error": error})
+
+
 def advertise(session):
     update(session, {"sessionUpdate": "available_commands_update", "availableCommands": [{"name": command}]})
 
@@ -33,6 +40,8 @@ for line in sys.stdin:
         calls.write(method + "\n")
     if method == "initialize":
         answer(request, {"protocolVersion": 1, "agentCapabilities": {"sessionCapabilities": {"resume": {}}}})
+    elif signed_out and method in ("session/new", "x.ai/billing", "_x.ai/billing"):
+        refuse(request)
     elif method == "x.ai/billing":
         period = {"type": "USAGE_PERIOD_TYPE_WEEKLY"}
         answer(request, {"config": {"creditUsagePercent": 42.5, "currentPeriod": period}})

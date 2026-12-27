@@ -234,6 +234,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var cutIn: Bool
     public var createdAt: Int64
     public var startedAt: Int64?
+    /// Since when it does what `activity` says (its turn's start, or its background work's), the working line's clock:
+    /// not `startedAt`, which counts the task's whole time (#1592). Nil while nothing runs, and from an older host.
+    public var activeSince: Int64?
     public var endedAt: Int64?
     /// What its thread reported, or why it could not finish; empty until it ended.
     public var result: String
@@ -249,6 +252,10 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var folder: String?
     /// `folder` is the one Codync made for a thread without a bot, which reads "Own folder". False from an older host.
     public var ownFolder: Bool
+    /// How often something was said about it since it was handed out: its words (`taskWords`) are read again as it grows.
+    public var later: Int
+    /// A folder on another computer its thread works in; nil for one here, and from an older host.
+    public var remote: RemoteFolder?
     /// It takes one of the bot's seats, as the host says (a thread the user started takes none); nil from an
     /// older host, where every live task takes one (`takesSeat`).
     public var seat: Bool?
@@ -392,18 +399,20 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// The card in its bot's chat it waits on, as its host says; nil when none does, and from an older host.
     public var card: Card?
 
-    /// Where its thread works on the computer: its folder, else its worktree's; nil when the host names neither.
-    public var wherePath: String? { [folder, worktree?.path].compactMap(\.self).first { !$0.isEmpty } }
+    /// Where its thread works: on another computer `computer:/path`, else its folder here, else its worktree's; nil
+    /// when the host names none.
+    public var wherePath: String? { [remote?.named, folder, worktree?.path].compactMap(\.self).first { !$0.isEmpty } }
 
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
-                cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
-                source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
+                cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, activeSince: Int64? = nil, endedAt: Int64? = nil, result: String = "",
+                source: Source? = nil, worktree: Worktree? = nil, talk: Bool = false, talkFiles: Bool = false, folder: String? = nil, ownFolder: Bool = false, later: Int = 0, seat: Bool? = nil, agent: String? = nil, runsOn: String? = nil,
                 startedBy: StartedBy? = nil, group: FromGroup? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
                 permissions: Permissions? = nil, fastMode: Bool = false, compaction: CompactionThreshold? = nil, fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
                 planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil,
-                hold: String? = nil, startCard: Bool = false, planOpen: Bool = false, card: Card? = nil) {
+                hold: String? = nil, startCard: Bool = false, planOpen: Bool = false, card: Card? = nil, remote: RemoteFolder? = nil) {
         self.id = id
+        self.remote = remote
         self.title = title
         self.status = status
         self.activity = activity
@@ -412,6 +421,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.cutIn = cutIn
         self.createdAt = createdAt
         self.startedAt = startedAt
+        self.activeSince = activeSince
         self.endedAt = endedAt
         self.result = result
         self.source = source
@@ -420,6 +430,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         self.talkFiles = talkFiles
         self.folder = folder
         self.ownFolder = ownFolder
+        self.later = later
         self.seat = seat
         self.agent = agent
         self.runsOn = runsOn
@@ -462,6 +473,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         cutIn = (try? c.decodeIfPresent(Bool.self, forKey: .cutIn)) ?? false
         createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? 0
         startedAt = try? c.decodeIfPresent(Int64.self, forKey: .startedAt)
+        activeSince = try? c.decodeIfPresent(Int64.self, forKey: .activeSince)
         endedAt = try? c.decodeIfPresent(Int64.self, forKey: .endedAt)
         result = (try? c.decodeIfPresent(String.self, forKey: .result)) ?? ""
         source = try? c.decodeIfPresent(Source.self, forKey: .source)
@@ -470,6 +482,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         talkFiles = (try? c.decodeIfPresent(Bool.self, forKey: .talkFiles)) ?? false
         folder = try? c.decodeIfPresent(String.self, forKey: .folder)
         ownFolder = (try? c.decodeIfPresent(Bool.self, forKey: .ownFolder)) ?? false
+        later = (try? c.decodeIfPresent(Int.self, forKey: .later)) ?? 0
+        remote = (try? c.decodeIfPresent(RemoteFolder.self, forKey: .remote)) ?? nil
         seat = try? c.decodeIfPresent(Bool.self, forKey: .seat)
         agent = try? c.decodeIfPresent(String.self, forKey: .agent)
         runsOn = (try? c.decodeIfPresent(String.self, forKey: .runsOn)).flatMap { $0.isEmpty ? nil : $0 }
@@ -506,17 +520,26 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// The capsule over its thread's composer while its agent runs work in the background: what the one piece does,
-    /// or the names of several, since the oldest began. Nil while nothing runs there.
-    public var backgroundLabel: (text: String, since: Int64)? {
+    /// or the names of several, since the oldest began. Nil while nothing runs there. Work its agent gives no name has
+    /// the host's words for one.
+    public func backgroundLabel(_ tr: (String) -> String = { L10n.tr($0) }) -> (text: String, since: Int64)? {
         guard let first = background.first else { return nil }
         let text = background.count == 1
-            ? [first.name, first.activity].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
-            : background.map(\.name).joined(separator: ", ")
+            // interface-text-ok: the activity is the agent's own words
+            ? [tr(first.name), first.activity ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            : background.map { tr($0.name) }.joined(separator: ", ")
         return (text, first.startedAt)
     }
 
-    /// The user may rename it: any thread, a routine's run too; not another bot's request, whose owner named it.
-    public var canRename: Bool { source?.kind != .request }
+    /// The user may rename it: any thread but another bot's request, whose owner named it. A routine's run only where
+    /// the host's routine runs take messages (`routineRunsTalk`): an older host refuses to rename one.
+    public func canRename(routineRunsTalk: Bool) -> Bool {
+        switch source?.kind {
+        case .routine: routineRunsTalk
+        case .request: false
+        case nil: true
+        }
+    }
 
     /// It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card.
     public var asksInChat: Bool { status == .needsYou && wait?.kind != .limitReset }
@@ -604,7 +627,7 @@ public extension WorkTask {
     /// How an ended task ended: what it reported, else the status in words.
     func endLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
         if planOpen { return tr(Self.planOpenLine) }
-        return status == .done || result.isEmpty ? tr(status.word) : result
+        return tr(status == .done || result.isEmpty ? status.word : result)
     }
 
     /// A task's second line: why it waits, what its thread does, or how it ended.

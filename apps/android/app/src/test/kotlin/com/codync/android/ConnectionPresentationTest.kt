@@ -14,6 +14,8 @@ class ConnectionPresentationTest {
     private fun cloud(id: String, online: Boolean, name: String = "Studio") = CloudComputer(id, name, "key", online = online)
     private fun stale(link: LinkState, cloud: List<CloudComputer> = emptyList(), others: List<AppState> = emptyList()) =
         context(cloud).isStale(state(link), others)
+    private fun statusText(state: AppState) = statusText(state) { "Yesterday" }
+    private fun computerStatusText(state: AppState, stale: Boolean) = computerStatusText(state, stale) { "Yesterday" }
 
     @Test fun eachConnectionReadsAsOnIPhone() {
         val revoked = LinkState.Failed("This device isn't allowed on Studio anymore.", 403)
@@ -45,8 +47,7 @@ class ConnectionPresentationTest {
     }
 
     @Test fun anOfflineComputerSaysWhenItWasLastSeen() {
-        val seen = System.currentTimeMillis() - 60_000
-        assertEquals("Offline · seen ${RelativeTime.day(seen)}", statusText(state(LinkState.ComputerOffline(seen))))
+        assertEquals("Offline · seen 5", statusText(state(LinkState.ComputerOffline(5))) { "$it" })
     }
 
     @Test fun aComputerRestartingForAnUpdateAskedHereReadsAsUpdating() {
@@ -96,6 +97,15 @@ class ConnectionPresentationTest {
         val behind = cloudState(LinkState.Ready(HostRoute.Relay), "running").copy(hello = buildJsonObject { put("version", "2.0.0") })
         assertTrue(behind.cloudUpdating)
         assertEquals("Updating…", statusText(behind))
+        // An update that never landed stops reading as under way (#802).
+        val stalled = behind.copy(cloudUpdateStalled = true)
+        assertTrue(stalled.awaitsCloudUpdate)
+        assertFalse(stalled.cloudUpdating)
+        assertEquals("Needs update", statusText(stalled))
+        // The wait runs only while the link holds: a computer restarting to update, or asleep, starts it again.
+        assertTrue(behind.cloudUpdateWaitRuns)
+        assertFalse(behind.copy(connection = LinkState.Connecting).cloudUpdateWaitRuns)
+        assertFalse(behind.copy(connection = LinkState.ComputerOffline(null)).cloudUpdateWaitRuns)
     }
 
     @Test fun theCloudTurningThisAppAwayAsksForAnUpdate() {

@@ -78,6 +78,7 @@ struct AppLanguageTests {
         #expect(L10n.tr("Voice input shortcut", preference: .zh, systemIsChinese: false) == "语音输入快捷键")
         #expect(L10n.tr("Right ⌘ twice", preference: .zh, systemIsChinese: false) == "右 ⌘ 两次")
         #expect(L10n.tr("Claude Code (not installed)", preference: .zh, systemIsChinese: false) == "Claude Code（未安装）")
+        #expect(L10n.tr("Pi (needs Node.js)", preference: .zh, systemIsChinese: false) == "Pi（需要 Node.js）")
         #expect(L10n.tr("Copy template", preference: .zh, systemIsChinese: false) == "复制模板")
         #expect(L10n.tr("Siri and Dictation are disabled", preference: .zh, systemIsChinese: false) == "Siri 和听写已关闭")
         #expect(L10n.tr("the Codync cloud refused (403 forbidden): Sign in on the computer to use remote screen relay.", preference: .zh, systemIsChinese: false) == "Codync 云拒绝了（403 禁止）：请先在电脑上登录，才能使用远程屏幕中继。")
@@ -91,7 +92,6 @@ struct AppLanguageTests {
     }
 
     @Test func chatMenuAndMemoryTranslateAsTheirOwnPhrases() {
-        #expect(L10n.tr("Full conversation", preference: .zh, systemIsChinese: false) == "完整对话")
         #expect(L10n.tr("Settings", preference: .zh, systemIsChinese: false) == "设置")
         #expect(L10n.tr("Settings", preference: .zhHant, systemIsChinese: false) == "設定")
         #expect(L10n.tr("Files", preference: .zhHant, systemIsChinese: false) == "檔案")
@@ -142,7 +142,7 @@ extension AppLanguageTests {
         #expect(translated != "Settings")
         #expect(L10n.tr("Settings", preference: .system, systemIsChinese: false, systemLanguages: [language.rawValue]) == translated)
         #expect(L10n.tr("An unknown phrase", preference: language) == "An unknown phrase")
-        #expect(AppLanguage.locale(preference: language, systemIsChinese: true).language.languageCode?.identifier == language.rawValue)
+        #expect(AppLanguage.locale(preference: language).language.languageCode?.identifier == language.rawValue)
     }
     #expect(AppLanguage.resolved(preference: .system, languages: ["nl-NL"]) == .en)
     #expect(AppLanguage.resolved(preference: .system, languages: ["ru_RU.UTF-8"]) == .ru)
@@ -167,7 +167,7 @@ extension AppLanguageTests {
         #expect(Array(AppLanguage.allCases.suffix(4)) == [.es, .ptBR, .ru, .it])
         #expect(AppLanguage.menuTitle(.ptBR, preference: .en, systemIsChinese: true) == "Português (Brasil)")
         #expect(!AppLanguage.usesChinese(preference: .ptBR, systemIsChinese: true))
-        let locale = AppLanguage.locale(preference: .ptBR, systemIsChinese: true)
+        let locale = AppLanguage.locale(preference: .ptBR)
         #expect(locale.language.languageCode?.identifier == "pt")
         #expect(locale.region?.identifier == "BR")
         let translated = L10n.tr("Settings", preference: AppLanguage.preference(in: suite), systemIsChinese: false)
@@ -226,6 +226,27 @@ extension AppLanguageTests {
         // A waiting follow-up's row in the routines list.
         #expect(hant("Follow-up at 15:42") == "15:42 跟進")
         #expect(hant("Follow-up due now") == "即將跟進")
+    }
+
+    /// Until a phrase of several lines takes what someone wrote.
+    @Test func aTextOfSeveralLinesIsTranslatedLineByLine() {
+        func hant(_ text: String) -> String { L10n.tr(text, preference: .zhHant, systemIsChinese: false) }
+        #expect(hant("Name: Reviewer\nModel: Default\nInstructions:\nName: the user\nBe brief.")
+            == "名稱：Reviewer\n模型：預設\n指令：\nName: the user\nBe brief.")
+        // What no phrase has stays, such as a program's own output.
+        #expect(hant("The agent failed: exit 1\nthread 'main' panicked") == "Agent 執行失敗：exit 1\nthread 'main' panicked")
+        #expect(hant("Routine · News\nSettings") == "例行任務 · News\n設定")
+        // A long text is an agent's: only its first lines are looked up.
+        let long = Array(repeating: "Fallbacks removed", count: 45).joined(separator: "\n")
+        #expect(hant(long).split(separator: "\n").map { $0 == "Fallbacks removed" } == (0..<45).map { $0 >= 40 })
+    }
+
+    @Test func whatFillsAPlaceOfTheAppIsTranslatedToo() {
+        func hant(_ text: String) -> String { L10n.tr(text, preference: .zhHant, systemIsChinese: false) }
+        #expect(hant("Updated Reviewer: Name, Model, Instructions") == "已更新 Reviewer：名稱, 模型, 指令")
+        #expect(hant("Updated Reviewer: Name, Mika") == "已更新 Reviewer：Name, Mika")
+        #expect(hant("Sandbox isn't available on this computer: this Linux kernel has no Landlock (it needs 5.13 or later, turned on), and bubblewrap isn't installed (`sudo apt install bubblewrap`)")
+            == "這臺電腦不能使用沙盒：這個 Linux 核心沒有 Landlock（需要 5.13 以上並已開啟），而且沒有安裝 bubblewrap（`sudo apt install bubblewrap`）")
     }
 
     @Test func botRoutineAndMessageSlotsKeepWhatTheUserWrote() {

@@ -121,7 +121,7 @@ final class PushRegistrar {
         let id = store.computer.id
         stores[id] = WeakStore(store: store)
         LiveActivities.shared.resume(with: store)
-        let level = store.computer.notificationLevel ?? .all
+        let level = store.computer.notificationLevel ?? .important
         guard level != .off else {
             registrations[id]?.cancel()
             registrations[id] = Task { [weak store] in
@@ -217,7 +217,7 @@ final class LiveActivities {
         case .queued: status = "queued"
         case .delivered: status = bot.needsYouOutside ? "needsInput" : "working"
         case .failed:
-            let state = CallActivity.withCall(.init(status: "error", activity: "Couldn't send", startedAt: nil), botId: ref.botId)
+            let state = CallActivity.withCall(.init(status: "error", activity: L10n.tr("Couldn't send."), startedAt: nil), botId: ref.botId)
             Task.detached { await Self.apply(ref, state: state, end: !onCall) }
             return
         case .cancelled where onCall:

@@ -1,7 +1,7 @@
 # What held-message.yaml left waiting on the phone reaches the computer once, and what it took back never does. Start the
 # sandbox again, with the app still open on that chat, and then:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags held-message-delivered \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" -e BOT_ID=<the bot's id> apps/maestro
+#   BOT_ID=<the bot's id> node tools/maestro-run.mjs --flows held-message-delivered.yaml
+# maestro-run: -e BOT_ID=<the bot's id>
 # maestro-run: not in CI: a person restarts the host before it.
 appId: com.pokai.Codync.ios.dev
 tags:

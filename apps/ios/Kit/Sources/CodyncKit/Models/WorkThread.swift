@@ -60,6 +60,12 @@ public extension WorkTask {
     /// computer's home folder, which a folder shows as `~`; the folder Codync made for it reads "Own folder".
     func whereLine(home: String) -> WhereLine? {
         let path = wherePath
+        // On another computer: `computer:/path` as the bot names it (never this computer's `~`), marked as a branch
+        // once that computer made its worktree.
+        if let remote {
+            let kind: WhereLine.Kind = remote.made.map { !$0.branch.isEmpty } == true ? .branch : .folder
+            return WhereLine(kind: kind, text: remote.named, path: remote.named)
+        }
         if let worktree { return WhereLine(kind: .branch, text: worktree.branch, path: path) }
         if ownFolder, let path { return WhereLine(kind: .folder, text: L10n.tr("Own folder"), path: path) }
         return path.map { WhereLine(kind: .folder, text: WhereLine.homeRelative($0, home: home), path: $0) }
@@ -96,7 +102,7 @@ public extension Entry {
     /// What a thread was told (its task, another thread's words, an outside app's): the user didn't type it.
     var isToldToThread: Bool { kind == "user" && (data.from == "host" || data.mcp != nil) }
 
-    /// Told by another thread, an outside app or the chat, rather than by the host itself.
+    /// Told by another thread, another bot, an outside app or the chat, rather than by the host itself.
     internal var isPassedOn: Bool { data.fromThread != nil || data.mcp != nil || data.relay == true }
 
     /// The id of a message shown before the computer has it, by the nonce it was sent with.
@@ -122,32 +128,30 @@ public struct ThreadTranscript: Equatable, Sendable {
 }
 
 private extension Entry {
-    var isPendingChoice: Bool { kind == "notice" && data.decision == true && data.status == "pending" }
+    var isPendingChoice: Bool { kind == "notice" && data.decision == true && data.status == "pending" && data.removed != true }
 }
 
 public extension Array where Element == Entry {
-    /// A message the user took back is in neither part.
+    /// What no view lists (`Entry.isShown`) is in neither part.
     var threadTranscript: ThreadTranscript {
-        let shown = filter { $0.data.removed != true }
+        let shown = filter(\.isShown)
         // Another thread's message, an outside app's or the chat's answer is never what it was told first, even where
         // the transcript starts with one.
         let told = shown.first { $0.isToldToThread && !$0.isPassedOn }
-        return ThreadTranscript(told: told, rest: shown.filter { $0.id != told?.id }.cardsLast)
+        return ThreadTranscript(told: told, rest: shown.filter { $0.id != told?.id })
     }
 
-    /// A plan thread's own choice cards still waiting for the user go after the other entries of the turn that posted them: the agent may go on
-    /// after `request_decision`, and the card the user answers belongs at the bottom; an answered card stays before what
-    /// its answer made. Entries keep their order otherwise (the desktop's `cardsLast`, Android `cardsLast`).
-    var cardsLast: [Entry] {
-        var out: [Entry] = []
-        var start = startIndex
-        while start < endIndex {
-            let end = self[start...].firstIndex { $0.turn != self[start].turn } ?? endIndex
-            let turn = self[start..<end]
-            out += turn.filter { !$0.isPendingChoice } + turn.filter(\.isPendingChoice)
-            start = end
-        }
-        return out
+    /// The choice card a thread waits on: its task's card (`cardId`) among `chat`'s, else the latest of these, its own
+    /// transcript's (a plan thread's), while it is pending; a card taken back or answered is none (the desktop's
+    /// `waitingCard`, Android `waitingCard`). The agent goes on after `request_decision`, so it is the thread's last row.
+    func waitingCard(chat: [Entry], cardId: String?) -> Entry? {
+        cardId.flatMap { id in chat.first { $0.id == id && $0.isPendingChoice } } ?? last(where: \.isPendingChoice)
+    }
+
+    /// These entries with `card` (one of them) last; an answered card stays before what its answer made.
+    func withLast(_ card: Entry?) -> [Entry] {
+        guard let card, contains(where: { $0.id == card.id }) else { return self }
+        return filter { $0.id != card.id } + [card]
     }
 
     /// A thread's entries with what the thread `thread` put in the bot's `chat` (a file, a voice note, an artifact, a

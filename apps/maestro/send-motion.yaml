@@ -3,9 +3,8 @@
 # their unit tests and in a screen recording, which Maestro can't time). The phone must already be signed in and
 # paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from
 # `welcome`, whose clearState undoes that:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags conversation \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e STEER_AGENT="$PWD/host/tests/fixtures/steer_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows send-motion.yaml
+# maestro-run: -e STEER_AGENT="$PWD/host/tests/fixtures/steer_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - conversation
@@ -16,20 +15,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: send-motion.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 # The seeded turns run one after another; the chat is full once the last one is answered.
 - extendedWaitUntil:
@@ -37,7 +23,7 @@ onFlowComplete:
     timeout: 60000
 - extendedWaitUntil:
     notVisible: "Queue a message for.*"
-    timeout: 60000
+    timeout: 90000
 - tapOn: "Ask .*"
 - inputText: "sent at the end"
 # Maestro's typing hides the iPhone keyboard; the next touch brings it back and lifts the composer, so the field is

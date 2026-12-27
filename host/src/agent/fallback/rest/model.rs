@@ -45,6 +45,21 @@ pub fn clear_model(store: &Store, login: &str, model: &str) {
     }
 }
 
+/// Ends the rests of models whose provider refused them (`Reason::ProviderAuth`) on the logins `is` picks out: the user
+/// gave the agent a key or signed in there (`fallback::given_keys`). Those logins.
+pub fn clear_refused(store: &Store, is: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut logins = Vec::new();
+    for key in store.kv_prefix(PREFIX) {
+        let Some((login, model)) = key.strip_prefix(PREFIX).and_then(|k| k.split_once('.')) else { continue };
+        if is(login) && store.kv_get_json::<Rest>(&key).is_some_and(|r| r.reason == Reason::ProviderAuth) {
+            clear_model(store, login, model);
+            logins.push(login.to_owned());
+        }
+    }
+    logins.dedup();
+    logins
+}
+
 /// Model `model`'s rest on `login` at `now`, while it lasts.
 pub fn model_resting(store: &Store, login: &str, model: &str, now: i64) -> Option<Rest> {
     store.kv_get_json::<Rest>(&key(login, model)).filter(|r| r.until > now)

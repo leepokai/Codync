@@ -2,11 +2,13 @@
 //!
 //! The harness writes the summary, because it knows the work; the caller decides when, because it knows how full the
 //! context is, whether the user is around and whether the prompt cache is still warm. The caller reports what it
-//! sees into a [`Conversation`] and asks [`at_turn_end`], [`while_idle`] and [`rollover_due`], with the user's
-//! [`Threshold`] for it.
+//! sees into a [`Conversation`] and asks [`at_turn_end`] with the user's [`Threshold`] for it, and, while the user is
+//! away, [`Idle`] and [`rollover_due`].
 
+mod idle;
 mod threshold;
 
+pub use idle::{Idle, IdleCompaction, When};
 pub use threshold::{Sizes, Threshold, sizes};
 
 use serde::{Deserialize, Serialize};
@@ -15,10 +17,9 @@ const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 const DAY_MS: i64 = 24 * HOUR_MS;
 
-/// Idle compaction and rollover only pay for themselves past this much context.
-const LARGE: u64 = 100_000;
-/// How long before a one-hour cache expires an idle conversation is compacted.
-const BEFORE_EXPIRY_MS: i64 = 5 * MINUTE_MS;
+/// Compacting an idle conversation is never recommended, and none is started over for a cold cache, short of this much
+/// context: less of it is quick to read again, and a summary drops detail.
+pub const LARGE: u64 = 100_000;
 /// Away this long with this many compactions behind it, a conversation is summaries of summaries.
 const AWAY_MS: i64 = 8 * HOUR_MS;
 const AWAY_COMPACTIONS: u32 = 3;
@@ -29,37 +30,12 @@ const THRASH_PERCENT: u64 = 60;
 /// ...and none within this many turns of the last compaction.
 const THRASH_TURNS: u32 = 5;
 
-/// How long the provider keeps a prompt cached.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum CacheLife {
-    FiveMinutes,
-    OneHour,
-}
-
-impl CacheLife {
-    pub fn ms(self) -> i64 {
-        match self {
-            Self::FiveMinutes => 5 * MINUTE_MS,
-            Self::OneHour => HOUR_MS,
-        }
-    }
-
-    /// What a turn that came `gap_ms` after the previous one shows about the cache: whether most of its input was
-    /// read from cache. Only a gap past five minutes and short of an hour tells the two apart.
-    pub fn observed(gap_ms: i64, cached_read: u64, input: u64) -> Option<Self> {
-        if gap_ms <= 6 * MINUTE_MS || gap_ms >= 55 * MINUTE_MS || input == 0 {
-            return None;
-        }
-        Some(if cached_read * 2 >= input { Self::OneHour } else { Self::FiveMinutes })
-    }
-}
-
 /// One conversation as the caller saw it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Conversation {
-    /// Context in use and the window's size, from the agent's last usage report.
+    /// Context in use and the window's size, from the agent's last usage report; 0 in use from a compaction until
+    /// the next report.
     pub used: u64,
     pub size: u64,
     /// When its last turn ended (ms).
@@ -70,10 +46,15 @@ pub struct Conversation {
     pub compactions: u32,
     /// When the caller compacted it, within the last day (ms).
     pub host_compactions: Vec<i64>,
-    /// Context in use just after the last compaction, once reported.
+    /// Context in use at the first report after the last compaction.
     pub after: Option<u64>,
-    /// The caller compacted it while idle since its last turn.
-    pub idle_compacted: bool,
+    /// The size the agent is given to compact at by itself, where the user's is too close to what a compaction leaves
+    /// ([`Self::raise`]).
+    pub raised: Option<u64>,
+    /// A rebase was tried (or found held) since the last input that could change its outcome (a turn, a warm patch,
+    /// a message): the check doesn't run it, nor report it held, again on the same inputs.
+    pub rebase_tried: bool,
+    pub rebase_held: bool,
     /// The user chose to carry on over a rollover since its last turn.
     pub rollover_declined: bool,
 }
@@ -83,104 +64,156 @@ pub struct Conversation {
 pub enum Decision {
     Keep,
     Compact,
-    /// Start a new conversation from a handoff.
-    Rollover,
+    /// Start a new conversation from a handoff, as compacting again wouldn't help.
+    Rollover(LoopGuard),
+}
+
+/// Why compacting a conversation again wouldn't help.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoopGuard {
+    /// Compacted too often within a day.
+    TooMany,
+    /// The last compaction left most of the context in use.
+    LittleGained,
+    /// The last compaction was only a few turns ago.
+    TooSoon,
 }
 
 impl Conversation {
     /// The agent reported its context use.
     pub fn usage(&mut self, used: u64, size: u64) {
-        if self.compactions > 0 && self.after.is_none() && self.turns_since == 0 {
-            self.after = Some(used);
-        }
+        self.left(used);
         self.used = used;
         if size > 0 {
             self.size = size;
         }
     }
 
+    /// The agent reported `used` of its context: whether that is the first report after a compaction, which says what
+    /// it left.
+    pub fn left(&mut self, used: u64) -> bool {
+        let first = self.compactions > 0 && self.after.is_none();
+        if first {
+            self.after = Some(used);
+        }
+        first
+    }
+
+    /// The size an agent that compacts by itself is given: the user's `chosen`, or the raised one while that is larger.
+    pub fn agent_size(&self, chosen: u64) -> u64 {
+        self.raised.map_or(chosen, |raised| raised.max(chosen))
+    }
+
+    /// The user's threshold for this conversation, with the size raised for it.
+    fn threshold(&self, at: Threshold) -> Threshold {
+        if let Threshold::Tokens(chosen) = at { Threshold::Tokens(self.agent_size(chosen)) } else { at }
+    }
+
+    /// Raises the size an agent compacts at by itself, `room` tokens before it, where the last compaction left the
+    /// context above 60% of that: it would summarize again every few calls and get nowhere. The new size, if there is a
+    /// larger one in the window; none while the window isn't known.
+    pub fn raise(&mut self, chosen: u64, room: u64) -> Option<u64> {
+        let (after, size) = (self.after?, self.agent_size(chosen));
+        if self.size == 0 || after * 100 < size.saturating_sub(room) * THRASH_PERCENT {
+            return None;
+        }
+        let needed = (after * 100 / THRASH_PERCENT + room).div_ceil(threshold::STEP) * threshold::STEP;
+        let raised = needed.min(self.size);
+        if raised <= size {
+            return None;
+        }
+        self.raised = Some(raised);
+        self.raised
+    }
+
     pub fn turn_ended(&mut self, now: i64) {
         self.last_turn = now;
         self.turns_since += 1;
-        self.idle_compacted = false;
+        self.new_input();
         self.rollover_declined = false;
     }
 
+    /// Something the rebase's outcome depends on changed (a warm patch was added, a message came): the check may run
+    /// it, or report it held, once more.
+    pub fn new_input(&mut self) {
+        self.rebase_tried = false;
+        self.rebase_held = false;
+    }
+
     /// The agent summarized its context; `by_host` when the caller asked it to.
-    pub fn compacted(&mut self, by_host: bool, idle: bool, now: i64) {
+    pub fn compacted(&mut self, by_host: bool, now: i64) {
         self.compactions += 1;
         self.turns_since = 0;
+        self.used = 0;
         self.after = None;
         if by_host {
             self.host_compactions.retain(|at| now - at < DAY_MS);
             self.host_compactions.push(now);
         }
-        self.idle_compacted |= idle;
     }
 
-    /// The context use past which idle compaction and a cold rollover pay off. With a size the user chose, never short
-    /// of it: nothing summarizes the conversation or starts it over sooner.
-    fn large(&self, at: Threshold) -> Option<u64> {
-        match at {
-            Threshold::Early => Some(LARGE),
-            _ => at.trigger(self.size).map(|trigger| trigger.max(LARGE)),
-        }
-    }
-
-    /// Compacting again wouldn't help: too many today, too little gained last time, or too soon after the last.
-    fn thrashing(&self, trigger: u64, now: i64) -> bool {
+    /// Why compacting again wouldn't help, if it wouldn't.
+    fn thrashing(&self, trigger: u64, now: i64) -> Option<LoopGuard> {
         let today = self.host_compactions.iter().filter(|at| now - **at < DAY_MS).count();
-        today >= PER_DAY
-            || self.after.is_some_and(|after| after * 100 >= trigger * THRASH_PERCENT)
-            || (self.compactions > 0 && self.turns_since < THRASH_TURNS)
+        if today >= PER_DAY {
+            Some(LoopGuard::TooMany)
+        } else if self.after.is_some_and(|after| after * 100 >= trigger * THRASH_PERCENT) {
+            Some(LoopGuard::LittleGained)
+        } else if self.compactions > 0 && self.turns_since < THRASH_TURNS {
+            Some(LoopGuard::TooSoon)
+        } else {
+            None
+        }
     }
 }
 
 /// At the end of a turn in the conversation the user returns to.
 pub fn at_turn_end(c: &Conversation, at: Threshold, now: i64) -> Decision {
-    match at.trigger(c.size) {
+    match c.threshold(at).trigger(c.size) {
         Some(trigger) if c.size > 0 && c.used >= trigger => {
-            if c.thrashing(trigger, now) {
-                Decision::Rollover
-            } else {
-                Decision::Compact
-            }
+            c.thrashing(trigger, now).map_or(Decision::Compact, Decision::Rollover)
         }
         _ => Decision::Keep,
     }
 }
 
-/// While nothing runs: compact a large conversation just before a one-hour cache expires, which is cheaper than
-/// reading it cold when the user returns. A five-minute cache expires before this pays off.
-pub fn while_idle(c: &Conversation, at: Threshold, life: CacheLife, now: i64) -> Decision {
-    let due = idle_compaction_ahead(c, at, life, now) && now - c.last_turn >= life.ms() - BEFORE_EXPIRY_MS;
-    if due { Decision::Compact } else { Decision::Keep }
+/// The cache a rebase runs on: still there (before its expiry), or gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cache {
+    Warm,
+    Cold,
 }
 
-/// Whether [`while_idle`] will still compact this conversation before its cache expires, if nothing else runs first:
-/// an agent that would stop sooner waits for it, so the compaction doesn't start it again.
-pub fn idle_compaction_ahead(c: &Conversation, at: Threshold, life: CacheLife, now: i64) -> bool {
-    let (Some(trigger), Some(large)) = (at.trigger(c.size), c.large(at)) else { return false };
-    life == CacheLife::OneHour
-        && c.used >= large
-        && !c.idle_compacted
-        && now - c.last_turn < life.ms()
-        && !c.thrashing(trigger, now)
+impl Cache {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Warm => "warm",
+            Self::Cold => "cold",
+        }
+    }
 }
 
 /// Whether the next message should start a new conversation from a handoff instead of carrying on: a large context
-/// whose cache went cold, or a long absence after several compactions. Never when the user turned compaction off.
-pub fn rollover_due(c: &Conversation, at: Threshold, life: CacheLife, now: i64) -> bool {
-    let Some(large) = c.large(at) else { return false };
-    let away = now - c.last_turn;
+/// whose cache certainly went cold (its upper bound: an unbounded one never does), or a long absence after several
+/// compactions. Never when the user turned compaction off (`at`), and with a size they chose never short of it.
+pub fn rollover_due(c: &Conversation, at: Threshold, idle: &Idle, now: i64) -> bool {
+    let large = match at {
+        Threshold::Early => LARGE,
+        at => match c.threshold(at).trigger(c.size) {
+            Some(trigger) => trigger.max(LARGE),
+            None => return false,
+        },
+    };
     c.last_turn > 0
         && !c.rollover_declined
-        && ((away >= life.ms() && c.used >= large) || (away >= AWAY_MS && c.compactions >= AWAY_COMPACTIONS))
+        && (idle.starts_over_cold(c, large, now) || (now - c.last_turn >= AWAY_MS && c.compactions >= AWAY_COMPACTIONS))
 }
 
-/// What a summary must keep. It goes with every compaction the caller starts, and in the opening for the ones the
-/// harness starts itself.
-pub const KEEP: &str = "When your context is summarized, keep word for word the user's latest request and every \"don't\" or \"不要\" they said; keep exact paths, URLs and ids; keep decisions with their reasons, open tasks with their next step, who said what in group chats, and what a thread is about. Leave out your profile and memory: you get them again.";
+/// What a summary must keep. The caller adds what it leaves out (what the caller gives the agent again after the
+/// summary), and sends both with every compaction it starts, and in the opening for the ones the harness starts itself.
+pub const KEEP: &str = "When your context is summarized, keep word for word the user's latest request and every \"don't\" or \"不要\" they said; keep exact paths, URLs and ids, and the worktree, branch and pull request you work in; keep each job you still run in the background, with its id, what it is for and what to do when it ends; keep decisions with their reasons, open tasks with their next step, who said what in group chats, and what a thread is about.";
 
 /// The most of one message a handoff repeats. A longer one (a pasted log, a document) is cut: carried whole it
 /// would fill the new conversation it starts, and `search_history` still reads it.
@@ -264,8 +297,22 @@ impl Handoff<'_> {
 mod tests {
     use super::*;
 
+    use crate::cache_ttl::{CacheTtl, Source};
+
+    const HOUR: CacheTtl = CacheTtl { warm_for: HOUR_MS, cold_after: Some(HOUR_MS), source: Source::Usage };
+    const FIVE: CacheTtl = CacheTtl { warm_for: 5 * MINUTE_MS, cold_after: Some(5 * MINUTE_MS), source: Source::Usage };
+
     const NOW: i64 = 100 * DAY_MS;
     const E: Threshold = Threshold::Early;
+
+    /// *Compact while idle* on at the recommended time and size.
+    fn idle(ttl: CacheTtl) -> Idle {
+        Idle::recommended(ttl, LARGE)
+    }
+
+    fn own(after: Option<i64>, size: Option<u64>) -> Idle {
+        Idle { compaction: IdleCompaction::On { after, size }, ..idle(HOUR) }
+    }
 
     fn full() -> Conversation {
         Conversation { used: 210_000, size: 1_000_000, last_turn: NOW, turns_since: 9, ..Conversation::default() }
@@ -284,75 +331,136 @@ mod tests {
     #[test]
     fn the_loop_guard_rolls_over_instead_of_compacting_again() {
         let mut c = full();
-        c.compacted(true, false, NOW);
+        c.compacted(true, NOW);
         c.usage(130_000, 1_000_000);
         for _ in 0..THRASH_TURNS {
             c.turn_ended(NOW);
         }
         c.used = 210_000;
-        assert_eq!(at_turn_end(&c, E, NOW), Decision::Rollover, "the last one left 65% of the trigger");
+        assert_eq!(
+            at_turn_end(&c, E, NOW),
+            Decision::Rollover(LoopGuard::LittleGained),
+            "the last one left 65% of the trigger"
+        );
 
         let mut c = full();
-        c.compacted(true, false, NOW);
+        c.compacted(true, NOW);
         c.usage(20_000, 1_000_000);
         c.turn_ended(NOW);
         c.used = 210_000;
-        assert_eq!(at_turn_end(&c, E, NOW), Decision::Rollover, "two compactions within five turns");
+        assert_eq!(
+            at_turn_end(&c, E, NOW),
+            Decision::Rollover(LoopGuard::TooSoon),
+            "two compactions within five turns"
+        );
 
         let mut c = full();
         for hour in 0..3 {
-            c.compacted(true, false, NOW - hour * HOUR_MS);
+            c.compacted(true, NOW - hour * HOUR_MS);
         }
         c.usage(20_000, 1_000_000);
         c.turns_since = 9;
         c.used = 210_000;
-        assert_eq!(at_turn_end(&c, E, NOW), Decision::Rollover, "three today");
+        assert_eq!(at_turn_end(&c, E, NOW), Decision::Rollover(LoopGuard::TooMany), "three today");
         assert_eq!(at_turn_end(&c, E, NOW + DAY_MS), Decision::Compact, "a day later");
     }
 
     #[test]
-    fn idle_compaction_runs_just_before_a_one_hour_cache_expires() {
-        let c = Conversation { used: 120_000, ..full() };
-        let at = |minutes: i64| while_idle(&c, E, CacheLife::OneHour, NOW + minutes * MINUTE_MS);
-        assert_eq!(at(30), Decision::Keep);
-        assert_eq!(at(56), Decision::Compact);
-        assert_eq!(at(61), Decision::Keep, "already cold");
-        assert_eq!(while_idle(&c, E, CacheLife::FiveMinutes, NOW + 4 * MINUTE_MS), Decision::Keep);
-        let small = Conversation { used: 60_000, ..c.clone() };
-        assert_eq!(while_idle(&small, E, CacheLife::OneHour, NOW + 56 * MINUTE_MS), Decision::Keep);
-        let mut done = c;
-        done.compacted(true, true, NOW + 56 * MINUTE_MS);
-        assert_eq!(while_idle(&done, E, CacheLife::OneHour, NOW + 57 * MINUTE_MS), Decision::Keep, "once");
+    fn the_first_report_after_a_compaction_is_what_it_left() {
+        let mut c = full();
+        c.compacted(false, NOW);
+        assert_eq!(at_turn_end(&c, E, NOW), Decision::Keep, "not as full as before it");
+        assert!(!rollover_due(&c, E, &idle(HOUR), NOW + 2 * HOUR_MS), "nor a large context gone cold");
+        c.turn_ended(NOW);
+        c.usage(59_000, 1_000_000);
+        c.usage(150_000, 1_000_000);
+        assert_eq!((c.after, c.used), (Some(59_000), 150_000), "though its own turn ended without one");
+    }
+
+    /// The sizes measured in #1626: 154k left at 200k, where Claude Code compacts at about 167k.
+    #[test]
+    fn a_size_too_close_to_what_a_summary_leaves_is_raised_for_the_conversation() {
+        let left = |after| Conversation { after: Some(after), size: 1_000_000, compactions: 1, ..full() };
+        let mut c = left(154_000);
+        assert_eq!(c.raise(200_000, 33_000), Some(290_000));
+        assert_eq!((c.agent_size(200_000), c.agent_size(400_000)), (290_000, 400_000), "a larger one of theirs wins");
+        assert_eq!(c.raise(200_000, 33_000), None, "the raised size leaves room");
+        c.used = 210_000;
+        assert_eq!(at_turn_end(&c, Threshold::Tokens(200_000), NOW), Decision::Keep, "the caller waits for it too");
+        c.used = 290_000;
+        assert_eq!(at_turn_end(&c, Threshold::Tokens(200_000), NOW), Decision::Compact);
+
+        assert_eq!(left(153_000).raise(300_000, 33_000), None, "300k had room");
+        assert_eq!(left(30_000).raise(200_000, 33_000), None);
+        let mut small = Conversation { size: 200_000, ..left(154_000) };
+        assert_eq!(small.raise(200_000, 33_000), None, "no larger size in this window");
+        assert_eq!(small.agent_size(200_000), 200_000);
+        let mut unknown = Conversation { size: 0, ..left(154_000) };
+        assert_eq!(unknown.raise(200_000, 33_000), None, "the window isn't known yet");
     }
 
     #[test]
-    fn an_idle_compaction_is_ahead_until_it_ran_or_the_cache_went_cold() {
-        let c = Conversation { used: 120_000, ..full() };
-        let ahead = |c: &Conversation, life, minutes: i64| idle_compaction_ahead(c, E, life, NOW + minutes * MINUTE_MS);
-        assert!(ahead(&c, CacheLife::OneHour, 10), "an agent stopping now waits for it");
-        assert!(!ahead(&c, CacheLife::OneHour, 61), "already cold");
-        assert!(!ahead(&c, CacheLife::FiveMinutes, 1));
-        assert!(!ahead(&Conversation { used: 60_000, ..c.clone() }, CacheLife::OneHour, 10), "small");
-        let mut done = c;
-        done.compacted(true, true, NOW + 56 * MINUTE_MS);
-        assert!(!ahead(&done, CacheLife::OneHour, 57), "once");
+    fn a_new_input_lets_a_tried_rebase_run_again() {
+        let mut c = Conversation { used: 120_000, rebase_tried: true, rebase_held: true, ..full() };
+        c.new_input();
+        assert!(!c.rebase_tried && !c.rebase_held);
+        c.rebase_tried = true;
+        c.turn_ended(NOW);
+        assert!(!c.rebase_tried, "a turn is a new input");
     }
 
     #[test]
     fn a_cold_large_or_long_away_conversation_rolls_over() {
         let c = Conversation { used: 120_000, ..full() };
-        assert!(!rollover_due(&c, E, CacheLife::OneHour, NOW + 30 * MINUTE_MS));
-        assert!(rollover_due(&c, E, CacheLife::OneHour, NOW + 61 * MINUTE_MS));
-        assert!(rollover_due(&c, E, CacheLife::FiveMinutes, NOW + 6 * MINUTE_MS));
+        assert!(!rollover_due(&c, E, &idle(HOUR), NOW + 30 * MINUTE_MS));
+        assert!(rollover_due(&c, E, &idle(HOUR), NOW + 61 * MINUTE_MS));
+        assert!(rollover_due(&c, E, &idle(FIVE), NOW + 6 * MINUTE_MS));
         let small = Conversation { used: 30_000, ..full() };
-        assert!(!rollover_due(&small, E, CacheLife::FiveMinutes, NOW + 6 * HOUR_MS));
+        assert!(!rollover_due(&small, E, &idle(FIVE), NOW + 6 * HOUR_MS));
         let summarized = Conversation { compactions: 3, ..small };
-        assert!(rollover_due(&summarized, E, CacheLife::FiveMinutes, NOW + 9 * HOUR_MS));
-        assert!(!rollover_due(&Conversation::default(), E, CacheLife::OneHour, NOW), "never used");
+        assert!(rollover_due(&summarized, E, &idle(FIVE), NOW + 9 * HOUR_MS));
+        assert!(!rollover_due(&Conversation::default(), E, &idle(HOUR), NOW), "never used");
         let mut kept = Conversation { rollover_declined: true, ..c.clone() };
-        assert!(!rollover_due(&kept, E, CacheLife::OneHour, NOW + 61 * MINUTE_MS), "the user carried on");
+        assert!(!rollover_due(&kept, E, &idle(HOUR), NOW + 61 * MINUTE_MS), "the user carried on");
         kept.turn_ended(NOW + 62 * MINUTE_MS);
-        assert!(rollover_due(&kept, E, CacheLife::OneHour, NOW + 130 * MINUTE_MS), "until the next quiet spell");
+        assert!(rollover_due(&kept, E, &idle(HOUR), NOW + 130 * MINUTE_MS), "until the next quiet spell");
+    }
+
+    #[test]
+    fn a_size_of_the_users_own_keeps_cold_rollovers_away_until_it() {
+        let c = Conversation { used: 300_000, ..full() };
+        let cold = NOW + 61 * MINUTE_MS;
+        assert!(rollover_due(&c, E, &idle(HOUR), cold));
+        for threshold in [Threshold::Tokens(500_000), Threshold::NearLimit] {
+            assert!(!rollover_due(&c, threshold, &idle(HOUR), cold), "{threshold:?}");
+        }
+        assert!(!rollover_due(&c, Threshold::Off, &idle(HOUR), cold), "Auto never rolls over");
+        let summarized = Conversation { used: 30_000, compactions: 3, ..full() };
+        let away = NOW + 9 * HOUR_MS;
+        assert!(rollover_due(&summarized, Threshold::NearLimit, &idle(FIVE), away), "summaries of summaries");
+        assert!(!rollover_due(&summarized, Threshold::Off, &idle(FIVE), away));
+    }
+
+    #[test]
+    fn a_time_of_the_users_own_for_idle_compaction_keeps_cold_rollovers_away() {
+        let c = Conversation { used: 300_000, ..full() };
+        let cold = NOW + 61 * MINUTE_MS;
+        let four_hours = own(Some(4 * HOUR_MS), None);
+        assert!(!rollover_due(&c, E, &four_hours, cold), "it would start over before the time they chose");
+        let summarized = Conversation { compactions: 3, ..c.clone() };
+        assert!(rollover_due(&summarized, E, &four_hours, NOW + 9 * HOUR_MS), "summaries of summaries still do");
+        assert!(!rollover_due(&c, E, &own(None, Some(400_000)), cold), "short of the size they chose");
+        assert!(rollover_due(&c, E, &own(None, Some(50_000)), cold));
+        let small = Conversation { used: 60_000, ..full() };
+        assert!(!rollover_due(&small, E, &own(None, Some(50_000)), cold), "a small one is compacted instead");
+        let off = Idle { compaction: IdleCompaction::Off, ..idle(HOUR) };
+        assert!(rollover_due(&c, E, &off, cold), "whatever Compact while idle says");
+    }
+
+    #[test]
+    fn an_unbounded_cache_never_rolls_over_for_being_cold() {
+        let c = Conversation { used: 150_000, size: 200_000, last_turn: NOW, turns_since: 1, ..Default::default() };
+        assert!(!rollover_due(&c, E, &idle(CacheTtl::unknown()), NOW + 30 * DAY_MS), "nothing says it went cold");
     }
 
     #[test]
@@ -369,36 +477,6 @@ mod tests {
         assert_eq!(at(40_000, 1_000_000, Threshold::Tokens(10_000)), Decision::Keep);
         assert_eq!(at(990_000, 1_000_000, Threshold::Off), Decision::Keep, "left to the harness");
         assert_eq!(at(60_000, 64_000, Threshold::NearLimit), Decision::Compact, "too small a window: Early's");
-    }
-
-    #[test]
-    fn a_size_of_the_users_own_keeps_idle_compaction_and_cold_rollovers_away_until_it() {
-        let c = Conversation { used: 300_000, ..full() };
-        let idle = NOW + 56 * MINUTE_MS;
-        let cold = NOW + 61 * MINUTE_MS;
-        assert_eq!(while_idle(&c, E, CacheLife::OneHour, idle), Decision::Compact);
-        assert!(rollover_due(&c, E, CacheLife::OneHour, cold));
-        for threshold in [Threshold::Tokens(500_000), Threshold::NearLimit, Threshold::Off] {
-            assert_eq!(while_idle(&c, threshold, CacheLife::OneHour, idle), Decision::Keep, "{threshold:?}");
-            assert!(!rollover_due(&c, threshold, CacheLife::OneHour, cold), "{threshold:?}");
-        }
-        let low = Threshold::Tokens(60_000);
-        assert_eq!(while_idle(&c, low, CacheLife::OneHour, idle), Decision::Compact, "past 100k, as Early");
-        let summarized = Conversation { used: 30_000, compactions: 3, ..full() };
-        let away = NOW + 9 * HOUR_MS;
-        assert!(
-            rollover_due(&summarized, Threshold::NearLimit, CacheLife::FiveMinutes, away),
-            "summaries of summaries"
-        );
-        assert!(!rollover_due(&summarized, Threshold::Off, CacheLife::FiveMinutes, away));
-    }
-
-    #[test]
-    fn the_cache_life_shows_in_a_turn_after_a_pause() {
-        assert_eq!(CacheLife::observed(20 * MINUTE_MS, 40_000, 41_000), Some(CacheLife::OneHour));
-        assert_eq!(CacheLife::observed(20 * MINUTE_MS, 0, 41_000), Some(CacheLife::FiveMinutes));
-        assert_eq!(CacheLife::observed(2 * MINUTE_MS, 0, 41_000), None, "both would still be warm");
-        assert_eq!(CacheLife::observed(90 * MINUTE_MS, 0, 41_000), None, "both would be cold");
     }
 
     #[test]

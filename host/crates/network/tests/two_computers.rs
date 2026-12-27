@@ -1,6 +1,6 @@
 //! Computers on this machine, connected directly (no relay, no internet).
 
-use codync_network::{Address, Agent, AgentKind, Connector, Letter, Message, Node, Reach, Role, Sent};
+use codync_network::{Address, Agent, AgentKind, CloudMember, Connector, Letter, Message, Node, Reach, Role, Sent};
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc::Receiver;
@@ -72,14 +72,16 @@ async fn invite_join_list_and_message() {
     let got = next(&mut desk_inbox).await;
     assert!(!got.id.is_empty() && !got.wake && got.meta == Some(serde_json::json!({"ci": 1})));
 
+    // A chain's handoffs are counted, never capped by the network: the receiving app holds its own brake.
+    laptop.send(Letter::new("coder", to("reviewer@desk"), "deep chain").hops(40)).await.unwrap();
+    assert_eq!(next(&mut desk_inbox).await.hops, 40);
+
     // Quiet by design: a pair of agents gets a small burst, then the receiver says slow down.
-    for n in 0..3 {
+    for n in 0..2 {
         laptop.send(Letter::new("coder", to("reviewer@desk"), format!("and file {n}"))).await.unwrap();
     }
     let chatty = laptop.send(Letter::new("coder", to("reviewer@desk"), "one more")).await.unwrap_err().to_string();
     assert!(chatty.contains("slow down"), "{chatty}");
-    let deep = laptop.send(Letter::new("coder", to("reviewer@desk"), "deep chain").hops(9)).await.unwrap_err();
-    assert!(deep.to_string().contains("handoffs"));
     assert!(
         laptop.send(Letter::new("coder", to("nobody@desk"), "hi")).await.unwrap_err().to_string().contains("no agent")
     );
@@ -338,10 +340,21 @@ async fn a_letter_under_a_ceiling_says_so_and_only_reaches_an_agent_the_app_runs
     cloud.join(&desk.invite().unwrap(), "cloud").await.unwrap();
 
     cloud.send(Letter::new("lead", to("reviewer@desk"), "before")).await.unwrap();
-    assert_eq!(next(&mut desk_inbox).await.access, Access::Allow, "no rule: as before");
+    let got = next(&mut desk_inbox).await;
+    assert_eq!((got.access, got.level), (Access::Allow, Access::Allow), "no rule: as before");
+    // A letter from a held turn carries its level: only the app can hold its agent to it, `deny` reads as `ask`.
+    cloud.send(Letter::new("lead", to("reviewer@desk"), "held").level(Access::Ask)).await.unwrap();
+    let got = next(&mut desk_inbox).await;
+    assert_eq!((got.access, got.level), (Access::Allow, Access::Ask), "the rule stays what it is");
+    cloud.send(Letter::new("lead", to("reviewer@desk"), "denied").level(Access::Deny)).await.unwrap();
+    assert_eq!(next(&mut desk_inbox).await.level, Access::Ask);
+    let held = cloud.send(Letter::new("lead", to("session@desk"), "held").level(Access::Auto)).await.unwrap_err();
+    assert!(held.to_string().contains("session can't be held to asking its user"), "{held}");
     desk.set_rules(vec![Rule::new(Access::Ask, "*@cloud", "*").unwrap()]).unwrap();
-    cloud.send(Letter::new("lead", to("reviewer@desk"), "run the tests")).await.unwrap();
-    assert_eq!(next(&mut desk_inbox).await.access, Access::Ask);
+    // A level carried looser than the rule leaves the rule as strict as it is.
+    cloud.send(Letter::new("lead", to("reviewer@desk"), "run the tests").level(Access::Auto)).await.unwrap();
+    let got = next(&mut desk_inbox).await;
+    assert_eq!((got.access, got.level), (Access::Ask, Access::Auto));
     let refused = cloud.send(Letter::new("lead", to("session@desk"), "run the tests")).await.unwrap_err();
     assert_eq!(
         refused.to_string(),
@@ -427,4 +440,36 @@ async fn a_session_the_network_knocks_on_is_offered_as_its_kind() {
     for dir in [desk_dir, laptop_dir] {
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+#[tokio::test]
+async fn every_member_learns_which_computer_is_a_cloud_one_from_the_one_that_let_it_in() {
+    let start = async |name: &str| Node::start(&temp_dir(name), &Connector::Private).await.unwrap().0;
+    let (desk, laptop, cloud) = (start("cloud-desk").await, start("cloud-laptop").await, start("cloud-box").await);
+    desk.create("desk").unwrap();
+    laptop.join(&desk.invite().unwrap(), "laptop").await.unwrap();
+    // It never says so itself.
+    cloud.join(&desk.invite_cloud(Some("Boat".into())).unwrap(), "box").await.unwrap();
+    let known = async |node: &Node, name: &str| {
+        node.peers().await.unwrap().into_iter().find(|p| p.name == name).and_then(|p| p.cloud).map(|c| c.provider)
+    };
+    assert_eq!(known(&desk, "box").await, Some(Some("Boat".into())));
+    assert_eq!(known(&laptop, "box").await, Some(Some("Boat".into())), "told by the desk");
+    assert_eq!(known(&laptop, "desk").await, None);
+
+    // What a cloud computer says of the others isn't taken.
+    cloud.set_clouds(vec![CloudMember { id: laptop.id(), provider: Some("Elsewhere".into()) }]);
+    assert_eq!(known(&desk, "laptop").await, None);
+}
+
+#[tokio::test]
+async fn a_cloud_computer_that_says_it_is_one_is_known_without_a_provider() {
+    let start = async |name: &str| Node::start(&temp_dir(name), &Connector::Private).await.unwrap().0;
+    let (desk, cloud) = (start("said-desk").await, start("said-box").await);
+    desk.create("desk").unwrap();
+    cloud.set_clouds(vec![CloudMember { id: cloud.id(), provider: Some("Trust me".into()) }]);
+    cloud.join(&desk.invite().unwrap(), "box").await.unwrap();
+    let peers = desk.peers().await.unwrap();
+    assert_eq!(peers[1].cloud, Some(CloudMember { id: cloud.id(), provider: None }));
+    assert_eq!(desk.clouds(), [CloudMember { id: cloud.id(), provider: None }], "kept for the next start");
 }

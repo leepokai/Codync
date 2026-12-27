@@ -12,7 +12,8 @@ struct BotLimits: View {
     private var withoutYou: [Limit.Key] { Limit.Key.withoutYou.filter { draft.limits?[$0.rawValue] != nil } }
 
     var body: some View {
-        if draft.maxThreads != nil || draft.slowNearLimit != nil || draft.pauseNearLimit != nil || draft.limits != nil {
+        if draft.maxThreads != nil || draft.slowNearLimit != nil || draft.pauseNearLimit != nil || draft.limits != nil
+            || draft.agentMessaging != nil {
             CardSection("Limits", fold: "bot.limits") {
                 // Only from a host with a box (its bots say).
                 if let threads = draft.maxThreads {
@@ -27,9 +28,16 @@ struct BotLimits: View {
                       detail: "Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.",
                       on: \.pauseNearLimit, percent: \.pauseNearLimitPercent)
                 ForEach(nearUsage, id: \.self) { LimitRows(key: $0, limits: $draft.limits) }
-                if !withoutYou.isEmpty {
+                if !withoutYou.isEmpty || draft.agentMessaging != nil {
                     LimitsHeading("Work without you")
                     ForEach(withoutYou, id: \.self) { LimitRows(key: $0, limits: $draft.limits) }
+                }
+                // Only for an agent with its own session messaging Codync can close (its bot says).
+                if let allowed = draft.agentMessaging {
+                    SwitchRow("Allow the agent's own session messaging",
+                              detail: "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.",
+                              isOn: Binding(get: { allowed }, set: { draft.agentMessaging = $0 }))
+                        .accessibilityIdentifier("agent-messaging")
                 }
             }
             .animation(Motion.layout, value: draft.maxThreads)
@@ -47,7 +55,7 @@ struct BotLimits: View {
             SwitchRow(title, detail: detail, isOn: Binding(get: { isOn }, set: { draft[keyPath: on] = $0 }))
             if isOn, let at = draft[keyPath: percent] {
                 ValueRow("Starts at") {
-                    HStack(spacing: 10) {
+                    HStack(spacing: Space.s10) {
                         Text(verbatim: "\(at)%").monospacedDigit().foregroundStyle(Palette.text)
                         Stepper(L10n.tr("Starts at"), value: Binding(get: { at }, set: { draft[keyPath: percent] = $0 }),
                                 in: Bot.brakePercents, step: Bot.brakeStep)
@@ -72,7 +80,7 @@ struct LimitsHeading: View {
         Text(L10n.tr(title))
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.secondary)
-            .padding(.top, 4)
+            .padding(.top, Space.s4)
     }
 }
 
@@ -106,7 +114,7 @@ struct LimitControl: View {
         SwitchRow(title, detail: detail, isOn: $limit.on)
         if limit.on {
             ValueRow(label) {
-                HStack(spacing: 10) {
+                HStack(spacing: Space.s10) {
                     Text(verbatim: shown).monospacedDigit().foregroundStyle(Palette.text)
                     Stepper(L10n.tr(label), value: $limit.at, in: range, step: step).labelsHidden()
                 }
@@ -140,8 +148,8 @@ struct ThreadsAtOnce: View {
 
     var body: some View {
         if unlimitedAllowed {
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.s10) {
+                VStack(alignment: .leading, spacing: Space.s2) {
                     Text(L10n.tr("Threads at once")).foregroundStyle(Palette.text)
                     Text(L10n.tr(count == nil ? "Every task starts as soon as it's handed over"
                                  : "At most this many run at once; the rest wait"))

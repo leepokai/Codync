@@ -1,0 +1,57 @@
+# Which thread asked another bot (docs/features/work.md#asking-another-bot): in the two bots' conversation its question
+# has the thread's title and then its bot's name, which opens the thread; there the talk is one capsule, which opens the
+# conversation at its round.
+# The phone must already be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
+#   node tools/maestro-run.mjs --flows thread-asker.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - thread-sources
+onFlowComplete:
+  - runScript:
+      file: thread-asker.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: thread-asker.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: "${output.bot.name}.*"
+- extendedWaitUntil:
+    visible: ".*${output.title}.*Review.*Answered.*"
+    timeout: 30000
+- tapOn: ".*${output.title}.*Review.*Answered.*"
+- extendedWaitUntil:
+    visible: "${output.title}, ${output.asker}"
+    timeout: 20000
+- takeScreenshot: thread-asker-conversation
+- tapOn: "${output.title}, ${output.asker}"
+- extendedWaitUntil:
+    visible: ".*${output.bot.name}.*Answered.*"
+    timeout: 40000
+- assertNotVisible: ".*From another bot.*"
+- takeScreenshot: thread-asker-thread
+- tapOn: ".*${output.bot.name}.*Answered.*"
+- extendedWaitUntil:
+    visible: "${output.title}, ${output.asker}"
+    timeout: 20000
+# From the Threads tab: Back in a conversation opened in a thread returns to that thread.
+- runFlow: subflows/bot-list.yaml
+- tapOn: "Threads(, .*)?"
+- scrollUntilVisible: # Other threads of the sandbox can fill the screen.
+    element: ".*${output.title}.*"
+    centerElement: true
+    timeout: 40000
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: ".*${output.title}.*"
+- extendedWaitUntil:
+    visible: ".*${output.bot.name}.*Answered.*"
+    timeout: 20000
+- tapOn: ".*${output.bot.name}.*Answered.*"
+- extendedWaitUntil:
+    visible: "${output.title}, ${output.asker}"
+    timeout: 20000
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: ".*${output.bot.name}.*Answered.*"
+    timeout: 20000

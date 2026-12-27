@@ -117,11 +117,15 @@ public struct NetworkView: Codable, Hashable, Sendable {
         /// What a computer no rule matches gets; hosts before 2.49.0 send none and let it in at allow.
         public var defaultAccess: Rule.Access?
 
-        /// The rules' footer, untranslated: what decides, and what a computer no rule matches gets.
-        public var rulesFooter: String {
-            (defaultAccess ?? .allow) == .allow
-                ? "The first rule that matches decides. Without rules, every computer in the network may message every bot here. Answers to this computer's own messages always get in."
-                : "The first rule that matches decides. A computer no rule matches gets Auto. Answers to this computer's own messages always get in."
+        /// The rules' footer, translated: what decides, and what a computer no rule matches gets.
+        /// `listed`: the default has a row of its own, which says it.
+        public func rulesFooter(listed: Bool) -> String {
+            if listed { return L10n.tr("The first rule that matches decides. Answers to this computer's own messages always get in.") }
+            return (defaultAccess ?? .allow) == .allow
+                ? L10n.tr("The first rule that matches decides. Without rules, every computer in the network may message every bot here. Answers to this computer's own messages always get in.")
+                : L10n.fill(
+                    L10n.tr("The first rule that matches decides. A computer no rule matches gets {level}. Answers to this computer's own messages always get in."),
+                    ["level": L10n.tr((AccessLevel(rawValue: (defaultAccess ?? .deny).rawValue) ?? .deny).title)])
         }
 
         /// "Deny: any bot on laptop → Reviewer", names from what each computer offers.

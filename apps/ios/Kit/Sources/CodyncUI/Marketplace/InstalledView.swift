@@ -124,13 +124,13 @@ private struct EmptyState: View {
     let detail: String
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Space.s8) {
             Image(systemName: icon).font(.system(size: 28)).foregroundStyle(Palette.tertiary).accessibilityHidden(true)
             Text(L10n.tr(title)).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
             Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
+        .padding(.vertical, Space.s40)
     }
 }
 
@@ -144,29 +144,29 @@ private struct InstalledRow<Icon: View, Accessory: View>: View {
     let remove: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        WordsRow {
             if let open {
                 Button(action: open) { label }.buttonStyle(.plain)
             } else {
                 label
             }
-            Spacer(minLength: 12)
+        } beside: {
             accessory
-            Button("Remove \(title)", systemImage: "trash", role: .destructive, action: remove)
+            Button(L10n.fill(L10n.tr("Remove {name}"), ["name": title]), systemImage: "trash", role: .destructive, action: remove)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
                 .foregroundStyle(Palette.secondary)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
-                .help("Remove")
+                .help(L10n.tr("Remove"))
         }
         .help(subtitle)
     }
 
     private var label: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s12) {
             icon
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 Text(title).foregroundStyle(Palette.text).lineLimit(1)
                 Text(L10n.tr(subtitle)).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1)
             }

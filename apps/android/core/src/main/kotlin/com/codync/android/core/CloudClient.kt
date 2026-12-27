@@ -350,9 +350,9 @@ class CloudClient private constructor(base: String, private val identity: Device
                 override fun onResponse(call: Call, response: Response) {
                     try {
                         val parsed = response.use {
-                            val source = response.body?.source()
-                            if (source?.request(MAX_RESPONSE + 1) == true) throw IOException("Cloud response is too large.")
-                            val text = source?.readUtf8().orEmpty().ifBlank { "{}" }
+                            val source = response.body.source()
+                            if (source.request(MAX_RESPONSE + 1)) throw IOException("Cloud response is too large.")
+                            val text = source.readUtf8().ifBlank { "{}" }
                             if (!response.isSuccessful) {
                                 // A proxy or platform error page isn't JSON; the status still says what happened.
                                 val detail = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonObject }.getOrNull()

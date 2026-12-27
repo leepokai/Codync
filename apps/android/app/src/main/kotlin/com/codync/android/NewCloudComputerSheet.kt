@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -108,7 +107,7 @@ private fun AccountContext.cloudBusy(offer: CloudOffer) =
     // Its glyph near the sheet's edge, as the close button's is on the other side.
     Row(Modifier.offset(x = (-8).dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton("Back", "chevron.left", enabled = canGoBack, action = back)
-        Text(title, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        HeaderTitle(title)
     }
 }
 
@@ -142,13 +141,13 @@ private fun AccountContext.cloudBusy(offer: CloudOffer) =
 @Composable private fun ProviderRow(provider: CloudProvider, removing: Boolean, enabled: Boolean,
     menu: () -> List<MenuItem>, tap: () -> Unit) {
     val (detail, problem) = provider.detail(translator())
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         Row(Modifier.weight(1f).plainButton(enabled, action = tap).semantics { contentDescription = provider.name },
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(40.dp).clip(RoundedRectangle(11.dp)).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+            Box(Modifier.size(40.dp).clip(RoundedRectangle(Radius.tile(40.dp))).background(Palette.bubbleAgent), contentAlignment = Alignment.Center) {
                 ProviderIcon(provider.provider, 22.dp)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Text(provider.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(detail, style = Type.subheadline, color = if (problem) Palette.danger else Palette.secondary)
             }
@@ -199,7 +198,7 @@ private fun AccountContext.cloudBusy(offer: CloudOffer) =
     if (machines.isEmpty()) return
     CardSection(tr("Existing on {provider}").replace("{provider}", provider.name), footer = "Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.") {
         for (machine in machines) row {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s8), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(machine.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(tr(cloudStateLabel(machine.state)), style = Type.caption, color = Palette.secondary)

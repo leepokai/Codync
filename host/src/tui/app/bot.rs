@@ -4,13 +4,17 @@ use crate::hub::Dot;
 use crate::store::{Badge, Limit, LimitKey, Scale};
 use serde::Deserialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::agent::bot::CommandSource;
 use crate::agent::fallback::Reason;
 
+use super::super::l10n::{fill, tr};
 use super::model::{Mark, Status};
+use super::parties::{Answering, Party};
 use super::project_settings::ProjectSettings;
+use super::sandbox::BotSandbox;
 use super::tilde;
 use super::work::{self, WorkTask};
 
@@ -46,6 +50,7 @@ pub struct Bot {
     pub login_profile: Option<String>,
     pub cwd: String,
     pub managed_workspace: bool,
+    pub running_mode: Option<String>,
     /// The agent mode it works in, which alone says how it is approved (`codync_agent::modes`); none for the
     /// agent's default.
     pub mode: Option<String>,
@@ -102,6 +107,16 @@ pub struct Bot {
     pub compaction_sizes: Option<codync_mem::compaction::Sizes>,
     /// Where the agent compacts on its own by the user's settings, shown beside Auto.
     pub agent_compact_size: Option<u64>,
+    /// Compact while idle (`idleCompaction`); `None` where Codync doesn't summarize its chats.
+    pub idle_compaction: Option<AgentSwitch>,
+    /// What Compact while idle runs (`idleCompactionVia`): the agent's own compact command, or `None` where it has none
+    /// and Codync starts a new session with a summary.
+    pub idle_compaction_via: Option<String>,
+    /// Compact while idle's time and size, with what the host says of them; `None` from a host without them, or where
+    /// the bot has no such switch.
+    pub idle_choices: Option<super::IdleChoices>,
+    /// Keep the cache warm (`cacheWarming`): the agent's own keep-warm pings; `None` for an agent that sends none.
+    pub cache_warming: Option<AgentSwitch>,
     /// Agents that carry on, in order, when its own can't answer (`agent::fallback`).
     pub fallbacks: Vec<crate::store::Fallback>,
     /// The bot may set its own fallbacks.
@@ -144,11 +159,21 @@ pub struct Bot {
     /// The one mark its row shows: amber while a card waits, else white while something is unread.
     pub dot: Option<Dot>,
     pub last_message: String,
+    /// The user wrote it: it begins with "You: ".
+    pub last_mine: bool,
     pub last_at: i64,
     /// A group chat: several bots and the user, no agent of its own.
     pub group: bool,
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
+    /// A conversation's sides in order, each named as the others may see it (a title the host hides never shows).
+    pub sides: Vec<Party>,
+    /// Who has a turn in the group now, or is still to answer there.
+    pub answering: Vec<Answering>,
+    /// The bot of each of a conversation's sides that is a thread, which no list shows.
+    pub threads: std::collections::HashMap<String, String>,
+    /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
+    pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
     pub peer: Option<(String, String)>,
     pub members: Vec<String>,
@@ -170,6 +195,8 @@ pub struct Bot {
     pub slow_near_limit: Option<Brake>,
     /// Bot-to-bot work without the user pauses near the usage limit (`pauseNearLimit`); `None` from a host without it.
     pub pause_near_limit: Option<Brake>,
+    /// The agent's own session messaging allowed (`agentMessaging`); `None` for an agent with none Codync can close.
+    pub agent_messaging: Option<bool>,
     /// Its limits on runaway work (`limits`): those the host has (a group's too); empty from a host before them.
     pub limits: BTreeMap<LimitKey, Limit>,
     /// Its folder is in a git repository: where `thread_worktrees` matters.
@@ -186,6 +213,8 @@ pub struct Bot {
     pub shared_folders: BTreeMap<String, Vec<String>>,
     /// How its default project's agent config reaches the chat; `None` without one (or from an older host).
     pub project_settings: Option<ProjectSettings>,
+    /// What its Sandbox fields show; `None` for a group, and from an older host.
+    pub sandbox: Option<BotSandbox>,
     /// Why its chat has no plan mode on this computer (`planUnavailable`); `None` where it has, and from an older host.
     pub plan_unavailable: Option<PlanUnavailable>,
 }
@@ -233,6 +262,7 @@ fn strs(v: &Value) -> Vec<String> {
 /// A model an agent offers (`agentModels`), with its own settings.
 pub struct AgentModel {
     pub id: String,
+    /// Empty for the agent's own default ([`Self::title`]).
     pub name: String,
     pub options: Vec<ModelOption>,
     pub options_error: Option<String>,
@@ -268,6 +298,11 @@ impl ModelOption {
 }
 
 impl AgentModel {
+    /// What the model is called.
+    pub fn title(&self) -> Cow<'_, str> {
+        if self.name.is_empty() { tr("Default") } else { Cow::Borrowed(&self.name) }
+    }
+
     pub fn parse(v: &Value) -> Option<Self> {
         let pair = |v: &Value| {
             let id = v["id"].as_str()?.to_owned();
@@ -283,6 +318,12 @@ impl AgentModel {
                 || ["effort", "reasoning_effort", "reasoning-effort", "thought_level"].contains(&id.as_str());
             Some(ModelOption { id, name, values, default, reasoning })
         });
+        // An agent with several providers: the field shows one model at a time, so its name says whose it is.
+        let group = &v["group"];
+        let name = match (group["model"].as_str(), group["name"].as_str()) {
+            (Some(model), Some(provider)) => format!("{model} · {provider}"),
+            _ => name,
+        };
         Some(Self {
             id,
             name,
@@ -293,6 +334,17 @@ impl AgentModel {
 }
 
 impl Bot {
+    /// The bot of the side `id` of this conversation: itself, or a thread's.
+    pub fn side_bot<'a>(&'a self, id: &'a str) -> &'a str {
+        self.threads.get(id).map_or(id, String::as_str)
+    }
+
+    /// Whether the sides are of two bots, so a thread's title alone doesn't say whose it is. A group's members always are.
+    pub fn two_bots(&self) -> bool {
+        let first = self.members.first().map(|m| self.side_bot(m));
+        !self.conversation || self.peer.is_some() || self.members.iter().any(|m| Some(self.side_bot(m)) != first)
+    }
+
     /// An agent bot unless its agent said it has no Fast mode (an unknown one may: its first
     /// session settles it), or one that has it on (so it can be turned off).
     pub fn fast_shown(&self) -> bool {
@@ -320,7 +372,7 @@ impl Bot {
 
     /// Where it works, as the header shows it.
     pub fn folder(&self, home: &str) -> String {
-        self.work_folder().map_or_else(|| "own folder".to_owned(), |folder| tilde(folder, home))
+        self.work_folder().map_or_else(|| tr("Own folder").into_owned(), |folder| tilde(folder, home))
     }
 
     /// Whether `project` is one of its projects in a git repository.
@@ -333,6 +385,14 @@ impl Bot {
         Some(Self {
             id: v["id"].as_str()?.to_owned(),
             name: s("name"),
+            threads: v["conversation"]["threads"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| Some((t["id"].as_str()?.to_owned(), t["botId"].as_str()?.to_owned())))
+                .collect(),
+            sides: Party::all(&v["conversation"]["sides"]),
+            answering: v["answering"].as_array().into_iter().flatten().filter_map(Answering::parse).collect(),
             description: s("description"),
             color: v["avatarColor"].as_str().unwrap_or("blue").to_owned(),
             shape: v["avatarShape"].as_str().unwrap_or("blob").to_owned(),
@@ -340,6 +400,7 @@ impl Bot {
             login_profile: v["loginProfile"].as_str().map(str::to_owned),
             cwd: s("cwd"),
             managed_workspace: v["managedWorkspace"] == true,
+            running_mode: v["runningMode"].as_str().map(str::to_owned),
             mode: v["mode"].as_str().map(str::to_owned),
             model: v["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned),
             model_options: v["modelOptions"]
@@ -381,6 +442,10 @@ impl Bot {
             compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
             compaction_sizes: serde_json::from_value(v["compactionTokens"].clone()).ok().flatten(),
             agent_compact_size: v["agentCompactSize"].as_u64(),
+            idle_compaction: AgentSwitch::parse(v, "idleCompaction"),
+            idle_compaction_via: v["idleCompactionVia"].as_str().map(str::to_owned),
+            idle_choices: super::IdleChoices::parse(v),
+            cache_warming: AgentSwitch::parse(v, "cacheWarming"),
             fallbacks: serde_json::from_value(v["fallbacks"].clone()).unwrap_or_default(),
             self_fallbacks: v["selfFallbacks"].as_bool().unwrap_or(true),
             thread_agent: serde_json::from_value(v["threadAgent"].clone()).ok().flatten(),
@@ -427,9 +492,11 @@ impl Bot {
             waiting: v["waiting"].as_i64().unwrap_or(0),
             dot: chat_dot(v),
             last_message: s("lastMessage"),
+            last_mine: v["lastMine"] == true,
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
             conversation: v["conversation"].is_object(),
+            level: v["conversation"]["level"].as_str().map(str::to_owned),
             peer: v["conversation"]["peer"]["id"]
                 .as_str()
                 .zip(v["conversation"]["peer"]["name"].as_str())
@@ -442,6 +509,7 @@ impl Bot {
             thread_worktrees: v["threadWorktrees"].as_bool(),
             slow_near_limit: Brake::parse(v, "slowNearLimit"),
             pause_near_limit: Brake::parse(v, "pauseNearLimit"),
+            agent_messaging: v["agentMessaging"].as_bool(),
             limits: parse_limits(&v["limits"]),
             git_repo: v["gitRepo"] == true,
             git_installed: v["gitInstalled"] != false,
@@ -450,6 +518,7 @@ impl Bot {
             worktree_mode: serde_json::from_value(v["worktreeMode"].clone()).ok(),
             shared_folders: serde_json::from_value(v["sharedFolders"].clone()).unwrap_or_default(),
             project_settings: ProjectSettings::parse(&v["projectSettings"]),
+            sandbox: BotSandbox::parse(&v["sandbox"]),
             plan_unavailable: PlanUnavailable::deserialize(&v["planUnavailable"]).ok(),
         })
     }
@@ -495,6 +564,14 @@ impl Bot {
     /// The other chat (a group) the running turn talks in, if it isn't this bot's own.
     pub fn away(&self) -> Option<&str> {
         self.working_chat.as_deref().filter(|c| *c != self.id)
+    }
+
+    /// Its newest message as the roster shows it: the user's own says so in the terminal's language.
+    pub fn last_line(&self) -> String {
+        match self.last_message.strip_prefix("You: ").filter(|_| self.last_mine) {
+            Some(text) => fill(&tr("You: {text}"), &[("text", text)]),
+            None => self.last_message.clone(),
+        }
     }
 
     /// What its chat shows: the chat's own status.
@@ -558,6 +635,44 @@ impl Brake {
     }
 }
 
+/// A per-bot switch the user's own agent settings may decide instead (`idleCompaction`, `cacheWarming`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentSwitch {
+    /// The bot's own, which Space turns on or off.
+    Bot(bool),
+    /// Set in the user's agent settings, read only; `None` where they don't say.
+    Agent(Option<bool>),
+}
+
+impl AgentSwitch {
+    /// `key` and `<key>From` of bot `v`; `None` from a host or an agent without the switch.
+    fn parse(v: &Value, key: &str) -> Option<Self> {
+        let on = v[key].as_bool();
+        if v[format!("{key}From")] == "agent" { Some(Self::Agent(on)) } else { on.map(Self::Bot) }
+    }
+
+    /// Whether it's on; `None` where the agent's settings don't say.
+    #[must_use]
+    pub fn on(self) -> Option<bool> {
+        match self {
+            Self::Bot(on) => Some(on),
+            Self::Agent(on) => on,
+        }
+    }
+
+    /// The bot's own value, the one a save sends; `None` for the agent's settings, which Codync doesn't change.
+    #[must_use]
+    pub fn own(self) -> Option<bool> {
+        if let Self::Bot(on) = self { Some(on) } else { None }
+    }
+
+    /// Space on it: the bot's own turns over, the agent's settings stay.
+    #[must_use]
+    pub fn toggled(self) -> Self {
+        if let Self::Bot(on) = self { Self::Bot(!on) } else { self }
+    }
+}
+
 /// A bot's `limits`: each one the host sends that this TUI knows.
 fn parse_limits(v: &Value) -> BTreeMap<LimitKey, Limit> {
     let known = |(key, limit): (&String, &Value)| {
@@ -593,5 +708,14 @@ mod tests {
         assert_eq!([read("needsYou"), read("needsInput")], [Some(Status::NeedsYou); 2]);
         assert_eq!([read("failed"), read("error")], [Some(Status::Failed); 2]);
         assert_eq!([read("idle"), read("working"), read("napping")], [Some(Status::Idle), Some(Status::Working), None]);
+    }
+
+    #[test]
+    fn the_roster_says_who_wrote_the_last_message_in_the_terminals_language() {
+        crate::tui::l10n::set_language("zh-Hant");
+        let line = |bot: Value| Bot::parse(&bot).unwrap().last_line();
+        let mine = json!({"id": "b", "name": "Ada", "lastMessage": "You: Fix {text}", "lastMine": true});
+        assert_eq!(line(mine), "你：Fix {text}");
+        assert_eq!(line(json!({"id": "b", "name": "Ada", "lastMessage": "You: hi"})), "You: hi", "a bot's own words");
     }
 }

@@ -2,8 +2,8 @@
 .file-chip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-10);
   border-radius: var(--radius-pill);
   background: var(--surface);
   flex: none;
@@ -11,15 +11,15 @@
 .composer {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
-  padding: 8px 14px 14px;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-14) var(--space-14);
   max-width: var(--column);
   margin: 0 auto;
   width: 100%;
 }
 /* The message being replied to, above the field. */
 .composer-reply {
-  padding: 8px 8px 0 14px;
+  padding: var(--space-8) var(--space-8) 0 var(--space-14);
 }
 .composer-reply-quote {
   flex: 1;
@@ -27,8 +27,8 @@
 }
 .file-chips {
   display: flex;
-  gap: 6px;
-  padding: 8px 10px 0;
+  gap: var(--space-6);
+  padding: var(--space-8) var(--space-10) 0;
   overflow-x: auto;
 }
 .file-chips:has(.attachment-tile) {
@@ -58,7 +58,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.75);
+  background: var(--shade);
 }
 .file-chip-name {
   max-width: 160px;
@@ -69,16 +69,15 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  margin: -6px -8px -6px -4px;
+  margin: calc(-1 * var(--space-6)) calc(-1 * var(--space-8)) calc(-1 * var(--space-6)) calc(-1 * var(--space-4));
 }
 
 /* Files, as a round + at the row's start. */
 .composer-add {
-  width: 25px;
-  height: 25px;
+  width: var(--button);
+  height: var(--button);
   border-radius: 50%;
-  background: color-mix(in srgb, var(--text) 9%, var(--composer-fill));
-  box-shadow: var(--shadow-s);
+  background: var(--field);
   display: grid;
   place-items: center;
   flex: none;
@@ -96,25 +95,69 @@
 }
 /* The field over a row of controls, one box. */
 .composer-box {
+  container: composer / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 10px 8px;
+  gap: var(--space-10);
+  padding: var(--space-12) var(--space-10) var(--space-8);
+  transition: padding-top var(--layout);
 }
 .composer-box > .composer-field {
-  padding: 0 4px;
+  flex: none;
+  padding: 0 var(--space-4);
+  interpolate-size: allow-keywords;
+  transition: height var(--layout), margin-bottom var(--layout), opacity var(--morph);
+}
+/* A dictation with no words yet: the bar is the whole box. */
+.composer-box.bar-alone {
+  padding-top: var(--space-8);
+}
+.composer-box.bar-alone > .composer-field {
+  height: 0;
+  margin-bottom: calc(-1 * var(--space-10));
+  opacity: 0;
+}
+.composer-box.bar-alone > .composer-fold {
+  display: none;
+}
+/* What folds the box away, beside the field's first line. */
+.composer-box:has(> .composer-fold) {
+  position: relative;
+}
+.composer-box:has(> .composer-fold) > .composer-field {
+  margin-right: var(--space-24);
+}
+.composer-fold {
+  position: absolute;
+  top: var(--space-14);
+  right: var(--space-8);
 }
 .composer-toolbar {
+  /* Its round buttons, as large as the icons in them grow. */
+  --button: calc(25px * var(--scale));
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   min-width: 0;
+}
+.composer-toolbar.returns > :not(.composer-send, .dictation-bar) {
+  animation: fade-in var(--morph) both;
 }
 .composer-toolbar-space {
   flex: 1;
 }
-.composer-toolbar .thread-option {
-  flex: 0 1 auto;
+/* Three choices or more in a box too narrow for their names: each shows its picture alone, its name on hover. */
+@container composer (max-width: 34em) {
+  .composer-toolbar:has(> .thread-option ~ .thread-option ~ .thread-option) > .thread-option {
+    justify-content: center;
+    min-width: 24px;
+    padding-inline: var(--space-4);
+    > :is(.truncate-first, .truncate-whole, .thread-option-more) {
+      position: absolute;
+      width: 1px;
+      clip-path: inset(50%);
+    }
+  }
 }
 .composer-field {
   flex: 1;
@@ -132,12 +175,12 @@
   --line: calc(round(up, calc(var(--conversation) * 1.25), 1px));
   display: block;
   width: 100%;
-  min-height: calc(var(--line) + 10px);
-  max-height: calc(var(--line) * 8 + 10px);
+  min-height: calc(var(--line) + 2 * var(--space-4));
+  max-height: calc(var(--line) * 8 + 2 * var(--space-4));
   overflow-y: auto;
   font-size: var(--conversation);
   line-height: var(--line);
-  padding: 5px 0;
+  padding: var(--space-4) 0;
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -152,15 +195,16 @@
 }
 /* A picked skill: one token in the text, a quiet fill of the ink like the other chips, its name a step bolder. */
 .command-capsule {
-  /* Inline, so its fill and padding never make the line taller than the text around it. */
-  display: inline;
-  padding: 2px 5px;
-  margin: 0 1px;
+  /* It goes to the next line whole, and breaks only where it is longer than a line. The margin takes back what its
+     padding adds, so the line is never taller than the text around it. */
+  display: inline-block;
+  max-width: calc(100% - 2 * var(--space-2));
+  padding: var(--space-2) var(--space-6);
+  margin: calc(-1 * var(--space-2)) var(--space-2);
   border-radius: var(--radius-xs);
   background: var(--field);
   color: var(--text);
   font-weight: 500;
-  white-space: nowrap;
   cursor: default;
   user-select: all;
 }
@@ -170,7 +214,7 @@
   align-items: center;
   height: 1em;
   vertical-align: -0.12em;
-  margin-right: 3px;
+  margin-right: var(--space-4);
   color: var(--secondary);
 }
 .composer-reveal {
@@ -190,18 +234,17 @@
   transition: opacity var(--morph), transform var(--morph);
 }
 .composer-symbol.active { opacity: 1; transform: scale(1) rotate(0); }
-/* Dictation, beside send / call (Grok Bot's): a light circle; a recording pill while it listens. */
-/* The mic and its engine menu share one light capsule. */
+/* Dictation, beside send / call (Grok Bot's): a light circle; while it listens the row is the dictation bar. */
 /* The mic and its engine menu, one capsule on one fill. */
 .composer-mic-group {
   flex: none;
-  height: 25px;
+  height: var(--button);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--text) 7%, var(--composer-fill));
+  background: var(--field);
 }
 .composer-mic {
-  width: 25px;
-  height: 25px;
+  width: var(--button);
+  height: var(--button);
   display: grid;
   place-items: center;
   flex: none;
@@ -212,25 +255,21 @@
   color: var(--text);
 }
 .composer-engine {
-  width: 18px;
-  height: 25px;
+  width: calc(18px * var(--scale));
+  height: var(--button);
   display: grid;
   place-items: center;
   flex: none;
-  padding-right: 4px;
+  padding-right: var(--space-4);
   color: var(--secondary);
   transition: color var(--hover);
 }
 .composer-engine:hover {
   color: var(--text);
 }
-/* In the mic's place in the row. */
-.composer-recording {
-  height: 25px;
-}
 .composer-send {
-  width: 25px;
-  height: 25px;
+  width: var(--button);
+  height: var(--button);
   border-radius: var(--radius-pill);
   display: grid;
   place-items: center;
@@ -273,7 +312,7 @@
 }
 /* Who a group of `/` commands comes from: Codync, or the bot's agent. */
 .composer-menu .menu-section {
-  padding: 8px 10px 2px;
+  padding: var(--space-8) var(--space-10) var(--space-2);
 }
 
 /* A queued message came back to the box: its outline flashes once. */

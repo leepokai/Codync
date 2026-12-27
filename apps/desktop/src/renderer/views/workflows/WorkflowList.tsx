@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { Text } from '../../components/Text'
 import { useModels } from '../../lib/observable'
 import { prefs, toggled, usePref } from '../../lib/prefs'
@@ -48,11 +49,11 @@ export function WorkflowList({ stores, place, open }: {
             <div className={`computer-roster-content ${isFolded ? 'collapsed' : ''}`} inert={isFolded} aria-hidden={isFolded}>
               <div className="thread-group-rows">
                 {!ready ? (
-                  <div className="thread-row"><Text tone="tertiary" truncate>{tr(store.connectionLabel)}</Text></div>
+                  <div className="thread-row"><Text tone="tertiary">{tr(store.connectionLabel)}</Text></div>
                 ) : store.workflows.length === 0 ? (
-                  <div className="thread-row"><Text tone="tertiary" truncate>{tr('No workflows yet')}</Text></div>
+                  <div className="thread-row"><Text tone="tertiary">{tr('No workflows yet')}</Text></div>
                 ) : store.workflows.map((workflow) => (
-                  <button
+                  <Action
                     key={workflow.id}
                     type="button"
                     className={`thread-row ${place?.computerId === id && place.workflowId === workflow.id ? 'selected' : ''}`}
@@ -61,7 +62,7 @@ export function WorkflowList({ stores, place, open }: {
                   >
                     <Text tone="text" truncate grow>{workflow.title}</Text>
                     {workflow.running ? <span className="thread-mark"><RunMark status={workflow.running} /></span> : null}
-                  </button>
+                  </Action>
                 ))}
               </div>
             </div>

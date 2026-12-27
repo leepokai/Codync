@@ -1,7 +1,6 @@
 package com.codync.android
 
 import androidx.compose.foundation.clickable
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,7 +12,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import com.codync.android.design.*
@@ -32,17 +30,10 @@ import java.io.IOException
 @Composable internal fun ModelChip(bot: Bot, state: AppState, store: AppStore) {
     var open by remember { mutableStateOf(false) }
     val online = state.actualConnection is LinkState.Ready
-    val saved = BotDraft.from(bot)
-    var draft by rememberBotDraft(saved, state)
     var saveError by remember(bot.id) { mutableStateOf<String?>(null) }
     val showError: (String) -> Unit = { error -> if (open) saveError = error else store.showError(IOException(error)) }
-    // Keyed on the saved bot too (`BotDetailsView`): an edit made while the previous save was still out (and so skipped)
-    // is sent once that save lands.
-    LaunchedEffect(draft, online, saved) {
-        if (!online || !draft.isValid || draft == saved) return@LaunchedEffect
-        delay(600)
-        store.saveSettings(draft) { error -> if (error == null) saveError = null else showError(error) }
-    }
+    val form = rememberAutosavedForm(bot, state, store) { error -> if (error == null) saveError = null else showError(error) }
+    var draft by form::draft
     // What the chat runs on now, and the pick being made: sent as `ThreadModelChip` sends a thread's.
     val running = bot.chatPick
     var pick by remember(bot.id) { mutableStateOf(running) }
@@ -70,11 +61,11 @@ import java.io.IOException
         if (!started && sent == next) sent = null
     }
     val step = bot.agentStep
-    ModelChipLabel(agentRegistry(state, running.login.backend), running.model.id, enabled = online, fallback = step != null,
+    ModelChipLabel(agentRegistry(state, running.login.backend), modelChipName(state, store, running.login, running.model), enabled = online, fallback = step != null,
         back = step?.headBack == true) { open = true }
     CodyncSheet(open, { open = false }) {
         val notes = buildList {
-            bot.restOf(if (state.picksChatModel) pick.login else draft.login)?.let { add(tr(it.line(RelativeTime.clock(it.until))) to Palette.secondary) }
+            bot.restOf(if (state.picksChatModel) pick.login else draft.login)?.let { add(tr(it.line(appFormat().clock(it.until))) to Palette.secondary) }
             add(tr("Changing the model starts a new agent session. Chat history is kept.") to Palette.secondary)
             saveError?.let { add(tr(it) to Palette.danger) }
         }
@@ -84,18 +75,26 @@ import java.io.IOException
                 options = pick.model.options, choose = { model, options -> pick = pick.copy(model = ThreadSetup.Model.of(model, options)); failed = null },
                 fast = draft.fastMode ?: false, setFast = { on -> draft = draft.copy(fastMode = on) }, bot = bot,
                 seats = readySeats(state, pick.login), pickSeat = { pick = pick.picked(it); failed = null }, notes = notes,
-                mode = draft.mode, setMode = { mode -> draft = draft.copy(mode = mode) },
-                compaction = draft.compaction?.let { c -> CompactionControl(c, bot) { draft = draft.copy(compaction = it) } },
+                mode = if (draft.mode == bot.mode) bot.runningMode ?: draft.mode else draft.mode, setMode = { mode -> draft = draft.copy(mode = mode) },
+                compaction = compactionControl(draft, bot, backendName(state, bot.backend)) { draft = it },
                 status = { ChatFallbackStatus(bot, state, store) { open = false } }, seatNote = seatNotes(bot),
                 locked = if (step == null) null else LOCKED_SETTINGS, botId = bot.id)
         } else ModelPanel(state, store, backend = draft.backend, loginProfile = draft.loginProfile, model = draft.model, options = draft.modelOptions,
             choose = { model, options -> draft = draft.copy(model = model, modelOptions = options) }, fast = draft.fastMode ?: false,
             setFast = { draft = draft.copy(fastMode = it) }, bot = bot, seats = readySeats(state, draft.login), pickSeat = { draft = draft.withAgent(it) },
             notes = notes, mode = draft.mode, setMode = { draft = draft.copy(mode = it) },
-            compaction = draft.compaction?.let { c -> CompactionControl(c, bot) { draft = draft.copy(compaction = it) } }, seatNote = seatNotes(bot),
+            compaction = compactionControl(draft, bot, backendName(state, bot.backend)) { draft = it }, seatNote = seatNotes(bot),
             botId = bot.id)
     }
 }
+
+/**
+ * [model] of [login] as its chip says it (null: the agent's default with no effort to name): its name and effort level, as the
+ * desktop's chip. It has the computer give that login's model list, without waiting for a model panel to open; until it comes
+ * the chip shows the id.
+ */
+@Composable internal fun modelChipName(state: AppState, store: AppStore, login: Login, model: ThreadSetup.Model): String? =
+    rememberModelCatalog(state, store::agentModels, login.backend, login.loginProfile).catalog.chipText(model, translator())
 
 /**
  * The model chip itself: the agent's logo ([registry]) and [model] (null: the agent's default), with ↪ while it runs on a
@@ -103,10 +102,11 @@ import java.io.IOException
  */
 @Composable internal fun ModelChipLabel(registry: String, model: String?, modifier: Modifier = Modifier, enabled: Boolean = true,
     fallback: Boolean = false, back: Boolean = false, open: () -> Unit) {
-    ChipLabel(modifier.clip(Capsule()).clickable(enabled = enabled, role = Role.Button, onClick = open).semantics { contentDescription = "Model" }) {
+    val label = tr("Model")
+    ChipLabel(modifier.clip(Capsule()).clickable(enabled = enabled, role = Role.Button, onClick = open).semantics { contentDescription = label }) {
         if (fallback) FallbackMark(back)
         AgentIcon(registry, 14.dp)
-        Text(model ?: tr("Default"), style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(model ?: tr("Default"), Modifier.goneWithoutRoom(whole = model == null), style = Type.subheadline, color = Palette.secondary, maxLines = 1)
     }
 }
 

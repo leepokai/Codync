@@ -21,6 +21,9 @@ const OVERFLOW: &str = "device link overflowed";
 #[ignore = "drives an iOS Simulator: CODYNC_IOS_SIMULATOR=<udid>"]
 async fn a_restarted_host_catches_the_iphone_up_only_on_what_is_new() {
     let simulator = std::env::var("CODYNC_IOS_SIMULATOR").expect("CODYNC_IOS_SIMULATOR names the simulator to test on");
+    // First: a pairing link lasts ten minutes, and on CI's Mac this build alone takes from six to more than ten.
+    let built = xcodebuild("build-for-testing", &simulator).status().expect("run xcodebuild");
+    assert!(built.success(), "the phone's test didn't build: see the xcodebuild output above");
     let relay = Relay::start();
     // The host listens on loopback only, so the LAN and Tailscale addresses it hands out refuse the phone: the relay it is.
     let mut host = Host::start_with(&[
@@ -176,20 +179,26 @@ async fn approve_pairing(host: &Host, phone: &mut Phone) {
     .await;
 }
 
-/// The Swift side, running until it finishes; the build before it is part of the wait for its first step.
-/// Stopped when dropped, so a failure on the host's side doesn't leave it running.
+/// `xcodebuild` doing `action` with the phone's test, for this simulator.
+fn xcodebuild(action: &str, simulator: &str) -> Command {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut command = Command::new(repo.join("tools/xcodebuild.sh"));
+    command
+        .current_dir(repo.join("apps/ios/Kit"))
+        .args([action, "-scheme", "CodyncKit-Package", "-derivedDataPath"])
+        .arg(repo.join("build/dd"))
+        .args(["-destination", &format!("platform=iOS Simulator,id={simulator}")])
+        .arg("-only-testing:CodyncUITests/aRestartedHostCatchesTheIPhoneUpOnlyOnWhatIsNew()");
+    command
+}
+
+/// The Swift side, built before, running until it finishes. Stopped when dropped, so a failure on the host's side
+/// doesn't leave it running.
 struct Phone(Child);
 
 impl Phone {
     fn start(simulator: &str, dir: &Path) -> Self {
-        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
-        let kit = repo.join("apps/ios/Kit");
-        let child = Command::new(repo.join("tools/xcodebuild.sh"))
-            .current_dir(&kit)
-            .args(["test", "-scheme", "CodyncKit-Package", "-derivedDataPath"])
-            .arg(repo.join("build/dd"))
-            .args(["-destination", &format!("platform=iOS Simulator,id={simulator}")])
-            .arg("-only-testing:CodyncUITests/aRestartedHostCatchesTheIPhoneUpOnlyOnWhatIsNew()")
+        let child = xcodebuild("test-without-building", simulator)
             .env("TEST_RUNNER_CODYNC_RESTART_DIR", dir)
             .stdout(Stdio::inherit())
             .spawn()

@@ -110,7 +110,7 @@ public struct Location: Codable, Hashable, Sendable {
 public struct PermissionOption: Codable, Hashable, Sendable, Identifiable {
     public var optionId: String
     public var name: String
-    /// allow_once | allow_always | reject_once | reject_always
+    /// allow_once | allow_conversation | allow_always | reject_once | reject_always
     public var kind: String
     public var id: String { optionId }
 }
@@ -246,7 +246,7 @@ public struct UsageWindow: Codable, Hashable, Sendable, Identifiable {
         guard let hour12 = Int(match.2) else { return nil }
         var parts = cal.dateComponents([.year, .month, .day], from: now)
         if let day = match.1 {
-            let f = DateFormatter()
+            let f = DateFormatter() // app-format-ok: reads Claude Code's English
             f.locale = Locale(identifier: "en_US_POSIX")
             f.dateFormat = "MMM d"
             guard let md = f.date(from: String(day)) else { return nil }
@@ -295,6 +295,8 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
     public var curated: Bool?
     /// Missing when the host can't tell.
     public var signedIn: Bool?
+    /// Whether the computer's own login of it is there to run on (`hasDefaultLogin`); nil from older hosts.
+    public var defaultLogin: Bool?
     public var canInstall: Bool?
     /// Only for an agent that runs on Node.js, on a computer without its own: Codync's copy
     /// is `missing` or `added`.
@@ -319,6 +321,14 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
 
     /// It can't run until Node.js is added to the computer.
     public var needsNode: Bool { node == "missing" }
+
+    /// The agent as the Agent pickers name it: one that can't run here says why, as its card under Extensions does.
+    public var pickerName: String {
+        if available { return name }
+        if installed != true, curated == true { return "\(name) (not installed)" }
+        if needsNode { return "\(name) (needs Node.js)" }
+        return installed == true ? "\(name) (can't run yet)" : "\(name) (not installed)"
+    }
 }
 
 /// How an agent can be signed in, from asking the agent itself.
@@ -412,6 +422,8 @@ public struct Hello: Codable, Sendable {
     public var routineFolder: Bool?
     /// A bot has projects (`Bot.projects`) and lives in its own folder. Missing on older hosts: its `cwd` is the project.
     public var projects: Bool?
+    /// What its sandbox can enforce. Missing on older hosts.
+    public var sandbox: HostSandbox?
     /// A new worktree gets the bot's `sharedFolders` linked: the setting shows. Missing on older hosts.
     public var worktreeFill: Bool?
     /// A thread without a bot gets a folder of its own when none is sent.
@@ -427,8 +439,8 @@ public struct Hello: Codable, Sendable {
     /// The user may rename their threads (`renameWork`), and a thread's work row carries how full its context is.
     /// Missing on older hosts.
     public var renameThreads: Bool?
-    /// A routine's run takes messages like any thread (`talk` false only before its thread is there). Missing on
-    /// older hosts, whose runs take none.
+    /// A routine's run takes messages like any thread (`talk` false only before its thread is there), and can be
+    /// renamed. Missing on older hosts, whose runs take none and keep their name.
     public var routineRunsTalk: Bool?
     /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
     /// older hosts, which don't list older threads (`olderThreads`) either.
@@ -568,6 +580,14 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var slowNearLimitPercent: Int?
     public var pauseNearLimit: Bool?
     public var pauseNearLimitPercent: Int?
+    /// Nil where the bot has no such switch, so it isn't sent.
+    public var agentMessaging: Bool?
+    /// Nil where the bot has no such switch, or the user's agent config decides it, so it isn't sent.
+    public var idleCompaction: Bool?
+    public var cacheWarming: Bool?
+    /// *Compact while idle*'s time and size. Nil where the host has none, so they aren't sent.
+    public var idleCompactionAfter: IdleChoice?
+    public var idleCompactionSize: IdleChoice?
     /// The bot's limits (`Limit.Key`), by wire key; sent whole, the host merges them. Nil where the host has none.
     public var limits: [String: Limit]?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
@@ -627,6 +647,14 @@ public struct BotDraft: Codable, Hashable, Sendable {
         slowNearLimitPercent = bot.slowNearLimitPercent
         pauseNearLimit = bot.pauseNearLimit
         pauseNearLimitPercent = bot.pauseNearLimitPercent
+        agentMessaging = bot.agentMessaging
+        // One the user's agent config decides is never sent back as Codync's own.
+        idleCompaction = bot.idleCompactionFrom == nil ? bot.idleCompaction : nil
+        cacheWarming = bot.cacheWarmingFrom == nil ? bot.cacheWarming : nil
+        if bot.idleCompactionAdvice != nil {
+            idleCompactionAfter = IdleChoice(bot.idleCompactionAfter)
+            idleCompactionSize = IdleChoice(bot.idleCompactionSize)
+        }
         limits = bot.limits
         projects = bot.projects
         worktreeMode = bot.worktreeMode
@@ -680,23 +708,15 @@ public struct BotDraft: Codable, Hashable, Sendable {
         projects = list
     }
 
-    /// What an autosave sends for this draft, made from `loaded` (the bot as the form took it), when the host has
-    /// `saved` now: the draft's own edits on top of `saved`, or nil when nothing was edited here or `saved` has them
-    /// already. An unedited draft is never written back: a form that opened before the bot's agent changed would
-    /// otherwise put the old agent back (the `tasks` flow on CI, run 49073282365).
-    public func edits(from loaded: BotDraft, onto saved: BotDraft) -> BotDraft? {
-        guard self != loaded else { return nil }
-        let merged = rebased(from: loaded, onto: saved)
-        return merged == saved ? nil : merged
-    }
-
     /// This draft with each field it hasn't changed from `base` (the bot as the form loaded it) taken from `fresh`
     /// (the bot as the host has it now), so saving the form keeps a change made elsewhere: a bot that manages the
-    /// team, another device.
-    public func rebased(from base: BotDraft, onto fresh: BotDraft) -> BotDraft {
+    /// team, another device. A field that differs in `sent` (the draft a save on the way carries) was edited here too,
+    /// even when it's back at `base` by now.
+    public func rebased(from base: BotDraft, onto fresh: BotDraft, sent: BotDraft? = nil) -> BotDraft {
+        let sent = sent ?? base
         var draft = self
         func follow<Value: Equatable>(_ field: WritableKeyPath<BotDraft, Value>) {
-            if self[keyPath: field] == base[keyPath: field] { draft[keyPath: field] = fresh[keyPath: field] }
+            if self[keyPath: field] == base[keyPath: field], sent[keyPath: field] == base[keyPath: field] { draft[keyPath: field] = fresh[keyPath: field] }
         }
         follow(\.name); follow(\.description); follow(\.avatarColor); follow(\.avatarShape); follow(\.backend)
         follow(\.command); follow(\.loginProfile); follow(\.cwd); follow(\.mode); follow(\.model); follow(\.modelOptions)
@@ -705,12 +725,13 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.notify); follow(\.notificationLevel); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
         follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
-        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.projects); follow(\.worktreeMode)
-        follow(\.sharedFolders)
+        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.agentMessaging); follow(\.projects); follow(\.worktreeMode)
+        follow(\.sharedFolders); follow(\.idleCompaction); follow(\.cacheWarming)
+        follow(\.idleCompactionAfter); follow(\.idleCompactionSize)
         // Limit by limit: one changed on another device survives a save here that changed a different one.
         if let fresh = fresh.limits {
             var merged = draft.limits ?? [:]
-            for (key, value) in fresh where self.limits?[key] == base.limits?[key] { merged[key] = value }
+            for (key, value) in fresh where self.limits?[key] == base.limits?[key] && sent.limits?[key] == base.limits?[key] { merged[key] = value }
             draft.limits = merged
         }
         return draft

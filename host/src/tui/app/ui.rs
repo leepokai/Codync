@@ -1,14 +1,14 @@
 //! The screen's state: panes, overlays and their forms, and where clicks land.
 
-use crate::analytics::reported::LevelPick;
+use crate::analytics::reported::{LevelPick, Unfolded};
 use crate::store::LimitKey;
 use ratatui::layout::Rect;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::super::manage::{
-    AgentSetup, AllWork, AnalyticsSheet, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport, Library, Market,
-    MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
+    AgentSetup, AllWork, AnalyticsSheet, ComputerPage, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
+    Library, Market, MemorySheet, NetworkSheet, RoutineForm, Scroll, SkillSheet, ThreadSheet, WorkflowSheet,
 };
 use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
@@ -16,14 +16,6 @@ use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 pub enum Focus {
     Roster,
     Chat,
-    Trace,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TraceMode {
-    Off,
-    Pane,
-    Full,
 }
 
 /// Width class, set by the last draw.
@@ -33,18 +25,16 @@ pub enum Width {
     Narrow,
     /// 80–99: compact roster.
     Mid,
-    /// 100–149.
+    /// ≥ 100.
     Wide,
-    /// ≥ 150.
-    Huge,
 }
 
 pub const FILTERS: [(&str, Option<Mark>); 5] = [
-    ("all", None),
-    ("needs you", Some(Mark::Need)),
-    ("working", Some(Mark::Work)),
-    ("unread", Some(Mark::Unread)),
-    ("error", Some(Mark::Error)),
+    ("All", None),
+    ("Needs you", Some(Mark::Need)),
+    ("Working", Some(Mark::Work)),
+    ("Unread", Some(Mark::Unread)),
+    ("Error", Some(Mark::Error)),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -86,20 +76,21 @@ pub const ACTIONS: [(&str, &str, Action); 34] = [
     ("Extensions: agents, connectors, skills…", "A", Action::Market),
     ("Memory of this bot…", "M", Action::Memory),
     ("Details of this bot…", "R", Action::Details),
-    ("Library of this bot: artifacts and files…", "L", Action::Library),
+    ("Library of this bot…", "L", Action::Library),
     ("New session for this bot…", "", Action::NewSession),
     ("Refresh agents", "", Action::RefreshAgents),
     ("Move active bots to the top", "", Action::AutoOrder),
     ("Resend when the limit resets", "", Action::AutoResend),
-    // Each choice its own row, as the apps' menus offer them: nothing changes on the way to another.
-    ("Delete old threads: Keep forever", "", Action::ThreadKeep(0)),
-    ("Delete old threads: After 7 days", "", Action::ThreadKeep(7)),
-    ("Delete old threads: After 30 days", "", Action::ThreadKeep(30)),
-    ("Delete old threads: After 90 days", "", Action::ThreadKeep(90)),
-    ("Notifications: Off", "", Action::NotifyLevel(LevelPick::Off)),
-    ("Notifications: All", "", Action::NotifyLevel(LevelPick::All)),
-    ("Notifications: Important", "", Action::NotifyLevel(LevelPick::Important)),
-    ("Notifications: Only when needed", "", Action::NotifyLevel(LevelPick::Needed)),
+    // Each choice its own row, as the apps' menus offer them: nothing changes on the way to another. `palette_label`
+    // adds the choice.
+    ("Delete old threads", "", Action::ThreadKeep(0)),
+    ("Delete old threads", "", Action::ThreadKeep(7)),
+    ("Delete old threads", "", Action::ThreadKeep(30)),
+    ("Delete old threads", "", Action::ThreadKeep(90)),
+    ("Notifications", "", Action::NotifyLevel(LevelPick::Off)),
+    ("Notifications", "", Action::NotifyLevel(LevelPick::All)),
+    ("Notifications", "", Action::NotifyLevel(LevelPick::Important)),
+    ("Notifications", "", Action::NotifyLevel(LevelPick::Needed)),
     ("Computer name", "", Action::ComputerName),
     ("Pair phone…", "P", Action::Pair),
     ("Network: your other computers…", "N", Action::Network),
@@ -107,11 +98,11 @@ pub const ACTIONS: [(&str, &str, Action); 34] = [
     ("Usage", "U", Action::Usage),
     ("Check for updates", "", Action::CheckUpdate),
     ("Share usage analytics", "", Action::Analytics),
-    ("About usage analytics…", "", Action::AboutAnalytics),
+    ("About usage analytics", "", Action::AboutAnalytics),
     ("Reset saved credentials…", "", Action::ResetCredentials),
-    ("Appearance: System", "", Action::Appearance(super::super::appearance::Appearance::System)),
-    ("Appearance: Light", "", Action::Appearance(super::super::appearance::Appearance::Light)),
-    ("Appearance: Dark", "", Action::Appearance(super::super::appearance::Appearance::Dark)),
+    ("Appearance", "", Action::Appearance(super::super::appearance::Appearance::System)),
+    ("Appearance", "", Action::Appearance(super::super::appearance::Appearance::Light)),
+    ("Appearance", "", Action::Appearance(super::super::appearance::Appearance::Dark)),
     ("App language…", "", Action::Language),
     ("Show thinking details", "", Action::ThinkingDetails),
     ("Show routine runs", "", Action::RoutineRuns),
@@ -178,6 +169,10 @@ pub enum ConfirmAct {
         bot: String,
         task: String,
     },
+    /// Asks another computer for more for a cloud computer's bot (`setBotComputer`'s body).
+    CloudAccess(serde_json::Value),
+    /// Runs the threads outside apps start on the bot without a sandbox.
+    AppsBare(String),
     DeleteWorkflow(String),
     RejectWorkflowStep(String),
     /// Takes `bot`'s chat back to the user's message `entry` (`rewind`).
@@ -193,6 +188,8 @@ pub struct Confirm {
     pub note: String,
     pub button: &'static str,
     pub act: ConfirmAct,
+    /// How far down what it says shows, in a window too short for all of it.
+    pub scroll: Scroll,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -243,6 +240,10 @@ pub struct FolderPicker {
 
 pub use crate::store::{AVATAR_COLORS as COLORS, AVATAR_SHAPES as SHAPES};
 
+/// What each of `COLORS` is called, the other apps' phrases.
+pub const COLOR_NAMES: [&str; COLORS.len()] =
+    ["Black", "Brown", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Violet", "Magenta", "Gray"];
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Field {
     Name,
@@ -273,6 +274,17 @@ pub enum Field {
     WorktreeMode,
     /// Its project folder or its own (an older host); on a host with projects, its home, read only.
     Folder,
+    /// What holds the bot (`sandbox`); this and the two after it change at once (`setBotSandbox`), not on save.
+    Sandbox,
+    /// The folders it may change, while Codync's sandbox holds it.
+    SandboxFolders,
+    /// Where it may connect to, while Codync's sandbox holds it; the domains it may reach and this computer's ports,
+    /// where that is limited.
+    SandboxNetwork,
+    SandboxDomains,
+    SandboxPorts,
+    /// Threads outside apps start on it stay isolated.
+    AppThreads,
     /// The most threads it runs at once; only on a host that sends `maxThreads`.
     MaxThreads,
     /// A worktree per thread; only for a bot in a git repository, on a host that sends `threadWorktrees`.
@@ -285,11 +297,21 @@ pub enum Field {
     PauseNearLimit,
     /// One of the bot's limits (`limits`), on or off and its number; only on a host that sends it.
     Limit(LimitKey),
+    /// Allow the agent's own session messaging (`agentMessaging`), last in the Limits; only for an agent that has one
+    /// Codync can close (the host sends `null` otherwise).
+    AgentMessaging,
     /// The agent's mode, which alone says how the bot (or with Thread settings its threads) is approved; in the
     /// agent's section, after Fast mode.
     Permissions(Scope),
     /// When Codync summarizes the chat's (or with Thread settings the threads') conversation.
     Compaction(Scope),
+    /// Compact while idle (`idleCompaction`), after the chat's Summarize; only where Codync summarizes its chats.
+    IdleCompaction,
+    /// How long the chat is idle first (`idleCompactionAfter`) and from what size on (`idleCompactionSize`), after
+    /// Compact while idle, while it is on; only on a host that has them.
+    Idle(super::IdlePart),
+    /// Keep the cache warm (`cacheWarming`), after Compact while idle; only for an agent that sends keep-warm pings.
+    CacheWarming,
     Notify,
     NotifyLevel,
     Computer,
@@ -310,7 +332,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 46] = [
+pub const FIELDS: [Field; 57] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -321,6 +343,10 @@ pub const FIELDS: [Field; 46] = [
     // Between Fast mode and Permissions, as in the middle of the apps' model panel footer: Claude Code and Codex
     // compact there too.
     Field::Compaction(Scope::Chat),
+    Field::IdleCompaction,
+    Field::Idle(super::IdlePart::Time),
+    Field::Idle(super::IdlePart::Size),
+    Field::CacheWarming,
     Field::Permissions(Scope::Chat),
     Field::Fallbacks,
     Field::SelfFallbacks,
@@ -337,6 +363,12 @@ pub const FIELDS: [Field; 46] = [
     Field::WorktreeMode,
     Field::Folder,
     Field::ThreadWorktrees,
+    Field::Sandbox,
+    Field::SandboxFolders,
+    Field::SandboxNetwork,
+    Field::SandboxDomains,
+    Field::SandboxPorts,
+    Field::AppThreads,
     // Limits: the bot's brakes, together (docs/features/usage-limits.md#usage-brakes): near the usage limit, then on
     // work without the user. A group's are in its own form.
     Field::MaxThreads,
@@ -345,13 +377,14 @@ pub const FIELDS: [Field; 46] = [
     Field::Limit(LimitKey::BackgroundNearLimit),
     Field::Limit(LimitKey::WaitingRequests),
     Field::Limit(LimitKey::WaitingTasks),
-    Field::Limit(LimitKey::ThreadMessages),
+    Field::Limit(LimitKey::ConversationRounds),
     Field::Limit(LimitKey::FollowUpChain),
     Field::Limit(LimitKey::WaitingFollowUps),
     Field::Limit(LimitKey::RoutineQueue),
     Field::Limit(LimitKey::CreatedBots),
     Field::Limit(LimitKey::CreatedRoutines),
     Field::Limit(LimitKey::WatchdogWakes),
+    Field::AgentMessaging,
     Field::Notify,
     Field::NotifyLevel,
     Field::Computer,
@@ -416,6 +449,8 @@ pub struct Form {
     pub slow_near_limit: Option<super::Brake>,
     /// Bot-to-bot work pauses near the usage limit; `None`: the host doesn't have the setting.
     pub pause_near_limit: Option<super::Brake>,
+    /// `agentMessaging`; `None` where the bot has no such switch.
+    pub agent_messaging: Option<bool>,
     /// Its limits, those the host has.
     pub limits: BTreeMap<LimitKey, crate::store::Limit>,
     /// Its projects, the first its default; `None`: the host has no projects.
@@ -427,6 +462,8 @@ pub struct Form {
     pub project: usize,
     /// A shared folder's name being typed.
     pub shared_name: Editor,
+    /// A domain or a port being typed on the sandbox fields.
+    pub sandbox_item: Editor,
     pub notify: bool,
     pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,
@@ -439,6 +476,14 @@ pub struct Form {
     pub compaction_sizes: Option<codync_mem::compaction::Sizes>,
     /// Where the agent compacts on its own by the user's settings, shown beside Auto.
     pub agent_compact_size: Option<u64>,
+    /// Compact while idle; `None` where Codync doesn't summarize the bot's chats.
+    pub idle_compaction: Option<super::AgentSwitch>,
+    /// What it runs: the agent's own compact command, or `None` for a new session with a summary.
+    pub idle_compaction_via: Option<String>,
+    /// Its time and size; `None` for a host without them.
+    pub idle_choices: Option<super::IdleChoices>,
+    /// Keep the cache warm; `None` for an agent without keep-warm pings.
+    pub cache_warming: Option<super::AgentSwitch>,
     pub color: usize,
     pub shape: usize,
     pub connectors: Vec<Toggle>,
@@ -527,10 +572,17 @@ pub enum PairCode {
     Failed(String),
 }
 
+/// The keys: what is typed narrows them, the arrows scroll.
+#[derive(Default)]
+pub struct HelpSheet {
+    pub filter: Editor,
+    pub scroll: Scroll,
+}
+
 pub enum Overlay {
     Goto(Goto),
-    Help(Editor),
-    LeadAgent(usize),
+    Help(HelpSheet),
+    LeadAgent(Scroll),
     Confirm(Confirm),
     NewBot(NewBot),
     Folder(FolderPicker),
@@ -539,7 +591,7 @@ pub enum Overlay {
     ProjectFiles(ProjectFilesSheet),
     Group(GroupForm),
     /// How far its list is scrolled.
-    Usage(usize),
+    Usage(Scroll),
     /// Which agents' limits show: the row under the cursor, and whether a move is on its way to the host (the next waits
     /// for its answer).
     UsageChooser {
@@ -552,6 +604,8 @@ pub enum Overlay {
     Thread(ThreadSheet),
     /// A plan thread's plan, over its thread.
     Plan(super::super::manage::PlanSheet),
+    /// What a task was given, over its thread or the page its row is on.
+    TaskWords(super::super::manage::TaskWordsSheet),
     /// Which working task gives way to the one that cuts in.
     CutIn(CutIn),
     /// Every bot's work on one page.
@@ -560,8 +614,8 @@ pub enum Overlay {
     DevServers(DevServersSheet),
     Details(DetailsPage),
     Routine(Box<RoutineForm>),
-    /// A bot's Computer page, by the bot's id.
-    Computer(String),
+    /// A bot's Computer page.
+    Computer(Box<ComputerPage>),
     Library(Library),
     Gear(Gear),
     Market(Box<Market>),
@@ -598,8 +652,16 @@ pub enum Click {
     Composer,
     /// The working line: unfolds or folds the turn's steps.
     Steps,
-    /// A conversation of two bots, by its id.
-    Conversation(String),
+    /// A conversation's capsule, by its entry.
+    Capsule(String),
+    /// The line of answered requests that starts with this one.
+    Requests(String),
+    /// A line that stands for `count` rows it opens in place, by what `App::opened` has it under.
+    Fold {
+        id: String,
+        what: Unfolded,
+        count: usize,
+    },
     /// The thread whose question the chat's row tells of, by its bot and its task's id.
     ThreadAsk {
         bot: String,
@@ -617,6 +679,5 @@ pub enum Click {
 pub struct Hits {
     pub roster: Rect,
     pub chat: Rect,
-    pub trace: Rect,
     pub clicks: Vec<(Rect, Click)>,
 }

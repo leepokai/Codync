@@ -203,3 +203,52 @@ import Testing
     #expect(bot.threadsAgent.login == AgentLogin(backend: "codex"), "Thread settings: the threads' agent")
     #expect(ThreadSetup.Model(of: bot.threadsAgent) == ThreadSetup.Model(id: "gpt-5"))
 }
+
+@Test func modelsOfSeveralProvidersListUnderTheirHeadings() throws {
+    let data = Data(#"""
+    {"models":[{"id":"auto","name":"Auto"},
+     {"id":"or/gpt","name":"GPT-5.4","group":{"name":"OpenRouter","model":"GPT-5.4","label":"GPT-5.4 · OpenRouter"}},
+     {"id":"or/glm","name":"GLM-5","group":{"name":"OpenRouter","model":"GLM-5","label":"GLM-5"}},
+     {"id":"gpt","name":"GPT-5.4","group":{"name":"OpenAI","model":"GPT-5.4","label":"GPT-5.4 · OpenAI"}}],"currentModelId":"or/glm"}
+    """#.utf8)
+    let catalog = try JSONDecoder().decode(AgentModels.self, from: data)
+    let choices = AgentModels.choices(catalog, selection: "gone")
+    // A saved model the list lacks comes before the first provider.
+    #expect(choices.map(\.id) == ["", "gone", "auto", "or/gpt", "or/glm", "gpt"])
+    #expect(choices.map(\.name) == ["Default · GLM-5", "gone", "Auto", "GPT-5.4", "GLM-5", "GPT-5.4"])
+    #expect(choices.last?.label == "GPT-5.4 · OpenAI")
+    // The closed chip names the model as the desktop's does; an unlisted one by its id.
+    #expect(["gpt", "or/glm", "auto", "gone"].map(catalog.chipName) == ["GPT-5.4 · OpenAI", "GLM-5", "Auto", "gone"])
+    #expect(AgentModels.headings(choices) == ["or/gpt": "OpenRouter", "gpt": "OpenAI"])
+    let found = choices.filter { $0.matches("openrouter") }
+    #expect(found.map(\.id) == ["or/gpt", "or/glm"])
+    let plain = try JSONDecoder().decode(AgentModels.self, from: Data(#"{"models":[{"id":"a","name":"A"}]}"#.utf8))
+    #expect(AgentModels.choices(plain, selection: "gone").map(\.id) == ["", "a", "gone"])
+    #expect(AgentModels.headings(AgentModels.choices(plain, selection: nil)).isEmpty)
+}
+
+@Test func theModelChipNamesTheModelAndTheEffortItRunsAt() throws {
+    let data = Data(#"""
+    {"models":[
+     {"id":"def","name":"Default (recommended)","options":[{"id":"effort","name":"Effort","default":"medium",
+       "values":[{"id":"low","name":"Low"},{"id":"medium","name":"Medium"},{"id":"high","name":"High"}]}]},
+     {"id":"deep","name":"Deep Model","options":[{"id":"effort","name":"Effort","default":"medium",
+       "values":[{"id":"low","name":"Low"},{"id":"medium","name":"Medium"},{"id":"high","name":"High"}]}]},
+     {"id":"plain","name":"Plain Model"}]}
+    """#.utf8)
+    let catalog = try JSONDecoder().decode(AgentModels.self, from: data)
+    func chip(_ catalog: AgentModels?, _ model: String?, _ options: [String: String] = [:]) -> String {
+        AgentModels.chipText(catalog, model: model, options: options, default: "Default")
+    }
+    #expect(chip(catalog, "deep", ["effort": "high"]) == "Deep Model · High")
+    // No override, or a level the model no longer lists: the agent's own level.
+    #expect(chip(catalog, "deep") == "Deep Model · Medium")
+    #expect(chip(catalog, "deep", ["effort": "xhigh"]) == "Deep Model · Medium")
+    #expect(chip(catalog, "plain") == "Plain Model")
+    // The agent's default shows no settings unless the agent gives it some.
+    #expect(chip(catalog, nil, ["effort": "low"]) == "Default")
+    let withDefaults = AgentModels(models: catalog.models, currentModelId: nil, fastMode: nil, defaultModelOptions: true, modes: nil)
+    #expect(chip(withDefaults, nil, ["effort": "low"]) == "Default · Low")
+    // Before the list comes, the id.
+    #expect(chip(nil, "deep", ["effort": "high"]) == "deep")
+}

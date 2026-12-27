@@ -10,6 +10,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HistoryPagingTest {
+    private fun List<String>.rows() = asSequence().map { StoredRow(it.length) { WireJson.decodeFromString<Entry>(it) } }
+
     @Test fun `paging waits until the earlier row is on screen and a page would move the chat`() {
         assertFalse(pageEarlier(settled = false, visible = true, loading = false, shown = 10, floor = 40, askedShown = -1, askedFloor = Long.MAX_VALUE))
         assertFalse(pageEarlier(settled = true, visible = false, loading = false, shown = 10, floor = 40, askedShown = -1, askedFloor = Long.MAX_VALUE))
@@ -25,7 +27,7 @@ class HistoryPagingTest {
         val chat = (101L..400L).map { row(it, "user") }
         val page = (1L..100L).map { row(it, if (it % 2 == 0L) "tool" else "thought") }
         val stored = (page + chat).sortedByDescending { it.seq }.map { WireJson.encodeToString(it) }
-        fun floor(residency: Residency) = newestWindow(stored.asSequence(), residency.limit("a"), Long.MAX_VALUE).minOf { it.seq }
+        fun floor(residency: Residency) = newestWindow(stored.rows(), residency.limit("a"), Long.MAX_VALUE).minOf { it.seq }
         val open = Residency(setOf("a"))
         assertEquals(101L, floor(open))
         assertEquals(1L, floor(open.copy(windows = mapOf("a" to open.widened("a")))))
@@ -34,9 +36,9 @@ class HistoryPagingTest {
     @Test fun `a window stops once its rows pass the byte budget, its newest row always kept`() {
         val stored = (10L downTo 1L).map { WireJson.encodeToString(row(it, "user")) }
         val threeRows = stored.take(3).sumOf { it.length }.toLong()
-        assertEquals((8L..10L).toList(), newestWindow(stored.asSequence(), 10, threeRows).map { it.seq })
-        assertEquals(listOf(10L), newestWindow(stored.asSequence(), 10, 1).map { it.seq })
-        assertEquals((6L..10L).toList(), newestWindow(stored.asSequence(), 5, Long.MAX_VALUE).map { it.seq })
+        assertEquals((8L..10L).toList(), newestWindow(stored.rows(), 10, threeRows).map { it.seq })
+        assertEquals(listOf(10L), newestWindow(stored.rows(), 10, 1).map { it.seq })
+        assertEquals((6L..10L).toList(), newestWindow(stored.rows(), 5, Long.MAX_VALUE).map { it.seq })
     }
 
     @Test fun `a page that failed is asked for again once the row shows anew, never in a loop`() {

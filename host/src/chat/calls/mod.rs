@@ -20,6 +20,7 @@ pub use sweep::sweep_loop;
 
 use crate::LockExt;
 use crate::agent::bot::Cmd;
+use crate::agent::fallback::jobs::{Gateways, Jobs};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
@@ -380,7 +381,8 @@ async fn title(hub: &Arc<Hub>, cfg: &BotConfig, line: &Entry) -> Result<()> {
     let body = lines.join("\n");
     let raw = {
         let call = Element::new(Tag::CallTranscript).ours("The call, oldest first:").data(&body).to_string();
-        crate::chat::oneshot::one_shot(hub, cfg, TITLE_PROMPT, &call).await?
+        let jobs = Jobs::titling(cfg, &Gateways::of(hub, cfg).await);
+        crate::chat::oneshot::one_shot(hub, &jobs, TITLE_PROMPT, &call).await?.text
     };
     let Some(name) = parse_title(&raw) else { return Ok(()) };
     let Some(mut e) = hub.store.entry(&line.id) else { return Ok(()) };
@@ -509,6 +511,37 @@ mod tests {
         assert!(start(&hub, &json!({"botId": id, "callId": "c1", "mode": "device"}), "phone").await.is_err());
         assert!(of_turn(&hub.store, &[relayed[0].id.clone()]).is_none(), "its replies show again");
         assert!(tools::call(&hub, "c1", "bot_status", &json!({}), &Value::Null).await["error"].is_string());
+    }
+
+    #[tokio::test]
+    async fn a_call_whose_bots_agent_is_out_of_usage_is_titled_by_its_next_one() {
+        use crate::agent::fallback::jobs::tests::{asked, limited};
+        let hub = context::tests::hub();
+        let (cfg, [own, next]) = limited("titled", "title: Home page color");
+        hub.store.save_bot(&cfg).unwrap();
+        let data = json!({"call": "c9", "text": "", "transcript": [{"from": "user", "text": "Make it blue", "at": 1}]});
+        let line = hub.add_entry(&Lane::main("titled"), EntryKind::User, 1, &data).unwrap();
+        title(&hub, &cfg, &line).await.unwrap();
+        assert_eq!(hub.store.entry(&line.id).unwrap().data["text"], "Home page color");
+        assert_eq!((asked(&own), asked(&next)), (1, 1));
+    }
+
+    /// A call is titled once, as it ends: a rest that may be over in a minute doesn't leave it untitled for good.
+    #[tokio::test]
+    async fn a_call_that_ends_while_every_agent_rests_is_titled_by_the_one_that_recovers_first() {
+        use crate::agent::fallback::jobs::tests::{asked, limited};
+        use crate::agent::fallback::{Reason, login, rest};
+        let hub = context::tests::hub();
+        let (cfg, [own, next]) = limited("titled-at-rest", "title: Home page color");
+        hub.store.save_bot(&cfg).unwrap();
+        let now = now_ms();
+        rest::record(&hub.store, &login(&cfg, 0), Reason::UsageLimit, now, None).expect("an hour");
+        rest::record(&hub.store, &login(&cfg, 1), Reason::RateLimited, now, None).expect("a minute");
+        let data = json!({"call": "c8", "text": UNTITLED, "transcript": [{"from": "user", "text": "Make it blue"}]});
+        let line = hub.add_entry(&Lane::main("titled-at-rest"), EntryKind::Notice, 1, &data).unwrap();
+        title(&hub, &cfg, &line).await.unwrap();
+        assert_eq!(hub.store.entry(&line.id).unwrap().data["text"], "Home page color");
+        assert_eq!((asked(&own), asked(&next)), (0, 1));
     }
 
     #[tokio::test]

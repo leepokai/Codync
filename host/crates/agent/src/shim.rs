@@ -3,13 +3,16 @@
 //! numbers each line the agent writes and keeps what the app hasn't read yet, on a Unix socket the app attaches to
 //! ([`Acp::attach`](crate::acp::Acp::attach)).
 //!
-//! The app leaves the agent running only by ending its connection with `Detach`; a connection that ends any other
-//! way (the app crashed, or dropped the agent) stops it, so a shim never outlives its app by accident. A detached
-//! shim waits [`UNATTENDED`] for an app to attach again, then stops the agent too.
+//! However its connection ends (`Detach`, or the app crashed, hung or was killed), the agent keeps running, and the
+//! shim waits [`UNATTENDED`] for an app to attach again, then stops it: an app that crashed comes back to the same
+//! work. Only `Kill` stops it at once; an app that lets its agent go without detaching sends one
+//! ([`Acp`](crate::acp::Acp)'s link does as it is dropped).
 
 // Windows has no shim: only its public face ([`kill`], [`serve`], [`sockets`]) is there, for apps to call alike.
 #![cfg_attr(not(unix), expect(dead_code, unused_imports, reason = "Windows build: only the Unix shim uses them"))]
 
+#[cfg(unix)]
+pub(crate) mod record;
 #[cfg(unix)]
 mod serve;
 
@@ -18,6 +21,7 @@ pub use serve::serve;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -25,12 +29,20 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 /// The shim protocol's version: an app attaches only to a shim that speaks its own.
 pub(crate) const VERSION: u32 = 1;
-/// How long a detached shim waits for an app to attach again before it stops its agent.
+/// How long a shim with no app waits for one to attach again before it stops its agent.
 pub const UNATTENDED: Duration = Duration::from_mins(10);
+
+/// [`UNATTENDED`], or in a debug build the seconds `CODYNC_SHIM_UNATTENDED_SECS` says, for the end-to-end tests.
+pub(crate) fn unattended() -> Duration {
+    let secs = std::env::var("CODYNC_SHIM_UNATTENDED_SECS").ok().and_then(|secs| secs.parse().ok());
+    secs.filter(|_| cfg!(debug_assertions)).map_or(UNATTENDED, Duration::from_secs)
+}
 /// How long a shim waits for the app that started it to attach the first time.
 const FIRST_ATTACH: Duration = Duration::from_secs(30);
 /// How long the app waits for a shim to start its agent, or to answer on its socket.
 pub(crate) const ANSWER: Duration = Duration::from_secs(15);
+/// The extension of the record beside a socket ([`record`]).
+const RECORD: &str = "pids";
 /// The longest socket path every Unix takes (macOS's `sun_path` holds 104 bytes with its terminator).
 const MAX_SOCKET_PATH: usize = 100;
 /// A socket's name in its folder: 16 hex digits and `.sock`.
@@ -43,6 +55,15 @@ pub struct Shim {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub dir: PathBuf,
+}
+
+/// What [`kill`] found still running of an agent once its shim was gone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Left {
+    /// Agents that had outlived their shim.
+    pub found: usize,
+    /// Those of them that couldn't be ended.
+    pub running: usize,
 }
 
 /// What the shim starts, sent on its stdin so the environment (keys) stays off its command line.
@@ -97,6 +118,9 @@ pub(crate) struct Hello {
     pub pending: Vec<i64>,
     /// Every line after `ack` is still held (none was dropped to bound memory).
     pub complete: bool,
+    /// The last line an app before this one said it handled; none from a shim older than this field.
+    #[serde(default)]
+    pub acked: Option<u64>,
 }
 
 /// One message as a line.
@@ -113,25 +137,38 @@ pub fn fits(dir: &Path) -> bool {
 
 /// A new socket path in `dir`; `None` when it would be too long to bind.
 #[cfg(unix)]
-fn new_socket(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn new_socket(dir: &Path) -> Option<PathBuf> {
     let name = uuid::Uuid::new_v4().simple().to_string();
     fits(dir).then(|| dir.join(format!("{}.sock", &name[..16])))
 }
 
-/// How long stopping an agent through its shim may take: the agent's own grace, its tree's unwinding, the shim's answer.
+/// How long stopping an agent through its shim may take: the agent's own grace, its tree's unwinding, what its adapter
+/// left, the shim's answer.
+#[cfg(unix)]
 pub(crate) fn stop_grace() -> Duration {
-    crate::acp::EXIT_GRACE + crate::process::UNWIND + ANSWER
+    crate::acp::EXIT_GRACE + crate::process::UNWIND + record::ENDING + ANSWER
 }
 
-/// The shims' sockets in `dir`.
+/// The shims' sockets in `dir`, with those of shims that are gone, or going, and left a record of their agent's
+/// processes.
 pub fn sockets(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "sock")).collect()
+    let sockets: BTreeSet<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter_map(|path| match path.extension()?.to_str()? {
+            "sock" => Some(path),
+            RECORD => Some(path.with_extension("sock")),
+            _ => None,
+        })
+        .collect();
+    sockets.into_iter().collect()
 }
 
-/// Stops the agent behind `socket` and waits for its shim to end; a socket no shim answers is removed.
+/// Stops the agent behind `socket` and waits until nothing of it runs: its shim, then whatever a shim or an adapter
+/// that was killed left of it. A socket no shim answers is removed.
 #[cfg(unix)]
-pub async fn kill(socket: &Path) {
+pub async fn kill(socket: &Path) -> Left {
     let stopped = async {
         let mut stream = tokio::net::UnixStream::connect(socket).await?;
         stream.write_all(&frame(&ToShim::Kill)).await?;
@@ -140,13 +177,19 @@ pub async fn kill(socket: &Path) {
         while lines.next_line().await?.is_some() {}
         anyhow::Ok(())
     };
-    match tokio::time::timeout(stop_grace(), stopped).await {
+    // A shim that took no app may still be stopping the agent.
+    let mut grace = stop_grace();
+    match tokio::time::timeout(grace, stopped).await {
         Ok(Ok(())) => {}
         Ok(Err(_)) => {
             let _ = std::fs::remove_file(socket);
         }
-        Err(_) => tracing::warn!(socket = %socket.display(), "an agent's shim didn't stop in time"),
+        Err(_) => {
+            tracing::warn!(socket = %socket.display(), "an agent's shim didn't stop in time");
+            grace = Duration::ZERO;
+        }
     }
+    record::end(&record::path(socket), grace).await
 }
 
 /// Starts a shim that starts the agent in `spec` and listens on a new socket in `shim.dir`, which it returns once the
@@ -232,7 +275,9 @@ fn create_private_dir(dir: &Path) -> Result<()> {
 /// Windows has no shim: an app's agents end with it there.
 #[cfg(not(unix))]
 #[expect(clippy::unused_async, reason = "Windows stub: keeps the Unix shim's async signature")]
-pub async fn kill(_socket: &Path) {}
+pub async fn kill(_socket: &Path) -> Left {
+    Left::default()
+}
 
 /// Windows has no shim.
 #[cfg(not(unix))]

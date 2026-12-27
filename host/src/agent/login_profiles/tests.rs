@@ -197,6 +197,21 @@ fn the_user_names_an_account_and_the_computers_own_login() {
     assert!(rename(&store, "claude", Some("gone"), "x").is_err());
 }
 
+#[test]
+fn only_a_default_login_that_is_there_is_offered() {
+    let store = store_with(&[]);
+    let mut agents = vec![
+        json!({"id": "claude", "installed": true, "signedIn": true}),
+        json!({"id": "codex", "installed": true}),
+        json!({"id": "kiro", "installed": true, "signedIn": false}),
+        json!({"id": "dirac", "installed": false}),
+        json!({"id": "goose", "installed": false, "signedIn": true}),
+    ];
+    annotate(&store, &mut agents);
+    let offered: Vec<_> = agents.iter().map(|a| a["defaultLogin"].clone()).collect();
+    assert_eq!(offered, [true, true, false, false, true], "signed in, or installed and not signed out");
+}
+
 /// A store whose vault is open, as after the user unlocked it.
 fn unlocked(profiles: &[(&str, &str)]) -> Store {
     let store = store_with(profiles);

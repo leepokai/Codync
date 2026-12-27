@@ -159,7 +159,7 @@ pub fn bot_hex(name: &str) -> u32 {
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
-pub(super) fn spin(app: &App) -> &'static str {
+pub(in crate::tui) fn spin(app: &App) -> &'static str {
     SPINNER[usize::try_from(app.frame % 10).unwrap_or(0)]
 }
 

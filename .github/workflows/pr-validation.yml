@@ -3,7 +3,7 @@ name: PR validation
 # Every pull request but a bot's, the maintainer's own included, must have a Conventional Commit title (release PRs into
 # main excepted; tools/commit-msg.mjs), fill in the template's Validation section: every item of the
 # template kept and ticked, and what the author ran described; it may not commit screenshots (images or videos outside the asset
-# folders), change a client's UI with no screenshot in its body (unless the UI item says N/A) or carry a secret in its body or
+# folders of tools/media-policy.json), change a client's UI with no screenshot in its body (unless the UI item says N/A) or carry a secret in its body or
 # added lines (tools/pr-validation.py). pull_request_target runs this file and the script
 # from the default branch, never the PR's code, so fork PRs are checked without waiting for CI approval; the title and body only go in as env
 # variables, and the changed files are read through the API.
@@ -17,6 +17,12 @@ name: PR validation
 on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
+
+# The newest event's title and description are the ones to check, so a newer run takes an older one's place, queued or
+# running. By pull request number: on pull_request_target `github.ref` is the default branch, one group for all of them.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -32,6 +38,7 @@ jobs:
           sparse-checkout: |
             tools/pr-validation.py
             tools/commit-msg.mjs
+            tools/media-policy.json
             .github/pull_request_template.md
           sparse-checkout-cone-mode: false
           persist-credentials: false

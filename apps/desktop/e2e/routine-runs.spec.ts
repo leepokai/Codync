@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, expect } from '@playwright/test'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, hostStore, openDetails, openGeneralSettings, openPage, sandbox, setPref, workAgent, workBot } from './sandbox.ts'
+import { api, attach, hostStore, openDetails, openGeneralSettings, openPage, sandbox, setPref, taskRow, workAgent, workBot } from './sandbox.ts'
 
 type Listing = { runs: { routineId: string; status: string }[] }
 
@@ -120,7 +120,7 @@ test('a routine run that asked another bot says it waits for that bot, and ends 
 
     await page.locator('.roster-row', { hasText: name }).click()
     const details = await openDetails(page, 'Details')
-    const row = details.locator('.work-row[data-work-status]', { hasText: 'Ask round' })
+    const row = taskRow(details, 'Ask round')
     await expect(row).toContainText('Waiting for another bot', { timeout: 20_000 })
     expect(await run()).toMatchObject({ status: 'working', awaiting: 'bot' })
 

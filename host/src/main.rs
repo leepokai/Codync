@@ -1,6 +1,7 @@
 //! `codync-host`: runs coding-agent bots over ACP and serves the Codync apps.
 
 mod access;
+mod actions;
 mod agent;
 mod analytics;
 mod analytics_cli;
@@ -9,6 +10,7 @@ mod ask;
 mod background;
 mod chat;
 mod cloud_cli;
+mod command_words;
 mod compat;
 mod dev_servers;
 mod environment;
@@ -27,12 +29,14 @@ mod network_cli;
 mod pair_cli;
 mod prompt;
 mod remote;
+mod remote_work;
 mod routines;
 mod sandbox;
 mod screen;
 mod send_cli;
 mod service;
 mod store;
+mod test_host;
 mod tui;
 mod update;
 mod usage;
@@ -85,6 +89,11 @@ pub fn http() -> &'static reqwest::Client {
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Sub>,
+}
+
+/// Whether this version's command line takes `args` (what follows `codync-host`).
+fn takes_args<'a>(args: impl Iterator<Item = &'a str>) -> bool {
+    Cli::try_parse_from(std::iter::once("codync-host").chain(args)).is_ok()
 }
 
 #[derive(Subcommand)]
@@ -151,6 +160,15 @@ enum Sub {
     Uninstall,
     /// Stop the background service, keeping its configuration and all data.
     Stop,
+    /// Whether the background service starts at login (macOS and Windows): the desktop app keeps it in step with
+    /// its Open at login. The service stays installed either way.
+    Login {
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+    /// The desktop app's full Quit: stop the host and its agents, and keep it from starting at login until the
+    /// app opens again (which installs the service again). Data and settings stay.
+    Quit,
     /// Update a standalone host, or inspect/configure its automatic updates.
     Update {
         #[arg(long, conflicts_with_all = ["status", "worker"])]
@@ -260,6 +278,19 @@ enum McpServer {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
+    /// A connector or project server as a sandboxed session gets it: the listing the bot's chat got, every call
+    /// refused (`mcp::listed`).
+    Listed {
+        #[arg(long)]
+        connector: Option<String>,
+        /// With `name`: the bot whose project's server it is.
+        #[arg(long)]
+        bot: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+    },
     /// Invite the user to connect services securely.
     Connectors {
         #[arg(long)]
@@ -287,9 +318,6 @@ enum McpServer {
         bot: String,
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
-        /// For a plan thread: its plan tools and what reads.
-        #[arg(long)]
-        plan: bool,
         /// For the lead bot: it may suggest a plan thread (`open_plan`).
         #[arg(long)]
         lead: bool,
@@ -356,6 +384,13 @@ enum McpServer {
         #[arg(long, default_value_t = service::DEFAULT_PORT)]
         port: u16,
     },
+    /// Work on the user's other computers (`remote`), for a bot.
+    RemoteWork {
+        #[arg(long)]
+        bot: String,
+        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        port: u16,
+    },
     /// See and operate this computer's desktop.
     Computer {
         #[arg(long)]
@@ -408,6 +443,13 @@ fn write_token_file(token: &str) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // Inside a Linux sandbox whose network is limited: this program opens its ports, then becomes the agent.
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == codync_sandbox::RELAY_ARG) {
+        let error = codync_sandbox::enter_relay(&std::env::args_os().skip(2).collect::<Vec<_>>());
+        eprintln!("codync sandbox: {error}");
+        std::process::exit(126);
+    }
     // One workflow script, spawned by the host. It caps its address space, so it runs before any runtime threads exist.
     if std::env::args_os().nth(1).is_some_and(|arg| arg == workflows::SCRIPT_WORKER_ARG) {
         return workflows::script_worker();
@@ -491,7 +533,10 @@ async fn host_main() -> Result<()> {
             } else if check {
                 update::check().await?
             } else if !worker && service::installed() {
-                tokio::task::spawn_blocking(move || update::spawn_worker(port, force, target.as_deref())).await??;
+                tokio::task::spawn_blocking(move || {
+                    update::spawn_worker(port, force, target.as_deref(), update::Trigger::Cli)
+                })
+                .await??;
                 update::status()?
             } else {
                 update::apply(port, force, worker, target.as_deref()).await?
@@ -517,6 +562,20 @@ async fn host_main() -> Result<()> {
         Sub::Stop => {
             tokio::task::spawn_blocking(service::stop).await??;
             println!("Codync host stopped.");
+            Ok(())
+        }
+        Sub::Login { state } => {
+            let on = state == "on";
+            tokio::task::spawn_blocking(move || service::set_login_start(on)).await??;
+            println!("The Codync host {} at login.", if on { "starts" } else { "doesn't start" });
+            Ok(())
+        }
+        Sub::Quit => {
+            tokio::task::spawn_blocking(service::stop).await??;
+            tokio::task::spawn_blocking(service::uninstall).await?;
+            // A running turn's agent outlives the host in its shim: a Quit ends it too.
+            agent::shim::stop_all().await;
+            println!("Codync host stopped; it starts again when Codync opens.");
             Ok(())
         }
         Sub::Uninstall => {
@@ -566,14 +625,25 @@ async fn host_main() -> Result<()> {
         Sub::Mcp { server: McpServer::Computer { bot, port } } => mcp::serve(bot, port, mcp::Server::Computer).await,
         Sub::Mcp { server: McpServer::Routines { bot, port } } => mcp::serve(bot, port, mcp::Server::Routines).await,
         Sub::Mcp { server: McpServer::Workflows { bot, port } } => mcp::serve(bot, port, mcp::Server::Workflows).await,
-        Sub::Mcp { server: McpServer::Chat { bot, port, plan, lead } } => mcp::serve_chat(bot, port, plan, lead).await,
+        Sub::Mcp { server: McpServer::Chat { bot, port, lead } } => mcp::serve_chat(bot, port, lead).await,
         Sub::Mcp { server: McpServer::Team { bot, port } } => mcp::serve(bot, port, mcp::Server::Team).await,
         Sub::Mcp { server: McpServer::Manage { bot, port } } => mcp::serve(bot, port, mcp::Server::Manage).await,
         Sub::Mcp { server: McpServer::Memory { bot, port } } => mcp::serve(bot, port, mcp::Server::Memory).await,
         Sub::Mcp { server: McpServer::Composio { bot, port } } => mcp::serve(bot, port, mcp::Server::Composio).await,
+        Sub::Mcp { server: McpServer::RemoteWork { bot, port } } => {
+            mcp::serve(bot, port, mcp::Server::RemoteWork).await
+        }
         Sub::Mcp { server: McpServer::Network { port, token } } => mcp::serve_network(port, token).await,
         Sub::Mcp { server: McpServer::Local { connector, bot, port } } => mcp::serve_local(connector, bot, port).await,
         Sub::Mcp { server: McpServer::Remote { connector, port } } => mcp::serve_remote(connector, port).await,
+        Sub::Mcp { server: McpServer::Listed { connector, bot, name, port } } => {
+            let listed = match (connector, bot, name) {
+                (Some(id), _, _) => mcp::listed::Listed::Connector { id },
+                (None, Some(bot), Some(name)) => mcp::listed::Listed::Project { bot, name },
+                _ => anyhow::bail!("--connector, or --bot and --name"),
+            };
+            mcp::listed::serve(listed, port).await
+        }
         Sub::Mcp { server: McpServer::Project { bot, name, port, dir, command } } => {
             agent::project_settings::run::serve(agent::project_settings::run::Args { bot, name, port, dir, command })
                 .await
@@ -603,6 +673,12 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     };
     let listener =
         tokio::net::TcpListener::bind((bind, port)).await.with_context(|| format!("binding {bind}:{port}"))?;
+    // Answers at once, `starting` until the API is ready: a slow start (many bots) isn't a host that doesn't answer.
+    // Peer addresses: some settings may only be changed from this computer.
+    let startup = api::Startup::default();
+    let up_since = std::time::Instant::now();
+    let app = startup.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
+    let mut server = tokio::spawn(axum::serve(listener, app).into_future());
     // Logging isn't up yet, so a failure has nowhere to go: `logging::rotate_loop` looks again at once and tells.
     let _ = tokio::task::spawn_blocking(|| logging::rotate(&service::data_dir().join("host.log"))).await?;
     logging::init();
@@ -613,38 +689,44 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
         tracing::warn!(error = format!("{e:#}"), "couldn't refresh Claude Code's status line");
     }
     let (store, host_id, token) = open_store()?;
-    write_token_file(&token)?;
     let identity = identity::Identity::load_or_create(&service::data_dir())?;
+    // The port is this host's now, so no older host still reads or writes what this takes over.
+    let upgraded = upgrade(&store, || startup.upgrading(identity.computer_id(), up_since))?;
+    write_token_file(&token)?;
     let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
     // Looked up now, so the first client already reads the real answer.
     git::installed();
     let hub = hub::Hub::new(store, host_id, identity, token, port);
     agent::shim::enable(&hub).await;
     // Before any actor starts, as each takes its own.
-    hub.adoptions.restore(&hub).await;
+    hub.adoptions.restore(&hub);
     agent::bypass_to_turbo::run(&hub).await;
     agent::auth::seed_used(&hub.store).await;
     hub.start()?;
     network::start(&hub).await;
-    analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());
+    let managed = remote::managed::is_managed(&hub.store);
+    let install = tokio::task::spawn_blocking(move || update::install_report(managed)).await?;
+    analytics::host_started(&hub, service::started_by_service(), bind.is_loopback(), install);
     analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
+    if let Some((from, took)) = upgraded {
+        analytics::database_upgraded(&hub, from, took);
+    }
     if watchdog::restarted(&service::data_dir()) {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());
     }
     watchdog::start(&hub, service::data_dir(), service::started_by_service());
-    let agent_checks = background::start(&hub);
+    let agent_checks = background::start(&hub, bind);
     tokio::spawn(commit_identity_upgrade());
+    startup.ready(api::router(hub.clone()));
     tracing::info!(version = env!("CARGO_PKG_VERSION"), %bind, port, "codync-host listening");
-    // Peer addresses: some settings may only be changed from this computer.
-    let app = api::router(hub.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
     // SSE/WebSocket clients can stay connected forever. Stop agents immediately
     // on the signal instead of waiting for those connections to finish.
-    let server = axum::serve(listener, app).into_future();
-    tokio::pin!(server);
     tokio::select! {
-        result = &mut server => result?,
+        result = &mut server => result??,
         () = shutdown_signal() => {},
     }
+    // No new connections while agents stop (the spawned server would keep accepting).
+    server.abort();
     hub.shutdown().await;
     background::stop_agent_checks(agent_checks).await;
     codync_agent::acp::stop_all().await;
@@ -652,6 +734,22 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     tracing::info!("codync-host stopped");
     // A keychain read may still wait on an unlock prompt; dropping the runtime would wait for it.
     std::process::exit(0)
+}
+
+/// Brings an older host's database up to date, `tell`ing the updater that waits for this host first. Answers the schema it had
+/// and how long it took; none when it was up to date.
+fn upgrade(store: &store::Store, tell: impl FnOnce()) -> Result<Option<(i64, Duration)>> {
+    let Some(from) = store.older()? else {
+        store.take_over()?;
+        return Ok(None);
+    };
+    let started = std::time::Instant::now();
+    tell();
+    tracing::info!(from, to = store::SCHEMA, "bringing the database up to date");
+    store.take_over()?;
+    let took = started.elapsed();
+    tracing::info!(from, seconds = took.as_secs(), "the database is up to date");
+    Ok(Some((from, took)))
 }
 
 /// Makes a pending `identity.json` upgrade final once this host has run past the updater's

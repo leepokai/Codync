@@ -9,7 +9,7 @@ struct EmptyRoster: View {
     let showComputers: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: Space.s14) {
             CharacterAvatar(shape: "cloud", color: "green", size: 72)
             Text(L10n.tr("No bots yet")).font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
             Text(L10n.tr(hasComputer
@@ -27,6 +27,6 @@ struct EmptyRoster: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
+        .padding(.vertical, Space.s40)
     }
 }

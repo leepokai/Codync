@@ -56,6 +56,14 @@ impl WhatsNew {
     }
 }
 
+#[cfg(test)]
+impl WhatsNew {
+    /// Every announcement there is, for the walk over the screens.
+    pub(in crate::tui) fn every() -> Self {
+        Self { due: announcements(), scroll: Scroll::default(), shown: true }
+    }
+}
+
 /// The file every client reads, newest first.
 fn announcements() -> Vec<Announcement> {
     serde_json::from_str(include_str!(

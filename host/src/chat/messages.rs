@@ -2,9 +2,10 @@
 
 use crate::agent::bot::Cmd;
 use crate::analytics;
+use crate::chat::decision::{self, Expiry};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -33,11 +34,15 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
     let aside = data["side"] == true || data["plan"] == true;
     // A group has no agent of its own to queue behind: its message is simply sent.
     data["status"] = (if cfg.is_group() || aside { "sent" } else { "queued" }).into();
-    // An aside takes the turn the chat is on: a new one would read as the running turn to every client.
-    let turn = if aside { hub.store.live_turn(&cfg.id) } else { hub.store.max_turn(&cfg.id) + 1 };
-    let e = hub
-        .add_entry(&Lane::main(&cfg.id), EntryKind::User, turn, &data)
-        .ok_or_else(|| anyhow!("couldn't save the message"))?;
+    let e = if cfg.is_group() && !aside {
+        // In one write with the round it opens or joins.
+        crate::chat::rounds::user_says(hub, cfg, &data).context("couldn't save the message")?
+    } else {
+        // An aside takes the turn the chat is on: a new one would read as the running turn to every client.
+        let turn = if aside { hub.store.live_turn(&cfg.id) } else { hub.store.max_turn(&cfg.id) + 1 };
+        hub.add_entry(&Lane::main(&cfg.id), EntryKind::User, turn, &data)
+            .ok_or_else(|| anyhow!("couldn't save the message"))?
+    };
     // Before the turn starts, so its reply lands unread. Not a thread's: a message to one is posted under its box's
     // lock, which marking it seen takes (`work::mark_seen`); the app showing the thread marks it.
     if !cfg.is_thread()
@@ -62,8 +67,7 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     report_skills(hub, cfg, e);
     let lane = Lane::main(&cfg.id);
     if cfg.is_group() {
-        // Each member reads it in its room prompt (`chat::group`).
-        crate::chat::group::start(hub, cfg, lane);
+        crate::chat::rounds::user_wrote(hub, cfg);
     } else {
         // `/skill …` reaches the agent as "read this skill first"; the chat keeps what was typed.
         let prompt = crate::chat::prompt::of_entry(hub, cfg, e);
@@ -84,14 +88,20 @@ pub fn left_queued(hub: &Hub) -> Vec<Entry> {
 
 /// At host start, once the bots' actors run: the messages [`left_queued`] read go to their bots again, oldest first,
 /// each behind whatever its bot takes over or resumes. One with no chat to run in (its bot gone, a thread whose task
-/// ended) is marked failed, as every queued message was before.
+/// ended) is marked failed, and a card it answered expires.
 pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
     for e in queued {
         let outcome = hand_on_again(hub, &e);
-        if !matches!(outcome, analytics::QueuedRestore::Sent) {
+        let lost = match outcome {
+            analytics::QueuedRestore::Sent => None,
+            analytics::QueuedRestore::TaskEnded => Some(Expiry::TaskEnded),
+            analytics::QueuedRestore::NoBot => Some(Expiry::Restart),
+        };
+        if let Some(why) = lost {
             let mut data = e.data.clone();
             data["status"] = "failed".into();
             hub.set_entry(&e.id, &data);
+            decision::unanswered(hub, &e, why);
         }
         analytics::queued_message_restored(hub, outcome);
     }
@@ -123,6 +133,11 @@ fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
         return;
     }
     let text = e.data["text"].as_str().unwrap_or_default();
+    if !cfg.is_group() && crate::agent::bot::opens_with_unlisted_skill(hub, cfg, text) {
+        let agent = hub.running_agent(cfg);
+        tracing::warn!(bot = %cfg.id, agent, "the agent didn't list the skill a message opens with; sent as text");
+        analytics::agent_skill_unlisted(hub, &agent);
+    }
     let (enabled, agent) = if cfg.is_group() {
         (crate::chat::group::members_skills(hub, cfg), crate::agent::bot::NamedSkills::default())
     } else {

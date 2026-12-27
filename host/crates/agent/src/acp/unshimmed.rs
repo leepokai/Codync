@@ -7,6 +7,7 @@
 
 use super::{Acp, Attached, Incoming};
 use anyhow::Result;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -22,7 +23,7 @@ impl Acp {
         Self::spawn(command, cwd, env)
     }
 
-    pub async fn attach(_socket: &Path, _ack: u64, _adopt: Option<i64>) -> Result<Attached> {
+    pub async fn attach(_socket: &Path, _ack: u64, _adopt: Option<i64>, _init: &Value) -> Result<Attached> {
         anyhow::bail!("agent shims run on macOS and Linux")
     }
 
@@ -38,5 +39,13 @@ impl Acp {
         None
     }
 
-    pub async fn ack(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>) {}
+    pub fn handled(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>, _hold: Option<i64>) -> Option<u64> {
+        None
+    }
+
+    pub fn line(&self, _inbox: &mpsc::UnboundedReceiver<Incoming>) -> Option<String> {
+        None
+    }
+
+    pub async fn ack(&self, _handled: u64) {}
 }

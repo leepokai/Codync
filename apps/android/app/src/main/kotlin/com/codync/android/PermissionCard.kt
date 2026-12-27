@@ -1,25 +1,14 @@
 package com.codync.android
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,13 +17,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import com.codync.android.core.Entry
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.serialization.json.JsonArray
@@ -43,25 +36,30 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Under what a thread put in the chat (its approval or choice card, a file, a voice note, an artifact): that it comes
- * from the bot's work, and which task. Nothing for the chat's own.
+ * Under what came to the chat from elsewhere: a thread's approval or choice card, file, voice note or artifact says it is
+ * the bot's work, and which task; a choice card from a conversation says whom that is with. Nothing for the chat's own.
  */
 @Composable internal fun WorkThreadLine(entry: Entry, modifier: Modifier = Modifier) {
-    if (LocalInThread.current) return
-    val title = (entry.data["thread"] as? JsonObject)?.let { (it["title"] as? JsonPrimitive)?.contentOrNull }?.takeIf(String::isNotEmpty) ?: return
+    if (LocalInThread.current != null) return
+    fun named(of: String, by: String) = ((entry.data[of] as? JsonObject)?.get(by) as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotEmpty)
+    val task = named("thread", "title")
+    val name = task ?: named("page", "name") ?: return
     // A clock leads it, as the computer leads "Runs on" (iOS `Label(…, systemImage: "clock")`).
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Symbol("clock", size = 14.dp, tint = Palette.tertiary)
-        Text(tr("Work") + " · " + title, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+        Symbol(if (task != null) "clock" else "bubble.left.and.bubble.right", size = 14.dp, tint = Palette.tertiary)
+        Text(tr(if (task != null) "Work" else "Conversation") + " · " + name, style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Rows drawn inside a thread's own chat (iOS `workThread` in the environment). */
-internal val LocalInThread = androidx.compose.runtime.compositionLocalOf { false }
+/** Rows drawn inside a thread's own chat (iOS `workThread` in the environment), null in a chat. */
+internal val LocalInThread = androidx.compose.runtime.compositionLocalOf<ThreadRows?> { null }
+
+/** The thread whose rows these are: [reply] writes the user's own words on one of its cards to it (`sendToThread`), as a
+ *  card in its transcript carries the thread's own id, which is no bot to send to. */
+internal class ThreadRows(val reply: (String) -> Unit)
 
 /** One of the bot's threads put [this] in the chat (iOS `EntryData.isFromThread`): it names its thread's task, by title or by id. */
 internal val Entry.isFromThread: Boolean
@@ -73,11 +71,14 @@ internal val Entry.takesOwnWords: Boolean
     get() = !isFromThread && (data["ownWords"] as? JsonPrimitive)?.booleanOrNull != false
 
 /** Approval card in the choice card's form: what the agent wants, where it runs, and the answers as the choice card's
- *  numbered rows, in one tone. */
+ *  numbered rows, in one tone. Once settled it folds to one line ([SettledRequest]): there is nothing left to answer. */
 @Composable internal fun PermissionCard(entry: Entry, hostName: String, answering: Boolean, respond: (String?) -> Unit) {
     val d = entry.data
-    val pending = d.text("status") == "pending"
-    var expanded by remember { mutableStateOf(false) }
+    if (entry.isSettledRequest) return SettledRequest(entry, hostName)
+    // Another computer's bot asking to use this one: who asks for what, then Allow and Decline.
+    if (d.isGrantRequest) return GrantRequestCard(d, answering, respond)
+    // The bot's sandbox asking about a domain that isn't on its allowlist: the headline says it all.
+    val network = d.networkRequest
     var chosen by remember { mutableStateOf<String?>(null) }
     val headline = when (d.text("toolKind")) {
         "execute" -> "Wants to run a command"
@@ -89,73 +90,92 @@ internal val Entry.takesOwnWords: Boolean
     val diffs = (d["diffs"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
     // An MCP tool's call reads as the host's sentence with its symbol, its arguments as rows instead of the raw detail.
     val tool = d.toolLabel
-    // A labeled tool's arguments, drawn in place of the request's raw detail.
-    val params = d.toolParams.takeIf { tool != null }
-    val hasDetail = !d.text("command").isNullOrEmpty() || !d.text("detail").isNullOrEmpty() || diffs.isNotEmpty()
-    Column(Modifier.padding(end = 40.dp).widthIn(max = 420.dp).clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent).padding(vertical = 16.dp, horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.askingCard().padding(vertical = Space.s16, horizontal = Space.s8),
+        verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         // The rows run 8dp wider than the rest, so their numbers line up under the text, as on the choice card.
-        // The choice card's form: the question, where it runs with Details, the request in a well.
-        Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(tr(headline), style = Type.headline, color = Palette.text)
+        // The choice card's form: the question, where it runs, then the whole request, nothing behind a tap: it is what
+        // the answer is about.
+        Column(Modifier.padding(horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+            Text(network?.let { (host, bot) -> fill(tr("{name} wants to connect to {host}"), mapOf("name" to bot, "host" to host)) } ?: tr(headline),
+                style = Type.headline, color = Palette.text)
             val path = d.text("cwd")?.let { " · " + it.trimEnd('/').substringAfterLast('/') } ?: ""
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr("Runs on {name}{path}").replace("{name}", hostName).replace("{path}", path), Modifier.weight(1f),
-                    style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (hasDetail) {
-                    val turn by animateFloatAsState(if (expanded) 90f else 0f, Motion.layout(), label = "Chevron")
-                    Row(Modifier.clickable(role = Role.Button) { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(tr("Details"), style = Type.caption.medium, color = Palette.secondary)
-                        Symbol("chevron.right", Modifier.rotate(turn), size = 10.dp, tint = Palette.secondary)
-                    }
-                }
-            }
-            if (tool != null) {
-                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ToolMark(d, 15.dp, "terminal")
-                    Text(tr(tool.title), Modifier.weight(1f), style = Type.body.medium, color = Palette.text)
-                }
-                params?.let { ParamRows(if (expanded) it else it.take(4)) }
-            } else Text(d.text("title").orEmpty(), Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedRectangle(10.dp))
-                .background(Palette.field).padding(horizontal = 10.dp, vertical = 8.dp),
-                style = Type.subheadline.monospaced, color = Palette.secondary, maxLines = if (expanded) Int.MAX_VALUE else 3)
+            Text(if (network != null) "$hostName · ${tr("Not on its allowlist")}"
+                else tr("Runs on {name}{path}").replace("{name}", hostName).replace("{path}", path),
+                style = Type.caption, color = Palette.tertiary)
         }
-        WorkThreadLine(entry, Modifier.padding(horizontal = 8.dp))
-        AnimatedVisibility(hasDetail && expanded, Modifier.padding(horizontal = 8.dp), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
-            exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                d.text("command")?.takeIf(String::isNotEmpty)?.let { CodeBox(it) }
-                if (params == null) d.text("detail")?.takeIf(String::isNotEmpty)?.let { CodeBox(it.take(2000)) }
-                for (diff in diffs) DiffView(diff)
+        // A connection's headline says it all: it waits for the answer.
+        if (network == null) Column(Modifier.padding(horizontal = Space.s8), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+            if (tool != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+                ToolMark(d, 15.dp, "terminal")
+                Text(tr(tool.title), Modifier.weight(1f, fill = false), style = Type.body.medium, color = Palette.text)
+                RemoteComputerTag(d, Type.body)
+            } else d.ownTitle?.let { Text(it, style = Type.subheadline, color = Palette.secondary) }
+            d.text("command")?.takeIf(String::isNotEmpty)?.let { CodeBox(it) }
+            for (diff in diffs) DiffView(diff)
+            d.toolParams?.let { ParamRows(it) }
+            d.requestText?.let { CodeBox(d.inAppWords(it, translator())) }
+            d.requestSummary?.takeIf { it.kind == "note" }?.let {
+                Text(fill(tr("Agent’s note: {note}"), "note" to it.text), style = Type.footnote, color = Palette.secondary)
             }
+            // What the host says about it: that the agent didn't say which action of its script asks (host 2.66.0+).
+            d.text("note")?.let { Text(tr(it), style = Type.subheadline, color = Palette.text) }
         }
-        if (pending) {
-            val rank = mapOf("allow_once" to 0, "allow_always" to 1, "reject_once" to 2, "reject_always" to 3)
-            val options = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-                .sortedBy { rank[it.text("kind")] ?: 9 }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                for ((index, option) in options.withIndex()) {
-                    val id = option.text("optionId") ?: continue
-                    val waiting = answering && chosen != null
-                    val (source, pressed) = rememberPress()
-                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(12.dp))
-                        .background(Palette.text.copy(alpha = if (pressed) 0.08f else 0f))
-                        .clickable(source, null, enabled = !answering, role = Role.Button) { chosen = id; respond(id) }
-                        .graphicsLayer { alpha = if (!waiting || chosen == id) 1f else 0.4f }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RowNumber {
-                            if (answering && chosen == id) Spinner(12.dp)
-                            else Text("${index + 1}", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)
-                        }
-                        Text(permissionOptionLabel(option, translator()), Modifier.weight(1f), style = Type.body, color = Palette.text)
+        WorkThreadLine(entry, Modifier.padding(horizontal = Space.s8))
+        val rank = mapOf("allow_once" to 0, "allow_conversation" to 1, "allow_always" to 2, "reject_once" to 3, "reject_always" to 4)
+        val options = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .sortedBy { rank[it.text("kind")] ?: 9 }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            for ((index, option) in options.withIndex()) {
+                val id = option.text("optionId") ?: continue
+                val waiting = answering && chosen != null
+                val (source, pressed) = rememberPress()
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedRectangle(Radius.m))
+                    .background(if (pressed) Palette.fieldStrong else Color.Transparent)
+                    .clickable(source, null, enabled = !answering, role = Role.Button) { chosen = id; respond(id) }
+                    .graphicsLayer { alpha = if (!waiting || chosen == id) 1f else 0.4f }
+                    .padding(horizontal = Space.s8, vertical = Space.s4),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
+                    RowNumber {
+                        if (answering && chosen == id) Spinner(12.dp)
+                        else Text("${index + 1}", style = Type.caption.semibold.copy(fontFeatureSettings = "tnum"), color = Palette.secondary)
                     }
+                    Text(permissionOptionLabel(option, translator()), Modifier.weight(1f), style = Type.body, color = Palette.text)
                 }
             }
-        } else Text(outcome(d), Modifier.padding(horizontal = 8.dp), style = Type.caption.medium, color = Palette.secondary)
+        }
     }
 }
+
+/** The agent's own title for a request, on its card; null when it only says the command again. */
+internal val JsonObject.ownTitle: String?
+    get() {
+        val bare = text("title").orEmpty().trim().unquoted()
+        return bare.takeIf { it.isNotEmpty() && it != text("command")?.trim() }
+    }
+
+/** Without the Markdown code marks some agents quote a command in. */
+internal fun String.unquoted(): String = if (length > 1 && count { it == '`' } == 2) removeSurrounding("`") else this
+
+/** A request's detail as worth showing: without the Markdown fence agents wrap it in, null when it is empty. */
+internal fun requestDetail(text: String?): String? {
+    val whole = text.orEmpty().trim()
+    val bare = if (whole.startsWith("```") && whole.endsWith("```") && '\n' in whole)
+        whole.substringAfter('\n').removeSuffix("```").trim() else whole
+    return bare.takeIf { it !in listOf("", "{}", "[]") }
+}
+
+/** What a request's own text says beside the agent's note, which its card or line shows already. */
+internal val JsonObject.requestText: String?
+    get() = requestDetail(text("detail")).takeUnless { text -> requestSummary?.let { it.kind == "note" && it.text == text } == true }
+
+/** [detail] as it is shown: one of Codync's own cards (`actionKind`) says it in the app's language, an agent's request
+ *  as it came. */
+internal fun JsonObject.inAppWords(detail: String, translate: (String) -> String): String =
+    if (text("actionKind") == null) detail else translate(detail)
+
+/** The domain a network card asks about and the bot it is for (`network`); null for any other request. */
+internal val JsonObject.networkRequest: Pair<String, String>?
+    get() = (this["network"] as? JsonObject)?.let { n -> n.text("host")?.let { it to n.text("bot").orEmpty() } }
 
 /** The agent's own name for an option, trimmed; empty when it sent none. */
 private fun nativeName(option: JsonObject?): String = option?.text("name").orEmpty().trim()
@@ -165,7 +185,9 @@ private fun nativeName(option: JsonObject?): String = option?.text("name").orEmp
  * standard label for its kind only when the name is blank.
  */
 internal fun permissionOptionLabel(option: JsonObject, translate: (String) -> String): String =
-    nativeName(option).ifEmpty {
+    // Codync's own kind (a network card's): its name is there for apps that don't know it.
+    if (option.text("kind") == "allow_conversation") translate("Allow for this conversation")
+    else nativeName(option).ifEmpty {
         when (option.text("kind")) {
             "allow_once" -> translate("Allow once"); "allow_always" -> translate("Always allow"); "reject_once" -> translate("Deny"); "reject_always" -> translate("Never")
             else -> ""
@@ -176,7 +198,8 @@ internal fun permissionOptionLabel(option: JsonObject, translate: (String) -> St
 internal fun permissionOutcomeLabel(d: JsonObject, translate: (String) -> String): String = when (d.text("status")) {
     "answered" -> {
         val chosen = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.firstOrNull { it.text("optionId") == d.text("selected") }
-        nativeName(chosen).ifEmpty {
+        if (chosen?.text("kind") == "allow_conversation") translate("Allowed for this conversation")
+        else nativeName(chosen).ifEmpty {
             when (chosen?.text("kind")) {
                 "allow_once" -> translate("Allowed once"); "allow_always" -> translate("Always allowed"); "reject_once" -> translate("Denied"); "reject_always" -> translate("Never allowed")
                 else -> translate("Answered")
@@ -185,28 +208,30 @@ internal fun permissionOutcomeLabel(d: JsonObject, translate: (String) -> String
     }
     "cancelled" -> translate("Cancelled")
     // The last host's card, whose request the agent sent again to the next one: its new card is below.
-    else -> if (d.askedAgain) translate("Asked again below") else translate("Expired — the agent moved on")
+    else -> if (d.askedAgain) translate("Asked again below") else translate("Expired")
 }
 
-@Composable private fun outcome(d: JsonObject): String = permissionOutcomeLabel(d, translator())
-
-/** One file's change: its name and line counts over the colored patch. */
+/** One file's change: its path and line counts over the whole colored patch. */
 @Composable internal fun DiffView(diff: JsonObject) {
-    val path = diff.text("path").orEmpty()
     val isNew = diff["isNew"]?.jsonPrimitive?.booleanOrNull == true
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Symbol(if (isNew) "doc.badge.plus" else "doc.text", size = 14.dp, tint = Palette.secondary)
-            Text(path.substringAfterLast('/'), Modifier.weight(1f), style = Type.caption.monospaced, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(diff.text("path").orEmpty(), Modifier.weight(1f), style = Type.caption.monospaced, color = Palette.secondary)
             Text("+" + (diff["added"]?.jsonPrimitive?.intOrNull ?: 0), style = Type.caption.monospaced, color = Palette.added)
             Text("−" + (diff["removed"]?.jsonPrimitive?.intOrNull ?: 0), style = Type.caption.monospaced, color = Palette.removed)
         }
-        Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedRectangle(8.dp)).background(Palette.codeBackground)
-            .horizontalScroll(rememberScrollState())) {
-            Column(Modifier.padding(8.dp)) {
-                for (line in diff.text("patch").orEmpty().split("\n").take(80)) Text(line.ifEmpty { " " }, style = Type.caption2.monospaced,
-                    color = if (line.startsWith("+")) Palette.added else if (line.startsWith("-")) Palette.removed else Palette.secondary, softWrap = false)
-            }
-        }
+        // One text, each line in its color: thousands of lines stay one composable.
+        val patch = coloredPatch(diff.text("patch").orEmpty(), Palette.added, Palette.removed)
+        WholeBox { SelectionContainer { Text(patch, style = Type.caption2.monospaced, color = Palette.secondary) } }
+    }
+}
+
+/** A patch's lines, what goes in and what goes out in their colors. */
+internal fun coloredPatch(patch: String, added: Color, removed: Color): AnnotatedString = buildAnnotatedString {
+    patch.trim('\n').split("\n").forEachIndexed { index, line ->
+        if (index > 0) append("\n")
+        val color = when { line.startsWith("+") -> added; line.startsWith("-") -> removed; else -> null }
+        if (color == null) append(line) else withStyle(SpanStyle(color)) { append(line) }
     }
 }

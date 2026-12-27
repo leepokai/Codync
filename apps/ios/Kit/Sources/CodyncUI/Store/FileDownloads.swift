@@ -52,7 +52,7 @@ public final class FileDownloads {
         // Another file's export whose chat was left never showed its sheet; this tap replaces it.
         dismissExport()
         guard let client else {
-            states[file.id] = .failed("Connect to this computer to download the file.")
+            states[file.id] = .failed("Connect to this computer to download the file")
             ended?(.failed(.transfer))
             return
         }

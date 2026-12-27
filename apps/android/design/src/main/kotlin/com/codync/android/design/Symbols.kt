@@ -21,6 +21,7 @@ import androidx.annotation.DrawableRes
     "arrow.right.doc.on.clipboard" -> R.drawable.sf_arrow_right_doc_on_clipboard
     "arrow.right.to.line" -> R.drawable.sf_arrow_right_to_line
     "arrow.triangle.2.circlepath" -> R.drawable.sf_arrow_triangle_2_circlepath
+    "arrow.triangle.2.circlepath.camera" -> R.drawable.sf_arrow_triangle_2_circlepath_camera
     "arrow.triangle.branch" -> R.drawable.sf_arrow_triangle_branch
     "arrow.triangle.pull" -> R.drawable.sf_arrow_triangle_pull
     "arrow.turn.down.right" -> R.drawable.sf_arrow_turn_down_right
@@ -35,6 +36,8 @@ import androidx.annotation.DrawableRes
     "battery.75percent" -> R.drawable.sf_battery_75percent
     "bell" -> R.drawable.sf_bell
     "bolt" -> R.drawable.sf_bolt
+    "bolt.badge.automatic" -> R.drawable.sf_bolt_badge_automatic
+    "bolt.slash" -> R.drawable.sf_bolt_slash
     "book.fill" -> R.drawable.sf_book_fill
     "book.pages" -> R.drawable.sf_book_pages
     "books.vertical" -> R.drawable.sf_books_vertical
@@ -42,6 +45,7 @@ import androidx.annotation.DrawableRes
     "bubble.left.and.bubble.right" -> R.drawable.sf_bubble_left_and_bubble_right
     "bubble.left.and.bubble.right.fill" -> R.drawable.sf_bubble_left_and_bubble_right_fill
     "calendar" -> R.drawable.sf_calendar
+    "camera" -> R.drawable.sf_camera
     "camera.fill" -> R.drawable.sf_camera_fill
     "character.cursor.ibeam" -> R.drawable.sf_character_cursor_ibeam
     "chart.bar" -> R.drawable.sf_chart_bar
@@ -182,6 +186,7 @@ import androidx.annotation.DrawableRes
     "shippingbox" -> R.drawable.sf_shippingbox
     "sidebar.right" -> R.drawable.sf_sidebar_right
     "slider.horizontal.3" -> R.drawable.sf_slider_horizontal_3
+    "sparkles" -> R.drawable.sf_sparkles
     "square.and.arrow.down" -> R.drawable.sf_square_and_arrow_down
     "square.and.arrow.up" -> R.drawable.sf_square_and_arrow_up
     "square.and.pencil" -> R.drawable.sf_square_and_pencil
@@ -190,6 +195,7 @@ import androidx.annotation.DrawableRes
     "square.on.square" -> R.drawable.sf_square_on_square
     "star" -> R.drawable.sf_star
     "star.fill" -> R.drawable.sf_star_fill
+    "star.slash" -> R.drawable.sf_star_slash
     "stop.fill" -> R.drawable.sf_stop_fill
     "tab" -> R.drawable.sf_tab
     "terminal" -> R.drawable.sf_terminal

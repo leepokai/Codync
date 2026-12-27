@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 
 /// `stored` with `patch` laid over it: a field the patch leaves out keeps its saved value, a `null`
-/// clears it. The id, creation, lead and project settings fields never change here.
+/// clears it. The id, creation, lead, project settings and sandbox fields never change here.
 pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
     let mut merged = serde_json::to_value(stored)?;
     for (k, v) in patch.as_object().into_iter().flatten() {
@@ -16,7 +16,9 @@ pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
             for (limit, value) in sent {
                 merged[k][limit] = value.clone();
             }
-        } else if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings") {
+        } else if agents_own(patch, k) {
+            // A switch the bot doesn't show (`null`) or the user's agent config sets keeps the bot's own.
+        } else if !matches!(k.as_str(), "id" | "createdAt" | "createdBy" | "lead" | "projectSettings" | "sandbox") {
             merged[k] = v.clone();
         }
     }
@@ -53,6 +55,22 @@ pub(crate) fn patched(stored: &BotConfig, patch: &Value) -> Result<BotConfig> {
         bail!("a bot can't become a group, or a group a bot");
     }
     Ok(cfg)
+}
+
+/// Whether field `k` of `patch` is a switch the bot's wire shows only as a view: `null` where the bot has none to
+/// show, or the user's own agent config's value (its `…From` is `agent`), which a client sending the bot back as it
+/// got it mustn't write into the bot's switch. *Compact while idle*'s time and size are its `null`s where the switch
+/// isn't shown; with it, or alone, `null` is the user's choice of the recommended one.
+fn agents_own(patch: &Value, k: &str) -> bool {
+    let from = match k {
+        "idleCompaction" => "idleCompactionFrom",
+        "cacheWarming" => "cacheWarmingFrom",
+        "idleCompactionAfter" | "idleCompactionSize" => {
+            return patch.get("idleCompaction").is_some_and(Value::is_null);
+        }
+        _ => return false,
+    };
+    patch[k].is_null() || patch[from] == "agent"
 }
 
 #[cfg(test)]
@@ -93,6 +111,42 @@ mod tests {
         .expect("a bot with an unknown key and a null rule");
         assert_eq!(default.dream_model_rule, crate::store::DreamModelRule::Cheapest);
         assert!(default.dream_agent.is_none() && default.dream_models.is_empty());
+    }
+
+    #[test]
+    fn a_bot_sent_back_as_it_came_keeps_its_idle_and_warming_switches() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "idleCompaction": false, "cacheWarming": true}))
+        .expect("a bot config");
+        let switches = |patch| {
+            let cfg = patched(&stored, &patch).expect("a valid patch");
+            (cfg.idle_compaction, cfg.cache_warming)
+        };
+        assert_eq!(switches(json!({"idleCompaction": null, "cacheWarming": null})), (false, true), "none shown");
+        let agents = json!({"idleCompaction": true, "idleCompactionFrom": "agent", "cacheWarming": false,
+            "cacheWarmingFrom": "agent"});
+        assert_eq!(switches(agents), (false, true), "the agent config's, not the bot's");
+        let set = json!({"idleCompaction": true, "idleCompactionFrom": null, "cacheWarming": false});
+        assert_eq!(switches(set), (true, false));
+    }
+
+    #[test]
+    fn a_time_and_size_of_the_users_own_go_only_when_they_ask_for_the_recommended_ones() {
+        let stored: BotConfig = serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude",
+            "idleCompactionAfter": 120, "idleCompactionSize": 150_000}))
+        .expect("a bot config");
+        let own = |patch| {
+            let cfg = patched(&stored, &patch).expect("a valid patch");
+            (cfg.idle_compaction_after, cfg.idle_compaction_size)
+        };
+        let kept = (Some(120), Some(150_000));
+        assert_eq!(own(json!({"name": "b"})), kept, "left out, as an app from before them does");
+        let hidden = json!({"idleCompaction": null, "idleCompactionAfter": null, "idleCompactionSize": null});
+        assert_eq!(own(hidden), kept, "sent back as it came from a bot that shows none");
+        assert_eq!(own(json!({"idleCompactionAfter": null})), (None, Some(150_000)), "the recommended time");
+        let both = json!({"idleCompaction": true, "idleCompactionAfter": null, "idleCompactionSize": null});
+        assert_eq!(own(both), (None, None));
+        assert_eq!(own(json!({"idleCompactionAfter": 30, "idleCompactionSize": 60_000})), (Some(30), Some(60_000)));
     }
 
     #[test]

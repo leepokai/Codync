@@ -3,6 +3,7 @@
 //! and run as our user (`SO_PEERCRED`); anything else is hung up on unread and reported to the real
 //! host once we reach it (`refused`). The host checks us the same way (`host/src/screen/peer.rs`).
 
+use codync_screen_protocol::Refusal;
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, Instant};
@@ -11,24 +12,6 @@ use tokio::net::UnixStream;
 /// How often a refusal for the same reason is logged: a host that keeps failing the check is
 /// retried every 2 s for as long as it runs.
 const LOG_EVERY: Duration = Duration::from_secs(600);
-
-/// Why the peer isn't our host, as `screen_peer_refused` reports it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Refusal {
-    /// The kernel didn't say who it is.
-    Unidentified,
-    /// Another user's process, or not the host that started us.
-    NotOurs,
-}
-
-impl Refusal {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Unidentified => "unidentified",
-            Self::NotOurs => "not_ours",
-        }
-    }
-}
 
 /// Whether `sock`'s peer is `host` (our parent's pid) running as this user.
 pub fn check_host(sock: &UnixStream, host: u32) -> Result<(), Refusal> {

@@ -12,9 +12,8 @@
 #   project=$(mktemp -d) && echo "# Project rules" > "$project/CLAUDE.md" && mkdir "$project/.codex" \
 #     && touch "$project/.codex/config.toml" \
 #     && for s in animate animate-expo apple-design ask-sonner release write-swift; do mkdir -p "$project/.claude/skills/$s"; done
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags project-settings \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project" apps/maestro
+#   node tools/maestro-run.mjs --flows project-settings.yaml
+# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project"
 appId: com.pokai.Codync.ios.dev
 tags:
   - project-settings

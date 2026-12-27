@@ -1,7 +1,7 @@
 use super::serve;
 use super::{Spec, sockets};
 use crate::acp::{Acp, Incoming};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -25,9 +25,14 @@ fn shim_dir() -> PathBuf {
 
 /// A shim run in this process, with [`AGENT`].
 fn start_shim(dir: &Path) -> PathBuf {
+    start_shim_of(dir, AGENT)
+}
+
+/// A shim run in this process, with the agent `script`.
+fn start_shim_of(dir: &Path, agent: &str) -> PathBuf {
     let socket = dir.join("a.sock");
     let script = dir.join("agent.py");
-    std::fs::write(&script, AGENT).expect("agent script");
+    std::fs::write(&script, agent).expect("agent script");
     let spec =
         Spec { command: format!("python3 -u {}", script.display()), cwd: dir.display().to_string(), env: vec![] };
     let (agent, listener) = serve::start(&spec, &socket).expect("shim starts");
@@ -54,7 +59,7 @@ async fn until(what: impl Fn() -> bool) -> bool {
 async fn an_agent_keeps_working_while_no_app_is_attached() {
     let dir = shim_dir();
     let socket = start_shim(&dir);
-    let attached = Acp::attach(&socket, 0, None).await.expect("attach");
+    let attached = Acp::attach(&socket, 0, None, &Value::Null).await.expect("attach");
     let (acp, mut inbox) = (attached.acp, attached.inbox);
     let pid = acp.pid().expect("pid");
     let answer = acp.send("slow", json!({"seconds": 0.5})).await.expect("send");
@@ -68,7 +73,7 @@ async fn an_agent_keeps_working_while_no_app_is_attached() {
     tokio::time::sleep(Duration::from_millis(900)).await;
     assert!(alive(pid), "the agent outlives the app that left");
 
-    let again = Acp::attach(&socket, ack, Some(id)).await.expect("attach again");
+    let again = Acp::attach(&socket, ack, Some(id), &Value::Null).await.expect("attach again");
     assert_eq!(again.acp.pid(), Some(pid));
     let answer = again.answer.expect("the answer no app read is still owed");
     assert_eq!(answer.response().await.expect("answer")["done"], id);
@@ -91,24 +96,108 @@ async fn an_agent_keeps_working_while_no_app_is_attached() {
     assert!(until(|| sockets(&dir).is_empty()).await, "the shim removes its socket");
 }
 
+/// Compacts as Kimi Code does: `/compact` is answered as it begins, and `finish` ends it.
+const KIMI: &str = r#"
+import json, sys
+def send(value):
+    print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
+def say(text):
+    update = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}
+    send({"method": "session/update", "params": {"sessionId": "s1", "update": update}})
+for line in sys.stdin:
+    msg = json.loads(line)
+    result = {}
+    if msg["method"] == "initialize":
+        result = {"protocolVersion": 1, "agentInfo": {"name": "Kimi Code CLI"}}
+    elif msg["method"] == "session/prompt":
+        say("Context compaction started \u2014 it runs in the background")
+        result = {"stopReason": "end_turn"}
+    elif msg["method"] == "finish":
+        say("Compaction completed.")
+    send({"id": msg["id"], "result": result})
+"#;
+
+/// An agent that answered the running turn before its compaction was over isn't left for the next app, which would never
+/// hear the end of that turn. That app reads the compactions of one it takes over all the same.
 #[tokio::test]
-async fn an_app_that_goes_without_detaching_stops_the_agent() {
+async fn an_agent_that_still_compacts_isnt_left_to_its_shim() {
+    let dir = shim_dir();
+    let socket = start_shim_of(&dir, KIMI);
+    let attached = Acp::attach(&socket, 0, None, &Value::Null).await.expect("attach");
+    let (acp, mut inbox) = (attached.acp, attached.inbox);
+    let init = acp.request("initialize", json!({})).await.expect("initialize");
+    let compact = json!({"sessionId": "s1", "prompt": [{"type": "text", "text": "/compact"}]});
+    let answer = acp.send("session/prompt", compact.clone()).await.expect("send");
+    let id = answer.id();
+    assert!(until(|| acp.compacts_on(id)).await, "answered, and it goes on");
+    assert!(acp.detach(&mut inbox, Some(id)).await.is_none());
+    acp.request("finish", json!({})).await.expect("finish");
+    assert_eq!(answer.response().await.expect("answer"), json!({"stopReason": "end_turn"}));
+    let (_, ack) = acp.detach(&mut inbox, None).await.expect("detach");
+
+    let again = Acp::attach(&socket, ack, None, &init).await.expect("attach again");
+    let answer = again.acp.send("session/prompt", compact).await.expect("send");
+    assert!(until(|| again.acp.compacts_on(answer.id())).await, "it knows whose compaction this is");
+}
+
+#[tokio::test]
+async fn an_app_that_lets_its_agent_go_without_detaching_stops_it() {
     let dir = shim_dir();
     let socket = start_shim(&dir);
-    let attached = Acp::attach(&socket, 0, None).await.expect("attach");
+    let attached = Acp::attach(&socket, 0, None, &Value::Null).await.expect("attach");
     let pid = attached.acp.pid().expect("pid");
     assert!(alive(pid));
-    // A crash: the connection ends with no `Detach`.
     drop(attached);
-    assert!(until(|| !alive(pid)).await, "the agent stops with its app");
+    assert!(until(|| !alive(pid)).await, "the agent stops with its link");
     assert!(until(|| sockets(&dir).is_empty()).await);
+}
+
+/// A crash runs no drop: the connection just ends. The agent stays for the next app, which starts where the last
+/// one said it had handled, and no further back.
+#[tokio::test]
+async fn an_app_that_crashed_comes_back_to_its_agent() {
+    use super::{FromShim, ToShim, VERSION, frame};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let dir = shim_dir();
+    let socket = start_shim(&dir);
+    let stream = tokio::net::UnixStream::connect(&socket).await.expect("connect");
+    let (read, mut write) = stream.into_split();
+    let mut lines = BufReader::new(read).lines();
+    let ask = json!({"jsonrpc": "2.0", "id": 1, "method": "slow", "params": {}}).to_string();
+    for msg in [ToShim::Attach { version: VERSION, ack: 0 }, ToShim::Line { line: ask }] {
+        write.write_all(&frame(&msg)).await.expect("write");
+    }
+    let mut pid = 0;
+    let mut last = 0;
+    while last < 2 {
+        let line = lines.next_line().await.expect("read").expect("a line");
+        match serde_json::from_str::<FromShim>(&line).expect("a shim message") {
+            FromShim::Hello(hello) => pid = hello.pid,
+            FromShim::Line { seq, .. } => last = seq,
+            _ => {}
+        }
+    }
+    write.write_all(&frame(&ToShim::Ack { ack: 2 })).await.expect("ack");
+    write.flush().await.expect("flush");
+    drop((lines, write));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(alive(pid), "the agent outlives the app that crashed");
+
+    let behind =
+        Acp::attach(&socket, 1, None, &Value::Null).await.err().expect("a record behind what the shim was told");
+    assert!(format!("{behind:#}").contains("handled more"), "{behind:#}");
+    let again = Acp::attach(&socket, 2, None, &Value::Null).await.expect("attach again");
+    assert_eq!(again.acp.pid(), Some(pid));
+    again.acp.kill().await;
+    crate::acp::stopped().await;
+    assert!(until(|| !alive(pid)).await);
 }
 
 #[tokio::test]
 async fn kill_stops_a_detached_agent() {
     let dir = shim_dir();
     let socket = start_shim(&dir);
-    let attached = Acp::attach(&socket, 0, None).await.expect("attach");
+    let attached = Acp::attach(&socket, 0, None, &Value::Null).await.expect("attach");
     let (acp, mut inbox) = (attached.acp, attached.inbox);
     let pid = acp.pid().expect("pid");
     acp.detach(&mut inbox, None).await.expect("detach");
@@ -129,7 +218,7 @@ async fn an_agent_that_quits_leaves_its_last_words() {
     // Before it ends and after: an app that attaches once it's gone still learns how it went.
     for wait in [0, 500] {
         tokio::time::sleep(Duration::from_millis(wait)).await;
-        let mut attached = Acp::attach(&socket, 0, None).await.expect("attach");
+        let mut attached = Acp::attach(&socket, 0, None, &Value::Null).await.expect("attach");
         let closed = tokio::time::timeout(Duration::from_secs(10), attached.inbox.recv()).await.expect("it ends");
         let Some(Incoming::Closed { stderr_tail }) = closed else { panic!("{closed:?}") };
         assert_eq!(stderr_tail, "signed out");
@@ -148,4 +237,29 @@ async fn an_agent_that_cant_start_says_why() {
     let spec = Spec { command: "true".into(), cwd: dir.join("missing").display().to_string(), env: vec![] };
     let error = serve::start(&spec, &dir.join("b.sock")).err().expect("no such folder");
     assert!(format!("{error:#}").contains("starting `true`"), "{error:#}");
+}
+
+/// Like an adapter in the OS sandbox: it runs its CLI in a session of its own and can't note it. It never exits by
+/// itself, so its time runs out.
+#[tokio::test]
+async fn what_an_adapter_runs_in_another_session_stops_with_it() {
+    let dir = shim_dir();
+    let socket = dir.join("s.sock");
+    let script = dir.join("adapter.py");
+    let adapter = "import subprocess, time\n\
+        cli = subprocess.Popen(['sleep', '120'], start_new_session=True)\n\
+        open('cli.pid', 'w').write(str(cli.pid))\n\
+        time.sleep(120)\n";
+    std::fs::write(&script, adapter).expect("adapter script");
+    let spec = Spec { command: format!("python3 {}", script.display()), cwd: dir.display().to_string(), env: vec![] };
+    let (agent, listener) = serve::start(&spec, &socket).expect("shim starts");
+    tokio::spawn(agent.run(listener));
+    let noted = || std::fs::read_to_string(dir.join("cli.pid")).unwrap_or_default().parse::<u32>().ok();
+    assert!(until(|| noted().is_some()).await, "the adapter runs its CLI");
+    let cli = noted().expect("a pid");
+    assert!(alive(cli));
+    super::kill(&socket).await;
+    // Ended by then; whoever adopted it may still have to reap it.
+    assert!(until(|| !alive(cli)).await, "it stops with its adapter");
+    assert!(sockets(&dir).is_empty(), "neither a socket nor a record is left");
 }

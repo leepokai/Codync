@@ -3,7 +3,7 @@
 //! at once, and the user's choice reaches the asker later as a message of its own. The actor keeps the card open,
 //! validates every answer and records it.
 
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, Handed, hand_over};
 use crate::hub::Hub;
 use crate::store::{Entry, Store};
 use anyhow::{Result, anyhow, ensure};
@@ -18,6 +18,7 @@ const MAX_OPTIONS: usize = 12;
 /// The longest question a card asks, in characters.
 pub(crate) const MAX_QUESTION: usize = 2000;
 
+// interface-text-ok: the agent reads it
 pub const INSTRUCTIONS: &str = "When the user should pick among a few ways forward, use request_decision(question, \
 options, recommended?) instead of repeating the question in a message. The call puts the card up and returns at \
 once; it never waits for the answer. The user's button, typed choice or own words come back later as their next \
@@ -26,14 +27,22 @@ with what doesn't depend on the choice, or end your turn. Do not ask again or ch
 user's behalf.";
 
 /// What the call returns: the card is up, and the choice comes later (`agent::bot::decisions`).
+// interface-text-ok: the agent reads it
 const ASKED: &str = "The card is up. When the user chooses, their choice comes to you as a message of its own, \
 quoting this question. Don't ask it again or choose for them; go on with what doesn't depend on it, or end your \
 turn.";
 
 /// What a thread's call returns: its task waits for the choice if its turn ends first.
+// interface-text-ok: the agent reads it
 const ASKED_THREAD: &str = "The card is up in your chat. When the user chooses, their choice comes to you as a \
 message of its own, quoting this question. Don't ask it again or choose for them; go on with what doesn't depend on \
 it, or end your turn: your task waits for the choice and goes on with it.";
+
+/// What a call on a page returns: whoever asked waits along, and the talk rests meanwhile.
+// interface-text-ok: the agent reads it
+const ASKED_ON_PAGE: &str = "The card is up here. When the user chooses, you get a turn here that \
+says what they chose, and whoever asked you here waits for that. Don't ask it again or choose for them; go on with \
+what doesn't depend on it, or end your turn.";
 
 /// A choice card's lifecycle, stored lowercase in `data.status`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,10 +60,34 @@ impl Status {
     }
 }
 
+/// On a card that reads answered, why its answer waits for a turn of its own (an [`AnswerWait`]); absent once the asker
+/// has it. The apps say so on the card, and never list an answer pressed there as a queued message.
+pub const ANSWER_WAITS: &str = "answerWaits";
+
+/// Why the answer to a `request_decision` card isn't with the agent yet, though a turn runs ([`ANSWER_WAITS`]; the `why`
+/// of `decision_answer_waited`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnswerWait {
+    /// The agent takes no message mid-turn.
+    Agent,
+    /// The running turn doesn't answer the user there (a compaction, a report, a room's turn), or it is being stopped.
+    OtherTurn,
+    /// The answer's level is stricter than the running turn's: an outside app picked it.
+    Held,
+    /// The agent left it for its next turn.
+    Next,
+    /// The agent refused it, or didn't say whether it took it.
+    Failed,
+    /// Nothing says why: the turn it came in ended and was never asked to take it (`mark_missed_answers`).
+    Missed,
+}
+
+// interface-text-ok: what the agent reads of the tool
 pub fn tool() -> Value {
     json!({
         "name": TOOL,
-        "description": "Ask the user to choose on a card in your own chat. The call puts the card up and returns at once; the user's choice (or their own words instead) comes back later as their next message, quoting the question. Ask one question at a time; do not repeat it in a message, ask again or choose for them. Older clients can reply with the full option or its number.",
+        "description": "Ask the user to choose on a card in your own chat or, from a conversation of two, there and in your own chat. The call puts the card up and returns at once; the user's choice (or their own words instead) comes back later as their next message, quoting the question. Ask one question at a time; do not repeat it in a message, ask again or choose for them. Older clients can reply with the full option or its number.",
         "inputSchema": {"type": "object", "properties": {
             "question": {"type": "string", "minLength": 1, "maxLength": MAX_QUESTION},
             "options": {"type": "array", "minItems": 2, "maxItems": MAX_OPTIONS,
@@ -129,6 +162,7 @@ impl Answers {
 
 /// A pending card's data: the question, its numbered options and the suggested one, and how to answer it in a
 /// message, for clients that show only its text.
+// interface-text-ok: every app since the card draws its question and choices, not this text
 pub(crate) fn card(question: &str, choices: &[String], recommended: Option<usize>, answers: Answers) -> Value {
     let mut text = question.to_owned();
     for (i, choice) in choices.iter().enumerate() {
@@ -147,9 +181,12 @@ pub(crate) fn card(question: &str, choices: &[String], recommended: Option<usize
 }
 
 /// How a card's text tells a client without buttons to answer it: options or own words, own words alone, options alone.
+// interface-text-ok: every app since the card draws its question and choices, not this text
 const TYPED_HINT: &str =
     "\n\nReply with the full option, its number or your own answer. Exact option text takes priority over a number.";
+// interface-text-ok: every app since the card draws its question and choices, not this text
 const OWN_WORDS_HINT: &str = "\n\nReply with your answer.";
+// interface-text-ok: every app since the card draws its question and choices, not this text
 const OPTIONS_HINT: &str = "\n\nReply with the full option or its number.";
 
 /// A card's data for a card only a press answers (a thread's, in its bot's chat): its text doesn't ask for a typed
@@ -162,8 +199,35 @@ pub fn pressed_only(mut data: Value) -> Value {
     data
 }
 
+/// Whether a side of a conversation put `card` up on its page, or it is the copy of such a one (`chat::rounds`).
+pub fn is_on_page(card: &Entry) -> bool {
+    crate::chat::rounds::card_place(&card.data).is_some()
+}
+
 pub fn is_card(card: &Entry) -> bool {
     card.kind == "notice" && card.data["decision"] == true
+}
+
+/// Whether choice card `card` stays open across a host restart: `request_decision`'s (no call waits on it: its answer
+/// is its asker's next message) and a plan's start, which the host answers alone. An agent's question waits on its
+/// request, which the next host gets again only from an agent it takes over (`Kept::cards`).
+pub fn outlives_host(card: &Entry) -> bool {
+    is_card(card)
+        && (card.data["asker"] == "tool" || !card.data["planStart"].is_null() || card.data["planOpen"].is_object())
+}
+
+/// `request_decision`'s cards thread `thread` of `bot` left open (in the bot's chat, or a plan thread's in its own),
+/// when the thread's actor doesn't start with this host (its task was cut off or had ended): no one would take their
+/// press, so they expire as every card did before these outlived the host.
+pub fn expire_idle(hub: &Hub, bot: &str, thread: &str) {
+    let in_chat = hub.store.open_cards(bot, thread).unwrap_or_default();
+    let own = hub.store.waiting_cards(thread).unwrap_or_default();
+    let asked = |card: &Entry| is_card(card) && card.data["asker"] == "tool" && card.data["status"] == "pending";
+    for mut card in in_chat.into_iter().chain(own).filter(asked) {
+        mark_expired(&mut card.data, Expiry::Restart.text());
+        hub.set_entry(&card.id, &card.data);
+        Expiry::Restart.capture(hub);
+    }
 }
 
 /// The choice card `id` while a press or reply can still answer it.
@@ -171,6 +235,79 @@ pub fn pending_card(store: &Store, id: &str) -> Result<Entry> {
     let card = store.entry(id).filter(is_card).ok_or_else(|| anyhow!("unknown decision card"))?;
     ensure!(Status::of(&card.data) == Some(Status::Pending), "that card is already answered or expired");
     Ok(card)
+}
+
+/// The card the message `answer` answers, while it reads answered: that message is its answer.
+pub fn answered_card(store: &Store, answer: &Value) -> Option<Entry> {
+    let card = store.entry(answer["decisionId"].as_str()?).filter(is_card)?;
+    (Status::of(&card.data) == Some(Status::Answered) && card.data["removed"] != true).then_some(card)
+}
+
+/// The answer to card `id` that still waits for its turn, in the chat of whoever asked (*Send now* on the card).
+pub fn waiting_answer(store: &Store, id: &str) -> Option<Entry> {
+    let card = store.entry(id).filter(is_card)?;
+    let asker = crate::chat::work::card_actor(&card);
+    store.answer_to(&asker, &card).filter(|answer| answer.data["status"] == "queued")
+}
+
+/// Says on the card of message `answer` why that answer waits, or (`None`) that it no longer does. What it said before.
+pub fn answer_waits(hub: &Hub, answer: &Value, why: Option<AnswerWait>) -> Option<AnswerWait> {
+    let mut card = answered_card(&hub.store, answer)?;
+    let before = AnswerWait::deserialize(&card.data[ANSWER_WAITS]).ok();
+    if before != why {
+        set_answer_waits(&mut card.data, why);
+        hub.set_entry(&card.id, &card.data);
+    }
+    before
+}
+
+/// Has a card's data say why its answer waits, or (`None`) that it doesn't.
+pub fn set_answer_waits(data: &mut Value, why: Option<AnswerWait>) {
+    let Some(fields) = data.as_object_mut() else { return };
+    match why {
+        Some(why) => fields.insert(ANSWER_WAITS.into(), json!(why)),
+        None => fields.remove(ANSWER_WAITS),
+    };
+}
+
+/// The asker never hears message `answer` (a Stop dropped it, no one is left to take it): its card expires (`why`),
+/// rather than read answered.
+pub fn unanswered(hub: &Hub, answer: &Entry, why: Expiry) {
+    let Some(mut card) = without_answer(hub, answer) else { return };
+    mark_expired(&mut card.data, why.text());
+    hub.set_entry(&card.id, &card.data);
+    why.capture(hub);
+}
+
+/// The user took message `answer` back before the asker had it: its card asks again, as it did before. That card.
+pub fn ask_again(hub: &Hub, answer: &Entry) -> Option<Entry> {
+    let mut card = without_answer(hub, answer)?;
+    card.data["status"] = json!(Status::Pending);
+    let card = hub.set_entry(&card.id, &card.data)?;
+    crate::analytics::capture(hub, crate::analytics::Event::DecisionReopened, serde_json::Map::new());
+    Some(card)
+}
+
+/// The card of message `answer` with that answer taken off, to be saved. What the user pressed for a thread also leaves
+/// its bot's chat, where it shows under the card.
+fn without_answer(hub: &Hub, answer: &Entry) -> Option<Entry> {
+    let mut card = answered_card(&hub.store, &answer.data)?;
+    if let Some(mut shown) = hub.store.answer_to(&card.bot_id, &card).filter(|shown| shown.id != answer.id) {
+        shown.data["removed"] = true.into();
+        hub.set_entry(&shown.id, &shown.data);
+    }
+    take_answer_off(&mut card.data);
+    Some(card)
+}
+
+/// Takes the answer off a card's data, where it has one.
+pub fn take_answer_off(data: &mut Value) {
+    let line = answered_line(data["selected"].as_str().unwrap_or_default());
+    if let Some(asked) = data["text"].as_str().and_then(|text| text.strip_suffix(&line)) {
+        data["text"] = asked.to_owned().into();
+    }
+    data["selected"] = Value::Null;
+    set_answer_waits(data, None);
 }
 
 pub fn choices(card: &Entry) -> Vec<String> {
@@ -210,8 +347,6 @@ pub enum Via {
     Text,
     /// The user's own words, typed instead of an option.
     Custom,
-    /// The bot's chat, on the user's word in their message (`answer_thread`'s `forUser`).
-    ForUser,
 }
 
 impl Via {
@@ -245,20 +380,28 @@ pub fn answer_card(card: &Entry, wanted: &str, typed: bool) -> Option<(String, V
 /// 30 s chat-call budget in `mcp.rs`.
 const POSTED: Duration = Duration::from_secs(10);
 
-/// `request_decision`: posts the card in the running turn's own chat and returns at once (`{asked: true, note}`).
+/// `request_decision`: posts the card in the running turn's own chat, or on its page, and returns at once (`{asked: true, note}`).
 pub async fn ask(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let cfg = hub.store.bot(bot)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     ensure!(!cfg.is_group(), "request_decision works only in a bot's own chat");
     let rt = hub.runtime(&cfg.id);
-    ensure!(rt.lane.is_some_and(|lane| lane.chat == cfg.id), "request_decision works only in your own chat");
+    let page = crate::chat::team::conversation::at(hub, &cfg.id);
+    let here = page.as_ref().map_or(cfg.id.as_str(), |page| page.id.as_str());
+    ensure!(
+        rt.lane.is_some_and(|lane| lane.chat == here),
+        "request_decision works only in your own chat, or on a page you take part in"
+    );
     let started_at = rt.started_at.ok_or_else(|| anyhow!("no running turn to ask from"))?;
-    let (reply, posted) = tokio::sync::oneshot::channel();
-    hub.send_cmd(&cfg.id, Cmd::Ask { data: card_data(args)?, started_at, reply })?;
-    let card = tokio::time::timeout(POSTED, posted)
-        .await
-        .map_err(|_| anyhow!("the bot did not put the card up"))?
-        .map_err(|_| anyhow!("the bot stopped before putting the card up"))??;
-    let note = if cfg.cards_in_chat() { ASKED_THREAD } else { ASKED };
+    let data = card_data(args)?;
+    let asked = |reply| Cmd::Ask { data, started_at, reply };
+    let card = hand_over(hub, &cfg.id, Handed::Decision, POSTED, asked).await?;
+    let note = if page.is_some() {
+        ASKED_ON_PAGE
+    } else if cfg.cards_in_chat() {
+        ASKED_THREAD
+    } else {
+        ASKED
+    };
     Ok(json!({"asked": true, "decisionId": card, "note": note}))
 }
 
@@ -275,13 +418,20 @@ pub async fn respond(
     if crate::chat::work::plan::start::is_plan_card(&card) {
         return crate::chat::work::plan::start::answer(hub, &card, option);
     }
+    if is_on_page(&card) {
+        ensure!(by.is_none(), "only the user answers a card in a conversation");
+        return crate::chat::rounds::choose(hub, card, option);
+    }
     let owner = crate::chat::work::card_actor(&card);
-    let (reply, received) = tokio::sync::oneshot::channel();
-    hub.send_cmd(&owner, Cmd::Decision { entry_id: entry_id.to_owned(), choice: option.to_owned(), by, reply })?;
-    tokio::time::timeout(Duration::from_secs(10), received)
-        .await
-        .map_err(|_| anyhow!("the bot did not acknowledge the choice"))?
-        .map_err(|_| anyhow!("the bot stopped before acknowledging the choice"))?
+    crate::chat::work::reopen_for_answer(hub, &card, option)?;
+    let pressed = |reply| Cmd::Decision { entry_id: entry_id.to_owned(), choice: option.to_owned(), by, reply };
+    let within = Duration::from_secs(10);
+    let taken = hand_over(hub, &owner, Handed::Choice, within, pressed).await;
+    if taken.as_ref().is_err_and(anyhow::Error::is::<crate::hub::ActorGone>) {
+        let reason = serde_json::Map::from_iter([("reason".into(), "asker_gone".into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::DecisionFailed, reason);
+    }
+    taken
 }
 
 /// Why a choice card stopped waiting; the `reason` of `decision_expired` (never the question or its options).
@@ -303,6 +453,8 @@ pub enum Expiry {
     AskedAgain,
     /// The thread's task ended or was stopped while its card waited.
     TaskEnded,
+    /// A rewind of the bot's chat took back a thread's card that waited there.
+    TakenBack,
 }
 
 impl Expiry {
@@ -316,6 +468,7 @@ impl Expiry {
             Self::Restart => "the host restarted",
             Self::AskedAgain => "the bot asked again",
             Self::TaskEnded => "its task ended",
+            Self::TakenBack => "the user rewound the chat past it",
         }
     }
 
@@ -337,33 +490,29 @@ pub fn expire(hub: &Hub, entry_id: &str) {
     }
 }
 
-/// Marks a card's data answered with `choice`, also in the text older clients show. `for_user`: the user's message on
-/// whose word the bot's chat answered it for them (`answer_thread`'s `forUser`).
-pub fn mark_answered(data: &mut Value, choice: &str, for_user: Option<&str>) {
+/// Marks a card's data answered with `choice`, also in the text older clients show.
+pub fn mark_answered(data: &mut Value, choice: &str) {
     data["status"] = json!(Status::Answered);
     data["selected"] = choice.into();
-    let answered = match for_user {
-        Some(message) => {
-            data["forUser"] = json!({"message": message});
-            "Answered for you"
-        }
-        None => "Answered",
-    };
-    append_text(data, &format!("{answered}: {choice}"));
+    append_text(data, &answered_line(choice));
 }
 
-/// Why `answer_thread`'s `forUser` finds nothing to answer.
-pub const NO_CARD: &str = "that thread has no choice card waiting for the user";
+/// The line an answer adds to its card's text.
+fn answered_line(choice: &str) -> String {
+    format!("\n\nAnswered: {choice}")
+}
 
 /// Marks a card's data expired, saying why in the text older clients show.
+// interface-text-ok: every app since the card says how it ended in its own words, not in this text
 pub fn mark_expired(data: &mut Value, why: &str) {
     data["status"] = json!(Status::Expired);
-    append_text(data, &format!("No answer — {why}."));
+    append_text(data, &format!("\n\nNo answer — {why}."));
 }
 
+// interface-text-ok: every app since the card says how it ended in its own words, not in this text
 fn append_text(data: &mut Value, line: &str) {
     let text = data["text"].as_str().unwrap_or_default();
-    data["text"] = format!("{text}\n\n{line}").into();
+    data["text"] = format!("{text}{line}").into();
 }
 
 #[cfg(test)]

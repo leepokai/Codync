@@ -6,6 +6,7 @@ struct ConnectionRequestCard: View {
     let entry: Entry
     let request: ConnectionRequest
     @Environment(BotStore.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let signInFlow = ConnectorSignInFlow()
     @State private var app: ComposioApp?
     @State private var item: MarketConnector?
@@ -16,23 +17,28 @@ struct ConnectionRequestCard: View {
     @State private var error: String?
 
     private var pending: Bool { request.status == "pending" }
+    private var folderTrust: Bool { request.kind == "folderTrust" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(spacing: Space.s14) {
                 logo
-                VStack(alignment: .leading, spacing: 2) {
+                WordsRow {
                     Text(request.title).font(.body.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
                     if let text = entry.data.text {
-                        Text(text).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(2)
+                        // An agent's sign-in and a folder's trust are the computer's own cards; on another the bot says
+                        // why it asks. A folder trust card's text explains the risk, so it is shown whole.
+                        Text(folderTrust || request.kind == "agent" ? L10n.tr(text) : text).font(.subheadline).foregroundStyle(Palette.secondary).lineLimit(folderTrust ? nil : 2)
                     }
+                } beside: {
+                    trailing
                 }
-                Spacer(minLength: 8)
-                trailing
             }
             WorkThreadLine(data: entry.data)
             // The card has no fill, so each field gets one.
-            if pending, request.kind == "login" {
+            if pending, folderTrust {
+                FolderTrustActions(entry: entry)
+            } else if pending, request.kind == "login" {
                 TextField(L10n.tr("Username or email"), text: $username)
                     .plainTextInput()
                     .pill(fill: Palette.bubbleAgent)
@@ -40,24 +46,25 @@ struct ConnectionRequestCard: View {
                     .plainTextInput()
                     .pill(fill: Palette.bubbleAgent)
                 Text(L10n.tr("Saved securely on this computer. The bot types it into the sign-in page but never sees it."))
-                    .font(.caption).foregroundStyle(Palette.secondary)
+                    .font(.caption).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             } else if pending, request.kind == "secret" {
-                Text("\(request.field ?? "Credential") · \(request.location ?? "")")
+                Text("\(request.field ?? L10n.tr("Credential")) · \(request.location ?? "")")
                     .font(.caption).foregroundStyle(Palette.secondary)
-                SecureField("Credential or op:// reference", text: $value)
+                SecureField(L10n.tr("Credential or op:// reference"), text: $value)
                     .plainTextInput()
                     .pill(fill: Palette.bubbleAgent)
                 Text(L10n.tr("Saved securely on this computer. Never added to the conversation."))
-                    .font(.caption).foregroundStyle(Palette.secondary)
+                    .font(.caption).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let error { Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger) }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.border))
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, Space.s14)
+        .overlay(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(Palette.border))
         // A card, not a banner: full width on a phone, capped on wider screens.
         .frame(maxWidth: 400, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: request.status)
         .textFieldStyle(.plain)
         .codyncSheet(item: $item) { item in
             ConnectorDetailSheet(item: item, from: .chat, requestId: entry.id) { self.item = nil }
@@ -73,11 +80,11 @@ struct ConnectionRequestCard: View {
     /// The agent, website or service the request is for.
     @ViewBuilder private var logo: some View {
         switch request.kind {
-        case "agent":
+        case "agent", "folderTrust":
             let backend = model.hello?.backends.first { $0.id == request.backend }
             AgentIcon(registry: backend?.registry ?? request.backend, size: 26)
                 .frame(width: 46, height: 46)
-                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(46), style: .continuous))
         case "app":
             AppLogo(url: request.logo, name: request.title)
         case "login":
@@ -89,17 +96,20 @@ struct ConnectionRequestCard: View {
     }
 
     @ViewBuilder private var trailing: some View {
-        if pending {
-            HStack(spacing: 6) {
+        if pending, folderTrust {
+            // Its Trust / Not now sit under the text (FolderTrustActions).
+            EmptyView()
+        } else if pending {
+            HStack(spacing: Space.s6) {
                 if busy { Spinner() }
                 Button(L10n.tr(connectTitle)) { connect() }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(busy || (["secret", "login"].contains(request.kind) && value.isEmpty))
             }
         } else {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 if request.status == "ready" { Image(systemName: "checkmark").fontWeight(.semibold) }
-                Text(L10n.tr(request.status == "ready" ? doneTitle : request.status == "expired" ? "Expired" : "Cancelled"))
+                Text(L10n.tr(doneStatus))
             }
             .font(.subheadline)
             .foregroundStyle(Palette.secondary)
@@ -118,7 +128,18 @@ struct ConnectionRequestCard: View {
         switch request.kind {
         case "agent": "Signed in"
         case "login": "Saved"
+        case "folderTrust": "Trusted"
         default: "Connected"
+        }
+    }
+
+    /// What a card no longer pending says it ended as.
+    private var doneStatus: String {
+        switch request.status {
+        case "ready": doneTitle
+        case "expired": "Expired"
+        case "declined" where folderTrust: "Not trusted"
+        default: "Cancelled"
         }
     }
 
@@ -243,7 +264,7 @@ private struct LoginsSection: View {
         CardSection("Sign-ins", footer: "Bots type these into the matching website or app and never see the password. You can use an op:// reference.") {
             ForEach(logins) { login in
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Space.s2) {
                         Text(login.site)
                         if !login.username.isEmpty { Text(login.username).font(.caption).foregroundStyle(Palette.secondary) }
                     }
@@ -308,7 +329,7 @@ private struct CredentialFieldRow<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             Text(L10n.tr(title)).font(.caption).foregroundStyle(Palette.secondary)
             content.accessibilityLabel(L10n.tr(title))
         }

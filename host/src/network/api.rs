@@ -7,7 +7,7 @@ use super::{Slot, default_name, start_node, take_in};
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, bail};
-use codync_network::{Connector, Node, Role, Rule};
+use codync_network::{Access, Connector, Node, Role, Rule};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -154,7 +154,7 @@ async fn add<T>(
     let mut all = saved::load(&hub.store);
     let id = saved::new_id(&all);
     let saved = Saved::new(id.clone(), saved::free_name(&all, name)?, connector);
-    let (node, inbox) = start_node(&saved).await?;
+    let (node, inbox) = start_node(hub, &saved).await?;
     let made = match first(&node).await {
         Ok(it) => it,
         Err(error) => {
@@ -215,6 +215,7 @@ pub async fn leave(hub: &Arc<Hub>, network: Option<&str>) -> Result<Value> {
     all.retain(|s| s.id != slot.id);
     saved::save(&hub.store, &all)?;
     crate::access::drop_network(&hub.store, &slot.id)?;
+    crate::remote_work::prune(hub, &slot.id, None);
     tokio::task::spawn_blocking(move || std::fs::remove_dir_all(saved::dir(&slot.id)))
         .await?
         .context("couldn't delete the network's folder")?;
@@ -244,10 +245,11 @@ pub struct CloudInvite {
     pub network: String,
 }
 
-pub fn invite_for_cloud(hub: &Hub, network: Option<&str>) -> Result<CloudInvite> {
+/// `provider`: the name of who runs that computer, when the app knows it.
+pub fn invite_for_cloud(hub: &Hub, network: Option<&str>, provider: Option<String>) -> Result<CloudInvite> {
     let slot = joined(hub, network)?;
     let id = slot.node.network_id().context("this computer isn't in that network yet")?;
-    Ok(CloudInvite { invite: slot.node.invite()?, connector: slot.connector.to_string(), network: id })
+    Ok(CloudInvite { invite: slot.node.invite_cloud(provider)?, connector: slot.connector.to_string(), network: id })
 }
 
 /// `networkInvite`: a one-time invite and when it stops working (Unix ms).
@@ -286,18 +288,28 @@ pub fn recover(hub: &Hub, network: Option<&str>, code: &str) -> Result<Value> {
 
 /// `setNetworkRules`: who on one network's other computers may write to this computer's bots, in order (the first
 /// match decides), replacing only that network's rows of the access rules (`setAccessRules` takes the whole table);
-/// a computer no rule matches gets [`super::DEFAULT_ACCESS`].
-pub async fn set_rules(hub: &Hub, network: Option<&str>, rules: &Value) -> Result<Value> {
+/// `default`: what a computer no rule matches gets there ([`super::DEFAULT_ACCESS`] until the user sets it). Either may
+/// be left out, and stays.
+pub async fn set_rules(hub: &Hub, network: Option<&str>, rules: &Value, default: &Value) -> Result<Value> {
     use crate::access::{Level, api::to_mailbox};
-    let mut rules: Vec<Rule> =
+    let default: Option<Access> =
+        serde_json::from_value(default.clone()).context("defaultAccess is deny, ask, auto or allow")?;
+    let mut rules: Option<Vec<Rule>> =
         serde_json::from_value(rules.clone()).context("rules are {fromComputer, fromAgent, toAgent, access}")?;
-    for r in &mut rules {
+    anyhow::ensure!(rules.is_some() || default.is_some(), "rules or defaultAccess is required");
+    for r in rules.iter_mut().flatten() {
         r.access = to_mailbox(hub, &r.to_agent, Level::of(r.access)).access();
     }
     // The saved list has one writer at a time: a create or join holds it while its node starts.
     let _one = hub.network.changing.lock().await;
     let slot = joined(hub, network)?;
-    crate::access::set_network(&hub.store, &slot.id, &rules)?;
+    if let Some(rules) = &rules {
+        crate::access::set_network(&hub.store, &slot.id, rules)?;
+    }
+    if let Some(access) = default {
+        saved::update(&hub.store, &slot.id, |saved| saved.default_access = Some(access))?;
+        slot.node.set_default_access(access);
+    }
     crate::access::api::applied(hub);
     Ok(status(hub))
 }

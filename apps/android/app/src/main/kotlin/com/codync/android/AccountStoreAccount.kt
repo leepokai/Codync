@@ -18,7 +18,8 @@ internal fun AccountStore.signIn(provider: SignInProvider) = sessionAction {
     } catch (error: CancellationException) { throw error }
     catch (error: Exception) {
         val reason = (error as? SignInError)?.reason ?: SignInFailure.Error
-        Analytics.capture(AnalyticsEvent.SignInFailed(provider, reason))
+        val cause = if (reason == SignInFailure.Error) (error as? SignInError)?.kind ?: SignInCause.Other else null
+        Analytics.capture(AnalyticsEvent.SignInFailed(provider, reason, cause))
         // The user closed the browser: no error to show, as on the iPhone.
         if (reason == SignInFailure.Cancelled) return@sessionAction
         throw error

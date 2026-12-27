@@ -1,8 +1,12 @@
+---
+description: Read before you change the check a bot sets for itself for later, or when a follow-up comes late, twice or not at all.
+---
+
 # Follow-ups
 
 A follow-up is a deadline a bot sets for itself: "look at the build again in 20 minutes", "see whether they
-replied tomorrow morning". When it is due the bot gets one turn in the chat it set it from (its own chat, or its
-chat in a group), in the session the conversation runs in, and the follow-up is gone. It is how a bot keeps its word when it says it will check back, with the
+replied tomorrow morning". When it is due the bot gets one turn in the chat it set it from (its own chat, its
+chat in a group, or a conversation's page), in the session the conversation runs in, and the follow-up is gone. It is how a bot keeps its word when it says it will check back, with the
 computer doing the remembering instead of the model.
 
 | | Routine | Follow-up |
@@ -14,6 +18,16 @@ computer doing the remembering instead of the model.
 | When it fails | Retried, with a Try again button | A failure line, like any turn |
 
 Code: `host/src/routines/follow_up.rs`; the turn itself is the bot actor's (`agent/bot/queue.rs`).
+
+## Contents
+
+- [Tools](#tools)
+- [Limits](#limits)
+- [When it is due](#when-it-is-due)
+- [In the chat](#in-the-chat)
+- [In Details](#in-details)
+- [Analytics](#analytics)
+- [Tests](#tests)
 
 ## Tools
 
@@ -31,9 +45,9 @@ On the built-in `routines` MCP server every agent has:
 - `list_routines` also answers `followUps`, the ones still waiting.
 
 `follow_up` works from a turn in a chat of the bot's with the user: its own chat, or its chat in a group while it
-answers a room turn there (`chat_of`). One set in a group records the group (`FollowUp::group`) and comes back
-there ([in a group](#in-a-group)); a [two-bot conversation](groups-and-replies.md#two-bots-conversations) is a group
-here too. A turn a network rule holds to a
+answers a room turn there (`chat_of`), or a turn on a conversation's page. One set in a group records the group
+(`FollowUp::group`) and comes back there ([in a group](#in-a-group)), and so does one set
+[in a conversation](#in-a-conversation). A turn a network rule holds to a
 [ceiling](codync-network.md#ceilings-auto-and-ask) can't call it either (the API refuses it with every tool that
 isn't a read or an answer to the user): its later turn would act on the sender's text without the ceiling.
 
@@ -45,7 +59,7 @@ routine for anything recurring.
 ### Not for the bot's own tasks
 
 A task the bot added reports back by itself: its report is a turn in the chat when its thread's turn ends
-([report](work.md#report)), and one that loops, keeps failing or stalls between tool calls wakes the bot
+([report](work.md#report)), and one that loops, keeps failing or stalls between tool calls is looked at
 ([watchdog](work.md#watchdog); a tool call that hangs isn't flagged). A follow-up to
 wait for it is polling: it comes at a guessed time, finds the task still working or already reported, and spends
 a turn on nothing. So every place that tells a bot about follow-ups says not to set one for its own task
@@ -77,10 +91,13 @@ instructions just say that coming back once is `follow_up`.
   characters, prompt-carrying links, planted instructions and secrets (`routines/kept.rs`): the host puts it into
   a later prompt, so what a web page planted in one turn must not ride into the next. A refusal tells the bot why.
 - **In a row.** A follow-up set during a follow-up's own turn continues its chain: its `chain` is one more
-  than that follow-up's, and one set in any other turn starts at 0. With the bot's **Limit follow-ups in a row** on
+  than that follow-up's, and one set in any other turn starts at 0, also in a turn the bot has in another of its chats
+  meanwhile (`Following::running` goes by the chat). With the bot's **Limit follow-ups in a row** on
   (`limits.followUpChain`, off by default, 24 unless moved), the one past that many refuses and tells the bot to say
   where things stand and ask the user, so a watch that never ends can't spend the user's plan unattended
   (`follow_up_set` `outcome: chain`). A follow-up the bot sets after the user answers starts a new chain.
+- **Limit conversation rounds** is another count: its turn is as far into a chain of bots' messages as the turn it was set
+  in (`FollowUp::hops`, [bot collaboration](bot-collaboration.md#limits)).
 
 ## When it is due
 
@@ -97,7 +114,7 @@ The routine scheduler's one-second tick (`routines/runner.rs`) hands each due fo
 - **Restart mid-turn:** on macOS and Linux, a host that stops normally leaves the turn running in its agent, and the
   next host carries it on in the same agent ([agents that outlive a host restart](../architecture/agent-shim.md)).
   After a crash, or when it can't be carried on, it is resumed, since the follow-up is already gone, and as the follow-up it is: the running
-  turn's mark (`turn.inflight`, `agent/bot/inflight.rs`) says so and keeps its place in the chain, the resume
+  turn's row (`Inflight`, `Durable` kind `turn`, `agent/bot/inflight.rs`) says so and keeps its place in the chain, the resume
   prompt allows `(pass)` again, a pass still alerts no one, `turn_finished` still reports `follow_up`, and a
   follow-up set after the restart continues the chain, so a restart never resets the limit on a watch.
 - **The state can't be saved** (the disk is full, SQLite is busy) when its turn begins or Stop drops it: the
@@ -113,13 +130,24 @@ Follow-ups are saved with the routines (`routines.v1`), so they survive a restar
 
 ### In a group
 
-A follow-up set in the bot's chat in a group comes back there: when due, the bot [speaks up by
-itself](groups-and-replies.md#speaking-up-by-itself) in that group, as a room turn of its own (right away, or once
-the running room turn ends). Its lines (`Follow-up in…`, `Follow-up ·…`, `Follow-up cancelled`) post in the group.
-The user's next message or the group's Stop drops one that hasn't begun: it is cancelled, with the `Follow-up
-cancelled` line. If the bot is no longer in the group, or the group is gone, its turn runs in the bot's own chat, and
+A follow-up set in the bot's chat in a group comes back there: when due, the bot gets a turn
+[in that group](groups-and-replies.md#what-comes-back-to-a-group), in the open round or a new one. Its lines (`Follow-up in…`, `Follow-up ·…`, `Follow-up cancelled`) post in the group.
+The group's Stop drops one that hasn't begun, with the `Follow-up cancelled` line; the user's next message goes before
+it. If the bot is no longer in the group, or the group is gone, its turn runs in the bot's own chat, and
 its lines post there. The bot's Details lists a follow-up set in a group like any other, without the group: its
 `Follow-up in…` line in the group already says where it comes back.
+
+### In a conversation
+
+One set on a [conversation's page](conversations.md) records that page as its `group`, the question its turn was
+answering (`question`), and the thread when a thread of the bot's was the side there (`thread`). When it is due, the side
+that set it gets a turn for that question, in the open round or a new one
+([whose turn it is](conversations/rounds.md#whose-turn-it-is)). It counts among the bot's waiting follow-ups, and its
+chain goes on in that side's turns on that page alone.
+
+It leaves the list once its turn's agent has the note, not before (`read_follow_up`, `follow_up_began`): one whose turn a
+host didn't get to start is handed out by the next host, and one whose turn began isn't. The user's words there don't
+drop it. Stop on the page does, and so does a turn that couldn't start, each with the `Follow-up cancelled` line there.
 
 ## In the chat
 
@@ -168,8 +196,8 @@ already read that listing every three seconds.
 ## Analytics
 
 `follow_up_set` (`outcome`, `minutes`, `chain`, `tasksUnderWay`: it was set while the bot had tasks of its own under way,
-so the answer had the hint), `follow_up_fired` (`late`, `group`: it came due in a group), `follow_up_cancelled` (`by`: `bot`, `user`, `stop`, or `group` for the user's message or Stop in the group it was
-due in; the user's comes from `api::dispatch` like every API call, so it also says which app), and
+so the answer had the hint), `follow_up_fired` (`late`, `group`: it came due in a group), `follow_up_cancelled` (`by`: `bot`, `user`, `stop`, or `group` for a Stop on the page it was
+due on, or a turn there that couldn't start; the user's comes from `api::dispatch` like every API call, so it also says which app), and
 `turn_finished` with `source: follow_up` for how the turn went:
 [analytics events](../reference/analytics-events.md).
 

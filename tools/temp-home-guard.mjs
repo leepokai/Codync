@@ -4,6 +4,6 @@ import { homedir } from 'node:os'
 
 const temp = process.env.CODYNC_TEST_HOME
 if (!temp || homedir() !== temp) {
-  console.error(`Tests must not run in the real home folder (${homedir()}). Run them through npm test, which uses tools/temp-home.mjs (docs/guides/test-stack.md#tests-never-see-the-real-home).`)
+  console.error(`Tests must not run in the real home folder (${homedir()}). Run them through npm test, which uses tools/temp-home.mjs (docs/guides/test-stack/host-tests.md#tests-never-see-the-real-home).`)
   process.exit(1)
 }

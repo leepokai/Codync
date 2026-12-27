@@ -5,7 +5,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, powerMonitor, shell } from 'electron'
 import electronUpdater, { type UpdateInfo } from 'electron-updater'
+import type { AnalyticsEvent } from '../shared/analytics'
 import type { UpdateState } from '../shared/ipc'
+import { updateFailure, type AppUpdateStage } from '../shared/update-failure'
 import { isMainEnvironment } from './account'
 import { identity } from './environment'
 import { prefs, type HostController } from './host-controller'
@@ -47,7 +49,7 @@ function reopenAfterInstall() {
   spawn('/bin/sh', ['-c', script, shipIt, bundlePath()], { detached: true, stdio: 'ignore' }).unref()
 }
 
-export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoCheck: [on: boolean]; setAutoDownload: [on: boolean] }> {
+export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCanceled: []; setAutoCheck: [on: boolean]; setAutoDownload: [on: boolean] }> {
   state: UpdateState = {
     supported: enabled,
     checking: false,
@@ -56,7 +58,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     staged: false,
     installing: false,
     autoCheck: prefs.get('updatesAutoCheck') !== false,
-    // On unless turned off: installs still wait until Codync is idle.
+    // On unless turned off: installs still wait until Codync is idle and a restart interrupts no bot.
     autoDownload: prefs.get('updatesAutoDownload') !== false,
     lastCheck: (prefs.get('updatesLastCheck') as number | undefined) ?? null,
     error: null,
@@ -66,14 +68,14 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
   private installWhenDownloaded = false
   /**
    * Until when another device's request to update this computer (`installHostUpdate`) lasts: the
-   * release downloads, and installs once no bot is working without waiting for the person.
+   * release downloads, and installs once that interrupts no bot, without waiting for the person.
    */
   private requestedUntil = 0
   private preparing: Promise<boolean> | null = null
   private prepared = false
   private updateGeneration = 0
 
-  constructor(private host: HostController) {
+  constructor(private host: HostController, private track: (event: AnalyticsEvent) => void) {
     super()
   }
 
@@ -119,11 +121,11 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
     autoUpdater.on('error', (error: Error & { code?: string }) =>
       error.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' ? this.upToDate() : this.failed(error))
 
-    // A staged update installs on Quit, once the host has actually stopped.
+    // A staged update installs on Quit, once the host has actually stopped; if it can't, the app keeps running.
     app.on('before-quit', (event) => {
       if (!this.state.staged || this.prepared) return
       event.preventDefault()
-      void this.prepare().then((ready) => ready && app.quit())
+      void this.prepare().then((ready) => (ready ? app.quit() : this.emit('quitCanceled')))
     })
 
     setTimeout(() => this.scheduled(), 30_000)
@@ -166,7 +168,6 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
 
   private failed(error: unknown) {
     this.updateGeneration++
-    this.installWhenDownloaded = false
     this.requestedUntil = 0
     prefs.set('updateRelaunchInFront', false)
     prefs.set('updateInstalling', undefined)
@@ -175,9 +176,17 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
       this.prepared = false
       this.host.resumeAfterCancelledUpdate()
     }
+    const stage: AppUpdateStage = this.state.installing ? 'install' : this.state.downloadPercent !== null ? 'download' : 'check'
+    this.reportFailure(stage, error)
+    this.installWhenDownloaded = false
     const message = error instanceof Error ? error.message : String(error)
     this.checked({ downloadPercent: null, installing: false, error: this.userInitiated || this.state.staged ? message : null })
     this.userInitiated = false
+  }
+
+  /** `app_update_failed`: a category only, never the error's message. */
+  private reportFailure(stage: AppUpdateStage, error: unknown) {
+    this.track({ event: 'app_update_failed', stage, error: updateFailure(error), manual: this.userInitiated || this.installWhenDownloaded })
   }
 
   /** Checks daily; the minute of slack keeps the hourly timer from skipping a day. */
@@ -231,7 +240,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
   }
 
   /**
-   * Waits until no bot is working and, unless another device asked for the update, the app is in
+   * Waits until a restart interrupts no bot and, unless another device asked for the update, the app is in
    * the background and nobody has typed for ten minutes.
    */
   private installWhenIdle() {
@@ -260,6 +269,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
         this.set({ error: null })
         return true
       } catch (error) {
+        this.reportFailure('prepare', error)
         this.set({ error: `Update paused: ${error instanceof Error ? error.message : error}` })
         this.host.resumeAfterCancelledUpdate()
         return false
@@ -273,6 +283,8 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; setAutoChe
   /** `inFront`: the person chose to restart, so the relaunched app comes forward. */
   private async install(inFront: boolean) {
     if (this.state.installing) return
+    // Restart to update, or the Update badge's restart once downloaded: the person asked (`app_update_failed`'s `manual`).
+    if (inFront) this.userInitiated = true
     this.set({ installing: true })
     try {
       if (!(await this.prepare())) return this.set({ installing: false })

@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { CardForm, CardSection } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { ModalHeader, SheetPage } from '../../components/Overlay'
@@ -30,9 +31,9 @@ export function AnalyticsSheet() {
           footer={
             <>
               {tr('See the')}{' '}
-              <button className="settings-link" onClick={() => openLink(PRIVACY_POLICY, 'privacy')}>
+              <Action className="settings-link" onClick={() => openLink(PRIVACY_POLICY, 'privacy')}>
                 {tr('Privacy Policy')}
-              </button>{' '}
+              </Action>{' '}
               {tr('for details.')}
             </>
           }
@@ -42,7 +43,7 @@ export function AnalyticsSheet() {
               <IconSlot width={20} className="settings-analytics-icon">
                 <Icon name={d.icon} size={15} color="var(--secondary)" />
               </IconSlot>
-              <VStack gap={2} grow className="settings-stack">
+              <VStack gap={2} grow="words" className="settings-stack">
                 <span>{tr(d.title)}</span>
                 <Text size="footnote" tone="secondary">{tr(d.detail)}</Text>
               </VStack>

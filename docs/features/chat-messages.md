@@ -6,11 +6,15 @@ How a bot's work turns into what the user reads, copied from Grok Bot.
 
 When the user should pick among a few ways forward, a bot sends a card instead of listing them: `request_decision {question, options, recommended?}` on its `chat` server (two to twelve different options). The card shows the question, a numbered button per option (the suggested one marked) and a last row for the user's own words (marked with a pencil, since a typed number picks an option), in the bot's chat on the phone, the computer and the terminal UI (where the message box takes the own words); clients that don't draw the card yet still show its text (the question, the options, and the suggestion).
 
-The card is a `notice` entry with optional additive data: `decision: true`, `question`, `choices` (strings), `recommended` (an index or null), `status` `pending`/`answered`/`expired`, and `selected`. `text` always holds the full question, numbered choices and suggestion. It does not reuse permission `options`, whose elements remain objects for older phone decoders. Older clients already render notices. Any message the user writes in the chat (or the thread) where the card waits answers it: an exact option, its one-based number, or else the message itself as the user's own words, which the agent reads as it likes (a message with files and no text answers with the files' names). Exact labels take priority, including numeric labels. Only `/` commands (skills and agent commands, which must reach the agent as typed) and speech from a call are ordinary messages that expire the waiting card; a call's own transcript can still name an option or its number. What the host, the bot or an outside app writes never answers it with words. The card's own-words row sends an ordinary message, so it needs no host method and degrades to a plain message on an older host.
+On the desktop, the iPhone and Android the question shows its first 4 lines, and when there is more an arrow beside it (**Expand**) opens the rest. The terminal wraps it whole while the card waits, and cuts it to 60 columns in the line a decided card leaves. How much 4 lines hold follows the card's width ([the card](../design/visual-language.md#the-card)). On the desktop a question of about 250 characters shows whole where the chat has room for the card's full width, which grows with the text (walked at text sizes 12 and 16), and is still cut in the narrowest window (688) at the largest text size. A phone's chat is narrower than that full width, so a question that long is cut there too.
 
-The call is [asynchronous](../architecture/conversation-runtime.md): it puts the card up and returns at once (`{asked: true, decisionId, note}`), so nothing holds the bot's turn while the user decides. The card stays `pending` as the actor's open card (one per chat, in memory) past the turn that asked it. The bot shows as needing the user while the asking turn runs, and the usual response-needed notification goes out; between turns its chat reads idle (every client takes `needsYou` for a running turn), a thread's task as needing the user. A press marks it answered and posts the choice as the user's next message (`from: decision`, `decisionId`, `replyTo` quoting the question), a new turn (behind the asking turn while that still runs); the user's next message answers it under the typed rules above (it goes to the bot as their next message, with `decisionId`, `decisionChoice` and the same `replyTo`, plus a `<decision_answer>` (`Selected:` and the option) when they typed an option or its number; a message that quotes something else keeps its own `replyTo` and adds a `<decision_answer>` `Answers your card:` with the question), or expires it when it's a `/` command. One question a turn: a second `request_decision` in the turn that asked is refused; one in a later turn (a thread's, say) replaces the open card (`asked_again`). Stop, a new card or a host restart expires it; a thread's card also expires when its task ends. A thread's card is answered by a press in the bot's chat, where what the user types is for the bot, or by the user's message in the thread itself; either way the answer becomes the thread's next message ([work](work.md#asking-and-sharing-from-a-thread)). Answers and expiry clear the waiting state unless a permission card still waits.
+The card is a `notice` entry with optional additive data: `decision: true`, `question`, `choices` (strings), `recommended` (an index or null), `status` `pending`/`answered`/`expired`, `selected`, and `ours` on [one of the host's own](../guides/localization.md#what-the-computer-says). `text` always holds the full question, numbered choices and suggestion. It does not reuse permission `options`, whose elements remain objects for older phone decoders. Any message the user writes in the chat (or the thread) where the card waits answers it: an exact option, its one-based number, or else the message itself as the user's own words, which the agent reads as it likes (a message with files and no text answers with the files' names). Exact labels take priority, including numeric labels. Only `/` commands (skills and agent commands, which must reach the agent as typed) and speech from a call are ordinary messages that expire the waiting card; a call's own transcript can still name an option or its number. What the host, the bot or an outside app writes never answers it with words. The card's own-words row sends an ordinary message, so it needs no host method and degrades to a plain message on an older host.
 
-A press (`respondDecision {entryId, option}`, the option's full text) answers the card; the API succeeds once the actor took it, so a stale card can't claim success. Room turns, routines, bot requests and other host-started turns ask in a message instead. The actor reports `decision_asked` after publication and `decision_answered` after an answer (`via`: a press or typed words; `chat`: in a chat or a thread). Terminal keys F1–F12 reach all choices; keys 1–9 also select the first nine by position while the bot waits on the card or the card is picked, and otherwise jump to a bot, so a card left open between turns never takes a jump key.
+The call is [asynchronous](../architecture/conversation-runtime.md): it puts the card up and returns at once (`{asked: true, decisionId, note}`), so nothing holds the bot's turn while the user decides. The card stays `pending` as the actor's open card (one per chat) past the turn that asked it, and past a host restart too: it is marked `asker: tool`, `expire_pending_but` leaves it, and the next actor takes it back (`Actor::reopen_card`); a thread no actor starts for at host start (its task cut off or ended) has its card expired there (`decision::expire_idle`). The bot shows as needing the user while the asking turn runs, and the usual response-needed notification goes out; between turns its chat reads idle (every client takes `needsYou` for a running turn), a thread's task as needing the user. A press marks it answered and posts the choice as the user's next message (`from: decision`, `decisionId`, `replyTo` quoting the question); the user's next message answers it under the typed rules above (it goes to the bot as their next message, with `decisionId`, `decisionChoice` and the same `replyTo`, plus a `<decision_answer>` (`Selected:` and the option) when they typed an option or its number; a message that quotes something else keeps its own `replyTo` and adds a `<decision_answer>` `Answers your card:` with the question), or expires it when it's a `/` command. One question a turn: a second `request_decision` in the turn that asked is refused; one in a later turn (a thread's, say) replaces the open card (`asked_again`). Stop or a new card expires it; a thread's card also expires when its task ends. A thread's card is answered by a press in the bot's chat, where what the user types is for the bot, or by the user's message in the thread itself; either way the answer becomes the thread's next message ([work](work.md#asking-and-sharing-from-a-thread)). A card put up on a conversation's page works the same ([on a page](conversations/cards.md)). Answers and expiry clear the waiting state unless a permission card still waits.
+
+**An answer reaches a turn that already runs** (`host/src/agent/bot/answers.rs`), pressed or typed, in a chat or in a thread, the asking turn included: an agent with `_session/steering` takes it into that turn at once. The turn never stops for it. Where it can't take the answer (the agent takes nothing mid-turn, refuses it or leaves it for its next turn, or the turn isn't the user's), the answer goes first in line and the agent reads it once that turn ends, also after a host restart. An answer held stricter than the running turn (an outside app's pick) keeps its place in line and waits for a turn of its own ([levels](../architecture/permissions.md)). While it waits, the card carries `answerWaits` (why: `agent`, `other_turn`, `held`, `next`, `failed`), and every client says on it *The bot reads it once this turn ends*, with *Send now*: `steer` with the card's id, which stops the user's turn for the answer as it does for a queued message (`S` in the terminal, with no message queued). A pressed option is in no client's queue and enters the chat once the agent has it; a typed answer is the user's own message, so it waits in the queue as one too. Taken back before the agent has it (*Remove*, *Edit*, a rewind to before it; an older app still lists a pressed option there), its card asks again, or expires (`asked_again`) when another question took its place; dropped by Stop, its card expires.
+
+A press (`respondDecision {entryId, option}`, the option's full text) answers the card; the API succeeds once the actor took it, so a stale card can't claim success. Room turns, routines, bot requests and other host-started turns ask in a message instead. The actor reports `decision_asked` after publication and `decision_answered` after an answer (`via`: a press or typed words; `chat`: in a chat or a thread), `decision_answer_waited` once the agent read an answer that had to wait, and `decision_reopened` when one was taken back. Terminal keys F1–F12 reach all choices; keys 1–9 also select the first nine by position while the bot waits on the card or the card is picked, and otherwise jump to a bot, so a card left open between turns never takes a jump key.
 
 ### An agent's own questions (ACP elicitation)
 
@@ -54,13 +58,63 @@ Android's `MarkdownText.kt` and `is_web_link` in the terminal's `host/src/tui/md
 Links are underlined on desktop, iPhone and Android so they remain recognizable in both light
 and dark themes. Hovering a desktop link shows its destination URL; clicking opens it in the
 default browser. The phones open it with the system (`openURL`, `UriHandler`). Opening one
-reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
-mail link labels only; it has no pointer tooltip or link-opening action.
+reports `link_opened` with `link: markdown` on all three apps, and `link_open_failed` when no app
+took it. The terminal underlines web and mail link labels only; it has no pointer tooltip or
+link-opening action.
+
+On the desktop a link's right-click menu has **Open in Codync**, **Open in browser** and **Copy
+link**. Open in Codync shows the page in a new Browser tab of the details panel beside the reply's
+bot (in a group chat, the member who wrote it: its own chat opens with the panel), or of the
+thread's panel in a thread. It goes through `previewAddress`, as an address typed in the tab, so
+only `http`/`https` pages open there and never the app's own page (`browserTabFor` in
+`BrowserTab.tsx`); it reports `preview_opened` with `from: link`. Where there is no panel (the
+trace) the menu has only the other two.
+
+### Bare web addresses
+
+An address written out bare in a reply (`http://localhost:3000`, `https://example.com/docs`) is a
+link too, on every client, as long as it starts with `http://` or `https://` (no `www.` guesses,
+no mail, no other scheme). Trailing sentence punctuation and closing brackets the address didn't
+open stay outside it (the GFM autolink rule): `see https://x.dev/a.` links `https://x.dev/a`, and
+`https://en.wikipedia.org/wiki/A_(b)` keeps its balanced `)`. Nothing in code or inside a link's
+label becomes a link. Each client uses a ready-made detector inside its inline renderer: linkify-it
+in the desktop's `bare-links.ts` (an address touching a code span, or in an unparsed `[..](..)`'s
+address, stays text), commonmark's autolink extension on Android (after
+`MarkdownBareLinks.protect` escapes the `_` and `*` inside an address, which the extension would
+otherwise see split into emphasis: `https://a.dev/_x_/y`, a `__init__.py` path), Foundation's
+own GFM autolinks on the iPhone (already there before the other clients had any;
+`MarkdownBareLinks.isBare` tells a bare address from a Markdown link for analytics) and the
+`linkify` crate in the terminal (underlined, like a link label). One table of cases,
+`docs/reference/fixtures/bare-links.json`, is checked by all four. Opening one reports
+`link_opened` with `link: bare_url`.
+
+A link reference definition (`[label]: destination`) counts on the phones only when the
+parentheses in a bare destination are balanced, as CommonMark has it (commonmark-java 0.32+ on
+Android): `[a]: https://x.dev/p(` stays as text, and a valid definition shows nothing. Foundation
+on the iPhone accepts unbalanced ones too, so `MarkdownLinkReferences.swift` escapes such a line's
+`[` before `MarkdownInline.parse`; Android's `MarkdownText.inline` skips the
+`LinkReferenceDefinition` nodes it parses. Known gap: on the iPhone a reply with Windows line
+endings (CRLF) has only its first line checked, since Swift reads `\r\n` as one character, so a
+later unbalanced line is still hidden there as a definition.
+
+## Web citations from Codex
+
+Codex's models cite a web page with a marker of their own: U+E200 `cite`, each source's id (`turn0search1`) after
+U+E202, then U+E201. A person never reads one (`host/crates/agent/src/native/codex/citations.rs`):
+
+- A citation becomes a Markdown link to its page in brackets, ` ([example.com](https://example.com/a))`, when a search
+  of the session named that page (`results` of a `webSearch` item, which only Codex's own search tool fills in), and is
+  left out when none did. An address is never guessed from an id.
+- The Codex adapter does this for what the agent writes, holding a marker that is still streaming back until it is
+  whole. `send_message` and a voice note's text come straight from the model over MCP, so the host does it there
+  (`Actor::cited`), for any agent, with the pages the adapter passes on each finished search
+  (`_meta.codync.sources`).
+- `message_citations` reports what became of them; `outcome: raw` is a message that still shows one.
 
 ## Messages are sent, not streamed
 
 - Every bot gets the built-in `chat` MCP server (`codync-host mcp chat`,
-  `host/src/chat/outbox.rs`) with `send_message {text, reply_to?}` and `send_file {path, name?, text?, reply_to?}` (`text`: the message a voice note plays in, [file attachments](file-attachments.md#a-voice-note-inside-its-message); `reply_to`: a message the bubble quotes, [bots quote too](groups-and-replies.md#bots-quote-too)). In the bot's own chat, each call is one chat bubble, added to the turn's lane at once as an `agent` entry with
+  `host/src/chat/outbox.rs`) with `send_message {to:"user", text, quote?}` and `send_file {path, name?, text?, reply_to?}` (`text`: the message a voice note plays in, [file attachments](file-attachments.md#a-voice-note-inside-its-message); `reply_to`: a message the bubble quotes, [bots quote too](groups-and-replies.md#bots-quote-too)). In the bot's own chat, each call is one chat bubble, added to the turn's lane at once as an `agent` entry with
   `final: true`. A turn can send several.
 - The agent's own reply text (`agent_message_chunk`) stays in the trace when the turn sent
   text through `send_message`. A turn that sent nothing (an agent that ignores the tool, or has no MCP) falls back to
@@ -72,7 +126,7 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   reply; a files-only turn uses its filename for the completion summary. See
   [file attachments](file-attachments.md#files-from-a-bot). Artifact cards (`publish_artifact`) are final entries the
   same way; see [artifacts](artifacts.md).
-- Bot requests (`message_bot`) and routines reject `send_message` and `send_file` (`file_shared` with `error: not_here`): their reply is the turn's last text
+- Bot requests (`send_message` to `bot:<id>`) and routines reject `send_message` to `user` and `send_file` (`file_shared` with `error: not_here`): their reply is the turn's last text
   (`chat/team.rs`, `routines`). A bot's chat in a group takes `send_message` like its own chat: each message posts in
   the room as the bot, and the room reads the messages sent, or the final reply when none was
   ([groups](groups-and-replies.md)); `send_file` and artifact cards post in the room the same way.
@@ -82,6 +136,18 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   use `send_message` instead. The host can't tell a background call from the running turn's own (the `chat` MCP
   call names no session), so one that lands during a routine turn is refused like that turn's
   and told to send again once it ends.
+- A send either happens or is reported as not done, never both (#1117). The bot's actor may be busy (a host under
+  load), so `send_message`, `react`, `send_file`, `publish_artifact`'s card, `request_decision` and a press on a card
+  wait for it only so long (10 s, a file 1 min): the actor claims the command before
+  acting on it, and a call that stops waiting takes it back, one atomic swap deciding which came first
+  (`agent/bot/handover.rs`). Taken back, it never happens, and the agent reads that it is safe to try again; taken
+  in time, the call waits for its result. A request that goes away (the agent cancelled it, or its MCP server gave
+  up) takes it back the same way (`bot_send_withdrawn`).
+- An MCP server that reached the host but got no answer (its own time limit, a host restarting mid-call) can't know
+  whether the call was done, so it never says the host couldn't be reached: it says the call may have been done and
+  how to check before doing it again (`search_history` for a message, `list_artifacts`, `work_status`, a
+  `clientRequestId` for the network tools, …; `mcp/unanswered.rs`, `tool_call_unanswered`). Only a host it never
+  connected to is "can't reach the Codync host".
 - A bot request is answered in [the two bots' conversation](groups-and-replies.md#two-bots-conversations); nothing of
   it becomes a bubble in the recipient's chat. The reply reaches the sender as a turn of its own where it asked.
 - The rules are the Messages paragraph of the frozen instruction snapshot (`chat/context.rs`); the `chat`
@@ -92,7 +158,7 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the chat. A name set this
   way ends automatic naming. Its `save_skill` writes a skill for the bot, which the user can turn on for others
   ([skills bots write](marketplace.md)).
-- Each bot request (`message_bot`) leaves one notice in both bots' chats (`data.conversation`); clients draw the ones
+- Each bot request (`send_message` to `bot:<id>`) leaves one notice in both bots' chats (`data.conversation`); clients draw the ones
   in a row in one conversation as one line, which opens
   [their conversation](bot-collaboration.md#what-the-host-stores).
 - Clients never stream text into a bubble: the chat shows user messages, `final` agent entries,
@@ -123,12 +189,33 @@ A [thread](work.md)'s own transcript never enters the chat. Three things of it d
 - **Its approval cards**: a permission entry in the bot's chat with `data.thread = {id, title}` (the title is its
   task's) and `data.task`, the task's id, shown with the line
   `Work · <title>` and answered like any card (`respondPermission` reaches the thread's actor).
-- **Its report**: a host-started turn (`HostTurn::TaskReport`) whose reply is the bot's ordinary message. The prompt
-  is `from: host`, shows no bubble, and isn't the user's words to memory.
-- **A report the bot didn't answer** (its turn was stopped, failed or never started): an info notice,
-  `"<title>" finished in the background: …` or `"<title>" did not finish: …`.
+- **Its report**: read by the bot's side session in its (bot, thread) conversation, and what that hands on is in the
+  chat's [records](conversations/records.md), shown by the task's [capsule](conversations.md#capsule). Where it wakes the
+  chat, that is a host-started turn (`HostTurn::Records`) whose reply is the bot's ordinary message. The prompt is
+  `from: host`, shows no bubble, and isn't the user's words to memory.
+- **A report with no conversation to take it**: the same, in the report's words
+  (`"<title>" finished in the background: …` or `"<title>" did not finish: …`).
 
 The capsule above the composer isn't an entry: it is the bot's `work`.
+
+## Turns the agent begins by itself
+
+Claude Code begins a turn with no message from the host when work it left in the background ends, or when another of
+the user's sessions messages it ([its own session messaging](bot-collaboration.md#the-agents-own-session-messaging),
+off by default). In the bot's own chat that turn is one of the chat's (`agent/bot/background_tasks.rs`,
+`HostTurn::Own`): the bot reads as working, its steps are in the trace, its approvals are cards, Stop ends it, and
+its last message is a reply that alerts like any other, unless it is `(pass)`. It may message other bots as any turn
+does, as many rounds into its chain as the turn before it (`Requests::start_own_turn`). A message the user sends
+meanwhile waits for it. One that begins before the running turn is over goes on as part of that turn, its words a
+paragraph of their own.
+
+- The chat's agent is asked for these turns (`Background::OwnTurns`, `_meta.codync.ownTurns`) and what work it runs, so
+  its idle stop waits for that; only a thread's is listed ([work](work.md#background-work-its-agent-reports)).
+- When such a turn fails for a reason that moves on (a usage limit, say), the bot's next agent takes it over: with no
+  message to send again, it is asked to check what came of the work and tell the user ([the chain](agent-fallback.md)).
+- `thread_agent_turn` (`chat: bot`) counts them; `own_turn_unshown` is one no chat showed, because it began in another
+  of the bot's sessions (a routine's run) or while a turn of another session ran. One begun for a round of a
+  [conversation](conversations/questions.md) that is over is stopped, and counted there too (`earlier_round`).
 
 ## While it works
 
@@ -153,7 +240,7 @@ summaries shown (`--thinking-display summarized`, through `claudeCode.options.ex
 `agent/bot/launch.rs`). Whether Claude thinks stays the user's Claude Code setting; when it does, a
 short thought's summary arrives in one piece when the thinking ends, a long one's in parts.
 
-A Claude Code bot's subagents show in the steps (the unfolded pill, Full conversation and a task's thread alike):
+A Claude Code bot's subagents show in the steps (the unfolded pill and a task's thread alike):
 each subagent's tool calls sit indented under the call that launched it, and that call carries a quiet second line
 with the subagent's type, the tokens it used and how long it ran once it finished
 (`general-purpose · 42.3k tokens · 6 s`), or `in background` for one launched in the background, which reports no
@@ -163,11 +250,22 @@ until an update sends it again) on the launch; other calls carry neither. A step
 shown stays where it is. The facts come from Claude's adapter only
 ([Claude Code](../upstream-agents/claude-code.md#subagents)); other agents' steps stay one flat list.
 
+Devin names the subagent that made a call but never says the call ended. The host keeps that subagent's id on the
+entry (`subagentId`) and, as the subagent ends, ends the calls it left open with its outcome; a call that comes after
+that ends at once (`agent/bot/subagents.rs`, [Devin CLI](../upstream-agents/devin.md)). So all of a subagent's steps
+show as running until it ends, and all as failed when it failed, whatever each one did. Those of a subagent whose end
+doesn't come within the turn (one in the background, or one Devin never says ended) end with the turn.
+
 ### Tool calls
 
 An MCP tool call never shows its raw name (`mcp__chat__add_task`, Codex's `chat.add_task`, an approval's
 `chat-add_task: add_task`). The host reads all three (and a server an agent knows by another name, `codync-chat`)
-in `agent/bot/tool_label.rs` and writes the call's `tool` on its tool and approval entries: `server` (Codync's
+in `agent/bot/tool_label.rs`, with the names other agents make up for Codync's own tools (`agent/bot/own_tool.rs`,
+each read on its own agent alone: Copilot's `memory-read_memory`, Kilo's `memory_read_memory`, Goose's `memory: read
+memory`, Qwen Code's `read_memory (memory MCP Server): …`, Hermes's `mcp__editor_memory_<hash>__read_memory`,
+Antigravity's `MCP Tool read_memory` with its arguments, Gemini CLI's call id, and a line of code of oh-my-pi's or
+OpenCode's that is that one call). A command keeps its own title, whatever it says. The host writes the call's `tool`
+on its tool and approval entries: `server` (Codync's
 name for it), `name`, `title` and `icon`, plus `site` for an outside service it knows. Clients only map `icon`
 to a symbol; a call without `tool` (a command, a file, an older host) keeps its own `title`.
 
@@ -190,16 +288,21 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
   `••••`, strings cut at 400 characters, 24 items and 4 levels deep, and at most about 6 KB in all (past it, only
   the top level, briefly) (`agent/bot/tool_input.rs`). Opening a call shows them as name and value rows above its
   output; an approval card shows them instead of the raw request.
+- **Approval cards**: what one shows [while it waits](chat-messages/approval-cards.md), and the line [an answered one](chat-messages/answered-requests.md) folds to.
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 
-Full conversation remains available through a message's Show what it did (its touch-and-hold
-menu on the iPhone and Android, its actions on the desktop). It contains narration, all
-thoughts, tools and previous turns, and follows new steps until the reader scrolls up.
 On the terminal, with thinking details turned on (`^k` › Show thinking details, kept in
 `tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last
-14 lines), `t` opens Full conversation, and the working line keeps the count of steps so far;
-once the turn ends, its last message's `↳ N steps` line counts them the same way.
+14 lines), and the working line keeps the count of steps so far.
+
+Past turns show steps only [in groups](conversations/records.md#where-it-shows) and on the terminal's task pages. The host
+keeps them all, with its unsent words and each `(pass)`.
+
+On desktop, hovering over a text message or reaching its action row with the keyboard exposes Copy beside the reaction
+and reply actions. A clicked button keeps the focus, but the row still goes with the pointer.
+More appears for extra actions such as copying an image or its name and deleting a failed message.
+Right-click still copies a selection. The phones keep Copy in the long-press menu.
 
 ## Motion and scrolling
 
@@ -229,22 +332,31 @@ once the turn ends, its last message's `↳ N steps` line counts them the same w
 - Opening or closing the phone keyboard keeps a bottom-following chat on its latest message;
   reading older messages preserves that position. iPhone viewport updates do not count as user
   scrolling and wait for any active touch to finish before applying a deferred bottom follow.
+  They move the list inside SwiftUI's update (in step with the keyboard's animation) without
+  laying out its rows there: the rows follow in the next layout pass. Laying them out inside the
+  update re-entered UIKit's layout, which crashed or froze long chats. `apps/maestro/chat-keyboard.yaml`
+  opens and closes the keyboard over a long chat on both phones, at its end and scrolled up.
   Android already follows viewport/padding changes; desktop observes transcript resizing, and
   the terminal renders its bottom-relative scroll position without a software keyboard.
-- iOS 26+ uses the native circular Liquid Glass button for "Jump to latest", with a material
-  fallback on older iOS. Android and Electron retain their platform controls; neither exposes
-  Apple's native Liquid Glass button API. The terminal keeps its keyboard action.
-- iPhone: earlier messages load when the top of the chat comes into view, so a short chat never
+- The iPhone's "Jump to latest" is the native circular Liquid Glass button. Android and Electron
+  retain their platform controls; neither exposes Apple's native Liquid Glass button API. The
+  terminal keeps its keyboard action.
+- iPhone: [earlier messages](chat-messages/earlier-messages.md) load when the top of the chat comes into view, so a short chat never
   shows a lasting spinner. Pulling down past the top sweeps in the `arrow.clockwise` symbol; letting
   go of a full sweep (`PullToRefresh.swift`) reconnects to the computer while the chat waits just
   below the loading orb that takes the arrow's place, then eases back. A pull that isn't full refreshes nothing. The desktop
   reconnects from the computer menu instead.
 - Android: the phone stores each chat on disk and holds only a window of it in memory: the newest
-  300 messages of the open chat and the 5 opened last, the newest 30 rows of every other chat.
+  300 messages of the open chat (and of the chat a thread is open over), the newest 30 rows of every
+  other chat, the chats with the latest messages first, within 3 million characters for all of
+  them together (past it a chat keeps only its newest row). A refresh reuses the rows it already
+  holds instead of reading them again. When loading runs out of memory, the chats on screen stay as
+  they were and the rows paged back are let go (`chat_out_of_memory`; not yet seen on a device).
   Earlier messages load once the top of the chat is on screen: rows the phone already stored come
   first, then a page from the computer, and the window grows by 200 messages each time. It stops at
   3,000 messages or a per-chat memory budget (tool-heavy chats sooner); the iPhone pages to the
   first message. `apps/maestro/history.yaml` scrolls a long chat back to its first message on both phones.
+- What keeps a phone's chat still and quick as it scrolls: [smooth scrolling](chat-messages/smooth-scrolling.md).
 - The terminal UI lists the same messages; its steps line goes under the turn's last message.
 
 - Electron keeps the activity row mounted during its 0.42 s exit and animates its height,

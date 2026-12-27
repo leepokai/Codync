@@ -1,3 +1,4 @@
+import { appFormat } from '../../../shared/app-format.ts'
 import { trNow } from '../../lib/tr-now.ts'
 
 // Routines (kit Routine.swift, RoutineScheduleDraft.swift). The host hydrates, compiles,
@@ -29,6 +30,24 @@ export interface Routine {
   lastError?: string | null
   /** The folder its runs work in (each in a thread of its own); null or absent: the bot's own. */
   folder?: string | null
+  /** Its agent needs the user (a sign-in, an install): its scheduled runs wait until that agent works. */
+  needsSetup?: RoutineSetupNeed | null
+}
+
+/** What a routine waits for: `agent`'s id, its `name`, and what the user has to do. */
+export interface RoutineSetupNeed {
+  agent: string
+  name: string
+  setup: 'sign_in' | 'install'
+  since: number
+}
+
+/** A routine waiting for its agent: the line saying so, through `tr`; null when it isn't waiting. */
+export const waitingLine = (routine: Routine, tr: (text: string) => string) => {
+  const need = routine.needsSetup
+  if (!need) return null
+  const text = need.setup === 'install' ? 'Waiting for {agent} to be installed' : 'Waiting for {agent} sign-in'
+  return tr(text).replaceAll('{agent}', () => need.name)
 }
 
 export interface RoutineRun {
@@ -53,7 +72,7 @@ export function runLabel(run: RoutineRun, now = Date.now()) {
   switch (run.status) {
     case 'pending':
       if (run.notBefore && run.notBefore > now) {
-        const at = new Date(run.notBefore).toLocaleTimeString(undefined, { timeStyle: 'short' })
+        const at = appFormat.time(run.notBefore)
         return trNow('Retrying at {time}').replaceAll('{time}', () => at)
       }
       return run.notBefore ? trNow('Retrying') : trNow('Queued')
@@ -68,7 +87,7 @@ export function runLabel(run: RoutineRun, now = Date.now()) {
     case 'interrupted':
       return trNow('Interrupted')
     default:
-      return run.status.charAt(0).toUpperCase() + run.status.slice(1)
+      return trNow(run.status.charAt(0).toUpperCase() + run.status.slice(1))
   }
 }
 

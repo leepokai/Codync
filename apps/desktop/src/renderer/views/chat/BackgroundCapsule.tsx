@@ -14,7 +14,7 @@ import './work.css'
  */
 export function BackgroundCapsule({ task }: { task: WorkTask }) {
   const tr = useTr()
-  const label = backgroundLabel(task)
+  const label = backgroundLabel(task, tr)
   return (
     <ComposerReveal open={label !== null}>
       {label ? (

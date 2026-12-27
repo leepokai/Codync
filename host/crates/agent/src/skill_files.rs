@@ -10,7 +10,7 @@ use crate::project_config::{Category, ITEMS};
 use std::path::{Component, Path, PathBuf};
 
 /// The skills folders under the user's home, per agent (the ids in [`crate::backends`]).
-const USER_DIRS: &[(&str, &str)] = &[("claude", ".claude/skills"), ("codex", ".codex/skills")];
+const USER_DIRS: &[(&str, &str)] = &[("claude", ".claude/skills"), ("codex", ".codex/skills"), ("dsh", ".dsh/skills")];
 
 /// The Agent Skills convention's folder, in a project and under the user's home.
 const SHARED_DIR: &str = ".agents/skills";
@@ -323,6 +323,25 @@ mod tests {
         .unwrap();
         assert_eq!(find("codex", &project, &home, "tools:lint"), Some(bundled.join("1.10.0/skills/lint/SKILL.md")));
         assert_eq!(find("custom", &project, &home, "eli5:eli5"), None, "an agent without plugins Codync knows");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn deepseek_harness_takes_its_own_folder_before_the_shared_one_and_the_projects_first() {
+        let root = std::env::temp_dir().join(format!("codync-dsh-skills-{}", uuid::Uuid::new_v4()));
+        let (project, home) = (root.join("project"), root.join("home"));
+        // dsh's own ranks, first to last. Each round adds the skill one place higher, which must then win.
+        let ranked = [
+            project.join(".dsh/skills"),
+            project.join(".agents/skills"),
+            home.join(".dsh/skills"),
+            home.join(".agents/skills"),
+        ];
+        for dir in ranked.iter().rev() {
+            skill(&dir.join("review"));
+            assert_eq!(find("dsh", &project, &home, "review"), Some(dir.join("review/SKILL.md")));
+        }
+        assert_eq!(find("codex", &project, &home, "review"), Some(project.join(".agents/skills/review/SKILL.md")));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

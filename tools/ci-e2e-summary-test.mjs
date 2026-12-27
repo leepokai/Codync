@@ -1,5 +1,9 @@
 // Checks tools/ci-e2e-summary.mjs: what a shard's job summary says for Maestro's and Playwright's results.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { burnInSummary, maestroSummary, playwrightRuns, playwrightSummary, withJobStatus } from './ci-e2e-summary.mjs'
 
 // Maestro: a flow's last attempt decides it; one that failed and then passed is flaky.
@@ -62,5 +66,22 @@ assert.match(burnInSummary('B', [run('a', false, { skipped: true })], ''), /^###
 assert.match(burnInSummary('B', [run('a', true)], '', [{ message: 'Timed out waiting 2700s' }]), /^### ❌[^]*Outside any test: Timed out/)
 assert.match(burnInSummary('B', [], ''), /^### ⚠️ B: no test results/)
 assert.deepEqual(playwrightRuns([report]).map((r) => [r.test, r.file, r.ok, r.skipped]).slice(0, 3), [['sends', 'e2e/chat.spec.ts', true, false], ['skips', 'e2e/chat.spec.ts', false, true], ['composer › pastes', 'e2e/chat.spec.ts', false, false]])
+
+// The step says whether a flow failed, its first try included, so Maestro's reports are uploaded for one that passed on its retry.
+const folder = mkdtempSync(join(tmpdir(), 'ci-e2e-summary-'))
+try {
+  const saysFailed = (lines) => {
+    const [results, output] = ['results.jsonl', 'output'].map((name) => join(folder, name))
+    rmSync(output, { force: true })
+    writeFileSync(results, lines.map((l) => `${JSON.stringify(l)}\n`).join(''))
+    const { status } = spawnSync(process.execPath, [join(import.meta.dirname, 'ci-e2e-summary.mjs'), '--title', 'A', '--maestro', results, '--artifact', 'a'], { env: { ...process.env, GITHUB_OUTPUT: output } })
+    assert.equal(status, 0)
+    return existsSync(output) && readFileSync(output, 'utf8')
+  }
+  assert.equal(saysFailed([{ flow: 'b.yaml', ok: false, attempt: 1 }, { flow: 'b.yaml', ok: true, attempt: 2 }]), 'failed=true\n')
+  assert.equal(saysFailed([{ flow: 'a.yaml', ok: true, attempt: 1 }]), false)
+} finally {
+  rmSync(folder, { recursive: true })
+}
 
 console.log('ci-e2e-summary: ok')

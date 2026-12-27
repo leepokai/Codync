@@ -2,18 +2,21 @@
    and message box, with what the thread runs on in a row over the box. */
 
 /* What a conversation runs on, a quiet chip in the message box's row that opens its choices. */
+/* Names give way before the app's own word for one (`truncate="whole"`). */
 .thread-option {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: 0 1e6 auto;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-s);
   color: var(--secondary);
   transition: background-color var(--hover);
 }
-.thread-option > :not(.truncate) {
+.thread-option:has(> .truncate-whole) {
+  flex-shrink: 1;
+}
+.thread-option > :not(.truncate, .truncate-whole) {
   flex: none;
 }
 .thread-option:not(:disabled, .static):hover,
@@ -23,7 +26,7 @@
 /* Where an open thread works: a chip in the row, a button that copies the path. */
 .composer-toolbar .work-where-copy {
   margin: 0;
-  padding: 4px 8px;
+  padding: var(--space-4) var(--space-8);
 }
 /* A card here is this thread's: its line that names the thread says nothing new. */
 .thread-chat .task-line {
@@ -31,8 +34,8 @@
 }
 .thread-start-failed {
   max-width: var(--column);
-  margin: -6px auto 0;
-  padding: 0 28px 12px;
+  margin: calc(-1 * var(--space-6)) auto 0;
+  padding: 0 calc(2 * var(--space-14)) var(--space-12);
 }
 /* The user's message as wide as the chat's own bubble. */
 .thread-chat .work-thread-mine {
@@ -40,23 +43,21 @@
 }
 /* A read-only thread's line, where the box would be. */
 .thread-chat .work-thread-read-only {
-  padding-top: 4px;
+  padding-top: var(--space-4);
 }
-/* The thread's status, after its title in the window's bar. */
+/* The thread's status, after its title in the window's bar. Its parts share the title's row, so who started the thread
+   gives way first, then the title; the rest of the status keeps its room. */
 .window-bar-status {
-  flex: none;
-  padding: 0 8px;
+  display: contents;
 }
-
-/* In the window's bar: a long title ends in "…" inside its tab, and the status beside it keeps its room. */
-.window-bar .title-pill:has(> .thread-title) {
-  min-width: 0;
-  overflow: hidden;
+.window-bar-status > :first-child {
+  margin-left: var(--space-8);
 }
-.thread-title {
-  min-width: 0;
+.window-bar-status > :last-child {
+  margin-right: var(--space-8);
 }
-.window-bar-status {
+.window-bar-status > :not(.truncate-first),
+.thread-chat-status > :not(.truncate-first, .spacer) {
   flex: none;
 }
 
@@ -94,7 +95,7 @@
 }
 .thread-plan-hold {
   max-width: 360px;
-  padding: 6px 12px;
+  padding: var(--space-6) var(--space-12);
   text-align: center;
   line-height: 1.4;
   background: var(--chrome-fill);

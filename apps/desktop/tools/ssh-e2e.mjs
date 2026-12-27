@@ -90,7 +90,7 @@ async function verifyEvents(base, token) {
   }
 }
 
-const kex = await signInKex(await resolveConfig(profile))
+const kex = await signInKex(await resolveConfig(profile), (reason) => console.log(`NOTE no post-quantum key exchange put first: ${reason}`))
 
 const result = await run(SSH, infoArguments(profile, homedir(), kex))
 assert.equal(result.status, 0, result.stderr)

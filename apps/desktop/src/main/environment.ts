@@ -14,7 +14,7 @@ const path = app.isPackaged
   ? join(process.resourcesPath, 'account-config.json')
   : join(__dirname, '../../resources/account-config.json')
 export const buildConfig = JSON.parse(readFileSync(path, 'utf8')) as BuildConfig
-if (buildConfig.environment !== 'main' && buildConfig.environment !== 'dev') throw new Error('The app build environment is missing.')
+if (buildConfig.environment !== 'main' && buildConfig.environment !== 'dev') throw new Error('The app build environment is missing')
 export const identity = environmentProfile(buildConfig.environment)
 
 // Before the single-instance lock, preferences, account restore or Chromium session is created.
@@ -25,7 +25,7 @@ if (identity.environment === 'dev') {
   app.setName(sandbox ? sandboxLabel(identity.name, sandbox) : identity.name)
   app.setPath('userData', sandbox ? join(sandbox, 'desktop') : join(app.getPath('appData'), identity.name))
   // A sandbox leaves no Safe Storage item in the system's credential store: Keychain (first switch), a Linux keyring
-  // (second); Windows keeps its key in the sandbox. Its sealed files then protect nothing, like its host's key.
+  // (second, so `sealed-file` keeps nothing there); Windows keeps its key in the sandbox. Its sealed files then protect nothing, like its host's key.
   if (sandbox) {
     app.commandLine.appendSwitch('use-mock-keychain')
     app.commandLine.appendSwitch('password-store', 'basic')

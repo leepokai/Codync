@@ -246,15 +246,18 @@ impl Terms {
             Step::Node => {
                 format!("{} node", codync_agent::shell::quote(&crate::service::current_exe()?.to_string_lossy()))
             }
+            Step::Install if codync_agent::real_agents::refused() => {
+                return Err(codync_agent::real_agents::refuse(backend, "install").await);
+            }
             Step::Install => {
                 let h = h.ok_or_else(|| anyhow!("Codync downloads {name} by itself"))?;
                 h.install.and_then(backends::Install::command).ok_or_else(|| anyhow!("{}", h.setup))?
             }
             // Some CLIs (codex) delete the current credentials the moment a new sign-in starts.
-            Step::Login if backends::signed_in(backend) == Some(true) => bail!("{name} is already signed in"),
+            Step::Login if backends::signed_in(backend) == Some(true) => bail!("{name} is already signed in."),
             Step::Login => match method {
                 Some(m) => crate::agent::auth::terminal_command(backend, m)
-                    .ok_or_else(|| anyhow!("That sign-in option is gone; check {name} again"))?,
+                    .ok_or_else(|| anyhow!("That sign-in option is gone. Check {name} again."))?,
                 None => mode.command(backend).await?,
             },
             Step::Shell => bail!("a shell opens from its bot"),

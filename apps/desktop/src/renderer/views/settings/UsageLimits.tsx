@@ -111,7 +111,7 @@ function WindowLimit({ window: w, providerId }: { window: UsageWindow; providerI
       <HStack gap={8}>
         <Text tone="text" truncate>{tr(windowTitle(w))}</Text>
         {w.text ? (
-          <Text tone="secondary" truncate grow className="settings-usage-note">{w.text}</Text>
+          <Text tone="secondary" truncate grow className="settings-usage-note">{tr(w.text)}</Text>
         ) : (
           <>
             <Text tone="secondary" truncate grow>{resetLine(resetDescription(w) ?? '')}</Text>

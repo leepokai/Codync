@@ -335,8 +335,8 @@ private final class KeyProxyField: UITextField, UITextFieldDelegate {
         delegate = self
         alpha = 0.02
         tintColor = .clear
-        textColor = .white
-        backgroundColor = UIColor(white: 0.12, alpha: 1)
+        textColor = UIColor(Palette.text)
+        backgroundColor = UIColor(Palette.surface)
         layer.cornerRadius = 12
         leftView = UIView(frame: CGRect(x: 0, y: 0, width: 14, height: 1))
         leftViewMode = .always

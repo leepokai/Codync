@@ -1,9 +1,11 @@
-use super::{APP_POLL_TTL_MS, APP_REQUEST_TTL_MS, install, recent, release};
+use super::{APP_POLL_TTL_MS, APP_REQUEST_TTL_MS, Stage, install, recent, release};
+use anyhow::Context as _;
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use ed25519_dalek::{Signer as _, SigningKey};
 use std::{
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    time::Duration,
 };
 
 struct Directory(PathBuf);
@@ -140,7 +142,7 @@ async fn a_failed_health_check_restores_the_previous_binary_and_service() {
         },
     )
     .await;
-    assert!(result.is_err());
+    assert_eq!(Stage::of(&result.unwrap_err()), Stage::Start, "reported as a new host that didn't start");
     assert!(restored.load(Ordering::SeqCst));
     assert_eq!(std::fs::read(&target).unwrap(), b"old");
     assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
@@ -161,8 +163,35 @@ async fn failure_to_stop_the_old_host_never_replaces_its_executable() {
         || async { panic!("old binary was never replaced") },
     )
     .await;
-    assert!(result.is_err());
+    assert_eq!(Stage::of(&result.unwrap_err()), Stage::Stop);
     assert_eq!(std::fs::read(target).unwrap(), b"old");
+}
+
+#[tokio::test]
+async fn a_restore_that_fails_too_is_reported_as_the_rollback() {
+    let dir = Directory::new();
+    let target = dir.0.join("host");
+    let candidate = dir.0.join("candidate");
+    std::fs::write(&target, b"old").unwrap();
+    std::fs::write(&candidate, b"new").unwrap();
+    let result = install::replace(
+        &target,
+        &candidate,
+        || async { Ok(()) },
+        || async { anyhow::bail!("new host never answered") },
+        || async { anyhow::bail!("old host never answered either") },
+    )
+    .await;
+    assert_eq!(Stage::of(&result.unwrap_err()), Stage::Rollback);
+}
+
+#[test]
+fn a_failure_keeps_its_stage_under_later_context_and_only_its_category_is_reported() {
+    let failed: anyhow::Result<()> = Err(anyhow::anyhow!("connection reset by 10.0.0.1"));
+    let error = failed.context(Stage::Download).context("installing 2.65.0").unwrap_err();
+    assert_eq!(Stage::of(&error), Stage::Download);
+    assert_eq!(Stage::of(&anyhow::anyhow!("no stage")), Stage::Other);
+    assert_eq!(serde_json::to_value(Stage::NotAllowed).unwrap(), "not_allowed");
 }
 
 #[tokio::test]
@@ -205,4 +234,117 @@ fn app_requests_and_polls_count_only_while_recent() {
         assert_eq!(recent(at, at + ttl, ttl), None, "an app opened later doesn't act on an old request");
         assert_eq!(recent(0, at, ttl), None, "never asked, never polled");
     }
+}
+
+#[test]
+fn an_inaccessible_update_lock_does_not_keep_a_cloud_computer_awake() {
+    let blocked = anyhow::Error::from(fs2::lock_contended_error()).context("busy");
+    assert!(super::lock_contended(&Err(blocked)));
+    let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    assert!(!super::lock_contended(&Err(denied.into())));
+}
+
+#[test]
+fn a_plain_check_and_a_retry_preserve_unreported_outcomes_across_restart() {
+    use super::{State, Trigger};
+    let mut state = State { trigger: Some(Trigger::Device), ..State::default() };
+    state.finish(Some(Stage::Download));
+    // A subsequent plain check has no trigger and contributes no update outcome.
+    state.trigger = None;
+    state.phase = "upToDate".into();
+    state.finish(None);
+    state.trigger = Some(Trigger::Cli);
+    state.finish(None);
+    super::write("update-state.json", &state).unwrap();
+    assert_eq!(super::take_finished().unwrap(), vec![(Trigger::Device, Some(Stage::Download)), (Trigger::Cli, None)]);
+    assert_eq!(super::take_finished().unwrap(), vec![]);
+}
+
+/// A host whose `/health` says a restart would cut work off the first `times` it is asked: its port.
+async fn busy_for(times: usize) -> u16 {
+    let left = std::sync::Arc::new(AtomicUsize::new(times));
+    let health = move || {
+        let busy = left.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
+        async move { axum::Json(serde_json::json!({"busy": busy})) }
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+    let port = listener.local_addr().expect("its address").port();
+    let app = axum::Router::new().route("/health", axum::routing::get(health));
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("it serves") });
+    port
+}
+
+#[tokio::test]
+async fn the_updater_waits_out_a_moment_when_a_restart_would_cut_work_off() {
+    install::settled(busy_for(2).await, Duration::from_secs(30)).await.expect("a turn that was only starting");
+    let refused = install::settled(busy_for(usize::MAX).await, Duration::ZERO).await.expect_err("a bot still works");
+    assert!(refused.to_string().contains("--force"), "{refused:#}");
+}
+
+/// What the updater waits for in the tests below.
+const NEW: (&str, &str, Option<&str>) = ("9.9.9", "h", Some("mac"));
+
+/// A host that says it is starting until `ready` is set, and then runs as [`NEW`]: its port, and what ends it. As one
+/// whose upgrade takes long, it says so in a success (`api::Startup`).
+async fn starting_until(ready: std::sync::Arc<AtomicBool>) -> (u16, tokio::task::AbortHandle) {
+    serve_health(move || {
+        let (version, hash, computer) = NEW;
+        let mut health = serde_json::json!({"version": version, "binaryHash": hash, "computerId": computer});
+        if !ready.load(Ordering::SeqCst) {
+            health["starting"] = true.into();
+            health["process"] = "first".into();
+        }
+        health
+    })
+    .await
+}
+
+/// A host whose `/health` answers `health`: its port, and what ends it.
+async fn serve_health(
+    health: impl Fn() -> serde_json::Value + Clone + Send + Sync + 'static,
+) -> (u16, tokio::task::AbortHandle) {
+    let health = move || std::future::ready(axum::Json(health()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+    let port = listener.local_addr().expect("its address").port();
+    let app = axum::Router::new().route("/health", axum::routing::get(health));
+    let serves = tokio::spawn(async move { axum::serve(listener, app).await.expect("it serves") });
+    (port, serves.abort_handle())
+}
+
+/// The updater's wait for [`NEW`] on `port`, once the host has said it is starting for longer than a silent one is
+/// waited for.
+async fn still_waiting(port: u16) -> tokio::task::JoinHandle<anyhow::Result<()>> {
+    let mut waits = tokio::spawn(install::runs(port, NEW, Duration::from_millis(600), Duration::from_mins(1)));
+    tokio::time::timeout(Duration::from_millis(1500), &mut waits).await.expect_err("still waited for");
+    waits
+}
+
+#[tokio::test]
+async fn the_updater_waits_for_a_host_that_brings_its_database_up_to_date() {
+    let ready = std::sync::Arc::new(AtomicBool::new(false));
+    let (port, _) = starting_until(ready.clone()).await;
+    let gave_up = install::runs(port, NEW, Duration::ZERO, Duration::ZERO).await;
+    assert!(gave_up.is_err(), "a host still starting isn't taken for one that runs");
+    let waits = still_waiting(port).await;
+    ready.store(true, Ordering::SeqCst);
+    waits.await.expect("no panic").expect("it runs");
+}
+
+#[tokio::test]
+async fn the_updater_gives_up_on_a_host_whose_upgrade_ends_it() {
+    let (port, host) = starting_until(std::sync::Arc::default()).await;
+    let waits = still_waiting(port).await;
+    host.abort();
+    waits.await.expect("no panic").expect_err("the old host goes back");
+}
+
+/// The service starts a host that ends while it starts again and again, and each one says it is starting.
+#[tokio::test]
+async fn the_updater_gives_up_on_a_host_that_starts_over_and_over() {
+    let started = std::sync::Arc::new(AtomicUsize::new(0));
+    let restarts = move || serde_json::json!({"starting": true, "process": started.fetch_add(1, Ordering::SeqCst)});
+    let (port, _) = serve_health(restarts).await;
+    let waits = install::runs(port, NEW, Duration::from_millis(600), Duration::from_mins(1));
+    let gave_up = tokio::time::timeout(Duration::from_secs(10), waits).await.expect("not until the longest wait");
+    gave_up.expect_err("the old host goes back");
 }

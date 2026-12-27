@@ -20,7 +20,7 @@ export function ComputerAccessView({ onContinue }: { onContinue?: (ready: boolea
   const helperReady = screen?.enabled === true && screen.connected && step !== 'background'
   const completed = windows ? Number(ready) : Number(helperReady) + (mac
     ? Number(screen?.capture === true) + Number(screen?.input === true)
-    : Number(screen?.capture === true && screen.input))
+    : Number(screen?.computerUse === true) - Number(helperReady) + Number(helperReady && screen?.capture === true))
   return (
     <section className="computer-access" aria-label={tr('Computer access setup')}>
       <CardForm>

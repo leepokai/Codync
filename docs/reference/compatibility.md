@@ -30,9 +30,9 @@ reason to lock someone out.
 
 | | iPhone and desktop (`BotStore.mismatch`); Android (`AppState.mismatch`, `AppStoreConnection.kt`) | Terminal client |
 |---|---|---|
-| Notice | `UpdateNeededCard` above the computer's bots and in place of the composer; status reads *Needs update* | *needs update* in the status line, with the reason |
+| Notice | `UpdateNeededCard` above the computer's bots and in place of the composer; status reads *Needs update* | *Needs update* in the status line, with the reason |
 | Update this app | iPhone: App Store page. Desktop: electron-updater check (`apps/desktop/src/main/updates.ts`). Android: text only | Text only |
-| Update the host | Desktop on macOS and Windows, its own computer: the bundled host is reinstalled (**Update now**). Any computer whose `hello` has `canUpdate` (the Linux desktop's own too): **Update now** calls `installHostUpdate` ([updates](../guides/updates.md#standalone-hosts-on-linux-and-macos)), and the notice reads *Updating Codync on …* until the host comes back newer, or for 10 minutes; then it offers the update again with why. Otherwise: instructions for that computer. The phones also offer it, and any newer release (`hello.latestVersion`), on the Codync row of the computer's card in Computer management; the desktop on SSH computers' cards on the Computers page | `^k` → Check for updates |
+| Update the host | Desktop on macOS and Windows, its own computer: the bundled host is reinstalled (**Update now**). Any computer whose `hello` has `canUpdate` (the Linux desktop's own too): **Update now** calls `installHostUpdate` ([updates](../guides/updates/standalone-hosts.md)), and the notice reads *Updating Codync on …* until the host comes back newer, or for 10 minutes; then it offers the update again with why. Otherwise: instructions for that computer. The phones also offer it, and any newer release (`hello.latestVersion`), on the Codync row of the computer's card in Computer management; the desktop on SSH computers' cards on the Computers page | `^k` → Check for updates |
 | Sync while mismatched | Stopped; `hello` is asked again every 30 s (5 s while an update asked from here runs) and on every reconnect | Continues; sending is blocked |
 
 Update notices name which side needs updating and its minimum version: this app, Codync on the named computer, or a cloud computer updating itself.
@@ -45,6 +45,19 @@ reads the new `hello` and the notice goes away on its own.
 installs exactly that version before the app talks to it ("Your cloud computer is updating…", seconds). The cloud
 also holds emergency floors that answer `426 appUpdateRequired` or `426 hostUpdateRequired`
 ([Codync Cloud plan](../plans/codync-cloud.md#cloud-hard-update-雲端強更新-emergencies-only)).
+
+A cloud update that hasn't landed after `HOST_UPDATE_WAIT` (10 minutes) stops reading as under way (#802): every app's
+card drops its spinner for "Your cloud computer didn't update", pointing to Report an issue, the status goes from
+*Updating…* to *Needs update*, and the app reports `cloud_update_stalled` once per wait
+([analytics events](analytics-events.md#onboarding-and-conversion)). The card goes when the computer answers on a new
+enough host. `watchCloudUpdate` on iOS and Android and `CloudUpdateWait` on the desktop keep the state
+(`cloudUpdateStalled`), and each app's `cloudUpdateWaitRuns` says when the 10 minutes run:
+
+- They start over once the link has been connecting again, or the computer offline or asleep, for over 5 s (as while it
+  restarts to update). On iOS they also start over when the app goes to the background, and on the desktop when nobody
+  looks at the window (hidden, or the computer idle), which lets go of a cloud computer's link.
+- Time with the link failed (no network, say) counts, and on Android time in the background. A stall shown or reported
+  after that can be an update that landed meanwhile; the next `hello` clears the card.
 
 The iPhone and desktop apps also treat **undecodable data from a newer host** as *Update this app*: an event
 that stays undecodable after the one rewind, or a `hello` whose other fields can't be decoded
@@ -91,11 +104,44 @@ refuses the save with "a bot has at most 3 fallbacks", which the settings form s
 kept, so nothing is dropped unseen; an older app on a newer host shows and saves every step it gets, only its + stops at
 three. It raises no floor.
 
+A choice card's `answerWaits` adds only. An app from before it lists the pressed option that waits as a queued message,
+where Remove and Edit make the card ask again; a newer app on an older host, which never sends it, shows only that the
+card is answered. *Send now* on the card is `steer` with the card's id, which only a card with `answerWaits` offers. It
+raises no floor.
+
 `recallQueued` (2.59.1) is a new method: clients show Edit on a queued message only on a host at 2.59.1 or newer, and
 the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, `recalled`. It raises no floor.
 
 `recallStopped` (2.63.0) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.63.0
 or newer (older: ↑ keeps its old meaning). The entries it takes back are a rewind's. It raises no floor.
+
+`removeLead` (2.66.0) is a new method: clients offer *Remove as lead agent* only on a host at 2.66.0 or newer. An older
+client shows a computer without a lead as it did after the lead was deleted. It raises no floor.
+
+A picture's `width` and `height`, in an entry's `attachments` and on a shared file, add only: its size in pixels as shown
+(a photo's turn applied), so a chat can keep its place before it loads. A host from before them sends none, and so does a
+newer one for anything but a PNG, JPEG or WebP; the chat then learns the size once the picture is there, as before. An older app
+ignores them. They raise no floor.
+
+### Outside agents' tools
+
+Agents that aren't Codync bots message with `send_message` (`to`: `bot:<id>` or `thread:<taskId>`, `text`), as bots do. It
+was two tools before 2.66.0: `message_bot` (`botId`, `message`, `replyTo`) and `thread_send` (`botId`, `taskId`,
+`message`, `mode`). No app calls it, so no floor covers it, and three sides change at different times: the cloud, each
+computer, and the tool list an assistant or an open session saved. A call under the other side's name does nothing there
+(`unknown tool`), so it is never half sent, and each side takes the other's:
+
+| Who is behind | What happens |
+|---|---|
+| The computer (before 2.66.0) | It refuses the Cloudflare Worker's `send_message` as an unknown tool, and the Worker asks once more (`cloud/src/routes/assistant-renamed.ts`): to a bot as `message_bot`, refusing what only a thread takes (`accessLimit`, `clientRequestId`), which the old tool would drop without a word; a message to a thread is refused with the reason, since that computer has no side session to answer it; `thread_update` goes as `thread_send` with `mode: "steer"` and the call's own `botId`; one with a title is refused, since that computer can't rename a thread |
+| The assistant's saved tool list | The Worker takes `message_bot` as `send_message` and passes `thread_send` on as it is (same file) |
+| A coding agent's session open since before the update, or the cloud | The host takes `message_bot` as `send_message`. `thread_send` into a thread the caller started gave its work new words, so it is taken as `thread_update`; into any other it is `send_message` (`host/src/chat/team/assistant/renamed.rs`) |
+
+The host holds an old name to the new rules: `thread_send` into a thread the caller didn't start is answered by its side
+session. A `clientRequestId` keeps answering across the update.
+
+The old names are listed nowhere. The host's side goes once `assistant_tool` with `tool: message_bot` or `thread_send`
+stops coming from 2.66.0 and newer, the Worker's once no computer before 2.66.0 has cloud assistants on.
 
 ## Changing what crosses the wire
 
@@ -120,7 +166,7 @@ couldn't get the matching side yet.
 - **Raise `minHost`** when the client's core flows need something older hosts lack. Hosts
   update without review, so this only asks the person to update the computer. An optional
   feature that needs a newer host hides its control instead (a new thread's login
-  profiles: without `hello.threadLogins` the desktop lists each agent on its default login only, the bot's on its own; the `/` list's Side question only on a host from 2.55.0, since an older one would run `/side …` as a turn of the bot's with its tools, and its row says why it can't run from the bot's `sideUnavailable` (additive: an older host sends none and the row keeps its usual text); the `/` list later in the text and the skill chips (terminal) only on a host from 2.57.1, since an older one reads only a `/<skill id>` that starts the message, and the agent's own skills there only on a host from 2.57.2, which marks them (`agentCommands[].skill`, additive, so no `minHost` change); Rewind to here only on a host from 2.57.2, which has `rewind` and `rewindPoint` (a client drops such a check once its `minHost` passes it: the desktop, iPhone and Android, at 2.58.1, have none of these three, and on a host below their `minHost` they show the update card and hide every control that calls the host: `hostSupported`); editing memory (the pencils, a note's menu, and the terminal's edit keys) only on a host from 2.58.3, which has `saveMemoryFile`, `renameMemoryFile`, `deleteMemoryFile`, `restoreMemoryFile`, `memoryImportSources` and `importMemory`; background installs: a stream `hello` without `agentSetups` keeps the install sheet attached, with no *Continue in background*, and closes the terminal on leave, on the desktop, iPhone and Android, [background installs](../features/marketplace.md#background-installs)). A client's `minHost` never rises to
+  profiles: without `hello.threadLogins` the desktop lists each agent on its default login only, the bot's on its own; the `/` list's Side question only on a host from 2.55.0, since an older one would run `/side …` as a turn of the bot's with its tools, and its row says why it can't run from the bot's `sideUnavailable` (additive: an older host sends none and the row keeps its usual text); the `/` list later in the text and the skill chips (terminal) only on a host from 2.57.1, since an older one reads only a `/<skill id>` that starts the message, and the agent's own skills there only on a host from 2.57.2, which marks them (`agentCommands[].skill`, additive, so no `minHost` change); Rewind to here only on a host from 2.57.2, which has `rewind` and `rewindPoint` (a client drops such a check once its `minHost` passes it: the desktop, iPhone and Android, at 2.58.1, have none of these three, and on a host below their `minHost` they show the update card and hide every control that calls the host: `hostSupported`); editing memory (the pencils, a note's menu, and the terminal's edit keys) only on a host from 2.58.3, which has `saveMemoryFile`, `renameMemoryFile`, `deleteMemoryFile`, `restoreMemoryFile`, `memoryImportSources` and `importMemory`; the Other computers row's Sandbox switch only for a computer that answers `sandboxSupport` (one without it ignores `sandbox` and always sandboxes where it can); background installs: a stream `hello` without `agentSetups` keeps the install sheet attached, with no *Continue in background*, and closes the terminal on leave, on the desktop, iPhone and Android, [background installs](../features/marketplace.md#background-installs)). A client's `minHost` never rises to
   a release the gate holds ([below](#holding-releases-for-the-stores)): not in the release that
   raises `MIN_APP`, nor in one published while an earlier raise still waits for a store. Each
   store publishes its app the moment its own review passes, so the faster store's phones would
@@ -222,6 +268,7 @@ Update this table in the release that changes a floor, with the reason.
 
 | Release | Host `minApp` | Client `minHost` | Why |
 |---|---|---|---|
+| 2.66.0 | 2.66.0 | unchanged | Conversations run in [rounds](../features/conversations.md#rounds), and one set of states says how everything stands: a capsule (a notice's `conversation`) has `state` in place of `status` and gained `work`, `brought`, `topic`, `level` and `app`, a message's `request.to` is a list with a state each, a thread's question to its bot is a capsule too (the `threadAsk` notice is gone), and conclusions are entries of their own. Handed-out work has its capsule on its record. An older app would show no state on a capsule, name nobody on a message to several, and find no capsule for work. Limits on rounds became one brake: a bot's `limits.botRounds` is now `limits.conversationRounds` (for chains across every conversation, other computers' included, on the bot a chain reaches), and `limits.threadMessages` is gone ([conversations](../features/conversations.md#round-limits)); older apps keep only the limits a host sends, so they show neither row. `minHost` can't rise in the same release ([rule](#changing-what-crosses-the-wire)), and a client that read an older host's `status` as nothing would fold away a talk that still waits. So until `minHost` reaches 2.66.0 each client reads that `status` and its `request.to` (one id) in one seam (`old-host.ts`, `OldHostWire.kt`, `OldHostLink.swift`, `tui/net/old_host.rs`), deleted with that floor. On such a host a talk that is over folds, since the answer itself is in the chat, and a thread's question to its bot is a plain line that names the thread and opens nothing. A task's details (`taskWords`) say *unknown method* there; what the task was told is on its thread's page. |
 | 2.62.0 | 2.62.0 | unchanged | Memory shows a layer's whole `MEMORY.md` and edits it as one file: `memory` layers no longer carry `entries` (only `used` and `cap`; the text comes from `memoryFile`) and `editMemoryLine` is gone. Older apps read and edit memory line by line through those, so their memory page would fail to load or show nothing and their line edits would fail. |
 | 2.61.0 | 2.61.0 | unchanged | Two bots' messages became [a conversation they and the user are in](../features/groups-and-replies.md#two-bots-conversations): the `botConversation` method is gone, bot-message notices no longer carry `botMessage` / `delegationId`, and a conversation is a group an older app would list and count as an ordinary one. Notices written before stay as plain text rows. |
 | 2.58.1 | 2.58.1 | 2.58.1 (iPhone, Android, desktop); terminal client unchanged (2.20.1: it talks to its host over loopback, never the channel) | Every key agreement became post-quantum, with no classical path ([remote relay](remote-relay.md)): the channel handshake is `v` 2 (X-Wing), pushes are sealed to an X-Wing push key and mailbox messages to the host's X-Wing box key, which phones now get only from `hello` (the QR is `v=4`, without `bk`). A host from 2.58.1 refuses an older app's `v` 1 `hello`, and a 2.58.1 app refuses a host that can't answer `v` 2, so `minHost` rises to the release that holds `minApp` (the one exception to the rule above: the handshake itself breaks, so no app could reach an older host anyway). Between the two stores' reviews, phones that already updated reach only computers on 2.58.1, which the gate still holds; Codync Cloud computers update themselves (`Codync-App` `minHost`). A [private relay](../../private-relay/README.md) must be updated before or with its computers: an older one refuses the 1216-byte X-Wing `boxKey` in `register` (400), so the computer stays unreachable through it. Pairings, device keys and account approvals stay: `identity.json` moves to `v` 2 with a new box key and the same signing key (written beside it as `identity.next.json` and swapped in after two minutes, so an updater rollback still restarts a host that reads it), and each app makes its X-Wing push key on its own and registers it on the next connection. Older tickets' pushes carry only the generic text. With `minHost` at 2.58.1 the apps' seams for older hosts (the 2.51.0 and 2.57.0 rows: `old-host.ts`, `HostClient+OldHosts.swift`, `OldHostWire.kt`) are gone; the terminal client keeps `tui/net/old_host.rs`, since its floor stays. |

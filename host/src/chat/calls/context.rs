@@ -166,7 +166,8 @@ fn bot(hub: &Hub, cfg: &BotConfig) -> String {
         lines.push(format!("Description: {}", cfg.description.trim()));
     }
     if cfg.is_group() {
-        lines.push("A group chat; its members answer in turn:".into());
+        lines.push("A group chat. A message that names nobody is answered by one member, the one who spoke last; one that names \
+                    several, or everyone, by all of those, with the last one summing up. Its members:".into());
         for id in &cfg.members {
             if let Ok(Some(m)) = hub.store.bot(id) {
                 lines.push(format!("- {}: {}", m.config.name, m.config.description.trim()));
@@ -236,7 +237,7 @@ fn work(hub: &Hub, cfg: &BotConfig, recent: &[Entry]) -> String {
     {
         lines.push(format!("Last failure: {}", spoken(failure.data["text"].as_str().unwrap_or_default(), 300)));
     }
-    lines.extend(crate::chat::work::lines(hub, cfg, "Its").filter(|_| !cfg.is_group()));
+    lines.extend(crate::chat::work::going_on(hub, cfg, "Its", None).filter(|_| !cfg.is_group()));
     lines.join("\n")
 }
 
@@ -366,11 +367,13 @@ pub(crate) mod tests {
             notification_level: None,
             projects: vec![],
             project_settings: None,
+            sandbox: crate::sandbox::Sandbox::default(),
             shared_folders: std::collections::BTreeMap::new(),
             connectors: vec!["github".into()],
             skills: vec![],
             computer: false,
             manage_team: false,
+            agent_messaging: false,
             offered_to_network: true,
             reachable_by_assistants: true,
             created_by: None,
@@ -384,6 +387,10 @@ pub(crate) mod tests {
             dream_idle_minutes: None,
             dream_batch: None,
             compaction: codync_mem::compaction::Threshold::Early,
+            idle_compaction: true,
+            idle_compaction_after: None,
+            idle_compaction_size: None,
+            cache_warming: false,
             auto_name: false,
             thread_of: None,
             max_threads: Some(3),

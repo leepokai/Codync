@@ -39,7 +39,7 @@ fun AppStore.connectorSignIn(id: String, requestId: String? = null, declined: Co
         val complete = withTimeoutOrNull(600_000) {
             while (true) {
                 delay(2_000)
-                combine(foregroundState, state) { visible, current -> visible && current.generation == generation && current.actualConnection is LinkState.Ready }.first { it }
+                awaitReachable(generation)
                 val listing = hostQuery("connectors", JsonObject(emptyMap()), 60_000, generation)
                 val connectors = WireJson.decodeFromJsonElement<List<InstalledConnector>>(listing.jsonObject.getValue("items"))
                 if (connectors.any { it.id == id && signInFinished(it) }) {

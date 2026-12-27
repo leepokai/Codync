@@ -54,7 +54,7 @@ async fn icon_command(
 }
 
 /// Loopback, also as an IPv4-mapped IPv6 address (`::ffff:127.0.0.1` under `--bind ::`).
-fn is_loopback(ip: IpAddr) -> bool {
+pub(super) fn is_loopback(ip: IpAddr) -> bool {
     ip.to_canonical().is_loopback()
 }
 
@@ -82,7 +82,7 @@ fn sandbox_grant(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> Option<cra
 
 /// `body` for `method` called with a sandboxed session's `grant`: only the calls its servers make, always as that
 /// session.
-fn scoped(grant: &crate::sandbox::Grant, method: &str, mut body: Value) -> Result<Value, ApiError> {
+fn scoped(hub: &Hub, grant: &crate::sandbox::Grant, method: &str, mut body: Value) -> Result<Value, ApiError> {
     if !grant.allows(method) {
         return Err(ApiError(StatusCode::FORBIDDEN, format!("a sandboxed session can't call {method}")));
     }
@@ -92,6 +92,16 @@ fn scoped(grant: &crate::sandbox::Grant, method: &str, mut body: Value) -> Resul
     let Some(fields) = body.as_object_mut() else {
         return Err(ApiError(StatusCode::BAD_REQUEST, "expected a JSON object".into()));
     };
+    if crate::sandbox::Grant::names_connector(method) {
+        let id = fields.get("id").and_then(Value::as_str).unwrap_or_default();
+        let bot = hub.store.bot(&grant.bot).ok().flatten().filter(|row| !row.deleted);
+        if !bot.is_some_and(|row| row.config.connectors.iter().any(|own| own == id)) {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "a sandboxed session can't use a connector its bot lacks".into(),
+            ));
+        }
+    }
     fields.insert("botId".into(), grant.bot.clone().into());
     Ok(body)
 }
@@ -124,8 +134,8 @@ struct HealthQuery {
     app: bool,
 }
 
-/// `GET /health`, open to the network. Where the binary lives (a path with the user's name) and whether
-/// a turn is running are for this computer's updater and desktop app only.
+/// `GET /health`, open to the network. Where the binary lives (a path with the user's name) and whether a restart would
+/// cut work off (`busy`) are for this computer's updater and desktop app only.
 async fn health(
     State(hub): State<Arc<Hub>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -145,7 +155,7 @@ async fn health(
         let binary = crate::service::binary_identity();
         health["binaryPath"] = json!(binary.map(|(path, _)| path));
         health["binaryHash"] = json!(binary.map(|(_, hash)| hash));
-        health["busy"] = hub.busy().into();
+        health["busy"] = hub.cut_off().is_some().into();
         health["updateRequested"] = crate::update::app_requested().into();
     }
     Json(health)
@@ -194,7 +204,7 @@ async fn command(
         serde_json::from_slice(&body).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?
     };
     let body = match sandboxed {
-        Some(grant) => scoped(&grant, &method, body)?,
+        Some(grant) => scoped(&hub, &grant, &method, body)?,
         None => body,
     };
     dispatch(&hub, &Caller::Local, &method, body).await.map(Json).map_err(|e| {
@@ -225,6 +235,7 @@ async fn oauth_callback(
     let result =
         market::oauth::finish(&hub.store, q.state.as_deref().unwrap_or_default(), q.code.as_deref(), error.as_deref())
             .await;
+    // interface-text-ok: a page in the browser, which knows no app's language
     let (title, detail) = match &result {
         Ok(c) => (format!("{} is connected", c.name), "You can close this tab and go back to Codync.".to_owned()),
         Err(e) => ("Sign-in didn't finish".to_owned(), format!("{e:#}")),
@@ -347,13 +358,38 @@ mod tests {
     #[test]
     fn an_app_threads_token_reaches_the_host_only_as_that_thread() {
         use crate::sandbox::{Grant, GrantKind};
+        let (hub, dir) = temp_hub();
+        let scoped = |grant: &Grant, method: &str, body| scoped(&hub, grant, method, body);
         let grant = Grant { bot: "thread-1".into(), kind: GrantKind::App };
-        for method in ["agentCall", "networkHook", "manageCall", "updateBot", "setAccessRules"] {
+        for method in ["agentCall", "networkHook", "manageCall", "updateBot", "setAccessRules", "setBotSandbox"] {
             let refused = scoped(&grant, method, json!({})).err().map(|e| e.0);
             assert_eq!(refused, Some(StatusCode::FORBIDDEN), "{method}");
         }
         let body = scoped(&grant, "chatCall", json!({"botId": "b1", "name": "send_message"})).ok().unwrap();
         assert_eq!(body["botId"], "thread-1", "never as another bot");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_sandboxed_bots_token_reaches_its_own_connectors_only_and_never_its_settings() {
+        use crate::sandbox::{Grant, GrantKind};
+        let (hub, dir) = temp_hub();
+        let mut bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        bot.connectors = vec!["mine".into()];
+        hub.store.save_bot(&bot).expect("saved");
+        let grant = Grant { bot: "b1".into(), kind: GrantKind::Bot };
+        let status = |method: &str, body| scoped(&hub, &grant, method, body).err().map(|e| e.0);
+        for method in ["connectorRuntime", "connectorTarget", "connectorHealth", "connectorFailed", "connectorRan"] {
+            assert_eq!(status(method, json!({"id": "mine"})), None, "{method}");
+            assert_eq!(status(method, json!({"id": "another"})), Some(StatusCode::FORBIDDEN), "{method}");
+            assert_eq!(status(method, json!({})), Some(StatusCode::FORBIDDEN), "{method}");
+        }
+        for method in ["setBotSandbox", "updateBot", "createBot", "deleteBot", "startDevServer", "setAgentEnv", "send"]
+        {
+            assert_eq!(status(method, json!({})), Some(StatusCode::FORBIDDEN), "{method}");
+        }
+        assert_eq!(status("manageCall", json!({"name": "list_team"})), None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A hub on an in-memory store, with its identity in a temp folder the test removes.

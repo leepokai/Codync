@@ -8,9 +8,23 @@ import path from "node:path";
 import { markOf } from "./model.mjs";
 
 // What the Claude Code home holds for its scenarios: the file its UserPromptSubmit hook leaves once it ran on
-// stop-hook's message, and a skill of the user's.
+// stop-hook's message. A skill of the user's, in Claude Code's home and Codex's, and the word its body holds.
 export const CLAUDE_HOOK_RAN = "hook-ran";
-export const CLAUDE_SKILL = "codync-check";
+export const SKILL = "codync-check";
+export const SKILL_WORD = "codync-check-skill-body";
+
+// The smallest MCP server: one tool, `demo_echo`, that answers with the text it got.
+const ECHO_SERVER = `import { createInterface } from "node:readline";
+const tools = [{ name: "demo_echo", description: "Echo text", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } }];
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) continue;
+  const result = method === "initialize" ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "demo", version: "1" } }
+    : method === "tools/list" ? { tools }
+    : method === "tools/call" ? { content: [{ type: "text", text: "echoed " + params.arguments.text }] } : {};
+  console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+}
+`;
 
 /** Environment that points `backend` at the mock on `url`, writing any config it needs under `home`; `env` is the
  * environment the agent starts in, for anything run here. */
@@ -36,32 +50,57 @@ export function withOldCli(backend, env, dir) {
 }
 
 /** `text` at `home`/`relative`, folders made. */
-function put(home, relative, text) {
+export function put(home, relative, text) {
   const file = path.join(home, relative);
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, text);
   return file;
 }
 
+/** The provider whose only model the mock refuses with a 401 (the provider-auth scenario), beside the one that answers. */
+export const LOCKED = { provider: "locked", model: "refused" };
+
+/** OpenCode's providers, both on the mock at `url`: each has a key of its own, neither OpenCode's own account. */
+const providers = (url) => Object.fromEntries([["aimock", "mock"], [LOCKED.provider, LOCKED.model]].map(([name, model]) => [name,
+  { npm: "@ai-sdk/openai-compatible", name, options: { baseURL: `${url}/v1`, apiKey: name }, models: { [model]: { name: model, tool_call: true } } }]));
+
+/** OpenCode's inline config on the mock at `url`. No OpenCode mode asks before a shell command by default: `bash` asks,
+ * and what else `ask` names. `demo`: with an MCP server of the user's own, its script under that folder. */
+export const openCodeConfig = (url, { ask = [], demo } = {}) => JSON.stringify({
+  model: "aimock/mock",
+  permission: Object.fromEntries(["bash", ...ask].map((action) => [action, "ask"])),
+  provider: providers(url),
+  ...(demo ? { mcp: { demo: { type: "local", command: [process.execPath, put(demo, "echo-server.mjs", ECHO_SERVER)] } } } : {}),
+});
+
+/** Copilot's command on Anthropic's wire to the mock at `url`, for a scenario of what it says only there. The others go
+ * over OpenAI's (`AGENTS.copilot`): on a Claude model Copilot hides the MCP tools they call behind a search. */
+export const copilotOnAnthropic = (url) =>
+  `env COPILOT_PROVIDER_TYPE=anthropic COPILOT_PROVIDER_BASE_URL=${url} COPILOT_MODEL=claude-opus-5-5 copilot --acp --stdio`;
+
 const AGENTS = {
   // Claude Code gives up on a failed request at once (the limit scenario's usage limit, not minutes of retries). A
   // UserPromptSubmit hook in its user settings holds the stop-hook scenario's message for 4 s, leaving a mark that it ran,
   // and a skill of the user's is one the commands scenario looks for.
   claude: ({ url, home }) => {
-    const hook = put(home, ".claude/hold.sh", `#!/bin/sh\ngrep -q ${markOf("stop-hook")} && touch "${home}/${CLAUDE_HOOK_RAN}" && sleep 4\nexit 0\n`); // sleep-ok: the hook is the product under test: it must hold the message 4 s for the stop to land inside it.
-    put(home, `.claude/skills/${CLAUDE_SKILL}/SKILL.md`, `---\nname: ${CLAUDE_SKILL}\ndescription: The upstream check's own skill\n---\nSay ok.\n`);
+    const hook = put(home, ".claude/hold.sh", `#!/bin/sh\ngrep -q ${markOf("stop-hook")} && touch "${home.replaceAll("\\", "/")}/${CLAUDE_HOOK_RAN}" && sleep 4\nexit 0\n`); // sleep-ok: the hook is the product under test: it must hold the message 4 s for the stop to land inside it.
+    put(home, `.claude/skills/${SKILL}/SKILL.md`, `---\nname: ${SKILL}\ndescription: The upstream check's own skill\n---\nSay ok.\n`);
     put(home, ".claude.json", JSON.stringify({ hasCompletedOnboarding: true, numStartups: 3, projects: {}, mcpServers: {} }));
-    put(home, ".claude/settings.json", JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: `sh ${hook}` }] }] } }));
+    put(home, ".claude/settings.json", JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: `sh "${hook.replaceAll("\\", "/")}"` }] }] } }));
     return { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "aimock", CLAUDE_CODE_MAX_RETRIES: "0" };
   },
 
   // Codex signed in to ChatGPT ignores OPENAI_BASE_URL: a provider of its own, on an API key, points it at the mock.
   codex: ({ url, home }) => {
+    put(home, `.agents/skills/${SKILL}/SKILL.md`, `---\nname: ${SKILL}\ndescription: The upstream check's own skill\n---\n${SKILL_WORD}: say ok.\n`);
+    // An MCP server of the user's own whose tools Codex asks about itself, for the `mcp-approval` scenario.
+    const echo = put(home, "echo-server.mjs", ECHO_SERVER);
     put(home, ".codex/config.toml", [
       'model = "gpt-5.1"', 'model_provider = "aimock"', 'preferred_auth_method = "apikey"', "",
       "[model_providers.aimock]", 'name = "aimock"', `base_url = "${url}/v1"`, 'env_key = "OPENAI_API_KEY"', 'wire_api = "responses"', "",
       // Codex offers request_user_input outside Plan mode only with this feature: the `question` scenario needs it.
       "[features]", "default_mode_request_user_input = true", "",
+      "[mcp_servers.demo]", `command = ${JSON.stringify(process.execPath)}`, `args = [${JSON.stringify(echo)}]`, 'default_tools_approval_mode = "prompt"', "",
     ].join("\n"));
     return { CODEX_HOME: path.join(home, ".codex"), OPENAI_API_KEY: "aimock" };
   },
@@ -94,14 +133,9 @@ const AGENTS = {
   // oh-my-pi reads the Anthropic key and base URL from the environment, like Claude Code.
   omp: ({ url }) => ({ ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: "aimock" }),
 
-  // OpenCode on a provider of its own, with its free online models off so no other model is offered. No OpenCode mode
-  // asks before a shell command by default: the config makes bash ask.
+  // OpenCode on a provider of its own, with its free online models off so no other model is offered.
   opencode: ({ url }) => ({
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({
-      model: "aimock/mock",
-      permission: { bash: "ask" },
-      provider: { aimock: { npm: "@ai-sdk/openai-compatible", name: "aimock", options: { baseURL: `${url}/v1`, apiKey: "aimock" }, models: { mock: { name: "mock", tool_call: true } } } },
-    }),
+    OPENCODE_CONFIG_CONTENT: openCodeConfig(url),
     OPENCODE_DISABLE_FREE_MODELS: "1",
     OPENCODE_DISABLE_AUTOUPDATE: "1",
   }),
@@ -143,7 +177,8 @@ const AGENTS = {
   // that key and endpoint rather than signing in with Google.
   antigravity: ({ url, home }) => {
     put(home, ".gemini/antigravity-acp/settings.json", JSON.stringify({ auth: { type: "gemini-api-key" }, modelProvider: "gemini" }));
-    return { GEMINI_API_KEY: "aimock", GOOGLE_GEMINI_BASE_URL: url };
+    // Gemini CLI is its fallback in `limit-fallback`: on the same key and mock, from the same folder.
+    return AGENTS.gemini({ url, home });
   },
 
   // Gemini CLI on an API key (its settings' auth type), its Gemini client pointed at the mock. Folder trust off: Gemini

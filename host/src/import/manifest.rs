@@ -151,7 +151,7 @@ fn yes() -> bool {
 /// Reads whichever manifest `archive` holds (making its folder the root) and checks it.
 pub fn read(archive: &mut Archive, now: i64) -> Result<Plan> {
     let Some((file, format)) = FORMATS.into_iter().find(|(file, _)| archive.rooted_at(file)) else {
-        bail!("this isn't a bot export: it has no codync-import.json");
+        bail!("This isn't a bot export: it has no codync-import.json.");
     };
     let manifest: Value = serde_json::from_slice(&archive.read(file, MAX_MANIFEST)?)
         .map_err(|e| anyhow::anyhow!("{file} isn't valid JSON: {e}"))?;
@@ -159,7 +159,7 @@ pub fn read(archive: &mut Archive, now: i64) -> Result<Plan> {
         bail!("{file} names the format {}, not {format}", manifest["format"]);
     }
     if manifest["version"].as_u64().is_none_or(|v| v > VERSION) {
-        bail!("this export is from a newer version: update Codync to import it");
+        bail!("This export is from a newer version. Update Codync to import it.");
     }
     let mut plan = Plan {
         source: manifest["source"]["app"]
@@ -169,48 +169,60 @@ pub fn read(archive: &mut Archive, now: i64) -> Result<Plan> {
         ..Plan::default()
     };
     let agents = manifest["agents"].as_array().map_or(&[][..], Vec::as_slice);
-    capped("The export", agents.len(), MAX_BOTS, "agents", &mut plan.warnings);
+    capped(Counted::Bots, agents.len(), MAX_BOTS, &mut plan.warnings);
     plan.failed.extend(agents.iter().skip(MAX_BOTS).map(label));
     for raw in agents.iter().take(MAX_BOTS) {
         match bot(archive, raw, now, &mut plan.warnings) {
             Ok(bot) if plan.bots.iter().any(|b| b.key == bot.key) => {
-                plan.warnings.push(format!("Left out a second agent with the key {}", bot.key));
+                plan.warnings.push(format!("Left out a second agent with the key {}.", bot.key));
             }
             Ok(bot) => plan.bots.push(bot),
             Err(e) => {
-                plan.warnings.push(format!("Left out the agent {}: {e:#}", label(raw)));
+                plan.warnings.push(format!("Left out the agent {}. {e:#}", label(raw)));
                 plan.failed.push(label(raw));
             }
         }
     }
     sections(&manifest["settings"]["sidebarSections"], &mut plan.bots);
     let channels = manifest["channels"].as_array().map_or(&[][..], Vec::as_slice);
-    capped("The export", channels.len(), MAX_BOTS, "group chats", &mut plan.warnings);
+    capped(Counted::GroupChats, channels.len(), MAX_BOTS, &mut plan.warnings);
     plan.failed.extend(channels.iter().skip(MAX_BOTS).map(label));
     for raw in channels.iter().take(MAX_BOTS) {
         match group(raw, &plan.bots, now, &mut plan.warnings) {
             Ok(group) => plan.groups.push(group),
             Err(e) => {
-                plan.warnings.push(format!("Left out the group chat {}: {e:#}", label(raw)));
+                plan.warnings.push(format!("Left out the group chat {}. {e:#}", label(raw)));
                 plan.failed.push(label(raw));
             }
         }
     }
     if plan.bots.is_empty() {
-        bail!("the export has no agent Codync can import{}", first_warning(&plan.warnings));
+        let first = plan.warnings.first().map(|w| format!("\n{w}")).unwrap_or_default();
+        bail!("The export has no agent Codync can import.{first}");
     }
     Ok(plan)
 }
 
-/// A warning when `owner`'s list of `count` items is more than the first `max` an import reads (said on export too).
-pub(super) fn capped(owner: &str, count: usize, max: usize, what: &str, warnings: &mut Vec<String>) {
-    if count > max {
-        warnings.push(format!("{owner}: an import reads only the first {max} of its {count} {what}"));
-    }
+/// What an import reads only so many of: the export's own, or those of a bot or group chat, by its name.
+#[derive(Clone, Copy)]
+pub(super) enum Counted<'a> {
+    Bots,
+    GroupChats,
+    Routines(&'a str),
+    Memories(&'a str),
 }
 
-fn first_warning(warnings: &[String]) -> String {
-    warnings.first().map(|w| format!(" ({w})")).unwrap_or_default()
+/// A warning when the `count` of `what` is more than the first `max` an import reads (said on export too).
+pub(super) fn capped(what: Counted, count: usize, max: usize, warnings: &mut Vec<String>) {
+    if count <= max {
+        return;
+    }
+    warnings.push(match what {
+        Counted::Bots => format!("The export has {count} bots. An import reads only the first {max}."),
+        Counted::GroupChats => format!("The export has {count} group chats. An import reads only the first {max}."),
+        Counted::Routines(name) => format!("{name} has {count} routines. An import reads only the first {max}."),
+        Counted::Memories(name) => format!("{name} has {count} memories. An import reads only the first {max}."),
+    });
 }
 
 fn label(raw: &Value) -> String {
@@ -222,29 +234,29 @@ fn bot(archive: &Archive, raw: &Value, now: i64, warnings: &mut Vec<String>) -> 
     let key = checked_key(&raw.key)?;
     let name = one_line(&raw.name);
     if name.is_empty() {
-        bail!("it has no name");
+        bail!("It has no name.");
     }
-    let own = |path: Option<String>, what: &str, warnings: &mut Vec<String>| {
+    let own = |path: Option<String>, warnings: &mut Vec<String>| {
         let path = path.map(|p| p.trim_end_matches('/').to_owned()).filter(|p| !p.is_empty())?;
         if path.starts_with(&format!("agents/{key}/")) {
             Some(path)
         } else {
-            warnings.push(format!("{name}: left out its {what} {path}, which isn't in its own folder"));
+            warnings.push(format!("{name}: left out {path}, which isn't in its own folder."));
             None
         }
     };
-    let avatar = own(raw.avatar, "avatar", warnings).filter(|p| archive.has(p));
-    let files = own(raw.files, "files", warnings).filter(|p| !archive.under(p).is_empty());
+    let avatar = own(raw.avatar, warnings).filter(|p| archive.has(p));
+    let files = own(raw.files, warnings).filter(|p| !archive.under(p).is_empty());
     let mut skills = Vec::new();
     for path in raw.skills {
-        let Some(path) = own(Some(path), "skill", warnings) else { continue };
+        let Some(path) = own(Some(path), warnings) else { continue };
         if archive.has(&format!("{path}/SKILL.md")) {
             skills.push(path);
         } else {
-            warnings.push(format!("{name}: left out the skill {path}, which has no SKILL.md"));
+            warnings.push(format!("{name}: left out the skill {path}. It has no SKILL.md."));
         }
     }
-    capped(&name, raw.routines.len() + raw.one_time_routines.len(), MAX_ROUTINES, "routines", warnings);
+    capped(Counted::Routines(&name), raw.routines.len() + raw.one_time_routines.len(), MAX_ROUTINES, warnings);
     let routines = raw.routines.iter().chain(&raw.one_time_routines);
     Ok(Bot {
         description: described(&raw.title, &raw.description),
@@ -267,7 +279,7 @@ fn group(raw: &Value, bots: &[Bot], now: i64, warnings: &mut Vec<String>) -> Res
     let key = checked_key(&raw.key)?;
     let name = one_line(&raw.name);
     if name.is_empty() {
-        bail!("it has no name");
+        bail!("It has no name.");
     }
     let mut members: Vec<String> = Vec::new();
     for member in raw.lead.iter().chain(&raw.members) {
@@ -276,9 +288,9 @@ fn group(raw: &Value, bots: &[Bot], now: i64, warnings: &mut Vec<String>) -> Res
         }
     }
     if members.is_empty() {
-        bail!("none of its agents are in the export");
+        bail!("None of its agents are in the export.");
     }
-    capped(&name, raw.routines.len(), MAX_ROUTINES, "routines", warnings);
+    capped(Counted::Routines(&name), raw.routines.len(), MAX_ROUTINES, warnings);
     Ok(Group {
         description: described(&raw.title, &raw.instructions),
         routines: raw.routines.iter().take(MAX_ROUTINES).filter_map(|r| routine(&name, r, now, warnings)).collect(),
@@ -298,11 +310,11 @@ fn routine(owner: &str, raw: &Value, now: i64, warnings: &mut Vec<String>) -> Op
         let trigger = schedule::trigger(&r.schedule, &zone, now)?;
         let (name, instruction) = (one_line(&r.name), r.instruction.trim().to_owned());
         if name.is_empty() || instruction.is_empty() {
-            bail!("it has no name or instruction");
+            bail!("It has no name or instructions.");
         }
         Ok(Routine { name, instruction, enabled: r.active, triggers: vec![trigger] })
     });
-    parsed.map_err(|e| warnings.push(format!("{owner}: left out the routine {}: {e:#}", label(raw)))).ok()
+    parsed.map_err(|e| warnings.push(format!("{owner}: left out the routine {}. {e:#}", label(raw)))).ok()
 }
 
 /// The role, then the instructions.
@@ -319,7 +331,7 @@ fn memories(raw: Vec<RawMemory>, owner: &str, warnings: &mut Vec<String>) -> Vec
         })
         .filter(|t| !t.is_empty() && t.chars().count() <= MAX_MEMORY_CHARS)
         .collect();
-    capped(owner, memories.len(), MAX_MEMORIES, "memories", warnings);
+    capped(Counted::Memories(owner), memories.len(), MAX_MEMORIES, warnings);
     memories.truncate(MAX_MEMORIES);
     memories
 }

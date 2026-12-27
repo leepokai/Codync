@@ -21,6 +21,8 @@ data class ThreadSetup(
     val cwd: String? = null,
     val model: Model? = null,
     val approval: Approval? = null,
+    /** A folder on another computer it works in (with a bot only; its thread still runs here, in the bot's folder). */
+    val remote: RemoteFolder? = null,
 ) {
     /**
      * A model with its own settings (effort…): a thread's own, as it starts (`setup.model`) and after ([WorkTask.model],
@@ -75,6 +77,7 @@ data class ThreadSetup(
                 approval.mode?.let { put("mode", it) }
             })
         }
+        remote?.let { put("remote", it.body()) }
     }
 
     companion object {
@@ -94,8 +97,10 @@ data class ThreadSetup(
                 Model.decode(fields["model"]), Approval.decode(fields["approval"]))
         }
 
-        /** A thread with a bot, changing from its setup only the folder and model picked (null: the bot's); null when it changes nothing. */
-        fun withBot(cwd: String?, model: Model?): ThreadSetup? = if (cwd == null && model == null) null else ThreadSetup(cwd = cwd, model = model)
+        /** A thread with a bot, changing from its setup only the folder (here, or [remote] on another computer) and model
+         *  picked (null: the bot's); null when it changes nothing. */
+        fun withBot(cwd: String?, model: Model?, remote: RemoteFolder? = null): ThreadSetup? =
+            if (cwd == null && model == null && remote == null) null else ThreadSetup(cwd = cwd.takeIf { remote == null }, model = model, remote = remote)
     }
 }
 

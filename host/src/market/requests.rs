@@ -4,15 +4,16 @@ use super::connectors;
 use crate::analytics::{self, Event};
 use crate::prompt::NoteKind;
 use crate::{
-    agent::bot::Cmd,
+    agent::bot::{Cmd, Refresh},
     hub::Hub,
     store::{Entry, EntryKind, Lane, now_ms},
 };
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+// interface-text-ok: the agent reads it
 pub const INSTRUCTIONS: &str = "Connect external services with search_connectors, list_connectors and request_connection. To update an installed connector's key use request_secret. To sign in to a website or app on the screen, check list_logins, ask with request_login if it's missing, then type it with the computer tool type_login. Requests appear as secure cards in the user's conversation. Never ask for passwords or keys in ordinary chat or tool arguments. After requesting, finish your turn and wait; Codync resumes you after the user completes setup.";
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +24,9 @@ pub(super) enum RequestKind {
     Login,
     /// The bot's own agent (Claude Code…) needs signing in; posted by the host, not a tool.
     Agent,
+    /// The bot's agent (Cursor) refused a folder it doesn't trust: may it trust it? Posted by the host, answered with
+    /// `answerFolderTrust` (`folder_trust`), never through `finishConnectionRequest`.
+    FolderTrust,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -33,6 +37,8 @@ pub(super) enum RequestStatus {
     Cancelled,
     /// A password, login or connector request nobody answered in [`MAX_AGE`].
     Expired,
+    /// The user said Not now to a folder trust card (`folder_trust`).
+    Declined,
 }
 
 fn has_status(request: &Value, status: RequestStatus) -> bool {
@@ -42,6 +48,7 @@ fn has_status(request: &Value, status: RequestStatus) -> bool {
 pub(super) const MAX_AGE: i64 = 24 * 60 * 60 * 1000;
 static MUTATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+// interface-text-ok: what the agent's tools say of themselves
 pub fn tools() -> Value {
     json!([
         {"name":"search_connectors","description":"Find registry connectors by service name.","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}},
@@ -52,6 +59,18 @@ pub fn tools() -> Value {
         {"name":"request_login","description":"Ask the user to save a login for a website or app, e.g. github.com. They fill it in on a secure card; you never see the password. Then use the computer tool type_login.","inputSchema":{"type":"object","properties":{"site":{"type":"string","description":"The website's domain, or the app's name."},"reason":{"type":"string"}},"required":["site","reason"]}},
         {"name":"request_secret","description":"Ask the user to securely provide a credential for an installed connector. The value goes directly to that connector and is never returned to you.","inputSchema":{"type":"object","properties":{"connectorId":{"type":"string"},"field":{"type":"string"},"location":{"type":"string","enum":["env","header"]},"reason":{"type":"string"}},"required":["connectorId","field","location","reason"]}}
     ])
+}
+
+/// What a request `card` asks, and whether those are Codync's own words (its agent's sign-in, a folder to trust)
+/// rather than the reason its bot gave. None for an entry that is no request card.
+pub fn asks(card: &Entry) -> Option<(String, bool)> {
+    let request = &card.data["connectionRequest"];
+    if request.is_null() {
+        return None;
+    }
+    let kind = serde_json::from_value::<RequestKind>(request["kind"].clone()).ok();
+    let ours = matches!(kind, Some(RequestKind::Agent | RequestKind::FolderTrust));
+    Some((card.data["text"].as_str().unwrap_or_default().to_owned(), ours))
 }
 
 pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result<Value> {
@@ -65,7 +84,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
         "request_login" => {
             let site = super::logins::normalize_site(text(args, "site")?);
             if site.is_empty() || site.len() > 200 {
-                bail!("Give the website's domain or the app's name");
+                bail!("give the website's domain or the app's name");
             }
             let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
             let reason: String = text(args, "reason")?.chars().take(400).collect();
@@ -76,13 +95,13 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                     hub.store.max_turn(&asker),
                     &json!({"text":reason,"connectionRequest":{"kind":RequestKind::Login,"status":RequestStatus::Pending,"title":site,"site":site,"botId":asker}}),
                 )
-                .ok_or_else(|| anyhow!("Could not save login request"))?;
+                .ok_or_else(|| anyhow!("could not save login request"))?;
             Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
         }
         "request_app" => {
             let toolkit = text(args, "toolkit")?.to_ascii_lowercase();
             if toolkit.len() > 100 || !toolkit.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
-                bail!("Invalid app identifier");
+                bail!("invalid app identifier");
             }
             let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
             let reason: String = text(args, "reason")?.chars().take(400).collect();
@@ -95,7 +114,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
             let logo = listed.as_ref().map_or(Value::Null, |t| t["logo"].clone());
             let entry = hub.add_entry(&lane,EntryKind::Notice,hub.store.max_turn(&asker),&json!({"text":reason,"connectionRequest":{
                 "kind":RequestKind::App,"status":RequestStatus::Pending,"title":title,"logo":logo,"botId":asker,"toolkit":toolkit,"connectorId":format!("{}{}",super::composio::PREFIX,toolkit)
-            }})).ok_or_else(|| anyhow!("Could not save connection request"))?;
+            }})).ok_or_else(|| anyhow!("could not save connection request"))?;
             Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
         }
         "request_connection" | "request_secret" => {
@@ -114,14 +133,14 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
             let secret = name == "request_secret";
             if secret {
                 if installed.is_none() {
-                    bail!("A secret request needs an installed connector");
+                    bail!("a secret request needs an installed connector");
                 }
                 let field = text(args, "field")?;
                 if field.len() > 128 || !field.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
-                    bail!("Invalid credential field");
+                    bail!("invalid credential field");
                 }
                 if !matches!(text(args, "location")?, "env" | "header") {
-                    bail!("Invalid credential destination");
+                    bail!("invalid credential destination");
                 }
             }
             let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
@@ -137,10 +156,10 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                     hub.store.max_turn(&asker),
                     &json!({"text":reason,"connectionRequest":request}),
                 )
-                .ok_or_else(|| anyhow!("Could not save connection request"))?;
+                .ok_or_else(|| anyhow!("could not save connection request"))?;
             Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
         }
-        _ => bail!("Unknown connection tool"),
+        _ => bail!("unknown connection tool"),
     }
 }
 
@@ -186,9 +205,9 @@ fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
 }
 
 fn pending(hub: &Hub, id: &str, cancelling: bool) -> Result<Entry> {
-    let e = hub.store.entry(id).ok_or_else(|| anyhow!("Unknown connection request"))?;
+    let e = hub.store.entry(id).ok_or_else(|| anyhow!("unknown connection request"))?;
     if !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
-        bail!("This request is already completed or cancelled");
+        bail!("This request is already completed or cancelled.");
     }
     // An agent sign-in card doesn't expire; each message it holds does (`agent_sign_in`).
     let agent = serde_json::from_value(e.data["connectionRequest"]["kind"].clone()).ok() == Some(RequestKind::Agent);
@@ -196,7 +215,7 @@ fn pending(hub: &Hub, id: &str, cancelling: bool) -> Result<Entry> {
         bail!("This request expired. Ask the bot for a new request.");
     }
     let bot = text(&e.data["connectionRequest"], "botId")?;
-    hub.store.bot(bot)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("The requesting bot was removed"))?;
+    hub.store.bot(bot)?.filter(|b| !b.deleted).ok_or_else(|| anyhow!("The bot that asked was removed."))?;
     Ok(e)
 }
 
@@ -211,15 +230,17 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
     let e = pending(hub, id, args["cancel"] == true)?;
     let request = &e.data["connectionRequest"];
     let kind: RequestKind = serde_json::from_value(request["kind"].clone())?;
+    // An older app shows a folder trust card as a connector's, with a Connect button that lands here.
+    ensure!(kind != RequestKind::FolderTrust, "Update the app to answer this card: Trust or Not now.");
     if args["cancel"] == true {
         let mut data = e.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Cancelled)?;
-        return Ok(json!({"entry":hub.set_entry(id, &data).ok_or_else(|| anyhow!("Could not cancel request"))?}));
+        return Ok(json!({"entry":hub.set_entry(id, &data).ok_or_else(|| anyhow!("could not cancel request"))?}));
     }
     if kind == RequestKind::Agent {
         let backend = text(request, "backend")?;
         if !super::agent_sign_in::confirm(hub, backend, request["loginProfile"].as_str()).await? {
-            bail!("{} isn't signed in yet.", request["title"].as_str().unwrap_or("The agent"));
+            bail!("{} isn't signed in yet.", text(request, "title")?);
         }
         return Ok(json!({"entry": hub.store.entry(id)}));
     }
@@ -230,28 +251,32 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
             args["username"].as_str().unwrap_or_default(),
             text(args, "value")?,
         )?;
-        let note = format!(
-            "Login for {} saved as `{}`{}. Type it with the computer tool type_login; the password is never shown to you. Continue your work.",
-            login.site,
-            login.id,
-            if login.username.is_empty() { String::new() } else { format!(" (username {})", login.username) }
-        );
+        let (site, saved, username) = (&login.site, &login.id, &login.username);
+        let note = if username.is_empty() {
+            format!(
+                "Login for {site} saved as `{saved}`. Type it with the computer tool type_login; the password is never shown to you. Continue your work."
+            )
+        } else {
+            format!(
+                "Login for {site} (username {username}) saved as `{saved}`. Type it with the computer tool type_login; the password is never shown to you. Continue your work."
+            )
+        };
         return complete(hub, &e, id, NoteKind::Login, &note);
     }
     let connector_id = request["connectorId"]
         .as_str()
         .or(args["connectorId"].as_str())
-        .ok_or_else(|| anyhow!("Choose a connector"))?;
+        .ok_or_else(|| anyhow!("choose a connector"))?;
     if kind != RequestKind::App {
         super::update_connectors(&hub.store, |all| {
-            let c = all.iter_mut().find(|c| c.id == connector_id).ok_or_else(|| anyhow!("Unknown connector"))?;
+            let c = all.iter_mut().find(|c| c.id == connector_id).ok_or_else(|| anyhow!("unknown connector"))?;
             if request["connectorId"].is_null() && request["registryName"].as_str() != c.registry_name.as_deref() {
-                bail!("This connector does not match the request");
+                bail!("this connector does not match the request");
             }
             if kind == RequestKind::Secret {
                 let value = text(args, "value")?;
                 if value.len() > super::MAX_CREDENTIAL_BYTES {
-                    bail!("Credential is too large");
+                    bail!("A credential field is too large.");
                 }
                 let field = text(request, "field")?.to_owned();
                 match text(request, "location")? {
@@ -261,7 +286,7 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
                     "header" if c.url.is_some() => {
                         c.headers.insert(field, value.to_owned());
                     }
-                    _ => bail!("Credential destination does not match this connector"),
+                    _ => bail!("credential destination does not match this connector"),
                 }
             }
             Ok(())
@@ -269,16 +294,16 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
     }
     super::verify::verify(&hub.store, connector_id, hub.port).await?;
     let bot = text(request, "botId")?;
-    let row = hub.store.bot(bot)?.ok_or_else(|| anyhow!("Unknown bot"))?;
+    let row = hub.store.bot(bot)?.ok_or_else(|| anyhow!("unknown bot"))?;
     let mut enabled = row.config.connectors;
     if !enabled.iter().any(|s| s == connector_id) {
         enabled.push(connector_id.to_owned());
     }
     hub.update_bot(&json!({"id":bot,"connectors":enabled}))?;
-    hub.send_cmd(bot, Cmd::RefreshTools)?;
+    hub.send_cmd(bot, Cmd::RefreshTools(Refresh::Asked))?;
     let note = format!(
         "Connection setup completed: {}. Credentials were submitted securely and are not in this conversation. Continue your work.",
-        request["title"].as_str().unwrap_or("Connector")
+        request["title"].as_str().unwrap_or_default()
     );
     complete(hub, &e, id, NoteKind::Connection, &note)
 }
@@ -290,7 +315,7 @@ fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> 
     let bot = text(&e.data["connectionRequest"], "botId")?.to_owned();
     let mut data = e.data.clone();
     data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
-    let entry = hub.set_entry(id, &data).ok_or_else(|| anyhow!("Could not complete request"))?;
+    let entry = hub.set_entry(id, &data).ok_or_else(|| anyhow!("could not complete request"))?;
     let lane = Lane::main(&e.bot_id);
     let text = kind.element().data(note).to_string();
     let (ack, added) = hub.add_entry_once(
@@ -298,8 +323,9 @@ fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> 
         &lane,
         EntryKind::User,
         0,
-        // Written for the user, not by them: memory doesn't take it as their words. A resend reads `told`.
-        &json!({"text": note, (crate::chat::prompt::TOLD): &text, "status": "queued", "from": "host"}),
+        // Written for the user, not by them: memory doesn't take it as their words, and the apps show Codync's own
+        // sentence (`ours`) in their language. A resend reads `told`.
+        &json!({"text": note, (crate::chat::prompt::TOLD): &text, "status": "queued", "from": "host", "ours": true}),
     )?;
     if added {
         hub.send_cmd(&resumed(hub, e, &bot)?, Cmd::Send { lane, entry_id: ack.id, text })?;
@@ -313,12 +339,12 @@ fn resumed(hub: &Arc<Hub>, e: &Entry, bot: &str) -> Result<String> {
     if !hub.store.bot(&e.bot_id)?.is_some_and(|row| row.config.is_group()) {
         return Ok(bot.to_owned());
     }
-    let member = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("Unknown bot"))?.config;
+    let member = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let group = hub.store.bot(&e.bot_id)?.map(|row| row.config.members).unwrap_or_default();
     if !group.iter().any(|m| m == bot) {
-        bail!("The requesting bot left the group");
+        bail!("The bot that asked left the group.");
     }
-    Ok(crate::chat::group::chats::sync(hub, &e.bot_id, &member)?.0)
+    crate::chat::group::chats::sync(hub, &e.bot_id, &member)
 }
 
 #[cfg(test)]
@@ -385,7 +411,7 @@ pub(super) mod tests {
             .unwrap();
         let group = group["id"].as_str().unwrap().to_owned();
         let member = hub.store.bot("bot").unwrap().unwrap().config;
-        let (thread, ..) = crate::chat::group::chats::sync(&hub, &group, &member).unwrap();
+        let thread = crate::chat::group::chats::sync(&hub, &group, &member).unwrap();
         hub.set_runtime(&thread, |r| r.lane = Some(Lane::main(&group)));
         let r = call(
             &hub,
@@ -438,6 +464,22 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
+    async fn a_bots_reason_on_a_request_card_is_not_codyncs_own_words() {
+        let (hub, dir) = fixture();
+        let args = json!({"site":"github.com","reason":"Sign in to GitHub"});
+        let r = call(&hub, "bot", "request_login", &args).await.unwrap();
+        let card = hub.store.entry(r["requestId"].as_str().unwrap()).unwrap();
+        assert_eq!(asks(&card), Some(("Sign in to GitHub".into(), false)), "a phone shows it as the bot wrote it");
+        let mut sign_in = card.clone();
+        sign_in.data = json!({"text": "Sign in to Cursor.", "connectionRequest": {"kind": RequestKind::Agent}});
+        assert_eq!(asks(&sign_in), Some(("Sign in to Cursor.".into(), true)), "Codync's own card");
+        sign_in.data = json!({"text": "Hello"});
+        assert_eq!(asks(&sign_in), None, "no request card");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
     async fn saved_login_resumes_the_bot_without_its_password() {
         let (hub, dir) = fixture();
         let r = call(
@@ -463,6 +505,7 @@ pub(super) mod tests {
         let ack = hub.store.entry(&format!("connection-ack-{id}")).unwrap();
         let told = NoteKind::Login.element().data(ack.data["text"].as_str().unwrap()).to_string();
         assert_eq!(ack.data[crate::chat::prompt::TOLD], told);
+        assert_eq!(ack.data["ours"], true, "each app shows Codync's sentence in its own language");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

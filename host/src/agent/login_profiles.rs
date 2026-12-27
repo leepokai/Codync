@@ -232,8 +232,10 @@ fn change<T>(store: &Store, apply: impl FnOnce(&mut Vec<Profile>) -> Result<T>) 
 
 /// Adds each agent's login profiles to its entry of the agent list (`backends::list`): `loginProfiles`,
 /// `defaultLoginProfile` (the login the computer already has), `loginProfileSignIn` (how an account of it signs
-/// in: `terminal`, `browser`, or null for an agent that keeps one sign-in, which can still have API keys) and
-/// `loginKeys` (the variables its API key usually goes in).
+/// in: `terminal`, `browser`, or null for an agent that keeps one sign-in, which can still have API keys),
+/// `loginKeys` (the variables its API key usually goes in) and `defaultLogin` (whether that computer's own login is
+/// there to run on: signed in, or the CLI installed and not known to be signed out; the agent pickers list an agent's
+/// default login only then, so a registry agent nobody signed in to isn't offered).
 pub fn annotate(store: &Store, agents: &mut [Value]) {
     let (profiles, names) = (all(store), default_names(store));
     for agent in agents {
@@ -248,7 +250,13 @@ pub fn annotate(store: &Store, agents: &mut [Value]) {
             None => Value::Null,
         };
         agent["loginKeys"] = json!(accounts.map_or(&[][..], |a| a.login_keys));
+        agent["defaultLogin"] = default_login(agent).into();
     }
+}
+
+/// Whether agent entry `agent`'s own login (the computer's) is there to run on, as `defaultLogin` says.
+fn default_login(agent: &Value) -> bool {
+    agent["signedIn"] == true || (agent["installed"] == true && agent["signedIn"] != false)
 }
 
 /// A new profile of `kind` for `backend`, not signed in yet: an account with its slot ready for the agent's
@@ -256,7 +264,8 @@ pub fn annotate(store: &Store, agents: &mut [Value]) {
 pub async fn add(store: &Store, backend: &str, kind: Kind) -> Result<Value> {
     let agent = agent_id(backend).to_owned();
     if kind == Kind::Account && accounts_of(backend).is_none() {
-        let why = format!("{backend} keeps one sign-in: add an API key instead");
+        let name = crate::agent::fallback::name(backend);
+        let why = format!("{name} keeps one sign-in. Add an API key instead.");
         return Err(Refused::error("unsupported", why));
     }
     let profile = change(store, |profiles| {
@@ -415,7 +424,7 @@ pub fn note_signed_in(store: &Store, id: &str, signed_in: bool) -> bool {
     if signed_in {
         backends::clear_prompt_refused(id);
     } else {
-        backends::note_prompt_refused(id);
+        backends::note_prompt_refused(id, &[]);
     }
     change(store, |profiles| {
         let account = &mut found(profiles, id)?.account;
@@ -466,7 +475,7 @@ pub async fn check(store: &Store, id: &str) -> Result<Profile> {
         Kind::Account => account::state(&profile.account).await?,
     };
     // A check can still say signed in after a prompt was refused for auth (a revoked token, a dead key).
-    let signed_in = backends::apply_prompt_refusal(id, said);
+    let signed_in = backends::apply_prompt_refusal(id, said, &[]).await;
     change(store, |profiles| {
         let profile = found(profiles, id)?;
         // A check that couldn't tell keeps what the last one found.

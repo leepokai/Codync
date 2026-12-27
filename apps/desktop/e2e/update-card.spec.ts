@@ -1,9 +1,8 @@
 import { test, expect } from '@playwright/test'
-import { resolve } from 'node:path'
-import { attach } from './sandbox.ts'
+import { attach, e2eModule } from './sandbox.ts'
 
 // The window loads it from the dev server, which serves files under apps/ by path.
-const fixture = `/@fs${resolve(__dirname, 'update-card-fixture.tsx')}`
+const fixture = e2eModule('update-card-fixture.tsx')
 
 test("the update cards name their action in the app's language and follow a switch", async () => {
   const { browser, page } = await attach()

@@ -18,8 +18,8 @@ class ReadingTest {
     private fun message(kind: String = "user", bot: String = "bot") =
         MirrorEvent.EntryChanged(Entry("e", 1, bot, 1, kind, data = buildJsonObject { put("text", "hi") }))
 
-    @Test fun `the chat stays read under Full conversation`() {
-        assertEquals(listOf("bot"), AppState(Computer("fixture", "Studio", "fixture"), selectedBot = "bot", trace = true).readingChats)
+    @Test fun `the open chat is the one being read`() {
+        assertEquals(listOf("bot"), AppState(Computer("fixture", "Studio", "fixture"), selectedBot = "bot").readingChats)
         assertEquals(emptyList<String>(), AppState(Computer("fixture", "Studio", "fixture")).readingChats)
     }
 

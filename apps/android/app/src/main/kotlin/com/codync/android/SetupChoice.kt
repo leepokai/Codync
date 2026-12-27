@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,9 +16,9 @@ import com.codync.android.design.*
 @Composable internal fun SetupChoiceButton(systemImage: String, title: String, detail: String, action: () -> Unit) = CardSection {
     row {
         Row(Modifier.fillMaxWidth().plainButton(action = action), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Symbol(systemImage, size = 22.dp, tint = Palette.text) }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 Text(tr(title), style = Type.body.semibold, color = Palette.text)
                 Text(tr(detail), style = Type.subheadline, color = Palette.secondary)
             }

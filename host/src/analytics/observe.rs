@@ -101,6 +101,13 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("on".into(), on.into());
             Event::SettingChanged
         }
+        // Reported only when it fails (`failed`). Never the audio, the text, the model or the voice.
+        "voiceTranscribe" | "voiceSpeak" => {
+            let provider = crate::voice::Provider::parse(b["provider"].as_str()?).ok()?;
+            p.insert("provider".into(), serde_json::json!(provider));
+            p.insert("kind".into(), (if method == "voiceSpeak" { "speech" } else { "transcription" }).into());
+            Event::VoiceRequestFailed
+        }
         "createBot" => {
             let group = b["kind"] == "group";
             p.insert("kind".into(), (if group { "group" } else { "bot" }).into());
@@ -135,6 +142,11 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         }
         "updateBot" => Event::BotUpdated,
         "reorderBots" => Event::BotsReordered,
+        "setLead" | "removeLead" => {
+            p.insert("action".into(), (if method == "setLead" { "picked" } else { "removed" }).into());
+            p.insert("outcome".into(), "changed".into());
+            Event::LeadChanged
+        }
         "renameSection" => {
             // Whether it took the section away; the names never leave the computer.
             p.insert("removed".into(), b["to"].as_str().is_none_or(|t| t.trim().is_empty()).into());
@@ -180,6 +192,7 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         // Never the name: only how long it is.
         "renameWork" => {
             p.insert("length".into(), b["title"].as_str().map_or(0, |t| t.trim().chars().count()).into());
+            p.insert("by".into(), "user".into());
             Event::ThreadRenamed
         }
         // Send now and Remove on a message that waits in a task's thread.
@@ -292,8 +305,10 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         "chatCall" if b["name"] == "send_file" && b["arguments"]["text"].is_string() => Event::VoiceNoteSent,
         // A bot's message quoting another (`reply_to`; a quoted voice note counts as the voice note); never the id.
         "chatCall"
-            if matches!(b["name"].as_str(), Some("send_message" | "send_file"))
-                && crate::chat::outbox::reply_to(&b["arguments"]).is_some() =>
+            if (b["name"] == "send_file" && crate::chat::outbox::reply_to(&b["arguments"]).is_some())
+                || (b["name"] == "send_message"
+                    && b["arguments"]["to"] == "user"
+                    && b["arguments"]["quote"].is_string()) =>
         {
             p.insert("tool".into(), (if b["name"] == "send_file" { "file" } else { "message" }).into());
             Event::BotQuoted
@@ -337,7 +352,10 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             Event::LoginProfileChanged
         }
         // Choices are counted by the actor after publication/delivery, including legacy text replies.
-        "installHostUpdate" => Event::HostUpdateInstalled,
+        "installHostUpdate" => {
+            p.insert("keeps_work".into(), crate::agent::shim::shim().is_some().into());
+            Event::HostUpdateInstalled
+        }
         // Never the computer's name, the connector's address or the invite.
         "networkCreate" | "networkJoin" => {
             p.insert("via".into(), (if method == "networkCreate" { "create" } else { "invite" }).into());
@@ -401,6 +419,14 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     if fields.iter().any(|f| f == "threadMode") && was != is {
                         p.insert("threadTurbo".into(), is.into());
                     }
+                    // *Compact while idle*'s time (minutes) and size (tokens): the user's own, or the recommended again.
+                    let own = |picked: Option<u64>| picked.map_or_else(|| "recommended".into(), Value::from);
+                    if after.idle_compaction_after != row.config.idle_compaction_after {
+                        p.insert("idleCompactionAfter".into(), own(after.idle_compaction_after.map(u64::from)));
+                    }
+                    if after.idle_compaction_size != row.config.idle_compaction_size {
+                        p.insert("idleCompactionSize".into(), own(after.idle_compaction_size));
+                    }
                 }
                 // Which kind of threshold the user picked, never its size.
                 if fields.iter().any(|f| f == "compaction") {
@@ -446,7 +472,15 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     p.insert("dreamModels".into(), agents.into());
                 }
                 // A usage brake turned on or off, or its percent moved (Usage limits).
-                for (key, was) in [("slowNearLimit", c.slow_near_limit), ("pauseNearLimit", c.pause_near_limit)] {
+                for (key, was) in [
+                    ("slowNearLimit", c.slow_near_limit),
+                    ("pauseNearLimit", c.pause_near_limit),
+                    // The agent's own session messaging allowed or closed again (Limits).
+                    ("agentMessaging", c.agent_messaging),
+                    // *Compact while idle* and *Keep the cache warm*, beside Summarize long chats.
+                    ("idleCompaction", c.idle_compaction),
+                    ("cacheWarming", c.cache_warming),
+                ] {
                     if let Some(on) = b[key].as_bool().filter(|on| *on != was) {
                         p.insert(key.into(), on.into());
                     }
@@ -494,8 +528,8 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
 
 /// What only the answer tells: how many connectors or bots an import added, whether a Composio app is
 /// connected yet (its sign-in is polled until the connection is active), whether a published
-/// artifact's card went into its bot's chat, whether a connector edit needed a check, and whether a follow-up was
-/// still there to cancel. `None`: not an event.
+/// artifact's card went into its bot's chat, whether a connector edit needed a check, whether a follow-up was
+/// still there to cancel, and whether the bot asked to give up the lead role still had it. `None`: not an event.
 pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Option<Map<String, Value>> {
     match event {
         Event::ConnectorsImported => {
@@ -557,7 +591,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
                 p.insert(key.into(), answer[key].clone());
             }
         }
-        Event::ConnectorSignInEnded => return None,
+        Event::ConnectorSignInEnded | Event::VoiceRequestFailed => return None,
         Event::ConnectorHealthChanged if answer["changed"] != true => return None,
         Event::ConnectorHealthChanged => {
             for key in ["state", "from", "status", "connector"] {
@@ -571,6 +605,8 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
             }
             p.insert("tools".into(), answer["error"].is_null().into());
         }
+        // Another app picked a different lead first: nothing was taken away.
+        Event::LeadChanged if answer["removed"] == false => return None,
         // A follow-up that began or was cancelled before the user's ✕ arrived: nothing was dropped.
         Event::FollowUpCancelled if answer["gone"] == true => return None,
         // A login profile's check that still finds it signed out is no sign-in.
@@ -590,8 +626,8 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
 }
 
 /// What a failed call reports: a `network*` call's failure keeps what it was (`via` or
-/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a team
-/// change, an artifact publish and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
+/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a voice request (`voice_request_failed`), a team
+/// change, a change of lead, an artifact publish and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
 /// failures report nothing.
 pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) -> Option<(Event, Map<String, Value>)> {
     match event {
@@ -619,18 +655,23 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         }
         // A login profile's `in_use` (removing one bots still run on), `unsupported` (an account for an agent that
         // keeps one sign-in).
-        // `read_only`: a routine's run or another bot's request. `not_started`, `gone`: no thread to write to.
+        // `read_only`: a plan thread's permissions. `not_started`, `gone`: no thread to write to.
         // `unsupported`: a quote or a call.
         // `not_installed`, `signed_out`: a thread switched to an agent or login that can't run it.
         // `empty`, `too_long`: the name it was given.
         // An artifact's `input` (no path or title), `unknown_artifact` (an id it doesn't have), `unreadable` (the HTML
         // file).
+        // A voice request's `timeout`, `unreachable`, `busy` (503 or 429), `refused` (another error).
+        // A host update's `bot_working`, `setup_running` (`hub::cut_off::CutOff`): what it would cut off.
         Event::LoginProfileChanged
+        | Event::HostUpdateInstalled
+        | Event::LeadChanged
         | Event::WorkMessaged
         | Event::ThreadModelSwitched
         | Event::ThreadOptionsSet
         | Event::ThreadRenamed
         | Event::ArtifactPublished
+        | Event::VoiceRequestFailed
         | Event::TeamManaged => Some(refused(event, p, crate::analytics::category(error))),
         Event::SettingChanged if p.get("setting").and_then(Value::as_str) == Some(VOICE_SERVER) => {
             Some(refused(event, p, crate::analytics::category(error)))
@@ -680,6 +721,7 @@ fn choice(card: Option<&Value>, option: &Value) -> &'static str {
         .and_then(|o| o["kind"].as_str());
     match kind {
         Some("allow_once") => "allow_once",
+        Some("allow_conversation") => "allow_conversation",
         Some("allow_always") => "allow_always",
         Some("reject_once") => "reject_once",
         Some("reject_always") => "reject_always",

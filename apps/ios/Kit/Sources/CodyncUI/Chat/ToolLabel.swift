@@ -66,7 +66,8 @@ struct ToolMark: View {
             ServiceLogo(website: nil, site: site, name: tool.server, size: size + 2)
         } else {
             switch data.tool.map({ ToolLabels.mark($0.icon) }) ?? .symbol(fallback) {
-            case let .symbol(name): Image(systemName: name).foregroundStyle(Palette.secondary)
+            // As the others: the slot it stands in doesn't grow with the text.
+            case let .symbol(name): Image(systemName: name).fixedTextSize().foregroundStyle(Palette.secondary)
             case let .asset(name): Image(name).renderingMode(.template).resizable().scaledToFit()
                 .frame(width: size, height: size).foregroundStyle(Palette.secondary)
             case .network: Image.codyncNetwork.renderingMode(.template).resizable().scaledToFit()
@@ -81,18 +82,16 @@ struct ToolParams: View {
     let params: [(name: String, value: String)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(params, id: \.name) { p in
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(verbatim: p.name).foregroundStyle(Palette.tertiary)
-                    Text(verbatim: p.value).foregroundStyle(Palette.secondary).lineLimit(4)
+        WholeBox(fill: Palette.field) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                ForEach(params, id: \.name) { p in
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s12) {
+                        Text(verbatim: p.name).foregroundStyle(Palette.tertiary)
+                        Text(verbatim: p.value).foregroundStyle(Palette.secondary)
+                    }
                 }
             }
+            .font(.caption.monospaced())
         }
-        .font(.caption.monospaced())
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

@@ -5,7 +5,7 @@ import type { WorkStatus, WorkTask } from '../../shared/work.ts'
 import { threadMenuItems, type ThreadMenuActions } from './thread-menu.ts'
 
 const task = (id: string, status: WorkStatus, change: Partial<WorkTask> = {}): WorkTask => ({
-  id, title: `Title ${id}`, status, activity: '', thread: null, wait: null, cutIn: false, createdAt: 1000, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, origin: 'bot', dot: null, ...change,
+  id, title: `Title ${id}`, status, activity: '', thread: null, wait: null, cutIn: false, createdAt: 1000, startedAt: null, endedAt: null, result: '', source: null, worktree: null, folder: null, ownFolder: false, later: 0, talk: false, agent: null, talkFiles: false, seat: null, runsOn: null, background: [], pr: null, origin: 'bot', dot: null, ...change,
 })
 const bot = (work: WorkTask[], change: Partial<Bot> = {}) => ({ id: 'b', work, maxThreads: 1, plain: false, ...change }) as Bot
 
@@ -19,7 +19,7 @@ function menu(b: Bot, t: WorkTask, canStart = true) {
     first: log('first'), retry: log('retry'), drop: log('drop'), copy: (text) => did.push(`copy ${text}`),
     openLink: (url) => did.push(`link ${url}`),
   }
-  const items = threadMenuItems(b, t, canStart, '/Users/me', act)
+  const items = threadMenuItems(b, t, canStart, '/Users/me', true, act)
   return { titles: items.flatMap((i) => (i.divider ? ['—', i.title] : [i.title])), items, did, act }
 }
 
@@ -80,10 +80,11 @@ test('a thread tied to a pull request opens it in the browser, after the thread'
   assert.deepEqual(did, ['link https://github.com/o/r/pull/7'])
 })
 
-test("the user's threads are renamed after Open thread where the computer can, a routine's run too", () => {
+test("the user's threads are renamed after Open thread where the computer can, a routine's run only where it renames those too", () => {
   const done = task('d', 'done', { thread: 'th' })
   const renamed: string[] = []
-  const withRename = (t: WorkTask) => threadMenuItems(bot([t]), t, false, '', { ...menu(bot([t]), t).act, rename: () => renamed.push(t.id) })
+  const withRename = (t: WorkTask, routineRunsTalk = true) =>
+    threadMenuItems(bot([t]), t, false, '', routineRunsTalk, { ...menu(bot([t]), t).act, rename: () => renamed.push(t.id) })
   const items = withRename(done)
   assert.deepEqual(items.slice(0, 2).map((i) => i.title), ['Open thread', 'Rename'])
   items[1]!.action?.()
@@ -91,6 +92,8 @@ test("the user's threads are renamed after Open thread where the computer can, a
   assert.ok(!menu(bot([done]), done).titles.includes('Rename'), 'an older host: none')
   const run = task('r', 'done', { thread: 'th', source: { kind: 'routine', id: 'nightly' } })
   assert.ok(withRename(run).map((i) => i.title).includes('Rename'))
+  assert.ok(!withRename(run, false).map((i) => i.title).includes('Rename'), 'a host before 2.63.0 refuses it')
+  assert.ok(withRename(done, false).map((i) => i.title).includes('Rename'), "the user's own still is there")
 })
 
 test('a thread on a fallback switches back to the head of its chain', () => {

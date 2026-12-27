@@ -1,6 +1,6 @@
 /** Codync-Sig (§5). The signed authority is the public Host header, not the socket's own URL. */
 
-import { b64url, fromB64url, sha256, utf8, verifyEd25519 } from './codec.ts'
+import { b64url, fromB64url, sha256, utf8, verifyEd25519, type WebCryptoBytes } from './codec.ts'
 
 export const SIG_WINDOW_MS = 300_000
 export const NONCE_TTL_MS = 600_000
@@ -30,7 +30,7 @@ export async function sigCanonical(
   pathAndQuery: string,
   ts: number,
   nonce: string,
-  body: Uint8Array,
+  body: WebCryptoBytes,
 ): Promise<string> {
   return ['codync-sig-v1', method.toUpperCase(), authority.toLowerCase(), pathAndQuery, String(ts), nonce, b64url(await sha256(body))].join('\n')
 }
@@ -44,7 +44,7 @@ export async function verifyCodyncSig(
   method: string,
   authority: string,
   pathAndQuery: string,
-  body: Uint8Array,
+  body: WebCryptoBytes,
   now: number,
 ): Promise<SignedRequest | null> {
   if (!header) return null

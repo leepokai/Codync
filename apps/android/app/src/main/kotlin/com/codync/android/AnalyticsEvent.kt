@@ -10,6 +10,7 @@ import com.codync.android.core.PairingProblem
 import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.VersionMismatch
 import com.codync.android.core.VersionRefusal
+import com.codync.android.core.VoiceProvider
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
 import java.io.IOException
@@ -43,19 +44,48 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SignInStarted(val provider: SignInProvider) : AnalyticsEvent("sign_in_started") {
         override val properties get() = mapOf("provider" to provider.json)
     }
-    data class SignInFailed(val provider: SignInProvider, val reason: SignInFailure) : AnalyticsEvent("sign_in_failed") {
-        override val properties get() = mapOf("provider" to provider.json, "reason" to reason.json)
+    /** [cause] only with [SignInFailure.Error]. */
+    data class SignInFailed(val provider: SignInProvider, val reason: SignInFailure, val cause: SignInCause? = null) : AnalyticsEvent("sign_in_failed") {
+        override val properties get() = mapOf("provider" to provider.json, "reason" to reason.json) + listOfNotNull(cause?.let { "cause" to it.json })
     }
     data class SignedIn(val provider: SignInProvider) : AnalyticsEvent("signed_in") {
         override val properties get() = mapOf("provider" to provider.json)
     }
+    data object SwitchNoticeTruncated : AnalyticsEvent("switch_notice_truncated")
     data object SignedOut : AnalyticsEvent("signed_out")
     /** The app's Conscrypt didn't load at launch ([error]: the exception's type), so its TLS isn't post-quantum. */
     data class PostQuantumTlsUnavailable(val error: String) : AnalyticsEvent("pq_tls_unavailable") {
         override val properties get() = mapOf("error" to JsonPrimitive(error))
     }
     data object ContinuedWithoutAccount : AnalyticsEvent("continued_without_account")
+    /** Loading the chats ran out of memory: [chats] loaded deeply, [paged] whether one was paged back. */
+    data class ChatOutOfMemory(val chats: Int, val paged: Boolean) : AnalyticsEvent("chat_out_of_memory") {
+        override val properties get() = mapOf("chats" to JsonPrimitive(chats), "paged" to JsonPrimitive(paged))
+    }
     data object ComputerFoundOnNetwork : AnalyticsEvent("computer_found_on_network")
+    /**
+     * The phone's copy of a computer started over ([cause]) on connecting or in the middle of the event stream ([during]).
+     * Until 2.65.0 one in the stream left the Bots list empty until the app reconnected (#1391).
+     */
+    data class MirrorStartedOver(val cause: MirrorReset, val during: MirrorResetMoment) : AnalyticsEvent("mirror_started_over") {
+        override val properties get() = mapOf("cause" to cause.json, "during" to during.json)
+    }
+    /**
+     * A roster read the fixed 20 s limit before 2.65.0 failed (#967): one that [RosterReadOutcome.Finished] after
+     * [seconds] anyway, or one the computer [RosterReadOutcome.Stalled] on.
+     */
+    data class RosterReadSlow(val outcome: RosterReadOutcome, val seconds: Long) : AnalyticsEvent("roster_read_slow") {
+        override val properties get() = mapOf("outcome" to outcome.json, "seconds" to JsonPrimitive(seconds))
+
+        companion object {
+            /** The event for a roster read that took [elapsedMs] and ended in [error] (null: it finished), if it's one. */
+            fun of(error: Throwable?, elapsedMs: Long): RosterReadSlow? = when {
+                error is IOException && error.cause is TimeoutCancellationException -> RosterReadSlow(RosterReadOutcome.Stalled, elapsedMs / 1_000)
+                error == null && elapsedMs >= 20_000 -> RosterReadSlow(RosterReadOutcome.Finished, elapsedMs / 1_000)
+                else -> null
+            }
+        }
+    }
     /** A computer turned this app's channel version away (iOS `channelVersionRefused`): which side has to update. */
     data class ChannelVersionRefused(val needs: UpdateSide) : AnalyticsEvent("channel_version_refused") {
         override val properties get() = mapOf("needs" to needs.json)
@@ -65,6 +95,8 @@ internal sealed class AnalyticsEvent(val name: String) {
                 if (refusal.mismatch(BuildConfig.VERSION_NAME) is VersionMismatch.UpdateHost) UpdateSide.Host else UpdateSide.App)
         }
     }
+    /** A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (#802), once per wait. */
+    data object CloudUpdateStalled : AnalyticsEvent("cloud_update_stalled")
     data object AddToAccountAsked : AnalyticsEvent("add_to_account_asked")
     data object AddToAccountCompleted : AnalyticsEvent("add_to_account_completed")
     data class AddToAccountFailed(val reason: AddToAccountFailure) : AnalyticsEvent("add_to_account_failed") {
@@ -115,8 +147,16 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SetupTerminalFailed(val reason: com.codync.android.core.SetupTerminalFailure) : AnalyticsEvent("setup_terminal_failed") {
         override val properties get() = mapOf("reason" to JsonPrimitive(reason.wire))
     }
-    data class PairingFailed(val reason: PairingFailure) : AnalyticsEvent("pairing_failed") {
-        override val properties get() = mapOf("reason" to reason.json)
+    /** [cause] only with [PairingFailure.Other]. */
+    data class PairingFailed(val reason: PairingFailure, val cause: PairingCause? = null) : AnalyticsEvent("pairing_failed") {
+        override val properties get() = mapOf("reason" to reason.json) + listOfNotNull(cause?.let { "cause" to it.json })
+
+        companion object {
+            fun of(error: Throwable): PairingFailed {
+                val reason = PairingFailure.of(error)
+                return PairingFailed(reason, if (reason == PairingFailure.Other) PairingCause.of(error) else null)
+            }
+        }
     }
     /** Sends the computer's analytics key (`Analytics.computerTag`), never its id. */
     data class ComputerPaired(val via: PairedVia, val computerId: String) : AnalyticsEvent("computer_paired") {
@@ -153,7 +193,12 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     /** The What's new window is on screen after an update (iOS `whatsNewShown`). */
     data object WhatsNewShown : AnalyticsEvent("whats_new_shown")
+    data object SettingsUndoPreserved : AnalyticsEvent("settings_undo_preserved")
     data class LinkOpened(val link: OutboundLink) : AnalyticsEvent("link_opened") {
+        override val properties get() = mapOf("link" to link.json)
+    }
+    /** No app on the phone opened a link (no browser or mail app). */
+    data class LinkOpenFailed(val link: OutboundLink) : AnalyticsEvent("link_open_failed") {
         override val properties get() = mapOf("link" to link.json)
     }
     data class VoiceCallStarted(val engine: VoiceEngineKind) : AnalyticsEvent("voice_call_started") {
@@ -219,8 +264,19 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() =
             mapOf("outcome" to JsonPrimitive(if (failure == null) "played" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
     }
+    /** A dictation the message box showed is over: how, in which phase, and who transcribed it, null on device (iOS `dictationEnded`). */
+    data class DictationEnded(val outcome: DictationOutcome, val during: DictationPhase, val provider: VoiceProvider?) : AnalyticsEvent("dictation_ended") {
+        override val properties get() = mapOf("outcome" to outcome.json, "during" to during.json, "engine" to JsonPrimitive(provider?.id ?: "on_device"))
+    }
     /**
-     * Dictation's microphone took [delayMs] to deliver its first sound while the pill already ran: what was said meanwhile
+     * A press on the message box's Call button that began before Call was there, or just after it took [replaced]'s place: it
+     * started no call (iOS `callPressIgnored`).
+     */
+    data class CallPressIgnored(val replaced: CallReplaced) : AnalyticsEvent("call_press_ignored") {
+        override val properties get() = mapOf("replaced" to replaced.json)
+    }
+    /**
+     * Dictation's microphone took [delayMs] to deliver its first sound while the bar already ran: what was said meanwhile
      * was lost (iOS `dictationSoundLate`).
      */
     data class DictationSoundLate(val delayMs: Long) : AnalyticsEvent("dictation_sound_late") {
@@ -243,6 +299,23 @@ internal sealed class AnalyticsEvent(val name: String) {
         AnalyticsEvent("composer_files_pasted") {
         override val properties get() = mapOf("from" to from.json, "files" to JsonPrimitive(files),
             "outcome" to JsonPrimitive(if (failure == null) "attached" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
+    }
+    /** The message box's camera card opened, + → Camera (iOS `composerCameraOpened`). */
+    data object ComposerCameraOpened : AnalyticsEvent("composer_camera_opened")
+    /**
+     * The message box over an artifact opened out of its button, or folded back into it: what did that, and whether it held
+     * an unsent message then, never its words (iOS `artifactBoxToggled`).
+     */
+    data class ArtifactBoxToggled(val open: Boolean, val by: ArtifactBoxToggle, val draft: Boolean) : AnalyticsEvent("artifact_box_toggled") {
+        override val properties get() = mapOf("open" to JsonPrimitive(open), "by" to by.json, "draft" to JsonPrimitive(draft))
+    }
+    /**
+     * The camera card closed: a photo attached, cancelled, or why it took none (access off, no camera, a failure's category),
+     * with the lens it was on; never the photo (iOS `composerCameraClosed`).
+     */
+    data class ComposerCameraClosed(val ending: CameraEnding, val lens: CameraLens) : AnalyticsEvent("composer_camera_closed") {
+        override val properties get() = mapOf("outcome" to ending.outcome.json, "lens" to lens.json) +
+            listOfNotNull(ending.failure?.let { "error" to it.json })
     }
     /** A message box's saved draft came back without [files] of its files: their copies were gone (iOS `draftFilesRestoreFailed`). */
     data class DraftFilesRestoreFailed(val files: Int) : AnalyticsEvent("draft_files_restore_failed") {
@@ -293,6 +366,17 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object CommandBubbleUnresolved : AnalyticsEvent("command_bubble_unresolved") {
         override val properties get() = mapOf("where" to JsonPrimitive("chat"))
     }
+    /** A picture in a chat took another place than was kept for it, so the rows around it moved: nothing had said its size
+     *  (`unknown`: an older computer's message, the first time this phone shows it), or what had was [wrong]. Once a picture
+     *  (iOS `chatPictureMoved`). */
+    data class ChatPictureMoved(val wrong: Boolean) : AnalyticsEvent("chat_picture_moved") {
+        override val properties get() = mapOf("size" to JsonPrimitive(if (wrong) "wrong" else "unknown"))
+    }
+    /** Scrolling a chat stuttered: its frames came late for more of the time than the eye forgives. Once per opened chat, with
+     *  whether its bot worked meanwhile (iOS `chatScrollStuttered`). */
+    data class ChatScrollStuttered(val stutter: ScrollStutter, val working: Boolean) : AnalyticsEvent("chat_scroll_stuttered") {
+        override val properties get() = mapOf("late" to JsonPrimitive(stutter.wire), "working" to JsonPrimitive(working))
+    }
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))
@@ -313,9 +397,15 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class QuoteOpened(val found: Boolean) : AnalyticsEvent("quote_opened") {
         override val properties get() = mapOf("found" to JsonPrimitive(found))
     }
-    /** A tap on a request's row: the conversation between the two bots, [found] false while this phone doesn't have it. */
-    data class ConversationOpened(val found: Boolean) : AnalyticsEvent("conversation_opened") {
-        override val properties get() = mapOf("found" to JsonPrimitive(found))
+    /** A tap on a conversation's capsule: [found] false when it has no page here to open. [concluded]: that round had
+     *  brought a conclusion or an outcome (which shows in place when not [found]). */
+    data class ConversationOpened(val found: Boolean, val concluded: Boolean) : AnalyticsEvent("conversation_opened") {
+        override val properties get() = mapOf("found" to JsonPrimitive(found), "concluded" to JsonPrimitive(concluded))
+    }
+    /** The line that stands for talks which brought nothing, for the records a round began with or for the steps that led
+     *  to an answer was opened; [count]: how many it stands for (iOS `conversationUnfolded`). */
+    data class ConversationUnfolded(val what: FoldedRows, val count: Int) : AnalyticsEvent("conversation_unfolded") {
+        override val properties get() = mapOf("what" to what.json, "count" to JsonPrimitive(count))
     }
     /** A member's line about a task it started in a group was tapped: whether its thread was still there to open (iOS `groupTaskOpened`). */
     data class GroupTaskOpened(val found: Boolean) : AnalyticsEvent("group_task_opened") {
@@ -323,6 +413,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     /** A routine's line in the chat was tapped; [count]: how many runs it stands for (iOS `routineNoticeOpened`). */
     data class RoutineNoticeOpened(val count: Int) : AnalyticsEvent("routine_notice_opened") {
+        override val properties get() = mapOf("count" to JsonPrimitive(count))
+    }
+    /** The line answered requests fold to was opened: how many it stands for (iOS `requestsOpened`). */
+    data class RequestsOpened(val count: Int) : AnalyticsEvent("requests_opened") {
         override val properties get() = mapOf("count" to JsonPrimitive(count))
     }
     /** Settings › Chat › Show routine runs was switched on this device (iOS `routineRunsShown`). */
@@ -333,6 +427,14 @@ internal sealed class AnalyticsEvent(val name: String) {
      *  dragged, or with TalkBack. */
     data class FallbackReordered(val via: ReorderVia) : AnalyticsEvent("fallback_reordered") {
         override val properties get() = mapOf("via" to via.json)
+    }
+    /** A fallback was removed at the bottom of its model panel (iOS `fallbackRemoved`); [left]: how many the list still has. */
+    data class FallbackRemoved(val left: Int) : AnalyticsEvent("fallback_removed") {
+        override val properties get() = mapOf("left" to JsonPrimitive(left))
+    }
+    /** An agent's row in a bot's settings was tapped, which opens its model panel (iOS `agentPanelOpened`): which agent it was. */
+    data class AgentPanelOpened(val place: AgentPanelPlace) : AnalyticsEvent("agent_panel_opened") {
+        override val properties get() = mapOf("place" to place.json)
     }
     /** A row of a task that needs the user was opened (iOS `needsYouOpened`): its thread, or the chat at its card,
      *  found or not. */
@@ -363,8 +465,14 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
+/** Whose agent `agent_panel_opened` is for: the bot's own, one of its fallbacks, its threads' (or one of theirs), or dreaming's. */
+internal enum class AgentPanelPlace(override val wire: String) : CatalogValue {
+    Agent("agent"), Fallback("fallback"), Threads("threads"), ThreadFallback("thread_fallback"), Dreaming("dreaming")
+}
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
 internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply"), Question("question") }
+/** [AnalyticsEvent.ConversationUnfolded]'s `what`. */
+internal enum class FoldedRows(override val wire: String) : CatalogValue { Talks("talks"), Records("records"), Steps("steps") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 
 /** [AnalyticsEvent.PlanUnavailable]'s `at`: the + menu's Plan, or `/plan` picked from the list or sent bare. */
@@ -410,6 +518,15 @@ internal enum class SignInProvider(override val wire: String) : CatalogValue { A
 /** Which side a version refusal asks to update (`channel_version_refused`'s `needs`). */
 internal enum class UpdateSide(override val wire: String) : CatalogValue { Host("host"), App("app") }
 
+/** Why the phone's copy of a computer started over (`mirror_started_over`'s `cause`): another host database, or its revision went back. */
+internal enum class MirrorReset(override val wire: String) : CatalogValue { OtherHost("other_host"), HostRewound("host_rewound") }
+
+/** When it did (`mirror_started_over`'s `during`): on the link's hello, or in the event stream. */
+internal enum class MirrorResetMoment(override val wire: String) : CatalogValue { Connect("connect"), Stream("stream") }
+
+/** How a slow roster read ended (`roster_read_slow`'s `outcome`): it finished, or the computer stopped sending. */
+internal enum class RosterReadOutcome(override val wire: String) : CatalogValue { Finished("finished"), Stalled("stalled") }
+
 internal enum class MovedKeys(override val wire: String) : CatalogValue { Moved("moved"), Rescan("rescan") }
 
 /** Why Google Play's in-app review failed, from its `ReviewErrorCode`. */
@@ -428,6 +545,24 @@ internal enum class ReviewFailure(override val wire: String) : CatalogValue {
 
 internal enum class SignInFailure(override val wire: String) : CatalogValue {
     Cancelled("cancelled"), Timeout("timeout"), Verification("verification"), Error("error")
+}
+
+/** What a sign-in that ended in [SignInFailure.Error] ran into, the same on every client (iOS `SignInCause`). */
+internal enum class SignInCause(override val wire: String) : CatalogValue {
+    NotConfigured("not_configured"), NotReady("not_ready"), Network("network"), Refused("refused"), Provider("provider"), Other("other");
+
+    companion object {
+        /**
+         * A Clerk failure: [provider] when the provider's page sent a refusal back on the redirect, [answered] when Clerk
+         * itself replied with an error; a network failure anywhere in [cause]'s chain otherwise.
+         */
+        fun of(cause: Throwable?, provider: Boolean, answered: Boolean): SignInCause = when {
+            provider -> Provider
+            cause != null && generateSequence(cause) { it.cause }.any { it is IOException } -> Network
+            answered -> Refused
+            else -> Other
+        }
+    }
 }
 
 /** [Saved]; [Refused]: the cloud or the provider turned the key down (what to fix was shown); [Failed]: anything else. */
@@ -502,6 +637,7 @@ internal enum class PairingFailure(override val wire: String) : CatalogValue {
 
     companion object {
         fun of(error: Throwable): PairingFailure = when {
+            error is PairingStop -> Other
             error is PairingProblem -> when (error.kind) {
                 PairingProblem.Kind.NotPairingLink -> NotPairingLink
                 PairingProblem.Kind.OutdatedHost -> OutdatedHost
@@ -525,6 +661,25 @@ internal enum class PairingFailure(override val wire: String) : CatalogValue {
         }
     }
 }
+
+/** What a pairing that failed as [PairingFailure.Other] ran into, the same on both phones (iOS `PairingCause`). */
+internal enum class PairingCause(override val wire: String) : CatalogValue {
+    NoCertificate("no_certificate"), NoDirectAddress("no_direct_address"), ShortCodeNeedsAccount("short_code_needs_account"),
+    Cloud("cloud"), Host("host"), Decode("decode"), Other("other");
+
+    companion object {
+        fun of(error: Throwable): PairingCause = when (error) {
+            is PairingStop -> error.why
+            is CloudError -> Cloud
+            is HostError -> Host
+            is kotlinx.serialization.SerializationException -> Decode
+            else -> Other
+        }
+    }
+}
+
+/** A pairing this phone stops before it reaches the computer, and why. */
+internal class PairingStop(val why: PairingCause, message: String) : IOException(message)
 
 /** A deadline or a socket timeout anywhere in the chain. */
 internal val Throwable.isTimeout: Boolean
@@ -550,7 +705,7 @@ internal enum class PhoneSetting(override val wire: String) : CatalogValue { Pus
 /** What an outbound link leads to (`install_command`: an install command copied; `install_link`: the website link copied). */
 internal enum class OutboundLink(override val wire: String) : CatalogValue {
     Github("github"), Issues("issues"), AppStore("app_store"), Demo("demo"), Tailscale("tailscale"), Privacy("privacy"), InstallCommand("install_command"),
-    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"), PullRequest("pull_request"), Markdown("markdown"),
+    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"), PullRequest("pull_request"), Markdown("markdown"), BareUrl("bare_url"),
 }
 
 internal enum class LayoutList(override val wire: String) : CatalogValue { Bots("bots"), Threads("threads") }
@@ -562,10 +717,31 @@ internal enum class LayoutOption(override val wire: String) : CatalogValue {
 internal enum class PreviewError(override val wire: String) : CatalogValue { Load("load"), Content("content") }
 
 internal enum class DevServerUse(override val wire: String) : CatalogValue { Open("open"), Copy("copy") }
+/** [Discarded]: its X. [Paused]: Android's recognizer heard the end of a sentence. [Interrupted]: another chat, a call or the camera. */
+internal enum class DictationOutcome(override val wire: String) : CatalogValue {
+    Stopped("stopped"), Sent("sent"), Discarded("discarded"), Paused("paused"), Interrupted("interrupted"), Failed("failed"),
+}
+/** The button Call took the place of, in the message box. */
+internal enum class CallReplaced(override val wire: String) : CatalogValue { Interrupt("interrupt"), Stop("stop"), Send("send") }
+internal enum class DictationPhase(override val wire: String) : CatalogValue { Listening("listening"), Transcribing("transcribing") }
 internal enum class VoiceNoteFailure(override val wire: String) : CatalogValue { Load("load"), Playback("playback") }
 
 internal enum class PasteFrom(override val wire: String) : CatalogValue { Field("field"), Menu("menu") }
+/** What opened the message box over an artifact (its button, or a draft left in it) or folded it away (the box's own button, Back, or a message sent). */
+internal enum class ArtifactBoxToggle(override val wire: String) : CatalogValue { Button("button"), Draft("draft"), Back("back"), Sent("sent") }
 internal enum class PasteFailure(override val wire: String) : CatalogValue { Unreadable("unreadable") }
+
+/** How a visit to the composer's camera card ended (`composer_camera_closed`'s `outcome`). */
+internal enum class CameraOutcome(override val wire: String) : CatalogValue {
+    Attached("attached"), Cancelled("cancelled"), Denied("denied"), Unavailable("unavailable"), Failed("failed")
+}
+/** The camera card's lens (`composer_camera_closed`'s `lens`). */
+internal enum class CameraLens(override val wire: String) : CatalogValue { Back("back"), Front("front") }
+/**
+ * Why the camera card gave no photo (`composer_camera_closed`'s `error`): the camera wouldn't start, the shot failed, it
+ * couldn't become a JPEG, or it is past the attachment limit.
+ */
+internal enum class CameraFailure(override val wire: String) : CatalogValue { Start("start"), Capture("capture"), Encode("encode"), TooLarge("too_large") }
 
 internal enum class ShareOutcome(override val wire: String) : CatalogValue { Sent("sent"), Queued("queued"), Failed("failed") }
 
@@ -623,7 +799,7 @@ internal enum class ConnectFailure(override val wire: String) : CatalogValue { I
 
 /** `screen_viewed` values (the catalog's *Screens* table, iOS/Android column). */
 internal enum class AnalyticsScreen(override val wire: String) : CatalogValue {
-    Bots("bots"), State("state"), Chat("chat"), Trace("trace"), BotDetails("bot_details"), Memory("memory"),
+    Bots("bots"), State("state"), Chat("chat"), BotDetails("bot_details"), Memory("memory"),
     Routines("routines"), Marketplace("marketplace"), Settings("settings"), Computers("computers"), Usage("usage"),
     Account("account"), Pairing("pairing"), VoiceSettings("voice_settings"), RemoteScreen("remote_screen"),
     Library("library"), Artifact("artifact"), Network("network"), BotComputer("bot_computer"), Thread("thread"), AllWork("all_work"), ThreadUsage("thread_usage"),

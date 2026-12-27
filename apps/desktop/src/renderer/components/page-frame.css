@@ -1,0 +1,93 @@
+/* The page frame's chrome and edges (PageFrame.tsx). The edge itself is `.scroll-edge` / `.scroll-edges` in
+   controls.css; here is where each one sits. */
+:root {
+  /* The message box's height until a frame has measured its own. */
+  --composer-height: 70px;
+}
+
+/* Grok's desktop chat: no title bar. The chat blurs and fades as it scrolls up, with the bot in
+   a floating solid pill and the actions as frosted buttons on the right. */
+.top-chrome {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  padding: var(--space-10) var(--space-16) var(--space-14);
+  display: grid;
+  /* As wide as the frame, whatever a header holds: a long name is cut, never the buttons after it. */
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  pointer-events: none;
+  -webkit-app-region: drag;
+}
+.top-chrome > * {
+  grid-area: 1 / 1;
+}
+.top-chrome-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--space-8);
+}
+.top-chrome-row > *,
+.title-pill {
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+/* The chat's top edge (`.scroll-edge`): messages fade out as they scroll under the title pill. Placed in grid area 1/1
+   its box would start inside the chrome's padding and leave hard edges; auto placement makes it cover the whole
+   chrome, and it reaches 32px below it. */
+.top-fade {
+  grid-area: auto !important;
+  position: absolute;
+  inset: 0 0 -32px;
+  --edge-solid: var(--header-solid, 20%);
+}
+/* In the side panel the tabs above are the band that moves the window: a page's header there neither moves it nor
+   blocks a click. */
+.panel-pane .top-chrome {
+  -webkit-app-region: no-drag;
+}
+
+/* The floating composer: messages pass underneath it through a material/gradient fade. */
+.composer-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  flex: none;
+}
+/* Its edge (`.scroll-edge`) reaches 32px above the composer. */
+.composer-fade {
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  top: -32px;
+  bottom: 0;
+}
+/* Over content that shows whole around the box: a click beside it is the content's. */
+.composer-dock.clear {
+  pointer-events: none;
+}
+.composer-dock.clear > * {
+  pointer-events: auto;
+}
+
+/* The list's top edge (`.scroll-edge`): one box from the window's top to 42px below the header (54px tall, as .roster's
+   padding), so nothing changes where the header ends. It sits beside the header, not in it, so it isn't a window drag
+   area over the list's first row; it comes in as the roster scrolls under the header and at rest stays off the first row. */
+.sidebar-edge {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  height: 96px;
+  --edge-fill: var(--surface);
+  --edge-solid: 38px;
+  opacity: 0;
+  animation: edge-shown linear both;
+  animation-timeline: --roster;
+  animation-range: 0 24px;
+}

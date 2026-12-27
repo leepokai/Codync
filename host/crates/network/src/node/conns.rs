@@ -11,7 +11,7 @@ use iroh::{Endpoint, EndpointAddr, EndpointId};
 use std::sync::Arc;
 use std::time::Duration;
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Long enough for the other computer to knock on its agent's harness.
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -82,14 +82,17 @@ impl Inner {
         locked(&self.conns).get(&id).filter(|c| c.close_reason().is_none()).cloned()
     }
 
-    fn forget(&self, conn: &Connection) {
+    pub(super) fn forget(&self, conn: &Connection) {
         let id = conn.remote_id();
         let mut conns = locked(&self.conns);
         if conns.get(&id).is_some_and(|c| c.stable_id() == conn.stable_id()) {
             conns.remove(&id);
         }
         drop(conns);
-        conn.close(0u32.into(), b"stale");
+        // Calls still running on it keep it until they end: it goes when its last stream does.
+        if !locked(&self.live_calls).contains_key(&conn.stable_id()) {
+            conn.close(0u32.into(), b"stale");
+        }
     }
 
     /// Closes every kept connection: the next call to each computer opens a new one.
@@ -100,7 +103,7 @@ impl Inner {
     }
 
     /// Opens a connection to `id`, one at a time per computer so two calls don't open two.
-    async fn connect(self: &Arc<Self>, id: EndpointId) -> Result<Connection> {
+    pub(super) async fn connect(self: &Arc<Self>, id: EndpointId) -> Result<Connection> {
         let dialing = locked(&self.dialing).entry(id).or_default().clone();
         let _one = dialing.lock().await;
         if let Some(conn) = self.open(id) {

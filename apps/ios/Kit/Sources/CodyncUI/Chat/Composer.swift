@@ -18,8 +18,8 @@ struct Composer: View {
     var onCall: (() -> Void)?
     /// Interrupts the bot while it is speaking in a voice call.
     var onInterrupt: (() -> Void)?
-    /// An artifact's viewer: every message is about the artifact (a reply to its card), from a draft of its own.
-    var artifact: Artifact?
+    /// Over an artifact's page: every message is about the artifact, and the box folds into a button.
+    var about: ArtifactBox?
     /// Under a task's thread: Stop while it runs, which asks before it stops the thread.
     var stopThread: (() -> Void)?
     /// A new thread's box: its own draft, what it runs on in the row, and its send.
@@ -42,14 +42,19 @@ struct Composer: View {
     @State private var pickingFiles = false
     @State private var pickingPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
+    /// The camera card (+ → Camera) in the field's place.
+    @State private var camera = false
     @FocusState private var focused: Bool
     @State private var dictation = Dictation()
+    @State private var calls = CallGuard()
     /// A new thread's send while it is on its way, cancelled when the box goes.
     @State private var starting: Task<Void, Never>?
     /// Why a Plan item just chosen opens no plan thread here (the bot's `planUnavailable`), shown as a notice.
     @State private var planHeldBack: String?
+    @Namespace private var ownGlass
 
-    private var bot: Bot? { model.bots[botId] }
+    private var bot: Bot? { model.bot(botId) }
+    private var artifact: Artifact? { about?.artifact }
     private var draftKey: String { start?.draftKey ?? thread?.draftKey ?? artifact.map(BotStore.artifactDraftKey) ?? botId }
     /// Files going out with the next message, kept with the draft.
     private var files: [OutgoingFile] { model.composerFiles(for: draftKey) }
@@ -60,18 +65,26 @@ struct Composer: View {
 
     private var isEmpty: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty }
 
+    /// The words still being said or transcribed go too, whatever the box holds already.
     private var canSend: Bool {
-        if let start { return start.ready && !isEmpty && starting == nil && model.connection == .online }
-        // A thread's message has no mailbox to wait in.
-        if thread != nil { return !isEmpty && !model.isOffline }
-        // Offline computers still take text: the relay holds it for them, or with no relay this phone does.
-        return !isEmpty && (model.connection == .online || ((model.canQueue || model.holdsOnPhone) && files.isEmpty))
+        let wordsToCome = dictation.phase == .listening || dictation.phase == .transcribing
+        return takesMessages && (!isEmpty || wordsToCome)
     }
 
-    /// A bot's own chat (not a group's, a thread's or an artifact's) on a computer that opens plan threads.
-    private var opensPlans: Bool {
-        thread == nil && start == nil && artifact == nil && bot?.isGroup == false && model.startsPlans
+    /// The computer, or what holds messages for it, takes one now.
+    private var takesMessages: Bool {
+        if let start { return start.ready && starting == nil && model.connection == .online }
+        // A thread's message has no mailbox to wait in.
+        if thread != nil { return !model.isOffline }
+        // Offline computers still take text: the relay holds it for them, or with no relay this phone does.
+        return model.connection == .online || ((model.canQueue || model.holdsOnPhone) && files.isEmpty)
     }
+
+    /// A bot's or a group's own chat, the only one with calls: not a thread's box, a new thread's or an artifact's.
+    private var isChat: Bool { thread == nil && start == nil && artifact == nil }
+
+    /// A bot's own chat (not a group's, a thread's or an artifact's) on a computer that opens plan threads.
+    private var opensPlans: Bool { isChat && bot?.isGroup == false && model.startsPlans }
 
     /// A thread takes files only where its host says so (`talkFiles`).
     private var canAttach: Bool {
@@ -90,11 +103,15 @@ struct Composer: View {
         let name = bot?.name ?? ""
         if start != nil { return L10n.tr("What should it work on?") }
         if thread != nil { return L10n.tr("Message this thread") }
-        if let artifact { return L10n.tr("Message about “{title}”").replacingOccurrences(of: "{title}", with: artifact.title) }
+        if let artifact { return Self.placeholder(about: artifact) }
         if replyingTo != nil { return L10n.tr("Reply…") }
-        if bot?.isGroup == true { return L10n.tr("Ask everyone · @ to ask one bot") }
+        if bot?.isGroup == true { return L10n.tr("Message · @ to pick") }
         let key = working ? "Queue a message for {name}" : "Ask {name}"
         return L10n.tr(key).replacingOccurrences(of: "{name}", with: name)
+    }
+
+    static func placeholder(about artifact: Artifact) -> String {
+        L10n.tr("Message about “{title}”").replacingOccurrences(of: "{title}", with: artifact.title)
     }
 
     /// The group's bots whose name holds the `@partial` at the end of the draft.
@@ -123,30 +140,42 @@ struct Composer: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.s6) {
             if !queued.isEmpty {
                 QueuedMessages(entries: queued)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Space.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !commands.isEmpty {
                 CommandList(commands: commands, agentName: model.backendName, agentRegistry: model.agentRegistry, pick: run)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Space.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !suggestions.isEmpty {
                 MentionList(members: suggestions, pick: mention)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Space.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            field
+            if camera {
+                CameraCard(attach: { append([$0]) == 1 }, close: { showCamera(false) })
+                    .padding(.horizontal, Space.s16)
+                    .padding(.top, Space.s6)
+                    .padding(.bottom, Space.s16)
+                    .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
+            } else {
+                field.transition(.opacity)
+            }
         }
+        // Another chat's box never opens on this one's camera.
+        .onChange(of: draftKey) { if camera { camera = false } }
         .animation(Motion.layout, value: suggestions.map(\.id))
         .animation(Motion.layout, value: commands.map(\.id))
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: queued.isEmpty)
     }
 
     private var buttonSize: CGFloat { 34 }
+    /// How wide the call button is; the others are circles.
+    private var callWidth: CGFloat { buttonSize * 1.35 }
 
     private var field: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -158,8 +187,9 @@ struct Composer: View {
             }
             box
         }
-        .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: 24, style: .continuous)) }
+        .glass(in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+        .glassEffectID(about.map { _ in ArtifactBox.glassID }, in: about?.glass ?? ownGlass)
+        .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)) }
         // Lines, not the text: an animated transaction on every keystroke breaks IME composition.
         .animation(Motion.layout, value: draft.count(where: \.isNewline))
         .animation(Motion.layout, value: files.map(\.id))
@@ -180,16 +210,14 @@ struct Composer: View {
                 photoItems = []
                 Task { await addPhotos(items) }
             }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 16)
+        .padding(.horizontal, Space.s16)
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s16)
     }
 
-    private enum Trailing: Equatable {
-        case interrupt, stop, call, send
-    }
-
-    private var trailing: Trailing {
+    private var trailing: ComposerButton {
+        // Beside the dictation bar it sends, and never stops the bot.
+        if dictation.busy { return .send }
         if onInterrupt != nil, draft.isEmpty, files.isEmpty { return .interrupt }
         if working, draft.isEmpty, files.isEmpty { return .stop }
         if onCall != nil, draft.isEmpty, files.isEmpty { return .call }
@@ -208,12 +236,12 @@ struct Composer: View {
         case .send: ("arrow.up", "Send", 14)
         }
         let fill: Color = switch state {
-        case .interrupt: Palette.danger
+        case .interrupt: Palette.dangerFill
         case .send: canSend ? Palette.accentFill : Palette.accentDim
         case .stop, .call: Palette.accentFill
         }
         let ink: Color = switch state {
-        case .interrupt: .white
+        case .interrupt: Palette.onDanger
         case .send: canSend ? Palette.onAccent : Palette.tertiary
         case .stop, .call: Palette.onAccent
         }
@@ -222,6 +250,7 @@ struct Composer: View {
             case .interrupt: onInterrupt?()
             case .stop: if thread == nil { model.stop(botId) } else { stopThread?() }
             case .call:
+                guard calls.startsCall() else { return }
                 // The call takes the microphone.
                 dictation.stop()
                 onCall?()
@@ -232,100 +261,112 @@ struct Composer: View {
                 .font(.system(size: size, weight: .bold))
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(ink)
-                .frame(width: state == .call ? buttonSize * 1.35 : buttonSize, height: buttonSize)
+                .frame(width: state == .call ? callWidth : buttonSize, height: buttonSize)
                 .background(fill, in: Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(PressScale())
+        .guarded(by: calls)
+        .onChange(of: state, initial: true) { calls.shows(state) }
         .disabled(!enabled)
         .keyboardShortcut(state == .send ? KeyboardShortcut(.return, modifiers: .command) : nil)
-        .accessibilityLabel(label)
-        .help(label)
+        .accessibilityLabel(L10n.tr(label))
+        .help(L10n.tr(label))
         .animation(Motion.reduced(Motion.morph, reduceMotion), value: state)
         .animation(Motion.reduced(Motion.morph, reduceMotion), value: canSend)
     }
 
-    /// Dictation, beside send / call (Grok Bot's): a light circle with its engine menu; while it
-    /// listens or transcribes, the recording pill.
+    /// Dictation, beside send / call (Grok Bot's): a light circle with its engine menu.
     private var micButton: some View {
-        Group {
-            if dictation.busy {
-                RecordingPill(dictation: dictation, height: buttonSize)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .trailing)))
-            } else {
-                HStack(spacing: 0) {
-                    Button {
-                        Task {
-                            await dictation.start(after: draft, model: model) { change in draft = change(draft) }
-                        }
-                    } label: {
-                        Image(systemName: "mic")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Palette.secondary)
-                            .frame(width: buttonSize, height: buttonSize)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(PressScale())
-                    .accessibilityLabel("Dictate")
-                    .help("Dictate")
-                    DictationEngineMenu(height: buttonSize)
+        HStack(spacing: 0) {
+            Button {
+                Task {
+                    await dictation.start(after: draft, model: model) { change in draft = change(draft) }
                 }
-                // The mic and its engine menu share one light capsule.
-                .background(Palette.bubbleAgent, in: Capsule())
-                .transition(.opacity)
+            } label: {
+                Image(systemName: "mic")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(width: buttonSize, height: buttonSize)
+                    .contentShape(Circle())
             }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(L10n.tr("Dictate"))
+            .help(L10n.tr("Dictate"))
+            DictationEngineMenu(height: buttonSize)
         }
-        .animation(Motion.reduced(Motion.morph, reduceMotion), value: dictation.busy)
-        .codyncSheet(isPresented: $dictation.needsKey) { VoiceChatSettingsView() }
-        .notice("Couldn't dictate", isPresented: Binding(get: { dictation.failure != nil }, set: { if !$0 { dictation.failure = nil } }),
-                      message: dictation.failure)
-        .notice("Plan", isPresented: Binding(get: { planHeldBack != nil }, set: { if !$0 { planHeldBack = nil } }),
-                message: planHeldBack)
+        // The mic and its engine menu share one light capsule.
+        .background(Palette.bubbleAgent, in: Capsule())
     }
 
+    /// The box is only the dictation bar until there are words to show above it. The field stays, unseen: what a keyboard
+    /// types goes in, and it keeps the focus. Its change animates everything the box moves, not only what's in it: the box
+    /// grows from its end, so its row would jump up with it and slide back down.
+    @State private var isBarAlone = false
+
     /// Two layers, as on the desktop: the field on top; under it the + for files, what the bot runs on, the mic and
-    /// send / stop / call.
+    /// send / stop / call, or while it dictates the dictation bar and send.
     private var box: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            TextField(placeholder, text: $input.text, selection: $input.selection, axis: .vertical)
-                .lineLimit(1...8)
-                .font(.body)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
-                .pastesImages(pasteTarget)
-                // Each command it names stands on a capsule where it acts (a skill anywhere).
-                .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
-                // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
-                .onSubmit(newline)
-                .padding(.horizontal, 10)
-                .padding(.top, 8)
-            HStack(spacing: 8) {
-                if canAttach { addButton }
-                Spacer(minLength: 0)
-                // A bot's own chat: a group's bots each run on their own; a thread, on its task's agent, fixed.
-                if let start { start.controls }
-                if thread == nil, start == nil, let bot, !bot.isGroup { ModelChip(bot: bot) }
-                if let bot, let threadTask { ThreadComposerChips(bot: bot, task: threadTask) }
-                if thread == nil, start == nil { micButton.layoutPriority(1) }
+        VStack(alignment: .leading, spacing: isBarAlone ? 0 : Space.s4) {
+            HStack(alignment: .top, spacing: 0) {
+                // Over an artifact's page the system's faint placeholder doesn't read.
+                TextField(placeholder, text: $input.text, selection: $input.selection,
+                          prompt: about.map { _ in Text(placeholder).foregroundStyle(Palette.secondary) }, axis: .vertical)
+                    .lineLimit(1...8)
+                    .font(.body)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
+                    .pastesImages(pasteTarget)
+                    // Each command it names stands on a capsule where it acts (a skill anywhere).
+                    .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
+                    // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
+                    .onSubmit(newline)
+                    .padding(.horizontal, Space.s10)
+                    .padding(.top, Space.s8)
+                if let about { foldButton(about) }
+            }
+            .frame(height: isBarAlone ? 0 : nil, alignment: .top)
+            .opacity(isBarAlone ? 0 : 1)
+            .accessibilityHidden(isBarAlone)
+            HStack(spacing: Space.s8) {
+                if dictation.busy {
+                    DictationBar(dictation: dictation, height: buttonSize).transition(.opacity)
+                } else {
+                    controls.transition(.opacity)
+                }
                 if starting != nil {
                     Spinner().frame(width: buttonSize, height: buttonSize)
                 } else {
                     trailingButton
+                        // Whichever shows, the call button's room is kept, so what lies beside it never moves under a finger.
+                        .frame(minWidth: isChat && !dictation.busy ? callWidth : nil, alignment: .trailing)
                         .layoutPriority(1)
                         .animation(Motion.layout, value: isEmpty)
                 }
             }
         }
-        .padding(8)
+        .padding(Space.s8)
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: dictation.phase)
+        .onChange(of: dictation.busy && draft.isEmpty) { _, alone in
+            withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { isBarAlone = alone }
+        }
+        .codyncSheet(isPresented: $dictation.needsKey) { VoiceChatSettingsView() }
+        .notice("Couldn't dictate", isPresented: Binding(get: { dictation.failure != nil }, set: { if !$0 { dictation.failure = nil } }),
+                message: dictation.failure)
+        .notice("Plan", isPresented: Binding(get: { planHeldBack != nil }, set: { if !$0 { planHeldBack = nil } }),
+                message: planHeldBack)
         .onChange(of: draftKey, initial: true) {
             dictation.stop()
             draft = model.composerDraft(for: draftKey)
         }
         .onChange(of: input.text) { old, new in
-            guard let place = input.edited(from: old, commands: capsuleCommands) else { return }
-            Analytics.shared.capture(.skillChipRemoved(place, old.count - new.count > 1 ? .several : .one))
+            let place = input.edited(from: old, commands: capsuleCommands)
+            // Saved in the same step, as the box is now. Saved as `new`, a capsule's rest (`/pd`) came back into the box
+            // from the store, which took the empty box in turn, and so on until SwiftUI stopped them.
+            model.setComposerDraft(draft, for: draftKey)
+            if let place { capsuleTaken(place, deleted: old.count - new.count > 1 ? .several : .one, rest: new) }
         }
+        .onAppear { if about?.takesKeyboard == true { focused = true } }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
         .onChange(of: replyingTo?.id) { if replyingTo != nil { focused = true } }
@@ -333,11 +374,10 @@ struct Composer: View {
             dictation.stop()
             starting?.cancel()
         }
-        .onChange(of: draft) { _, value in model.setComposerDraft(value, for: draftKey) }
         // A queued message brought back here: its quote returns, and the box's outline flashes once.
         .onChange(of: model.lastRecall) { _, recall in
             guard let recall, recall.draftKey == draftKey else { return }
-            if let reply = recall.reply, thread == nil, start == nil, artifact == nil { replyingTo = reply }
+            if let reply = recall.reply, isChat { replyingTo = reply }
             focused = true
             recallFlash += 1
         }
@@ -349,24 +389,65 @@ struct Composer: View {
         }
     }
 
+    /// The row beside the button that ends it: the + for files, what the bot runs on, and the mic.
+    @ViewBuilder private var controls: some View {
+        if canAttach { addButton }
+        Spacer(minLength: 0)
+        // A bot's own chat: a group's bots each run on their own; a thread, on its task's agent, fixed.
+        if let start { start.controls }
+        if thread == nil, start == nil, let bot, !bot.isGroup { ModelChip(bot: bot) }
+        if let bot, let threadTask { ThreadComposerChips(bot: bot, task: threadTask) }
+        if thread == nil, start == nil { micButton.layoutPriority(1) }
+    }
+
+    /// Reports a capsule Backspace took out whole, once the update is over: `rest` is the box's text as the key alone left it.
+    private func capsuleTaken(_ place: AnalyticsEvent.ChipPlace, deleted: AnalyticsEvent.ChipDeletion, rest: String) {
+        let key = draftKey
+        Task {
+            let cameBack = [draft, model.composerDraft(for: key)].contains(rest)
+            Analytics.shared.capture(.skillChipRemoved(place, deleted, cameBack ? .cameBack : .gone))
+        }
+    }
+
+    /// Folds the box over an artifact's page away, once the words still on their way are in it.
+    private func foldButton(_ about: ArtifactBox) -> some View {
+        Button {
+            dictation.finishToFold {
+                // The store's copy follows the box a view update late, and the box is gone by then.
+                model.setComposerDraft(draft, for: draftKey)
+                about.fold(.button)
+            }
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Palette.secondary)
+                .frame(width: buttonSize, height: buttonSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(L10n.tr("Collapse"))
+        .help(L10n.tr("Collapse"))
+    }
+
     /// The quoted message, one line, with a way to drop the reply.
     private func quoteBar(_ target: ReplyQuote) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s4) {
             QuoteLine(text: target.text)
             Spacer(minLength: 0)
             IconButton("Cancel reply", systemImage: "xmark") { replyingTo = nil }
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 6)
-        .padding(.top, 6)
+        .padding(.leading, Space.s16)
+        .padding(.trailing, Space.s6)
+        .padding(.top, Space.s6)
     }
 
-    /// Photos, files or the clipboard, from a system menu; dropping files on the box works too. In a bot's own chat on a
+    /// The camera, photos, files or the clipboard, from a system menu; dropping files on the box works too. In a bot's own chat on a
     /// computer that has plan threads, then Plan, which fills in `/plan `; where the chat opens none (`planUnavailable`)
     /// it says so under its title, and says why when chosen (a system menu item can't be dimmed and still chosen).
     @ViewBuilder private var addButton: some View {
             DropdownMenu {
-                var items = [MenuItem("Photos", icon: "photo.on.rectangle") { pickingPhotos = true },
+                var items = [MenuItem("Camera", icon: "camera") { showCamera(true) },
+                             MenuItem("Photos", icon: "photo.on.rectangle") { pickingPhotos = true },
                              MenuItem("Files", icon: "folder") { pickingFiles = true }]
                 if UIPasteboard.general.hasImages || UIPasteboard.general.hasURLs {
                     items.append(MenuItem("Paste", icon: "doc.on.clipboard") {
@@ -384,7 +465,16 @@ struct Composer: View {
                 }
                 return items
             } label: { addLabel }
-                .accessibilityLabel("Add files")
+                .accessibilityLabel(L10n.tr("Add files"))
+    }
+
+    /// The camera card grows out of the + and shrinks back into it; the keyboard and dictation make way for it.
+    private func showCamera(_ shown: Bool) {
+        if shown {
+            focused = false
+            dictation.stop()
+        }
+        withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { camera = shown }
     }
 
     /// A light circle, as the mic's capsule.
@@ -399,7 +489,7 @@ struct Composer: View {
 
     private var fileChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s6) {
                 ForEach(files) { file in
                     ComposerAttachment(file: file) {
                         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
@@ -408,8 +498,8 @@ struct Composer: View {
                     }
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
+            .padding(.horizontal, Space.s10)
+            .padding(.top, Space.s8)
         }
     }
 
@@ -503,7 +593,7 @@ struct Composer: View {
 
     private func submit() {
         // Sent once the words still on their way are in the box, with what was typed.
-        if dictation.busy { return dictation.finish(then: submit) }
+        if dictation.busy { return dictation.finish(thenSend: submit) }
         // A start still waiting (key check, permission) never opens the microphone after the send.
         dictation.stop()
         if thread == nil, start == nil, files.isEmpty, let command = SlashCommands.builtIn(for: bot, draft: draft, plans: model.startsPlans) { return run(command) }
@@ -516,6 +606,8 @@ struct Composer: View {
                                           thread: thread) else { return }
             draft = ""
             replyingTo = nil
+            // The page has the screen again while the bot works on it.
+            about?.fold(.sent)
         }
     }
 

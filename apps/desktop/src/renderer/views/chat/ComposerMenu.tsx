@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
 import { BotAvatar } from '../../components/Avatar'
@@ -6,7 +7,7 @@ import { usePresence } from '../../components/Overlay'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import type { Caret } from './command-capsules'
-import type { SlashCommand } from './slash-commands'
+import { shownWords, type SlashCommand } from './slash-commands'
 
 interface ComposerMenuState<T> {
   shown: T[]
@@ -48,13 +49,14 @@ export function useComposerMenu<T>(draft: string, at: number, items: T[], pick: 
 }
 
 /**
- * A list over the transcript, above the box: each row's icon, name and what it is. `section` names the group a row
- * comes from, null for the list's own (`ownSection`); while any row comes from elsewhere, a heading starts each group.
+ * A list over the transcript, above the box: each row's icon, name and what it is, on one line, or whole where the app
+ * itself says it (`own`). `section` names the group a row comes from, null for the list's own (`ownSection`); while any
+ * row comes from elsewhere, a heading starts each group.
  */
 function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
   menu: ComposerMenuState<T>
   label: string
-  row: (item: T) => { key: string; icon: ReactNode; title: string; detail: string; unavailable?: boolean }
+  row: (item: T) => { key: string; icon: ReactNode; title: string; detail: string; own?: boolean; unavailable?: boolean }
   section?: (item: T) => string | null
   ownSection?: string
 }) {
@@ -75,14 +77,14 @@ function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
     <div className={`composer-menu ${shown ? 'shown' : ''}`} inert={!open}>
       <div className="menu-panel" role="listbox" aria-label={label}>
         {list.map((item, i) => {
-          const { key, icon, title, detail, unavailable } = row(item)
+          const { key, icon, title, detail, own = false, unavailable } = row(item)
           const group = groupOf(item)
           return (
             <Fragment key={key}>
               {grouped && (i === 0 || groupOf(list[i - 1]) !== group) ? (
                 <div className="menu-section" role="presentation"><Text size="footnote" tone="secondary" truncate>{group}</Text></div>
               ) : null}
-              <button
+              <Action
                 ref={(el) => { rows.current[i] = el }}
                 role="option"
                 aria-selected={i === menu.index}
@@ -94,9 +96,9 @@ function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
                 onClick={() => menu.pick(item)}
               >
                 <span className="menu-icon">{icon}</span>
-                <Text truncate>{title}</Text>
-                <Text truncate grow tone="secondary">{detail}</Text>
-              </button>
+                <Text truncate={!own}>{title}</Text>
+                <Text truncate={!own} grow={own ? 'words' : true} tone="secondary">{detail}</Text>
+              </Action>
             </Fragment>
           )
         })}
@@ -115,8 +117,8 @@ export function CommandMenu({ menu, agentName }: { menu: ComposerMenuState<Slash
   return <ComposerMenu menu={menu} label={tr('Commands')} section={section} ownSection="Codync" row={(c) => ({
     key: `${c.action.kind}:${c.name}`,
     icon: <CommandIcon icon={c.icon} size={12} color="var(--secondary)" />,
-    title: c.action.kind === 'agent' ? c.title : tr(c.title),
-    detail: c.action.kind === 'agent' ? c.detail : tr(c.detail),
+    ...shownWords(c, tr),
+    own: c.action.kind !== 'skill' && c.action.kind !== 'agent',
     unavailable: !!c.unavailable,
   })} />
 }

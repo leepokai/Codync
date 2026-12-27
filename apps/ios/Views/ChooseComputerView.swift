@@ -19,8 +19,8 @@ struct ChooseComputerView<Leading: View>: View {
             ScreenHeader { leading } title: { EmptyView() } trailing: { EmptyView() }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: Space.s24) {
+                    VStack(alignment: .leading, spacing: Space.s10) {
                         Text(L10n.tr("Connect a computer")).pageTitle()
                         Text(L10n.tr("Ask a computer in your account for access, or pair a new one, like a VPS."))
                             .font(.body)
@@ -35,8 +35,8 @@ struct ChooseComputerView<Leading: View>: View {
                                       action: pairNew)
                     if let startCloud { StartCloudButton(action: startCloud) }
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 16)
+                .padding(.horizontal, Space.s24)
+                .padding(.bottom, Space.s16)
             }
 
             SkipSetupButton(action: skip)

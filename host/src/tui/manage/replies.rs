@@ -83,6 +83,7 @@ impl App {
             }
             Reply::ThreadEntries(thread) => self.thread_fetched(&thread, Ok(&v)),
             Reply::Plan(task) => self.plan_read(&task, Ok(&v)),
+            Reply::TaskWords(task) => self.task_words_read(&task, Ok(&v)),
             Reply::ThreadSent(task) => self.thread_sent(&task, Ok(())),
             Reply::DevServerLogs(id) => {
                 let text = v["text"].as_str().unwrap_or_default().to_owned();
@@ -112,6 +113,9 @@ impl App {
             Reply::OlderThreads(bot, asked) => self.older_threads(&bot, asked, Some(&v)),
             Reply::FindThread { bot, task, asked } => self.thread_looked_for(&bot, &task, asked, &v),
             Reply::Library(bot) => self.library_loaded(&bot, v["items"].as_array().map_or(&[], Vec::as_slice)),
+            Reply::BotComputers(bot) => self.bot_computers_listed(&bot, Ok(&v)),
+            Reply::RemoteBrowse { bot, computer } => self.remote_browsed(&bot, &computer, Ok(&v)),
+            Reply::RemoteJobStopped(bot) => self.remote_job_stopped(&bot, Ok(())),
             Reply::Gear(backend) => {
                 let lists = super::gear::GearLists {
                     skills: super::gear::items(&v["skills"]),
@@ -152,6 +156,7 @@ impl App {
             Reply::Webhook => {
                 let url = v["url"].as_str().or_else(|| v["localUrl"].as_str()).unwrap_or_default();
                 let text = format!(
+                    // interface-text-ok: a command to run
                     "curl -X POST '{url}' -H 'Authorization: Bearer {}' -H 'Content-Type: application/json' -d '{{}}'",
                     s(&v, "key")
                 );
@@ -268,7 +273,7 @@ impl App {
                 let dir = paths.first().and_then(|p| std::path::Path::new(p).parent()).map(|d| d.to_string_lossy());
                 let home = dirs::home_dir().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default();
                 let dir = dir.map(|d| super::super::app::tilde(&d, &home)).unwrap_or_default();
-                self.flash(&format!("Saved {} to {dir}", names.join(", ")));
+                self.flash(&format!("{}: {} ({dir})", tr("Saved"), names.join(", ")));
             }
             Reply::Changed => self.refresh_sheets(),
         }
@@ -289,7 +294,7 @@ impl App {
                 0,
                 AgentModel {
                     id: String::new(),
-                    name: "Default".into(),
+                    name: String::new(),
                     options: default.options,
                     options_error: default.options_error,
                 },
@@ -400,6 +405,7 @@ impl App {
             }
             Reply::ThreadEntries(thread) => self.thread_fetched(thread, Err(e)),
             Reply::Plan(task) => self.plan_read(task, Err(&e)),
+            Reply::TaskWords(task) => self.task_words_read(task, Err(&e)),
             Reply::ThreadSent(task) => self.thread_sent(task, Err(e)),
             Reply::DevServerLogs(id) => self.dev_server_logs(id, Err(e)),
             Reply::SkillDetails(id) => {
@@ -411,6 +417,9 @@ impl App {
                     }
                 }
             }
+            Reply::BotComputers(bot) => self.bot_computers_listed(bot, Err(&e)),
+            Reply::RemoteBrowse { bot, computer } => self.remote_browsed(bot, computer, Err(&e)),
+            Reply::RemoteJobStopped(bot) => self.remote_job_stopped(bot, Err(e)),
             Reply::Library(bot) => {
                 for o in &mut self.overlays {
                     if let Overlay::Library(l) = o

@@ -255,7 +255,7 @@ private func silentWAV() -> Data {
 }
 
 @MainActor @Test func aVoiceNoteCardCaptionPutsItsFailureOverTheDownloadThePositionAndTheSize() {
-    let size: Int64 = 1_250_000
+    let size: Int64 = 1_270_000
     #expect(FileDownloadCard.detail(.failed("Couldn't download."), play: .failed, duration: 12, size: size)
         == "Couldn't play. Tap to retry.")
     #expect(FileDownloadCard.detail(.downloading(500_000), play: .failed, size: size) == "Couldn't play. Tap to retry.")

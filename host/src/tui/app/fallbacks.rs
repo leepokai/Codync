@@ -66,7 +66,7 @@ impl App {
             KeyCode::Char('a') if at < len => {
                 // The agents after this step's, around to the ones before it.
                 let own = chain(f)[at].backend.clone();
-                let mut agents = self.step_agents();
+                let mut agents = self.step_agents(&own);
                 let i = agents.iter().position(|a| *a == own);
                 agents.rotate_left(i.map_or(0, |i| i + 1));
                 let other = agents.into_iter().filter(|a| *a != own).find_map(|a| self.free_step(f, &a, Some(at)));
@@ -78,7 +78,7 @@ impl App {
             KeyCode::Char('c') if at < len => {
                 // Its agent's next login with a model left: its own model there, else one no other step runs on it.
                 let step = chain(f)[at].clone();
-                let logins = self.logins(&step.backend);
+                let logins = self.logins_with(&step.backend, step.login_profile.as_deref());
                 let i = logins.iter().position(|l| *l == step.login_profile).unwrap_or(0);
                 let taken = steps_but(f, Some(at));
                 let next = (1..logins.len()).find_map(|d| {
@@ -132,29 +132,33 @@ impl App {
             });
             f.thread_fallbacks.clone_from(&f.fallbacks);
             self.want_scoped_modes(&f.bot_id, &f.backend, f.login_profile.as_deref());
-        } else if let Some(backend) = self.step_agents().into_iter().next() {
-            self.want_models(&backend, None);
-            self.want_scoped_modes(&f.bot_id, &backend, None);
-            f.thread_agent = Some(Fallback { backend, ..Fallback::default() });
+        } else if let Some(backend) = self.step_agents(&f.backend).into_iter().next() {
+            f.thread_agent = Some(self.thread_agent_on(f, backend));
         }
         let same = f.agent_of(Scope::Threads).0 == f.backend;
         f.threads = f.chat.for_threads(same);
     }
 
-    /// ←/→ on Threads' agent: the next agent a step can be on, on its default login; a threads' fallback there goes.
+    /// ←/→ on Threads' agent: the next agent a step can be on, on its first login; a threads' fallback there goes.
     pub(super) fn cycle_thread_agent(&mut self, f: &mut Form, d: isize) {
-        let agents = self.step_agents();
         let Some(agent) = &f.thread_agent else { return };
+        let agents = self.step_agents(&agent.backend);
         if agents.is_empty() {
             return;
         }
         let i = agents.iter().position(|a| *a == agent.backend).unwrap_or(0);
         let backend = agents[cycle(i, d, agents.len())].clone();
-        let head = Fallback { backend: backend.clone(), ..Fallback::default() };
+        let head = self.thread_agent_on(f, backend);
         f.thread_fallbacks = crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.thread_fallbacks), &head);
-        self.want_models(&backend, None);
-        self.want_scoped_modes(&f.bot_id, &backend, None);
-        f.thread_agent = Some(Fallback { backend, ..Fallback::default() });
+        f.thread_agent = Some(head);
+    }
+
+    /// Threads' agent on `backend`'s first login, its models and modes asked for.
+    fn thread_agent_on(&mut self, f: &Form, backend: String) -> Fallback {
+        let login_profile = self.first_login(&backend);
+        self.want_models(&backend, login_profile.as_deref());
+        self.want_scoped_modes(&f.bot_id, &backend, login_profile.as_deref());
+        Fallback { backend, login_profile, ..Fallback::default() }
     }
 
     /// Space on a fallback or on Threads' agent: its next model.
@@ -171,7 +175,7 @@ impl App {
     /// `c` on Threads' agent: its next login; a threads' fallback on that login goes.
     pub(super) fn cycle_thread_login(&mut self, f: &mut Form) {
         let Some(agent) = f.thread_agent.as_mut() else { return };
-        let logins = self.logins(&agent.backend);
+        let logins = self.logins_with(&agent.backend, agent.login_profile.as_deref());
         let i = logins.iter().position(|l| *l == agent.login_profile).unwrap_or(0);
         agent.login_profile.clone_from(&logins[cycle(i, 1, logins.len())]);
         let head = agent.clone();
@@ -194,7 +198,7 @@ impl App {
 
     fn next_step_for(&self, f: &Form, for_threads: bool) -> Option<Fallback> {
         let own = head_for(f, for_threads).0;
-        let mut agents = self.step_agents();
+        let mut agents = self.step_agents(own);
         agents.sort_by_key(|a| a != own);
         let unused = agents
             .iter()
@@ -214,17 +218,9 @@ impl App {
         Some(Fallback { backend: own.to_owned(), login_profile: login, ..Fallback::default() })
     }
 
-    /// Runnable agents a step can be on, in the pickers' order.
-    pub(in crate::tui) fn step_agents(&self) -> Vec<String> {
-        self.agent_choices().into_iter().filter(|a| a != "custom").collect()
-    }
-
-    /// Agent `backend`'s logins: its default one (`None`), then its signed-in login profiles.
-    fn logins(&self, backend: &str) -> Vec<Option<String>> {
-        let login_profiles = self.login_profiles(backend).unwrap_or_default().iter().filter(|a| a["signedIn"] == true);
-        std::iter::once(None)
-            .chain(login_profiles.filter_map(|a| a["id"].as_str()).map(|id| Some(id.to_owned())))
-            .collect()
+    /// Runnable agents a step now on agent `on` can be on, in the pickers' order.
+    pub(in crate::tui) fn step_agents(&self, on: &str) -> Vec<String> {
+        self.agent_choices(on).into_iter().filter(|a| a != "custom").collect()
     }
 
     /// The logins of agent `backend` the chain (`for_threads` or chat), its first agent's included, doesn't have.
@@ -261,7 +257,8 @@ impl App {
             return Some(on(None));
         }
         let listed = self.models_for(backend, login_profile).and_then(Option::as_ref).into_iter().flatten();
-        let models = listed.filter(|m| !m.name.to_lowercase().starts_with("default")).map(|m| Some(m.id.clone()));
+        let named = listed.filter(|m| !m.id.is_empty() && !m.name.to_lowercase().starts_with("default"));
+        let models = named.map(|m| Some(m.id.clone()));
         models.chain([None]).map(on).find(|step| !taken.iter().any(|t| same_step(t, step)))
     }
 }
@@ -367,7 +364,7 @@ mod tests {
         let suggested = app.suggested_step(&f).expect("its own agent has another login");
         assert_eq!(
             crate::tui::view::step_label(&app, &suggested),
-            "Codex (Home) · default",
+            "Codex (Home) · Default",
             "before Claude Code, though the pickers list it first"
         );
         app.fallback_key(&mut f, KeyEvent::from(KeyCode::Char(' ')));
@@ -483,8 +480,8 @@ mod tests {
 
         let bot = app.bots.get("b");
         let shown = |i: usize| crate::tui::view::step_item(&app, bot, i, &f.fallbacks[i], true);
-        assert_eq!(shown(0), "1 Claude Code (New login profile) · default");
-        assert_eq!(shown(1), "2 Claude Code (New login profile) · haiku (in use)", "in use by its place, not by login");
+        assert_eq!(shown(0), "1 Claude Code (New login profile) · Default");
+        assert_eq!(shown(1), "2 Claude Code (New login profile) · haiku (In use)", "in use by its place, not by login");
         assert!(crate::tui::view::rest_note(bot.expect("the bot"), "claude", Some("a1")).is_some());
         assert!(crate::tui::view::rest_note(bot.expect("the bot"), "claude", None).is_none(), "resting by login");
     }

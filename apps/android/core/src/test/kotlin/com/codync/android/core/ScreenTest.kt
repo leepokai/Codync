@@ -24,6 +24,37 @@ class ScreenTest {
         assertTrue(ScreenState().accessGuidance.startsWith("Remote screen is off."))
     }
 
+    @Test fun `a computer says how each of the two is and why not`() {
+        val same = { text: String -> text }
+        fun screen(json: String) = ScreenState.decode(WireJson.parseToJsonElement(json).jsonObject)
+        val gnome = screen("""{"enabled":true,"platform":"linux","computerUse":true,"capabilities":[
+            {"feature":"computerUse","level":"partial","backend":"portal","reason":"asksAfterRestart"},
+            {"feature":"remoteScreen","level":"unsupported","reason":"gstreamerMissing","detail":"gstreamer1.0-nice"}]}""")
+        assertEquals(CapabilityLine("Partial", "Asks for approval again after each restart"), gnome.capabilityLine(ScreenCapability.COMPUTER_USE, same))
+        assertEquals(CapabilityLine("Not available", "Missing package: gstreamer1.0-nice"), gnome.capabilityLine(ScreenCapability.REMOTE_SCREEN, same))
+        assertEquals("Missing package: gstreamer1.0-nice.", gnome.viewingImpossible(same))
+        assertNull("an older host", ScreenState().capabilityLine(ScreenCapability.COMPUTER_USE, same))
+        val later = screen("""{"capabilities":[{"feature":"computerUse","level":"unsupported","reason":"later"}]}""")
+        assertEquals(CapabilityLine("Not available"), later.capabilityLine(ScreenCapability.COMPUTER_USE, same))
+    }
+
+    @Test fun `use the computer reads what bots can do, not the Remote screen switch`() {
+        val same = { text: String -> text }
+        val use = "Let this bot see the screen and use the mouse and keyboard"
+        val both = listOf(ScreenCapability("computerUse", "full"), ScreenCapability("remoteScreen", "full"))
+        val off = ScreenState(platform = "linux", computerUse = true, capabilities = both)
+        assertEquals("$use, even with Remote screen off.", off.computerUseNote(same))
+        assertEquals(CapabilityLine("Off"), off.capabilityLine(ScreenCapability.REMOTE_SCREEN, same))
+        assertEquals("$use. You can watch and take over from your phone.",
+            off.copy(enabled = true, connected = true, capture = true).computerUseNote(same))
+        val mac = ScreenState(platform = "macos", capabilities = listOf(ScreenCapability("computerUse", "unsupported", "remoteScreenOff")))
+        assertEquals("Turn on Remote screen on that Mac first.", mac.computerUseNote(same))
+        assertFalse("it can be turned on ahead of setup", mac.computerUseImpossible)
+        val server = ScreenState(platform = "linux", capabilities = listOf(ScreenCapability("computerUse", "unsupported", "noDisplay")))
+        assertEquals("This computer has no screen.", server.computerUseNote(same))
+        assertTrue(server.computerUseImpossible)
+    }
+
     @Test fun `replies and requests match the data channel protocol`() {
         assertEquals(ScreenReply.Clipboard("hi"), ScreenReply.decode("""{"type":"clipboard","text":"hi"}"""))
         assertEquals(ScreenReply.View(ScreenRect(1.0, 2.0, 3.0, 4.0)), ScreenReply.decode("""{"type":"view","crop":[1,2,3,4]}"""))

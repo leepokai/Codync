@@ -114,7 +114,7 @@ struct RunStatusRow: View {
 
 /// A mode picked while a turn runs that the turn didn't take: it waits for the next one, unless the turn is stopped to
 /// go on in it now (`apply`).
-struct WaitingMode {
+@MainActor struct WaitingMode {
     let waits: ModeWaits
     let apply: () -> Void
 

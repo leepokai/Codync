@@ -38,6 +38,18 @@ A side session in a group or a conversation follows the same code. Its row isn't
 
 A turn that ended by itself just before the stop is simply done. If the user presses Stop while it winds down, it stops for good. If the session can't be reopened, the chat says so and the turn ends, rather than start over in a session that knows nothing of it.
 
+## In the clients
+
+A chat's and a thread's model panel, wherever it changes permissions, on every client:
+
+- The permission control keeps the mode the turn works in (`runningMode`, `permissions.mode`) as the one in effect, by the agent's own name (`modeWaits.name`) where its list lacks it.
+- A row on top (under a fallback's), with a clock: "Accept edits applies from the next turn" (`modeWaits.next`, named as the list has it) and **Stop and apply now**. The chip in the message box has the same clock meanwhile.
+- Picking the running mode back sends it, though it is the one shown as selected: that ends the wait.
+- Terminal UI: the line is in the chat's and the thread page's header, and `V` applies it; the thread page's `m` goes on from the mode picked last.
+- The bot's Settings show the mode it is set to, as saved.
+
+On the phones a thread's footer is a draft over its row: it changes from `permissions.picked` (the mode that waits, else the one it works in), so a pick isn't shown as in effect once the row says it waits (`ThreadModelChip`).
+
 Events: `mode_switched_in_turn`, `mode_applied_now` ([analytics events](../reference/analytics-events.md)).
 
 ## Agents

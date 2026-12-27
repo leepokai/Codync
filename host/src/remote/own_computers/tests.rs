@@ -73,6 +73,23 @@ async fn a_computer_is_the_users_own_while_the_account_lists_its_key() {
     assert!(!is_own(&hub, DESK), "it left the account");
 }
 
+/// Without the event nobody sees that a computer's keys never reach the others.
+#[tokio::test]
+async fn keys_the_cloud_cannot_hear_count_as_a_network_failure() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let base = Arc::new(Cloud::default()).start(&hub).await;
+    owner::remember(&hub, Some(&Owner { user_id: "user_1".into(), email: None })).expect("signed in");
+    // Its host is there, its Worker isn't.
+    hub.store.kv_set("test_cloud_url", &format!("{base}/gone")).expect("saved");
+    changed(&hub);
+    tokio::task::yield_now().await;
+    drop(hub.cloud.sending_keys.lock().await);
+    let events = analytics::tests::drained(&hub);
+    let failed: Vec<_> = events.iter().filter(|e| e["event"] == "network_failed").collect();
+    assert_eq!(failed.len(), 1, "{events:?}");
+    assert_eq!(failed[0]["properties"]["stage"], "own_keys");
+}
+
 /// A cloud from before keys lists none, which takes nothing away.
 #[tokio::test]
 async fn a_cloud_that_lists_no_keys_changes_nothing() {

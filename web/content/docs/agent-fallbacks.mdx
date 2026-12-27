@@ -113,7 +113,7 @@ What you pick there comes first from then on:
 - **In the bot's chat**, it becomes the bot's own agent, login and model, as in its settings. The agent it was on moves to the top of its fallbacks, so nothing you set up is lost.
 - **In a [thread](/docs/conversations#work)**, it's that thread's alone: the bot's fallbacks stay behind it, so if your pick hits a limit the thread falls back along them and comes back to your pick once it recovers. **Follow the bot** in the same panel drops your pick.
 
-Picking a login that is resting, such as your other Claude Code login or the one that ran out, ends its rest and tries it. In the Threads list, a thread on a fallback shows ↪ and has **Switch back** in its menu. In the terminal UI, the chat and thread headers say which agent is in use ("↪ Using Codex: Claude Code reached its usage limit, resets 15:00", or "Claude Code has recovered; your next message goes back to it"), a thread on a fallback has ↪ after its title in the work lists, `b` switches back, and `F` on a thread follows the bot.
+Picking another agent or login in the panel only shows its models: nothing changes until you pick one of them. Picking a model on a login that is resting, such as your other Claude Code login or the one that ran out, ends its rest and tries it. In the Threads list, a thread on a fallback shows ↪ and has **Switch back** in its menu. In the terminal UI, the chat and thread headers say which agent is in use ("↪ Using Codex: Claude Code reached its usage limit, resets 15:00", or "Claude Code has recovered; your next message goes back to it"), a thread on a fallback has ↪ after its title in the work lists, `b` switches back, and `F` on a thread follows the bot.
 
 ## Let the bot set its own fallbacks
 

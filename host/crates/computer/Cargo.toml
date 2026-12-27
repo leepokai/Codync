@@ -26,7 +26,7 @@ atspi = { version = "0.30", default-features = false, features = ["proxies", "co
 futures-util = "0.3"
 # Which window has the keyboard, and whose it is (X-Resource).
 x11rb = { version = "0.14", features = ["res"] }
-zbus = { version = "5", default-features = false, features = ["tokio"] }
+zbus = { version = "6", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
 # The accessibility reader's rules, which every system's tests run.

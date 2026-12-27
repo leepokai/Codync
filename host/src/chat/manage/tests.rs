@@ -319,13 +319,11 @@ async fn an_allowed_change_keeps_to_what_the_manager_may_do_by_then() {
     };
     let category = |e: anyhow::Error| crate::analytics::category(&e);
 
-    for change in [json!({"connectors": []}), json!({"skills": ["review"]}), json!({"mode": "plan"})] {
-        let mut patch = change.clone();
-        patch["id"] = "lead".into();
-        hub.update_bot(&patch).unwrap();
+    for (key, value) in [("connectors", json!([])), ("skills", json!(["review"])), ("mode", json!("plan"))] {
+        hub.update_bot(&json!({"id": "lead", key: value})).unwrap();
         let refused = execute_create(&hub, &create("scout")).await.unwrap_err();
         let said = format!("{refused:#}");
-        assert_eq!(category(refused), "stale", "{change}: {said}");
+        assert_eq!(category(refused), "stale", "{key}: {said}");
         hub.update_bot(&json!({"id": "lead", "connectors": lead.connectors, "skills": lead.skills, "mode": lead.mode}))
             .unwrap();
     }

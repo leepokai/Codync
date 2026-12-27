@@ -298,12 +298,11 @@ pub(crate) async fn execute_create(hub: &Arc<Hub>, payload: &Value) -> Result<Va
     let seen: writes::Roster = serde_json::from_value(payload["seen"].clone())?;
     let routines: Vec<Value> = serde_json::from_value(payload["routines"].clone())?;
     let (bot, caller) = (member_of(payload, "bot", hub)?, member_of(payload, "caller", hub)?);
-    let asked = payload.clone();
     // Again as it is now: the user may have turned the maker's sandbox on since the card.
     let cfg = boxed(hub, &bot, cfg).await?;
     let (name, who) = (cfg.name.clone(), crate::chat::work::session_name(&hub.store, &caller));
     let (created, saved) = {
-        let hub = hub.clone();
+        let (hub, asked) = (hub.clone(), payload.clone());
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut writing = hub.team_writes.lock();
             let created = hub.create_bot_if(cfg, || {

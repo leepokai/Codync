@@ -6,6 +6,7 @@ import com.codync.android.core.HostError
 import com.codync.android.core.PairingProblem
 import com.codync.android.core.VoiceFailureKind
 import com.codync.android.core.VoiceStuck
+import com.codync.android.design.LightGlassReason
 import java.io.IOException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.TimeoutCancellationException
@@ -256,5 +257,10 @@ class AnalyticsTest {
         assertEquals(0, ScrollStutter.late(second / 60))
         assertEquals("""{"late":"over_10","working":true}""", JsonObject(AnalyticsEvent.ChatScrollStuttered(ScrollStutter.Over10, true).properties).toString())
         assertEquals("""{"size":"unknown"}""", JsonObject(AnalyticsEvent.ChatPictureMoved(wrong = false).properties).toString())
+    }
+
+    @Test fun lightGlassSaysWhy() {
+        val reasons = LightGlassReason.entries.map { JsonObject(AnalyticsEvent.GlassLightened(it).properties).toString() }
+        assertEquals(listOf("""{"reason":"battery_saver"}""", """{"reason":"low_memory"}""", """{"reason":"slow_drawing"}"""), reasons)
     }
 }

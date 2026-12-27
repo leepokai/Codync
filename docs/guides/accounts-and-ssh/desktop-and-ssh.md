@@ -67,8 +67,8 @@ At launch, with an SSH computer saved, the app removes tunnels a crashed or forc
 Unix uses `pkill` with this app's exact data directory and `ssh_known_hosts` path,
 so development sandboxes stay separate. Windows inspects native OpenSSH
 processes and terminates only tunnels whose executable and quoted known-hosts
-path match this app. It reads them through PowerShell with a plain `-Command`: an encoded one is what
-antivirus software takes for malware (repo-lint `encoded-powershell`). It uses Windows' OpenSSH Client feature and the device's
+path match this app. It reads them through PowerShell with a plain `-Command`: antivirus
+software can take a program that starts an encoded one for malware (repo-lint `encoded-powershell`). It uses Windows' OpenSSH Client feature and the device's
 existing SSH config and agent.
 
 Every connection that signs in (the probe, the identity command, the install steps and the tunnel) puts the

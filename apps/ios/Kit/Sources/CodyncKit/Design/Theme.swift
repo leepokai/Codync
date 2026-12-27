@@ -32,6 +32,8 @@ public enum Palette {
     /// The app's own ground in the glass over a page that needn't follow its theme (an artifact's): in the dark a step
     /// above `background`, so the glass floats on a dark page too.
     public static let glass = Color(light: 0xFFFFFF, dark: 0x1C1C1C)
+    /// Light glass's own ground: in the dark a step above the buttons that lie on it.
+    public static let lightGlass = Color(light: 0xFFFFFF, dark: 0x262626)
     public static let bubbleUser = Color(light: 0xE2E2E2, dark: 0x363636)
     public static let border = Color(light: 0xE6E6E6, dark: 0x262626)
     public static let text = Color(light: 0x141414, dark: 0xF2F2F2)

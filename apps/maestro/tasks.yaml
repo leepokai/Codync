@@ -111,6 +111,7 @@ onFlowComplete:
 - runFlow: subflows/model-panel-close.yaml
 - tapOn: "Choose a bot"
 - tapOn: ${output.bot.name}
+- runFlow: subflows/new-thread-empty.yaml
 - tapOn: "What should it work on\\?"
 - inputText: "Say hello"
 # The page's composer sits over the keyboard: on iOS Maestro's typing hides the keyboard until the next touch, which

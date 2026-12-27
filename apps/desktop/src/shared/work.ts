@@ -724,7 +724,8 @@ export interface CapsuleLabel {
   /** What leads it: a task waits on the user (the text starts with that), some task works, or all of them wait. */
   mark: 'needsYou' | 'working' | 'waiting'
   text: string
-  /** When the one working task started: the capsule's time. Null when it counts tasks instead. */
+  /** Since when the one working task does what `text` says (`activeSince`, not the task's whole time): the capsule's
+   * time. Null when nothing of it runs right now, and when it counts tasks instead. */
   since: number | null
   /** The one task a thread has, which the capsule's Stop stops; null with none or several. */
   stops: WorkTask | null
@@ -741,7 +742,7 @@ export function capsuleLabel(work: WorkTask[], tr: Translate): CapsuleLabel | nu
   }
   if (stops && waiting.length === 0) {
     const what = phaseWords(stops) ?? stops.activity
-    return { mark: 'working', text: what ? tr(what) : stops.title, since: stops.startedAt, stops }
+    return { mark: 'working', text: what ? tr(what) : stops.title, since: stops.activeSince ?? null, stops }
   }
   return { mark: live.length ? 'working' : 'waiting', text: workCounts(work, tr), since: null, stops }
 }

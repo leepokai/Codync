@@ -783,6 +783,10 @@ public struct WorkSections: Equatable, Sendable {
         let said = needsYou.isEmpty ? [solo?.what(tr) ?? counts(tr)] : [tr("Needs you"), counts(tr)]
         return ([tr("Work")] + said).filter { !$0.isEmpty }.joined(separator: " · ")
     }
+
+    /// The capsule's time: since when the one task does what the line says, not the task's whole time. Nil while
+    /// nothing of it runs, and when the line counts tasks.
+    public var capsuleSince: Int64? { solo?.activeSince }
 }
 
 public extension [WorkTask] {

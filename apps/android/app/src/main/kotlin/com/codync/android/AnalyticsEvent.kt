@@ -162,6 +162,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ComputerPaired(val via: PairedVia, val computerId: String) : AnalyticsEvent("computer_paired") {
         override val properties get() = mapOf("via" to via.json, "computer" to JsonPrimitive(Analytics.computerTag(computerId)))
     }
+    /** The question a pairing link opened from outside the app asks first (iOS `pairingLinkAnswered`). */
+    data class PairingLinkAnswered(val answer: PairingLinkAnswer) : AnalyticsEvent("pairing_link_answered") {
+        override val properties get() = mapOf("answer" to answer.json)
+    }
     data object AccessRequested : AnalyticsEvent("access_requested")
     data class AccessRequestFailed(val reason: AccessFailure) : AnalyticsEvent("access_request_failed") {
         override val properties get() = mapOf("reason" to reason.json)
@@ -692,6 +696,8 @@ internal val Throwable.isTimeout: Boolean
     get() = generateSequence(this) { it.cause }.any { it is InterruptedIOException || it is TimeoutCancellationException }
 
 internal enum class PairedVia(override val wire: String) : CatalogValue { Qr("qr"), Link("link"), Account("account") }
+
+internal enum class PairingLinkAnswer(override val wire: String) : CatalogValue { Pair("pair"), Cancel("cancel") }
 
 internal enum class AccessFailure(override val wire: String) : CatalogValue { Denied("denied"), Expired("expired"), Cancelled("cancelled") }
 

@@ -4,9 +4,9 @@ import Testing
 
 private func task(_ id: String = "i1", _ status: WorkTask.Status = .working, title: String = "Fix login", activity: String = "",
                   thread: String? = nil, wait: WorkTask.Wait? = nil, cutIn: Bool = false, startedAt: Int64? = 100,
-                  endedAt: Int64? = nil, result: String = "", source: WorkTask.Source? = nil) -> WorkTask {
+                  activeSince: Int64? = nil, endedAt: Int64? = nil, result: String = "", source: WorkTask.Source? = nil) -> WorkTask {
     WorkTask(id: id, title: title, status: status, activity: activity, thread: thread, wait: wait, cutIn: cutIn,
-             startedAt: startedAt, endedAt: endedAt, result: result, source: source)
+             startedAt: startedAt, activeSince: activeSince, endedAt: endedAt, result: result, source: source)
 }
 
 private func entry(_ id: String, seq: Int64, rev: Int64, text: String = "", bot: String = "thread-1") throws -> Entry {
@@ -468,9 +468,12 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     // MARK: the capsule
 
     @Test func oneWorkingTaskAndNothingWaitingSaysWhatItDoes() {
-        let reading = sections(task(activity: "Reading files"))
+        let reading = sections(task(activity: "Reading files", activeSince: 700))
         #expect(reading.capsuleLabel(english) == "Work · Reading files")
-        #expect(reading.solo?.startedAt == 100)
+        #expect(reading.capsuleSince == 700)
+        // No time while nothing of it runs, never the task's whole time.
+        #expect(sections(task()).capsuleSince == nil)
+        #expect(sections(task("a", activeSince: 700), task("b", .waiting)).capsuleSince == nil)
         #expect(sections(task()).capsuleLabel(english) == "Work · Fix login")
         // What ended doesn't count.
         #expect(sections(task(activity: "Reading files"), task("b", .done)).capsuleLabel(english) == "Work · Reading files")

@@ -4414,5 +4414,7 @@
   "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd는 처음에 $5 사용량을 제공하고, 결제 수단을 추가하면 $25를 더 줍니다. 봇이 쉬는 동안 머신은 잠자고, 메시지를 보내면 깨어납니다.",
   "A summary still left about {left} tokens in this conversation, too close to the {chosen} set in “Summarize long chats”. From the next message on, it is summarized at {raised} instead.": "요약한 뒤에도 이 대화에 약 {left} 토큰이 남아 “긴 채팅 요약”에 설정한 {chosen}에 너무 가깝습니다. 다음 메시지부터는 {raised}에서 요약합니다.",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "이 대화는 요약할 때마다 바로 다시 가득 찼습니다. “긴 채팅 요약”에 설정한 {chosen}은 이 대화에 너무 작습니다. 이제부터 {raised}에서 요약합니다. 계속하려면 메시지를 보내세요.",
-  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "이 대화는 요약할 때마다 바로 다시 가득 찼습니다. “긴 채팅 요약”에 설정한 {chosen}은 이 대화에 너무 작습니다. 더 큰 크기나 자동을 선택하세요."
+  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "이 대화는 요약할 때마다 바로 다시 가득 찼습니다. “긴 채팅 요약”에 설정한 {chosen}은 이 대화에 너무 작습니다. 더 큰 크기나 자동을 선택하세요.",
+  "Pair with {name}?": "{name}과(와) 페어링할까요?",
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "앱 밖에서 연 링크나 코드가 이 휴대폰을 이 컴퓨터({address})와 페어링하려고 합니다. 내 컴퓨터에서 온 경우에만 페어링하세요."
 }

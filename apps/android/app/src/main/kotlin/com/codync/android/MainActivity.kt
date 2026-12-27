@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
         }
         if (uri.scheme == BuildConfig.URL_SCHEME && uri.host == "pair") {
             intent.data = null
-            accounts.pair(uri.toString(), PairedVia.Link)
+            accounts.askToPair(uri.toString())
         }
         // Retain the scoped, non-secret destination for Activity/process restoration.
         if (uri.scheme == BuildConfig.URL_SCHEME && uri.host in setOf("bot", "usage")) {

@@ -84,8 +84,7 @@ impl Actor {
         tokio::spawn(async move {
             let flag = cancelled.clone();
             let result = tokio::task::spawn_blocking(move || {
-                crate::sandbox::check_read(reader.as_ref(), &cwd.join(&source))?;
-                files::snapshot(&root, &cwd, &source, name.as_deref(), &flag)
+                files::snapshot(&root, &cwd, &source, name.as_deref(), &flag, reader.as_ref())
             })
             .await;
             let result = result.map_err(anyhow::Error::from).and_then(std::convert::identity);

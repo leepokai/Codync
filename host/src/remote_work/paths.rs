@@ -24,6 +24,8 @@ pub enum Refusal {
     Private,
     /// A change inside git's own files (`.git`: hooks and config run commands), which files alone never allow.
     Git,
+    /// What the bot's own sandbox keeps it from, on its own computer (`copy`).
+    Sandbox,
 }
 
 impl Refusal {
@@ -33,6 +35,7 @@ impl Refusal {
             Self::Outside => "outside_folder",
             Self::Private => "private",
             Self::Git => "git_internals",
+            Self::Sandbox => "sandbox",
         }
     }
 }

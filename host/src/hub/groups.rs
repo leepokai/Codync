@@ -52,17 +52,18 @@ impl Hub {
                     Some(mut row) if row.config.members.iter().any(|m| m == id) => {
                         row.config.members.retain(|m| m != id);
                         self.store.save_bot(&row.config)?;
-                        true
+                        Some(row.config)
                     }
-                    _ => false,
+                    _ => None,
                 }
             };
-            if left {
+            if let Some(row) = left {
                 crate::chat::group::chats::forget(self, &group, id);
                 if crate::chat::group::across::is_left_empty(&self.store, &group) {
                     self.delete_bot(&group)?;
                     continue;
                 }
+                crate::chat::group::across::writing::left(self, &row);
                 self.emit_bot(&group);
             }
         }

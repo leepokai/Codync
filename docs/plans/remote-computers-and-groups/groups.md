@@ -71,7 +71,11 @@ Only what a chat shows travels: a message's words, who said it, what it quotes, 
 
 ### Writing from a member's computer
 
-What the user or the bot writes there goes into a queue in that host's database, then to the owner (`group_post`), in order and with an id, so a call that is repeated adds nothing twice. The owner stores it as the user's ("from desk") or the bot's, and the round goes on as for a message written there. Until the owner has it, it shows as "Waiting for laptop" with Delete.
+What the user writes in an app there, or a bot of that computer from its own chat (`send_message` to the group), goes to the owner at once (`group_post`). The owner puts it in the group as the user's ("from desk") or the bot's, and the round goes on as for a message written there. Where the owner is away, or something waits already, the message waits in the group's row on that computer (`waitsFor`), also over a restart, and goes in order once the owner answers. Until then the user can delete it or take it back into their message box. Each message has an id, so one whose answer got lost adds nothing twice. One the owner refuses says why.
+
+Such a message is held to what the owner's access rules let that computer do. It runs no `/` command of the owner's and answers no choice card that waits there, which that computer doesn't show either. A reaction and a Stop go to the owner too (`group_act`), and only while it answers. Deleting the group's row, or the bot, tells the owner, which takes the bot out.
+
+The result of work a member handed out, and an answer the owner stopped waiting for, come the same way, as messages of the bot's. A turn for another computer hands out work only where the member's rule for the owner is Allow, as everywhere.
 
 ## Safety
 
@@ -115,7 +119,7 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 2. **The member's computer** (built): joining with its Allow card, the group's row, turns and their limit.
 3. **The owner** (built): remote members in the rounds, waiting for them, away and restarts.
 4. **Reading** on a member's computer (built), through the owner.
-5. **Writing** from a member's computer, with its queue.
+5. **Writing** from a member's computer (built), with its queue.
 6. **Files and pictures** in such a group, both ways.
 7. **Desktop and terminal UI**.
 8. **iPhone and Android**.

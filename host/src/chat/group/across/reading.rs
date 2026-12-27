@@ -74,7 +74,7 @@ pub fn start(hub: &Arc<Hub>, id: &str) {
 }
 
 /// The group with row `id`, whose owner has it.
-fn row(hub: &Hub, id: &str) -> Option<(BotConfig, GroupOwner)> {
+pub fn row(hub: &Hub, id: &str) -> Option<(BotConfig, GroupOwner)> {
     let row = hub.store.bot(id).ok().flatten().filter(|row| !row.deleted)?.config;
     let owner = row.owned_by.clone()?;
     Some((row, owner))
@@ -200,13 +200,17 @@ impl Said {
     }
 }
 
+/// Below everything the owner has: where a message goes that has yet to reach it. The apps count places in doubles, which
+/// hold this one.
+pub const LAST: i64 = 1 << 32;
+
 /// Where this computer's own entry `seq` in such a group goes: right after the owner's message `after`.
 pub const fn place(after: i64, seq: i64) -> i64 {
     after.saturating_mul(PLACES).saturating_add(1 + seq % (PLACES - 1))
 }
 
 /// Keeps `news` of `row` and shows the apps what changed.
-fn takes(hub: &Hub, row: &BotConfig, owner: &GroupOwner, news: News) {
+fn takes(hub: &Arc<Hub>, row: &BotConfig, owner: &GroupOwner, news: News) {
     let moved = {
         let _g = hub.emit_lock.locked();
         let mut all = hub.groups_elsewhere.0.locked();
@@ -242,6 +246,48 @@ fn takes(hub: &Hub, row: &BotConfig, owner: &GroupOwner, news: News) {
     };
     if moved {
         hub.emit_bot(&row.id);
+    }
+    // Its owner is there: what waits for it goes.
+    match hub.store.unsent(&row.id) {
+        Ok(waits) if waits.is_empty() => {}
+        Ok(_) => super::writing::deliver(hub, &row.id),
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't read what waits for a group elsewhere"),
+    }
+}
+
+/// Keeps the message `told` that the owner of `row` answered with, and shows it. None: the answer has none.
+pub fn has(hub: &Hub, row: &BotConfig, owner: &GroupOwner, told: &Value) -> Option<Entry> {
+    let said = Said::deserialize(told).ok()?;
+    let _g = hub.emit_lock.locked();
+    let mut all = hub.groups_elsewhere.0.locked();
+    let entry = said.here(row, owner, hub.store.take_rev().ok()?)?;
+    if let Some(group) = all.get_mut(&row.id).filter(|group| group.reach == Reach::Here) {
+        let _ = hub.events.send(json!({"type": "entry", "rev": entry.rev, "entry": entry}));
+        group.messages.insert(entry.seq, entry.clone());
+    }
+    Some(entry)
+}
+
+/// Whether the owner of the group with row `id` answers now.
+pub fn is_here(hub: &Hub, id: &str) -> bool {
+    hub.groups_elsewhere.0.locked().get(id).is_some_and(|group| group.reach == Reach::Here)
+}
+
+/// The place of the owner's newest message in the group with row `id`.
+pub fn newest(hub: &Hub, id: &str) -> i64 {
+    let all = hub.groups_elsewhere.0.locked();
+    all.get(id).and_then(|group| group.messages.last_key_value()).map_or(0, |(seq, _)| seq / PLACES)
+}
+
+/// Message `id` of the group `row`, asked for where it isn't kept here.
+pub async fn message(hub: &Hub, row: &BotConfig, id: &str) -> Result<Entry> {
+    let kept = {
+        let all = hub.groups_elsewhere.0.locked();
+        all.get(&row.id).and_then(|group| group.messages.values().find(|e| e.id == id).cloned())
+    };
+    match kept {
+        Some(entry) => Ok(entry),
+        None => search(hub, row, &[], Some(id), 1).await?.pop().context("unknown message"),
     }
 }
 
@@ -302,12 +348,19 @@ pub fn show(hub: &Hub, cfg: &BotConfig, v: &mut Value) {
 }
 
 /// The entries of `cfg`, a group of another computer, before place `before`: the owner's messages, and this computer's
-/// own between them.
+/// own between them. While that one is away, what waits for it is all there is.
 pub async fn history(hub: &Hub, cfg: &BotConfig, before: i64, limit: i64) -> Result<Vec<Value>> {
     let owner = cfg.owned_by.as_ref().context("that group is this computer's own")?;
     // The first of the owner's places that is not before it.
     let at = before.checked_add(PLACES - 1).map(|before| before / PLACES);
-    let messages = look(hub, cfg, owner, json!({"before": at, "limit": limit})).await?;
+    let messages = match look(hub, cfg, owner, json!({"before": at, "limit": limit})).await {
+        Ok(messages) => messages,
+        Err(_) if before > place(LAST, 0) => {
+            let waits = hub.store.unsent(&cfg.id)?;
+            return Ok(waits.iter().map(|e| timeline::wire(&hub.store, e)).collect());
+        }
+        Err(error) => return Err(error),
+    };
     let from = messages.first().map_or(i64::MIN, |e| e.seq);
     let own = hub.store.history(&cfg.id, i64::MAX, limit)?;
     let own = own.iter().map(|e| timeline::wire(&hub.store, e));

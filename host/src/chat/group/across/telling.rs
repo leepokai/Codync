@@ -7,7 +7,7 @@ use crate::chat::group::chats;
 use crate::chat::team::conclusion::timeline;
 use crate::chat::work::level;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Entry, EntryKind, Invited, RemoteMember};
+use crate::store::{BotConfig, Entry, EntryKind, Invited};
 use anyhow::{Result, anyhow};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,7 +22,8 @@ const LONGEST: Duration = Duration::from_secs(20);
 /// Changes come close together: one answer brings them.
 const SETTLES: Duration = Duration::from_millis(200);
 /// What goes of a message's data. The rest is this computer's: where files are, what a card is about.
-const SAID: [&str; 7] = ["text", "final", "style", "reactions", "clientNonce", level::FIELD, level::CARRIED];
+const SAID: [&str; 8] =
+    ["fromComputer", "text", "final", "style", "reactions", "clientNonce", level::FIELD, level::CARRIED];
 /// What makes an entry a card, an aside or a link into a chat here.
 const CARDS: [&str; 6] = ["action", "decision", "connectionRequest", "conversation", "groupTask", "side"];
 
@@ -44,7 +45,7 @@ pub async fn follow(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Val
     let mut events = hub.events.subscribe();
     if let Some(group) = shared(hub, caller, &since.group) {
         // It reads only a group it let a bot into: that one takes part from now on.
-        for member in group.remote_members.iter().filter(|m| is_of(m, caller) && m.state != Invited::Allowed) {
+        for member in group.remote_members.iter().filter(|m| members::is_of(m, caller) && m.state != Invited::Allowed) {
             let (hub, group, member) = (hub.clone(), group.id.clone(), member.id.clone());
             tokio::spawn(async move { members::invited(&hub, &group, &member).await });
         }
@@ -73,14 +74,10 @@ pub async fn follow(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Val
 }
 
 /// Group `id` of this computer's, while `caller` has a bot in it: also one this computer has yet to hear was let in there.
-fn shared(hub: &Hub, caller: &Caller, id: &str) -> Option<BotConfig> {
+pub(super) fn shared(hub: &Hub, caller: &Caller, id: &str) -> Option<BotConfig> {
     let group = chats::group(&hub.store, id)?;
-    let theirs = group.remote_members.iter().any(|member| is_of(member, caller));
+    let theirs = group.remote_members.iter().any(|member| members::is_of(member, caller));
     theirs.then_some(group)
-}
-
-fn is_of(member: &RemoteMember, caller: &Caller) -> bool {
-    member.key == caller.key && member.network == caller.network
 }
 
 fn changes(hub: &Hub, group: &BotConfig, caller: &Caller, rev: i64) -> Result<Value> {
@@ -129,7 +126,7 @@ fn state(hub: &Hub, group: &BotConfig, caller: &Caller) -> Value {
 /// bot of this computer with a bare `@`, which that one completes with what it calls this one.
 fn known_as(hub: &Hub, group: &BotConfig, caller: &Caller, id: &str) -> String {
     match group.remote_members.iter().find(|member| member.id == id) {
-        Some(member) if is_of(member, caller) => format!("{HERE}{}", member.bot),
+        Some(member) if members::is_of(member, caller) => format!("{HERE}{}", member.bot),
         Some(member) => member.id.clone(),
         None => format!("{}@", hub.network.handle_of(id).as_deref().unwrap_or(id)),
     }
@@ -139,7 +136,7 @@ fn known_as(hub: &Hub, group: &BotConfig, caller: &Caller, id: &str) -> String {
 pub const HERE: &str = "here:";
 
 /// `e` as `caller` reads it: nothing of what is no message.
-fn told(hub: &Hub, group: &BotConfig, caller: &Caller, e: &Entry) -> Option<Value> {
+pub(super) fn told(hub: &Hub, group: &BotConfig, caller: &Caller, e: &Entry) -> Option<Value> {
     if e.data["removed"] == true && e.data["replaced"] != true {
         return Some(json!({"id": e.id, "gone": true}));
     }

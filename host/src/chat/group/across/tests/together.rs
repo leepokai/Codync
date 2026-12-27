@@ -101,7 +101,7 @@ impl Two {
     }
 
     pub fn says(&self, text: &str) {
-        rounds::user_says(&self.laptop, &self.cfg(), &json!({"text": text})).unwrap();
+        rounds::user_says(&self.laptop, &self.cfg(), &json!({"text": text}), None).unwrap();
         rounds::user_wrote(&self.laptop, &self.cfg());
     }
 

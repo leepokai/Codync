@@ -298,6 +298,32 @@ impl Store {
         logged("entry by nonce", row.optional()).flatten()
     }
 
+    /// What was said in the group `bot_id` lately with the id `nonce`, by whomever ([`crate::chat::group::across`]).
+    pub fn with_nonce(&self, bot_id: &str, nonce: &str) -> Result<Option<Entry>> {
+        const LATELY: i64 = 2000;
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT {ENTRY_COLS} FROM (SELECT * FROM entries WHERE bot_id = ?1 ORDER BY seq DESC LIMIT {LATELY})
+                 WHERE json_extract(data, '$.clientNonce') = ?2 LIMIT 1"
+            ),
+            params![bot_id, nonce],
+            row_entry,
+        );
+        Ok(row.optional()?)
+    }
+
+    /// The messages of the group `bot_id` that wait for the computer that has it, oldest first.
+    pub fn unsent(&self, bot_id: &str) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let mut st = c.prepare_cached(&format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind IN ('user', 'agent')
+               AND json_extract(data, '$.status') = 'queued' AND {NOT_REMOVED}
+              ORDER BY seq"
+        ))?;
+        Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The user's newest message in `chat` that answers choice card `card` (`chat::decision`), not one taken back.
     pub fn answer_to(&self, chat: &str, card: &Entry) -> Option<Entry> {
         let c = self.db.locked();

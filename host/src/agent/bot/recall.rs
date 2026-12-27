@@ -26,7 +26,7 @@ pub struct Recalled {
 impl Recalled {
     /// Several messages back in one box, oldest first: their words one after another, every file and pasted text,
     /// and the first one's quote.
-    pub(super) fn merged<'a>(messages: impl IntoIterator<Item = &'a Value>) -> Self {
+    pub fn merged<'a>(messages: impl IntoIterator<Item = &'a Value>) -> Self {
         let mut all = messages.into_iter().map(Self::of);
         let mut first = all.next().unwrap_or_else(|| Self::of(&Value::Null));
         for next in all {

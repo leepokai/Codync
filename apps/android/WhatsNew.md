@@ -9,25 +9,34 @@ tools/play-submit.py reads the released version's section; a version without one
 as they are, else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
-## 2.65.0
+## 2.66.0
 ### zh-Hant
+- Mac 和 Windows 電腦重新開機後，要先打開電腦上的 Codync，手機才連得到；也可以在它的「設定」打開「登入時開啟」。
 - Bot 可以在你的其他電腦上工作，資料夾由你選。
-- 新增「沙盒」（Beta）：限制 Bot 能改的檔案和能連的網路。
-- 推播預設改成「Important」；原本選「All」的請重新選。
-- Bot 和 thread 的往來統一成一顆膠囊，點一下看完整段對話。
+- 新增「沙盒」（測試版）：限制 Bot 能改的檔案和能連的網路。
+- 推送通知預設改成「重要」，thread 的回覆不再通知；原本選「全部」的請重新選。
+- Bot 和 thread 的每次對話收成一顆膠囊，點一下就到那一輪。
+- 群組裡 tag 好幾位會同時回答，最後一位整理；沒 tag 只有一位回答。
+- Bot 要你選擇時，選項卡也會出現在它的聊天；它還在忙時也能回答。
+- 雲端電腦可以用你的 boxd 帳號。
+- 核准卡片會列出完整指令，回答後收成一行。
+- 點 Agent 那一列就能換模型。
+- 語音輸入改成一條顯示聲波的長列。
+- 文字、通知和日期都用你選的語言。
 - 「+」選單新增「相機」。
-- 「閒置時壓縮」會在你離開時摘要長對話，節省用量。
-- 更新 Mac 或 Linux 電腦時，不用再等每個工作中的 Bot。
-- 修正多個閃退，減少記憶體用量，改善網路較慢時的載入和語音輸入。
+- 長按主助理可取消身分。
+- 「閒置時壓縮」會在你離開時摘要長對話、節省用量。
+- 修正多個閃退，減少記憶體用量，捲動更順。
 ### en-US
-- Bots can work on your other computers, in folders you pick.
-- Sandbox (Beta) limits the files a bot can change and its network.
+- After a Mac or PC restarts, open Codync on it so your phone can connect, or turn on Open at login there.
+- Bots can work on your other computers.
+- Sandbox (Beta) limits a bot's files and network.
 - Notifications default to Important. If you used All, pick it again.
-- Bot and thread conversations show as one capsule. Tap to read.
+- Tag several bots in a group: they answer at once.
+- Cloud computers on boxd.
+- Approval cards show the whole command, then fold to one line.
 - Camera in the + menu.
-- Compact while idle sums up long chats to save usage.
-- Updating a Mac or Linux computer no longer waits for every bot.
-- Fewer crashes, less memory, better slow networks and voice.
+- Smoother scrolling, fewer crashes.
 
 ## 2.64.3
 ### zh-Hant

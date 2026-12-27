@@ -121,16 +121,16 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
 
 - **Paths** are full paths on that computer, written back as `computer:/path` in every result and error. A path with
   `vps:` inside it is refused with how to call it; a missing or unknown computer too (`remote_path_mixed`).
-- **Files**: inside a granted folder by name and by where it really is (links followed), never Codync's data folder
+- **Files**: inside a granted folder by name and by where it really is, never Codync's data folder
   (but for the worktrees made there for the bot's own threads), the user's credentials (the sandbox's private paths),
   or a change under `.git` or to anything the shell's sandbox locks in the folder (the hooks folder and config files
   git names, `.husky`, `.vscode`, `.envrc`, `.claude`, …: they would run on that computer's next `git`, editor or agent
-  start, outside any sandbox). A copy writes each file to its own partial file beside it, renamed when whole, never through a link; on the
+  start, outside any sandbox). A copy writes each file to its own partial file beside it, renamed when whole (its mode kept), never through a link; on the
   bot's own computer, a bot in [Codync's sandbox](codync-sandbox.md) copies only from what its sandbox reads and to
   what it may change (`sandbox::copier`; `remote_copy_held`). What is opened must be the place checked
   (`opened`), here and in the file tools. `remote_read` numbers lines (2,000 from an offset, 256 KiB), sends images (scaled to
   1,568 px), describes binaries; `remote_write` at most 1 MiB, keeping the file's mode; `remote_glob` and
-  `remote_grep` follow `.gitignore` and skip `.git`.
+  `remote_grep` follow `.gitignore` and skip `.git`; a grep answers its first 100 KiB.
 - **Commands** (`remote_bash`): run on that computer in a granted folder, as its user, **in the sandbox** where that
   computer has one, unless the user turned the grant's sandbox off there ([the grant](#the-grant);
   `sandbox::remote_shell`: the system read-only, the granted folders writable, git's hooks and config locked, secrets
@@ -224,9 +224,9 @@ bot's own computer). It works only while that computer reports `computerUse` (it
 
 ## Limits
 
-- **An away computer takes up to `AWAY_WITHIN` (24 s) to show as away**, not an instant failure: a kept connection
-  gets 4 s to answer `Started` (else it is stale and dropped), then one new dial of up to 10 s and 10 s to open the
-  stream. Measured with two hosts on a Mac: 10 s with no kept connection, 14 s with one.
+- **An away computer takes up to `AWAY_WITHIN` (24 s) to show as away**, not at once: a kept connection
+  gets 4 s to answer `Started`, then one new dial of up to 10 s and 10 s to open the
+  stream.
   `remoteGrantsThere` waits 30 s (`ASK_GRANTS_FOR`, tested to stay above `AWAY_WITHIN`), the CLI 5 s more.
 - **Saved grants that can't be read grant nothing and block changes**: every bot reads no grant, and every
   `setRemoteGrants`, a bot's revoke and pruning are refused, so what was saved is never written over. Nothing
@@ -237,6 +237,7 @@ bot's own computer). It works only while that computer reports `computerUse` (it
 - **A client that doesn't know the sandbox switch turns it back on**: `setRemoteGrants` and a request without `sandbox`
   read as on (the safe side), so an older app or home host that changes another toggle there also stops the jobs
   started without the sandbox. Only computers that answer `sandboxSupport` get the switch.
+- **An answer over 1 MiB fails**, so a copy from there of thousands of long paths.
 - **A folder holding a file the bot's sandbox hides** (another agent's sign-in) fails the copy there: only
   `files::get` asks the sandbox, not `files::list`.
 - **"changed while it was opened" on macOS when nothing did**: always under `/System/Volumes/Data`, at times for a

@@ -177,12 +177,18 @@ impl Config {
         model["model"].as_str().map(str::to_owned)
     }
 
+    fn tiers(model: &Value) -> impl Iterator<Item = (&str, &Value)> {
+        model["serviceTiers"].as_array().into_iter().flatten().filter_map(|tier| {
+            let id = tier["id"].as_str()?;
+            (!id.is_empty() && id != "default").then_some((id, tier))
+        })
+    }
+
     /// Only the current account's advertised tiers. Standard is the protocol's explicit reset.
     fn speeds(&self) -> Vec<Value> {
         let mut choices = vec![json!({"value":"default","name":"Standard"})];
-        for tier in self.current().and_then(|m| m["serviceTiers"].as_array()).into_iter().flatten() {
-            let Some(id) = tier["id"].as_str() else { continue };
-            if id.is_empty() || choices.iter().any(|c| c["value"] == id) {
+        for (id, tier) in self.current().into_iter().flat_map(Self::tiers) {
+            if choices.iter().any(|c| c["value"] == id) {
                 continue;
             }
             choices.push(json!({"value":id,"name":tier["name"].as_str().unwrap_or(id),
@@ -192,7 +198,7 @@ impl Config {
     }
 
     pub fn takes_speed(&self, id: &str) -> bool {
-        self.speeds().iter().any(|c| c["value"] == id)
+        id == "default" || self.current().into_iter().flat_map(Self::tiers).any(|(value, _)| value == id)
     }
 
     fn efforts(&self) -> Vec<&Value> {
@@ -208,8 +214,7 @@ impl Config {
         json!({
             "modes": {"currentModeId": self.mode_id(), "availableModes": self.modes()},
             "configOptions": self.options(),
-            "codyncHasSpeedTiers": self.models.iter().any(|m| m["hidden"] != true &&
-                m["serviceTiers"].as_array().is_some_and(|tiers| tiers.iter().any(|t|t["id"].as_str().is_some_and(|id|!id.is_empty() && id != "default")))) ,
+            "codyncHasSpeedTiers": self.models.iter().any(|m| m["hidden"] != true && Self::tiers(m).next().is_some()),
         })
     }
 

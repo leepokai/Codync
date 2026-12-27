@@ -3,6 +3,7 @@
 //! `cursor/list_available_models`.
 
 use super::{Acp, text};
+use crate::native::codex::config::SPEED;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -85,7 +86,7 @@ fn session_model_options(session: &Value) -> Vec<Value> {
         .into_iter()
         .flatten()
         .filter(|o| {
-            o["id"] == "codex_service_tier"
+            o["id"] == SPEED
                 || o["category"] == "thought_level"
                 || (o["category"] != "mode"
                     && matches!(
@@ -95,7 +96,7 @@ fn session_model_options(session: &Value) -> Vec<Value> {
         })
         .filter_map(parse_select_option)
         .map(|mut option| {
-            if option["id"] == "codex_service_tier" {
+            if option["id"] == SPEED {
                 option["kind"] = "speed".into();
                 return option;
             }

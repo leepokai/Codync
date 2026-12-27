@@ -165,6 +165,30 @@ test('a device can send a 20 MB file at once', async () => {
   }
 })
 
+test('a link the host closed itself comes back without the relay\'s code', async () => {
+  const { server } = await relay()
+  try {
+    const host = await readyHost(server)
+    const seen: { t: string; link?: string; code?: number }[] = []
+    const closeSeen = new Promise<void>((resolve) => {
+      host.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString())
+        seen.push(msg)
+        if (msg.t === 'open') host.send(JSON.stringify({ t: 'close', link: msg.link, code: 4008, reason: 'rateLimited' }))
+        if (msg.t === 'close') resolve()
+      })
+    })
+    const device = await deviceSocket(server)
+    assert.equal(await nextClose(device), 4008)
+    await closeSeen
+    const link = seen.find((m) => m.t === 'open')?.link
+    assert.deepEqual(seen.find((m) => m.t === 'close'), { t: 'close', link })
+    host.close()
+  } finally {
+    await server.close()
+  }
+})
+
 test('a device sending past its messages for 10 seconds is closed', async () => {
   const { server } = await relay()
   try {

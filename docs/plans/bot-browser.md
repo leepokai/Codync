@@ -91,6 +91,7 @@ Until part 3 nothing leads to it; until part 6 the strip is shown by no app that
 - **Platforms** (`pins.json`): macOS and Linux on arm64 and x64, Windows on x64; Windows on ARM gets the x64 build. Any other computer gets `Failure::Unsupported`.
 - **Sign-ins that end with the browser** are saved when `Chrome::close` closes it and put back at the next start. If Chrome crashes or is killed, those are lost; the profile's other cookies stay.
 - **What the rules let through**: a method of a domain outside `DOMAINS` (`rules.rs`) is refused, except the three in `BROWSER`, but every method of a listed domain passes unless `REFUSED` names it. A new Chrome's new methods in those domains are open until someone refuses them.
+- **A long data folder** (`CODYNC_HOME` over about 75 characters on macOS) opens no page: a Unix socket's path has at most 103 there, and the bot is told so.
 - **agent-browser's stream** is open while a command runs that had to start its daemon again: `Session::run` closes it after that command.
 - **Tabs** a page opens while no client of its conversation is connected belong to nobody, so `retire` leaves them open until the browser closes, unless a client came back and was told of them. The ids of closed tabs are kept as long as the browser runs.
 

@@ -77,8 +77,6 @@ async fn a_mode_the_running_turn_takes_is_in_effect_at_once() {
     assert_eq!(switched.last().map(|r| r["inTurn"] == true), Some(true), "during the turn");
     // Nothing waits, so there is nothing to stop for.
     host.call("applyModeNow", json!({"botId": bot})).await;
-    let asked = async || host.requests(&bot, "session/prompt").len() == 2;
-    eventually("the new session is asked", SOON, asked).await;
     release(&host, &bot);
     assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
     assert_eq!(host.requests(&bot, "session/cancel"), Vec::<Value>::new());
@@ -135,6 +133,8 @@ async fn an_agent_that_fixes_the_mode_at_the_first_turn_goes_on_in_a_new_session
     let bot = picked_mid_turn_of("cline", &host, "builds", "WORK").await;
     shows(&host, &bot, "default", true).await;
     host.call("applyModeNow", json!({"botId": bot})).await;
+    let asked = async || host.requests(&bot, "session/prompt").len() == 2;
+    eventually("the new session is asked", SOON, asked).await;
     release(&host, &bot);
     assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
     let told = prompt_text(&host, &bot, 1);

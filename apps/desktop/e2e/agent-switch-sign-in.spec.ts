@@ -47,6 +47,7 @@ test("moving a bot off a signed-out login from the model chip cancels that login
     await expect(card).toContainText('before your first message')
     await page.locator('.composer-dock .thread-option[title="Model"]').click()
     await page.locator(`.model-picker .model-picker-agent[aria-label="${devin.name} · E2E signed in"]`).click()
+    await page.locator('.model-picker').getByRole('option').first().click()
     const loginOf = async () => (await api<{ bot: { loginProfile?: string | null } }>(page, 'updateBot', { id: botId })).bot.loginProfile ?? null
     await expect.poll(loginOf).toBe(signedIn)
     await page.keyboard.press('Escape')

@@ -181,21 +181,44 @@ pub fn watch_age(hub: &Arc<Hub>) {
 async fn expire_old(hub: &Hub, now: i64) -> Result<()> {
     let _guard = MUTATION.lock().await;
     for card in hub.store.requests_waiting_since_before(now - MAX_AGE)? {
-        let kind = card.data["connectionRequest"]["kind"].clone();
-        // Read again under the emission lock: a rewind or answer since the query above leaves the card as it is.
-        let mut expired = false;
-        hub.edit_entry(&card.id, |e| {
-            if e.data["removed"] == true || !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
-                return Ok(false);
-            }
-            e.data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Expired)?;
-            expired = true;
-            Ok(true)
-        })?;
-        if expired {
-            let properties = serde_json::Map::from_iter([("kind".to_owned(), kind)]);
-            analytics::capture(hub, Event::ConnectionRequestExpired, properties);
+        close(hub, &card, RequestStatus::Expired, "age")?;
+    }
+    Ok(())
+}
+
+/// The connector `id` (the registry's `registry`) was removed: the requests that wait for it are cancelled, since
+/// nothing the user does on their cards completes them any more (#1114). A bot that still needs it asks again.
+pub fn connector_removed(hub: &Hub, id: &str, registry: Option<&str>) -> Result<()> {
+    for card in hub.store.requests_waiting_since_before(i64::MAX)? {
+        let request = &card.data["connectionRequest"];
+        // A request to install one names no connector until it is done, only the registry's.
+        let its = match request["connectorId"].as_str() {
+            Some(connector) => connector == id,
+            None => registry.is_some() && request["registryName"].as_str() == registry,
+        };
+        if its {
+            close(hub, &card, RequestStatus::Cancelled, "connector_removed")?;
         }
+    }
+    Ok(())
+}
+
+/// Ends a request `card` nobody will answer as `status`, for `reason`.
+fn close(hub: &Hub, card: &Entry, status: RequestStatus, reason: &str) -> Result<()> {
+    // Read again under the emission lock: a rewind or answer since the card was read leaves it as it is.
+    let mut closed = false;
+    hub.edit_entry(&card.id, |e| {
+        if e.data["removed"] == true || !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
+            return Ok(false);
+        }
+        e.data["connectionRequest"]["status"] = serde_json::to_value(status)?;
+        closed = true;
+        Ok(true)
+    })?;
+    if closed {
+        let kind = card.data["connectionRequest"]["kind"].clone();
+        let properties = serde_json::Map::from_iter([("kind".to_owned(), kind), ("reason".to_owned(), json!(reason))]);
+        analytics::capture(hub, Event::ConnectionRequestExpired, properties);
     }
     Ok(())
 }
@@ -459,6 +482,45 @@ pub(super) mod tests {
         hub.rewind_entries("bot", taken.seq, taken.turn).unwrap();
         expire_old(&hub, now_ms() + MAX_AGE + 1000).await.unwrap();
         assert_eq!(hub.store.entry(&taken.id).unwrap().data["connectionRequest"]["status"], "pending");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn removing_a_connector_closes_the_requests_that_wait_for_it() {
+        let (hub, dir) = fixture();
+        super::super::update_connectors(&hub.store, |all| {
+            all[0].registry_name = Some("io.example/fixture".into());
+            Ok(())
+        })
+        .unwrap();
+        let post = |request: Value| {
+            let data = json!({"text":"Connect","connectionRequest":request});
+            hub.add_entry(&Lane::main("bot"), EntryKind::Notice, 0, &data).unwrap().id
+        };
+        let request = |kind: RequestKind, connector: Option<&str>, registry: Option<&str>| {
+            post(json!({"kind":kind,"status":RequestStatus::Pending,"title":"Fixture","botId":"bot",
+                "connectorId":connector,"registryName":registry}))
+        };
+        let its = [
+            request(RequestKind::Connection, Some("fixture"), Some("io.example/fixture")),
+            request(RequestKind::Secret, Some("fixture"), None),
+            request(RequestKind::Connection, None, Some("io.example/fixture")),
+        ];
+        let others = [
+            request(RequestKind::Connection, Some("other"), None),
+            request(RequestKind::Connection, None, Some("io.example/other")),
+            request(RequestKind::App, Some("composio-gmail"), None),
+            request(RequestKind::Login, None, None),
+        ];
+        assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 7);
+        crate::api::dispatch(&hub, &crate::api::devices::Caller::Local, "removeConnector", json!({"id":"fixture"}))
+            .await
+            .unwrap();
+        let status = |id: &String| hub.store.entry(id).unwrap().data["connectionRequest"]["status"].clone();
+        assert!(its.iter().all(|id| status(id) == "cancelled"), "{:?}", its.each_ref().map(status));
+        assert!(others.iter().all(|id| status(id) == "pending"), "{:?}", others.each_ref().map(status));
+        assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 4, "the bot's dot counts them no more");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

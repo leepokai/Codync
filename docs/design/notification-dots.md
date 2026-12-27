@@ -85,7 +85,7 @@ draw what the host says. A card is in one of three states: **waiting**, **answer
 | Open a plan thread? | No | A press only | A host restart |
 | Agent sign-in | The turn failed; the messages wait on the card | Signing in (anywhere), or Cancel | Never by itself, and a restart keeps it |
 | Folder trust ([folder trust](../features/folder-trust.md)) | The turn failed; the messages wait on the card | Trust or Not now (a press on any client, `y`/`n` in the terminal UI) | Never by itself (no 24-hour expiry), and a restart keeps it |
-| Password, login, connector or app request | No: the bot ends its turn | Filling it in | Cancel, or 24 hours unanswered (`connectionRequest.status: "expired"`, checked every ten minutes); a restart keeps it |
+| Password, login, connector or app request | No: the bot ends its turn | Filling it in | Cancel, its connector or app is removed (`market::requests::connector_removed`), or 24 hours unanswered (`connectionRequest.status: "expired"`, checked every ten minutes); a restart keeps it |
 
 A card in a plan thread counts on its bot (the bot's dot and the icon's number). A task row that needs the user names
 the card in the bot's chat it waits on (`work[].card`): its newest waiting card by task or thread, or, when that is a

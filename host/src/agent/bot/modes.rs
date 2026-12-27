@@ -316,15 +316,12 @@ impl Actor {
         if codync_agent::turbo::is_mode(&self.cfg.backend, Some(&mode.id)) {
             bail!("not an ACP session mode: Antigravity's Turbo is a launch flag");
         }
-        let (method, params) = mode_request(sid, config.as_deref(), &mode.id);
-        let mut answer = self.session_request(method, params).await?;
-        // A new session has not been built yet.
-        if let Some((option, value)) = codync_agent::modes::rebuilds_session(&self.cfg.backend, &answer)
-            && !self.session_fresh
-        {
-            let params = json!({"sessionId": sid, "configId": option, "value": value});
-            answer = self.session_request("session/set_config_option", params).await?;
+        // It would answer and go on as it is: the next turn that works opens another (`leave_fixed_mode`).
+        if self.mode_is_fixed() {
+            return Ok(());
         }
+        let (method, params) = mode_request(sid, config.as_deref(), &mode.id);
+        let answer = self.session_request(method, params).await?;
         self.note_current_mode(sid, Some(&mode.id));
         self.note_options(sid, &answer, Listing::Update);
         Ok(())

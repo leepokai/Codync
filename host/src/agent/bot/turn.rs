@@ -195,6 +195,9 @@ impl Actor {
         let mut rebuilt = None;
         loop {
             self.ensure_turn_session(slot.as_deref()).await?;
+            if self.leave_fixed_mode() {
+                continue;
+            }
             rebuilt = self.room_prompt_for_new_session().or(rebuilt);
             let before = self.hub.ceilings.held(&self.cfg.id);
             self.hold_turn();

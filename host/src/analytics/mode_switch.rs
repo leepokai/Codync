@@ -37,6 +37,8 @@ pub enum ModeApplied {
     Continued,
     /// Its message went out again: the agent had done nothing with it yet.
     Resent,
+    /// In a new session told what was done, as the agent's own keeps the mode it began in.
+    HandedOver,
     /// It had just ended by itself.
     Ended,
     /// It couldn't go on: the agent didn't start again, or not in its session.
@@ -48,6 +50,7 @@ pub fn mode_applied_now(hub: &Hub, agent: &str, chat: &str, went: ModeApplied) {
     let outcome = match went {
         ModeApplied::Continued => "continued",
         ModeApplied::Resent => "resent",
+        ModeApplied::HandedOver => "handed_over",
         ModeApplied::Ended => "ended",
         ModeApplied::Failed => "failed",
     };

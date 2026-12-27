@@ -7,7 +7,7 @@
 // known not to pass it says so in accepted.json (`known`). They run in SCENARIOS' order.
 
 import { createServer } from "node:http";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed, sleep } from "./driver.mjs";
@@ -629,13 +629,23 @@ const modeSwitch = {
       const soon = NEXT_STEP[t.backend]?.includes(`${from} -> ${to}`);
       if (outcome !== base[says === "waits" && !soon ? from : to]) wrong.push(lines.at(-1));
       if (says !== "waits") continue;
+      // What later work in `to` does, and whether the model still hears of the held turn in it.
+      const goesOn = async (how, bot, sent, first, since) => {
+        const { outcome: then, why: reason } = await does(bot, sent, first);
+        const knows = t.everyRequest().slice(since).some((r) => r.raw.includes(`${mark}-HELD`));
+        lines.push(`${from} -> ${to} ${how}: ${then}${reason}${knows ? "" : ", with the work so far forgotten"}`);
+        if (then !== base[to] || !knows) wrong.push(lines.at(-1));
+      };
+      rmSync(path.join(bot.cwd, "second.txt"), { force: true });
+      const cardsBefore = await cards(bot);
+      const before = t.everyRequest().length;
+      await goesOn("next turn", bot, t.send(bot.id, words(bot, "")), cardsBefore.map(({ id }) => ({ id })), before);
       const next = await switched(from, to);
+      const stopped = t.everyRequest().length;
       await t.api("applyModeNow", { botId: next.bot.id });
       // A first command it runs again ends at once.
       writeFileSync(path.join(next.bot.cwd, "go"), "");
-      const { outcome: then, why: reason } = await does(next.bot, next.sent, next.first);
-      lines.push(`${from} -> ${to} applied now: ${then}${reason}`);
-      if (then !== base[to]) wrong.push(lines.at(-1));
+      await goesOn("applied now", next.bot, next.sent, next.first, stopped);
     }
     if (wrong.length) throw new Error(`the turn didn't do what the host said of its mode: ${wrong.join("; ")} (all: ${lines.join("; ")})`);
     return lines.join("; ");

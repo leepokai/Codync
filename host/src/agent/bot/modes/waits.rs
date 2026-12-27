@@ -3,6 +3,7 @@
 //! in effect. *Stop and apply now* (`apply_mode`) is the way not to wait.
 
 use super::{Pick, pick, turbo_process_wanted};
+use crate::agent::fallback::carry::Change;
 use crate::analytics::{ApprovalsStage, MidTurn, approvals_sync_failed, mode_switched_in_turn};
 use crate::hub::TurnMode;
 use crate::store::BotConfig;
@@ -99,6 +100,29 @@ impl Actor {
             _ => None,
         };
         self.note_mode_waits(maybe.as_deref());
+    }
+
+    /// Whether the turn's session works in its mode for good ([`codync_agent::modes::fixed_at_first_prompt`]).
+    pub(in crate::agent::bot) fn mode_is_fixed(&self) -> bool {
+        !self.session_fresh && codync_agent::modes::fixed_at_first_prompt(&self.cfg.backend)
+    }
+
+    /// Before a turn: lets its session go when that one works for good in another mode than the turn is to work in, so
+    /// the turn opens a new one, which hears the chat so far. A compaction stays: it runs nothing a mode is about.
+    /// Whether it was let go.
+    pub(in crate::agent::bot) fn leave_fixed_mode(&mut self) -> bool {
+        let Some(sid) = self.turn_session.clone().filter(|_| self.mode_is_fixed() && self.compacting.is_none()) else {
+            return false;
+        };
+        if !matches!(self.aimed(&sid), Some(Aim::Mode(_))) {
+            return false;
+        }
+        let slot = self.slot();
+        if slot.is_none() {
+            self.changed_in_place(Change::Mode);
+        }
+        self.set_session(slot.as_deref(), None);
+        true
     }
 
     /// Where the bot's mode would have session `sid` work now.

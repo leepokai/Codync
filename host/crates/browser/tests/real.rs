@@ -6,10 +6,12 @@
 use codync_browser::chrome::Chrome;
 use codync_browser::command::Session;
 use codync_browser::install;
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio_tungstenite::tungstenite::Message;
 
 const LIMIT: Duration = Duration::from_secs(60);
 const PAGE: &str = "<title>Shop</title><h1>Sign in</h1><form action=/in><label>Name<input id=name name=n></label>\
@@ -189,6 +191,98 @@ async fn two_conversations_keep_to_their_own_tabs() {
         while chrome.board().call(None, "Target.getTargets", json!({})).await.unwrap().to_string().contains(&site) {}
     };
     tokio::time::timeout(LIMIT, closed).await.expect("its tabs close with a conversation");
+    chrome.close().await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_conversation_still_open_ends_with_its_address() {
+    let Some(browser) = browser().await else { return };
+    let (Place { root, uploads }, site) = (place(), site().await);
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile")).await.unwrap();
+    let mut open = Vec::new();
+    for name in ["a", "b"] {
+        let address = chrome.board().address(uploads.clone()).unwrap();
+        let session = Session::open(&browser.agent_browser, &root.join("s"), name, &address).await.unwrap();
+        all_ok(&run(&session, &[&["open", &format!("{site}/?{name}")]]).await);
+        open.push((session, address));
+    }
+    chrome.board().retire(&open[0].1).await;
+    let after = run(&open[0].0, &[&["open", &format!("{site}/?after")]]).await;
+    assert_eq!(after[0]["ok"], false, "{after:#?}");
+    all_ok(&run(&open[1].0, &[&["get", "value", "#name"]]).await);
+    // Chrome answers before a tab is gone.
+    let closed = async {
+        loop {
+            let tabs = chrome.board().call(None, "Target.getTargets", json!({})).await.unwrap().to_string();
+            assert!(tabs.contains("/?b") && !tabs.contains("/?after"), "{tabs}");
+            if !tabs.contains("/?a") {
+                break;
+            }
+        }
+    };
+    tokio::time::timeout(LIMIT, closed).await.expect("its tab closes with its address");
+    for (session, _) in &open {
+        session.close().await;
+    }
+    chrome.close().await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn what_the_user_answers_a_page_stays_with_them() {
+    let Some(browser) = browser().await else { return };
+    let (Place { root, uploads }, site) = (place(), site().await);
+    let chrome = Chrome::start(&browser.chrome, &root.join("profile")).await.unwrap();
+    let board = chrome.board();
+    let mut client = tokio_tungstenite::connect_async(board.address(uploads).unwrap()).await.unwrap().0;
+    let mut heard = Vec::new();
+    let mut ask = async |session: Option<&str>, method: &str, params: Value| {
+        let mut asked = json!({"id": 1, "method": method, "params": params});
+        if let Some(session) = session {
+            asked["sessionId"] = session.into();
+        }
+        client.send(Message::text(asked.to_string())).await.unwrap();
+        loop {
+            let message = tokio::time::timeout(LIMIT, client.next()).await.unwrap().unwrap().unwrap();
+            let message: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+            if message["id"] == 1 {
+                return (message["result"].clone(), std::mem::take(&mut heard));
+            }
+            heard.push(message);
+        }
+    };
+    let tab = ask(None, "Target.createTarget", json!({"url": site})).await.0;
+    let attach = json!({"targetId": tab["targetId"], "flatten": true});
+    let theirs = ask(None, "Target.attachToTarget", attach.clone()).await.0["sessionId"].as_str().unwrap().to_owned();
+    ask(Some(&theirs), "Page.enable", json!({})).await;
+    // The tab is blank until the site answers, and what is set up there goes with it.
+    let title = json!({"expression": "document.readyState + document.title"});
+    let loaded = async {
+        while ask(Some(&theirs), "Runtime.evaluate", title.clone()).await.0["result"]["value"] != "completeShop" {}
+    };
+    tokio::time::timeout(LIMIT, loaded).await.expect("the page loads");
+    // The user's side, which the host has on a session of its own.
+    let users =
+        board.call(None, "Target.attachToTarget", attach).await.unwrap()["sessionId"].as_str().unwrap().to_owned();
+    board.call(Some(&users), "Page.enable", json!({})).await.unwrap();
+
+    let prompt = "setTimeout(() => { window.said = prompt('Code sent to 555', 'draft') }, 300)";
+    ask(Some(&theirs), "Runtime.evaluate", json!({"expression": prompt})).await;
+    board.hold(true);
+    let answer = json!({"accept": true, "promptText": "hunter2"});
+    let answered =
+        async { while board.call(Some(&users), "Page.handleJavaScriptDialog", answer.clone()).await.is_err() {} };
+    tokio::time::timeout(LIMIT, answered).await.expect("the page asks");
+    let events = ask(None, "Browser.getVersion", json!({})).await.1;
+    let dialogs: Vec<_> = events.iter().filter(|e| e["method"].as_str().unwrap().contains("Dialog")).collect();
+    assert_eq!(dialogs.len(), 2, "{events:#?}");
+    assert_eq!(dialogs[1]["params"]["result"], true, "{events:#?}");
+    let told = json!(events).to_string();
+    assert!(!["555", "draft", "hunter2"].iter().any(|words| told.contains(words)), "{told}");
+    board.hold(false);
+    let said = ask(Some(&theirs), "Runtime.evaluate", json!({"expression": "window.said"})).await.0;
+    assert_eq!(said["result"]["value"], "hunter2", "the page has the answer");
     chrome.close().await;
     std::fs::remove_dir_all(root).unwrap();
 }

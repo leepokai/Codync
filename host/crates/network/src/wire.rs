@@ -23,6 +23,8 @@ pub(crate) const MAX_ID: usize = 64;
 pub(crate) const MAX_FRAME: usize = 1024 * 1024;
 /// The most bytes of a call's answer one [`Response::Chunk`] carries: base64 keeps it well inside [`MAX_FRAME`].
 pub const MAX_CHUNK: usize = 512 * 1024;
+/// The largest result of a call as JSON: with what [`Response::Done`] adds, it stays inside [`MAX_FRAME`].
+pub const MAX_RESULT: usize = MAX_FRAME - 1024;
 /// The longest a call's `op`, and its arguments as JSON.
 const MAX_OP: usize = 64;
 pub const MAX_ARGS: usize = 256 * 1024;

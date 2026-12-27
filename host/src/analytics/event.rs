@@ -513,7 +513,7 @@ pub enum Event {
     /// on the computer yet). Until 2.65.0 both ran the agent's CLI or build, downloading a missing build.
     SignInCheckSkipped,
     /// A login set aside for an agent's sign-in was settled (`agent`; `outcome`: `replaced`, `put_back` when the sign-in
-    /// saved none, `stuck` when it couldn't be moved back). Through 2.66.0 a sign-in that failed left `WorkBuddy`'s own app
+    /// saved none, `stuck` when it couldn't be moved back). Through 2.66.1 a sign-in that failed left `WorkBuddy`'s own app
     /// signed out, and each one left a copy of the login behind (#369).
     SavedLoginSettled,
     /// A bot's agent refused a folder it doesn't trust (Cursor's "Workspace Trust Required"), so a card asks the user

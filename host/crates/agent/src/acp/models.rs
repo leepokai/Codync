@@ -58,7 +58,7 @@ async fn discover_options(acp: &Acp, session: &Value, catalog: &mut Value, budge
             None
         };
         match answer {
-            Some(Ok(response)) => model["options"] = json!(reasoning_options(&response)),
+            Some(Ok(response)) => model["options"] = json!(session_model_options(&response)),
             Some(Err(error)) => model["optionsError"] = format!("Couldn't load model settings: {error}").into(),
             None => {
                 model["optionsUnread"] = true.into();
@@ -78,14 +78,15 @@ async fn discover_options(acp: &Acp, session: &Value, catalog: &mut Value, budge
     catalog["settingsUnread"] = unread.len().into();
 }
 
-/// Only reasoning belongs here: permission/mode and Fast mode have their own controls.
-fn reasoning_options(session: &Value) -> Vec<Value> {
+/// Model-specific speed and reasoning. Session-wide Fast mode has its own control.
+fn session_model_options(session: &Value) -> Vec<Value> {
     session["configOptions"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|o| {
-            o["category"] == "thought_level"
+            o["id"] == "codex_service_tier"
+                || o["category"] == "thought_level"
                 || (o["category"] != "mode"
                     && matches!(
                         o["id"].as_str(),
@@ -94,6 +95,10 @@ fn reasoning_options(session: &Value) -> Vec<Value> {
         })
         .filter_map(parse_select_option)
         .map(|mut option| {
+            if option["id"] == "codex_service_tier" {
+                option["kind"] = "speed".into();
+                return option;
+            }
             option["kind"] = "reasoning".into();
             // "default" is the agent following itself, not a level: clients show a listed level instead.
             if let Some(values) = option["values"].as_array_mut() {
@@ -160,7 +165,7 @@ fn model_catalog(session: &Value, options: &Value, backend: &str) -> Value {
         }
     }
     let mut models = group_by_provider(models, backend);
-    let initial_options = reasoning_options(session);
+    let initial_options = session_model_options(session);
     for model in &mut models {
         let own = model_options(options, model["id"].as_str().unwrap_or_default());
         model["options"] = json!(if options.is_null() { initial_options.clone() } else { own });
@@ -237,7 +242,7 @@ pub fn cursor_variant(model: &str) -> Option<(&str, Vec<(&str, &str)>)> {
 }
 
 /// Checks that `options` (option id → value) are ones `model` (none: the agent's current default) lists in `catalog`
-/// ([`models`]), as a client's model settings offer them: only reasoning and Cursor's per-model options, never a mode.
+/// ([`models`]), as a client's model settings offer them: reasoning, speed and Cursor's per-model options, never a mode.
 // interface-text-ok: ids no app offers, told to whoever sent them
 pub fn check_options<'a>(
     catalog: &Value,
@@ -382,6 +387,16 @@ mod tests {
         assert!(check_options(&catalog, Some("gpt"), []).is_err(), "an unknown model");
         // A saved Cursor model carries its settings; the list has the bare one.
         assert!(check(Some("opus[effort=low,fast=true]"), "effort", "high").is_ok(), "a saved Cursor model");
+    }
+
+    #[test]
+    fn speed_keeps_standard_and_does_not_become_an_effort_level() {
+        let options = session_model_options(&json!({"configOptions":[{"id":"codex_service_tier","name":"Speed",
+            "type":"select","currentValue":"default","options":[{"value":"default","name":"Standard"},
+            {"value":"priority","name":"Fast"}]}]}));
+        assert_eq!(options[0]["kind"], "speed");
+        assert_eq!(options[0]["values"][0]["id"], "default");
+        assert_eq!(options[0]["values"][1]["id"], "priority");
     }
 
     #[test]

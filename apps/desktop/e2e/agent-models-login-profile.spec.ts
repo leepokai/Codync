@@ -112,6 +112,13 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
     await page.keyboard.press('Space')
     await expect(step('Medium')).toHaveAttribute('aria-checked', 'true')
     await expect.poll(savedOptions).toEqual({})
+    const speed = panel.locator('.model-picker-setting').filter({ hasText: 'Speed' })
+    await expect(speed).toContainText('Standard')
+    if (process.env.SPEED_SCREENSHOT) await panel.screenshot({ path: process.env.SPEED_SCREENSHOT })
+    await speed.click()
+    await page.getByText('Fast', { exact: true }).last().click()
+    await expect.poll(savedOptions).toEqual({ codex_service_tier: 'priority' })
+    await expect(step('Medium')).toHaveAttribute('aria-checked', 'true')
   } finally {
     await page
       .evaluate((previous) => {

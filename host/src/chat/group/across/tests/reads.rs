@@ -55,8 +55,10 @@ async fn a_members_computer_shows_the_group_as_its_owner_has_it_and_saves_none_o
 
     let row = two.row();
     let shown = two.shown();
-    assert_eq!(shown["ownedBy"], json!({"computer": "laptop", "reach": "here"}));
+    let group = row.owned_by.as_ref().unwrap().group.as_str();
+    assert_eq!(shown["ownedBy"], json!({"computer": "laptop", "reach": "here", "group": group}));
     assert_eq!(shown["remoteMembers"][0]["id"], "lead@laptop");
+    assert_eq!(shown["remoteMembers"][0]["avatarColor"], two.laptop.bot_value("l").unwrap()["avatarColor"], "as there");
     assert_eq!(shown["remoteMembers"].as_array().unwrap().len(), 1, "its own bot is a member here");
     assert_eq!(two.desk.store.history(&row.id, i64::MAX, 50).unwrap().len(), 0, "nothing is saved");
     let live = std::iter::from_fn(|| events.try_recv().ok()).any(|e| e["entry"]["id"] == read.id.as_str());

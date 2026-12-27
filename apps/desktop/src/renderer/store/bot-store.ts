@@ -900,8 +900,8 @@ export class BotStore extends BotSync {
   }
 
   /** Creates a group chat (or opens the one these bots already share) and selects it. */
-  async createGroup(name: string, description: string, members: string[]) {
-    const draft: GroupDraft = { kind: 'group', name, description, members }
+  async createGroup(name: string, description: string, { members, remoteMembers }: Pick<GroupDraft, 'members' | 'remoteMembers'>) {
+    const draft: GroupDraft = { kind: 'group', name, description, members, remoteMembers }
     const res = await (await this.ready()).call<{ bot: Bot }>('createBot', draft)
     const bot = this.putHostBot(normalizeBot(res.bot))
     this.selection = bot.id
@@ -919,11 +919,16 @@ export class BotStore extends BotSync {
   /** Takes one bot out of a group; an automatic "Alice, Bob" name follows the new roster. */
   removeMember(group: Bot, memberId: string) {
     const members = group.members.filter((m) => m !== memberId)
-    const autoName = (ids: string[]) => ids.map((id) => this.bots.get(id)?.name).join(', ')
-    const name = group.name === autoName(group.members) ? autoName(members) : group.name
-    this.bots.set(group.id, { ...group, name, members })
+    const remoteMembers = group.remoteMembers.filter((m) => m.id !== memberId)
+    const autoName = (ids: string[]) => ids.map((id) => this.side(id)?.name).join(', ')
+    const all = (of: Pick<Bot, 'members' | 'remoteMembers'>) => [...of.members, ...of.remoteMembers.map((m) => m.id)]
+    const name = group.name === autoName(all(group)) ? autoName(all({ members, remoteMembers })) : group.name
+    this.bots.set(group.id, { ...group, name, members, remoteMembers })
     this.changed()
-    const draft: GroupDraft = { id: group.id, kind: 'group', name, description: group.description, members, pinned: group.pinned }
+    const draft: GroupDraft = {
+      id: group.id, kind: 'group', name, description: group.description, members, pinned: group.pinned,
+      ...(group.remoteMembers.length ? { remoteMembers: remoteMembers.map(({ id }) => ({ id })) } : {}),
+    }
     void this.perform((c) => c.call('updateBot', draft), true)
   }
 

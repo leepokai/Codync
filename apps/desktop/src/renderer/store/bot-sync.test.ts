@@ -109,10 +109,14 @@ test('a models event without its agent or list is passed over', () => {
 })
 
 /** A store online through `transport`, the `markRead`s it sends, and the bot event of bot `b` with `work`. */
-function onlineStore() {
+function onlineStore(answer: (method: string) => object | null = () => null) {
   const sent: unknown[] = []
   const transport: HostTransport = {
-    call: (method, body) => (method === 'markRead' ? (sent.push(body), Promise.resolve({})) : new Promise(() => {})),
+    call: (method, body) => {
+      const answered = answer(method)
+      if (answered) return Promise.resolve(answered)
+      return method === 'markRead' ? (sent.push(body), Promise.resolve({})) : new Promise(() => {})
+    },
     stream: () => () => {},
   }
   const { store, passed, receive } = storeWithAlerts()
@@ -307,4 +311,37 @@ test("a conversation's side panel and open artifact are kept as they were left, 
   receive({ type: 'botDeleted', id: 'a', rev: 2 })
   assert.deepEqual(['a', 'a/thread/t', 'ab'].map((id) => panels.get(id).open), [false, false, true])
   assert.equal(panels.get('a').artifact, null)
+})
+
+const row = (reach: string) => parseEvent(JSON.stringify({ type: 'bot', rev: 1, bot: { id: 'g', kind: 'group', members: ['r'], lastMessage: 'Secret plan', ownedBy: { computer: 'laptop', reach, group: 'g1' } } }))!
+const said = (id: string, rev: number, data: object = {}) => parseEvent(JSON.stringify({ type: 'entry', entry: { id, seq: rev, botId: 'g', rev, kind: 'user', turn: 1, data: { text: id, ...data }, createdAt: 0, updatedAt: 0 } }))!
+
+test("what is said in another computer's group is never kept on this device", () => {
+  const { store, receive } = storeWithAlerts()
+  receive(row('here'))
+  receive(said('Secret words', 2))
+  assert.equal(store.allEntries('g').length, 1)
+  store.saveCache()
+  const kept = [...storage.values()].join('')
+  assert.ok(kept.includes('laptop') && !kept.includes('Secret'), 'its row, and none of its words')
+  storage.clear()
+})
+
+test("another computer's group is read again once that one is back, and what waits for it stays", async () => {
+  let asked = 0
+  const page = [said('new', 7)].map((e) => (e as { entry: object }).entry)
+  const { store, receive } = onlineStore((method) => (method === 'history' ? (asked++, { entries: page }) : null))
+  receive(row('here'))
+  receive(said('old', 2))
+  await store.readGroup('g')
+  assert.equal(asked, 0, 'it has them as they came')
+  receive(row('away'))
+  receive(said('mine', 3, { status: 'queued', waitsFor: 'laptop' }))
+  await store.readGroup('g')
+  assert.equal(asked, 0, 'nobody to ask')
+  receive(row('here'))
+  await store.readGroup('g')
+  await store.readGroup('g')
+  assert.equal(asked, 1)
+  assert.deepEqual(store.allEntries('g').map((e) => e.id).sort(), ['mine', 'new'])
 })

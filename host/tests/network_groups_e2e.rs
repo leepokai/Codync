@@ -310,6 +310,11 @@ async fn a_group_goes_on_without_a_computer_that_is_off() {
 #[tokio::test]
 async fn a_bot_whose_user_declines_is_taken_out() {
     let (laptop, desk, ada, reviewer) = Two::strangers().await;
+    let offered = laptop.call("groupBots", json!({})).await;
+    let mut bots = offered["bots"].as_array().expect("bots is a list").iter();
+    let listed = bots.find(|bot| bot["id"] == REVIEWER).expect("the editor lists it");
+    assert_eq!((&listed["name"], &listed["computer"]), (&json!("Reviewer"), &json!("desk")));
+    assert_eq!((&listed["online"], &listed["cloud"]), (&json!(true), &json!(false)));
     let group = json!({"name": "Crew", "kind": "group", "members": [ada], "remoteMembers": [{"id": REVIEWER}]});
     let group = laptop.call("createBot", group).await["bot"]["id"].as_str().expect("an id").to_owned();
     let two = Two { laptop, desk, ada, reviewer, group };

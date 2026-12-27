@@ -2467,6 +2467,8 @@
       "id": "pacer",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Pacer",
       "description": "Owns the pace math",
@@ -2694,6 +2696,8 @@
       "id": "scout",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Scout",
       "description": "Finds things in the repo and builds them",
@@ -2976,6 +2980,8 @@
       "id": "reviewer",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Reviewer",
       "description": "Reviews every change before it ships",
@@ -3197,6 +3203,8 @@
       "id": "relay",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Relay",
       "description": "Writes the release notes",
@@ -3444,6 +3452,8 @@
        "scout",
        "reviewer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Ship room",
       "description": "Getting weeklyTotals out",
@@ -3604,6 +3614,8 @@
        "scout",
        "pacer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "sides": [
         {
@@ -3780,6 +3792,8 @@
        "relay",
        "thread-notes"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "topic": "Release 1.4",
        "sides": [
@@ -3964,6 +3978,8 @@
        "thread-chart",
        "thread-plan-sync"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "topic": "Sync and chart units",
        "sides": [
@@ -4155,6 +4171,8 @@
        "scout",
        "pacer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "topic": "What goes into 1.4",
        "sides": [
@@ -4336,6 +4354,8 @@
       "id": "atlas",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Atlas",
       "description": "Keeps the docs",
@@ -4521,6 +4541,8 @@
       "id": "quill",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Quill",
       "description": "Tries every card",
@@ -4717,6 +4739,8 @@
       "id": "pilot",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Pilot",
       "description": "Runs the long jobs",
@@ -5019,6 +5043,8 @@
        "pacer",
        "reviewer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Release room",
       "description": "What is left before 1.4",
@@ -6158,6 +6184,8 @@
        "id": "pacer",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Pacer",
        "description": "Owns the pace math",
@@ -6458,6 +6486,8 @@
        "id": "scout",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Scout",
        "description": "Finds things in the repo and builds them",
@@ -6906,6 +6936,8 @@
        "id": "reviewer",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Reviewer",
        "description": "Reviews every change before it ships",
@@ -7200,6 +7232,8 @@
        "id": "relay",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Relay",
        "description": "Writes the release notes",
@@ -7516,6 +7550,8 @@
        "id": "atlas",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Atlas",
        "description": "Keeps the docs",
@@ -7774,6 +7810,8 @@
        "id": "quill",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Quill",
        "description": "Tries every card",
@@ -8095,6 +8133,8 @@
        "id": "pilot",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Pilot",
        "description": "Runs the long jobs",
@@ -10935,6 +10975,8 @@
       "id": "tester",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Tester",
       "description": "Runs the full e2e suite",
@@ -11122,6 +11164,8 @@
       "members": [
        "tester"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "sides": [
         {
@@ -11299,6 +11343,8 @@
       "id": "harbor",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Harbor",
       "description": "Deploys pace to staging",
@@ -12414,6 +12460,8 @@
        "id": "tester",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Tester",
        "description": "Runs the full e2e suite",
@@ -12672,6 +12720,8 @@
        "id": "harbor",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Harbor",
        "description": "Deploys pace to staging",

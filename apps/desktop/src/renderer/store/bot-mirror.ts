@@ -14,6 +14,7 @@ import {
   normalizeBot,
   shownEntries,
 } from '@shared/models'
+import type { RemoteBot } from '@shared/groups-across'
 import type { NetworkView, RecoveryCode } from '@shared/network'
 import { changedToNotice, type AgentSetup } from '@shared/agent-setups'
 import { HostError, type HostClient, type HostRoute, type HostTransport } from '../client/host-client'
@@ -34,6 +35,18 @@ import { trNow } from '../lib/tr-now.ts'
 import { ThreadTranscripts } from './thread-transcripts'
 import { OlderThreads, type OlderThread } from './older-threads'
 import type { AgentModels } from '@shared/agent-models'
+
+/** A bot of another computer, as the views draw and name any other. The same one for the same member. */
+const faces = new WeakMap<RemoteBot, Bot>()
+export function asBot(remote: RemoteBot): Bot {
+  let bot = faces.get(remote)
+  if (!bot) {
+    const { id, name, about, avatarColor, avatarShape } = remote
+    bot = normalizeBot({ id, name, description: about, avatarColor, avatarShape })
+    faces.set(remote, bot)
+  }
+  return bot
+}
 
 /** The first host that goes without a lead on request (`removeLead`). */
 const REMOVE_LEAD_HOST = '2.66.0'
@@ -79,6 +92,8 @@ export class BotMirror extends Observable {
 
   /** Stores a bot the host sent, with its custom icon. */
   protected putHostBot(bot: Bot): Bot {
+    // What was said meanwhile is read again once its computer answers (`readGroup`).
+    if (bot.ownedBy && bot.ownedBy.reach !== 'here') this.toRead.add(bot.id)
     this.olderThreads.keep(bot.id, this.bots.get(bot.id)?.work, bot.work)
     const stored = this.withIcon(bot)
     this.bots.set(stored.id, stored)
@@ -120,6 +135,8 @@ export class BotMirror extends Observable {
   /** A new network's recovery code until the user says they saved it: the host keeps it nowhere. */
   recoveryCode: RecoveryCode | null = null
   historyComplete = new Set<string>()
+  /** The groups of other computers whose newest messages this app may not have: `readGroup` asks for them. */
+  protected readonly toRead = new Set<string>()
   readonly composerDrafts: ComposerDrafts
   /** The files of each draft, kept with it as its text is. */
   readonly draftFiles: DraftFiles
@@ -453,15 +470,30 @@ export class BotMirror extends Observable {
     return !this.refetched && canLoadHistory(this.allEntries(botId), this.historyComplete.has(botId))
   }
 
-  members(group: Bot) {
-    return group.members.map((id) => this.bots.get(id)).filter((b): b is Bot => !!b)
+  /** The bots that take part in `group`, those of other computers last. */
+  members(group: Bot): Bot[] {
+    const here = group.members.map((id) => this.bots.get(id)).filter((b): b is Bot => !!b)
+    return [...here, ...group.remoteMembers.filter((m) => m.state === 'allowed').map(asBot)]
+  }
+
+  /** The bot `id` names: one here, or one of another computer in a group. */
+  side(id: string | null | undefined): Bot | undefined {
+    if (!id) return undefined
+    const here = this.bots.get(id)
+    if (here || !id.includes('@')) return here
+    for (const bot of this.bots.values()) {
+      const member = bot.remoteMembers.find((m) => m.id === id)
+      if (member) return asBot(member)
+    }
+    return undefined
   }
 
   /** A bot's name; `fallback` for one that isn't this computer's (a bot on another computer). */
   authorName(id: string | null | undefined, fallback?: string) {
     if (!id) return fallback || trNow('A deleted bot')
     // A conversation's other side may be on another computer: the conversation carries its name.
-    return this.bots.get(id)?.name || fallback || this.conversations.find((c) => c.conversation!.peer?.id === id)?.conversation!.peer!.name || trNow('A deleted bot')
+    // One of another computer that left the group goes by its address.
+    return this.side(id)?.name || fallback || this.conversations.find((c) => c.conversation!.peer?.id === id)?.conversation!.peer!.name || (id.includes('@') ? id : trNow('A deleted bot'))
   }
 
   get connectionLabel() {
@@ -650,6 +682,7 @@ export class BotMirror extends Observable {
       this.rev = cache.rev
       // A copy cached by an older app lacks the fields added since.
       this.bots = new Map(cache.bots.map((b) => [b.id, normalizeBot(b)]))
+      for (const bot of this.bots.values()) if (bot.ownedBy) this.toRead.add(bot.id)
       const grouped = new Map<string, Entry[]>()
       for (const e of cache.entries) grouped.set(e.botId, [...(grouped.get(e.botId) ?? []), e])
       this.entries = grouped
@@ -671,12 +704,17 @@ export class BotMirror extends Observable {
     if (this.retired) return
     // Keep the newest 200 entries per bot; older ones page in from the host.
     const kept: Entry[] = []
-    for (const list of this.entries.values()) {
+    for (const [id, list] of this.entries) {
+      // Another computer's group stays there: only what this device has yet to send is its own.
+      if (this.bots.get(id)?.ownedBy) {
+        kept.push(...list.filter((e) => e.id.startsWith('local-') && e.data.status === 'failed'))
+        continue
+      }
       kept.push(...list.filter((e) => !e.id.startsWith('local-')).slice(-200))
       kept.push(...list.filter((e) => e.id.startsWith('local-') && e.data.status === 'failed'))
     }
     // In the host's shape, since loading reads the cache as the host's bots.
-    const bots = [...this.bots.values()].map(({ customIcon: _image, ...bot }) => ({ ...bot, maxThreads: wireMaxThreads(bot.maxThreads) }))
+    const bots = [...this.bots.values()].map(({ customIcon: _image, ...bot }) => ({ ...bot, maxThreads: wireMaxThreads(bot.maxThreads), ...(bot.ownedBy ? { lastMessage: null } : {}) }))
     // Saved partway through a refetch, the cache says so: the next launch begins it again.
     const stamp = this.refetched ? '' : this.cacheStamp ?? ''
     const cache = {

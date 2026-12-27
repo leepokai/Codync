@@ -4429,5 +4429,16 @@
   "{name} on {computer} couldn't join: {error}": "{computer} 上的 {name} 无法加入：{error}",
   "{name} on {computer} left the network, so it was taken out.": "{computer} 上的 {name} 已离开网络，因此已移出。",
   "{name} got no turn: {computer} is away.": "{computer} 不在线，这次跳过了 {name}。",
-  "Waiting for your approval on {computer}": "正在 {computer} 上等你批准"
+  "Waiting for your approval on {computer}": "正在 {computer} 上等你批准",
+  "{computer} is away": "{computer} 不在线",
+  "This computer's bots leave it. The group stays on {computer}.": "这台电脑的 Bot 会退出。群聊仍留在 {computer} 上。",
+  "On {computer}": "在 {computer} 上",
+  "Asked once {computer} is back": "{computer} 上线后再询问",
+  "A bot on another computer takes part once you allow it there.": "其他电脑上的 Bot，在那台电脑上允许后才会加入。",
+  "A cloud computer: its provider can read what is said in the group.": "云端电脑：它的提供商能读到群聊里说的话。",
+  "From {computer}": "来自 {computer}",
+  "Waits for {computer}": "等待 {computer} 上线",
+  "Allow it on {computer}": "请在 {computer} 上允许",
+  "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "这个群聊保存在 {computer} 上，它现在不在线。它上线后会再次显示消息，你写的内容也会在那时发出。",
+  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "这个群聊保存在 {computer} 上，它现在没有共享。请更新那台电脑上的 Codync，并在两台电脑上登录同一个账号。"
 }

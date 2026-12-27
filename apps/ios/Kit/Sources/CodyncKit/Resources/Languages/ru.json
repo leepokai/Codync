@@ -4429,5 +4429,16 @@
   "{name} on {computer} couldn't join: {error}": "{name} на {computer} не удалось добавить: {error}",
   "{name} on {computer} left the network, so it was taken out.": "{name} на {computer} больше не в сети, поэтому бот удалён из группы.",
   "{name} got no turn: {computer} is away.": "{name} пропускает ход: {computer} недоступен.",
-  "Waiting for your approval on {computer}": "Ждёт вашего одобрения на {computer}"
+  "Waiting for your approval on {computer}": "Ждёт вашего одобрения на {computer}",
+  "{computer} is away": "{computer} недоступен",
+  "This computer's bots leave it. The group stays on {computer}.": "Боты этого компьютера выйдут из группы. Сама группа останется на {computer}.",
+  "On {computer}": "На {computer}",
+  "Asked once {computer} is back": "Запрос уйдёт, когда {computer} вернётся",
+  "A bot on another computer takes part once you allow it there.": "Бот с другого компьютера присоединится, когда вы разрешите это там.",
+  "A cloud computer: its provider can read what is said in the group.": "Облачный компьютер: его провайдер может читать, что говорят в группе.",
+  "From {computer}": "С {computer}",
+  "Waits for {computer}": "Ждёт {computer}",
+  "Allow it on {computer}": "Разрешите на {computer}",
+  "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "Эта группа хранится на {computer}, а он недоступен. Сообщения снова появятся, когда он вернётся, и тогда же уйдёт то, что вы напишете.",
+  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "Эта группа хранится на {computer}, и сейчас он ею не делится. Обновите там Codync и войдите в один аккаунт на обоих."
 }

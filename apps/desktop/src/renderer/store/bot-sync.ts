@@ -1,4 +1,5 @@
 import { isChat, unseen, type AccessRequest, type CloudStatus, type Entry, type Hello, type PairingRequest } from '@shared/models'
+import { isUndelivered } from '@shared/groups-across'
 import { isOutsideLoadedWindow, snapshotFloors } from '@shared/mirror-window'
 import { clearsOnOpen } from '@shared/dot'
 import { HostClient, HostError, type HostEvent } from '../client/host-client'
@@ -617,6 +618,27 @@ export class BotSync extends BotMirror {
     if (!kept) return
     this.refetched = null
     this.entries = keptEntries(this.entries, (e) => e.id.startsWith('local-') || kept.has(e.id))
+  }
+
+  /** Reads the newest messages of the group `botId`, which another computer has: this app keeps none of them, so it asks
+   * after a start and once that one is back. */
+  async readGroup(botId: string) {
+    if (!this.live || !this.toRead.has(botId) || this.bots.get(botId)?.ownedBy?.reach !== 'here') return
+    this.toRead.delete(botId)
+    const asked = this.rev
+    try {
+      const page = await this.live.history(botId, Number.MAX_SAFE_INTEGER, 100)
+      // Taken in while it was asked, or not there yet.
+      const kept = (this.entries.get(botId) ?? []).filter((e) => e.rev > asked || e.id.startsWith('local-') || isUndelivered(e))
+      this.entries.set(botId, kept)
+      if (page.length < 100) this.historyComplete.add(botId)
+      else this.historyComplete.delete(botId)
+      for (const e of page) this.upsert(e)
+      this.changed()
+    } catch (error) {
+      this.toRead.add(botId)
+      console.warn('group history failed', error)
+    }
   }
 
   private isBelowFloor(e: Entry) {

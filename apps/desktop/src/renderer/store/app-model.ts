@@ -207,12 +207,17 @@ export class AppModel extends Observable {
     return this.botsOnEveryComputer((store) => (store.plainBox ? [store.plainBox] : []))
   }
 
+  private hasGroup(id: string): boolean {
+    return [...this.stores.values()].some((store) => store.bots.has(id))
+  }
+
   private botsOnEveryComputer(bots: (store: BotStore) => Bot[]): RosterItem[] {
     const items: RosterItem[] = []
     for (const computer of this.computers) {
       const store = this.stores.get(computer.id)
       if (!store) continue
-      for (const bot of bots(store)) items.push(rosterItem(store, bot))
+      // A group of a computer this app reaches too shows once, as that one has it.
+      for (const bot of bots(store)) if (!bot.ownedBy || !this.hasGroup(bot.ownedBy.group)) items.push(rosterItem(store, bot))
     }
     return items
   }

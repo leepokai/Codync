@@ -7,7 +7,7 @@ use crate::LockExt;
 use crate::analytics::{self, GroupRead};
 use crate::chat::team::conclusion::timeline;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Entry, EntryKind, GroupOwner};
+use crate::store::{BotConfig, Entry, EntryKind, Face, GroupOwner};
 use anyhow::{Context, Result, anyhow};
 use codync_network::CallError;
 use serde::{Deserialize, Serialize};
@@ -322,7 +322,7 @@ pub fn show(hub: &Hub, cfg: &BotConfig, v: &mut Value) {
         let all = hub.groups_elsewhere.0.locked();
         all.get(&cfg.id).map(|group| (group.reach, group.state.clone())).unwrap_or_default()
     };
-    v["ownedBy"] = json!({"computer": owner.computer, "reach": reach});
+    v["ownedBy"] = json!({"computer": owner.computer, "reach": reach, "group": owner.group});
     for field in
         ["description", "status", "activity", "startedAt", "unread", "dot", "lastMessage", "lastMine", "lastAt"]
     {
@@ -341,8 +341,9 @@ pub fn show(hub: &Hub, cfg: &BotConfig, v: &mut Value) {
     let others = state["members"].as_array().into_iter().flatten().filter_map(|member| {
         let id = side(cfg, owner, member["id"].as_str()?);
         let (_, computer) = id.rsplit_once('@')?;
-        Some(json!({"id": id, "name": member["name"], "about": member["about"], "computer": computer,
-            "state": "allowed"}))
+        let Face { avatar_color, avatar_shape } = Face::deserialize(member).unwrap_or_default().or(Face::of(&id));
+        Some(json!({"id": id, "name": member["name"], "about": member["about"], "avatarColor": avatar_color,
+            "avatarShape": avatar_shape, "computer": computer, "state": "allowed"}))
     });
     v["remoteMembers"] = others.collect();
 }

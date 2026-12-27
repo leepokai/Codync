@@ -4429,5 +4429,16 @@
   "{name} on {computer} couldn't join: {error}": "{name} auf {computer} konnte nicht beitreten: {error}",
   "{name} on {computer} left the network, so it was taken out.": "{name} auf {computer} ist nicht mehr im Netzwerk und wurde deshalb entfernt.",
   "{name} got no turn: {computer} is away.": "{name} kam nicht an die Reihe: {computer} ist nicht erreichbar.",
-  "Waiting for your approval on {computer}": "Wartet auf deine Freigabe auf {computer}"
+  "Waiting for your approval on {computer}": "Wartet auf deine Freigabe auf {computer}",
+  "{computer} is away": "{computer} ist nicht erreichbar",
+  "This computer's bots leave it. The group stays on {computer}.": "Die Bots dieses Computers verlassen sie. Die Gruppe bleibt auf {computer}.",
+  "On {computer}": "Auf {computer}",
+  "Asked once {computer} is back": "Wird gefragt, sobald {computer} wieder erreichbar ist",
+  "A bot on another computer takes part once you allow it there.": "Ein Bot auf einem anderen Computer nimmt teil, sobald du es dort erlaubst.",
+  "A cloud computer: its provider can read what is said in the group.": "Ein Cloud-Computer: Sein Anbieter kann lesen, was in der Gruppe gesagt wird.",
+  "From {computer}": "Von {computer}",
+  "Waits for {computer}": "Wartet auf {computer}",
+  "Allow it on {computer}": "Erlaube es auf {computer}",
+  "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "{computer} hat diese Gruppe und ist nicht erreichbar. Sobald er wieder da ist, erscheinen ihre Nachrichten, und was du schreibst, wird dann gesendet.",
+  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "{computer} hat diese Gruppe und teilt sie gerade nicht. Aktualisiere Codync dort und melde dich auf beiden beim selben Konto an."
 }

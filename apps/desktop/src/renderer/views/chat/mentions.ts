@@ -20,9 +20,11 @@ export function mentionSuggestions(draft: string, members: Bot[]): Bot[] {
   return query === null ? [] : members.filter((m) => m.name.toLowerCase().includes(query))
 }
 
-/** The draft with the `@partial` at its end replaced by `member`'s name, ready for the message. */
-export function withMention(draft: string, member: Bot): string {
-  return `${draft.slice(0, draft.lastIndexOf('@'))}@${member.name} `
+/** The draft with the `@partial` at its end replaced by `member`'s name, ready for the message: by its address where another
+ * of `members` has its name. */
+export function withMention(draft: string, member: Bot, members: Bot[] = []): string {
+  const same = members.some((m) => m.id !== member.id && m.name.toLowerCase() === member.name.toLowerCase())
+  return `${draft.slice(0, draft.lastIndexOf('@'))}@${same && member.id.includes('@') ? member.id : member.name} `
 }
 
 /**

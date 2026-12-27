@@ -127,9 +127,10 @@ fn state(hub: &Hub, group: &BotConfig, caller: &Caller) -> Value {
         }
     }
     state["answering"] = answering;
-    let members = crate::chat::group::members(hub, group).into_iter().map(
-        |side| json!({"id": known_as(hub, group, caller, &side.id), "name": side.name, "about": side.description}),
-    );
+    let members = crate::chat::group::members(hub, group).into_iter().map(|side| {
+        json!({"id": known_as(hub, group, caller, &side.id), "name": side.name, "about": side.description,
+            "avatarColor": side.avatar_color, "avatarShape": side.avatar_shape})
+    });
     state["members"] = members.collect();
     state
 }

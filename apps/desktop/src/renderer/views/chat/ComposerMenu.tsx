@@ -123,13 +123,13 @@ export function CommandMenu({ menu, agentName }: { menu: ComposerMenuState<Slash
   })} />
 }
 
-/** The `@` list in a group: each member's face, name and description. */
+/** The `@` list in a group: each member's face, name and description, or its address on another computer. */
 export function MentionMenu({ menu }: { menu: ComposerMenuState<Bot> }) {
   const tr = useTr()
   return <ComposerMenu menu={menu} label={tr('Members')} row={(m) => ({
     key: m.id,
     icon: <BotAvatar bot={m} size={18} animated={false} />,
     title: m.name,
-    detail: m.description,
+    detail: m.description || (m.id.includes('@') ? m.id : ''),
   })} />
 }

@@ -1,0 +1,42 @@
+# Looking at another agent's or login's models in a chat's and a thread's model panel switches nothing (#1605): the panel
+# shows them with a hint, closing it leaves the bot and the thread where they were, and only a model picked there moves
+# them. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot, thread and login there:
+#   node tools/maestro-run.mjs --flows agent-browse.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - model-chip
+onFlowComplete:
+  - runScript:
+      file: agent-browse.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: agent-browse.js
+- runFlow:
+    when:
+      true: ${output.browse != null}
+    commands:
+      # The thread first: a bot that moves takes its threads' agent with it.
+      - runFlow: subflows/bot-list.yaml
+      - tapOn: "Threads(, .*)?"
+      - extendedWaitUntil:
+          visible: ".*${output.browse.title}.*"
+          timeout: 20000
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - tapOn: ".*${output.browse.title}.*"
+      - extendedWaitUntil:
+          visible: "Message this thread"
+          timeout: 10000
+      - runFlow:
+          file: subflows/browse-agents.yaml
+          env:
+            WHERE: thread
+      - runFlow: subflows/bot-list.yaml
+      - tapOn: ${output.browse.name}
+      - runFlow:
+          file: subflows/browse-agents.yaml
+          env:
+            WHERE: chat

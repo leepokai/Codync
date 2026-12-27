@@ -240,6 +240,9 @@ export type AnalyticsEvent =
   /** A row of a text field's right-click menu was picked: which, never the text. `failed`: the field was gone, or the
    * dictionary refused the word. */
   | { event: 'text_menu_used'; action: TextMenuAction; outcome: 'done' | 'failed' }
+  /** Another agent's or login's models were looked at in a conversation's model panel: one was picked, or the panel closed
+   * without a change (#1605: looking alone used to switch). */
+  | { event: 'agent_browsed'; outcome: 'picked' | 'left' }
   /** A paste into an agent's setup terminal or the user's shell, never its text. */
   | { event: 'terminal_pasted'; terminal: TerminalKind; outcome: TerminalPasteOutcome }
   /** Linux: the spelling dictionary's download failed (its first failure), or worked on a later try. */

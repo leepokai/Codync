@@ -833,6 +833,8 @@ pub enum Event {
     NotificationsBlocked,
     /// Show routine runs (Settings → Chat) was switched on this device.
     RoutineRunsShown,
+    /// Show in menu bar (Settings → General → System) was switched on a Mac.
+    MenuBarIconShown,
     /// A bot's fallbacks (or its threads') were put in another order in its settings form (`via`).
     FallbackReordered,
     /// A Codync Cloud computer's host started: how its keeper stood, and whether its agents could still use sudo.
@@ -1294,6 +1296,7 @@ impl Event {
             Self::DesktopNotificationOpened => "desktop_notification_opened",
             Self::NotificationsBlocked => "notifications_blocked",
             Self::RoutineRunsShown => "routine_runs_shown",
+            Self::MenuBarIconShown => "menu_bar_icon_shown",
             Self::FallbackReordered => "fallback_reordered",
             Self::CloudKeeperChecked => "cloud_keeper_checked",
             Self::CloudSleepAsked => "cloud_sleep_asked",

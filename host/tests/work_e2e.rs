@@ -3249,13 +3249,17 @@ async fn a_task_names_its_place_and_a_new_worktree_gets_the_ignored_files_and_sh
     if !git_repo(&dir) {
         return;
     }
-    // `.env` and `node_modules` are ignored, and `.worktreeinclude` lists the one to copy.
-    std::fs::write(dir.join(".gitignore"), "*.jsonl\nrelease-*\n.env\nnode_modules/\n").unwrap();
-    std::fs::write(dir.join(".worktreeinclude"), ".env\nREADME.md\n").unwrap();
+    // `.worktreeinclude` lists the ignored ones to copy: a file, a folder and a link.
+    std::fs::write(dir.join(".gitignore"), "*.jsonl\nrelease-*\n.env*\n.editor/\nnode_modules/\n").unwrap();
+    std::fs::write(dir.join(".worktreeinclude"), ".env\n.editor\n.env.local\nREADME.md\n").unwrap();
     let commit = |args: &[&str]| assert!(git_in(&dir).args(args).output().unwrap().status.success());
     commit(&["add", "."]);
     commit(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "ignores"]);
     std::fs::write(dir.join(".env"), "KEY=1").unwrap();
+    std::fs::create_dir_all(dir.join(".editor/themes")).unwrap();
+    std::fs::write(dir.join(".editor/themes/dark.json"), "{}").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(".env", dir.join(".env.local")).unwrap();
     std::fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
     std::fs::write(dir.join("uncommitted.txt"), "the user's").unwrap();
     let project = dir.to_string_lossy().into_owned();
@@ -3269,8 +3273,11 @@ async fn a_task_names_its_place_and_a_new_worktree_gets_the_ignored_files_and_sh
     let alone = in_worktree(&host, &bot, "Alone").await;
     let folder = PathBuf::from(alone["worktree"]["path"].as_str().unwrap());
     assert_eq!(std::fs::read_to_string(folder.join(".env")).unwrap(), "KEY=1");
+    assert_eq!(std::fs::read_to_string(folder.join(".editor/themes/dark.json")).unwrap(), "{}");
     // A link on Windows needs Developer Mode; without it the thread starts all the same.
     if cfg!(unix) {
+        assert!(folder.join(".env.local").symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(folder.join(".env.local")).unwrap(), "KEY=1");
         assert!(folder.join("node_modules").symlink_metadata().unwrap().file_type().is_symlink());
     }
     assert!(!folder.join("uncommitted.txt").exists(), "never the user's uncommitted changes");

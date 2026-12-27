@@ -66,7 +66,7 @@ import { PairingRequestPrompt } from './PairingRequestPrompt'
 import { TextMenu } from './TextMenu'
 import { OpenVoiceSettings } from './call/CallView'
 import { moveToSectionItems, sectionHeaderItems } from './section-menus'
-import { makeLeadItems, offersDelete, voiceTarget } from './lead-menus'
+import { leadItems, offersDelete, voiceTarget } from './lead-menus'
 import { NameDialog, type Naming } from './NameDialog'
 import { useTraySummary } from './tray-summary'
 import { useIslandSummary } from './island-summary'
@@ -472,7 +472,7 @@ function ChatSplitView() {
     // Merged, a section shows once for every computer, so any bot can join it.
     ...moveToSectionItems(bot, store, setNaming, roster.merged ? roster.sections.flatMap((s) => [...s.store.bots.values()]) : undefined),
     ...sharedBotActions(bot, store),
-    ...makeLeadItems(bot, store),
+    ...leadItems(bot, store),
     ...(bot.lead ? [] : [{ title: 'Hide from sidebar', icon: 'eye.slash', action: () => store.setHidden(bot, true) }]),
     ...deleteItems(bot, store),
   ]

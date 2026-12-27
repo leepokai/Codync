@@ -77,7 +77,7 @@ const HELP: [(&str, &str, &str); 93] = [
     ("Bots", "m", "New group chat"),
     ("Bots", "e", "Settings"),
     ("Bots", "I", "Lead agent"),
-    ("Bots", "*", "Make it the lead"),
+    ("Bots", "*", "Make / remove lead"),
     ("Bots", "p", "Pin / unpin"),
     ("Bots", "alt ↑ ↓", "Move section up / down"),
     ("Bots", "J K", "Move bot down / up"),

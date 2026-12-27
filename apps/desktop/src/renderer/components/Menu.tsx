@@ -6,7 +6,7 @@ import { tileRadius } from '../lib/design-values'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
 import { claimEscape, closeMenuOnly, closeRequest, layerOf, SuspendWindowDrag } from './layer'
-import { HStack, IconSlot } from './Stack'
+import { HStack, IconSlot, VStack } from './Stack'
 import { Text } from './Text'
 
 /** What every row in a Codync menu has. */
@@ -97,8 +97,10 @@ function Row({ item, kind, trigger, onClick }: { item: MenuItem; kind: MenuKind;
     return (
       <Part className={`panel-row${item.destructive ? ' destructive' : ''}`} {...shared}>
         <IconSlot width={20}><Icon name={item.icon ?? 'circle'} size={14} /></IconSlot>
-        <Text size="callout" grow>{title}</Text>
-        {detail ? <Text size="body" tone="secondary">{detail}</Text> : null}
+        <VStack as="span" gap={2} grow>
+          <Text size="callout">{title}</Text>
+          {detail ? <Text size="caption" tone="secondary">{detail}</Text> : null}
+        </VStack>
         {item.submenu ? <Icon name="chevron.right" size={11} color="var(--secondary)" /> : null}
       </Part>
     )

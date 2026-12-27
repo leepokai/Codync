@@ -1,4 +1,4 @@
-//! Which bot is the computer's lead (`chat::lead`): one at most, picked by the user.
+//! Which bot is the computer's lead (`chat::lead`): one at most, picked by the user, who may also have none.
 
 use super::{Hub, validate};
 use crate::LockExt;
@@ -12,15 +12,38 @@ impl Hub {
     /// meanwhile never leads. Each bot whose role changed is reconfigured under the same lock, so its next message
     /// tells it (`context::profile_update`) and a later pick's settings always reach it after this one's.
     pub(crate) fn make_lead(&self, id: &str) -> Result<()> {
-        for bot in self.save_lead(id)? {
-            self.emit_bot(&bot);
-        }
+        let changed = {
+            let _g = self.emit_lock.locked();
+            self.save_lead(id)?
+        };
+        self.emit_roles(&changed);
         Ok(())
     }
 
-    /// Sets `id`'s lead flag and clears every other live bot's, then reconfigures each changed bot; returns their ids.
+    /// Makes `id` an ordinary bot again, leaving the computer without a lead (`chat::lead::remove`). Only `id` gives
+    /// the role up: when another app just made a different bot the lead, that pick stays. Whether `id` led.
+    pub(crate) fn remove_lead(&self, id: &str) -> Result<bool> {
+        let changed = {
+            let _g = self.emit_lock.locked();
+            let mut row = self.store.bot(id)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?;
+            if !row.config.lead {
+                return Ok(false);
+            }
+            row.config.lead = false;
+            self.save_roles(vec![row.config])?
+        };
+        self.emit_roles(&changed);
+        Ok(true)
+    }
+
+    fn emit_roles(&self, changed: &[String]) {
+        for bot in changed {
+            self.emit_bot(bot);
+        }
+    }
+
+    /// Sets `id`'s lead flag and clears every other live bot's; returns the bots that changed. Under `emit_lock`.
     fn save_lead(&self, id: &str) -> Result<Vec<String>> {
-        let _g = self.emit_lock.locked();
         let bots: Vec<BotConfig> = self.store.bots()?.into_iter().filter(|r| !r.deleted).map(|r| r.config).collect();
         let mut target = bots.iter().find(|b| b.id == id).cloned().ok_or_else(|| anyhow!("unknown bot"))?;
         if target.is_group() {
@@ -29,7 +52,7 @@ impl Hub {
         target.lead = true;
         // Refuses a hidden bot.
         validate(&target)?;
-        let changed: Vec<BotConfig> = bots
+        let changed = bots
             .into_iter()
             .filter(|cfg| cfg.lead != (cfg.id == id))
             .map(|mut cfg| {
@@ -37,6 +60,11 @@ impl Hub {
                 cfg
             })
             .collect();
+        self.save_roles(changed)
+    }
+
+    /// Saves the bots whose role `changed` and tells each its new one; returns their ids. Under `emit_lock`.
+    fn save_roles(&self, changed: Vec<BotConfig>) -> Result<Vec<String>> {
         self.store.save_bots(&changed)?;
         Ok(changed
             .into_iter()

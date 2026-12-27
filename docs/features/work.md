@@ -1191,31 +1191,10 @@ another stays in that one's folder, and the bot's own folder never gets one.
 
 ### Filling a new worktree
 
-A new worktree is a clean checkout: none of the main checkout's ignored files, none of the user's uncommitted
-changes. Right after Codync makes one, before the thread's agent starts (`work/fill.rs`, from `worktree::enter`;
-not for a worktree a task already had):
-
-- **`.worktreeinclude`** at the top of the main checkout lists ignored files or folders to **copy** in (`.env`,
-  `.env.local`, editor settings): one literal path a line, relative to the repository's top, `#` for a comment. A
-  path that is absolute, leaves the repository, is missing, tracked or not ignored (`git check-ignore`, which also
-  passes over tracked paths) is passed over, logged. In the Codync repository a post-checkout hook reads the same file
-  first, as gitignore patterns, to clone build folders ([build cache](../guides/build-cache.md)); its lines start with
-  `/`, so this filler, which reads each line literally, passes over them.
-- **Shared folders**: per bot and project, the ignored folders to **link** into each new worktree (`node_modules`,
-  `.cache`), so a thread doesn't fill them again: the bot's `sharedFolders`, `{<project path>: [<folder inside it>]}`,
-  set with `updateBot` and kept to the bot's projects (a project taken off takes its list; a name must be a plain
-  relative path, no `..`, kept without `./` or a trailing slash). Only the projects in the worktree's repository count, each at its place inside it. A link
-  is a symlink on macOS and Linux and a folder link on Windows (it needs Developer Mode there). Each link is listed
-  in the repository's `info/exclude` (`/node_modules`, no trailing slash, which a link wouldn't match), so git never
-  shows it: a thread's `git add -A` can't commit it, and a merged link to the main checkout's own folder would
-  replace that folder. The thread is told not to commit them.
-- Nothing already in the worktree is replaced (a tracked folder of the same name stays as the commit has it). The
-  user's uncommitted changes are never carried: the thread is told it started from the project's last commit, and so
-  is the report. Each file or folder that can't be copied or linked is logged and counted (`worktree_fill_failed`,
-  `stage: include | link`), never fatal.
-- When the task is over, the links Codync made don't count as work: git passes over them in the look at
-  `git status`, and each path `info/exclude` lists that is a link to the same path in the main checkout is removed (the
-  link only) before the worktree is moved to `worktrees-trash`, so an untouched worktree still goes. The copied files are ignored, which git's removal allows.
+A new worktree has none of the main checkout's ignored files. Before the agent starts, `work/fill.rs` copies in the
+files `.worktreeinclude` lists and links the bot's shared folders for the project (`node_modules`); what fails is
+logged and counted (`worktree_fill_failed`), never fatal. The rules, links and limits:
+[filling a new worktree](work/filling-worktrees.md).
 
 ## Outside the chat
 

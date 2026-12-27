@@ -262,7 +262,15 @@ impl Session {
             self.acp.request("thread/compact/start", json!({"threadId": self.id})).await
         } else {
             let sent = std::mem::take(&mut *self.changed.lock().await);
-            let started = self.acp.request("turn/start", self.turn_params(&self.input(prompt).await, &sent)).await;
+            let mut params = self.turn_params(&self.input(prompt).await, &sent);
+            // A per-turn override cannot leak into another model or a resumed thread.
+            {
+                let config = self.config.lock().await;
+                if let Some(id) = config.speed.as_deref().filter(|id| config.takes_speed(id)) {
+                    params["serviceTierForTurn"] = id.into();
+                }
+            }
+            let started = self.acp.request("turn/start", params).await;
             if started.is_err() {
                 // Codex took none of it: the next turn sends it again, unless the client has changed it since.
                 self.changed.lock().await.keep_newer(sent);
@@ -462,6 +470,7 @@ impl Session {
         let mut config = self.config.lock().await;
         config.model.clone_from(&known);
         config.effort = None;
+        config.speed = None;
         self.changed.lock().await.model = Some(known);
         Ok(())
     }
@@ -471,6 +480,12 @@ impl Session {
         match id {
             config::MODE => self.set_mode(text).await?,
             config::MODEL => self.set_model(text).await?,
+            config::SPEED => {
+                let mut config = self.config.lock().await;
+                // Saved model settings are replayed on login changes. A tier that disappeared
+                // must not prevent the session from opening or enable a different paid tier.
+                config.speed = config.takes_speed(text).then(|| text.to_owned());
+            }
             config::EFFORT => {
                 if !self.config.lock().await.takes_effort(text) {
                     return Err(RpcError::new(INVALID_PARAMS, format!("the model takes no effort {text}")));

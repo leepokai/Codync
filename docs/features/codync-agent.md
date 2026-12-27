@@ -383,7 +383,7 @@ this: [a login that stops working](marketplace/stopped-login.md).
   work, for 30 s at most: models not reached are listed without settings (`settingsUnread`). Cursor lists them only through its own `cursor/list_available_models`, and names a variant
   `model[effort=high,fast=true]` (`cursor_variant`). `check_options` refuses a setting the model doesn't list. In
   the apps: [model selection](marketplace.md#model-selection).
-- **Fast mode** (`config.rs`): Claude's (`fast`) and Codex's (`fast-mode`) session option, a boolean or an on/off
+- **Fast mode** (`config.rs`): Claude’s `fast` or an adapter’s `fast-mode` session option, a boolean or an on/off
   select. `fast_mode_refusal` reads why the agent turned it off by itself, which Claude's adapter puts only in the
   option's description; `FastModeSupport` is what a bot's agent says about it. In the apps:
   [Fast mode](marketplace.md#fast-mode).

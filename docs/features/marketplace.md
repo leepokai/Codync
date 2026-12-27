@@ -157,7 +157,9 @@ The desktop and phone pickers head each provider's models with its name, after D
 
 ## Fast mode
 
-Claude Code's and Codex's ACP adapters offer Fast mode (faster replies for more usage) as a session config option: Claude's `fast`, Codex's `fast-mode`, each a `select` of `on`/`off` (a boolean for clients that opt into boolean options), listed only while the session's model supports it. Only such an `on`/`off` or boolean option counts: Cursor's `fast` (`true`/`false`) is one of a model's options (see Model selection), so Fast mode leaves it to the bot's `modelOptions`. `fastMode` in `agentModels` says whether the probe session offered it, so it reflects the agent's default model.
+Codex Speed lists Standard and the model’s `serviceTiers` from `model/list`. Its `modelOptions.codex_service_tier` goes to `turn/start` as `serviceTierForTurn`. If unset or unavailable on this login, Speed inherits the thread setting. Cursor’s `fast` variant also lives in `modelOptions`.
+
+Claude’s `fast` and ACP’s `fast-mode` (boolean or on/off) use the session switch. `agentModels.fastMode` reflects the probe’s default model.
 
 The host keeps each live session's Fast mode option as the agent last listed it: from `session/new` (after the model switch, whose answer can change the options), `session/load`, `session/fork`, `session/set_config_option` answers and `config_option_update` notifications. Before every turn it switches the session to the bot's `fastMode` with `session/set_config_option` when the value differs, so changing the setting needs no agent restart and keeps the context. The adapters start each session or process at their own default, which is why a resumed session is switched again.
 

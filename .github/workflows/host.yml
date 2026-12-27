@@ -116,6 +116,13 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           node ../tools/temp-home.mjs cargo nextest run -p codync-sandbox --profile ci
           node ../tools/temp-home.mjs cargo nextest run --test bot_sandbox_e2e --profile ci
+      # The browser a bot gets, downloaded and driven (230 MB). After the step above, which lets Chrome's own sandbox
+      # run on Ubuntu. One at a time: the first test downloads it for the others.
+      - name: A bot's browser, for real
+        shell: bash
+        env:
+          CODYNC_TEST_BROWSER: ${{ runner.temp }}/browser
+        run: node ../tools/temp-home.mjs cargo nextest run -p codync-browser --test real --profile ci --test-threads 1
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;

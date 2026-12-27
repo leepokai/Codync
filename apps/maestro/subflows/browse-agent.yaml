@@ -1,0 +1,24 @@
+# One look of `browse-agents.yaml`: the panel of the chat or thread (WHERE), whose agent reads FROM, shows the login
+# under ROW with HINT; closed, WHERE is still on ON; a model picked there moves it to WANT.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    file: open-browsed.yaml
+- takeScreenshot: "agent-browse-${WHERE}-${WANT}"
+- runFlow: model-panel-close.yaml
+- runScript:
+    file: ../agent-browse.js
+    env:
+      STEP: stays
+      WANT: ${ON}
+- runFlow:
+    file: open-browsed.yaml
+- tapOn: "Default(?! login profile).*"
+- runScript:
+    file: ../agent-browse.js
+    env:
+      STEP: moved
+- assertNotVisible: ${HINT}
+- takeScreenshot: "agent-browse-${WHERE}-${WANT}-picked"
+- runFlow: model-panel-close.yaml
+- waitForAnimationToEnd

@@ -376,6 +376,11 @@ pub enum Reported {
         action: TextMenuAction,
         outcome: TextMenuOutcome,
     },
+    /// Another agent's or login's models were looked at in the desktop's model panel of a conversation, and one was picked
+    /// or the panel closed without a change.
+    AgentBrowsed {
+        outcome: AgentBrowse,
+    },
     /// A paste into a desktop terminal: whose terminal, and how it ended; never the text.
     TerminalPasted {
         terminal: PastedTerminal,
@@ -1030,6 +1035,16 @@ pub enum TextMenuAction {
 pub enum TextMenuOutcome {
     Done,
     Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// How looking at another agent's models ended (`Reported::AgentBrowsed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentBrowse {
+    Picked,
+    Left,
     #[serde(other)]
     Other,
 }
@@ -1908,6 +1923,7 @@ mod tests {
                 json!({"event": "text_menu_used", "app": "desktop", "action": "select_all", "outcome": "failed"}),
                 Event::TextMenuUsed,
             ),
+            (json!({"event": "agent_browsed", "app": "desktop", "outcome": "left"}), Event::AgentBrowsed),
             (
                 json!({"event": "terminal_pasted", "app": "desktop", "terminal": "setup", "outcome": "ignored"}),
                 Event::TerminalPasted,

@@ -196,6 +196,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data object ReviewLinkOpened : AnalyticsEvent("review_link_opened") {
         override val properties get() = mapOf("source" to JsonPrimitive("settings"))
     }
+    /** Another agent's or login's models were looked at in a conversation's model panel (#1605: looking alone used to switch). */
+    data class AgentBrowsed(val outcome: AgentBrowse) : AnalyticsEvent("agent_browsed") {
+        override val properties get() = mapOf("outcome" to outcome.json)
+    }
     /** The What's new window is on screen after an update (iOS `whatsNewShown`). */
     data object WhatsNewShown : AnalyticsEvent("whats_new_shown")
     data object SettingsUndoPreserved : AnalyticsEvent("settings_undo_preserved")
@@ -476,6 +480,8 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
+/** How looking at another agent's models ended (`agent_browsed`'s `outcome`). */
+internal enum class AgentBrowse(override val wire: String) : CatalogValue { Picked("picked"), Left("left") }
 /** Whose agent `agent_panel_opened` is for: the bot's own, one of its fallbacks, its threads' (or one of theirs), or dreaming's. */
 internal enum class AgentPanelPlace(override val wire: String) : CatalogValue {
     Agent("agent"), Fallback("fallback"), Threads("threads"), ThreadFallback("thread_fallback"), Dreaming("dreaming")

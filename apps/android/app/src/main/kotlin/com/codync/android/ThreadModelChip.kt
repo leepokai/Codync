@@ -95,7 +95,7 @@ import java.io.IOException
             model = draft.model.id, options = draft.model.options,
             choose = { model, options -> draft = draft.copy(model = ThreadSetup.Model.of(model, options)); failed = null },
             fast = fast.value, setFast = fast.set.takeIf { edits }, bot = null,
-            seats = seats, pickSeat = { draft = draft.picked(it); failed = null }, notes = notes,
+            seats = seats, pickModel = { login, model -> draft = ThreadPick(login, model); failed = null }, notes = notes,
             // Switch back and Follow the bot close the panel, so the thread's row, not this pick, shows what it moves to.
             status = { ThreadFallbackStatus(botId, task, state, store) { open = false } },
             seatNote = seatNotes(owner), readOnly = readOnly,

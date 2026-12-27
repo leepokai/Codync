@@ -35,9 +35,11 @@ import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
@@ -117,6 +119,9 @@ internal data class CommandMark(val range: IntRange, val command: SlashCommand)
     }
 }
 
+/** Each paragraph reads the way its first letter does: Arabic and Hebrew from the right. */
+internal val TextStyle.readsItsOwnWay: TextStyle get() = copy(textDirection = TextDirection.Content)
+
 /** A capsule's fill behind [range] of [result], scrolled up by [scrolled]: from its `/`'s slot to the padding past its last glyph,
  *  one on each line a word longer than a line takes. */
 private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scrolled: Int, fill: Color) {
@@ -125,8 +130,10 @@ private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scr
     // design-value-ok: keeps the fills of two lines apart, inside the line's own height
     val inset = 1.dp.toPx()
     for (line in first..last) {
-        val left = if (line == first) result.getBoundingBox(range.first).left else result.getLineLeft(line)
-        val right = if (line == last) result.getBoundingBox(range.last).right else result.getLineRight(line)
+        // Every letter's place: in a line read from the right, the word's first isn't its leftmost.
+        val boxes = (maxOf(range.first, result.getLineStart(line))..minOf(range.last, result.getLineEnd(line) - 1)).map(result::getBoundingBox)
+        val left = boxes.minOfOrNull { it.left } ?: continue
+        val right = boxes.maxOf { it.right }
         val top = result.getLineTop(line) + inset - scrolled
         val height = result.getLineBottom(line) - result.getLineTop(line) - 2 * inset
         drawRoundRect(fill, Offset(left, top), Size(right - left + CapsuleShape.padding.toPx(), height), CornerRadius(CapsuleShape.radius.toPx()))
@@ -180,5 +187,5 @@ private fun DrawScope.capsuleFill(result: TextLayoutResult, range: IntRange, scr
     Text(styled, modifier.then(read).drawBehind {
         val result = layout ?: return@drawBehind
         drawn.filter { it.last < result.layoutInput.text.length }.forEach { capsuleFill(result, it, 0, fill) }
-    }, style = Type.body, color = Palette.text, inlineContent = inline, onTextLayout = { layout = it })
+    }, style = Type.body.readsItsOwnWay, color = Palette.text, inlineContent = inline, onTextLayout = { layout = it })
 }

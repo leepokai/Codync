@@ -17,11 +17,16 @@ public struct MarkdownText: View, Equatable {
 
     public var body: some View {
         let blocks = MarkdownBlocks.parse(source)
+        let direction = ReadingDirection.of(source)
         VStack(alignment: .leading, spacing: Space.s8) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                // One that reads the other way than the message takes the width, to start at its own edge.
                 MarkdownBlock(block: block)
+                    .frame(maxWidth: block.direction == direction ? nil : .infinity, alignment: .leading)
+                    .environment(\.layoutDirection, block.direction)
             }
         }
+        .environment(\.layoutDirection, direction)
         .environment(\.openURL, OpenURLAction { url in
             openURL.open(url, as: MarkdownBareLinks.isBare(url, in: source) ? .bareUrl : .markdown)
             return .handled

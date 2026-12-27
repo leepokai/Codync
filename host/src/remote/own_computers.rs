@@ -1,0 +1,94 @@
+//! Which computers of this one's networks are the user's own: those in its Codync account
+//! (docs/plans/remote-computers-and-groups/groups.md#which-computers-are-the-users-own). A network may hold somebody
+//! else's computer too, so what only the user's own may do asks here, by the key the other computer's connection proved
+//! and never by a name. This computer tells the cloud its keys and keeps the account's others as last pulled, which hold
+//! with the cloud unreachable and go with the account.
+
+use super::{cloud, owner};
+use crate::analytics::{self, NetworkStage};
+use crate::hub::Hub;
+use crate::network::saved;
+use anyhow::Result;
+use reqwest::Method;
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// kv: the keys of the account's other computers, as last pulled.
+const KV: &str = "account_network_keys";
+
+/// `networkKeys` in the cloud's state.
+#[derive(Deserialize)]
+pub struct Listed {
+    /// This computer's, as the cloud has them.
+    mine: BTreeSet<String>,
+    /// Those of the account's other computers.
+    account: Vec<String>,
+}
+
+/// Whether the computer with key `id` in one of this one's networks is in the same account. Never while this computer is
+/// in none.
+pub fn is_own(hub: &Hub, id: &str) -> bool {
+    owner::owner(&hub.store).is_some() && kept(hub).iter().any(|own| own == id)
+}
+
+fn kept(hub: &Hub) -> Vec<String> {
+    hub.store.kv_get(KV).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
+}
+
+/// Keeps the keys the cloud just listed, and sends it this computer's where it has others.
+pub async fn take(hub: &Hub, base: &str, listed: Listed) -> Result<()> {
+    keep(hub, &listed.account)?;
+    match mine(hub) {
+        Some(mine) if mine != listed.mine => send(hub, base, &mine).await,
+        _ => Ok(()),
+    }
+}
+
+/// The account's other computers are those with `keys`.
+fn keep(hub: &Hub, keys: &[String]) -> Result<()> {
+    if kept(hub) != keys {
+        hub.store.kv_set(KV, &json!(keys).to_string())?;
+        crate::network::emit(hub);
+    }
+    Ok(())
+}
+
+/// The account's list goes with it (`owner::remember`).
+pub fn forget(hub: &Hub) -> Result<()> {
+    keep(hub, &[])
+}
+
+/// This computer's keys, once each of its networks is up: while one still starts, or can't, the cloud keeps what it has.
+fn mine(hub: &Hub) -> Option<BTreeSet<String>> {
+    let slots = hub.network.slots();
+    (slots.len() == saved::load(&hub.store).len()).then(|| slots.iter().map(|s| s.node.id().to_string()).collect())
+}
+
+async fn send(hub: &Hub, base: &str, keys: &BTreeSet<String>) -> Result<()> {
+    cloud::call(hub, base, Method::POST, "/v1/host/network-keys", Some(&json!({"keys": keys}))).await?;
+    Ok(())
+}
+
+/// This computer joined or left a network, or one came up: the cloud hears its keys now, not with the next pull. In no
+/// account there is nobody to tell.
+pub fn changed(hub: &Arc<Hub>) {
+    if owner::owner(&hub.store).is_none() {
+        return;
+    }
+    let hub = hub.clone();
+    tokio::spawn(async move {
+        // The newest keys last, whichever change came first.
+        let _one = hub.cloud.sending_keys.lock().await;
+        let (Ok(base), Some(mine)) = (cloud::codync_url(&hub), mine(&hub)) else { return };
+        if let Err(error) = send(&hub, &base, &mine).await {
+            // The next pull finds the difference and sends them again.
+            tracing::warn!(error = format!("{error:#}"), "couldn't tell the cloud this computer's network keys");
+            analytics::network_failed(&hub, NetworkStage::OwnKeys);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests;

@@ -27,7 +27,8 @@ pub fn emit(hub: &Hub) {
 /// grouped (`accessRules`); and the computer's limit on a session's wakes by push (`sessionWakes`, `{on, at}`). Never an
 /// invite: phones read it too.
 pub fn status(hub: &Hub) -> Value {
-    let networks: Vec<Value> = hub.network.slots().iter().filter(|s| s.node.name().is_some()).map(network).collect();
+    let networks: Vec<Value> =
+        hub.network.slots().iter().filter(|s| s.node.name().is_some()).map(|s| network(hub, s)).collect();
     json!({
         "joined": !networks.is_empty(), "networks": networks, "sessions": sessions(hub),
         "assistants": crate::access::assistants_on(&hub.store),
@@ -103,7 +104,7 @@ fn sessions(hub: &Hub) -> Vec<Value> {
         .collect()
 }
 
-fn network(slot: &Slot) -> Value {
+fn network(hub: &Hub, slot: &Slot) -> Value {
     let node = &slot.node;
     let mine = node.role();
     let computers: Vec<Value> = node
@@ -115,6 +116,7 @@ fn network(slot: &Slot) -> Value {
             let may = |rule: fn(Role, Role) -> bool| !p.me && mine.is_some_and(|me| rule(me, p.role));
             json!({
                 "name": p.name, "role": p.role, "me": p.me, "online": p.online, "agents": agents,
+                "own": !p.me && crate::remote::own_computers::is_own(hub, &p.id.to_string()),
                 "canRemove": may(Role::removes), "canPromote": may(Role::promotes),
             })
         })
@@ -219,6 +221,7 @@ pub async fn leave(hub: &Arc<Hub>, network: Option<&str>) -> Result<Value> {
     tokio::task::spawn_blocking(move || std::fs::remove_dir_all(saved::dir(&slot.id)))
         .await?
         .context("couldn't delete the network's folder")?;
+    crate::remote::own_computers::changed(hub);
     emit(hub);
     Ok(status(hub))
 }

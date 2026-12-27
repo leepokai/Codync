@@ -70,6 +70,7 @@ onFlowComplete:
 - inputText: "e2e-thread"
 - tapOn: "(?-i).*Model ID"
 - runFlow: subflows/model-panel-close.yaml
+- runFlow: subflows/new-thread-empty.yaml
 - tapOn: "What should it work on?"
 - inputText: ${output.bot.message}
 - tapOn: "Send"

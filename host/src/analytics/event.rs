@@ -512,6 +512,10 @@ pub enum Event {
     /// bot runs a command of its own, not the agent's CLI or build; `not_downloaded`, the agent's registry build isn't
     /// on the computer yet). Until 2.65.0 both ran the agent's CLI or build, downloading a missing build.
     SignInCheckSkipped,
+    /// A login set aside for an agent's sign-in was settled (`agent`; `outcome`: `replaced`, `put_back` when the sign-in
+    /// saved none, `stuck` when it couldn't be moved back). Through 2.66.1 a sign-in that failed left `WorkBuddy`'s own app
+    /// signed out, and each one left a copy of the login behind (#369).
+    SavedLoginSettled,
     /// A bot's agent refused a folder it doesn't trust (Cursor's "Workspace Trust Required"), so a card asks the user
     /// whether it may (`agent`, `place`: `chat` or `thread`). Bug: every untrusted folder failed to start, fixed in
     /// 2.65.0; the turn's failure category is `folder_untrusted`.
@@ -1134,6 +1138,7 @@ impl Event {
             Self::StaleSignInCard => "stale_sign_in_card",
             Self::SignInOverruled => "sign_in_overruled",
             Self::SignInCheckSkipped => "sign_in_check_skipped",
+            Self::SavedLoginSettled => "saved_login_settled",
             Self::FolderTrustAsked => "folder_trust_asked",
             Self::FolderTrustGranted => "folder_trust_granted",
             Self::FolderTrustDeclined => "folder_trust_declined",

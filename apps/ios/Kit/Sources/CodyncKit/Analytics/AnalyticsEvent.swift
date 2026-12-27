@@ -214,8 +214,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum Notifications: String, Sendable { case allowed, denied, notAsked = "not_asked" }
     public enum OnboardingStep: String, Sendable { case welcome, choose, install, scan, cloud }
     public enum ReorderVia: String, Sendable { case drag, accessibility }
-    /// Whose agent: the bot's own, one of its fallbacks, its threads' (or one of theirs), or dreaming's.
+    /// How looking at another agent's models ended.
     public enum AgentBrowse: String, Sendable { case picked, left }
+    /// Whose agent: the bot's own, one of its fallbacks, its threads' (or one of theirs), or dreaming's.
     public enum AgentPanelPlace: String, Sendable { case agent, fallback, threads, threadFallback = "thread_fallback", dreaming }
     public enum OnboardingVia: String, Sendable { case paired, account, cloud, skipped }
     public enum SignInProvider: String, Sendable { case apple, google, github }

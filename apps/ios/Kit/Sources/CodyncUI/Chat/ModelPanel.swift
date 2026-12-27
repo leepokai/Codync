@@ -158,7 +158,7 @@ struct ModelPanel: View {
     @ViewBuilder private var foot: some View {
         // While searching, the list gets the room the keyboard leaves.
         if !searching {
-            if let browsed { switchHint(seats.first { $0.login == browsed }?.name ?? browsed.backend) } else { settings }
+            if browsed == nil { settings } else { switchHint }
             if !notes.isEmpty {
                 VStack(alignment: .leading, spacing: Space.s6) {
                     ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
@@ -173,9 +173,9 @@ struct ModelPanel: View {
     }
 
     /// Under a browsed login's models, in the place of the running one's settings: nothing has changed yet.
-    private func switchHint(_ name: String) -> some View {
+    private var switchHint: some View {
         // interface-text-ok: the name filled in is an agent's and its login's, or its id
-        Text(L10n.fill(L10n.tr("Pick a model to switch to {name}."), ["name": name]))
+        Text(L10n.fill(L10n.tr("Pick a model to switch to {name}."), ["name": seat?.name ?? current.backend]))
             .font(.subheadline).foregroundStyle(Palette.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Space.s20).padding(.vertical, Space.s12)

@@ -93,7 +93,8 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   const browsed = seats.find((s) => s.key === browsing?.seat && !s.on) ?? null
   const browsedModels = useAgentModels(browsed?.backend ?? null, browsed?.loginProfile)
   // Picked, it runs: moving off it later (Switch back) doesn't bring its models up again.
-  const arrived = seats.some((s) => s.on && s.key === browsing?.seat)
+  const onSeat = seats.find((s) => s.on)
+  const arrived = onSeat !== undefined && onSeat.key === browsing?.seat
   useEffect(() => { if (arrived) setBrowsing(null) }, [arrived])
   const running = modelChoices(models.catalog, model.id, tr)
   /** What the list shows: the browsed login's models, none of them in use. */
@@ -101,12 +102,11 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
     ? { backend: browsed.backend, models: browsedModels, value: null, options: modelChoices(browsedModels.catalog, null, tr).options }
     : { backend, models, value: running.value, options: running.options }
   const { value, options } = list
-  const { selected } = running
   const chosen = (o: ModelOption) => model.options[o.id] ?? o.default ?? o.values[0]?.id
   const effort = running.modelOptions.find(isEffort) ?? null
   const rest = browsed ? [] : running.modelOptions.filter((o) => o !== effort)
   /** Why the model shows no settings, when the computer couldn't read them. */
-  const optionsError = browsed ? undefined : selected?.optionsError
+  const optionsError = browsed ? undefined : running.selected?.optionsError
   const modelName = running.options.find((o) => o.id === running.value)?.label ?? running.value
   const effortShown = effort ? effort.values[effortLevel(effort, model.options[effort.id])] : undefined
   const effortName = effortShown ? tr(effortShown.name) : null
@@ -150,7 +150,6 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
     choose(at.id)
   }
   const check = <Icon name="checkmark" size={10} weight="semibold" color="var(--text)" />
-  const onSeat = seats.find((s) => s.on)
   const seatName = onSeat?.name ?? store.backendName(backend)
   // The rail's `+` adds a login profile of an agent that has them, else another agent.
   const adds = store.hello?.backends.find((b) => b.id === list.backend)?.loginProfiles ? 'login' : 'agent'

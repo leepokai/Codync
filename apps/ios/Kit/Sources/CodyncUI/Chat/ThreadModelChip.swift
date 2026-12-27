@@ -5,8 +5,8 @@ import SwiftUI
 /// the thread's model. It opens the model panel on the thread's agent and login, as a bot's chat's `ModelChip` does on
 /// the bot's: its title menu lists the installed agents' signed-in logins (`threadAgent`; an older host keeps the
 /// thread's own), so another agent, or another login of the same one, is picked there. A pick is sent a moment after
-/// it's made (`setThreadModel`), changes only this thread and becomes the head of its chain. Another agent
-/// or login shows its models first, and is switched to with the one picked. On a fallback the chip shows that step with ↪ (a dot
+/// it's made (`setThreadModel`), changes only this thread and becomes the head of its chain. Another agent or
+/// login shows its models first, and is switched to with the one picked. On a fallback the chip shows that step with ↪ (a dot
 /// once the head recovered) and the panel opens on a status row with Switch back; a thread on its own pick offers
 /// Follow the bot there (`hello.threadFollow`). The panel's footer holds the thread's permissions, Fast mode and
 /// compaction, the same controls as a bot chat's (`setThreadOptions`, `hello.threadOptions`; an older host shows

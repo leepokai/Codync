@@ -24,7 +24,8 @@ export interface AgentModelsState {
 /**
  * Models come from the selected computer's agent, never a bundled provider list. The list the computer gave last shows
  * at once (`store.modelsFor`, which the host's `models` events keep current); `reload` asks it to read the agent again.
- * `backend` null asks for nothing. A custom command lists no models, only Codync's modes (Ask me, Approve automatically) for its permission control.
+ * `backend` null asks for nothing. A custom command lists no models, only Codync's modes (Ask me, Approve
+ * automatically) for its permission control.
  */
 export function useAgentModels(backend: string | null, loginProfile?: string | null, botId?: string | null): AgentModelsState {
   const store = useStore()

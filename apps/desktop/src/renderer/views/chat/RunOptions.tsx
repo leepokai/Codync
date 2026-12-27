@@ -94,9 +94,10 @@ export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: 
 }
 
 /** The model panel for one thread: the rail's seats are the installed agents' signed-in logins, as in a bot's chat
- *  (a host before `threadAgent` keeps the one it runs on), switched to with the model picked on it. A pick heads the thread's chain, on a fallback too; on a fallback the status row offers
- *  Switch back, on a pick of its own Follow the bot, and on settings of its own Use the bot's settings. Its footer
- *  (`ThreadFooter`) changes its permissions, Fast mode and compaction. */
+ *  (a host before `threadAgent` keeps the one it runs on), switched to with the model picked on it. A pick
+ *  heads the thread's chain, on a fallback too; on a fallback the status row offers Switch back, on a pick of its own
+ *  Follow the bot, and on settings of its own Use the bot's settings. Its footer (`ThreadFooter`) changes its
+ *  permissions, Fast mode and compaction. */
 function ThreadModelPicker({ botId, task, model, agent }: { botId: string; task: WorkTask; model: ModelPick; agent: string }) {
   const tr = useTr()
   const store = useStore()

@@ -34,6 +34,16 @@ class PairingTest {
         assertEquals(fixture.getValue("pairing").let { it as kotlinx.serialization.json.JsonObject }.text("offerId"), pairing.offerId)
     }
 
+    @Test fun `every address a pairing keeps has a host to show`() {
+        val urls = listOf("http://my_host:7433", "http:/10.0.0.9:7433", "http://[fd00::1]:7433")
+        val computer = Pairing.parse(link(params + mapOf("urls" to urls.joinToString(","), "cloud" to "https://my_relay.example:8443")), "codync").computer
+        assertEquals(urls, computer.urls)
+        assertEquals(listOf(WebHost("my_host", 7433), WebHost("10.0.0.9", 7433), WebHost("fd00::1", 7433)), urls.map(WebHost::of))
+        assertEquals(WebHost("my_relay.example", 8443), WebHost.of(requireNotNull(computer.cloud)))
+        assertEquals(WebHost("relay.example.com", null), WebHost.of("https://relay.example.com:443/"))
+        assertEquals(null, WebHost.of("not a url"))
+    }
+
     @Test fun `without the relay a pairing keeps its direct addresses`() {
         val pairing = Pairing.parse(link(), "codync").withoutRelay
         assertEquals(null, pairing.computer.cloud)

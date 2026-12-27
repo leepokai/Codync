@@ -261,6 +261,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
         val onCard = app.cloudCardShown && app.cloudErrorAt(CloudErrorPlace.Card) != null
         val error = app.error?.takeUnless { onCard } ?: states.firstNotNullOfOrNull { it.error }
         NoticeDialog("Something went wrong", error != null && !inline, accounts::clearError, error)
+        PairingLinkDialog(app.pairingLink, accounts::answerPairingLink)
         // A connector sign-in with a code (GitHub), from wherever it started: the code, before its page opens.
         val coding = states.firstOrNull { it.signInCode != null }
         val codeStore = coding?.let { accounts.store(it.computer.id) }

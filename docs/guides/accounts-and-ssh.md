@@ -1,5 +1,5 @@
 ---
-description: Read before you change sign-in, account switching or phone access, or when one of them fails.
+description: Read before you change sign-in, account switching, pairing links or phone access, or when one of them fails.
 ---
 
 # Accounts, device approval and SSH
@@ -26,6 +26,7 @@ service that an older version left signed in lose that session once (the copy in
 
 ## Contents
 
+- [Outside pairing links](#outside-pairing-links)
 - [Recovering phone access](#recovering-phone-access)
 - [Configuration](#configuration)
 - [Flow](#flow)
@@ -33,6 +34,20 @@ service that an older version left signed in lose that session once (the copy in
 - [iOS account switching](#ios-account-switching)
 - [Desktop: computers, approvals and SSH](#desktop-computers-approvals-and-ssh)
 - [Verification boundaries](#verification-boundaries)
+
+## Outside pairing links
+
+A `codync://pair` link (`codync-dev://pair` for Codync Dev) opened from outside the app (a page, a message, the
+camera app) asks **Pair with {name}?** on iPhone and Android before it pairs (`askToPair`, `answerPairingLink`). The
+question shows the link's first three direct hosts, then its relay, and cuts a long name to 40 characters. **Cancel**
+sends the computer nothing. One question at a time: a second link opened while it is up is ignored. A code scanned,
+pasted or typed in the app pairs without it. The desktop app and the terminal UI open no pairing links.
+
+Limits, Android only:
+
+- The question waits for the account to load. Another link opened in that time (a notification, a bot link) takes its
+  place, and the question never shows (`linkJob`).
+- **Pair** tapped while another pairing still runs closes the question and pairs nothing (`pair` returns early).
 
 ## Recovering phone access
 

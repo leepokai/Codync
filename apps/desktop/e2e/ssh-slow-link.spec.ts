@@ -9,7 +9,7 @@ const opening = { kind: 'connecting', step: 'Opening the tunnel…' }
 
 const sshState = (page: Page) => page.evaluate(() => window.codync.ssh.state()) as Promise<SSHState>
 const status = async (page: Page) => (await sshState(page)).status[id]
-const attached = async (page: Page) => (await sshState(page)).attachments.some((a) => a.profileId === id)
+const connected = (page: Page, timeout: number) => expect.poll(() => status(page), { timeout }).toMatchObject({ kind: 'connected' })
 /** Looks often: the first retry comes 0.5 to 1 s after the error, and `expect.poll` settles at one look a second. */
 const failed = (page: Page, timeout: number) =>
   expect.poll(() => status(page), { timeout, intervals: [100] }).toMatchObject({ kind: 'retrying', message: { phrase: "Couldn't open the tunnel to {name}." } })
@@ -19,12 +19,14 @@ const reconnect = (page: Page) => page.evaluate((id) => window.codync.ssh.connec
 async function withComputer(body: (page: Page, computer: Awaited<ReturnType<typeof sshComputer>>) => Promise<void>) {
   const computer = await sshComputer(id)
   try {
+    // Asked before its first start is done, a host has no identity yet, and the app stops there.
+    await expect.poll(computer.answers, { timeout: 30_000 }).toBe(true)
     const { browser, page } = await attach()
     try {
       expect(await page.evaluate((p) => window.codync.ssh.save(p), computer.profile)).toBeNull()
       await expect.poll(async () => (await status(page))?.kind, { timeout: 30_000 }).toBe('confirmHostKey')
       await page.evaluate((id) => window.codync.ssh.trustHostKey(id), id)
-      await expect.poll(() => attached(page), { timeout: 15_000 }).toBe(true)
+      await connected(page, 15_000)
       await body(page, computer)
     } finally {
       await page.evaluate((id) => window.codync.ssh.remove(id), id).catch(() => {})
@@ -46,7 +48,7 @@ test('an SSH computer behind a slow link connects', async () => {
     road.delay = 1_000
     await reconnect(page)
     await expect.poll(() => status(page), { timeout: 60_000 }).toEqual(opening)
-    await expect.poll(() => attached(page), { timeout: 60_000 }).toBe(true)
+    await connected(page, 60_000)
   })
 })
 

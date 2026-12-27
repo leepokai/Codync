@@ -96,6 +96,7 @@ ForceCommand "${file('command.sh')}"
   const profile: SSHProfile = { id, host: '127.0.0.1', port, user: userInfo().username, identityFile: file('user_key'), remotePort, computerId: null, name: 'E2E slow link' }
   return {
     profile, road, door,
+    answers: host.answers,
     stop: async () => {
       road.cut()
       door.cut()

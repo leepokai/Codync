@@ -127,7 +127,8 @@ struct DottedBody: View {
             .frame(width: size, height: size)
         } else {
             let still = mood == .idle || reduceMotion
-            TimelineView(.animation(paused: still)) { timeline in
+            // 30 steps a second, as the orb: every step draws the glass over it again.
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { timeline in
                 let t = still ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
                 // Glance: whole-cell steps left / center / right, like a small display.
                 let pose = Pose(yaw: mood == .working ? t * 1.4 : -0.7,

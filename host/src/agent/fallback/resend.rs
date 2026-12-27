@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 const PREFIX: &str = "fallback.resend.";
 
@@ -101,12 +102,15 @@ struct Pending {
     /// The logins (`login::of`) that send it as soon as they're found signed in.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     sign_ins: BTreeMap<String, SignIn>,
+    /// When (ms) one of them last refused it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refused_at: Option<i64>,
 }
 
 impl Pending {
     /// Nothing to send yet, waiting `until`.
     fn new(until: Until) -> Self {
-        Self { until, turn: Turn::default(), notices: Vec::new(), sign_ins: BTreeMap::new() }
+        Self { until, turn: Turn::default(), notices: Vec::new(), sign_ins: BTreeMap::new(), refused_at: None }
     }
 
     /// `self`, saved now, is the wait `armed` was armed for: a sign-in it learned of since changes nothing about that.
@@ -189,7 +193,10 @@ fn keep(
     over: crate::store::Put,
 ) -> Result<Pending> {
     let mut pending = saved(&hub.store, bot).unwrap_or_else(|| Pending::new(until));
-    pending.sign_ins.extend(refused.into_iter().map(|login| (login, SignIn::Refused)));
+    for login in refused {
+        pending.sign_ins.insert(login, SignIn::Refused);
+        pending.refused_at = Some(now_ms());
+    }
     // Still waiting for the network: the outage began when it was first found.
     if !matches!((pending.until, until), (Until::Network { .. }, Until::Network { .. })) {
         pending.until = until;
@@ -219,16 +226,19 @@ fn waiting(store: &Store) -> impl Iterator<Item = (String, Pending)> + '_ {
 pub fn arm_all(hub: &Arc<Hub>) {
     for (bot, pending) in waiting(&hub.store) {
         let row = hub.store.bot(&bot).ok().flatten();
+        let refused_at = pending.refused_at.and_then(|ms| u64::try_from(ms).ok());
+        let refused_at =
+            refused_at.map_or_else(SystemTime::now, |ms| SystemTime::UNIX_EPOCH + Duration::from_millis(ms));
         for login in row.iter().flat_map(|row| super::logins(&row.config)) {
             if pending.sign_ins.get(&login) != Some(&SignIn::Refused) {
                 continue;
             }
             if let Some(profile) = super::login::login_profile(&login) {
-                codync_agent::backends::note_prompt_refused(profile, &[]);
+                codync_agent::backends::note_prompt_refused_at(profile, &[], refused_at);
             } else {
                 let backend = super::login::backend_of(&login);
-                let env = crate::agent::auth::saved_vars(&hub.store, backend);
-                codync_agent::backends::note_prompt_refused(backend, &env);
+                let env = crate::agent::auth::saved_vars(&hub.store, backend).unwrap_or_default();
+                codync_agent::backends::note_prompt_refused_at(backend, &env, refused_at);
             }
         }
         arm(hub, bot, pending);
@@ -243,7 +253,7 @@ fn arm(hub: &Arc<Hub>, bot: String, pending: Pending) {
             Until::Network { .. } => super::network::back_online().await,
             Until::Time { at } => {
                 let wait = u64::try_from(at - now_ms()).unwrap_or(0);
-                tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+                tokio::time::sleep(Duration::from_millis(wait)).await;
             }
         }
         let Some(pending) = take(&hub.store, &bot, |now| now.is_wait(&pending)) else { return };

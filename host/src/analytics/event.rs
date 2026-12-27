@@ -783,6 +783,8 @@ pub enum Event {
     SettingsUndoPreserved,
     /// The desktop's notch message field lost an IME composition to a stale re-render (#761).
     IslandCompositionReset,
+    /// The desktop's notch card for a finished turn that said nothing left out the bot's older message (#588).
+    IslandOldReplyLeftOut,
     /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
     MessageCopied,
     /// A row of a desktop text field's right-click menu was picked (#846).
@@ -1258,6 +1260,7 @@ impl Event {
             Self::WhatsNewShown => "whats_new_shown",
             Self::SettingsUndoPreserved => "settings_undo_preserved",
             Self::IslandCompositionReset => "island_composition_reset",
+            Self::IslandOldReplyLeftOut => "island_old_reply_left_out",
             Self::MessageCopied => "message_copied",
             Self::TextMenuUsed => "text_menu_used",
             Self::TerminalPasted => "terminal_pasted",

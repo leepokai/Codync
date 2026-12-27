@@ -188,7 +188,7 @@ Only you change these settings, in Codync's apps: the bot, its threads and outsi
 - **Network** can be limited on a Mac, and on Linux with bubblewrap installed. Elsewhere the section says why it can't. On Linux a bot with a limited network can't start dev servers.
 - Some agents hand their work to a program outside their own process, such as Hermes, Cline and Devin. The sandbox can't hold them.
 
-**What it doesn't limit:** with the network on **Anywhere**, the bot can send out what it can read. An allowlist limits where it connects, not what it sends there: a bot that may reach `github.com` can push to it. Programs that don't use the computer's proxy settings can't connect at all on **Allowlist** and **Model only**. What the bot asks others to do happens outside its sandbox: **Use the computer**, work on your other computers, connectors, and messages to a bot that isn't in one.
+**What it doesn't limit:** with the network on **Anywhere**, the bot can send out what it can read. An allowlist limits where it connects, not what it sends there: a bot that may reach `github.com` can push to it. Programs that don't use the computer's proxy settings can't connect at all on **Allowlist** and **Model only**. What the bot asks others to do happens outside its sandbox: **Use the computer**, work on your other computers, connectors, and messages to a bot that isn't in one. Copying files between your computers still keeps to the sandbox on this one: the bot copies only files it can read, and only into folders it can change.
 
 In the terminal UI these are the **Sandbox**, **Folders it can change**, **Sandbox network**, **Domains**, **Local ports** and **Outside apps' threads** fields of the bot's form.
 

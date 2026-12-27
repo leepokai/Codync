@@ -5,6 +5,7 @@ use super::{Event, capture};
 use crate::hub::Hub;
 use crate::network::calls::{CallOutcome, Op};
 use crate::remote_work::Served;
+use crate::remote_work::copy::Does;
 use crate::remote_work::grants::{ANY_BOT, Changed, Grant, Sandbox};
 use crate::remote_work::home::Mixed;
 use serde_json::json;
@@ -75,6 +76,18 @@ pub fn remote_sandbox_changed(hub: &Hub, now: Sandbox, all_bots: bool) {
 pub fn remote_path_mixed(hub: &Hub, kind: Mixed) {
     let p = json!({"kind": kind.as_str()});
     capture(hub, Event::RemotePathMixed, p.as_object().cloned().unwrap_or_default());
+}
+
+/// A bot's sandbox kept a copy's side on this computer from being read or changed.
+pub fn remote_copy_held(hub: &Hub, does: Does) {
+    let p = json!({"does": does.as_str()});
+    capture(hub, Event::RemoteCopyHeld, p.as_object().cloned().unwrap_or_default());
+}
+
+/// Another computer's answer named `count` folders that aren't plain paths.
+pub fn remote_folders_dropped(hub: &Hub, count: usize) {
+    let p = json!({"count": count});
+    capture(hub, Event::RemoteFoldersDropped, p.as_object().cloned().unwrap_or_default());
 }
 
 /// A thread started on a folder on another computer (`remote_work::folder::enter`).

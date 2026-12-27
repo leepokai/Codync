@@ -67,6 +67,7 @@ import Testing
         encoder.outputFormatting = .sortedKeys
         return String(decoding: try encoder.encode(event.properties), as: UTF8.self)
     }
+    #expect(try json(.pairingLinkAnswered(.cancel)) == #"{"answer":"cancel"}"#)
     // Booleans and counts go out as JSON booleans and numbers, not strings.
     #expect(try json(.appOpened(notifications: .notAsked, widgets: 2)) == #"{"notifications":"not_asked","widgets":2}"#)
     #expect(try json(.appOpened()) == "{}")

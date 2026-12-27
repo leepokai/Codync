@@ -49,6 +49,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// `cause` only with `.other`.
     case pairingFailed(PairingFailure, cause: PairingCause? = nil)
     case computerPaired(via: PairVia, computer: ComputerID)
+    /// The question a pairing link opened from outside the app asks first.
+    case pairingLinkAnswered(PairingLinkAnswer)
     case accessRequested
     case accessRequestFailed(AccessFailure)
     case notificationsAnswered(granted: Bool, source: PromptSource)
@@ -233,6 +235,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     }
     public enum MovedKeys: String, Sendable { case moved, rescan }
     public enum PairVia: String, Sendable { case qr, link, account }
+    public enum PairingLinkAnswer: String, Sendable { case pair, cancel }
     public enum AccessFailure: String, Sendable { case denied, expired, cancelled }
     /// Why the phone's copy of a computer started over: another host database, or its revision went back.
     public enum MirrorReset: String, Sendable {
@@ -568,6 +571,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .cloudKeyRemoved: "cloud_key_removed"
         case .pairingFailed: "pairing_failed"
         case .computerPaired: "computer_paired"
+        case .pairingLinkAnswered: "pairing_link_answered"
         case .accessRequested: "access_requested"
         case .accessRequestFailed: "access_request_failed"
         case .notificationsAnswered: "notifications_answered"
@@ -710,6 +714,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .cloudUpdateStalled: return [:]
         case let .computerPaired(via, computer):
             return ["via": .string(via.rawValue), "computer": .string(Analytics.computerTag(computer))]
+        case let .pairingLinkAnswered(answer): return ["answer": .string(answer.rawValue)]
         case let .accessRequestFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .notificationsAnswered(granted, source): return ["granted": .bool(granted), "source": .string(source.rawValue)]
         case let .notificationOpened(kind): return ["kind": .string(kind.rawValue)]

@@ -10,6 +10,8 @@ use std::sync::Mutex;
 struct Cloud {
     state: Mutex<Value>,
     sent: Mutex<Vec<Value>>,
+    /// It refuses the keys it is sent.
+    refuses: std::sync::atomic::AtomicBool,
 }
 
 impl Cloud {
@@ -24,8 +26,11 @@ impl Cloud {
             .route(
                 "/v1/host/network-keys",
                 post(|State(c): State<Arc<Self>>, axum::Json(b): axum::Json<Value>| async move {
+                    if c.refuses.load(std::sync::atomic::Ordering::Relaxed) {
+                        return Err(axum::http::StatusCode::BAD_REQUEST);
+                    }
                     c.sent.locked().push(b["keys"].clone());
-                    axum::Json(json!({}))
+                    Ok(axum::Json(json!({})))
                 }),
             )
             .with_state(self.clone());
@@ -126,6 +131,32 @@ async fn the_cloud_hears_this_computers_keys_once_all_its_networks_are_up() {
     cloud.says(Some("user_1"), &[&key], &[]);
     cloud::pull(&hub, &base).await.expect("pulled");
     assert_eq!(cloud.sent.locked().len(), 1, "it has them");
+    for slot in hub.network.slots() {
+        slot.node.shutdown().await;
+    }
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// The rest of the state (access requests, the assistants) is still taken in.
+#[tokio::test]
+async fn a_pull_goes_on_when_the_cloud_refuses_this_computers_keys() {
+    let hub = crate::chat::calls::context::tests::hub();
+    let cloud = Arc::new(Cloud::default());
+    let base = cloud.start(&hub).await;
+    let folder = std::env::temp_dir().join(format!("codync-own-{}", uuid::Uuid::new_v4()));
+    let (node, _inbox) = Node::start(&folder, &Connector::Private).await.expect("starts");
+    node.create("desk").expect("a network");
+    saved::save(&hub.store, &[saved::Saved::new("home".into(), "home".into(), Connector::Private)]).expect("saved");
+    hub.network.join_for_test("home", node);
+    cloud.refuses.store(true, std::sync::atomic::Ordering::Relaxed);
+
+    cloud.says(Some("user_1"), &[], &[DESK]);
+    cloud::pull(&hub, &base).await.expect("pulled");
+    assert!(is_own(&hub, DESK));
+    let events = analytics::tests::drained(&hub);
+    let failed: Vec<_> = events.iter().filter(|e| e["event"] == "network_failed").collect();
+    assert_eq!(failed.len(), 1, "{events:?}");
+    assert_eq!(failed[0]["properties"]["stage"], "own_keys");
     for slot in hub.network.slots() {
         slot.node.shutdown().await;
     }

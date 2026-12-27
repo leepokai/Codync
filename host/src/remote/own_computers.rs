@@ -37,13 +37,14 @@ fn kept(hub: &Hub) -> Vec<String> {
     hub.store.kv_get_json(KV).unwrap_or_default()
 }
 
-/// Keeps the keys the cloud just listed, and sends it this computer's where it has others.
+/// Keeps the keys the cloud just listed, and sends it this computer's where it has others. Keys it doesn't take leave
+/// the rest of the pull as it is: the next one sends them again.
 pub async fn take(hub: &Hub, base: &str, listed: Listed) -> Result<()> {
     keep(hub, &listed.account)?;
-    match mine(hub) {
-        Some(mine) if mine != listed.mine => send(hub, base, &mine).await,
-        _ => Ok(()),
+    if let Some(mine) = mine(hub).filter(|mine| *mine != listed.mine) {
+        send(hub, base, &mine).await;
     }
+    Ok(())
 }
 
 /// The account's other computers are those with `keys`.
@@ -66,9 +67,14 @@ fn mine(hub: &Hub) -> Option<BTreeSet<String>> {
     (slots.len() == saved::load(&hub.store).len()).then(|| slots.iter().map(|s| s.node.id().to_string()).collect())
 }
 
-async fn send(hub: &Hub, base: &str, keys: &BTreeSet<String>) -> Result<()> {
-    cloud::call(hub, base, Method::POST, "/v1/host/network-keys", Some(&json!({"keys": keys}))).await?;
-    Ok(())
+/// Tells the cloud this computer's `keys`. A failure is counted, and the next pull finds the difference and sends them
+/// again.
+async fn send(hub: &Hub, base: &str, keys: &BTreeSet<String>) {
+    let sent = cloud::call(hub, base, Method::POST, "/v1/host/network-keys", Some(&json!({"keys": keys}))).await;
+    if let Err(error) = sent {
+        tracing::warn!(error = format!("{error:#}"), "couldn't tell the cloud this computer's network keys");
+        analytics::network_failed(hub, NetworkStage::OwnKeys);
+    }
 }
 
 /// This computer joined or left a network, or one came up: the cloud hears its keys now, not with the next pull. In no
@@ -82,11 +88,7 @@ pub fn changed(hub: &Arc<Hub>) {
         // The newest keys last, whichever change came first.
         let _one = hub.cloud.sending_keys.lock().await;
         let (Ok(base), Some(mine)) = (cloud::codync_url(&hub), mine(&hub)) else { return };
-        if let Err(error) = send(&hub, &base, &mine).await {
-            // The next pull finds the difference and sends them again.
-            tracing::warn!(error = format!("{error:#}"), "couldn't tell the cloud this computer's network keys");
-            analytics::network_failed(&hub, NetworkStage::OwnKeys);
-        }
+        send(&hub, &base, &mine).await;
     });
 }
 

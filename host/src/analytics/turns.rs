@@ -968,7 +968,9 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         let kind = match f.kind {
             FailureKind::NotSetUp => "not_installed",
             // Its download from the ACP registry, or Node.js's, failed (#783).
-            FailureKind::InstallFailed if e.chain().any(|cause| cause.is::<reqwest::Error>()) => "download",
+            FailureKind::InstallFailed if e.chain().any(|cause| cause.downcast_ref::<reqwest::Error>().is_some()) => {
+                "download"
+            }
             // `agent_build_installed` says at which step.
             FailureKind::InstallFailed => "install_failed",
             FailureKind::Timeout => "timeout",

@@ -11,6 +11,7 @@ import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.VersionMismatch
 import com.codync.android.core.VersionRefusal
 import com.codync.android.core.VoiceProvider
+import com.codync.android.design.LightGlassReason
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
 import java.io.IOException
@@ -385,6 +386,12 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ChatScrollStuttered(val stutter: ScrollStutter, val working: Boolean) : AnalyticsEvent("chat_scroll_stuttered") {
         override val properties get() = mapOf("late" to JsonPrimitive(stutter.wire), "working" to JsonPrimitive(working))
     }
+    /** Glass turned light by itself, once per start of the app and [reason] (iOS `glassLightened`). */
+    data class GlassLightened(val reason: LightGlassReason) : AnalyticsEvent("glass_lightened") {
+        override val properties get() = mapOf("reason" to JsonPrimitive(reason.wire))
+    }
+    /** Frames kept taking too long to draw with light glass too (#347): what is left to lighten isn't the glass. */
+    data object DrawingStillSlow : AnalyticsEvent("drawing_still_slow")
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))

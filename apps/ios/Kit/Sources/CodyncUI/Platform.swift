@@ -26,7 +26,7 @@ enum GlassRole {
 }
 
 extension View {
-    /// Liquid Glass: what scrolls underneath shows through.
+    /// Liquid Glass: what scrolls underneath shows through. Solid while `LightGlass` says so.
     func glass(in shape: some Shape, as role: GlassRole = .surface) -> some View {
         modifier(GlassSurface(shape: shape, role: role))
     }
@@ -46,10 +46,13 @@ private struct GlassSurface<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         // design-value-ok: how much of its ground the glass holds, not a fill
         let glass = overPage ? Glass.regular.tint(Palette.glass.opacity(0.8)) : .regular
+        let light = LightGlass.shared.reason != nil
         content
+            // Behind the same content, which keeps its focus and state when glass turns light.
+            .background { if light { shape.fill(Palette.lightGlass).shadow(color: Palette.shadow, radius: 12, y: 4) } }
             // iOS 27's glass keeps its touches itself.
             .background { if #unavailable(iOS 27), role == .surface { TouchStop() } }
-            .glassEffect(glass.interactive(role == .button), in: shape)
+            .glassEffect(light ? .identity : glass.interactive(role == .button), in: shape)
     }
 }
 

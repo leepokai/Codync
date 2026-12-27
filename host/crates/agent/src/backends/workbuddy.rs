@@ -3,6 +3,7 @@
 //! under a `WorkBuddy` install.
 
 use super::search_path::is_executable;
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// The app's folder and its CLI's folder in it: macOS, then Windows. The international build
@@ -32,13 +33,62 @@ pub(super) fn runs_on_node(id: &str) -> bool {
 /// `WorkBuddy`'s sign-in logs out when a saved session is already there, and that logout cancels the
 /// login it starts next: the auth-file watcher aborts the token poll, then the call waits forever
 /// while the browser can already say the login succeeded. Moving the saved session aside first
-/// leaves the new process nothing to log out of.
-pub fn move_saved_session_aside(id: &str) {
+/// leaves the new process nothing to log out of. Settle what this returns once the sign-in ended.
+pub fn move_saved_session_aside(id: &str) -> Option<SetAside> {
     if id != "workbuddy" {
-        return;
+        return None;
     }
-    let Some(path) = saved_session_file() else { return };
-    retire_file(&path);
+    retire_file(&saved_session_file()?)
+}
+
+/// The saved session moved out of a sign-in's way. The desktop app reads the same file, so one that didn't lead to a
+/// new session comes back, also when this is dropped (the sign-in was given up): losing it signs the app out.
+#[must_use = "settle it once the sign-in ended"]
+#[derive(Debug)]
+pub struct SetAside {
+    live: PathBuf,
+    /// None once settled.
+    backup: Option<PathBuf>,
+}
+
+/// What became of a session set aside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Settled {
+    /// The sign-in saved a new one: the old one is deleted.
+    Replaced,
+    /// The sign-in saved none: the old one is back in its place.
+    PutBack,
+    /// It couldn't be moved back, and is still in its backup.
+    Stuck,
+}
+
+impl SetAside {
+    pub fn settle(mut self) -> Settled {
+        self.backup.take().map_or(Settled::PutBack, |backup| self.finish(&backup))
+    }
+
+    fn finish(&self, backup: &Path) -> Settled {
+        if self.live.exists() {
+            remove_backups(&self.live);
+            return Settled::Replaced;
+        }
+        match std::fs::rename(backup, &self.live) {
+            Ok(()) => Settled::PutBack,
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "couldn't put WorkBuddy's saved session back");
+                Settled::Stuck
+            }
+        }
+    }
+}
+
+impl Drop for SetAside {
+    fn drop(&mut self) {
+        if let Some(backup) = self.backup.take() {
+            self.finish(&backup);
+        }
+    }
 }
 
 /// Environment the harness needs in addition to saved sign-in keys. A saved key wins.
@@ -124,26 +174,77 @@ fn auth_id_from_product(text: &str) -> Option<String> {
 }
 
 /// Rename the live auth file. The CLI loads only `{id}.info`, so a `.retired` name is invisible to it.
-fn retire_file(path: &Path) {
-    if !path.is_file() {
-        return;
+/// With no live file, one a host that died during a sign-in left aside is settled with this sign-in instead.
+fn retire_file(live: &Path) -> Option<SetAside> {
+    if !live.is_file() {
+        return left_aside(live).map(|backup| SetAside { live: live.to_owned(), backup: Some(backup) });
     }
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("session.info");
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("system time is after the unix epoch")
         .as_millis();
-    let backup = path.with_file_name(format!("{name}.{}.{stamp}.retired", std::process::id()));
-    match std::fs::rename(path, &backup) {
-        Ok(()) => tracing::info!(path = %path.display(), "moved WorkBuddy's saved session aside before sign-in"),
+    let name = live.file_name()?.to_str()?;
+    let backup = live.with_file_name(format!("{name}.{}.{stamp}{RETIRED}", std::process::id()));
+    match std::fs::rename(live, &backup) {
+        Ok(()) => {
+            tracing::info!(path = %live.display(), "moved WorkBuddy's saved session aside before sign-in");
+            Some(SetAside { live: live.to_owned(), backup: Some(backup) })
+        }
         Err(error) => {
             tracing::warn!(
-                path = %path.display(),
+                path = %live.display(),
                 error = format!("{error:#}"),
                 "couldn't move WorkBuddy's saved session aside"
             );
+            None
         }
     }
+}
+
+const RETIRED: &str = ".retired";
+
+/// The newest session another host process left aside. This process's own belongs to a sign-in still going: putting
+/// that one back would cancel it.
+fn left_aside(live: &Path) -> Option<PathBuf> {
+    backups(live)
+        .into_iter()
+        .filter(|backup| backup.pid != u64::from(std::process::id()))
+        .max_by_key(|backup| backup.stamp)
+        .map(|backup| backup.path)
+}
+
+/// Deletes every session set aside from `live`: they hold logins, and older versions left one at each sign-in (#369).
+fn remove_backups(live: &Path) {
+    for backup in backups(live) {
+        if let Err(error) = std::fs::remove_file(&backup.path) {
+            tracing::warn!(error = format!("{error:#}"), "couldn't delete an old WorkBuddy session");
+        }
+    }
+}
+
+struct Backup {
+    path: PathBuf,
+    pid: u64,
+    stamp: u64,
+}
+
+/// Every session set aside from `live`.
+fn backups(live: &Path) -> Vec<Backup> {
+    let Some((dir, name)) = live.parent().zip(live.file_name().and_then(|n| n.to_str())) else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let (pid, stamp) = backup_numbers(entry.file_name().to_str()?, name)?;
+            Some(Backup { path: entry.path(), pid, stamp })
+        })
+        .collect()
+}
+
+/// The pid and time in `{name}.{pid}.{ms}.retired`, as `retire_file` names them.
+fn backup_numbers(file: &str, name: &str) -> Option<(u64, u64)> {
+    let (pid, stamp) = file.strip_prefix(name)?.strip_prefix('.')?.strip_suffix(RETIRED)?.split_once('.')?;
+    Some((pid.parse().ok()?, stamp.parse().ok()?))
 }
 
 fn install_roots() -> Vec<PathBuf> {
@@ -224,27 +325,94 @@ mod tests {
         assert!(auth_id_from_product("not json").is_none());
     }
 
+    /// A folder with a saved session in it, removed at the end.
+    struct Saved(PathBuf);
+
+    impl Saved {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("codync-wb-auth-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("workbuddy-desktop.info"), "old").unwrap();
+            Self(dir)
+        }
+
+        fn live(&self) -> PathBuf {
+            self.0.join("workbuddy-desktop.info")
+        }
+
+        fn files(&self) -> Vec<String> {
+            let mut names: Vec<_> = std::fs::read_dir(&self.0)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for Saved {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
     #[test]
-    fn moving_the_saved_session_aside_leaves_the_name_the_cli_loads_empty() {
-        let dir = std::env::temp_dir().join(format!("codync-wb-auth-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("workbuddy-desktop.info");
-        std::fs::write(&path, "token").unwrap();
-        retire_file(&path);
-        assert!(!path.exists(), "the cli loads only this exact name");
-        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
-        assert_eq!(left.len(), 1);
-        let name = left[0].to_string_lossy();
-        assert!(name.starts_with("workbuddy-desktop.info."), "{name}");
-        assert!(name.ends_with(".retired"), "{name}");
-        assert_eq!(std::fs::read_to_string(dir.join(&left[0])).unwrap(), "token");
-        std::fs::remove_dir_all(dir).unwrap();
+    fn a_sign_in_that_saved_nothing_gives_the_session_back() {
+        let saved = Saved::new();
+        let aside = retire_file(&saved.live()).unwrap();
+        assert!(!saved.live().exists(), "the cli loads only this exact name");
+        assert_eq!(aside.settle(), Settled::PutBack);
+        assert_eq!(std::fs::read_to_string(saved.live()).unwrap(), "old");
+        assert_eq!(saved.files().len(), 1);
+        drop(retire_file(&saved.live()));
+        assert_eq!(std::fs::read_to_string(saved.live()).unwrap(), "old", "also when the sign-in was given up");
+    }
+
+    #[test]
+    fn a_new_session_takes_the_old_ones_away() {
+        let saved = Saved::new();
+        // Left by an older version, and files that aren't ours.
+        std::fs::write(saved.0.join("workbuddy-desktop.info.12.345.retired"), "older").unwrap();
+        for other in ["workbuddy-desktop.info.bak.retired", "other.info.12.345.retired"] {
+            std::fs::write(saved.0.join(other), "theirs").unwrap();
+        }
+        let aside = retire_file(&saved.live()).unwrap();
+        std::fs::write(saved.live(), "new").unwrap();
+        assert_eq!(aside.settle(), Settled::Replaced);
+        assert_eq!(std::fs::read_to_string(saved.live()).unwrap(), "new");
+        assert_eq!(
+            saved.files(),
+            ["other.info.12.345.retired", "workbuddy-desktop.info", "workbuddy-desktop.info.bak.retired"]
+        );
+    }
+
+    #[test]
+    fn a_session_left_aside_by_a_host_that_died_comes_back() {
+        let saved = Saved::new();
+        std::fs::remove_file(saved.live()).unwrap();
+        // pid 0 is never a host's: these are from hosts that are gone.
+        for (stamp, text) in [("99", "older"), ("100", "newest")] {
+            std::fs::write(saved.0.join(format!("workbuddy-desktop.info.0.{stamp}.retired")), text).unwrap();
+        }
+        let aside = retire_file(&saved.live()).expect("the newest one left aside is settled with this sign-in");
+        assert!(!saved.live().exists(), "the cli has nothing to log out of");
+        assert_eq!(aside.settle(), Settled::PutBack);
+        assert_eq!(std::fs::read_to_string(saved.live()).unwrap(), "newest");
+    }
+
+    #[test]
+    fn a_second_sign_in_leaves_the_first_ones_session_aside() {
+        let saved = Saved::new();
+        let first = retire_file(&saved.live()).unwrap();
+        assert!(retire_file(&saved.live()).is_none());
+        assert!(!saved.live().exists(), "the first sign-in is still going");
+        assert_eq!(first.settle(), Settled::PutBack);
     }
 
     #[test]
     fn a_missing_saved_session_is_left_alone() {
         let path = std::env::temp_dir().join(format!("codync-wb-missing-{}", uuid::Uuid::new_v4()));
-        retire_file(&path);
+        assert!(retire_file(&path).is_none());
         assert!(!path.exists());
     }
 }

@@ -10,6 +10,9 @@ const opening = { kind: 'connecting', step: 'Opening the tunnel…' }
 const sshState = (page: Page) => page.evaluate(() => window.codync.ssh.state()) as Promise<SSHState>
 const status = async (page: Page) => (await sshState(page)).status[id]
 const attached = async (page: Page) => (await sshState(page)).attachments.some((a) => a.profileId === id)
+/** Looks often: the first retry comes 0.5 to 1 s after the error, and `expect.poll` settles at one look a second. */
+const failed = (page: Page, timeout: number) =>
+  expect.poll(() => status(page), { timeout, intervals: [100] }).toMatchObject({ kind: 'retrying', message: { phrase: "Couldn't open the tunnel to {name}." } })
 const reconnect = (page: Page) => page.evaluate((id) => window.codync.ssh.connect(id), id)
 
 /** Runs `body` with the computer connected once over a fast link, its host key trusted. */
@@ -51,9 +54,8 @@ test('a tunnel that never answers ends with an error after a minute', async () =
     await reconnect(page)
     await expect.poll(() => status(page), { timeout: 30_000 }).toEqual(opening)
     const since = Date.now()
-    await expect.poll(async () => (await status(page))?.kind, { timeout: 75_000 }).toBe('retrying')
+    await failed(page, 75_000)
     expect(Date.now() - since).toBeGreaterThan(50_000)
-    expect(await status(page)).toMatchObject({ message: { phrase: "Couldn't open the tunnel to {name}." } })
   })
 })
 
@@ -70,6 +72,6 @@ test('disconnecting, or ssh exiting, ends the wait for a silent tunnel at once',
     await reconnect(page)
     await expect.poll(() => door.open.size, { timeout: 30_000 }).toBeGreaterThan(0)
     road.cut()
-    await expect.poll(async () => (await status(page))?.kind, { timeout: 5_000 }).toBe('retrying')
+    await failed(page, 5_000)
   })
 })

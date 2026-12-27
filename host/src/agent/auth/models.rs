@@ -81,7 +81,7 @@ pub async fn models(hub: &Arc<crate::hub::Hub>, backend: &str, login_profile: Op
                 m["options"].as_array().into_iter().flatten().any(|o| o["kind"] == "speed"));
             let outcome = if listed { "listed" } else { "missing" };
             crate::analytics::capture(hub, crate::analytics::Event::CodexSpeedListed,
-                [("outcome".into(), outcome.into())].into());
+                [("outcome".into(), outcome.into())].into_iter().collect());
         }
         result
     })

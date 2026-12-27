@@ -3,6 +3,7 @@
 //! under a `WorkBuddy` install.
 
 use super::search_path::is_executable;
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// The app's folder and its CLI's folder in it: macOS, then Windows. The international build
@@ -51,7 +52,8 @@ pub struct SetAside {
 }
 
 /// What became of a session set aside.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Settled {
     /// The sign-in saved a new one: the old one is deleted.
     Replaced,

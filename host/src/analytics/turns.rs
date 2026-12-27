@@ -637,13 +637,7 @@ pub fn opencode_logins_imported(hub: &Hub, outcome: impl Serialize) {
 }
 
 /// `saved_login_settled`: what became of the login set aside while `agent` signed in.
-pub fn saved_login_settled(hub: &Hub, agent: &str, settled: codync_agent::backends::Settled) {
-    use codync_agent::backends::Settled;
-    let outcome = match settled {
-        Settled::Replaced => "replaced",
-        Settled::PutBack => "put_back",
-        Settled::Stuck => "stuck",
-    };
+pub fn saved_login_settled(hub: &Hub, agent: &str, outcome: codync_agent::backends::Settled) {
     let p = json!({"agent": agent, "outcome": outcome});
     capture(hub, Event::SavedLoginSettled, p.as_object().cloned().unwrap_or_default());
 }

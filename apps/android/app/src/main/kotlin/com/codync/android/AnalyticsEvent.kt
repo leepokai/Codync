@@ -384,11 +384,7 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     /** Glass turned light by itself, once per start of the app and [reason] (iOS `glassLightened`). */
     data class GlassLightened(val reason: LightGlassReason) : AnalyticsEvent("glass_lightened") {
-        override val properties get() = mapOf("reason" to JsonPrimitive(when (reason) {
-            LightGlassReason.BatterySaver -> "battery_saver"
-            LightGlassReason.LowMemory -> "low_memory"
-            LightGlassReason.SlowDrawing -> "slow_drawing"
-        }))
+        override val properties get() = mapOf("reason" to JsonPrimitive(reason.wire))
     }
     /** Frames kept taking too long to draw with light glass too (#347): what is left to lighten isn't the glass. */
     data object DrawingStillSlow : AnalyticsEvent("drawing_still_slow")

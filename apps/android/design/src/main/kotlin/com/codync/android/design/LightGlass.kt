@@ -1,6 +1,5 @@
 package com.codync.android.design
 
-import android.app.Activity
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -27,7 +26,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 
 /** Why glass is light: a nearly solid surface that doesn't blur what lies behind it (iOS `LightGlass`). */
-enum class LightGlassReason { BatterySaver, LowMemory, SlowDrawing }
+enum class LightGlassReason(val wire: String) {
+    BatterySaver("battery_saver"), LowMemory("low_memory"), SlowDrawing("slow_drawing")
+}
 
 /** Whether glass and scroll edges are light: see [LightGlassWhenNeeded]. */
 val LocalLightGlass = staticCompositionLocalOf { false }
@@ -79,7 +80,7 @@ private const val SLOW_IN = "slow_in_version"
 
 /** Calls [onSlow] once when the window's frames keep taking too long to draw, and once more should they with [light] glass. */
 @Composable private fun WatchSlowDrawing(light: Boolean, onSlow: (light: Boolean) -> Unit) {
-    val activity: Activity = LocalActivity.current ?: return
+    val activity = LocalActivity.current ?: return
     val tell by rememberUpdatedState(onSlow)
     DisposableEffect(activity.window, light) {
         val frames = SlowDrawing()

@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 pub const MODE: &str = "mode";
 pub const MODEL: &str = "model";
+pub const SPEED: &str = "codex_service_tier";
 pub const EFFORT: &str = "reasoning_effort";
 
 /// The mode a thread is in when Codex's config opened it in no preset (another approval policy, say): listed only on
@@ -113,6 +114,8 @@ pub struct Config {
     models: Vec<Value>,
     pub model: String,
     pub effort: Option<String>,
+    pub speed: Option<String>,
+    inherited_speed: Option<String>,
     /// `None`: the thread is in the [`CUSTOM`] mode it opened in.
     pub mode: Option<Preset>,
     /// The sandbox policy the thread opened with.
@@ -128,6 +131,8 @@ impl Config {
         Self {
             models,
             model: opened["model"].as_str().unwrap_or_default().to_owned(),
+            speed: None,
+            inherited_speed: opened["serviceTier"].as_str().map(str::to_owned),
             effort: opened["reasoningEffort"].as_str().map(str::to_owned),
             mode: Preset::of(opened),
             opened_sandbox: opened["sandbox"].clone(),
@@ -174,6 +179,30 @@ impl Config {
         model["model"].as_str().map(str::to_owned)
     }
 
+    fn tiers(model: &Value) -> impl Iterator<Item = (&str, &Value)> {
+        model["serviceTiers"].as_array().into_iter().flatten().filter_map(|tier| {
+            let id = tier["id"].as_str()?;
+            (!id.is_empty() && id != "default").then_some((id, tier))
+        })
+    }
+
+    /// Only the current account's advertised tiers. Standard is the protocol's explicit reset.
+    fn speeds(&self) -> Vec<Value> {
+        let mut choices = vec![json!({"value":"default","name":"Standard"})];
+        for (id, tier) in self.current().into_iter().flat_map(Self::tiers) {
+            if choices.iter().any(|c| c["value"] == id) {
+                continue;
+            }
+            choices.push(json!({"value":id,"name":tier["name"].as_str().unwrap_or(id),
+                "description":tier["description"]}));
+        }
+        choices
+    }
+
+    pub fn takes_speed(&self, id: &str) -> bool {
+        id == "default" || self.current().into_iter().flat_map(Self::tiers).any(|(value, _)| value == id)
+    }
+
     fn efforts(&self) -> Vec<&Value> {
         self.current().and_then(|m| m["supportedReasoningEfforts"].as_array()).into_iter().flatten().collect()
     }
@@ -187,6 +216,7 @@ impl Config {
         json!({
             "modes": {"currentModeId": self.mode_id(), "availableModes": self.modes()},
             "configOptions": self.options(),
+            "codyncHasSpeedTiers": self.models.iter().any(|m| m["hidden"] != true && Self::tiers(m).next().is_some()),
         })
     }
 
@@ -224,6 +254,20 @@ impl Config {
                 .push(json!({"id": EFFORT, "name": "Reasoning Effort", "category": "thought_level", "type": "select",
                 "currentValue": self.effort.as_deref().unwrap_or(default), "options": levels}));
         }
+        let speeds = self.speeds();
+        if speeds.len() > 1 {
+            let default = self.current().and_then(|m| m["defaultServiceTier"].as_str());
+            let selected = self
+                .speed
+                .as_deref()
+                .into_iter()
+                .chain(self.inherited_speed.as_deref())
+                .chain(default)
+                .find(|id| speeds.iter().any(|c| c["value"] == *id))
+                .unwrap_or("default");
+            options.push(json!({"id": SPEED, "name":"Speed", "category":"model_config", "type":"select",
+                "currentValue":selected, "options":speeds}));
+        }
         options
     }
 }
@@ -242,6 +286,33 @@ mod tests {
             "defaultReasoningEffort": "medium", "supportedReasoningEfforts": [
                 {"reasoningEffort": "low", "description": ""}, {"reasoningEffort": "medium", "description": ""},
                 {"reasoningEffort": "high", "description": ""}]})]
+    }
+
+    #[test]
+    fn speed_shows_the_thread_tier_without_overriding_it() {
+        let mut list = models();
+        list[0]["serviceTiers"] = json!([{"id":"priority","name":"Fast"}]);
+        list[0]["defaultServiceTier"] = json!("default");
+        let config = Config::new(&json!({"model":"sol","serviceTier":"priority"}), list);
+        assert_eq!(config.options().last().unwrap()["currentValue"], "priority");
+        assert!(config.speed.is_none());
+    }
+
+    #[test]
+    fn speed_follows_the_models_tiers_independently_of_effort() {
+        let mut list = models();
+        list[0]["serviceTiers"] = json!([{"id":"priority","name":"Fast"},{"id":"future","name":"Ultra"}]);
+        list[0]["defaultServiceTier"] = json!("priority");
+        let mut config = Config::new(&json!({"model":"sol","reasoningEffort":"low"}), list);
+        assert_eq!(config.options().last().unwrap()["currentValue"], "priority");
+        assert!(config.takes_speed("future"));
+        assert!(!config.takes_speed("unknown"));
+        config.speed = Some("default".into());
+        assert_eq!(config.options().last().unwrap()["currentValue"], "default");
+        assert_eq!(config.effort.as_deref(), Some("low"));
+        config.model = "other".into();
+        assert!(!config.takes_speed("priority"));
+        assert!(config.options().iter().all(|o| o["id"] != SPEED));
     }
 
     #[test]

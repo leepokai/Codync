@@ -331,12 +331,12 @@ pub async fn command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
     if crate::real_agents::refused() {
         return Err(crate::real_agents::refuse(id, "registry build").await);
     }
-    installed_command(agent, progress)
+    build_command(agent, progress)
         .await
         .with_context(|| Failure::new(FailureKind::InstallFailed, format!("installing {id}")))
 }
 
-async fn installed_command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
+async fn build_command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
     let name = agent["name"].as_str().unwrap_or("agent");
     let d = &agent["distribution"];
     match launch_kind(agent) {

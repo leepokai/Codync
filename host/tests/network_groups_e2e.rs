@@ -1,0 +1,292 @@
+//! A group with a bot of another of the user's computers (docs/plans/remote-computers-and-groups/groups.md): two real
+//! hosts on this machine in one network and one account, with scripted agents. The laptop owns the group; the desk's
+//! Reviewer is let in there, works there and answers in the group, also when either host restarts meanwhile.
+
+use common::host::Host;
+use serde_json::{Value, json};
+use std::ffi::OsStr;
+use std::path::Path;
+use std::time::Duration;
+
+const FLOW: Duration = Duration::from_mins(1);
+const REVIEWER: &str = "reviewer@desk";
+
+/// The laptop with Ada, the desk with Reviewer, and the laptop's group of both.
+struct Two {
+    laptop: Host,
+    desk: Host,
+    ada: String,
+    reviewer: String,
+    group: String,
+}
+
+/// The key a host goes by in its first network.
+fn key(home: &Path, network: &str) -> String {
+    let secret = std::fs::read(home.join(network).join("secret.key")).expect("the host's network key");
+    let secret = ed25519_dalek::SigningKey::from_bytes(&secret.try_into().expect("32 bytes"));
+    let key = secret.verifying_key().to_bytes();
+    // It reads as the hex of its 32 bytes, which a UUID writes 16 of.
+    key.chunks(16).map(|half| uuid::Uuid::from_slice(half).expect("16 bytes").simple().to_string()).collect()
+}
+
+/// The id of a host's first network, which is its folder.
+async fn network(host: &Host) -> String {
+    let status = host.call("networkStatus", json!({})).await;
+    status["networks"][0]["id"].as_str().expect("id is a string").to_owned()
+}
+
+/// Puts the host with data in `home` in an account whose other computer has the key `other`, as the cloud would.
+fn sign_in(home: &Path, other: &str) {
+    let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's database");
+    let kept = [("account_owner", json!({"userId": "user_1"})), ("account_network_keys", json!([other]))];
+    for (name, value) in kept {
+        db.execute("INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2)", [name, &value.to_string()]).expect("saved");
+    }
+}
+
+impl Two {
+    /// Both in one account, and Reviewer not in the group yet.
+    async fn strangers() -> (Host, Host, String, String) {
+        // An account needs the Codync cloud on; nothing listens there, so neither host ever hears from it.
+        let cloud = [("CODYNC_CLOUD", OsStr::new("on")), ("CODYNC_CLOUD_URL", OsStr::new("http://127.0.0.1:9"))];
+        let (mut desk, mut laptop) = (Host::start_with(&cloud).await, Host::start_with(&cloud).await);
+        desk.call("networkCreate", json!({"name": "desk", "connector": "private"})).await;
+        let invite = desk.call("networkInvite", json!({})).await["invite"].clone();
+        laptop.call("networkJoin", json!({"invite": invite, "name": "laptop", "connector": "private"})).await;
+        let keys = (key(&desk.home, &network(&desk).await), key(&laptop.home, &network(&laptop).await));
+        desk.restart(|home| sign_in(home, &keys.1)).await;
+        laptop.restart(|home| sign_in(home, &keys.0)).await;
+        let reviewer = desk.able_bot("Reviewer").await;
+        let ada = laptop.able_bot("Ada").await;
+        meet(&laptop, "desk", "reviewer").await;
+        (laptop, desk, ada, reviewer)
+    }
+
+    /// The group once the desk's user let Reviewer in.
+    async fn new() -> Self {
+        let (laptop, desk, ada, reviewer) = Self::strangers().await;
+        let group = json!({"name": "Crew", "kind": "group", "members": [ada], "remoteMembers": [{"id": REVIEWER}]});
+        let group = laptop.call("createBot", group).await["bot"]["id"].as_str().expect("an id").to_owned();
+        let two = Self { laptop, desk, ada, reviewer, group };
+        let card = two.card().await;
+        assert_eq!(card["botId"], json!(two.reviewer), "asked in the chat of the bot that will work: {card}");
+        two.desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+        two.notes("Reviewer on desk takes part now.").await;
+        two
+    }
+
+    /// The approval card that waits on the desk.
+    async fn card(&self) -> Value {
+        let mut card = Value::Null;
+        common::eventually("a card on the desk", FLOW, async || {
+            let sync = self.desk.snapshot().await;
+            let entries = sync["entries"].as_array().expect("entries is a list");
+            let waits = |e: &&Value| e["kind"] == "permission" && e["data"]["status"] == "pending";
+            card = entries.iter().find(waits).cloned().unwrap_or_default();
+            !card.is_null()
+        })
+        .await;
+        card
+    }
+
+    async fn say(&self, text: &str) {
+        self.laptop.call("send", json!({"botId": self.group, "text": text})).await;
+    }
+
+    async fn entries(&self) -> Vec<Value> {
+        let history = self.laptop.call("history", json!({"botId": self.group})).await;
+        history["entries"].as_array().expect("entries is a list").clone()
+    }
+
+    /// Who said what in the group so far, by name.
+    async fn said(&self) -> Vec<(String, String)> {
+        let entries = self.entries().await;
+        let finals = entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+        finals
+            .map(|e| {
+                let author = text(&e["data"]["author"]);
+                (if author == self.ada { "Ada".into() } else { author }, text(&e["data"]["text"]))
+            })
+            .collect()
+    }
+
+    /// Waits until `who` said `text` in the group.
+    async fn hears(&self, who: &str, text: &str) {
+        let wanted = (who.to_owned(), text.to_owned());
+        let heard = tokio::time::timeout(FLOW, async {
+            while !self.said().await.contains(&wanted) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        });
+        assert!(
+            heard.await.is_ok(),
+            "{who} never said {text:?}: {:#?} {:#?}",
+            self.entries().await,
+            prompts(&self.desk, &self.reviewer)
+        );
+    }
+
+    /// Waits for the group's line that says `text`.
+    async fn notes(&self, text: &str) {
+        let is = |e: &Value| e["kind"] == "notice" && e["data"]["text"] == text;
+        common::eventually(text, FLOW, async || self.entries().await.iter().any(is)).await;
+    }
+
+    /// Waits until the group shows Reviewer as `is` says.
+    async fn answering(&self, what: &str, is: impl Fn(&Value) -> bool) {
+        common::eventually(what, FLOW, async || {
+            let sync = self.laptop.snapshot().await;
+            common::bot(&sync, &self.group)["answering"].as_array().is_some_and(|sides| sides.iter().any(&is))
+        })
+        .await;
+    }
+
+    /// Every round of the group is over, and nobody is shown at work.
+    async fn settles(&self) {
+        common::eventually("the group settles", FLOW, async || {
+            let sync = self.laptop.snapshot().await;
+            let row = common::bot(&sync, &self.group);
+            row["status"] != "working" && row["answering"].as_array().is_none_or(Vec::is_empty)
+        })
+        .await;
+    }
+}
+
+/// `host` has listed the bot `agent` of `computer`.
+async fn meet(host: &Host, computer: &str, agent: &str) {
+    common::eventually("the computers know each other", FLOW, async || {
+        let peers = host.call("networkPeers", json!({})).await.to_string();
+        peers.contains(&format!("\"{computer}\"")) && peers.contains(&format!("\"{agent}\""))
+    })
+    .await;
+}
+
+/// What `bot`'s agent does on the prompts that hold given words (`script.json`).
+fn script(host: &Host, bot: &str, rules: &Value) {
+    std::fs::write(host.workspace(bot).join("script.json"), rules.to_string()).expect("write the script");
+}
+
+/// The prompts `bot`'s agent took, in its chat and every fork of it.
+fn prompts(host: &Host, bot: &str) -> Vec<String> {
+    host.log(bot, "prompts.jsonl").iter().map(|p| p.as_str().expect("a prompt").to_owned()).collect()
+}
+
+/// The call that asks `to` something.
+fn asks(to: &str, text: &str) -> Value {
+    json!(["chat", "send_message", {"to": format!("bot:{to}"), "text": text}])
+}
+
+/// It works on its own computer, whose user approves what it does there; the group shows who waits for that and where,
+/// and then its answer.
+#[tokio::test]
+async fn a_bot_of_another_computer_answers_in_the_group() {
+    let two = Two::new().await;
+    script(&two.desk, &two.reviewer, &json!([{"when": "Say hi", "say": "Hi from the desk."}]));
+    two.say("@Reviewer Say hi").await;
+    two.hears(REVIEWER, "Hi from the desk.").await;
+    two.settles().await;
+    assert!(prompts(&two.laptop, &two.ada).is_empty(), "nobody else is woken");
+
+    two.say("@reviewer@desk PERMISSION look at it").await;
+    let card = two.card().await;
+    assert_ne!(card["botId"], json!(two.reviewer), "its own chat has none of the group's work");
+    let waits = |side: &Value| side["needsYou"] == true && side["activity"] == "Waiting for your approval on desk";
+    two.answering("the group shows who waits, and where", waits).await;
+    assert!(!two.entries().await.iter().any(|e| e["kind"] == "permission"), "the card stays on the desk");
+    two.desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    two.hears(REVIEWER, "reply: group").await;
+    two.settles().await;
+    // The desk keeps none of what was said there, and the bot's own chat never went along.
+    let desk = two.desk.snapshot().await["entries"].to_string();
+    assert!(!desk.contains("Say hi") && !desk.contains("look at it"), "{desk}");
+}
+
+/// A member asks the one on the other computer, whose answer it reads before it answers the user.
+#[tokio::test]
+async fn a_member_asks_the_one_on_another_computer() {
+    let two = Two::new().await;
+    let ask = asks(REVIEWER, "Is it safe?");
+    script(
+        &two.laptop,
+        &two.ada,
+        &json!([
+            {"when": "Can we ship?", "calls": [ask], "say": "I asked Reviewer."},
+            {"when": "Safe, I looked.", "say": "Yes, ship it."},
+        ]),
+    );
+    script(&two.desk, &two.reviewer, &json!([{"when": "Is it safe?", "say": "Safe, I looked."}]));
+    two.say("@Ada Can we ship?").await;
+    two.hears("Ada", "Yes, ship it.").await;
+    two.settles().await;
+    let said: Vec<String> = two.said().await.into_iter().map(|(who, text)| format!("{who}: {text}")).collect();
+    let all = ["Ada: I asked Reviewer.", "Ada: Is it safe?", "reviewer@desk: Safe, I looked.", "Ada: Yes, ship it."];
+    assert!(said.len() == 4 && all.iter().all(|line| said.contains(&(*line).to_owned())), "{said:?}");
+}
+
+/// Two are tagged: the last one tagged speaks after the other, with its answer.
+#[tokio::test]
+async fn the_last_one_tagged_speaks_last_wherever_it_is() {
+    let two = Two::new().await;
+    script(&two.laptop, &two.ada, &json!([{"when": "What is left?", "say": "Only the tests."}]));
+    script(&two.desk, &two.reviewer, &json!([{"when": ["speak last", "Only the tests."], "say": "So: the tests."}]));
+    two.say("@Ada @Reviewer What is left?").await;
+    two.hears(REVIEWER, "So: the tests.").await;
+    two.settles().await;
+}
+
+/// Either host restarts while the bot works: it answers once, all the same.
+#[tokio::test]
+async fn a_turn_on_another_computer_outlives_a_restart_of_either() {
+    let mut two = Two::new().await;
+    let rules = json!([
+        {"when": "Look at A", "hold": true, "say": "A is fine."},
+        {"when": "Look at B", "hold": true, "say": "B is not reached."},
+        {"when": "interrupted you mid-turn", "say": "B is fine."},
+    ]);
+    script(&two.desk, &two.reviewer, &rules);
+    two.say("@Reviewer Look at A").await;
+    two.answering("Reviewer works", |side| side["working"] == true).await;
+    two.laptop.restart(|_| {}).await;
+    std::fs::write(two.desk.workspace(&two.reviewer).join("release"), "").expect("let it go on");
+    two.hears(REVIEWER, "A is fine.").await;
+    two.settles().await;
+
+    std::fs::remove_file(two.desk.workspace(&two.reviewer).join("release")).expect("hold it");
+    two.say("@Reviewer Look at B").await;
+    let began = || prompts(&two.desk, &two.reviewer).iter().any(|prompt| prompt.contains("Look at B"));
+    common::eventually("the second turn began", FLOW, async || began()).await;
+    two.desk.restart(|_| {}).await;
+    two.hears(REVIEWER, "B is fine.").await;
+    two.settles().await;
+    let texts: Vec<String> = two.said().await.into_iter().map(|(_, text)| text).collect();
+    assert_eq!(texts, ["A is fine.", "B is fine."], "each once");
+}
+
+/// Its computer is off: the group goes on without it and says so.
+#[tokio::test]
+async fn a_group_goes_on_without_a_computer_that_is_off() {
+    let mut two = Two::new().await;
+    two.desk.crash();
+    script(&two.laptop, &two.ada, &json!([{"when": "Anyone?", "say": "I am here."}]));
+    two.say("@Reviewer @Ada Anyone?").await;
+    two.notes("Reviewer got no turn: desk is away.").await;
+    two.hears("Ada", "I am here.").await;
+    two.settles().await;
+}
+
+/// The desk's user declines: the bot is out of the group again, and heard nothing said there.
+#[tokio::test]
+async fn a_bot_whose_user_declines_is_taken_out() {
+    let (laptop, desk, ada, reviewer) = Two::strangers().await;
+    let group = json!({"name": "Crew", "kind": "group", "members": [ada], "remoteMembers": [{"id": REVIEWER}]});
+    let group = laptop.call("createBot", group).await["bot"]["id"].as_str().expect("an id").to_owned();
+    let two = Two { laptop, desk, ada, reviewer, group };
+    let card = two.card().await;
+    two.desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "deny"})).await;
+    two.notes("Reviewer isn't allowed into this group on desk, so it was taken out.").await;
+    let sync = two.laptop.snapshot().await;
+    let members = &common::bot(&sync, &two.group)["remoteMembers"];
+    assert!(members.as_array().is_none_or(Vec::is_empty), "{members}");
+    assert_eq!(prompts(&two.desk, &two.reviewer), [""; 0]);
+}

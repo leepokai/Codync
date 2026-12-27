@@ -4421,5 +4421,13 @@
   "{bot} gets the group's messages and answers them, working on this computer.": "{bot} recibe los mensajes del grupo y los responde, trabajando en esta computadora.",
   "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "Sus respuestas van a {computer}, que guarda el grupo. Su propio chat se queda aquí.",
   "What it may do for them is up to this computer's access rules for {computer}.": "Lo que puede hacer para el grupo depende de las reglas de acceso de esta computadora para {computer}.",
-  "The bot was deleted before this was allowed.": "El bot se eliminó antes de que se permitiera."
+  "The bot was deleted before this was allowed.": "El bot se eliminó antes de que se permitiera.",
+  "A group holds at most {max} bots of other computers.": "Un grupo admite como máximo {max} bots de otros ordenadores.",
+  "Only computers in your Codync account can share a group: sign in to the same account on both.": "Solo los ordenadores de tu cuenta de Codync pueden compartir un grupo: inicia sesión con la misma cuenta en ambos.",
+  "{name} on {computer} takes part now.": "{name} en {computer} ya participa.",
+  "{name} isn't allowed into this group on {computer}, so it was taken out.": "{name} no tiene permiso en {computer} para estar en este grupo, así que se quitó.",
+  "{name} on {computer} couldn't join: {error}": "{name} en {computer} no pudo unirse: {error}",
+  "{name} on {computer} left the network, so it was taken out.": "{name} en {computer} salió de la red, así que se quitó.",
+  "{name} got no turn: {computer} is away.": "{name} no tuvo turno: {computer} no está disponible.",
+  "Waiting for your approval on {computer}": "Espera tu aprobación en {computer}"
 }

@@ -4421,5 +4421,13 @@
   "{bot} gets the group's messages and answers them, working on this computer.": "{bot} получает сообщения группы и отвечает на них, работая на этом компьютере.",
   "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "Ответы отправляются на {computer}, где хранится группа. Собственный чат бота остаётся здесь.",
   "What it may do for them is up to this computer's access rules for {computer}.": "Что бот может делать для группы, определяют правила доступа этого компьютера для {computer}.",
-  "The bot was deleted before this was allowed.": "Бот был удалён до того, как это разрешили."
+  "The bot was deleted before this was allowed.": "Бот был удалён до того, как это разрешили.",
+  "A group holds at most {max} bots of other computers.": "В группе может быть не больше {max} ботов с других компьютеров.",
+  "Only computers in your Codync account can share a group: sign in to the same account on both.": "Общая группа доступна только компьютерам вашего аккаунта Codync: войдите в один аккаунт на обоих.",
+  "{name} on {computer} takes part now.": "{name} на {computer} теперь участвует.",
+  "{name} isn't allowed into this group on {computer}, so it was taken out.": "На {computer} не разрешено участие {name} в этой группе, поэтому бот удалён из неё.",
+  "{name} on {computer} couldn't join: {error}": "{name} на {computer} не удалось добавить: {error}",
+  "{name} on {computer} left the network, so it was taken out.": "{name} на {computer} больше не в сети, поэтому бот удалён из группы.",
+  "{name} got no turn: {computer} is away.": "{name} пропускает ход: {computer} недоступен.",
+  "Waiting for your approval on {computer}": "Ждёт вашего одобрения на {computer}"
 }

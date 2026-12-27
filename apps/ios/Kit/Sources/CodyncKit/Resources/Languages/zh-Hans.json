@@ -4421,5 +4421,13 @@
   "{bot} gets the group's messages and answers them, working on this computer.": "{bot} 会收到群聊的消息并回复，工作在这台电脑上进行。",
   "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "它的回复会传到保存这个群聊的 {computer}。它自己的对话留在这里。",
   "What it may do for them is up to this computer's access rules for {computer}.": "它能为群聊做什么，由这台电脑给 {computer} 的访问规则决定。",
-  "The bot was deleted before this was allowed.": "允许之前，这个 Bot 已经被删除。"
+  "The bot was deleted before this was allowed.": "允许之前，这个 Bot 已经被删除。",
+  "A group holds at most {max} bots of other computers.": "一个群聊最多容纳 {max} 个其他电脑的 Bot。",
+  "Only computers in your Codync account can share a group: sign in to the same account on both.": "只有同一个 Codync 账号里的电脑才能共用群聊：请在两台电脑上登录同一个账号。",
+  "{name} on {computer} takes part now.": "{computer} 上的 {name} 已加入。",
+  "{name} isn't allowed into this group on {computer}, so it was taken out.": "{computer} 没有允许 {name} 加入这个群聊，因此已移出。",
+  "{name} on {computer} couldn't join: {error}": "{computer} 上的 {name} 无法加入：{error}",
+  "{name} on {computer} left the network, so it was taken out.": "{computer} 上的 {name} 已离开网络，因此已移出。",
+  "{name} got no turn: {computer} is away.": "{computer} 不在线，这次跳过了 {name}。",
+  "Waiting for your approval on {computer}": "正在 {computer} 上等你批准"
 }

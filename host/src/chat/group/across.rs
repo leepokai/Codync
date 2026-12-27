@@ -1,12 +1,14 @@
 //! A group with bots of several of the user's computers (docs/plans/remote-computers-and-groups/groups.md). The computer
 //! it was made on owns it: it has the transcript and says whose turn it is. Here is the side of a computer whose bots
-//! take part: which it let in ([`joining`]), and the turns the owner gives them ([`turns`]).
+//! take part: which it let in ([`joining`]), and the turns the owner gives them ([`turns`]). The owner's is in
+//! [`members`], and in its rounds, which give turns to bots here and elsewhere alike (`chat::rounds::away`).
 //!
 //! A group's row here (`BotConfig::owned_by`) names the owner and the bots it was let have, and is itself that
 //! permission. Every call is checked against it, and that it comes from one of the user's own computers, by the key the
 //! connection proved and never by a name.
 
 mod joining;
+pub mod members;
 mod prompt;
 #[cfg(test)]
 mod tests;
@@ -180,6 +182,7 @@ pub fn over(hub: &Hub, row: &str) {
 /// Drops the groups of `network`'s computers that are no longer in it, or all of them when this computer left it
 /// (`slot`: none), as the grants of those go (`remote_work::prune`).
 pub fn prune(hub: &Hub, network: &str, slot: Option<&Slot>) {
+    members::prune(hub, network, slot);
     let there: Option<Vec<String>> =
         slot.map(|s| s.node.directory().iter().filter(|p| !p.me).map(|p| p.id.to_string()).collect());
     let gone =

@@ -377,6 +377,7 @@ impl Hub {
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
         let hub = self.clone();
+        crate::chat::group::across::members::restore(&hub);
         tokio::spawn(async move { crate::chat::rounds::restore(&hub).await });
         crate::chat::team::conclusion::restore(self);
         crate::chat::calls::rewatch(self);
@@ -489,7 +490,13 @@ impl Hub {
 
     // interface-text-ok: stands for a bot's name
     pub fn bot_name(&self, id: &str) -> String {
-        self.store.bot(id).ok().flatten().map_or_else(|| "A deleted bot".into(), |b| b.config.name)
+        let here = self.store.bot(id).ok().flatten().map(|b| b.config.name);
+        // One of another computer that left its group still goes by its address.
+        let elsewhere = || {
+            crate::chat::group::across::members::name_of(&self.store, id)
+                .or_else(|| id.contains('@').then(|| id.to_owned()))
+        };
+        here.or_else(elsewhere).unwrap_or_else(|| "A deleted bot".into())
     }
 
     /// Marks what the user has seen as read. Nothing new there is a no-op (a waiting approval card stays counted

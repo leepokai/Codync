@@ -14,6 +14,8 @@ const MAX_LINES: usize = 24;
 const MAX_PARTIES: usize = 50;
 /// How much of one message it reads.
 const LINE_BYTES: usize = 8_000;
+/// How much of one that is quoted.
+const QUOTE_BYTES: usize = 1_000;
 
 /// A turn as the group's owner describes it.
 #[derive(Deserialize)]
@@ -50,6 +52,8 @@ struct Line {
     /// Who said it: a name, or `user`.
     from: String,
     text: String,
+    /// The words of the message it answers.
+    quotes: Option<String>,
     /// It is what the turn answers.
     #[serde(default)]
     asks: bool,
@@ -87,7 +91,10 @@ impl Wanted {
         let room = newest.iter().fold(room, |room, line| {
             let message = Element::new(Tag::RoomMessage).attr("from", &line.from);
             let message = if line.asks { message.attr("for_you", "yes") } else { message };
-            room.child(&message.data(&truncate(&line.text, LINE_BYTES)))
+            let quoted = line.quotes.as_ref().map(|words| {
+                Element::new(Tag::ReplyingTo).ours("This replies to:").data(&truncate(words, QUOTE_BYTES))
+            });
+            room.child(&message.children(quoted.as_ref()).data(&truncate(&line.text, LINE_BYTES)))
         });
         let mut then = vec!["Answer what is marked for_you.".to_owned()];
         if self.apart {

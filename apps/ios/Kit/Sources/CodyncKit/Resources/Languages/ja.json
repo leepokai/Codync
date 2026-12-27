@@ -4421,5 +4421,13 @@
   "{bot} gets the group's messages and answers them, working on this computer.": "{bot} はグループのメッセージを受け取り、このコンピューターで作業して返信します。",
   "Its answers go to {computer}, which keeps the group. Its own chat stays here.": "返信はグループを保存している {computer} に送られます。ボット自身のチャットはここに残ります。",
   "What it may do for them is up to this computer's access rules for {computer}.": "グループのために何ができるかは、{computer} に対するこのコンピューターのアクセスルールで決まります。",
-  "The bot was deleted before this was allowed.": "許可する前に、このボットは削除されました。"
+  "The bot was deleted before this was allowed.": "許可する前に、このボットは削除されました。",
+  "A group holds at most {max} bots of other computers.": "グループに入れられるほかのコンピュータの Bot は最大 {max} 個です。",
+  "Only computers in your Codync account can share a group: sign in to the same account on both.": "グループを共有できるのは同じ Codync アカウントのコンピュータだけです。両方で同じアカウントにサインインしてください。",
+  "{name} on {computer} takes part now.": "{computer} の {name} が参加しました。",
+  "{name} isn't allowed into this group on {computer}, so it was taken out.": "{computer} で {name} のこのグループへの参加が許可されていないため、外されました。",
+  "{name} on {computer} couldn't join: {error}": "{computer} の {name} は参加できませんでした: {error}",
+  "{name} on {computer} left the network, so it was taken out.": "{computer} の {name} はネットワークから抜けたため、外されました。",
+  "{name} got no turn: {computer} is away.": "{computer} が不在のため、{name} の番は飛ばされました。",
+  "Waiting for your approval on {computer}": "{computer} であなたの承認を待っています"
 }

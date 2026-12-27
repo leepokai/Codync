@@ -420,6 +420,7 @@ mod tests {
             members: vec![],
             conversation: None,
             owned_by: None,
+            remote_members: vec![],
             name: "Rev".into(),
             description: String::new(),
             avatar_color: "blue".into(),

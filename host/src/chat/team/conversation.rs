@@ -8,14 +8,14 @@
 use crate::LockExt;
 use crate::access::Level;
 use crate::access::Sender;
-use crate::chat::group::chats;
+use crate::chat::group::{across::members, chats};
 use crate::chat::rounds::Ask;
 use crate::chat::work::{self, external::StartedBy};
 use crate::hub::Hub;
 use crate::network::addresses::Addresses;
 use crate::store::rounds::records::{of_work, stands};
 use crate::store::rounds::{Back, Levels, Round};
-use crate::store::{BotConfig, BotKind, Conversation, Peer, PeerRule, Store};
+use crate::store::{BotConfig, BotKind, Conversation, Peer, PeerRule, RemoteMember, Store};
 use anyhow::{Result, anyhow};
 use codync_network::Access;
 use serde_json::{Value, json};
@@ -44,11 +44,24 @@ pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
 /// holds the turn alone, never what that turn answers, reports or sends on, where the row applies again
 /// ([`super::Hold::row`]); all the rest goes on with it.
 pub(super) fn rules(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
-    let Some(c) = &conversation.conversation else { return super::Hold::FREE };
+    let Some(c) = &conversation.conversation else { return super::Hold::message(others_let(hub, conversation, bot)) };
     let rule = |peer: &Peer| peer.rule.as_ref().map_or(Level::Ask, |rule| lets(hub, rule, bot));
     let rule = c.peer.as_ref().map_or(Level::Allow, rule).ceiling();
     let hold = super::Hold::message(crate::access::stricter(threads_act_as(hub, conversation, bot), rule));
     if is_under_own_row(hub, conversation) { hold.with_row(own_row(hub)) } else { hold }
+}
+
+/// What this computer's rules let the other computers whose bots are in `group` do with `bot`, which reads what those
+/// say: the strictest. One of theirs goes by the rows for every bot here.
+fn others_let(hub: &Hub, group: &BotConfig, bot: &str) -> Access {
+    let others = group.sides().filter(|side| *side != bot).filter_map(|side| group.remote(side));
+    let here = hub.store.bot(bot).ok().flatten().is_some();
+    let level = |member: &RemoteMember| {
+        let rule = members::rule(member);
+        let level = if here { lets(hub, &rule, bot) } else { lets_any(hub, &rule) };
+        level.ceiling()
+    };
+    others.map(level).fold(Access::Allow, crate::access::stricter)
 }
 
 /// This computer's own row, as it holds a turn now.
@@ -282,6 +295,18 @@ pub(in crate::chat) fn lets(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
     }
 }
 
+/// What this computer's rules let the agent `rule` names on another computer do with every bot here.
+fn lets_any(hub: &Hub, rule: &PeerRule) -> Level {
+    let PeerRule::Computer { network, computer, agent, .. } = rule else { return Level::Ask };
+    let saved = crate::network::saved::load(&hub.store).into_iter().find(|saved| saved.id == *network);
+    let Some(saved) = saved else { return Level::Ask };
+    let rules = crate::access::network_rules(&hub.store, network);
+    Level::of(codync_network::rules::access(&rules, saved.default_now(), computer, agent, NO_BOT))
+}
+
+/// An address no bot has, so only the rows for all of them match.
+const NO_BOT: &str = "";
+
 /// The other side of a conversation with one of this computer's bots.
 #[derive(Clone, Copy)]
 pub enum Side<'a> {
@@ -335,6 +360,9 @@ pub fn seen(hub: &Hub, talk: &BotConfig, me: &BotConfig, id: &str) -> String {
     if let Some(peer) = peer {
         return peer.name.clone();
     }
+    if let Some(member) = talk.remote(id) {
+        return member.named();
+    }
     let Some(other) = hub.store.bot(id).ok().flatten().map(|row| row.config) else { return hub.bot_name(id) };
     work::names::seen_title(&hub.store, me, &other).unwrap_or_else(|| work::side_name(&hub.store, &other))
 }
@@ -342,7 +370,7 @@ pub fn seen(hub: &Hub, talk: &BotConfig, me: &BotConfig, id: &str) -> String {
 /// Whom `me` talks with in `talk`, as `me` reads of them ([`seen`]). None when they are gone.
 pub fn other_side(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> Option<String> {
     let peer = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()).map(|peer| &peer.id);
-    let others = peer.into_iter().chain(talk.members.iter().filter(|m| **m != me.id));
+    let others = peer.into_iter().chain(talk.sides().filter(|m| **m != me.id));
     let mut names: Vec<String> = others.map(|other| seen(hub, talk, me, other)).collect();
     if is_group(talk) {
         names.push("the user".to_owned());
@@ -363,6 +391,9 @@ fn side_title(store: &Store, conversation: &BotConfig, side: &BotConfig) -> Stri
 pub(crate) fn party(store: &Store, page: &BotConfig, id: &str) -> Option<Value> {
     if let Some(peer) = page.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|peer| peer.id == id) {
         return Some(json!({"id": id, "name": peer.name}));
+    }
+    if let Some(member) = page.remote(id) {
+        return Some(json!({"id": id, "name": member.name, "computer": member.computer}));
     }
     Some(party_of(store, page, &side_of(store, id)?))
 }
@@ -836,7 +867,7 @@ mod tests {
         assert_eq!((first.id.as_str(), first.name.as_str()), (again.id.as_str(), "Ada ⇄ Bo"));
         // The user's group of the same two is another chat, and neither finds the other.
         let members = vec!["a".to_owned(), "b".to_owned()];
-        assert_eq!(crate::chat::group::with_members(&hub.store, &members).expect("read"), None);
+        assert_eq!(crate::chat::group::with_members(&hub.store, &members, &[]).expect("read"), None);
         let group = hub.create_bot(
             serde_json::from_value(json!({"id": "", "name": "Both", "kind": "group", "members": ["a", "b"]}))
                 .expect("a group"),

@@ -88,11 +88,16 @@ pub fn asked(hub: &Arc<Hub>, caller: &Caller, args: &Value) -> Result<Value> {
                 group: wanted.about.group,
             };
             put_up(hub, &bot, &Card { owner, name, member: bot.id.clone() })?;
-            return Ok(json!({"state": Standing::Pending, "bot": bot.id}));
+            return Ok(told(Standing::Pending, &bot));
         }
         _ => {}
     }
-    Ok(json!({"state": standing, "bot": bot.id}))
+    Ok(told(standing, &bot))
+}
+
+/// The answer to [`asked`]: how `bot` stands, and what it is called now.
+fn told(standing: Standing, bot: &BotConfig) -> Value {
+    json!({"state": standing, "bot": bot.id, "name": bot.name, "about": bot.description})
 }
 
 /// `name` as it reads here: its owner chose it.

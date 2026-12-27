@@ -49,25 +49,27 @@ A host tells the cloud the public keys it has in its networks (`POST /v1/host/ne
 
 ### Joining
 
-The owner asks the member's computer (`groupJoin`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row; the owner learns it with its next look (`groupState`). Declining takes the member out again. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
+The owner asks the member's computer (`group_join`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row. The owner asks again every 5 seconds for 10 minutes, then each minute, also after a restart, and the group says when the bot takes part. Declining, or no answer within a day, takes the member out again, which the group says too. The answers carry the bot's id there, its name and what it is for, so a bot that was renamed stays the same member. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
 
 ### A member's turn
 
 1. The owner's round gives a remote member its turn like any other side: tagged, next in line, or asked by another member. Several answer at once, and the last one tagged sums up.
-2. Instead of a fork here, the owner calls `groupTurn` with **data, not a prompt**: the group's name, who takes part, up to 24 of the newest messages (a bot's cut at 2,000 characters, 64 KiB in all, the oldest dropped first), which of them it is to answer, whether others answer at the same time, and the level the round is held to.
+2. Instead of a fork here, the owner calls `group_turn` with **data, not a prompt**: the group's name, who takes part, up to 24 of the newest messages (a bot's cut at 2,000 characters, 64 KiB in all, the oldest dropped first), which of them it is to answer, whether others answer at the same time, and the level the round is held to.
 3. The member's computer checks the caller and the permission, builds the prompt itself, and asks its bot on a page of its own between that bot and the group, as it does for a question from another computer. So work handed out, further questions, cards and restarts behave as they do there. Its own chat never leaves the computer: only the answer does.
-4. The owner waits with `groupWait`, which answers as soon as there is news: working and on what, waiting for an approval, or the end. The answer goes into the transcript as the member's.
+4. The owner waits with `group_wait`, which answers as soon as there is news: working and on what, waiting for an approval, or the end. The answer goes into the transcript as the member's. A Stop in the group goes there too (`group_stop`).
 5. When the answer is "under way" (the bot handed out work), the owner ends that turn with what was said so far. The result comes later as a message of the bot's ([writing](#writing-from-a-members-computer)).
+
+While such a bot is in a group, the owner's own bots there work at the level this computer's access rules give the other computer (Auto unless a rule says else), as they do when that bot writes to them directly: they read its words.
 
 Each turn starts from the newest messages, as a local member's first turn in a round does. For older ones the bot has `search_history` with the group's address, which reads them from the owner.
 
 ### Reading on a member's computer
 
-The member's host keeps one call open to the owner for each group (`groupFollow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row and forgets them. `history` for that row is a call too. Nothing is written to the database, and the apps keep these messages out of their own saved copy.
+The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row and forgets them. `history` for that row is a call too. Nothing is written to the database, and the apps keep these messages out of their own saved copy.
 
 ### Writing from a member's computer
 
-What the user or the bot writes there goes into a queue in that host's database, then to the owner (`groupPost`), in order and with an id, so a call that is repeated adds nothing twice. The owner stores it as the user's ("from desk") or the bot's, and the round goes on as for a message written there. Until the owner has it, it shows as "Waiting for laptop" with Delete.
+What the user or the bot writes there goes into a queue in that host's database, then to the owner (`group_post`), in order and with an id, so a call that is repeated adds nothing twice. The owner stores it as the user's ("from desk") or the bot's, and the round goes on as for a message written there. Until the owner has it, it shows as "Waiting for laptop" with Delete.
 
 ## Safety
 
@@ -76,14 +78,14 @@ What the user or the bot writes there goes into a queue in that host's database,
 - A turn runs at the stricter of the member's computer's rule for the owner and the level the owner's round is held to. The answer carries that level back.
 - An owner that is a cloud computer, or a member on one, is said to be one where it is allowed: its provider can read what is said there.
 - A bot that writes from a member's computer can write only into a group it was allowed into, and only as itself.
-- Taking out the member, deleting the group on either side, leaving the network or the account ends it: the row goes, the permission with it, and what runs is stopped.
+- Taking out the member, deleting the group on either side, or leaving the network ends it: the row goes, the permission with it, and what runs is stopped. A computer that left the account is refused at every call from then on.
 
 ## Away, restarts, limits
 
 | When | What happens |
 | --- | --- |
 | The owner is away | No turn runs. On the members' computers the group can't be read and says so; what is written waits, and goes first once the owner is back |
-| A member's computer is away at its turn | It is passed over, with a line "Reviewer on desk is away". Its next turn shows the newest messages anyway |
+| A member's computer is away at its turn | It is passed over, with a line "Reviewer got no turn: desk is away.". Its next turn shows the newest messages anyway |
 | It goes away during its turn | The owner asks again for 2 minutes, then the turn failed as above. If it answers later, that comes as a late message |
 | A turn takes over 10 minutes | The next side speaks meanwhile, as for a local member |
 | Either host restarts | The turn has an id made of its round and message: the owner asks for it again, and the member's computer goes on with it or says how it ended |
@@ -107,9 +109,9 @@ On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `removed`) 
 
 Each is a pull request of at most 1,500 lines of code that works alone. Nothing is offered to users before the last one: the host lists no other computer's bots for groups until then.
 
-1. **Own computers**: the cloud and the host know which computers of a network are in the account.
-2. **The member's computer**: joining with its Allow card, the group's row, turns and their limit.
-3. **The owner**: remote members in the rounds, waiting for them, away and restarts.
+1. **Own computers** (built): the cloud and the host know which computers of a network are in the account.
+2. **The member's computer** (built): joining with its Allow card, the group's row, turns and their limit.
+3. **The owner** (built): remote members in the rounds, waiting for them, away and restarts.
 4. **Reading and writing** from a member's computer, with its queue.
 5. **Files and pictures** in such a group, both ways.
 6. **Desktop and terminal UI**.

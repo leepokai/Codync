@@ -4417,5 +4417,21 @@
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "Cette conversation s’est remplie de nouveau juste après chaque résumé : les {chosen} définis dans « Résumer les longues discussions » ne lui suffisent pas. Elle est désormais résumée à {raised}. Envoyez un message pour continuer.",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Cette conversation s’est remplie de nouveau juste après chaque résumé : les {chosen} définis dans « Résumer les longues discussions » ne lui suffisent pas. Choisissez une taille plus grande, ou Auto.",
   "Pair with {name}?": "Associer {name} ?",
-  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Un lien ou un code ouvert hors de l’app demande à associer ce téléphone à cet ordinateur ({address}). N’acceptez que s’il vient de votre propre ordinateur."
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Un lien ou un code ouvert hors de l’app demande à associer ce téléphone à cet ordinateur ({address}). N’acceptez que s’il vient de votre propre ordinateur.",
+  "A browser of its own for this bot, with its own sign-ins. Yours is never touched.": "Un navigateur rien que pour ce bot, avec ses propres connexions. Le vôtre n’est jamais touché.",
+  "The first time, this computer downloads it (about 230 MB).": "La première fois, cet ordinateur le télécharge (environ 230 Mo).",
+  "Downloading the browser: {percent}%": "Téléchargement du navigateur : {percent} %",
+  "Browser data": "Données du navigateur",
+  "Delete browser data": "Supprimer les données du navigateur",
+  "Delete browser data?": "Supprimer les données du navigateur ?",
+  "{name} is signed out of every site, and its cookies and downloads are deleted. This can't be undone.": "{name} est déconnecté de tous les sites ; ses cookies et ses téléchargements sont supprimés. Cette action est irréversible.",
+  "There's no browser for this kind of computer.": "Aucun navigateur n’existe pour ce type d’ordinateur.",
+  "The browser couldn't be downloaded. Check this computer's connection.": "Impossible de télécharger le navigateur. Vérifiez la connexion de cet ordinateur.",
+  "The downloaded browser isn't the one Codync expects, so it was deleted.": "Le navigateur téléchargé n’est pas celui que Codync attend ; il a été supprimé.",
+  "This computer's disk is full. The browser needs about 1 GB.": "Le disque de cet ordinateur est plein. Le navigateur demande environ 1 Go.",
+  "The browser couldn't be unpacked.": "Impossible de décompresser le navigateur.",
+  "Chrome needs system libraries this computer doesn't have. Codync's guide lists them.": "Il manque à cet ordinateur des bibliothèques système dont Chrome a besoin. Le guide de Codync en donne la liste.",
+  "Chrome's own protection can't run on this computer. Codync's guide says how to allow it.": "La protection propre à Chrome ne peut pas fonctionner sur cet ordinateur. Le guide de Codync explique comment l’autoriser.",
+  "The browser didn't start.": "Le navigateur n’a pas démarré.",
+  "Look at the page": "Regarder la page"
 }

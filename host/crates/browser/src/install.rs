@@ -80,13 +80,17 @@ impl Failure {
     /// For the agent and the log; the apps word it themselves.
     pub fn sentence(self) -> &'static str {
         match self {
-            Self::Unsupported => "There's no browser for this computer.",
-            Self::Download => "The browser couldn't be downloaded.",
-            Self::Checksum => "The downloaded browser isn't the one Codync expects.",
-            Self::DiskFull => "This computer's disk is full.",
+            Self::Unsupported => "There's no browser for this kind of computer.",
+            Self::Download => "The browser couldn't be downloaded. Check this computer's connection.",
+            Self::Checksum => "The downloaded browser isn't the one Codync expects, so it was deleted.",
+            Self::DiskFull => "This computer's disk is full. The browser needs about 1 GB.",
             Self::Unpack => "The browser couldn't be unpacked.",
-            Self::MissingLibraries => "Chrome needs system libraries this computer doesn't have.",
-            Self::NoSandbox => "Chrome's own protection can't run on this computer.",
+            Self::MissingLibraries => {
+                "Chrome needs system libraries this computer doesn't have. Codync's guide lists them."
+            }
+            Self::NoSandbox => {
+                "Chrome's own protection can't run on this computer. Codync's guide says how to allow it."
+            }
             Self::WontStart => "The browser didn't start.",
         }
     }

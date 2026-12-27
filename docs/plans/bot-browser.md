@@ -78,12 +78,12 @@ Known limits: a bot that may run scripts on a page can leave one there that watc
 | --- | --- | --- |
 | 1 | `crates/browser`: downloads, Chrome on a pipe, switchboard, commands | **Built** |
 | 2 | The host: the bot's setting, the `browser` tools, closing, analytics | **Built** |
-| 3 | The switch in every app, the manual | |
+| 3 | The switch in every app, the manual | **Built** |
 | 4 | The host: the view, input, control, `ask_user` | |
 | 5 | The view on desktop, the terminal UI's line | |
 | 6 | The view on iPhone and Android, the manual | |
 
-Until part 3 nothing leads to it; until part 6 the strip is shown by no app that can't open the view.
+Until part 6 the strip is shown by no app that can't open the view.
 
 ## Limits of the crate
 

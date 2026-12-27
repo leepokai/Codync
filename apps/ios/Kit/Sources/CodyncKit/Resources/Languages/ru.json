@@ -4417,5 +4417,21 @@
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "Этот разговор снова заполнялся сразу после каждого сжатия: {chosen}, заданных в «Сжатие длинных чатов», для него мало. Теперь он сжимается при {raised}. Отправьте сообщение, чтобы продолжить.",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Этот разговор снова заполнялся сразу после каждого сжатия: {chosen}, заданных в «Сжатие длинных чатов», для него мало. Выберите размер побольше или «Авто».",
   "Pair with {name}?": "Подключить {name}?",
-  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Ссылка или код, открытые вне приложения, просят подключить этот телефон к этому компьютеру ({address}). Подключайте, только если они с вашего компьютера."
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Ссылка или код, открытые вне приложения, просят подключить этот телефон к этому компьютеру ({address}). Подключайте, только если они с вашего компьютера.",
+  "A browser of its own for this bot, with its own sign-ins. Yours is never touched.": "Собственный браузер этого бота со своими входами на сайты. Ваш браузер не затрагивается.",
+  "The first time, this computer downloads it (about 230 MB).": "В первый раз этот компьютер скачает его (около 230 МБ).",
+  "Downloading the browser: {percent}%": "Скачивание браузера: {percent}%",
+  "Browser data": "Данные браузера",
+  "Delete browser data": "Удалить данные браузера",
+  "Delete browser data?": "Удалить данные браузера?",
+  "{name} is signed out of every site, and its cookies and downloads are deleted. This can't be undone.": "{name} выйдет со всех сайтов, его файлы cookie и загрузки будут удалены. Это нельзя отменить.",
+  "There's no browser for this kind of computer.": "Для компьютеров этого типа браузера нет.",
+  "The browser couldn't be downloaded. Check this computer's connection.": "Не удалось скачать браузер. Проверьте подключение этого компьютера.",
+  "The downloaded browser isn't the one Codync expects, so it was deleted.": "Скачанный браузер не тот, который ожидает Codync, поэтому он удалён.",
+  "This computer's disk is full. The browser needs about 1 GB.": "Диск этого компьютера заполнен. Браузеру нужно около 1 ГБ.",
+  "The browser couldn't be unpacked.": "Не удалось распаковать браузер.",
+  "Chrome needs system libraries this computer doesn't have. Codync's guide lists them.": "На этом компьютере нет системных библиотек, нужных Chrome. Их список есть в руководстве Codync.",
+  "Chrome's own protection can't run on this computer. Codync's guide says how to allow it.": "Собственная защита Chrome не может работать на этом компьютере. Как её разрешить, описано в руководстве Codync.",
+  "The browser didn't start.": "Браузер не запустился.",
+  "Look at the page": "Посмотреть на страницу"
 }

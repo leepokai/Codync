@@ -358,6 +358,19 @@ internal fun AppStore.setAutoOrder(on: Boolean) {
 internal fun AppStore.showAutoOrder(on: Boolean) =
     mutableState.update { state -> state.hello?.let { state.copy(hello = JsonObject(it + ("autoOrder" to JsonPrimitive(on)))) } ?: state }
 
+/** The browser this computer's bots can get (iOS `hello.browser`); missing from older hosts, which have none. */
+internal fun browserState(hello: JsonObject?): BrowserState? = BrowserState.decode(hello?.get("browser"))
+
+internal fun AppStore.showBrowser(browser: BrowserState) = mutableState.update { state ->
+    state.hello?.let { state.copy(hello = JsonObject(it + ("browser" to WireJson.encodeToJsonElement(BrowserState.serializer(), browser)))) } ?: state
+}
+
+/** Tries the browser's download again. */
+internal fun AppStore.installBrowser() = command("browserInstall")
+
+/** Deletes what [bot] kept in its browser: sign-ins, cookies, downloads. */
+internal fun AppStore.deleteBrowserData(bot: Bot) = command("browserDeleteData", body("botId" to bot.id), "browserData:" + bot.id)
+
 /** *Show bot threads' status* as this computer keeps it for the account (iOS `hello.botThreadStatus`); missing from older hosts. */
 internal fun botThreadStatus(hello: JsonObject?): Boolean? = hello?.get("botThreadStatus")?.jsonPrimitive?.booleanOrNull
 

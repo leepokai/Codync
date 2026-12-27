@@ -176,6 +176,9 @@ pub fn join(hub: &Hub, payload: &Value) -> Result<Value> {
     if !row.members.contains(&member) {
         row.members.push(member);
         save(hub, &row)?;
+        if let Some(hub) = hub.me() {
+            super::reading::start(&hub, &row.id);
+        }
     }
     Ok(json!({"joined": true}))
 }

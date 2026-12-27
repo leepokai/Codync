@@ -197,9 +197,20 @@ async fn a_bot_of_another_computer_answers_in_the_group() {
     two.desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     two.hears(REVIEWER, "reply: group").await;
     two.settles().await;
-    // The desk keeps none of what was said there, and the bot's own chat never went along.
-    let desk = two.desk.snapshot().await["entries"].to_string();
-    assert!(!desk.contains("Say hi") && !desk.contains("look at it"), "{desk}");
+    // The desk shows the group as the laptop has it, from the laptop alone: its database has nothing said there.
+    let sync = two.desk.snapshot().await;
+    let bots = sync["bots"].as_array().expect("bots is a list");
+    let row = bots.iter().find(|bot| bot["ownedBy"]["computer"] == "laptop").expect("the group's row");
+    assert_eq!((&row["name"], &row["ownedBy"]["reach"]), (&json!("Crew"), &json!("here")));
+    let history = two.desk.call("history", json!({"botId": row["id"]})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let said: Vec<&str> =
+        entries.iter().filter(|e| e["kind"] != "notice").filter_map(|e| e["data"]["text"].as_str()).collect();
+    let all = ["@Reviewer Say hi", "Hi from the desk.", "@reviewer@desk PERMISSION look at it", "reply: group"];
+    assert_eq!(said, all);
+    let db = rusqlite::Connection::open(two.desk.home.join("codync.db")).expect("open the desk's database");
+    let kept = "SELECT COUNT(*) FROM entries WHERE data LIKE '%Say hi%' OR data LIKE '%look at it%'";
+    assert_eq!(db.query_row(kept, [], |row| row.get::<_, i64>(0)).expect("read it"), 0);
 }
 
 /// A member asks the one on the other computer, whose answer it reads before it answers the user.

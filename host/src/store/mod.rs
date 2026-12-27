@@ -140,6 +140,11 @@ impl Store {
         self.kv_get("rev").and_then(|v| v.parse().ok()).unwrap_or(0)
     }
 
+    /// The next rev, for what the apps are told that is kept nowhere (`chat::group::across::reading`).
+    pub fn take_rev(&self) -> Result<i64> {
+        next_rev(&self.db.locked())
+    }
+
     /// Saves a row stamped with the next rev, in one transaction: `value` gets the rev and returns what to save.
     pub fn kv_set_stamped(&self, k: &str, value: impl FnOnce(i64) -> Result<String>) -> Result<()> {
         let mut c = self.db.locked();

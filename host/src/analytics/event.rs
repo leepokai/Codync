@@ -868,6 +868,9 @@ pub enum Event {
     GroupRemoteMember,
     /// The turn of a bot of another computer in a group here ended (`chat::rounds::away`): `outcome`.
     GroupRemoteTurn,
+    /// A group another of the user's computers has can be read here, or not any more (`chat::group::across::reading`):
+    /// `outcome`.
+    GroupRemoteRead,
     /// The user turned the sandbox of a bot's commands here off or back on (`remote_work`): `sandbox`, `allBots`.
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
@@ -1316,6 +1319,7 @@ impl Event {
             Self::GroupRemoteTurnServed => "group_remote_turn_served",
             Self::GroupRemoteMember => "group_remote_member",
             Self::GroupRemoteTurn => "group_remote_turn",
+            Self::GroupRemoteRead => "group_remote_read",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
             Self::RemoteCopyHeld => "remote_copy_held",

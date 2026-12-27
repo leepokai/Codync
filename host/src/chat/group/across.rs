@@ -1,7 +1,8 @@
 //! A group with bots of several of the user's computers (docs/plans/remote-computers-and-groups/groups.md). The computer
 //! it was made on owns it: it has the transcript and says whose turn it is. Here is the side of a computer whose bots
-//! take part: which it let in ([`joining`]), and the turns the owner gives them ([`turns`]). The owner's is in
-//! [`members`], and in its rounds, which give turns to bots here and elsewhere alike (`chat::rounds::away`).
+//! take part: which it let in ([`joining`]), the turns the owner gives them ([`turns`]), and what is said there, which it
+//! reads from the owner ([`reading`]). The owner's is in [`members`], in what it tells the others ([`telling`]), and in its
+//! rounds, which give turns to bots here and elsewhere alike (`chat::rounds::away`).
 //!
 //! A group's row here (`BotConfig::owned_by`) names the owner and the bots it was let have, and is itself that
 //! permission. Every call is checked against it, and that it comes from one of the user's own computers, by the key the
@@ -10,17 +11,20 @@
 mod joining;
 pub mod members;
 mod prompt;
+pub mod reading;
+mod telling;
 #[cfg(test)]
 mod tests;
 mod turns;
 
 use crate::hub::Hub;
 use crate::network::Slot;
-use crate::network::calls::Incoming;
+use crate::network::calls::{self, Ask, Incoming};
 use crate::remote::own_computers;
 use crate::remote_work::requests::visible;
-use crate::store::{BotConfig, GroupOwner, PeerRule, Store};
+use crate::store::{BotConfig, GroupOwner, PeerRule, RemoteMember, Store};
 use anyhow::{Context, Result, anyhow, ensure};
+use codync_network::{CallError, MAX_CHUNK, Peer};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -28,7 +32,7 @@ use std::sync::Arc;
 pub use joining::join;
 pub use turns::{Served, Turns};
 
-/// What the owner of a group asks a computer whose bot takes part.
+/// What the owner of a group asks a computer whose bot takes part, and that one the owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
     /// Whether that bot may take part, asking the user here when they weren't asked yet.
@@ -41,6 +45,12 @@ pub enum Op {
     Stop,
     /// The bot was taken out, or the group is gone.
     Left,
+    /// What is new there, once there is something.
+    Follow,
+    /// Older messages, or those with given words.
+    History,
+    /// The user read it.
+    Seen,
 }
 
 impl Op {
@@ -51,6 +61,9 @@ impl Op {
             Self::Wait => "group_wait",
             Self::Stop => "group_stop",
             Self::Left => "group_left",
+            Self::Follow => "group_follow",
+            Self::History => "group_history",
+            Self::Seen => "group_seen",
         }
     }
 }
@@ -72,14 +85,23 @@ struct About {
 
 /// Answers one call.
 pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
-    let Incoming { network, call } = incoming;
+    let Incoming { network, mut call } = incoming;
     let caller = Caller { network, key: call.peer.to_string(), computer: visible(&call.computer) };
     let answer = answer(hub, op, &caller, &call.args).await;
-    let sent = match answer {
-        Ok(result) => call.done(result).await,
-        Err(error) => call.fail(format!("{error:#}")).await,
+    let sent = async {
+        let mut result = match answer {
+            Ok(result) => result,
+            Err(error) => return call.fail(format!("{error:#}")).await,
+        };
+        // Beside the result, which holds less.
+        if let Some(messages) = result.get_mut(MESSAGES).map(Value::take) {
+            for piece in serde_json::to_vec(&messages)?.chunks(MAX_CHUNK) {
+                call.chunk(piece).await?;
+            }
+        }
+        call.done(result).await
     };
-    if let Err(error) = sent {
+    if let Err(error) = sent.await {
         tracing::debug!(error = format!("{error:#}"), "couldn't answer a group's call");
     }
 }
@@ -95,7 +117,61 @@ async fn answer(hub: &Arc<Hub>, op: Op, caller: &Caller, args: &Value) -> Result
         Op::Wait => turns::wait(hub, caller, args).await,
         Op::Stop => turns::stop(hub, caller, args),
         Op::Left => joining::left(hub, caller, args),
+        Op::Follow => telling::follow(hub, caller, args).await,
+        Op::History => telling::history(hub, caller, args),
+        Op::Seen => telling::seen(hub, caller, args),
     }
+}
+
+/// The part of an answer that goes as its data, and the most of it.
+const MESSAGES: &str = "messages";
+const MAX_MESSAGES: usize = 16 * 1024 * 1024;
+
+/// One of the user's other computers, by what never changes and what it was called last.
+#[derive(Clone, Copy)]
+struct There<'a> {
+    network: &'a str,
+    key: &'a str,
+    computer: &'a str,
+}
+
+impl<'a> From<&'a GroupOwner> for There<'a> {
+    fn from(owner: &'a GroupOwner) -> Self {
+        Self { network: &owner.network, key: &owner.key, computer: &owner.computer }
+    }
+}
+
+impl<'a> From<&'a RemoteMember> for There<'a> {
+    fn from(member: &'a RemoteMember) -> Self {
+        Self { network: &member.network, key: &member.key, computer: &member.computer }
+    }
+}
+
+const NOT_OWN: &str = "Only computers in your Codync account can share a group: sign in to the same account on both.";
+
+/// Asks the computer `there` `op`. It is found by its key, whatever it is called now, and hears nothing once it isn't the
+/// user's own any more.
+async fn ask<'a>(hub: &Hub, there: impl Into<There<'a>>, op: Op, args: Value) -> Result<Value, CallError> {
+    let There { network, key, computer } = there.into();
+    let away = || CallError::Away(computer.to_owned());
+    let slot = hub.network.slot(Some(network)).map_err(|_| away())?;
+    let peer = peer(&slot, key).ok_or_else(away)?;
+    if !own_computers::is_own(hub, key) {
+        return Err(CallError::Refused(NOT_OWN.to_owned()));
+    }
+    let computer = format!("{}.{}", peer.name, slot.name);
+    let caller = codync_network::Caller { agent: AGENT.to_owned(), session: String::new() };
+    let ask = Ask { max: MAX_MESSAGES, ..Ask::new(caller, calls::Op::Group(op), args) };
+    let (mut answer, data) = calls::ask(hub, &computer, ask).await?;
+    if !data.is_empty() {
+        answer[MESSAGES] = serde_json::from_slice(&data).map_err(|error| CallError::Lost(error.to_string()))?;
+    }
+    Ok(answer)
+}
+
+/// The other computer of `slot`'s network with `key`.
+fn peer(slot: &Slot, key: &str) -> Option<Peer> {
+    slot.node.directory().into_iter().find(|peer| !peer.me && peer.id.to_string() == key)
 }
 
 /// The groups other computers own that bots of this one are in.
@@ -156,6 +232,8 @@ pub fn keep(changed: &mut BotConfig, before: &BotConfig) {
     changed.name.clone_from(&before.name);
     changed.description.clone_from(&before.description);
     changed.owned_by.clone_from(&before.owned_by);
+    // Its row shows them; they aren't kept here.
+    changed.remote_members = Vec::new();
 }
 
 /// Refused for a group another computer owns: nothing said there is kept here.

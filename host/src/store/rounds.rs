@@ -574,9 +574,9 @@ pub enum Back {
     #[serde(rename_all = "camelCase")]
     Mailbox { asker: String, mailbox: String, signed: String },
     /// A group another of the user's computers owns, whose row here is `row`: that computer asks how it stands
-    /// (`chat::group::across`).
+    /// (`chat::group::across`). It is about the message there at `after`.
     #[serde(rename_all = "camelCase")]
-    Group { row: String },
+    Group { row: String, after: i64 },
 }
 
 impl Back {

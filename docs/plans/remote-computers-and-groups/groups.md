@@ -65,7 +65,9 @@ Each turn starts from the newest messages, as a local member's first turn in a r
 
 ### Reading on a member's computer
 
-The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row and forgets them. `history` for that row is a call too. Nothing is written to the database, and the apps keep these messages out of their own saved copy.
+The member's host keeps one call open to the owner for each group (`group_follow`): it answers with the messages that changed since a revision, and with the group's state. The host passes them to its apps as events of the group's row, keeps the newest 200 in memory for an app that comes back, and drops them once the owner is away. `history` for that row, and a bot's `search_history` there, are calls too (`group_history`). Nothing is written to the database, and the apps keep these messages out of their own saved copy.
+
+Only what a chat shows travels: a message's words, who said it, what it quotes, its reactions and the level it is held to. Cards that wait on the user, `/side` questions, file paths and links into chats stay on the owner. The bots go by the names the member's computer knows: its own by itself, the others by their address. Between the owner's messages that computer shows a line for each turn its own bot took, right after what it answered, which opens that bot's work. Reading the group marks it read on the owner (`group_seen`), where that is kept.
 
 ### Writing from a member's computer
 
@@ -103,7 +105,7 @@ The same on the desktop, iPhone, Android and in the terminal UI:
 
 ## Analytics
 
-On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `removed`) and `group_remote_turn` (`answered`, `passed`, `failed`, `late`, `away`, `refused`, `limited`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`). Never names or words.
+On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `removed`) and `group_remote_turn` (`answered`, `passed`, `failed`, `late`, `away`, `refused`, `limited`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`, each time that changes). Never names or words.
 
 ## The parts
 
@@ -112,11 +114,12 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 1. **Own computers** (built): the cloud and the host know which computers of a network are in the account.
 2. **The member's computer** (built): joining with its Allow card, the group's row, turns and their limit.
 3. **The owner** (built): remote members in the rounds, waiting for them, away and restarts.
-4. **Reading and writing** from a member's computer, with its queue.
-5. **Files and pictures** in such a group, both ways.
-6. **Desktop and terminal UI**.
-7. **iPhone and Android**.
-8. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.
+4. **Reading** on a member's computer (built), through the owner.
+5. **Writing** from a member's computer, with its queue.
+6. **Files and pictures** in such a group, both ways.
+7. **Desktop and terminal UI**.
+8. **iPhone and Android**.
+9. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.
 
 ## What changed since the first plan
 

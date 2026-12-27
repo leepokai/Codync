@@ -18,19 +18,19 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-const REVIEWER: &str = "reviewer@desk";
+pub(super) const REVIEWER: &str = "reviewer@desk";
 
-struct Two {
-    laptop: Arc<Hub>,
-    desk: Arc<Hub>,
+pub(super) struct Two {
+    pub laptop: Arc<Hub>,
+    pub desk: Arc<Hub>,
     /// What the desk's Reviewer hears in its own chat.
     chat: UnboundedReceiver<Cmd>,
-    group: String,
+    pub group: String,
     root: PathBuf,
 }
 
 /// Waits until `ready` has something.
-async fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
+pub(super) async fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     for _ in 0..600 {
         if let Some(found) = ready() {
             return found;
@@ -81,14 +81,14 @@ impl Two {
     }
 
     /// [`Self::new`], once the desk's user let Reviewer in.
-    async fn allowed() -> Self {
+    pub async fn allowed() -> Self {
         let mut two = Self::new().await;
         two.presses("allow").await;
         until("member", || two.cfg().remote(REVIEWER).cloned()).await;
         two
     }
 
-    fn cfg(&self) -> BotConfig {
+    pub fn cfg(&self) -> BotConfig {
         self.laptop.store.bot(&self.group).unwrap().unwrap().config
     }
 
@@ -100,23 +100,23 @@ impl Two {
         crate::actions::press(&self.desk, &card, Some(option)).unwrap();
     }
 
-    fn says(&self, text: &str) {
+    pub fn says(&self, text: &str) {
         rounds::user_says(&self.laptop, &self.cfg(), &json!({"text": text})).unwrap();
         rounds::user_wrote(&self.laptop, &self.cfg());
     }
 
     /// Reviewer's newest turn on the desk that waits.
-    async fn turn(&self) -> Question {
+    pub async fn turn(&self) -> Question {
         until("turn on the desk", || rounds::open_questions(&self.desk).into_iter().rfind(Question::waits)).await
     }
 
     /// The prompt the desk made of `turn`.
-    fn prompt(turn: &Question) -> String {
+    pub fn prompt(turn: &Question) -> String {
         let Some(Lead::Words { prompt }) = &turn.lead else { panic!("its words") };
         prompt.clone()
     }
 
-    fn answers(&self, turn: &Question, text: &str, held: Access) {
+    pub fn answers(&self, turn: &Question, text: &str, held: Access) {
         let end = End::Answered { text: text.into(), held: Levels::of_others(held), shown: false };
         assert!(rounds::end(&self.desk, &turn.id, &end));
     }
@@ -128,11 +128,11 @@ impl Two {
         until(text, || said().into_iter().map(|e| e.data).find(has)).await
     }
 
-    async fn settles(&self) {
+    pub async fn settles(&self) {
         until("the round's end", || self.laptop.store.open_round(&self.group).unwrap().is_none().then_some(())).await;
     }
 
-    async fn ends(self) {
+    pub async fn ends(self) {
         for hub in [&self.laptop, &self.desk] {
             for slot in hub.network.slots() {
                 slot.node.shutdown().await;

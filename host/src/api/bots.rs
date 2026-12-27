@@ -3,6 +3,7 @@
 use super::devices::Caller;
 use super::str_arg;
 use crate::agent::bot::Cmd;
+use crate::chat::group::across;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
 use crate::store::{EntryKind, Lane};
@@ -317,6 +318,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let bot = str_arg(&b, "botId")?;
             let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
             let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
+            if let Some(row) = hub.store.bot(bot)?.filter(|row| !row.deleted && row.config.owned_by.is_some()) {
+                let entries = across::reading::history(hub, &row.config, before, limit).await?;
+                return Ok(ControlFlow::Break(json!({"entries": entries})));
+            }
             let entries = hub.store.history(bot, before, limit)?;
             let shown: Vec<_> =
                 entries.iter().map(|e| crate::chat::team::conclusion::timeline::wire(&hub.store, e)).collect();
@@ -454,7 +459,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"removed": crate::chat::lead::remove(hub, str_arg(&b, "botId")?)?})
         }
         "markRead" => {
-            hub.mark_read(str_arg(&b, "botId")?)?;
+            let bot = str_arg(&b, "botId")?;
+            hub.mark_read(bot)?;
+            across::reading::seen(hub, bot);
             json!({})
         }
         // One chunk of a file for a later `send` (`attachments`); base64 `data` at `offset`.

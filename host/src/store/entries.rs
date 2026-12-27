@@ -419,6 +419,17 @@ impl Store {
         Ok(rows)
     }
 
+    /// What changed in a chat after `rev`, oldest first, what was taken back too: the newest `limit` changes.
+    pub fn changed_in(&self, bot_id: &str, rev: i64, limit: i64) -> Result<Vec<Entry>> {
+        let c = self.db.locked();
+        let sql = format!(
+            "SELECT {ENTRY_COLS} FROM (SELECT * FROM entries WHERE bot_id = ?1 AND rev > ?2 ORDER BY rev DESC LIMIT ?3)
+             ORDER BY seq"
+        );
+        let mut st = c.prepare(&sql)?;
+        Ok(st.query_map(params![bot_id, rev, limit], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// When `bot_id`'s chat last gained or changed an entry, however far back the changed one is. None: it has none.
     pub fn last_change(&self, bot_id: &str) -> Result<Option<i64>> {
         Ok(self

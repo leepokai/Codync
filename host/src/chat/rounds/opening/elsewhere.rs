@@ -59,6 +59,8 @@ pub(super) fn data(
         }
         !goes
     });
+    // Where the turn stands among what that computer shows of the group.
+    let at = lines.iter().chain(&asked_missing).filter(|e| asks(e)).map(|e| e.seq).max().unwrap_or(told.round.since);
     let panel = told.words.last().and_then(|words| told.round.panel(words));
     let with: Vec<Value> = group::members(hub, told.talk)
         .iter()
@@ -66,7 +68,7 @@ pub(super) fn data(
         .map(|side| json!({"name": conversation::seen(hub, told.talk, told.me, &side.id), "about": side.description}))
         .collect();
     json!({
-        "about": told.talk.description, "with": with, "messages": messages, "earlier": before + dropped,
+        "about": told.talk.description, "with": with, "messages": messages, "earlier": before + dropped, "at": at,
         "apart": panel.is_some_and(|panel| panel.is_apart(&told.me.id)),
         "last": panel.is_some_and(|panel| panel.last.as_deref() == Some(&told.me.id)),
     })

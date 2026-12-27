@@ -148,6 +148,7 @@ impl Hub {
         });
         v["lastMessage"] = preview.map(|p| codync_agent::acp::truncate(&p, 280)).into();
         v["lastAt"] = last.map_or(cfg.created_at, |l| l.at).into();
+        crate::chat::group::across::reading::show(self, cfg, &mut v);
         v
     }
 

@@ -4,6 +4,8 @@ import type { BotStore } from '../../store/bot-store'
 
 /** How long after an answer that didn't come the next one is asked for. */
 const RETRY_MS = 1500
+/** And after one that says nothing changed. */
+const SAME_MS = 250
 
 /** The tab of chat or thread `id` as it is now, while this shows: its last picture stays until the next comes. */
 export function useBrowserFrames(store: BotStore, id: string) {
@@ -20,14 +22,15 @@ export function useBrowserFrames(store: BotStore, id: string) {
           if (!shown) return
           setLost(false)
           setFrame(next)
-          if (!next.open) await rest()
+          if (!next.open) await rest(RETRY_MS)
           else {
-            after = next.number
             if (next.picture) setPicture(next.picture)
+            if (next.number === after) await rest(SAME_MS)
+            after = next.number
           }
         } catch {
           if (shown) setLost(true)
-          await rest()
+          await rest(RETRY_MS)
         }
       }
     })()
@@ -36,4 +39,4 @@ export function useBrowserFrames(store: BotStore, id: string) {
   return { frame, picture, lost }
 }
 
-const rest = () => new Promise((resolve) => setTimeout(resolve, RETRY_MS))
+const rest = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))

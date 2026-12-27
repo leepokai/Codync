@@ -20,10 +20,11 @@ public struct MarkdownText: View, Equatable {
         let direction = ReadingDirection.of(source)
         VStack(alignment: .leading, spacing: Space.s8) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                let blockDirection = block.direction
                 // One that reads the other way than the message takes the width, to start at its own edge.
                 MarkdownBlock(block: block)
-                    .frame(maxWidth: block.direction == direction ? nil : .infinity, alignment: .leading)
-                    .environment(\.layoutDirection, block.direction)
+                    .frame(maxWidth: blockDirection == direction ? nil : .infinity, alignment: .leading)
+                    .environment(\.layoutDirection, blockDirection)
             }
         }
         .environment(\.layoutDirection, direction)

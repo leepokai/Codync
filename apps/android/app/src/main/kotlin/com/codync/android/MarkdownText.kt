@@ -77,14 +77,14 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
  * the phone fetch an address.
  */
 @Composable fun MarkdownText(source: String, selectable: Boolean = true, color: Color = Palette.text) {
-    val blocks = remember(source) { MarkdownBlocks.parse(source) }
+    val blocks = remember(source) { MarkdownBlocks.parse(source).map { it to it.isRightToLeft } }
     val fromRight = remember(source) { ReadingDirection.isRightToLeft(source) }
     val content: @Composable () -> Unit = {
         Reading(fromRight) {
             Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
-                for (block in blocks) Reading(block.isRightToLeft) {
+                for ((block, blockFromRight) in blocks) Reading(blockFromRight) {
                     // One that reads the other way than the message takes the width, to start at its own edge.
-                    if (block.isRightToLeft == fromRight) MarkdownBlock(block, color)
+                    if (blockFromRight == fromRight) MarkdownBlock(block, color)
                     else Box(Modifier.fillMaxWidth()) { MarkdownBlock(block, color) }
                 }
             }

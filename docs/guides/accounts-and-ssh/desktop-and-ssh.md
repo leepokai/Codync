@@ -46,7 +46,11 @@ from `ssh-keyscan`, on Windows from `ssh` itself, since its `ssh-keyscan` can't 
 The tunnel is up once the host's `/health` answers through it: `tunnelHealth` (`main/ssh-tunnel-health.ts`) gives it 60 s,
 signing in included, and each question 10 s, since a jump host can take seconds to pass one on.
 A tunnel silent for that long ends the attempt with an error, and the next one waits its backoff; one whose ssh exits is
-opened again at once on another port, up to three times.
+opened again at once on another port, up to three times. A retry goes back to *connecting*, so the first error shows for
+a second at most. Only the tunnel gets the minute: the steps before it keep their own limits, 5 s without an answer for
+`ssh-keyscan` at first contact and 30 s for each sign-in command, so a link slower than those fails there.
+`apps/desktop/e2e/ssh-slow-link.spec.ts` walks a slow, a silent and a dropped tunnel through a local `sshd` behind a
+delaying proxy (`e2e/ssh-computer.ts`; not on Windows). It simulates the slow link: no spec goes through a real jump host.
 A changed host key or a different computer ID blocks the connection. Sign-in is key or
 ssh-agent only (`BatchMode`: nothing prompts for a password or passphrase); a refused key
 stops with a message instead of retrying. The remote command searches Homebrew,
@@ -65,7 +69,7 @@ its bots, as **Offline** (`sshComputers` in `shared/ssh-startup.ts`; its store r
 its stream when the tunnel is back); Disconnect, Remove or a stop that needs the user (failed, confirm host key) takes
 it out, back to a pending row with its reason (`sshPending`). A second profile of the same computer never replaces
 the one whose tunnel is up. `ssh_connect_problem`
-(`unreachable`, `host_missing`, `not_installed`) is sent once per change of reason.
+(`unreachable`, `tunnel_silent`, `host_missing`, `not_installed`) is sent once per change of reason.
 
 At launch the app removes tunnels a crashed or force-quit copy left behind.
 Unix uses `pkill` with this app's exact data directory and `ssh_known_hosts` path,

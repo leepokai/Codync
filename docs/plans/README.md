@@ -10,7 +10,7 @@ The status a page gives itself counts over this list.
 - [Unified conversations](unified-conversations.md): built, what its use after the release has to show is left
 - [Host handoff state](host-handoff-state.md): approved, phases 0 to 3 built
 - [Trust domains](trust-domains.md): being built
-- [Other computers, and groups across them](remote-computers-and-groups.md): part A built, part B being built
+- [Other computers, and groups across them](remote-computers-and-groups.md): both built
 - [Personal agent](personal-agent-experience.md): the roadmap's first milestone, in progress
 - [Cloud review and CI](review-and-ci-flow.md), [its retrospective on 2026-12-27](review-retro-2026-12-27.md)
 - [Android parity](android-app.md), beside [its status](../../apps/android/README.md)

@@ -6,7 +6,7 @@ import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, d1, hostStore, openPage, rosterRow, sandbox, typeMessage, withPrefs } from './sandbox.ts'
 import { secondHost } from './second-host.ts'
 
-// A group with a bot of another of the user's computers (docs/plans/remote-computers-and-groups/groups.md), from both
+// A group with a bot of another of the user's computers (docs/features/groups-across-computers.md), from both
 // sides: the sandbox and a second host in one network and one account on the sandbox's own local cloud. Each bot follows
 // the rules the test writes in its folder (`script.json` of host/tests/fixtures/team_agent.py).
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/team_agent.py')
@@ -40,7 +40,7 @@ async function twoComputers(run: (sides: Sides) => Promise<void>) {
     const here = await moveComputerTo(page, USER)
     undo.push(here.restore)
     const known = d1('SELECT id FROM computers').map((row) => (row as { id: string }).id)
-    const laptop = await secondHost({ CODYNC_CLOUD_URL: url, CODYNC_DEVICE_CERT_KEY: certPub, CODYNC_GROUPS_ACROSS: '1' })
+    const laptop = await secondHost({ CODYNC_CLOUD_URL: url, CODYNC_DEVICE_CERT_KEY: certPub })
     undo.push(laptop.stop)
     await expect.poll(laptop.answers, { timeout: 30_000 }).toBe(true)
     const enrolled = () => d1('SELECT id FROM computers').map((row) => (row as { id: string }).id).find((id) => !known.includes(id))
@@ -84,7 +84,7 @@ async function twoComputers(run: (sides: Sides) => Promise<void>) {
 }
 
 test.beforeEach(() => {
-  test.skip(!existsSync(join(sandbox().home, 'cloud/local-cloud.json')), "Needs the sandbox's own local cloud (CODYNC_GROUPS_ACROSS=1 npm run dev -- --cdp --local-cloud).")
+  test.skip(!existsSync(join(sandbox().home, 'cloud/local-cloud.json')), "Needs the sandbox's own local cloud (npm run dev -- --cdp --local-cloud).")
   test.setTimeout(180_000)
 })
 

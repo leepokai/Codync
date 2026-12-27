@@ -1,9 +1,9 @@
 # Working on other computers, and groups across computers
 
-**Status: part A built, part B being built** (2026-12-19): both parts approved, see
+**Status: built** (part A 2026-12-19, part B 2026-12-28): both parts approved, see
 [decisions](#design-decisions). Part A (A1, A2, A3 and every client) is **Built**; its current state is on
-[remote computers](../features/remote-computers.md), which wins where this plan differs. Part B is built in its own
-thread. Two features, each
+[remote computers](../features/remote-computers.md), which wins where this plan differs. So is part B:
+[groups across computers](../features/groups-across-computers.md). Two features, each
 built whole or not at all ([AGENTS.md](../../AGENTS.md#every-change)): **A. Remote computers** (a bot works in a folder,
 a shell and on the screen of another of the user's computers without moving there) and **B. Groups across
 computers**. Both build on codync-network; B with one copy on the owner also needs A's calls (A.2) for member
@@ -412,8 +412,8 @@ Feature use only, never paths, commands or content ([analytics](../features/anal
 
 # B. Groups across computers
 
-Its design, brought up to date with how groups answer today, and the parts it is built in:
-[groups across computers](remote-computers-and-groups/groups.md).
+**Built** (2026-12-28), with one copy of the messages on the owner. How it works now:
+[groups across computers](../features/groups-across-computers.md).
 
 # Phases
 
@@ -425,7 +425,7 @@ Each part is built whole: every phase of A, or none; every phase of B, or none.
 | A1 (**Built**) | crate: `Call` / `Chunk` / `Done` / `Cancel`; host: call dispatch, `remote_grants`, `setRemoteGrants`, activity, `grants` op | 0 |
 | A2 | `remote` MCP server with the file and shell tools, jobs, sandbox profile, `<computers>` and instruction-file prompt blocks, the bot's Other computers, project and thread folders on them, the grant request and its Allow card, the remote worktree op, every client's UI, manual | A1, decisions 3, 4, 6 |
 | A3 | remote screen: `screen` grant, lock holder from elsewhere, image sizing, every client's grant UI | A2, decision 5 |
-| B | Bots of other computers in a group, in [its own parts](remote-computers-and-groups/groups.md#the-parts) | decisions 8, 11, 12; A1's calls |
+| B (**Built**) | Bots of other computers in a group: [groups across computers](../features/groups-across-computers.md) | decisions 8, 11, 12; A1's calls |
 
 Releases: each phase a minor bump; the crate (`codync-network`) a minor bump in A1.
 Additive on the wire: older apps don't show remote folders or remote members (unknown fields), so no `minApp` raise.

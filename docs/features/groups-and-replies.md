@@ -2,7 +2,8 @@
 
 Both features live in the host. Every client (iPhone, Android, desktop, terminal) calls the same
 methods and renders the same data: none of them routes messages, parses mentions or builds
-quotes itself.
+quotes itself. A group can have bots of the user's other computers too:
+[groups across computers](groups-across-computers.md).
 
 ## Words
 

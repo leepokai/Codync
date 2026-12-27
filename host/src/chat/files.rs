@@ -2,6 +2,7 @@
 use crate::chat::pixels::{self, Pixels};
 use crate::chat::uploads::MAX_FILE;
 use anyhow::{Context as _, Result, ensure};
+use codync_sandbox::Policy;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::fs::{File, OpenOptions};
@@ -132,21 +133,24 @@ pub(crate) fn open_regular(path: &Path) -> Result<File> {
     Ok(file)
 }
 
-/// Blocking, bounded-memory copy. Call on a blocking worker, never the bot actor.
+/// Blocking, bounded-memory copy of what `reader` (`sandbox::reader`) lets the agent read. Call on a blocking worker,
+/// never the bot actor.
 pub fn snapshot(
     root: &Path,
     cwd: &Path,
     source: &str,
     display: Option<&str>,
     cancelled: &AtomicBool,
+    reader: Option<&Policy>,
 ) -> Result<Snapshot> {
     let original = cwd.join(source);
-    let source = original.canonicalize().context("finding the file")?;
+    let source = dunce::canonicalize(&original).context("finding the file")?;
+    crate::sandbox::check_read(reader, &source)?;
     let display = match display {
         Some(value) => name(value)?,
         None => name(original.file_name().and_then(|v| v.to_str()).context("file name is not UTF-8; provide name")?)?,
     };
-    let mut input = open_regular(&source)?;
+    let mut input = crate::opened::file(&source)?;
     let before = input.metadata()?;
     ensure!(before.len() <= MAX_FILE, "file exceeds 100 MiB");
     std::fs::create_dir_all(root).context("creating the shared file folder")?;

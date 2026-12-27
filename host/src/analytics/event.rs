@@ -858,6 +858,11 @@ pub enum Event {
     RemoteSandboxChanged,
     /// A `remote` tool call mixed up the two computers (`remote_work::home`): `kind`.
     RemotePathMixed,
+    /// A bot's sandbox kept a copy's side on this computer from being read or changed (`remote_work::copy`): `does`.
+    RemoteCopyHeld,
+    /// Another computer's answer named folders that aren't plain paths, which were left out
+    /// (`remote_work::computers`): `count`.
+    RemoteFoldersDropped,
     /// A bot's grant on another computer was asked for or given up from here (`remote_work::requests`): `on`,
     /// which grants, `via`.
     BotComputerChanged,
@@ -1293,6 +1298,8 @@ impl Event {
             Self::RemoteGrantRefused => "remote_grant_refused",
             Self::RemoteSandboxChanged => "remote_sandbox_changed",
             Self::RemotePathMixed => "remote_path_mixed",
+            Self::RemoteCopyHeld => "remote_copy_held",
+            Self::RemoteFoldersDropped => "remote_folders_dropped",
             Self::BotComputerChanged => "bot_computer_changed",
             Self::RemoteFolderUsed => "remote_folder_used",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",

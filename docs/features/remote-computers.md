@@ -125,7 +125,10 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
   (but for the worktrees made there for the bot's own threads), the user's credentials (the sandbox's private paths),
   or a change under `.git` or to anything the shell's sandbox locks in the folder (the hooks folder and config files
   git names, `.husky`, `.vscode`, `.envrc`, `.claude`, …: they would run on that computer's next `git`, editor or agent
-  start, outside any sandbox). A copy writes each file to its own partial file beside it, never through a link. `remote_read` numbers lines (2,000 from an offset, 256 KiB), sends images (scaled to
+  start, outside any sandbox). A copy writes each file to its own partial file beside it, renamed when whole, never through a link; on the
+  bot's own computer, a bot in [Codync's sandbox](codync-sandbox.md) copies only from what its sandbox reads and to
+  what it may change (`sandbox::copier`; `remote_copy_held`). What is opened must be the place checked
+  (`opened`), here and in the file tools. `remote_read` numbers lines (2,000 from an offset, 256 KiB), sends images (scaled to
   1,568 px), describes binaries; `remote_write` at most 1 MiB, keeping the file's mode; `remote_glob` and
   `remote_grep` follow `.gitignore` and skip `.git`.
 - **Commands** (`remote_bash`): run on that computer in a granted folder, as its user, **in the sandbox** where that
@@ -139,8 +142,8 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
   and every job it started with the sandbox off stops when the sandbox is turned back on.
   Cancelling the tool stops the command; a lost connection leaves it running as a job.
 - **Copy** (`remote_copy`): a file or folder between this computer and another, or two others, in 160 KiB pieces (at
-  most 2 GiB and 20 000 files a copy, 30 minutes); written beside the target and renamed into place when whole. A
-  folder's git-ignored entries, links and `.git` are left out and the answer names the first 20 (each copies by its own
+  most 2 GiB and 20 000 files a copy, 30 minutes). A
+  folder's git-ignored entries, links and `.git` are left out, the first 20 named in the answer (each copies by its
   path, but for `.git` and, on another computer, a link leading out of the granted folders); Codync's data and the
   user's credentials, with any link in or to them, and empty folders in it are left out unnamed. A source that is
   missing or can't be read whole fails the copy. One that fails partway (a file that can't be read, or that the target
@@ -154,7 +157,8 @@ outside app's sandboxed thread lists them as its bot's chat does, though the hos
 the computers let this bot do reaches it only as a note at the start of the next turn after it changed: a
 `<warm_patch kind="computers">` listing each computer, its grants and folders (and, while it is off, that its
 commands run without the sandbox), and what changed (`notice::due`, kept
-per session as told; told again after a compaction). Nothing is said until some computer grants something. The home computer
+per session as told; told again after a compaction). A computer's answer keeps only folders that are full paths of
+one line, in any language, at most 32 (`computers::heard`; the rest are counted, `remote_folders_dropped`). Nothing is said until some computer grants something. The home computer
 keeps what each computer allows (asked by `remote_computers`, `botComputers` and every tool call), and a computer
 whose user changes a grant tells the bot's home at once (`granted`, from `remote_work::grant_changed`), which asks it
 again; turn start itself asks no computer. Each
@@ -222,20 +226,23 @@ bot's own computer). It works only while that computer reports `computerUse` (it
 
 - **An away computer takes up to `AWAY_WITHIN` (24 s) to show as away**, not an instant failure: a kept connection
   gets 4 s to answer `Started` (else it is stale and dropped), then one new dial of up to 10 s and 10 s to open the
-  stream. Measured on two hosts on one Mac: 10 s with no kept connection, 14 s right after a call kept one.
+  stream. Measured with two hosts on a Mac: 10 s with no kept connection, 14 s with one.
   `remoteGrantsThere` waits 30 s (`ASK_GRANTS_FOR`, tested to stay above `AWAY_WITHIN`), the CLI 5 s more.
 - **Saved grants that can't be read grant nothing and block changes**: every bot reads no grant, and every
   `setRemoteGrants`, a bot's revoke and pruning are refused, so what was saved is never written over. Nothing
   in the apps or the CLI clears it; the kv value `remote_grants` has to be fixed or removed by hand.
 - **A retry with the id of a call still running is refused** ("a call with this id is already running"); once it
   finished, the answer of a call that changed something (write, edit, put, bash, revoke, worktree) is kept 10 minutes
-  (`KEEP_ANSWER`) and a retry gets it back without doing it again.
-
+  (`KEEP_ANSWER`) and a retry gets it back.
 - **A client that doesn't know the sandbox switch turns it back on**: `setRemoteGrants` and a request without `sandbox`
   read as on (the safe side), so an older app or home host that changes another toggle there also stops the jobs
   started without the sandbox. Only computers that answer `sandboxSupport` get the switch.
+- **A folder holding a file the bot's sandbox hides** (another agent's sign-in) fails the copy there: only
+  `files::get` asks the sandbox, not `files::list`.
+- **"changed while it was opened" on macOS when nothing did**: always under `/System/Volumes/Data`, at times for a
+  hard-linked file open under both names. `send_file` and `publish_artifact` too.
 
 ## Analytics
 
-`remote_call`, `remote_call_served`, `remote_grant_changed`, `remote_grant_refused`, `remote_sandbox_changed`, `remote_path_mixed`, `bot_computer_changed`,
+`remote_call`, `remote_call_served`, `remote_grant_changed`, `remote_grant_refused`, `remote_sandbox_changed`, `remote_path_mixed`, `remote_copy_held`, `remote_folders_dropped`, `bot_computer_changed`,
 `remote_folder_used`: [analytics events](../reference/analytics-events.md). Never a path, a command or a name.

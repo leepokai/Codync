@@ -545,7 +545,7 @@ without a model turn. `session` starts it, does the handshake, runs the work and
 timeout. Two uses: the account's plan windows (`usage/codex.rs`) and `move_to_section`, which files a session in a
 named section of Codex's own apps (made when there is none; `false` from a Codex older than sections), used by
 `agent/bot/codex_section.rs`. A new session or fork joins **Codync** on its first streamed text, thought or tool
-call, with successful turn completion as a fallback. A resumed session stays where the user put it.
+call (or turn completion, retrying transient errors; [Codex](../upstream-agents/codex.md)). A resumed session stays where the user put it.
 
 ## Surviving a host restart
 

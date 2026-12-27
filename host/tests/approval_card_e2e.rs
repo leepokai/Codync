@@ -43,7 +43,11 @@ async fn each_call_of_a_script_has_a_card_that_says_it_or_that_it_isnt_said() {
         common::eventually("the next card waits", Duration::from_secs(30), async || {
             let history = host.call("history", json!({"botId": bot})).await;
             let entries = history["entries"].as_array().expect("history lists entries");
-            let card = entries.iter().find(|e| e["kind"] == "permission" && e["data"]["status"] == "pending");
+            // The card just answered may still read as pending: the answer is taken after the call returns.
+            let card = entries.iter().find(|e| {
+                let answered = cards.iter().any(|c: &Value| c["id"] == e["id"]);
+                e["kind"] == "permission" && e["data"]["status"] == "pending" && !answered
+            });
             cards.extend(card.cloned());
             card.is_some()
         })

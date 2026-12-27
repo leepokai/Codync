@@ -51,4 +51,20 @@ Events: `mode_switched_in_turn`, `mode_applied_now` ([analytics events](../refer
 
 ## Agents
 
-The table comes with the check of each agent.
+Whether a switch reaches the running turn, as each real agent did it in the upstream check's `mode-switch` scenario on 2026-12-28 (`tools/agent-upstream/scenarios.mjs`, `gh workflow run agent-upstream.yml -f scenario=mode-switch`; [real agents](../guides/test-stack/real-agents.md)). The scenario switches while a command runs, compares what the turn does with its next one to what the host says of it, and does the same after *Stop and apply now*.
+
+| Agent | Running turn | Seen |
+|---|---|---|
+| Claude Code | at once | Manual, Accept edits, Plan and Bypass; not Auto, whose judge the scripted model can't be |
+| GitHub Copilot 1.0.129, Qwen Code 0.32.0 | at once | every pair with another outcome, both ways |
+| Gemini CLI 0.74.1, Kimi Code | at once | default and YOLO both ways; Gemini into Plan too |
+| Antigravity (`agy` and the 1.6.2 registry build) | at once, but [Turbo](marketplace.md#agent-modes) at the next turn | default and Accept edits both ways |
+| OpenCode 2.6.7, oh-my-pi | at once | build (default) and Plan both ways |
+| Pi, Grok Build, DeepSeek Harness | at once | Codync's own *Ask me* and *Approve automatically*, which the host answers by |
+| Codex | Default to Auto review at once, back from the next step; any other pair at the next turn ([Codex](#codex)) | Default and Auto review both ways, Read-only with Auto review and with Full access both ways |
+| Hermes, Kilo 7.8.32 | next turn | each keeps its turn as it began |
+| Cline 3.0.77 | next turn | it answers a switch without using it, in later turns too: the host has it [build the session again](../upstream-agents/cline.md) |
+| Goose 1.64.0 | next turn | not told apart: both modes it offers ask |
+| Every other agent, custom commands | next turn | not checked: Cursor, Amp, Devin, Junie, Cortex Code, CodeBuddy and the rest aren't in that scenario |
+
+An agent goes into `TAKE_MODE_MID_TURN` (`host/crates/agent/src/modes.rs`) only once the scenario saw it, so an unchecked one is said to wait: at worst it is already in the new mode.

@@ -83,10 +83,10 @@ The order never leaves the device: the cloud stores no computer order.
 
 A computer's bots (and group chats) keep the order the user drags them into, on every
 device: the host stores it as each bot's `position` (`reorderBots`, `host/src/hub/order.rs`)
-and syncs it like any bot change. Every client sorts in bands: the [lead bot](lead-bot.md)
-first (it can't be dragged, and nothing drops above it), then pinned bots, then the rest;
-a bot moves only within its band, and an unpinned bot also stays in its section (the lead and
-pinned rows show no sections, so pinned bots reorder among all pinned bots). Until a computer's
+and syncs it like any bot change. Every client sorts in bands: pinned bots, then the rest
+(the [lead bot](lead-bot.md) has no place of its own);
+a bot moves only within its band, and an unpinned bot also stays in its section (pinned
+rows show no sections, so pinned bots reorder among all pinned bots). Until a computer's
 bots are first arranged, every position is 0 and they sort by recent activity; after that they
 stay put and a new bot appears at the top of its band. Hidden bots keep their position for when
 they return.

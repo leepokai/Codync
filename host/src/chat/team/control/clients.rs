@@ -430,6 +430,7 @@ fn by_token(store: &Store, token: &str) -> Result<Client> {
 pub fn local(store: &Store, token: Option<&str>, address: &str) -> Result<Principal> {
     let rows = rules::load(store);
     let Some(token) = token.filter(|t| !t.is_empty()) else {
+        // interface-text-ok: a sender's name, put where an app's own label goes ("Started by {name} (MCP)")
         return Ok(Principal::new(LOCAL, "a session on this computer", Sender::Session(address.to_owned()), rows));
     };
     let c = by_token(store, token)?;
@@ -450,6 +451,7 @@ pub fn cloud_app(hub: &Hub, client: &str) -> Principal {
 
 /// Cloud assistant app `client` held to `rows`.
 pub fn cloud_with(client: &str, rows: Vec<Row>) -> Principal {
+    // interface-text-ok: a sender's name, put where an app's own label goes ("Started by {name} (MCP)")
     let mut p = Principal::new(CLOUD, "Cloud assistant", Sender::Cloud(client.to_owned()), rows);
     // A digest of the whole client id: two ids alike in their first 200 characters stay apart, and no app's uuid can
     // ever equal it.

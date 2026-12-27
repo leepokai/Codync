@@ -73,7 +73,7 @@ internal fun hostUpdateNotice(host: String, mismatch: VersionMismatch.UpdateHost
     } ?: fill(translate("{host} needs Codync {version} or newer."), "host" to host, "version" to mismatch.minimum)
     if (!canUpdate) return HostUpdateNotice("$needs ${translate(howToUpdate(os))}", false)
     return HostUpdateNotice(when (update) {
-        is HostUpdate.Failed -> "$needs ${update.message}"
+        is HostUpdate.Failed -> "$needs ${translate(update.message)}"
         is HostUpdate.Requested -> "$needs ${translate(notUpdatedText(host))}"
         null -> needs
     }, true)

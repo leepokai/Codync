@@ -56,9 +56,7 @@ struct ThreadsTab: View {
                               item: { accounts.item($0, botId: $1) }, openDetails: { openDetails($0) })
                     .toolbar(.hidden, for: .tabBar)
             }
-            .navigationTitle(L10n.tr("Threads"))
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationSubtitle(accounts.connectionSummary(hidden: hiddenComputers))
+            .listTitle(L10n.tr("Threads"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() }
                 ToolbarItemGroup(placement: .topBarTrailing) {

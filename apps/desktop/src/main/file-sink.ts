@@ -31,7 +31,7 @@ export class FileSink {
       let written = 0
       while (written < bytes.length) {
         const result = await this.file.write(bytes, written, bytes.length - written, this.offset + written)
-        if (!result.bytesWritten) throw new Error('Could not write file')
+        if (!result.bytesWritten) throw new Error("Couldn't save the downloaded file.")
         written += result.bytesWritten
       }
       if (this.closed) throw new Error('Download cancelled')
@@ -42,7 +42,7 @@ export class FileSink {
 
   async finish() {
     if (this.closed || this.busy) throw new Error('Download cancelled or still writing')
-    if (this.offset !== this.meta.size || this.hash.digest('hex') !== this.meta.sha256) throw new Error('File integrity check failed; retry the download')
+    if (this.offset !== this.meta.size || this.hash.digest('hex') !== this.meta.sha256) throw new Error('The file integrity check failed. Retry the download.')
     await this.file.sync()
     if (this.closed) throw new Error('Download cancelled')
     await this.file.close()

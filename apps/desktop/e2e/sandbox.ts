@@ -556,6 +556,24 @@ export async function dropLoginProfile(page: Page, id: string) {
 /** The Back button of an open sign-in sheet. */
 const signInBack = (page: Page) => page.locator('.market-screen-header').getByRole('button', { name: 'Back' })
 
+/** The capsules in `transcript` that name `text`. A talk that is over and brought nothing there is behind a line of such
+ * talks: opened when no capsule shows. */
+export async function shownTalks(transcript: Locator, text: string): Promise<Locator> {
+  const capsules = transcript.locator('.conversation-capsule', { hasText: text }).filter({ visible: true })
+  await expect(async () => {
+    if (await capsules.count()) return
+    await transcript.locator('.fold-line-toggle[aria-expanded="false"]').last().click({ timeout: 500 })
+    await expect(capsules.last()).toBeVisible({ timeout: 1000 })
+  }).toPass({ timeout: 30_000 })
+  return capsules
+}
+
+/** Opens the page of a talk in `transcript` that names `text`, by its first capsule or its last (`which`), which may
+ * fold away as the talk ends. */
+export async function openTalk(transcript: Locator, text: string, which: 'first' | 'last' = 'first') {
+  await expect(async () => (await shownTalks(transcript, text))[which]().click({ timeout: 1000 })).toPass({ timeout: 30_000 })
+}
+
 /** Sends `text` from the open chat's composer (not the box of a thread open in the inspector). */
 export async function typeMessage(page: Page, text: string) {
   const box = page.locator('.composer:not(.thread-chat .composer) .composer-input')
@@ -617,7 +635,8 @@ export async function frames(page: Page, count = 1) {
   }), count)
 }
 
-/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones aside).
+/** Waits until the animations of the elements `locator` matches, and of what they hold, have finished (endless ones aside,
+ * and those that follow a scroll position rather than time, like a scroller's blurred edges: none of these ever does).
  * One cancelled on the way (a slide that starts again from where it is) rejects its `finished` with an AbortError: the
  * one that took its place is waited for next. */
 export async function animationsDone(locator: Locator) {
@@ -625,7 +644,7 @@ export async function animationsDone(locator: Locator) {
     for (;;) {
       const running = all
         .flatMap((el) => el.getAnimations({ subtree: true }))
-        .filter((a) => a.effect?.getTiming().iterations !== Infinity && a.playState !== 'finished')
+        .filter((a) => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity && a.playState !== 'finished')
       if (running.length === 0) return
       await Promise.all(running.map((a) => a.finished.catch(() => undefined)))
     }

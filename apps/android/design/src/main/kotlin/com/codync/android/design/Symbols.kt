@@ -186,6 +186,7 @@ import androidx.annotation.DrawableRes
     "shippingbox" -> R.drawable.sf_shippingbox
     "sidebar.right" -> R.drawable.sf_sidebar_right
     "slider.horizontal.3" -> R.drawable.sf_slider_horizontal_3
+    "sparkles" -> R.drawable.sf_sparkles
     "square.and.arrow.down" -> R.drawable.sf_square_and_arrow_down
     "square.and.arrow.up" -> R.drawable.sf_square_and_arrow_up
     "square.and.pencil" -> R.drawable.sf_square_and_pencil
@@ -194,6 +195,7 @@ import androidx.annotation.DrawableRes
     "square.on.square" -> R.drawable.sf_square_on_square
     "star" -> R.drawable.sf_star
     "star.fill" -> R.drawable.sf_star_fill
+    "star.slash" -> R.drawable.sf_star_slash
     "stop.fill" -> R.drawable.sf_stop_fill
     "tab" -> R.drawable.sf_tab
     "terminal" -> R.drawable.sf_terminal

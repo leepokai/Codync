@@ -50,6 +50,7 @@ A Stop passes when the turn ends `cancelled` within 8 s (past it, the host's 15 
 | `usage` | only on Antigravity and Grok Build: the bot's usage reading, on the check's mock key (no plan login), ends with no `usage_read_failed` for the agent anywhere in the host's log (signed out or on an API key is a skipped reading; a cached earlier failure counts too); its detail keeps the reader's log lines. Not on Copilot, whose reader never reaches the quota request in the check: its unit tests cover the refusal |
 | `project` | only on Claude Code, Antigravity and OpenCode, which take folders besides their own: a bot's project holds instructions and a skill, and neither is in any request to the model until the user has the project's [agent settings](../../features/project-agent-settings.md) on; then both are. Its files are read without a card whatever the answer on Claude Code, and once they are on, on the others ([how each gets a project](../../features/bot-workspaces.md#task-execution)) |
 | `providers` | only on OpenCode, on the same two providers: the model list puts each provider's models under its name ([models of several providers](../../features/marketplace.md#models-of-several-providers)) |
+| `script-approval` | only on OpenCode: each call a Code Mode script makes has a card of its own, which says the call or that OpenCode doesn't, its answer counts for that call alone, and *Always allow* of an MCP tool still asks before a shell command; with `full_codemode` off and on ([what OpenCode sends](../../upstream-agents/opencode.md#code-mode-approvals)) |
 | `provider-auth` | only on OpenCode, whose config has a second provider the mock refuses with a 401: that bot's failure names the provider, with no sign-in card, the login doesn't rest, and a bot on the other provider answers |
 | `limit-fallback` | only on Antigravity: its quota runs out, worded as Google does ("Individual quota reached … Resets in 3h50m12s"), and the bot's fallback (Gemini CLI on the same mock) answers instead; the chat's line says why, Antigravity rests until that reset and no reply holds the warning. Run on this computer, it needs Gemini CLI installed too: without it the host downloads its registry build |
 | `real-turn` | only on a `real` agent of `accepted.json` (Cursor), which runs no other scenario: its pinned `model` is among the models the host lists for it, and one short message on it gets the reply `ok` and the turn completes |
@@ -67,6 +68,7 @@ Antigravity runs as two entries: `agy` (`registry: false`, `server: cli`: the in
 What only its adapter does, each tied to a row or section of [claude-code.md](../../upstream-agents/claude-code.md):
 
 - `stop-hook` (Stop during a `UserPromptSubmit` hook, which the check's home has: the message must never reach the model)
+- `instructions` (900 lines of instructions, longer than a Windows command line, reach the model whole: [launch files](../../architecture/native-adapters.md#launch-files))
 - `stop-queued` (a second message handed into the running turn with `steer`, then Stop: it must never reach the model; other agents take a steered message differently, so only Claude Code runs it)
 - `model` (the bot's model changed: the next request names it)
 - `mode` (changed live to `bypassPermissions`: the next command asks nothing)
@@ -76,7 +78,13 @@ What only its adapter does, each tied to a row or section of [claude-code.md](..
 - `compact-beside` (a long chat left while such a command runs is compacted, the command goes on, and its end is answered from the summary)
 - `peer` (a bot allowed the agent's own session messaging is woken by another bot's `SendMessage`: its turn shows in the chat)
 - `commands` (a skill in the check's home is among the bot's commands)
+- `mid-response` (the provider fails partway through a reply in a thread: the partial reply and the error stay, the message goes out again, and that turn's clock starts with it)
 - last, because the agent rests after it, `limit` (a 429 usage limit, with `CLAUDE_CODE_MAX_RETRIES=0`: the turn fails and the chat names the usage limit).
+
+### Claude Code and Codex
+
+- `ask-bot` (a bot asks another with `send_message`: the answer is read by the bot's fork, whose conclusion wakes the chat, and the chat says it in its own words; [conversations](../../features/conversations.md))
+- `hand-over` (the chat hands work to a thread with `add_task`: the thread's report comes home the same way).
 
 ### Codex
 
@@ -107,6 +115,8 @@ Adding an agent: its setup in `agents.mjs`, its row in `accepted.json` (with the
 cd host && cargo build --bin codync-host
 cd ../tools/agent-upstream && npm ci && node check.mjs ../../host/target/debug/codync-host --only <backend>  # once per installed agent
 ```
+
+**On Windows.** `claude-windows` runs `turn`, `mcp`, `instructions` and `resume` on Claude Code as each installer leaves it, npm's `claude.cmd` and its own installer's `claude.exe`: with the full check, or alone with `only=claude`.
 
 ## A failing scheduled run
 

@@ -74,7 +74,7 @@ which backend the app will use.
 
 Run `codync-host pair` on the computer and scan its code or paste the resulting
 `codync://pair` link (`codync-dev://pair` for Codync Dev, which pairs only with a
-development host). Setup shows the Mac and Linux install paths, as on iOS. Pairing links
+development host). A link opened from outside the app asks first. Setup shows the Mac and Linux install paths, as on iOS. Pairing links
 and one-time codes remain in memory. Account login discovers computers; each
 host must still approve access.
 
@@ -118,7 +118,7 @@ uses a temporary copy rather than exposing the private cache.
   Liquid Glass), sheets, menus, dialogs, controls and avatars. `Symbol("sf.name")`
   draws the Material Symbols Rounded stand-in for each SF Symbol the iOS app names
   (`python3 tools/symbols.py` regenerates them; SF Symbols may not ship on Android).
-  Screens use these components, never Material widgets beyond `Text`, and each
+  Screens use these components, `Text` included, never Material widgets, and each
   component looks as much like its iOS counterpart as it can, iOS's system ones
   included ([Android looks like iOS](../../docs/design/ui-conventions.md#android-looks-like-ios)).
 

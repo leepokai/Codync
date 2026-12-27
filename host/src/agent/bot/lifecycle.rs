@@ -6,9 +6,10 @@
 //! An agent whose keeper grants are gone (a cloud computer's keeper started again) starts again too, and so does one
 //! whose sign-in was replaced or whose connector was edited ([`Actor::restart_stale`]).
 
-use super::Actor;
 use super::background_work::{background_work, what_holds};
+use super::{Actor, Conn};
 use crate::analytics::{IdleHold, IdleStop, IdleTimer, RebaseCause, Retired};
+use crate::chat::work::SettleWhy;
 use codync_mem::cache_ttl::CacheTtl;
 use serde_json::json;
 use std::collections::HashMap;
@@ -44,7 +45,7 @@ fn fixed_idle() -> Duration {
     test_idle().unwrap_or(IDLE)
 }
 
-fn check_every() -> Duration {
+pub(super) fn check_every() -> Duration {
     test_idle().map_or(CHECK_EVERY, |_| Duration::from_secs(1))
 }
 
@@ -143,12 +144,16 @@ impl Actor {
             return;
         }
         let detached = background_work(&conn.acp).await;
-        if detached || self.runs_in_background() {
+        let reported = self.runs_in_background();
+        if detached || reported {
             self.report_idle_held(detached).await;
-            return;
         }
-        if release == Release::Agent(Retired::Idle) && self.task_works() && !self.held() {
-            return self.settle_at_idle();
+        let idle = release == Release::Agent(Retired::Idle);
+        if idle && self.task_works() && !self.held() && !self.awaits_background().await {
+            return self.settle_at_idle(reported);
+        }
+        if detached || reported {
+            return;
         }
         match release {
             Release::Agent(reason) => self.retire(reason).await,
@@ -170,13 +175,19 @@ impl Actor {
         }
     }
 
-    /// A thread's agent came to its idle stop while its task still works, with nothing running, waiting or asked for:
-    /// a task with no phase, which no turn's end put in one (`thread_phase_invalid`). Stopping it would leave the task
-    /// working with nothing behind it, so the thread is asked for its report instead, in the same agent and session.
-    fn settle_at_idle(&self) {
-        tracing::warn!(bot = %self.cfg.id, "a thread's task still works at its idle stop, in no phase");
-        crate::analytics::thread_phase_invalid(&self.hub, &self.cfg.backend, "idle");
-        crate::chat::work::settle(&self.hub, &self.cfg, crate::chat::work::SettleWhy::Invalid);
+    /// A thread's agent came to its idle stop while its task still works, though it waits on nothing. Either the agent
+    /// stays for a server (`serves`) that began to listen only after the thread's turn ended, or the task is in no
+    /// phase, which no turn's end put it in (`thread_phase_invalid`): stopping it would leave the task working with
+    /// nothing behind it. The thread is asked for its report, in the same agent and session.
+    fn settle_at_idle(&self, serves: bool) {
+        let why = if serves {
+            SettleWhy::Serving
+        } else {
+            tracing::warn!(bot = %self.cfg.id, "a thread's task still works at its idle stop, in no phase");
+            crate::analytics::thread_phase_invalid(&self.hub, &self.cfg.backend, "idle");
+            SettleWhy::Invalid
+        };
+        crate::chat::work::settle(&self.hub, &self.cfg, why);
     }
 
     /// Whether the thread's task waits on something other than its agent: a turn to go out again (a usage limit's
@@ -184,7 +195,7 @@ impl Actor {
     /// fail again, or report work that never ran.
     pub(super) fn held(&self) -> bool {
         crate::agent::fallback::resend::waits(&self.hub.store, &self.cfg.id)
-            || crate::chat::work::ask_chat::waits(&self.hub, &self.cfg.id)
+            || crate::chat::rounds::waits(&self.hub, &self.cfg.id)
             || self.hub.runtime(&self.id()).status == crate::hub::BotStatus::NeedsYou
     }
 
@@ -285,7 +296,9 @@ impl Actor {
         let idle = (reason == Retired::Idle).then(|| self.idle_stop());
         let waited = idle.map(|stop| stop.after.as_secs() / 60);
         tracing::info!(bot = %self.cfg.id, ?reason, idle_minutes = ?waited, "stopping the agent");
-        crate::analytics::agent_retired(&self.hub, &self.cfg.backend, reason, idle);
+        // A server it left running keeps it (`release_idle`): any that ends with it here is a bug.
+        let servers = if idle.is_some() { self.hub.dev_servers.agent_serving_commands(&self.cfg.id).await } else { 0 };
+        crate::analytics::agent_retired(&self.hub, &self.cfg.backend, reason, idle.map(|stop| (stop, servers)));
         self.kill_agent().await;
     }
 
@@ -327,12 +340,52 @@ impl Actor {
         }
     }
 
+    /// The round this side's session was for is over (`Cmd::RoundOver`), once none of its turns runs: the session goes,
+    /// out of its agent's history where that can take it out, and the agent stops, for the next round starts from new
+    /// forks. One that something still runs under (a server it left) stops once that ends.
+    pub(super) async fn end_round(&mut self) {
+        if self.turn.is_some() {
+            return;
+        }
+        let Some(over) = self.round_over.take() else { return };
+        // The next round's first turn found the session here and started a new one.
+        if self.round.is_some_and(|round| round > over) {
+            return;
+        }
+        let session = self.session_id.clone();
+        self.start_afresh();
+        if let Some(sid) = session
+            && self.conn.as_ref().is_some_and(Conn::deletes_sessions)
+        {
+            self.end_session(&sid, "session/delete").await;
+        }
+        let Some(conn) = self.conn.as_mut() else { return };
+        if background_work(&conn.acp).await {
+            conn.spent = true;
+        } else {
+            self.retire(Retired::RoundOver).await;
+        }
+    }
+
+    /// This side's next turn starts a new session, which begins as a copy of its home's (`fork`).
+    pub(super) fn start_afresh(&mut self) {
+        self.forget_session();
+        self.network.forget();
+        self.forget_parked();
+        self.drop_handoff();
+    }
+
     async fn close_session(&mut self, sid: &str) {
-        let closed = self.session_request("session/close", json!({ "sessionId": sid })).await;
+        self.end_session(sid, "session/close").await;
+    }
+
+    /// Ends session `sid` by `method`, which its agent takes.
+    async fn end_session(&mut self, sid: &str, method: &str) {
+        let closed = self.session_request(method, json!({ "sessionId": sid })).await;
         let Some(conn) = self.conn.as_mut() else { return };
         match closed {
             Ok(_) => {
-                tracing::info!(bot = %self.cfg.id, session = sid, "closed a session");
+                tracing::info!(bot = %self.cfg.id, session = sid, method, "ended a session");
                 conn.loaded.remove(sid);
                 conn.fast_options.remove(sid);
                 conn.current_model.remove(sid);
@@ -342,7 +395,7 @@ impl Actor {
                 conn.renamed.remove(sid);
             }
             Err(error) => {
-                tracing::warn!(bot = %self.cfg.id, session = sid, error = format!("{error:#}"), "couldn't close a session");
+                tracing::warn!(bot = %self.cfg.id, session = sid, method, error = format!("{error:#}"), "couldn't end a session");
                 // Try again after another idle period rather than every check.
                 conn.loaded.insert(sid.to_owned(), Instant::now());
             }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,7 +25,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.LinkState
@@ -51,13 +49,14 @@ import com.kyant.shapes.RoundedRectangle
             when {
                 gone -> Unit
                 html != null -> ArtifactWebView(card.id, html, gone = { gone = true },
+                    // text-fit-ok: the page as wide as it is made, drawn small
                     Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
                         .requiredSize(maxWidth / PREVIEW_SCALE, PREVIEW_HEIGHT / PREVIEW_SCALE)
                         .graphicsLayer { scaleX = PREVIEW_SCALE; scaleY = PREVIEW_SCALE; transformOrigin = TransformOrigin(0f, 0f) })
                 card.id !in artifacts.failures -> Spinner(16.dp)
             }
             // The fade, and a cover that keeps touches off the artifact: they open the card or its menu.
-            Box(Modifier.matchParentSize().pointerInput(Unit) {}
+            Box(Modifier.matchParentSize().keepsTaps()
                 .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Palette.bubbleAgent)))
         }
         Row(Modifier.fillMaxWidth().padding(start = Space.s14, end = Space.s14, bottom = Space.s12), verticalAlignment = Alignment.CenterVertically,

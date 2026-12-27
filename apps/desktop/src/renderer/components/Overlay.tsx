@@ -1,12 +1,13 @@
 import { Action, TextInput } from './Primitives'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ComponentProps, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { tileRadius } from '../lib/design-values'
 import { reduceMotion } from '../lib/theme'
 import { afterExit } from '../lib/exit-delay'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
 import { claimEscape, closeRequest, SuspendWindowDrag } from './layer'
+import { ScrollPage } from './PageFrame'
 import { VStack } from './Stack'
 import { Text } from './Text'
 import './overlay.css'
@@ -124,11 +125,11 @@ export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCan
         <BaseDialog.Viewport className="dialog">
           <BaseDialog.Popup ref={card} onKeyDown={claimEscape} role="alertdialog" className={`dialog-card ${cardClassName ? ` ${cardClassName}` : ''}`} initialFocus={autofocusTarget(card)}
             aria-labelledby={`${id}-title`} aria-describedby={shownContent.message ? `${id}-message` : undefined}>
-            <div className="dialog-text">
+            <ScrollPage className="dialog-text">
               {/* Callers translate the sentence, then insert names. A second pass would also translate a device named "Done". */}
               <Text as="h2" id={`${id}-title`} size="title3" weight="semibold">{shownContent.title}</Text>
               {shownContent.message ? <Text as="div" id={`${id}-message`} size="body" tone="secondary">{shownContent.message}</Text> : null}
-            </div>
+            </ScrollPage>
             {shownContent.children}
             <div className="dialog-buttons">
               {cancel !== null ? (
@@ -194,6 +195,12 @@ export function SheetPage({ className, children }: { className?: string; childre
   return <div className={`sheet-page ${className ? ` ${className}` : ''}`}>{children}</div>
 }
 
+/** What a sheet that is as tall as its content holds under its title: a column that scrolls where the window is too low
+ * for all of it. */
+export function SheetBody(column: ComponentProps<typeof VStack>) {
+  return <ScrollPage className="sheet-body"><VStack {...column} /></ScrollPage>
+}
+
 /**
  * A modal's title row: an optional icon, the title (and a line under it), optional trailing
  * actions, and a close button that dismisses the modal, or calls `onClose` for a panel that
@@ -219,7 +226,7 @@ export function ModalHeader({ title, subtitle, icon, trailing, onClose, closeTit
       ) : icon}
       <VStack gap={2} className="modal-title">
         <Text as="h2" id={titleId} size="title3" weight="semibold" tone="text" lines={2}>{title}</Text>
-        {subtitle !== undefined ? <Text size="callout" tone="secondary" lines={2} title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</Text> : null}
+        {subtitle !== undefined ? <Text size="callout" tone="secondary" lines={2}>{subtitle}</Text> : null}
       </VStack>
       {trailing}
       {onClose === null ? null : <IconButtonBase title={closeTitle} icon="xmark" onClick={onClose ?? dismiss} />}

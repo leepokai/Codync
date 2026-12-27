@@ -48,8 +48,8 @@ names its path. The app reads its own host binary's hash again before replacing,
 an unreadable one on every check, so a passing lock (an update, antivirus) doesn't leave it stuck. Six failed checks in a row show the failure
 with Try again, and report it as `host_setup_failed` with the check that failed as its `reason`
 ([analytics events](../reference/analytics-events.md)). The host's port answers from the moment the host binds it
-(`host/src/api/startup.rs`): until its API is ready (store, bots, network) `/health` gets `503` and
-`{"starting": true}`, while every other request waits for the API, so a call made across a restart (an agent's, an
+(`host/src/api/startup.rs`): until its API is ready (store, bots, network) the app's `/health?app=true` gets `503` and
+`{"starting": true, …}` (others hear a success earlier [while a large database is upgraded](../guides/updates/standalone-hosts.md#a-large-database)), while every other request waits for the API, so a call made across a restart (an agent's, an
 app's) is answered late, never refused. It waits as long as its caller does (20 s for most of the desktop app's calls);
 one given up on before the API is ready is dropped, never made. The app reads `starting` as a host still starting, not
 one that doesn't answer: the window stays on "Starting the host…", such checks don't count toward the six, and no
@@ -70,12 +70,12 @@ they unfold on release (`BotRoster.tsx`). Click a heading to fold its bots.
 Order and folded sections stay on this device; the iPhone and other computers keep
 independent orders even when signed in to the same account. Filtering a computer out
 does not discard its position. One selected computer gets no heading. Inside each computer,
-the lead bot comes first, then pinned rows, then foldable section headers in device-local order, initially sorted by name (name,
+pinned rows come first, then foldable section headers in device-local order, initially sorted by name (name,
 bot count, and while folded the highest [notification dot](../design/notification-dots.md) of what's inside, no count; folded state saved on this device), then rows in no
 section (under a "Bots" label when there are sections). A row's right-click menu has Move to
-section (not the lead's), a section header's has Rename section and Remove section (all of them once
+section, a section header's has Rename section and Remove section (all of them once
 the host answered); a move or rename the host refuses is put back. Bots stay among their
-computer's bots (the lead stays on top, pinned bots move among all pinned bots, an unpinned bot
+computer's bots (pinned bots move among all pinned bots, an unpinned bot
 also stays inside its section); drag a bot row or press Alt+Up/Down on the selected bot to reorder
 it ([bot order](../features/computer-order.md#bot-order), synced through the host), and
 Up/Down navigation skips folded computers and sections.

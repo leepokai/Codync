@@ -280,3 +280,71 @@ async fn the_updater_waits_out_a_moment_when_a_restart_would_cut_work_off() {
     let refused = install::settled(busy_for(usize::MAX).await, Duration::ZERO).await.expect_err("a bot still works");
     assert!(refused.to_string().contains("--force"), "{refused:#}");
 }
+
+/// What the updater waits for in the tests below.
+const NEW: (&str, &str, Option<&str>) = ("9.9.9", "h", Some("mac"));
+
+/// A host that says it is starting until `ready` is set, and then runs as [`NEW`]: its port, and what ends it. As one
+/// whose upgrade takes long, it says so in a success (`api::Startup`).
+async fn starting_until(ready: std::sync::Arc<AtomicBool>) -> (u16, tokio::task::AbortHandle) {
+    serve_health(move || {
+        let (version, hash, computer) = NEW;
+        let mut health = serde_json::json!({"version": version, "binaryHash": hash, "computerId": computer});
+        if !ready.load(Ordering::SeqCst) {
+            health["starting"] = true.into();
+            health["process"] = "first".into();
+        }
+        health
+    })
+    .await
+}
+
+/// A host whose `/health` answers `health`: its port, and what ends it.
+async fn serve_health(
+    health: impl Fn() -> serde_json::Value + Clone + Send + Sync + 'static,
+) -> (u16, tokio::task::AbortHandle) {
+    let health = move || std::future::ready(axum::Json(health()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+    let port = listener.local_addr().expect("its address").port();
+    let app = axum::Router::new().route("/health", axum::routing::get(health));
+    let serves = tokio::spawn(async move { axum::serve(listener, app).await.expect("it serves") });
+    (port, serves.abort_handle())
+}
+
+/// The updater's wait for [`NEW`] on `port`, once the host has said it is starting for longer than a silent one is
+/// waited for.
+async fn still_waiting(port: u16) -> tokio::task::JoinHandle<anyhow::Result<()>> {
+    let mut waits = tokio::spawn(install::runs(port, NEW, Duration::from_millis(600), Duration::from_mins(1)));
+    tokio::time::timeout(Duration::from_millis(1500), &mut waits).await.expect_err("still waited for");
+    waits
+}
+
+#[tokio::test]
+async fn the_updater_waits_for_a_host_that_brings_its_database_up_to_date() {
+    let ready = std::sync::Arc::new(AtomicBool::new(false));
+    let (port, _) = starting_until(ready.clone()).await;
+    let gave_up = install::runs(port, NEW, Duration::ZERO, Duration::ZERO).await;
+    assert!(gave_up.is_err(), "a host still starting isn't taken for one that runs");
+    let waits = still_waiting(port).await;
+    ready.store(true, Ordering::SeqCst);
+    waits.await.expect("no panic").expect("it runs");
+}
+
+#[tokio::test]
+async fn the_updater_gives_up_on_a_host_whose_upgrade_ends_it() {
+    let (port, host) = starting_until(std::sync::Arc::default()).await;
+    let waits = still_waiting(port).await;
+    host.abort();
+    waits.await.expect("no panic").expect_err("the old host goes back");
+}
+
+/// The service starts a host that ends while it starts again and again, and each one says it is starting.
+#[tokio::test]
+async fn the_updater_gives_up_on_a_host_that_starts_over_and_over() {
+    let started = std::sync::Arc::new(AtomicUsize::new(0));
+    let restarts = move || serde_json::json!({"starting": true, "process": started.fetch_add(1, Ordering::SeqCst)});
+    let (port, _) = serve_health(restarts).await;
+    let waits = install::runs(port, NEW, Duration::from_millis(600), Duration::from_mins(1));
+    let gave_up = tokio::time::timeout(Duration::from_secs(10), waits).await.expect("not until the longest wait");
+    gave_up.expect_err("the old host goes back");
+}

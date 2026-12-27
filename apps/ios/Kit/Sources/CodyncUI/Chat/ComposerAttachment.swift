@@ -30,7 +30,7 @@ struct ComposerAttachment: View {
                 }
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.l))
-                .accessibilityLabel("Image attachment: \(file.name)")
+                .accessibilityLabel(L10n.fill(L10n.tr("Image attachment: {name}"), ["name": file.name]))
                 .overlay(alignment: .topTrailing) {
                     removeButton
                         .foregroundStyle(Palette.white)
@@ -75,7 +75,7 @@ struct ComposerAttachment: View {
                 .contentShape(Circle())
         }
         .buttonStyle(PressScale())
-        .accessibilityLabel("Remove \(file.name)")
-        .help("Remove")
+        .accessibilityLabel(L10n.fill(L10n.tr("Remove {name}"), ["name": file.name]))
+        .help(L10n.tr("Remove"))
     }
 }

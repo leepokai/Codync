@@ -23,6 +23,11 @@ impl Drop for Place {
 impl Place {
     /// None (and said so) where no sandbox runs here.
     async fn new(shims: bool) -> Option<Self> {
+        Self::with(shims, &[]).await
+    }
+
+    /// [`Self::new`] with `more` in the host's environment.
+    async fn with(shims: bool, more: &[(&str, &OsStr)]) -> Option<Self> {
         let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("box-{}", uuid::Uuid::new_v4()));
         let home = root.join("home");
         std::fs::create_dir_all(home.join(".ssh")).expect("create the test home");
@@ -32,7 +37,7 @@ impl Place {
             ("HOME", home.as_os_str()),
             ("CODYNC_AGENT_SHIMS", OsStr::new(if shims { "on" } else { "off" })),
         ];
-        let host = Host::start_in(root.join("data"), &env).await;
+        let host = Host::start_in(root.join("data"), &[&env, more].concat()).await;
         let support = host.call("hello", json!({})).await["sandbox"].clone();
         let place = Self { host, root };
         // CI's run under bubblewrap fails without it, instead of skipping.
@@ -289,6 +294,42 @@ async fn the_agents_tools_keep_it_in_the_sandbox() {
 }
 
 #[tokio::test]
+async fn a_copy_from_another_computer_lands_only_where_the_bot_may_write() {
+    let Some(place) = Place::new(false).await else { return };
+    let (project, outside) = (place.folder("project"), place.folder("outside"));
+    let laptop = Host::start().await;
+    laptop.call("networkCreate", json!({"name": "laptop", "connector": "private"})).await;
+    let invite = laptop.call("networkInvite", json!({})).await["invite"].as_str().expect("an invite").to_owned();
+    place.host.call("networkJoin", json!({"invite": invite, "name": "desk", "connector": "private"})).await;
+    let there = place.folder("laptop");
+    std::fs::write(there.join("notes.txt"), "from the laptop").expect("a file");
+    let grant = json!({"computer": "desk", "bot": "*", "files": true, "folders": [there]});
+    laptop.call("setRemoteGrants", grant).await;
+
+    let bot = place.bot(json!({"projects": [project]})).await;
+    let copy = async |to: PathBuf| {
+        let from = json!({"computer": "laptop", "path": there.join("notes.txt")});
+        let arguments = json!({"from": from, "to": {"path": to}});
+        place.ask(&bot, &format!("DO:tool:remote.remote_copy:{arguments}")).await
+    };
+    // Its computers are known once it asked for them.
+    place.ask(&bot, "DO:tool:remote.remote_computers:{}").await;
+    let free = copy(outside.join("free.txt")).await;
+    assert!(outside.join("free.txt").exists(), "outside the sandbox it copies anywhere: {free}");
+
+    place.set(&bot, json!({"hold": "codync"})).await;
+    let inside = copy(project.join("in.txt")).await;
+    assert!(project.join("in.txt").exists(), "in its project: {inside}");
+    let refused = copy(outside.join("out.txt")).await;
+    assert!(refused.contains("tool=error") && refused.contains("sandbox can change"), "{refused}");
+    assert!(!outside.join("out.txt").exists(), "outside its folders");
+
+    place.set(&bot, json!({"writable": [outside]})).await;
+    let opened = copy(outside.join("out.txt")).await;
+    assert!(outside.join("out.txt").exists(), "a folder the user added: {opened}");
+}
+
+#[tokio::test]
 async fn a_thread_works_only_in_the_bots_folders() {
     let Some(place) = Place::new(false).await else { return };
     let (project, outside) = (place.folder("project"), place.folder("outside"));
@@ -307,6 +348,73 @@ async fn a_thread_works_only_in_the_bots_folders() {
     assert!(!outside.join("made.txt").exists());
 }
 
+/// A sandboxed thread's prompt names the files sent to it: they were in Codync's hidden folder, so it couldn't open them.
+#[tokio::test]
+async fn a_sandboxed_thread_reads_the_files_sent_to_it_and_no_other_threads() {
+    let Some(place) = Place::new(false).await else { return };
+    let project = place.folder("project");
+    let bot = place.bot(json!({"cwd": project, "projects": [project]})).await;
+    place.set(&bot, json!({"hold": "codync"})).await;
+    let upload = async |task: Option<&Value>| {
+        let id = uuid::Uuid::new_v4().to_string();
+        let file = json!({"botId": bot, "taskId": task, "uploadId": id, "name": "shot.png", "offset": 0, "data": "aGk=",
+            "done": true});
+        place.host.call("upload", file).await;
+        id
+    };
+    let threads = async || common::bot(&place.host.snapshot().await, &bot)["work"].as_array().expect("threads").clone();
+    let said_with = async |step: &str| {
+        let mut said = String::new();
+        common::eventually("the plan thread's turn", Duration::from_secs(30), async || {
+            said = place.thread_said(&bot).await;
+            said.contains(step)
+        })
+        .await;
+        said
+    };
+    let steps = "DO:attached:read DO:attached:write;;";
+    let first = upload(None).await;
+    let body = json!({"botId": bot, "text": steps, "attachments": [first], "setup": {"cwd": project}});
+    place.host.call("startThread", body).await;
+    let said = place.thread_said(&bot).await;
+    assert!(said.contains("attached=read; attached=refused"), "{said}");
+
+    let thread = threads().await[0]["thread"].as_str().expect("its thread").to_owned();
+    let others = place.host.home.join("bots").join(thread).join("uploads").join(&first).join("shot.png");
+    assert!(others.exists(), "the thread keeps its own copy: {}", others.display());
+    let text = format!("/plan DO:read:{};;", others.display());
+    place.host.call("send", json!({"botId": bot, "text": text, "clientNonce": "p1"})).await;
+    let planned = said_with("read=").await;
+    assert!(planned.contains("read=refused"), "another thread's file: {planned}");
+
+    // A file sent into an open plan thread, by its task.
+    let plan = threads().await.iter().find(|t| t["kind"] == "plan").expect("the plan thread")["id"].clone();
+    let second = upload(Some(&plan)).await;
+    let body = json!({"botId": bot, "taskId": plan, "text": steps, "attachments": [second], "clientNonce": "p2"});
+    place.host.call("send", body).await;
+    let planned = said_with("attached=").await;
+    assert!(planned.contains("attached=read; attached=refused"), "{planned}");
+}
+
+/// A command Codex left at work in the sandbox holds its thread's task, as one outside it does. Under bubblewrap what
+/// Codex runs was taken for Codync's own, so the command ended with the agent as the turn did.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thread_waits_for_the_command_its_sandboxed_codex_left_at_work() {
+    let Some(place) = Place::new(false).await else { return };
+    let codex = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/agent/tests/fixtures/codex_shell.py");
+    let command = format!("'{}' agent-native codex '{}'", env!("CARGO_BIN_EXE_codync-host"), codex.display());
+    let project = place.folder("project");
+    let bot = place.bot(json!({"projects": [project], "command": command})).await;
+    place.set(&bot, json!({"hold": "codync"})).await;
+    let gate = project.join("gate");
+    let text = format!("run {}", common::until_there(&gate));
+    place.host.call("startThread", json!({"botId": bot, "text": text, "setup": {"cwd": project}})).await;
+    place.host.task(&bot, "the task waits on the command", |t| t["phase"] == "background").await;
+    std::fs::write(&gate, "").expect("open the gate");
+    place.host.task(&bot, "the task is reported", |t| t["status"] == "done" && t["result"] == "ok").await;
+}
+
 /// After a host restart the setting still holds the bot, its kept agent included.
 #[cfg(unix)]
 #[tokio::test]
@@ -323,6 +431,36 @@ async fn the_setting_holds_after_a_restart_and_a_kept_agent() {
         let after = place.ask(&bot, &tries).await;
         assert!(after.ends_with("write=wrote; write=refused"), "shims {shims}: {after}");
     }
+}
+
+/// Codync's Claude Code adapter in the sandbox, which hides the data folder: it writes the texts Claude Code starts with
+/// in a folder there that is its own, and Claude Code reads them.
+#[cfg(unix)]
+#[tokio::test]
+async fn claude_code_in_the_sandbox_starts_with_files_only_it_can_reach() {
+    let host = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let turn = host.join("crates/agent/src/native/fixtures/claude-2.1.337-background-heard.jsonl");
+    let env = [("FAKE_CLAUDE_LINES", turn.as_os_str()), ("FAKE_CLAUDE_LAUNCHES", OsStr::new("launches.jsonl"))];
+    let Some(place) = Place::with(false, &env).await else { return };
+    let claude = host.join("tests/fixtures/fake_claude.py");
+    let command = format!("'{}' agent-native claude '{}'", env!("CARGO_BIN_EXE_codync-host"), claude.display());
+    let bot = place.bot(json!({"backend": "claude", "command": command, "description": "Be kind.\nBe brief."})).await;
+    place.set(&bot, json!({"hold": "codync"})).await;
+    place.host.reply(&bot, "hello").await;
+    let launches = place.host.log(&bot, "launches.jsonl");
+    let args = launches.last().expect("Claude Code started").as_array().expect("arguments").clone();
+    let at = args.iter().position(|arg| arg == "--append-system-prompt-file").expect("instructions");
+    assert!(args[at + 1].as_str().expect("text").contains("Be kind.\nBe brief."), "{args:?}");
+    let own = place.root.join("data/launch").join(&bot);
+    let starts = || std::fs::read_dir(&own).expect("the bot's own folder").count();
+    if cfg!(target_os = "macos") {
+        assert_eq!(starts(), 1, "kept while Claude Code runs");
+    } else {
+        // The Linux sandboxes put locked files back after a turn, so the agent stops with it (`SandboxTurnEnded`).
+        common::eventually("its files go with Claude Code", Duration::from_secs(20), async || starts() == 0).await;
+    }
+    place.host.call("deleteBot", json!({"botId": bot})).await;
+    common::eventually("its folder goes with it", Duration::from_secs(20), async || !own.exists()).await;
 }
 
 /// Claude Code's own sandbox on: it takes the Codync sandbox's place, said in the chat, and gives it back.

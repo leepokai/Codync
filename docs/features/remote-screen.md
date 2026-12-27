@@ -153,7 +153,7 @@ GStreamer (x264, libnice) and puts `DISPLAY=:20` in the host's service (`cloud/s
 on that user's own bus, with the display in its user manager's environment, so the screen helper and the computer-use
 driver read the apps' accessibility tree on the same accessibility bus as the apps. Phones, the
 desktop app and bots all see that desktop. It is never the provider's own desktop (InstaBox's Xvnc on `:1`, Boat's
-Xorg on `:0`): those run as the provider's user, which has passwordless sudo, so handing them to the agents would hand
+Xorg on `:0`, boxd's xpra on port 14500): those run as the provider's user, which has passwordless sudo, so handing them to the agents would hand
 them root. Computers made before this have no desktop until they are made again.
 
 ## Cloud setup

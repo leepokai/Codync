@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.BotComputerChange
@@ -49,22 +47,26 @@ private enum class FolderAsk { SwitchOn, Add }
  * One of the bot's other computers (iOS `BotComputerRow`): its badge, name and state beside a switch that turns it on for
  * the bot; once on, what the bot may do there (Files, Shell, Use the computer, each with what it gives), the folders it
  * works in and what it runs there now. Every change goes to the host ([change], its reason back when it refused), which
- * asks that computer: asking for more waits for Allow there ("Waiting for Allow on vps"), less applies at once.
+ * asks that computer: asking for more waits for Allow there ("Waiting for Allow on vps"), less applies at once. On a
+ * cloud computer [cloudWarning] is shown before asking for more.
  */
-@Composable internal fun OtherComputerRow(row: OtherComputer, change: suspend (BotComputerChange) -> String?, stop: suspend (RemoteJob) -> String?) {
+@Composable internal fun OtherComputerRow(row: OtherComputer, cloudWarning: String?, change: suspend (BotComputerChange) -> String?, stop: suspend (RemoteJob) -> String?) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf<FolderAsk?>(null) }
     var typed by remember { mutableStateOf("") }
+    // A change that waits for the warning about a cloud computer's provider.
+    var warned by remember { mutableStateOf<BotComputerChange?>(null) }
     var stopping by remember { mutableStateOf(emptySet<String>()) }
     val editable = row.editable && !busy
     fun phrase(text: String) = fill(text, "computer" to row.computer)
-    fun send(next: BotComputerChange) {
+    fun apply(next: BotComputerChange) {
         busy = true
         error = null
         scope.launch { try { error = change(next) } finally { busy = false } }
     }
+    fun send(next: BotComputerChange) { if (cloudWarning != null && next.asksMore) warned = next else apply(next) }
     fun ask(kind: FolderAsk) { typed = ""; asking = kind }
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
@@ -72,10 +74,12 @@ private enum class FolderAsk { SwitchOn, Add }
         CodyncSwitch(row.on, { on -> if (on) ask(FolderAsk.SwitchOn) else send(BotComputerChange(on = false)) }, Modifier.fillMaxWidth(), enabled = editable) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 ComputerBadge(if (row.os == "linux") "linux" else null, ROW_BADGE)
-                Text(row.computer, Modifier.weight(1f), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (busy) Spinner(12.dp)
-                Text(statusLine(row), style = Type.subheadline, color = if (row.status == RemoteStatus.TooOld) Palette.tertiary else Palette.secondary,
-                    maxLines = 2, textAlign = TextAlign.End)
+                WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
+                    Text(row.computer, style = Type.body.semibold, color = Palette.text, maxLines = 1)
+                }) {
+                    if (busy) Spinner(12.dp)
+                    Text(statusLine(row), style = Type.subheadline, color = if (row.status == RemoteStatus.TooOld) Palette.tertiary else Palette.secondary)
+                }
             }
         }
         AnimatedVisibility(row.waitsForAllow, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
@@ -97,20 +101,23 @@ private enum class FolderAsk { SwitchOn, Add }
             }
         }
         AnimatedVisibility(error != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            Text(error.orEmpty(), style = Type.caption, color = Palette.danger)
+            Text(tr(error.orEmpty()), style = Type.caption, color = Palette.danger)
         }
     }
     val path = remoteFullPath(typed)
     TextPrompt(if (asking == FolderAsk.Add) "Add folder" else phrase("Turn on {computer}"), asking != null, { asking = null },
-        message = phrase("The full path of a folder on {computer} the bot may work in, such as /srv/app."), field = {
+        message = listOfNotNull(tr(phrase("The full path of a folder on {computer} the bot may work in, such as /srv/app.")), cloudWarning).joinToString(" "), field = {
             PlainTextField(typed, { typed = it }, Modifier.fillMaxWidth().pill(), "/path/to/folder", singleLine = true,
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Done))
         }) {
         val kind = asking
         listOf(DialogAction(if (kind == FolderAsk.Add) "Add" else "Turn on", enabled = path != null) {
             val folder = path ?: return@DialogAction
-            send(if (kind == FolderAsk.Add) BotComputerChange.adding(shown(row), folder) else BotComputerChange.turnOn(folder))
+            apply(if (kind == FolderAsk.Add) BotComputerChange.adding(shown(row), folder) else BotComputerChange.turnOn(folder))
         })
+    }
+    ConfirmationDialog(phrase("Give a cloud computer access to {computer}?"), warned != null, { warned = null }, message = cloudWarning) {
+        listOfNotNull(warned?.let { next -> DialogAction("Allow") { apply(next) } })
     }
 }
 
@@ -146,7 +153,7 @@ private fun shown(row: OtherComputer): RemoteGrant = row.shown ?: RemoteGrant()
                 else "Off: its commands reach everything {computer}'s user can, Codync's data included, so its folder limits no longer hold."),
                 on, { send(BotComputerChange.sandbox(it)) }, enabled = editable)
             if (on && row.sandboxSupport == SandboxSupport.Partial && row.sandboxGaps.isNotEmpty()) {
-                Text(fill(tr("Not held on {computer}: {reason}"), "computer" to row.computer, "reason" to row.sandboxGaps),
+                Text(tr(fill("Not held on {computer}: {reason}", "computer" to row.computer, "reason" to row.sandboxGaps)),
                     style = Type.caption, color = Palette.secondary)
             }
         }
@@ -189,6 +196,6 @@ private fun shown(row: OtherComputer): RemoteGrant = row.shown ?: RemoteGrant()
 /** Online, "Away since 09:12" (or Away when it never answered), or why it can't be used. */
 @Composable private fun statusLine(row: OtherComputer): String = when (val status = row.status) {
     RemoteStatus.Online -> tr("Online")
-    is RemoteStatus.Away -> status.since?.let { fill(tr("Away since {time}"), "time" to RelativeTime.clock(it)) } ?: tr("Away")
+    is RemoteStatus.Away -> status.since?.let { fill(tr("Away since {time}"), "time" to appFormat().clock(it)) } ?: tr("Away")
     RemoteStatus.TooOld -> tr(fill("Codync on {computer} is too old for this", "computer" to row.computer))
 }

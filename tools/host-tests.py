@@ -10,17 +10,20 @@ since `git merge-base <base> HEAD` (committed and uncommitted), as CI runs it (`
 A crate under host/crates runs whole; a top-level module of the host (`host/src/chat/...`, `host/src/hub.rs`) runs its
 unit tests (`chat::`, `hub::`); a test file under host/tests runs that binary; anything else under host/ (Cargo.toml,
 main.rs, the shared test code, vendor/) runs the whole workspace. A pass on a clean host/ is recorded in the git folder by
-its host/ tree, and the pre-push hook (tools/push-guard.py) refuses to push a commit that changes host/ whose host/
-tree has no record: --check SHA exits 0 when it has one or SHA changes nothing under host/, 1 when it needs a run.
+its host/ tree, unless HEAD moved or a file under host/ changed while the tests ran. The pre-push hook
+(tools/push-guard.py) refuses to push a commit that changes host/ whose host/ tree has no record: --check SHA exits 0
+when it has one or SHA changes nothing under host/, 1 when it needs a run.
 """
 
 import argparse
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+from typing import NamedTuple
 
 # The checkout whose branch is tested: the working directory's (or --dir's), never this script's own, which may be the
 # main checkout's copy run against another worktree.
@@ -116,6 +119,38 @@ def record(sha):
     path.write_text("\n".join([*trees[-19:], tree(sha)]) + "\n")
 
 
+class Snapshot(NamedTuple):
+    """What the tests are built from. An edit put back later still shows, by the file's new modification time."""
+    files: dict
+    head: str
+    dirty: bool
+
+
+def snapshot():
+    """host/ as it is now. HEAD is read after the files and before `dirty`, so whatever changes in between shows in the
+    next snapshot."""
+    files = {}
+    for path in git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "host").split("\0")[:-1]:
+        try:
+            stat = os.lstat(ROOT / path)
+        except (FileNotFoundError, NotADirectoryError):
+            continue  # deleted, but still in the index
+        files[path] = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+    head = git("rev-parse", "HEAD").strip()
+    return Snapshot(files, head, bool(git("status", "--porcelain", "--", "host")))
+
+
+def moved(before, after):
+    """Why a pass says nothing sure about any commit: what changed while the tests ran, None when nothing did."""
+    if before.head != after.head:
+        return f"HEAD moved from {before.head[:7]} to {after.head[:7]}"
+    touched = sorted(p for p in before.files.keys() | after.files.keys() if before.files.get(p) != after.files.get(p))
+    if not touched:
+        return None
+    more = f" and {len(touched) - 3} more" if len(touched) > 3 else ""
+    return f"{', '.join(touched[:3])}{more} changed"
+
+
 def check(sha, base):
     """0 when `sha` may be pushed: it changes nothing under host/, or its host tests passed here."""
     return 0 if not changed(base, sha) or passed(sha) else 1
@@ -144,23 +179,33 @@ def main():
     if cmd is None:
         print("host-tests: nothing under host/ changed")
         return
-    print("host-tests: " + " ".join(cmd), flush=True)
     if a.print:
+        print("host-tests: " + " ".join(cmd))
         return
     if not shutil.which("cargo-nextest") and subprocess.run(["cargo", "nextest", "--version"], capture_output=True).returncode:
         sys.exit("host-tests: cargo-nextest is missing: cargo install cargo-nextest --locked")
     # Its turn with this computer's other heavy work; its place is free again when this process ends.
     queue = pathlib.Path(__file__).resolve().with_name("work-queue.mjs")
     subprocess.run(["node", "--disable-warning=ExperimentalWarning", queue, "take", "--for", str(os.getpid()), "--label", "host tests"], cwd=ROOT, check=True)
+    before = snapshot()
+    # Its turn may have come long after it was asked for: test what is there now.
+    cmd = command(changed(a.base))
+    if cmd is None:
+        print("host-tests: nothing under host/ changed any more")
+        return
+    print("host-tests: " + " ".join(cmd), flush=True)
     code = subprocess.run(cmd, cwd=ROOT / "host").returncode
     if code:
         sys.exit(code)
-    head = git("rev-parse", "HEAD").strip()
-    if git("status", "--porcelain", "--", "host"):
+    if why := moved(before, snapshot()):
+        print(f"host-tests: passed, but not recorded: {why} while the tests ran, so what they tested isn't sure. Leave "
+              f"the worktree alone and run them again: python3 {shlex.join(sys.argv)}")
+        return
+    if before.dirty:
         print("host-tests: passed, but host/ has uncommitted changes: commit them and run this again to record it")
         return
-    record(head)
-    print(f"host-tests: passed on {head[:7]}; recorded for the pre-push hook")
+    record(before.head)
+    print(f"host-tests: passed on {before.head[:7]}; recorded for the pre-push hook")
 
 
 if __name__ == "__main__":

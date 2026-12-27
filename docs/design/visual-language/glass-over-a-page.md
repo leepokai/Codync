@@ -1,5 +1,5 @@
 ---
-description: Read when glass, text on it or a header lies over content the app doesn't color, such as an artifact's page.
+description: Read when glass, text on it or a header lies over content the app doesn't color, such as an artifact's page, or when you add a bar or a card that floats over something the user can tap.
 ---
 # Glass over a page
 
@@ -33,3 +33,20 @@ ground lies between the page and the header, at rest as well as scrolled:
 The title keeps at least 4.5:1 and the buttons 3:1 on a white and on a black page, in both themes, at the page's top and
 scrolled. A test on each client measures it (`ArtifactPageTests.swift`, `ArtifactViewerTest.kt`, `artifact.spec.ts`); the
 iPhone's can't draw the system's glass, so it measures the title only.
+
+## Taps on what floats
+
+What floats over a chat, an artifact or a list (the message box, the lists above it, the find bar, a call, a card) keeps
+every tap on it. One between two of its buttons never reaches the link or the row behind, whether that shows through the
+glass or lies hidden under a card.
+
+| | What keeps them |
+|---|---|
+| iPhone | On iOS 27 the system. On iOS 26 a plain UIKit view that `glass(in:)` puts under its glass (`TouchStop` in `Platform.swift` says why); a button's own glass has none and says so (`as: .button`, or `as: .label` inside its label). A card on a ground of its own needs nothing |
+| Android | `Modifier.keepsTaps()`. `Modifier.glass` has it; a card on a ground of its own adds it, since a background stops no tap in Compose |
+| Desktop | The browser: a click goes to the element on top |
+| Terminal UI | An overlay takes what lies under it off the places that can be clicked (`view/overlay.rs`) |
+
+`FloatingTapsTests.swift` holds it for what lies on the iPhone's glass (the artifact's box: `ArtifactPageTests.swift`),
+`FloatingTapsTest.kt` for Android's, cards included. The iPhone's fail without that view on iOS 26 only, which
+[CI's Kit tests run on](../../guides/test-stack/phones-in-ci.md#iphone-in-ci) and a Mac with just the newest iOS doesn't.

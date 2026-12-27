@@ -136,20 +136,7 @@ On managed computers, the keeper record also carries this revision. A path-only 
 See [remote edit details](../guides/connector-verification.md#editing-a-custom-remote-connector).
 `updateConnector` still refuses Registry connectors.
 
-### Editing a tool timeout
-
-`setConnectorTimeout {id, toolTimeoutSec}` edits that single setting on an installed custom or Registry
-connector. It accepts an integer as described in [Connector tool timeouts](marketplace.md#connector-tool-timeouts)
-or an explicit `null` to clear it. Both fields are required. A successful response gives the updated
-public row in `connector`. The local API and already authorized Control devices can make this call.
-Command, URL and credential fields in the request are ignored. The connector ID, credentials, sign-in,
-connection revision, keeper grants and bot assignments stay as they were.
-
-A changed value asks the roster bots that have the connector enabled and their group-chat actors to
-refresh their tools. A resumable agent takes the setting when it reopens before its next turn. A bot
-whose agent can't resume starts a new session after its current turn. An already open task thread can
-keep its old agent setting until the session opens again. Later remote POSTs look up the saved timeout,
-which can take effect in the same turn. Already issued calls keep their budgets.
+For [timeout edits](marketplace/tool-timeouts.md#editing-a-tool-timeout), use `setConnectorTimeout`.
 
 ## Remote sign-in lifetime
 

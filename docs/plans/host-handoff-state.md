@@ -55,7 +55,7 @@ proves them first):
 | Any agent at all on a crash | no record is written; the shim stops the agent | design |
 | A kept turn the user had asked to stop, or was rewinding: the next host forgets the stop, and the rewind's reply is dropped | `leave_turn` has no tie for `stop_requested`, `cancel_deadline`, `rewinding` | `handoff_e2e`; fixed in phase 0 (a rewind stops the turn, so it is the same tie) |
 | A network rule's ceiling over an idle agent's later work: after the restart, its requests are answered under the bot's own mode | `idle_tie` doesn't check `ceilings.holds()`; the ceiling is memory | unit test; tied in phase 0 (`Tie::Ceiling`) until phase 4 persists ceilings |
-| Mail for a peer that is away (codync-network outbox, 24 h letters), dedupe of letters taken, `asked` | all in `crates/network` `Node` memory | code |
+| Mail for a peer that is away (codync-network outbox, 24 h letters), dedupe of letters taken | all in `crates/network` `Node` memory; bots' questions and answers go again since 2.66.0 | code |
 | Remote-request waits, cloud-assistant replies, request budgets | `chat/team/remote.rs`, `assistant/replies.rs`, `requests.rs` memory | code |
 | Memory write credit for the turn (`chat/memory/turns.rs`: "a host restart forgets turns") | memory | code |
 | Per-session context usage, `reports_compaction`, `codex_home`, sessions other than the kept one | not in `Kept` | code |
@@ -148,7 +148,7 @@ pub(crate) trait Durable: Serialize + DeserializeOwned {
 
 ### Restore order at host start
 
-1. Open the database and run migrations (`schema.rs`, as today).
+1. Open the database and, holding the host lock and port, run its migrations (`Store::take_over`).
 2. **Read every durable kind and upgrade it**, before any actor or service starts. A kind that fails is reported and
    treated as empty, and only for that key.
 3. **Shims.** `Adoptions::restore` reads each actor row's socket and stops every shim none names (as today, from the
@@ -227,8 +227,8 @@ actions(id TEXT PRIMARY KEY, bot TEXT, call TEXT UNIQUE, kind TEXT, version INTE
 - **The agent's own permission requests and questions** stay with the shim, which sends them again to the next host
   (they are not rows: the shim already holds the request, and storing it would be a second copy). The cards the leaving
   host records (`Kept::cards`) stay `pending` at start; when the shim sends a request again, the new host matches it to
-  its card by `toolCallId` (a question: by its JSON-RPC params) and binds it, **before** the bot's mode or ceiling may
-  answer it, so no new card appears and no request is approved by itself. A card no request comes back for once the
+  its card by its JSON-RPC id and `toolCallId` (a question: by its params) and binds it, **before** the bot's mode
+  or ceiling may answer it, so no new card appears and no request is approved by itself. A card no request comes back for once the
   take-over is done, or a take-over that fails, expires with the reason.
 - **`request_decision` cards** have no live caller (the call returns at once), so they stop being expired at start:
   the bot's actor takes back its open card from the chat when it starts (`open_card`), and a press answers it as its
@@ -258,8 +258,8 @@ record is read once through an upgrade arm, then deleted.
 
 | Today | Becomes |
 | --- | --- |
-| `Kept` written at shutdown into `kv agent.kept.<bot>` | The actor row (`Durable` kind `actor`), written as it changes; `socket` written as the agent starts and `ack` with each state write; the shutdown write adds only the final `ack` as the host detaches. An `agent.kept.*` kv row from an older host becomes a version 0 row at open (`store::durable::import_kv`), and the upgrade arm reads it unless it lacks the session's modes or cards, which the next host can't stand in for: then the agent is stopped and its turn resumed the old way |
-| `turn.inflight.<bot>` string mark | Its own row (`Durable` kind `turn`, `{started, follow_up, hold, own_row}`), not a field of the actor row: entry writes save it in their own transaction (a relayed reply, a turn waiting to go out again), and an agent without a shim (Windows) has a turn but no actor row. `task_source` is read again from the thread's task as the turn is taken over; an older host's mark is version 0 |
+| `Kept` written at shutdown into `kv agent.kept.<bot>` | The actor row (`Durable` kind `actor`), written as it changes; `socket` written as the agent starts and `ack` with each state write; the shutdown write adds only the final `ack` as the host detaches. An `agent.kept.*` kv row from an older host becomes a version 0 row as the next host serves (`Store::take_over`), and the upgrade arm reads it unless it lacks the session's modes or cards, which the next host can't stand in for: then the agent is stopped and its turn resumed the old way |
+| `turn.inflight.<bot>` string mark | Its own row (`Durable` kind `turn`, `{started, follow_up, hold, own_row, hops}`), not a field of the actor row: entry writes save it in their own transaction (a relayed reply, a turn waiting to go out again), and an agent without a shim (Windows) has a turn but no actor row. `task_source` is read again from the thread's task as the turn is taken over; an older host's mark is version 0 |
 | `#[serde(default)]` on new `Kept` fields | `VERSION` + an `upgrade` arm per change |
 | `Conn::modes_unread` (a record from before #948) | Gone: the upgrade arm refuses such a record, so its agent is stopped and the turn resumed (`approvals_sync_failed` `unread` went with it) |
 | `expire_pending` expiring every card and failing every queued message | Restore step 4–5; `expire_pending` keeps only cards whose asker is gone |
@@ -354,9 +354,9 @@ Each phase is its own PR into `dev`, through after-code-change.
    share its tests.
    - The agent's own cards stay open at start when their agent is kept (`Adoptions::cards`); the re-sent request
      binds to its card in `agent/bot/kept_cards.rs` before `approves_agent_requests` or a ceiling may answer it (a
-     permission by `toolCallId`, a question by a hash of its parameters kept on the card as `request`). A card no
-     request comes back to within 10 s of the take-over expires, and so do all of them on a failed or unclaimed
-     take-over (`card_kept` replaces `card_asked_again`). A kept actor that stops again leaves its cards open
+     permission by `toolCallId` and its JSON-RPC id, a question by a hash of its parameters, each kept on the card as
+     `request`). A card no request comes back to within 10 s of the take-over expires, and so do all of them on a
+     failed or unclaimed take-over (`card_kept` replaces `card_asked_again`). A kept actor that stops again leaves its cards open
      instead of expiring them.
    - `request_decision` cards carry `asker: tool` and stay open; the actor takes its open card back as it starts
      (`Actor::reopen_card`), outside any turn of its own, so the next question replaces it. A card from a host before
@@ -380,8 +380,8 @@ Each phase is its own PR into `dev`, through after-code-change.
    - The `durable` table and `Durable` trait; `Kept` is the `actor` kind and the turn mark the `turn` kind, each
      version with a stored sample (`host/tests/fixtures/durable/<kind>/v<N>.json`) read back whole by a test (`turn` is
      at version 2, without version 1's `hold.away`).
-   - Older hosts' kv rows become version 0 rows as the database opens (a range over the kv key, so it costs nothing
-     when there are none) and the kv rows go; the upgrade arms read them on the first start after the update.
+   - Older hosts' kv rows become version 0 rows as the serving host starts (a range over the kv key, so it costs
+     nothing when there are none) and the kv rows go; the upgrade arms read them on the first start after the update.
    - A row that doesn't read is reported (`handoff_restore_failed`) and let go, its agent stopped; a newer host's row
      stays.
    - Every field of `Actor` and `Conn` is classified. Classifying them found four the take-over dropped:
@@ -423,11 +423,11 @@ Each phase is its own PR into `dev`, through after-code-change.
      with 7 tool calls writes 30 actor rows (and 2 turn rows); a quiet 5 s turn writes 6. Every write is one row by key;
      nothing scans a table.
    - Windows has no shim: its agents stop with the host and their turns resume, as before.
-   **(c) Built: local bot-to-bot requests and replies**: [unified conversations](../features/conversations.md) now
-   run these on a side session. Keep the request or reply identity and hold in the actor row. Restore its sender's
-   wait before replay, without sending the prompt or delivering the reply twice. Check the rule and floor again,
-   refusing a changed hold in either direction. Keep ordinary chats' and threads' `Inflight.hold` and `RowLowered`
-   checks. Other room turns and remote waits keep their existing restart behavior.
+   **(c) Built: the turns of a conversation's sides**, all of them since [rounds](../features/conversations.md#rounds)
+   (2.66.0): what each is for, whom it answers and how far it got are in the `rounds` and `questions` tables, so the
+   actor row keeps only the page and the hold. A changed hold stops the agent, in either direction, and the turn goes on
+   once in its session ([restart](../features/conversations/restart.md)). Ordinary chats' and threads'
+   `Inflight.hold` and `RowLowered` checks stay. Other room turns keep their existing restart behavior.
    In one local exchange at Ask, SQLite triggers counted four inserts or updates of a side actor row across the
    request and reply, including one up to the first prompt and none in the next five quiet seconds. Before (c)
    these turns had no actor row (`Tie::NotResumable`).

@@ -29,26 +29,29 @@ pub fn method(executable: &Path) -> Method {
 pub fn require_standalone(executable: &Path) -> Result<()> {
     match method(executable) {
         Method::Standalone => Ok(()),
-        Method::AppBundle => bail!("this host belongs to the Codync app; update the app from Settings > Updates"),
+        Method::AppBundle => bail!("This host belongs to the Codync app. Update the app in Settings > Updates."),
         Method::Homebrew => bail!(
-            "this host belongs to Homebrew; run `brew upgrade leepokai/codync/codync-host`, then `codync-host install`"
+            "This host belongs to Homebrew. Run `brew upgrade leepokai/codync/codync-host`, then `codync-host install`."
         ),
         Method::Development => bail!("this is a development build; rebuild it instead of replacing it with a release"),
     }
 }
 
+/// What the host on `port` says of itself, once it has started.
 pub async fn health(port: u16) -> Option<serde_json::Value> {
-    crate::http()
+    answer(port).await.filter(|(ok, health)| *ok && health["starting"] != true).map(|(_, health)| health)
+}
+
+/// `/health`'s answer, and whether it is a success. A host that is still starting says so with `starting`, as a success
+/// or not (`api::Startup`).
+async fn answer(port: u16) -> Option<(bool, serde_json::Value)> {
+    let response = crate::http()
         .get(format!("http://127.0.0.1:{port}/health"))
         .timeout(Duration::from_secs(2))
         .send()
         .await
-        .ok()?
-        .error_for_status()
-        .ok()?
-        .json()
-        .await
-        .ok()
+        .ok()?;
+    Some((response.status().is_success(), response.json().await.ok()?))
 }
 
 /// How long the updater waits for a moment when a restart cuts nothing off: a turn only just starting, or a stop or a
@@ -71,17 +74,42 @@ pub async fn settled(port: u16, limit: Duration) -> Result<()> {
     }
 }
 
+/// How long the updater waits for a new host that says nothing, or runs as something else.
+const SILENT: Duration = Duration::from_secs(30);
+/// How long it waits for one that says it is starting: a large database takes minutes to bring up to date on a slow
+/// disk, and starting over with the old host only does it all again at the next try.
+const STARTING: Duration = Duration::from_mins(20);
+
+/// Waits until the host on `port` runs as `version`, with the binary and on the computer it should.
 async fn verify_running(port: u16, version: &str, hash: &str, identity: Option<&str>) -> Result<()> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    runs(port, (version, hash, identity), SILENT, STARTING).await
+}
+
+/// [`verify_running`], waiting `silent` and `starting` at most. Only the first process that says it is starting is waited for
+/// longer than `silent`: the service starts a host that ends on the way again and again, and each one says so.
+pub(super) async fn runs(
+    port: u16,
+    (version, hash, identity): (&str, &str, Option<&str>),
+    silent: Duration,
+    starting: Duration,
+) -> Result<()> {
+    let limit = tokio::time::Instant::now() + starting;
+    let mut deadline = tokio::time::Instant::now() + silent;
+    let mut first = None;
     loop {
-        if let Some(health) = health(port).await
+        let answer = answer(port).await;
+        if let Some((_, health)) = answer.as_ref().filter(|(_, health)| health["starting"] == true) {
+            if first.get_or_insert_with(|| health["process"].clone()) == &health["process"] {
+                deadline = limit.min(tokio::time::Instant::now() + silent);
+            }
+        } else if let Some((true, health)) = answer
             && health["version"] == version
             && health["binaryHash"] == hash
             && identity.is_none_or(|id| health["computerId"] == id)
         {
             return Ok(());
         }
-        ensure!(tokio::time::Instant::now() < deadline, "the updated host did not become healthy within 30 seconds");
+        ensure!(tokio::time::Instant::now() < deadline, "the updated host did not become healthy in time");
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
 }

@@ -22,7 +22,7 @@ fn snapshots_preserve_binary_empty_and_hidden_files_after_source_changes() {
     {
         std::fs::write(temp.0.join(name), &data).unwrap();
         let root = temp.0.join("snapshots");
-        let mut saved = snapshot(&root, &temp.0, name, None, &AtomicBool::new(false)).unwrap();
+        let mut saved = snapshot(&root, &temp.0, name, None, &AtomicBool::new(false), None).unwrap();
         saved.commit();
         std::fs::remove_file(temp.0.join(name)).unwrap();
         let mut downloaded = read(&root, &saved.meta, 0).unwrap();
@@ -38,15 +38,34 @@ fn snapshots_preserve_binary_empty_and_hidden_files_after_source_changes() {
 }
 
 #[test]
+fn a_shared_picture_carries_its_size_and_another_file_none() {
+    let temp = Temp::new();
+    let root = temp.0.join("snapshots");
+    image::RgbImage::new(40, 30).save(temp.0.join("chart.png")).unwrap();
+    std::fs::write(temp.0.join("a.txt"), "hi").unwrap();
+    let shared = |name| {
+        let saved = snapshot(&root, &temp.0, name, None, &AtomicBool::new(false), None).unwrap();
+        serde_json::to_value(&saved.meta).unwrap()
+    };
+    let picture = shared("chart.png");
+    assert_eq!((&picture["width"], &picture["height"]), (&serde_json::json!(40), &serde_json::json!(30)));
+    assert!(shared("a.txt").get("width").is_none());
+    // As an older host stored it.
+    let old: SharedFile =
+        serde_json::from_value(serde_json::json!({"id": "f", "name": "a.png", "size": 1, "sha256": ""})).unwrap();
+    assert!(serde_json::to_value(&old).unwrap().get("width").is_none());
+}
+
+#[test]
 fn failures_and_unpublished_snapshots_leave_no_files() {
     let temp = Temp::new();
     let root = temp.0.join("snapshots");
     std::fs::write(temp.0.join("file"), [1]).unwrap();
-    assert!(snapshot(&root, &temp.0, "missing", None, &AtomicBool::new(false)).is_err());
-    assert!(snapshot(&root, &temp.0, ".", None, &AtomicBool::new(false)).is_err());
-    assert!(snapshot(&root, &temp.0, "file", Some("../escape"), &AtomicBool::new(false)).is_err());
-    assert!(snapshot(&root, &temp.0, "file", None, &AtomicBool::new(true)).is_err());
-    let saved = snapshot(&root, &temp.0, "file", None, &AtomicBool::new(false)).unwrap();
+    assert!(snapshot(&root, &temp.0, "missing", None, &AtomicBool::new(false), None).is_err());
+    assert!(snapshot(&root, &temp.0, ".", None, &AtomicBool::new(false), None).is_err());
+    assert!(snapshot(&root, &temp.0, "file", Some("../escape"), &AtomicBool::new(false), None).is_err());
+    assert!(snapshot(&root, &temp.0, "file", None, &AtomicBool::new(true), None).is_err());
+    let saved = snapshot(&root, &temp.0, "file", None, &AtomicBool::new(false), None).unwrap();
     drop(saved);
     assert_eq!(std::fs::read_dir(root).unwrap().count(), 0);
 }
@@ -57,13 +76,13 @@ fn rejects_large_files_and_damaged_snapshots() {
     let root = temp.0.join("snapshots");
     let file = File::create(temp.0.join("large")).unwrap();
     file.set_len(MAX_FILE).unwrap();
-    let exact = snapshot(&root, &temp.0, "large", None, &AtomicBool::new(false)).unwrap();
+    let exact = snapshot(&root, &temp.0, "large", None, &AtomicBool::new(false), None).unwrap();
     assert_eq!(exact.meta.size, MAX_FILE);
     drop(exact);
     file.set_len(MAX_FILE + 1).unwrap();
-    assert!(snapshot(&root, &temp.0, "large", None, &AtomicBool::new(false)).is_err());
+    assert!(snapshot(&root, &temp.0, "large", None, &AtomicBool::new(false), None).is_err());
     std::fs::write(temp.0.join("file"), [42]).unwrap();
-    let saved = snapshot(&root, &temp.0, "file", None, &AtomicBool::new(false)).unwrap();
+    let saved = snapshot(&root, &temp.0, "file", None, &AtomicBool::new(false), None).unwrap();
     std::fs::write(&saved.path, []).unwrap();
     assert!(read(&root, &saved.meta, 0).is_err());
     assert!(path(&root, "../file").is_err());
@@ -77,11 +96,11 @@ fn snapshot_reads_symlink_sources_but_never_symlink_storage_or_special_files() {
     let root = temp.0.join("snapshots");
     std::fs::write(temp.0.join("file"), [42]).unwrap();
     symlink(temp.0.join("file"), temp.0.join("link")).unwrap();
-    let saved = snapshot(&root, &temp.0, "link", Some("linked.dat"), &AtomicBool::new(false)).unwrap();
+    let saved = snapshot(&root, &temp.0, "link", Some("linked.dat"), &AtomicBool::new(false), None).unwrap();
     std::fs::remove_file(&saved.path).unwrap();
     symlink(temp.0.join("file"), &saved.path).unwrap();
     assert!(read(&root, &saved.meta, 0).is_err());
-    assert!(snapshot(&root, &temp.0, "/dev/null", Some("device"), &AtomicBool::new(false)).is_err());
+    assert!(snapshot(&root, &temp.0, "/dev/null", Some("device"), &AtomicBool::new(false), None).is_err());
 }
 
 #[test]
@@ -119,7 +138,7 @@ fn snapshots_stamp_plays_in_chat_for_small_sounds_only() {
         [("note.M4A", true), ("clip.mp3", true), ("a.wav", true), ("b.aac", true), ("report.pdf", false)]
     {
         std::fs::write(temp.0.join(name), [1, 2, 3]).unwrap();
-        let saved = snapshot(&root, &temp.0, name, None, &AtomicBool::new(false)).unwrap();
+        let saved = snapshot(&root, &temp.0, name, None, &AtomicBool::new(false), None).unwrap();
         assert_eq!(saved.meta.plays_in_chat, plays, "{name}");
         assert_eq!(serde_json::to_value(&saved.meta).unwrap()["playsInChat"], plays);
     }

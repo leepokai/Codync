@@ -130,10 +130,11 @@ onFlowComplete:
 - takeScreenshot: usage-guard-agent-messaging
 - tapOn: "Allow the agent's own session messaging.*"
 - tapOn: "Allow the agent's own session messaging.*"
+# On GitHub's Mac one swipe and the look after it take 11-14 s, so 20 s ended with the title on screen (2026-12-25).
 - scrollUntilVisible:
     element: "Work without you"
     direction: UP
-    timeout: 20000
+    timeout: 60000
 - scrollUntilVisible:
     element: "Details"
     direction: UP

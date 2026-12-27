@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -45,6 +44,7 @@ import com.codync.android.core.ScreenCapability
 import com.codync.android.core.ScreenState
 import com.codync.android.core.CapabilityLine
 import com.codync.android.core.capabilityLine
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -116,11 +116,11 @@ import com.kyant.shapes.RoundedRectangle
         accounts.store(recoloring)?.setColor(it)
     }
     val forgetting = confirmForget
-    ConfirmationDialog(tr("Remove {name}?").replace("{name}", forgetting?.computer?.name ?: "computer"), forgetting != null, { confirmForget = null },
+    ConfirmationDialog(fill(tr("Remove {name}?"), "name" to forgetting?.computer?.name.orEmpty()), forgetting != null, { confirmForget = null },
         "Its bots and conversations stay on that computer. You can pair again any time.") {
         listOfNotNull(forgetting?.let { target -> DialogAction("Remove", destructive = true) { accounts.removeComputer(target.computer.id) } })
     }
-    ConfirmationDialog("Revoke this phone's access to ${confirmRevoke?.name ?: "the computer"}?", confirmRevoke != null, { confirmRevoke = null },
+    ConfirmationDialog(fill(tr("Revoke this phone's access to {name}?"), "name" to confirmRevoke?.name.orEmpty()), confirmRevoke != null, { confirmRevoke = null },
         "You can ask for access again; the computer will show a new code to confirm.") {
         listOfNotNull(confirmRevoke?.let { target -> DialogAction("Revoke", destructive = true) { accounts.revokeAccess(target.computerId) } })
     }
@@ -179,15 +179,21 @@ private fun CardRows.capabilityRows(screen: ScreenState, open: () -> Unit) {
 /** The width of a row's icon, which the words under its title start beside. */
 private val ROW_ICON = 26.dp
 
+/** A row of the computer's card: its icon, what it is, then what it says now and, where a tap opens something, a [chevron]. */
+@Composable private fun IconValueRow(icon: String, title: String, value: String?, chevron: String?) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Box(Modifier.width(ROW_ICON), contentAlignment = Alignment.Center) { Symbol(icon, size = 20.dp, tint = Palette.text) }
+        WordsRow(Modifier.weight(1f), words = { Text(tr(title), style = Type.body, color = Palette.text) }) {
+            if (value != null) Text(tr(value), Modifier.weight(1f, fill = false), style = Type.body, color = Palette.secondary)
+            if (chevron != null) Symbol(chevron, size = 13.dp, tint = Palette.tertiary)
+        }
+    }
+}
+
 /** One thing the computer can do, how it is, and under them why it isn't ready (iOS `CapabilityRow`). */
 @Composable private fun CapabilityRow(title: String, icon: String, line: CapabilityLine?, modifier: Modifier = Modifier, chevron: Boolean = false) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-            Box(Modifier.width(ROW_ICON), contentAlignment = Alignment.Center) { Symbol(icon, size = 20.dp, tint = Palette.text) }
-            Text(tr(title), Modifier.weight(1f), style = Type.body, color = Palette.text)
-            if (line != null) Text(tr(line.value), style = Type.body, color = Palette.secondary, maxLines = 1)
-            if (chevron) Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
-        }
+        IconValueRow(icon, title, line?.value, "chevron.right".takeIf { chevron })
         line?.why?.let { Text(it, Modifier.padding(start = ROW_ICON + Space.s12), style = Type.footnote, color = Palette.secondary) }
     }
 }
@@ -200,7 +206,7 @@ private val ROW_ICON = 26.dp
             Text(tr("Workflows"), Modifier.weight(1f), style = Type.body, color = Palette.text)
             if (online) Symbol("chevron.right", size = 14.dp, tint = Palette.tertiary)
         }
-        if (!online) Text(computerStatusText(state, stale = false), style = Type.footnote, color = Palette.secondary)
+        if (!online) Text(tr(computerStatusText(state, stale = false, appFormat()::day)), style = Type.footnote, color = Palette.secondary)
     }
 }
 
@@ -212,8 +218,8 @@ private val ROW_ICON = 26.dp
     val online = link is LinkState.Ready
     val detail = if (link is LinkState.Ready) {
         val count = state.bots.count { !it.deleted && it.kind != "group" }
-        "$count bot${if (count == 1) "" else "s"} · ${routeLabel(link.route, computer.cloud)}"
-    } else computerStatusText(state, stale)
+        fill(tr(if (count == 1) "1 bot" else "{count} bots"), "count" to "$count") + " · " + tr(routeLabel(link.route, computer.cloud))
+    } else tr(computerStatusText(state, stale, appFormat()::day))
     Column(Modifier.fillMaxWidth().contextActions(items = {
         listOfNotNull(
             MenuItem("Color", icon = "paintpalette", action = actions.color),
@@ -230,7 +236,7 @@ private val ROW_ICON = 26.dp
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
             ComputerBadge(state.hello?.text("device"), 32.dp, computer.color)
             Text(state.hello?.text("name") ?: computer.name, Modifier.weight(1f), style = Type.body.semibold, color = Palette.text)
-            if (inAccount) Symbol("person.crop.circle.badge.checkmark", size = 20.dp, tint = Palette.tertiary, contentDescription = "In your account")
+            if (inAccount) Symbol("person.crop.circle.badge.checkmark", size = 20.dp, tint = Palette.tertiary, contentDescription = tr("In your account"))
         }
         if (cloud != null) Text(cloud.runsOn(), style = Type.footnote, color = Palette.secondary)
         val unreachable = state.unreachable
@@ -239,7 +245,7 @@ private val ROW_ICON = 26.dp
             cloud?.failed == true -> Palette.danger
             else -> Palette.warning
         }
-        Text(tr(detail), style = Type.footnote, color = ink)
+        Text(detail, style = Type.footnote, color = ink)
         if (unreachable && actions.ask != null) {
             SecondaryButton(if (code != null) "Show code" else "Ask for access", action = actions.ask)
         }
@@ -307,14 +313,7 @@ private const val NETWORK_ICON = "codync.network"
     val current = choices.first { it.first == days }.second
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
         DropdownMenu({ choices.map { (value, title) -> MenuItem(title, selected = value == days) { choose(value) } } }, Modifier.fillMaxWidth(),
-            label = "Delete old threads") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-                Box(Modifier.width(ROW_ICON), contentAlignment = Alignment.Center) { Symbol("clock.arrow.circlepath", size = 20.dp, tint = Palette.text) }
-                Text(tr("Delete old threads"), Modifier.weight(1f), style = Type.body, color = Palette.text)
-                Text(tr(current), style = Type.body, color = Palette.secondary, maxLines = 1)
-                Symbol("chevron.down", size = 13.dp, tint = Palette.tertiary)
-            }
-        }
+            label = "Delete old threads") { IconValueRow("clock.arrow.circlepath", "Delete old threads", current, "chevron.down") }
         Text(tr("Counts from when a thread last finished. Its chat and its own folder are deleted with it."), Modifier.padding(start = ROW_ICON + Space.s12),
             style = Type.footnote, color = Palette.secondary)
     }
@@ -333,14 +332,8 @@ private const val NETWORK_ICON = "codync.network"
     }
 }
 
-@Composable private fun ConnectionRowContent(route: ConnectionRoute, cloud: String?, chevron: Boolean) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-        Box(Modifier.width(ROW_ICON), contentAlignment = Alignment.Center) { Symbol(route.icon, size = 20.dp, tint = Palette.text) }
-        Text(tr("Connection"), Modifier.weight(1f), style = Type.body, color = Palette.text)
-        Text(tr(routeShortTitle(route, cloud)), style = Type.body, color = Palette.secondary, maxLines = 1)
-        if (chevron) Symbol("chevron.down", size = 13.dp, tint = Palette.tertiary)
-    }
-}
+@Composable private fun ConnectionRowContent(route: ConnectionRoute, cloud: String?, chevron: Boolean) =
+    IconValueRow(route.icon, "Connection", routeShortTitle(route, cloud), "chevron.down".takeIf { chevron })
 
 /**
  * A computer in the account that this phone can't use yet; [asking] while this phone's request is on its way to it.
@@ -355,35 +348,35 @@ private const val NETWORK_ICON = "codync.network"
         cloud != null && asking -> tr("Connecting to {name}…").replace("{name}", computer.name)
         code != null -> "Waiting for your OK on the computer · $code"
         computer.isGranted && revoke != null -> "Approved for an earlier install of Codync. Revoke it, then ask again."
-        computer.access == "pending" -> "$online · A request is waiting"
+        computer.access == "pending" -> "${tr(online)} · ${tr("A request is waiting")}"
         cloud != null -> tr(online)
-        else -> "$online · In your account"
+        else -> "${tr(online)} · ${tr("In your account")}"
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.graphicsLayer { alpha = 0.5f }) { ComputerBadge(computer.device, 40.dp) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        WordsRow(Modifier.weight(1f), words = {
             Text(computer.name, style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (cloud != null) Text(cloud.runsOn(), style = Type.footnote, color = Palette.secondary)
-            Text(tr(detail), style = Type.subheadline, color = if (cloud?.failed == true) Palette.danger else Palette.secondary,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        when {
-            cloud != null && asking -> Spinner()
-            code != null -> SecondaryButton("Code", action = ask)
-            computer.isGranted && revoke != null -> SecondaryButton("Revoke", action = revoke)
-            else -> SecondaryButton("Ask for access", enabled = !asking, action = ask)
+            Text(tr(detail), style = Type.subheadline, color = if (cloud?.failed == true) Palette.danger else Palette.secondary)
+        }) {
+            when {
+                cloud != null && asking -> Spinner()
+                code != null -> SecondaryButton("Code", action = ask)
+                computer.isGranted && revoke != null -> SecondaryButton("Revoke", action = revoke)
+                else -> SecondaryButton("Ask for access", enabled = !asking, action = ask)
+            }
         }
     }
 }
 
 /** An older account identity stays visible; only account management can remove it. */
 @Composable private fun OlderCopyRow(computer: CloudComputer) {
-    val seen = computer.lastSeenAt?.let { " · last seen ${RelativeTime.day(it)}" }.orEmpty()
+    val seen = computer.lastSeenAt?.let { fill(tr("Older copy of this computer · last seen {when}"), "when" to appFormat().day(it)) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         Box(Modifier.graphicsLayer { alpha = 0.35f }) { ComputerBadge(computer.device, 40.dp) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(computer.name, style = Type.body.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Older copy of this computer$seen", style = Type.subheadline, color = Palette.tertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(seen ?: tr("Older copy of this computer"), style = Type.subheadline, color = Palette.tertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -403,17 +396,19 @@ private const val NETWORK_ICON = "codync.network"
     visible.targetState = isPresented
     if (!visible.currentState && !visible.targetState) return
     BackHandler(isPresented, close)
+    val title = tr("Color")
     Overlay {
         AnimatedVisibility(visible, enter = fadeIn(Motion.layout()), exit = fadeOut(Motion.fade())) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 ModalDim(Palette.scrim, close)
                 Column(Modifier.graphicsLayer { shadowElevation = 24f; shape = RoundedRectangle(Radius.xl); clip = true }.background(Palette.bubbleAgent)
-                    .keepsTaps().semantics { paneTitle = "Color" }.padding(Space.s14),
+                    .keepsTaps().semantics { paneTitle = title }.padding(Space.s14),
                     verticalArrangement = Arrangement.spacedBy(Space.s10)) {
                     for (swatches in AvatarPalette.colors.entries.chunked(6)) Row(horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
                         for ((id, hex) in swatches) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                            val name = tr(id.replaceFirstChar(Char::uppercase))
                             Box(Modifier.size(32.dp).clip(Capsule()).background(Color(hex)).clickable(role = Role.RadioButton) { close(); pick(id) }
-                                .semantics { contentDescription = id.replaceFirstChar(Char::uppercase); this.selected = id == selected },
+                                .semantics { contentDescription = name; this.selected = id == selected },
                                 contentAlignment = Alignment.Center) {
                                 if (id == selected) Symbol("checkmark", size = 13.dp, tint = Palette.white)
                             }

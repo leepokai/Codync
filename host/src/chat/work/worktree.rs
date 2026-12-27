@@ -1067,6 +1067,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(repo);
     }
 
+    /// Both checkouts are what a commit and the thread's bot made them, so neither is read or written through a link.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_new_worktree_gets_a_link_as_a_link_and_nothing_lands_outside_it() {
+        use crate::chat::work::fill;
+        use std::os::unix::fs::symlink;
+        let Some(repo) = repo().await else { return };
+        let outside = std::env::temp_dir().join(format!("codync-outside-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&outside).expect("a folder");
+        std::fs::write(outside.join("shared.env"), "KEY=1").expect("a file");
+        std::fs::write(repo.join(".gitignore"), ".env\nsecret/*\nout/*\n").expect("a file");
+        // Committed as a link out of the repository, a folder in the main checkout since.
+        symlink(&outside, repo.join("out")).expect("linked");
+        let commit = ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "ignores"];
+        for args in [&["add", "."][..], &commit] {
+            crate::git::run(&repo, args, LIMIT).await.expect("git");
+        }
+        std::fs::remove_file(repo.join("out")).expect("unlinked");
+        for dir in ["out", "secret"] {
+            std::fs::create_dir_all(repo.join(dir)).expect("a folder");
+            std::fs::write(repo.join(dir).join("key"), "k").expect("a file");
+        }
+        symlink(outside.join("shared.env"), repo.join(".env")).expect("linked");
+        symlink("key", repo.join("secret/same")).expect("linked");
+        symlink(&outside, repo.join("secret/far")).expect("linked");
+
+        let made = create(&repo.to_string_lossy(), BOT, &task(), "Fill").await.expect("a worktree");
+        let new = Path::new(&made.path);
+        // A folder on the way that became a link since `included` looked.
+        symlink(&outside, repo.join("away")).expect("linked");
+        let copies = [".env", "secret", "out/key", "away/shared.env"].map(PathBuf::from);
+        let failed = fill::place(&repo, new, &copies, &[], &repo.join(".git/info/exclude"));
+        assert_eq!(failed.len(), 2, "only what would leave either checkout: {failed:?}");
+        assert!(!outside.join("key").exists() && !new.join("away/shared.env").exists());
+        let link = |path: &str| std::fs::read_link(new.join(path)).expect("still a link");
+        assert_eq!(link(".env"), outside.join("shared.env"));
+        assert_eq!(std::fs::read_to_string(new.join(".env")).expect("through the link"), "KEY=1");
+        assert_eq!(link("secret/same"), PathBuf::from("key"), "one within what is copied stays in the copy");
+        assert_eq!(link("secret/far"), outside);
+        assert_eq!(std::fs::read_to_string(new.join("secret/key")).expect("copied"), "k");
+        let _ = (std::fs::remove_dir_all(repo), std::fs::remove_dir_all(outside));
+    }
+
     #[tokio::test]
     async fn a_new_worktree_gets_the_ignored_files_listed_and_links_to_shared_folders_and_still_goes_untouched() {
         use crate::chat::work::fill;
@@ -1171,7 +1214,7 @@ mod tests {
     }
 
     impl Finished {
-        /// A message to its thread reopens the task (`intent: "resume"`).
+        /// A message to its thread reopens the task (`thread::send`).
         fn reopen(&mut self) {
             super::super::tasks::change(&self.hub, &self.owner.id, |all| {
                 super::super::thread::reopen(&self.hub, &self.owner, &mut all[0], &mut self.thread)

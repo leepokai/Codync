@@ -7,10 +7,14 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { changedFiles } from './after-code-change/plan.mjs'
 import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
+import { interfaceText } from './interface-text.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
+import { phoneTextFit } from './phone-text-fit.mjs'
+import { GUIDE as SIZE_GUIDE, prSize, sizeNote } from './pr-size.mjs'
 import { GUIDE as MANUAL_GUIDE, manualBehind, manualMap } from './user-docs.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
@@ -50,6 +54,12 @@ export const CHECKS = [
     message: `These docs pages say something else now, and none of the manual pages (codync.dev/docs) that tell users about it changed. Read the whole manual page named against everything this pull request changes, not only the sentence that differs: what a user sees, does or runs into differently goes there, in the same pull request. Nothing to change there (it says so already, it is internal, a typo)? Write that on a line of its own under *Notes* in the pull request's description: \`Manual: N/A: <what changed, and why users needn't read about it>\`. Saving the description runs this check again (${MANUAL_GUIDE}#the-check).`,
   },
   {
+    name: 'pr-size',
+    described: true,
+    run: (src) => prSize(src),
+    message: `This pull request changes more code than one review can hold. Split it into a chain of parts that each work, are tested and merge alone, in the order they depend on each other: the groundwork first (types, storage, a refactor that changes nothing users see), then the behavior, then each client; keep a half-built feature out of reach until its last part. Every part gets built; a part that waits for the one before it opens into that one's branch, so its diff shows only its own changes. How: ${SIZE_GUIDE}. Only when no part of it could merge alone, write why on a line of its own under *Notes* in the description: \`Size: N/A: <why it can't be split>\`. Saving the description runs this check again. Tests, docs, generated files and translations don't count.`,
+  },
+  {
     name: 'tracing-error-format',
     // `error = %e`, `err = ?e`, and the shorthand `%error` / `?e` as a macro argument.
     pattern: String.raw`(^|[^A-Za-z_])(error|err|e) = (%|\?[A-Za-z_])|[(,]\s*[%?](e|err|error)\s*[,)]`,
@@ -57,10 +67,27 @@ export const CHECKS = [
     message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (host/AGENTS.md, Rust; docs/guides/logging.md).',
   },
   {
+    name: 'prompt-as-argument',
+    // The flags that take a prompt itself; their file forms (`…-prompt-file`) are the fix.
+    pattern: '"--(append-)?(subagent-)?system-prompt(=|")',
+    paths: ['host/*.rs'],
+    message: 'Give Claude Code a prompt in a file (`launch::files`, `--append-system-prompt-file`), never as an argument: Windows starts no `.cmd` with a line break in one and no command line past 32,767 characters (docs/architecture/native-adapters.md#launch-files).',
+  },
+  {
     name: 'screen-linux-crates-stand-alone',
     pattern: '^[^#]*workspace[[:space:]]*=[[:space:]]*true',
     paths: ['host/crates/computer/Cargo.toml', 'host/crates/screen-protocol/Cargo.toml'],
     message: 'Write it out in this manifest: apps/screen-linux builds on this crate, and Dependabot reads it there without the workspace above, so one inherited setting stops every update of apps/screen-linux (docs/guides/dependency-updates.md).',
+  },
+  {
+    name: 'agent-outside-fallback',
+    // `start_agent(`, not `restart_agent(`.
+    pattern: String.raw`(^|[^A-Za-z_])start_agent\(|Acp::spawn(_shimmed)?\(`,
+    // Where the two ways down the chain start their agents, the start itself, the sign-in and model checks (an
+    // exception the page below names), and tests that start a fake agent on its own.
+    paths: ['host/src/*.rs', ':(exclude)host/src/agent/bot/session.rs', ':(exclude)host/src/chat/oneshot.rs', ':(exclude)host/src/agent/bot/launch.rs',
+      ':(exclude)host/src/agent/auth/agent.rs', ':(exclude)host/src/agent/auth/proxied.rs', ':(exclude)host/src/agent/bot/mod.rs', ':(exclude)host/src/agent/bot/updates.rs'],
+    message: 'Run the agent on the bot\'s fallback chain, never by starting it here: a turn of a bot, a thread or a side session through its actor (`Cmd`), a one-shot job through `chat::oneshot::one_shot` with `fallback::jobs::Jobs`. A new exception needs a reason on docs/features/agent-fallback/every-place.md.',
   },
   {
     name: 'maestro-transient-text',
@@ -147,6 +174,21 @@ export const CHECKS = [
     name: 'design-values',
     run: (src) => phoneDesignValues(src),
     message: "In the phones' views a padding, margin or gap is a step of `Space`, a corner one of `Radius`, a text's size a text style and a color a token of `Palette`; `node tools/phone-design-values.mjs --fix` writes a number that a token holds as that token. Something only drawn, or a size the system sets, says so with `// design-value-ok: <reason>` on its line or the line above (docs/design/visual-language.md#what-is-checked).",
+  },
+  {
+    name: 'text-fit',
+    run: (src) => phoneTextFit(src),
+    message: 'A text on the phones never lies over its neighbours or out of its box: one line that ends in "…" for what someone named, wrapping for what the app says. What is wider than its place on purpose, as code that scrolls sideways, says so with `// text-fit-ok: <reason>` on its line or the line above (docs/design/visual-language/text-that-fits.md).',
+  },
+  {
+    name: 'interface-text',
+    run: (src) => interfaceText(src),
+    message: "Every text a person sees or hears in the phone apps and the terminal goes through the translator, as a phrase of the ten catalogs in `CodyncKit/Resources/Languages/`: `tr(\"…\")` on Android (`translator()(\"…\")` where nothing is composed) and in the terminal (`keys(\"↵ open · esc close\")` for a line of keys), `L10n.tr(\"…\")` on iPhone, and what is filled in after that (`fill(tr(\"… {host}\"), \"host\" to name)`, `L10n.fill(L10n.tr(\"… {host}\"), [\"host\": name])`, `fill(&tr(\"… {host}\"), &[(\"host\", name)])`), but a reason or an error of the computer's before it (`tr(fill(\"… {reason}\", \"reason\" to why))`). What the host, a screen helper or the cloud says to a person is a phrase too, line by line; an error only whoever works on the code reads starts in lower case and has no period. A new phrase goes in all ten. A name, a command, sample data or what only an agent reads says so with `// interface-text-ok: <reason>` on its line or the line above, in the host above its function, list or statement too (docs/guides/localization.md#what-is-checked).",
+  },
+  {
+    name: 'app-format',
+    run: (src) => systemFormats(src),
+    message: "What the system writes (a date, a time, a number, a size) follows the app's language, which can be another one than the computer's or the phone's: write it with `AppFormat` (CodyncKit `AppFormat.swift`, Android `design/AppFormat.kt`), the desktop's `appFormat` (`shared/app-format.ts`) or the terminal's `view::time`, or give the call a `locale` that comes from there (Android's `ofLocalizedTime` doesn't know the phone's 24-hour setting either: `AppFormat.time`). Text that is read, or the same in every language, says so with `// app-format-ok: <reason>` on its line or the line above (docs/guides/localization.md#dates-times-and-numbers).",
   },
   {
     name: 'prompt-format',
@@ -416,6 +458,29 @@ const unexcused = (src, pattern, paths, excuse) => {
 /** A sleep line in the e2e code with no `sleep-ok:` reason. */
 const fixedSleep = (src) => unexcused(src, FIXED_SLEEP, E2E_PATHS, 'sleep-ok:')
 
+/**
+ * The calls that have the system write a date, a time, a number or a size, by client. Left to itself it uses the
+ * computer's or the phone's language, so each names a locale on its line, unless what it writes reads the `same` everywhere.
+ * A `never` one misses a setting of the device's even so.
+ */
+const SYSTEM_FORMATS = [
+  { paths: ['apps/*.swift', ':(exclude)*Tests/*'], same: /\.time\(pattern:|\.iso8601/,
+    calls: String.raw`\.formatted\(|(ByteCount|Date|Number|DateComponents|DateInterval|RelativeDateTime|Measurement|List|PersonNameComponents)Formatter\(` },
+  // `java.time` doesn't know whether the phone is set to 12 or 24 hours; `java.text` does.
+  { paths: ['apps/android/*.kt', ':(exclude)*/src/test/*', ':(exclude)*/src/androidTest/*'], never: /\.ofLocalized(Date)?Time\(/,
+    calls: String.raw`DateTimeFormatter\.of|DateFormat\.get|SimpleDateFormat\(|DateFormatSymbols(\(|\.get)|DateUtils\.|(Measure|Number|DecimalFormatSymbols|CompactDecimal)Format\.get|RelativeDateTimeFormatter\.get|format(Short)?FileSize` },
+  { paths: ['apps/desktop/src/*.ts', 'apps/desktop/src/*.tsx', ':(exclude)*.test.ts'], same: /resolvedOptions\(/,
+    calls: String.raw`\.toLocale(Date|Time)?String\(|Intl\.(DateTimeFormat|NumberFormat|RelativeTimeFormat|DurationFormat|ListFormat)\(` },
+  // chrono's names of days and months, and its forms by locale; its digits read the same everywhere.
+  { paths: ['host/src/tui/*.rs'], calls: String.raw`\.format\("[^"]*%[-_0^#]?[aAbBhcxXrpP]` },
+]
+/** A name for a locale: a literal one (`Locale.US`, `'en-US'`) is another language than the app's too. */
+const A_LOCALE = /\b(locale|[a-z]\w*Locale)\b/
+const systemFormats = (src) => SYSTEM_FORMATS.flatMap(({ paths, calls, same, never }) => unexcused(src, calls, paths, 'app-format-ok:').filter((line) => {
+  const text = line.replace(/^.+?:\d+:/, '')
+  return never?.test(text) || (!A_LOCALE.test(text) && !same?.test(text))
+}))
+
 /** Where agents are told how to wait: the workflows, the skills and the guides. */
 const WAIT_RULE_PATHS = ['.claude/workflows', '.agents/skills', 'docs/guides']
 /** Ways of waiting for CI that wake the model for nothing: watching commands, a long sleep, the gate's old `--wait`. */
@@ -519,8 +584,9 @@ const agentFileSizes = (src) =>
   })
 
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. `base` is
- * the commit the change starts from, for the checks that compare with it, `description` its pull request's. */
-const source = (cwd, staged, base, description) => {
+ * the commit the change starts from, for the checks that compare with it, `description` its pull request's and `branch` the
+ * branch that comes from. */
+const source = (cwd, staged, base, description, branch) => {
   const git = (args, { emptyOnNoMatch = false, env } = {}) => {
     try {
       return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20, env: env && { ...process.env, ...env } })
@@ -578,14 +644,18 @@ const source = (cwd, staged, base, description) => {
     tree,
     /** The text of the pull request's description, in CI. */
     description,
+    /** The branch of the pull request, in CI. */
+    branch,
     /** What the change is compared with: the files that differ (deleted ones too), the path a file had at `base` before it
-     * moved, whether it differs now, its text there when it does, and any text there; `undefined` for one it lacks. */
+     * moved, whether it differs now, its text there when it does, and any text there; `undefined` for one it lacks.
+     * `lines`: each changed file with how many of its lines did. */
     base: base && {
       paths: () => [...differing().keys()],
       pathOf: (file) => differing().get(file) ?? file,
       changed: (file) => differing().has(file),
       before: (file) => (differing().has(file) ? atBase(differing().get(file)) : undefined),
       read: (file) => atBase(file),
+      lines: () => changedFiles(cwd, base),
     },
     /**
      * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern
@@ -607,6 +677,19 @@ const source = (cwd, staged, base, description) => {
       if (!texts.has(file)) texts.set(file, staged ? git(['show', `:${file}`]) : readFileSync(join(cwd, file), 'utf8'))
       return texts.get(file)
     },
+    /** Many files as `[{ file, text }]`, for a rule that reads a whole app: one git for all of them when staged. */
+    readAll(files) {
+      const left = staged ? files.filter((file) => !texts.has(file)) : []
+      let out = left.length && execFileSync('git', ['cat-file', '--batch'], { cwd, input: left.map((file) => `:${file}\n`).join(''), maxBuffer: 256 << 20 })
+      for (const file of left) {
+        // `<object> blob <size>`, the text and a line break.
+        const from = out.indexOf('\n') + 1
+        const to = from + Number(out.toString('latin1', 0, from).split(' ')[2])
+        texts.set(file, out.toString('utf8', from, to))
+        out = out.subarray(to + 1)
+      }
+      return files.map((file) => ({ file, text: this.read(file) }))
+    },
     /** A file's size in bytes, from the index when staged. */
     size: (file) => (staged ? Number(git(['cat-file', '-s', `:${file}`])) : lstatSync(join(cwd, file)).size),
     /** The staged diff of `paths`, without context. */
@@ -615,8 +698,8 @@ const source = (cwd, staged, base, description) => {
 }
 
 /** Every finding as `[check, lines]`, for the checks that apply (`only`: the one of that name). */
-export const lint = (cwd, { staged = false, base, only, description } = {}) => {
-  const src = source(cwd, staged, base, description)
+export const lint = (cwd, { staged = false, base, only, description, branch } = {}) => {
+  const src = source(cwd, staged, base, description, branch)
   return CHECKS.filter((check) => (staged ? !check.described : !check.staged) && (!only || check.name === only)).flatMap((check) => {
     const found = check.run ? check.run(src) : src.grep(check.pattern, check.paths)
     return found.length ? [[check, found]] : []
@@ -624,13 +707,14 @@ export const lint = (cwd, { staged = false, base, only, description } = {}) => {
 }
 
 /**
- * The commit a change into `dev` starts from. In CI the first parent of the pull request's merge commit; here where the
- * branch left `origin/dev`, and in a merge of `dev` the commit merged in. None for a release into `main`, a push, or a
- * clone without `origin/dev` or too shallow to hold where the two met: nothing to compare with there.
+ * The commit a change into `dev`, or into the part before it in a chain, starts from. In CI the first parent of the pull
+ * request's merge commit; here where the branch left `origin/dev`, and in a merge of `dev` the commit merged in. None for
+ * a release into `main`, a push, or a clone without `origin/dev` or too shallow to hold where the two met: nothing to
+ * compare with there.
  */
 export const changeBase = (cwd, { staged = false, env = process.env } = {}) => {
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  if (env.GITHUB_ACTIONS) return env.GITHUB_BASE_REF === 'dev' ? git('rev-parse', '--verify', 'HEAD^1') : undefined
+  if (env.GITHUB_ACTIONS) return env.GITHUB_BASE_REF && env.GITHUB_BASE_REF !== 'main' ? git('rev-parse', '--verify', 'HEAD^1') : undefined
   const found = (...args) => {
     try {
       return git(...args)
@@ -652,7 +736,10 @@ export const holds = (check, env = process.env) => !check.described || Boolean(e
 const main = () => {
   const staged = process.argv.includes('--staged')
   const cwd = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
-  const findings = lint(cwd, { staged, base: changeBase(cwd, { staged }), description: process.env.PR_BODY })
+  const base = changeBase(cwd, { staged })
+  const findings = lint(cwd, { staged, base, description: process.env.PR_BODY, branch: process.env.GITHUB_HEAD_REF })
+  const note = staged && base && sizeNote(changedFiles(cwd, base))
+  if (note) console.error(note)
   for (const [check, found] of findings) {
     console.error(`${check.name}${holds(check) ? '' : ' (its pull request will be asked)'}: ${check.message}`)
     for (const line of found) console.error(`  ${line}`)

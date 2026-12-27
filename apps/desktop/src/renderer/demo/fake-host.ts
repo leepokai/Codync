@@ -2,7 +2,7 @@ import { AUTO_MODE } from '@shared/agent-mode'
 import { defaultLimits } from '@shared/limits'
 import type { CallError } from '@shared/ipc'
 import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft, type SandboxChange } from '@shared/models'
-import { MAX_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
+import { isLive, MAX_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
 import * as story from './story'
 import * as catalog from './catalog'
 import { DemoMcpClients } from './mcp-clients'
@@ -30,6 +30,8 @@ export class FakeHost {
   private entries: Entry[] = []
   /** The threads' transcripts, each entry under its thread's id. */
   private threadEntries: Entry[] = []
+  /** What each seeded task was given (`taskWords`), by task id. */
+  private words = new Map<string, object>()
   /** The seeded plan threads' plans, by task id. */
   private plans = new Map<string, { title: string; text: string; savedAt: number }>()
   private listeners = new Set<(line: string) => void>()
@@ -75,10 +77,17 @@ export class FakeHost {
       const [task] = normalizeWork([{
         id: `task-${t.id}`, title: t.title, status: t.status, thread: t.id, createdAt: startedAt, startedAt, endedAt: t.ran ? startedAt + t.ran * 60_000 : null,
         result: t.result ?? '', talk: t.origin === 'user' || Boolean(t.routine), source: t.routine ? { kind: 'routine', id: t.routine } : null, origin: t.origin, dot: t.dot ?? null,
+        ...(t.later ? { later: t.later.length } : {}),
         ...(t.plan ? { kind: 'plan', hold: 'sandbox', seat: false, planDoc: { version: 1, title: t.plan.title, savedAt: startedAt + 60_000 }, ...(t.status === 'done' ? { planOpen: true } : {}) } : {}),
         ...t.row,
       }])
-      if (task) bot.work = [...bot.work, task]
+      // Its one turn, or what that left in the background, runs since the task began.
+      if (task) bot.work = [...bot.work, isLive(task) ? { ...task, activeSince: startedAt } : task]
+      const [first] = t.said
+      this.words.set(`task-${t.id}`, {
+        title: t.title, by: t.routine ? 'routine' : t.origin, name: null, at: startedAt, brief: first && 'text' in first && first.kind === 'user' ? first.text : t.title,
+        later: (t.later ?? []).map(({ by, after, text }) => ({ by, name: null, at: startedAt + after * 60_000, text })),
+      })
       if (t.plan) this.plans.set(`task-${t.id}`, { ...t.plan, savedAt: startedAt + 60_000 })
       t.said.forEach(({ kind, ...line }, at) => {
         const time = startedAt + at * 60_000
@@ -173,6 +182,7 @@ export class FakeHost {
     if (!last) return
     const text = last.data.text ?? ''
     b.lastAt = last.createdAt
+    b.lastMine = last.kind === 'user'
     b.lastMessage = last.kind === 'user' ? `You: ${text}` : b.kind === 'group' ? `${this.bots.get(last.data.author ?? '')?.name ?? 'A bot'}: ${text}` : text
   }
 
@@ -355,6 +365,11 @@ export class FakeHost {
         for (const bot of this.bots.values()) if (bot.lead !== (bot.id === lead)) this.emitBot(Object.assign(bot, { lead: bot.id === lead }))
         return {}
       }
+      case 'removeLead': {
+        const bot = this.bots.get(str('botId'))
+        if (bot?.lead) this.emitBot(Object.assign(bot, { lead: false }))
+        return {}
+      }
       case 'setProjectSettings': {
         const bot = this.bots.get(str('botId'))
         const settings = bot?.projectSettings
@@ -442,6 +457,8 @@ export class FakeHost {
         if (!plan) throw fail('no plan saved yet')
         return { version: 1, ...plan, versions: [{ version: 1, title: plan.title, savedAt: plan.savedAt }] }
       }
+      case 'taskWords':
+        return this.words.get(str('taskId')) ?? { title: '', by: 'bot', name: null, at: null, brief: '', later: [] }
       case 'screenStatus':
         return story.screenStatus
       case 'agentMcp':

@@ -34,6 +34,19 @@ import Testing
     #expect(pressed.answerWaits == nil)
 }
 
+@Test func aCardOfTheComputersOwnReadsInTheAppsLanguageAndABotsAsItWroteIt() throws {
+    let decode = { (json: String) in try JSONDecoder().decode(EntryData.self, from: Data(json.utf8)) }
+    let tr = { (words: String) in "<\(words)>" }
+    let plan = try decode(#"{"decision":true,"question":"Open a plan thread for “Login”?\n\nIt fails on Safari.","choices":["Open"],"ours":true}"#)
+    #expect(plan.decisionQuestion(tr) == "<Open a plan thread for “Login”?>\n\nIt fails on Safari.", "what follows the blank line is the bot's")
+    #expect(plan.decisionChoice("Open", tr) == "<Open>")
+    let bots = try decode(#"{"decision":true,"question":"Open it?\n\nIt fails on Safari.","choices":["Open"]}"#)
+    #expect(bots.decisionQuestion(tr) == "Open it?\n\nIt fails on Safari.")
+    #expect(bots.decisionChoice("Open", tr) == "Open")
+    #expect(try decode(#"{"text":"Signed in to Codex.","ours":true}"#).sentText(tr) == "<Signed in to Codex.>")
+    #expect(try decode(#"{"text":"Signed in to Codex."}"#).sentText(tr) == "Signed in to Codex.", "what someone wrote stays")
+}
+
 /// Whatever the reason the computer gives, one this app doesn't know included: the card only says that the answer waits.
 @Test func aCardWhoseAnswerWaitsKeepsItsOutcome() throws {
     let waits = try JSONDecoder().decode(EntryData.self, from: Data(#"{"decision":true,"status":"answered","selected":"B","answerWaits":"later"}"#.utf8))

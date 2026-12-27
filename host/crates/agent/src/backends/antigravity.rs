@@ -8,10 +8,11 @@ use crate::registry::{self, Cmd};
 use crate::shell;
 use semver::Version;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -73,7 +74,7 @@ pub(crate) struct RegistrySignIn;
 impl std::fmt::Display for RegistrySignIn {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(
-            "this login was signed in through the Antigravity registry build, which `agy` can't read: sign it in again",
+            "This login was signed in through the Antigravity registry build, which `agy` can't read. Sign it in again.",
         )
     }
 }
@@ -82,10 +83,18 @@ impl std::error::Error for RegistrySignIn {}
 
 struct CliCache {
     generation: u64,
-    checked: Option<Result<Cli, Fallback>>,
+    checked: Option<Checked>,
+}
+
+/// A checked `agy`, and the paths it was looked for at: what stands there now decides, not what did then.
+struct Checked {
+    paths: Vec<PathBuf>,
+    found: Result<Cli, Fallback>,
 }
 
 static CHECKED_CLI: Mutex<CliCache> = Mutex::new(CliCache { generation: 0, checked: None });
+/// `agy` came, went or gave way to another since it was checked, and no launch has reported it ([`take_moved`]).
+static MOVED: AtomicBool = AtomicBool::new(false);
 type ObservedServer = (Server, Option<Fallback>);
 type ObservedServerMap = HashMap<Option<String>, ObservedServer>;
 static OBSERVED_SERVERS: LazyLock<Mutex<ObservedServerMap>> = LazyLock::new(Mutex::default);
@@ -129,17 +138,23 @@ fn clear_cache_in(cache: &Mutex<CliCache>) {
     guard.checked = None;
 }
 
+/// The check of the `agy` at `paths` kept in `cache`, or `probe`'s. Other paths than it was made for (an `agy` put ahead
+/// of it, or removed) make it void: the agent list shows the `agy` there is now, and that one must be what starts.
 /// A probe that started before a [`clear_cache`] (a new search path) doesn't fill the cache, nor does a version
 /// check that failed or timed out (a busy computer at login): the next launch checks again.
 fn probe_cached(
     cache: &Mutex<CliCache>,
     use_cache: bool,
+    paths: &[PathBuf],
     probe: impl FnOnce() -> Result<Cli, Fallback>,
 ) -> Result<Cli, Fallback> {
     let gen_before = {
         let guard = cache.locked();
-        if use_cache && let Some(found) = guard.checked.as_ref() {
-            return found.clone();
+        if use_cache && let Some(checked) = guard.checked.as_ref() {
+            if checked.paths == paths {
+                return checked.found.clone();
+            }
+            MOVED.store(true, Ordering::Relaxed);
         }
         guard.generation
     };
@@ -148,7 +163,7 @@ fn probe_cached(
     if use_cache && lasting {
         let mut guard = cache.locked();
         if guard.generation == gen_before {
-            guard.checked = Some(found.clone());
+            guard.checked = Some(Checked { paths: paths.to_vec(), found: found.clone() });
         }
     }
     found
@@ -163,7 +178,13 @@ pub struct Cli {
 
 /// Finds `agy` on the search path (or in `~/.local/bin`) and checks its version, or says why there is none to use.
 pub fn cli() -> Result<Cli, Fallback> {
-    probe_cached(&CHECKED_CLI, !super::search_path::is_test_override(), find_cli)
+    let paths = candidates();
+    probe_cached(&CHECKED_CLI, !super::search_path::is_test_override(), &paths, || find_cli(&paths))
+}
+
+/// Whether the `agy` checked last was found to have changed since the last call (`agent_server_started`'s `cli_moved`).
+pub fn take_moved() -> bool {
+    MOVED.swap(false, Ordering::Relaxed)
 }
 
 /// Where `agy` is installed, whatever its version: an older one still counts as Antigravity being set up, and
@@ -172,16 +193,18 @@ pub fn installed() -> Option<PathBuf> {
     super::search_path::which("agy").or_else(home_bin)
 }
 
-fn find_cli() -> Result<Cli, Fallback> {
-    let mut seen = HashSet::new();
-    let candidates = super::search_path::which("agy").into_iter().chain(home_bin());
+/// Every `agy` to try, best first: the search path's, then `~/.local/bin`'s.
+fn candidates() -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = super::search_path::which("agy").into_iter().chain(home_bin()).collect();
+    paths.dedup();
+    paths
+}
+
+fn find_cli(paths: &[PathBuf]) -> Result<Cli, Fallback> {
     let mut why = Fallback::NotInstalled;
-    for path in candidates {
-        if !seen.insert(path.clone()) || !is_executable(&path) {
-            continue;
-        }
-        match version(&path) {
-            Ok(version) if version >= MIN_VERSION => return Ok(Cli { path, version }),
+    for path in paths {
+        match version(path) {
+            Ok(version) if version >= MIN_VERSION => return Ok(Cli { path: path.clone(), version }),
             Ok(_) => why = Fallback::TooOld,
             Err(e) => why = e,
         }
@@ -612,14 +635,14 @@ mod tests {
         let found = Cli { path: PathBuf::from("/bin/agy"), version: MIN_VERSION };
         let mut calls = 0;
         assert_eq!(
-            probe_cached(&cache, true, || {
+            probe_cached(&cache, true, &[], || {
                 calls += 1;
                 Err(Fallback::NotInstalled)
             }),
             Err(Fallback::NotInstalled)
         );
         assert_eq!(
-            probe_cached(&cache, true, || {
+            probe_cached(&cache, true, &[], || {
                 calls += 1;
                 Ok(found.clone())
             }),
@@ -630,7 +653,7 @@ mod tests {
 
         clear_cache_in(&cache);
         assert_eq!(
-            probe_cached(&cache, true, || {
+            probe_cached(&cache, true, &[], || {
                 calls += 1;
                 Ok(found.clone())
             }),
@@ -640,12 +663,12 @@ mod tests {
 
         // A refresh while a probe is in flight bumps the generation, so the stale result is discarded.
         clear_cache_in(&cache);
-        let stale = probe_cached(&cache, true, || {
+        let stale = probe_cached(&cache, true, &[], || {
             clear_cache_in(&cache);
             Err(Fallback::TooOld)
         });
         assert_eq!(stale, Err(Fallback::TooOld));
-        let after_race = probe_cached(&cache, true, || {
+        let after_race = probe_cached(&cache, true, &[], || {
             calls += 1;
             Ok(found.clone())
         });
@@ -655,9 +678,21 @@ mod tests {
         // A failed or timed-out version check isn't kept: the next launch probes again.
         clear_cache_in(&cache);
         for failed in [Fallback::VersionCheckTimedOut, Fallback::VersionCheckFailed] {
-            assert_eq!(probe_cached(&cache, true, || Err(failed)), Err(failed));
+            assert_eq!(probe_cached(&cache, true, &[], || Err(failed)), Err(failed));
         }
-        assert_eq!(probe_cached(&cache, true, || Ok(found.clone())), Ok(found));
+        assert_eq!(probe_cached(&cache, true, &[], || Ok(found.clone())), Ok(found));
+    }
+
+    #[test]
+    fn a_checked_agy_gives_way_to_the_one_found_now() {
+        let cache = Mutex::new(CliCache { generation: 0, checked: None });
+        let at = |path: &str| Cli { path: PathBuf::from(path), version: MIN_VERSION };
+        let look = |path: &str| probe_cached(&cache, true, &[PathBuf::from(path)], || Ok(at(path)));
+        assert_eq!(look("/usr/bin/agy"), Ok(at("/usr/bin/agy")));
+        assert_eq!(look("/opt/first/agy"), Ok(at("/opt/first/agy")), "one put ahead of it");
+        let gone = probe_cached(&cache, true, &[], || Err(Fallback::NotInstalled));
+        assert_eq!(gone, Err(Fallback::NotInstalled), "removed: not the path it was at");
+        assert_eq!(look("/usr/bin/agy"), Ok(at("/usr/bin/agy")), "installed since");
     }
 
     #[test]

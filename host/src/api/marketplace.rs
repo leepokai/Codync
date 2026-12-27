@@ -15,20 +15,20 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
     Ok(ControlFlow::Break(match method {
         "credentialUpdateConnector" => {
             let id = str_arg(&b, "id")?;
-            let fields = b["fields"].as_object().ok_or_else(|| anyhow!("Credential fields are required"))?;
+            let fields = b["fields"].as_object().ok_or_else(|| anyhow!("credential fields are required"))?;
             let rotated = market::update_connectors(&hub.store, |all| {
-                let c = all.iter_mut().find(|c| c.id == id).ok_or_else(|| anyhow!("Unknown connector"))?;
+                let c = all.iter_mut().find(|c| c.id == id).ok_or_else(|| anyhow!("unknown connector"))?;
                 let remote = c.command.is_none();
                 let values = if remote { &mut c.headers } else { &mut c.env };
                 let mut changed = false;
                 for (key, value) in fields {
                     if !values.contains_key(key) {
-                        bail!("Unknown credential field");
+                        bail!("unknown credential field");
                     }
                     let value = value
                         .as_str()
                         .filter(|s| !s.is_empty() && s.len() <= market::MAX_CREDENTIAL_BYTES)
-                        .ok_or_else(|| anyhow!("Invalid credential value"))?;
+                        .ok_or_else(|| anyhow!("invalid credential value"))?;
                     changed |= values.get(key).is_none_or(|old| old != value);
                     values.insert(key.clone(), value.to_owned());
                 }
@@ -72,7 +72,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let c = market::connectors(&hub.store)?
                 .into_iter()
                 .find(|c| c.id == id)
-                .ok_or_else(|| anyhow!("Unknown connector"))?;
+                .ok_or_else(|| anyhow!("unknown connector"))?;
             let mut env = serde_json::Map::new();
             for (k, v) in &c.env {
                 env.insert(k.clone(), market::passwords::resolve(&hub.store, v).await?.into());

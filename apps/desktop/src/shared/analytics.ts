@@ -37,9 +37,13 @@ export type Screen =
   | 'workflowRun'
   | 'workflowEditor'
 
-/** Outbound links, by what they lead to. */
 /** Which settled approval line: one request's own, or the folded line of several that ended alike. */
 export type ApprovalRow = 'single' | 'grouped'
+
+/** What a text ran out of: a title between the buttons of a bar, or a button. */
+export type TextPart = 'title' | 'button'
+
+/** Outbound links, by what they lead to. */
 export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown' | 'bare_url'
 
 /** What was done in the full-size picture viewer. */
@@ -53,8 +57,14 @@ export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
 export type ArtifactBoxToggle = 'button' | 'draft' | 'voice_key' | 'escape' | 'sent'
 /** A row of a text field's right-click menu: a spelling suggestion, Add to dictionary, or an editing command. */
 export type TextMenuAction = 'suggestion' | 'learn' | 'cut' | 'copy' | 'paste' | 'select_all'
-/** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
-export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
+/** Whose terminal it is: an agent's install or sign-in, or the user's own shell. */
+export type TerminalKind = 'setup' | 'shell'
+/** How a paste into a terminal ended: typed into it, nothing on the clipboard, not taken by the computer, or its key pressed and no
+ * paste came (#1634: Ctrl+V went to the program as a control character). */
+export type TerminalPasteOutcome = 'done' | 'empty' | 'failed' | 'ignored'
+/** Why an SSH computer isn't connected: it doesn't answer, ssh kept running but nothing came through its tunnel in time (#1538), a
+ * computer that had codync-host no longer runs it, or it never had it. */
+export type SSHProblem = 'unreachable' | 'tunnel_silent' | 'host_missing' | 'not_installed'
 /** Why a sign-in names no post-quantum key exchange: this computer's ssh has none, or didn't say which it has. */
 export type SSHKexGap = 'unsupported' | 'unanswered'
 /** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
@@ -86,6 +96,10 @@ export type VoiceCallEngine = 'on_device' | 'openai' | 'gemini' | 'cloud'
 export type VoiceStuck = 'none' | 'connecting' | 'reconnecting' | 'speaking'
 /** What on-device speech was for. */
 export type SpeechUse = 'dictation' | 'call'
+/** How a dictation into a message box ended; `discarded`: its X. */
+export type DictationOutcome = 'stopped' | 'sent' | 'discarded' | 'interrupted' | 'failed'
+/** The button Call took the place of, in the composer. */
+export type CallReplaced = 'interrupt' | 'stop' | 'send'
 /** Why a call's engine gave up. */
 export type VoiceFailure = 'none' | 'microphone' | 'connection' | 'provider'
 
@@ -151,6 +165,8 @@ export type AnalyticsEvent =
   | { event: 'conversation_find_opened' }
   | { event: 'conversation_find_searched'; found: boolean }
   | { event: 'quote_opened'; found: boolean }
+  /** The line answered requests fold to was opened; `count`: how many it stands for. */
+  | { event: 'requests_opened'; count: number }
   /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
   | { event: 'routine_notice_opened'; count: number }
   | { event: 'routine_runs_shown'; on: boolean }
@@ -158,9 +174,12 @@ export type AnalyticsEvent =
   | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' | 'question' }
-  /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. `concluded`: the
-   *  row said it had settled, so it opened at its conclusion (in place, with no conversation found). */
+  /** A conversation opened, from its capsule in a chat or the bot's list of what it does. `concluded`: that round had
+   *  brought a conclusion or an outcome (which shows in place, with no conversation found). */
   | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean; concluded?: boolean }
+  /** The line that stands for talks which brought nothing, the records a round began with, or the steps that led to an
+   * answer was opened. */
+  | { event: 'conversation_unfolded'; what: 'talks' | 'records' | 'steps'; count: number }
   | { event: 'panel_tabs_dragged'; action: 'reorder' | 'pan'; outcome: 'changed' | 'unchanged' | 'cancelled' }
   | { event: 'group_task_opened'; found: boolean }
   /** A chat's `Planning · …` notice was clicked: whether its plan thread opened in the panel beside the chat (not once it is gone). */
@@ -170,8 +189,12 @@ export type AnalyticsEvent =
   | { event: 'voice_call_quality'; engine: VoiceCallEngine; ready_ms?: number; reconnects: number; stuck: VoiceStuck; failure: VoiceFailure
       /** Gemini's Google Search was on; `searches`: answers with its suggestions (never the query). */
       google_search?: true; searches?: number }
-  /** Dictation with a provider: the open microphone's first sound came late (`SOUND_LATE_MS`). `pill_shown`: the pill already
-   * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the pill waited for the sound. */
+  /** A dictation a message box showed is over: `during` is its last phase. `interrupted`: another chat, a call, the box went away. */
+  | { event: 'dictation_ended'; outcome: DictationOutcome; during: 'downloading' | 'listening' | 'transcribing'; engine: 'on_device' | 'openai' | 'gemini' }
+  /** A press on the composer's Call button that began before Call was there, or just after it took `replaced`'s place: no call. */
+  | { event: 'call_press_ignored'; replaced: CallReplaced }
+  /** Dictation with a provider: the open microphone's first sound came late (`SOUND_LATE_MS`). `pill_shown`: the bar already
+   * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the bar waited for the sound. */
   | { event: 'dictation_sound_late'; delay_ms: number; pill_shown: boolean }
   /** On-device speech ended, or couldn't start (macOS); `engine` is left out when it didn't get that far. `last_words_missing`: the
    * recognizer never gave the last words of something said in it. */
@@ -217,6 +240,8 @@ export type AnalyticsEvent =
   /** A row of a text field's right-click menu was picked: which, never the text. `failed`: the field was gone, or the
    * dictionary refused the word. */
   | { event: 'text_menu_used'; action: TextMenuAction; outcome: 'done' | 'failed' }
+  /** A paste into an agent's setup terminal or the user's shell, never its text. */
+  | { event: 'terminal_pasted'; terminal: TerminalKind; outcome: TerminalPasteOutcome }
   /** Linux: the spelling dictionary's download failed (its first failure), or worked on a later try. */
   | { event: 'spelling_dictionary_download'; outcome: 'failed' | 'recovered' }
   /** The message box over an artifact opened out of its button, or folded back into it: what did that, and whether it held
@@ -237,6 +262,8 @@ export type AnalyticsEvent =
   | { event: 'markdown_marker_shown' }
   /** A settled approval line's outcome ran past the line (`row`: one request's or a folded run's), once per app session. */
   | { event: 'approval_outcome_overflow'; row: ApprovalRow }
+  /** A text ran past the button or title it stands on, once per app session and part. */
+  | { event: 'text_overflow'; part: TextPart }
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
   /** The Bots list's Hidden section was unfolded (`open`) or folded. */

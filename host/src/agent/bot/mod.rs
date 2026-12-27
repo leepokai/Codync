@@ -51,10 +51,14 @@ mod own_tool;
 mod queue;
 mod rebase;
 mod recall;
+mod request_summary;
 mod rewind;
+mod script_call;
+pub(crate) use script_call::Scripts;
+pub use script_call::Told;
 mod session;
 mod side_turn;
-pub(crate) use side_turn::{Delivery, SideTurn};
+pub(crate) use side_turn::SideTurn;
 mod sign_in;
 mod start_failure;
 mod steer;
@@ -68,7 +72,7 @@ mod updates;
 
 pub(crate) use approval_request::card as approval_card;
 pub(crate) use cache_ttl::{KnownCache, known_cache};
-pub use cmd::{Cmd, Refresh, StartedBy};
+pub use cmd::{Cmd, Refresh};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;
 pub use commands::{
@@ -77,6 +81,7 @@ pub use commands::{
 };
 pub(crate) use compaction::compact_command;
 pub use compaction::{agents_own_size, offers_threshold};
+pub(crate) use decisions::{answer_prompt, message_answer};
 pub(crate) use fallback::{context_window, kept_step, leave_fallback, lost_step, on_fallback, owe_move, owe_switch};
 pub use handover::{Handed, Handover, hand_over};
 use inflight::Inflight;
@@ -156,6 +161,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         lane,
         turn_session: None,
         active_group: None,
+        round: None,
+        round_over: None,
         active_workflow: None,
         routine_deadline: None,
         routine_timed_out: false,
@@ -195,12 +202,14 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         task_source: crate::chat::work::Source::Bot,
         turn_carried: None,
         own_row: false,
-        reply_hops: None,
+        turn_hops: 0,
         host_turn: None,
-        conclusions: Vec::new(),
+        records: Vec::new(),
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        scripts: Scripts::default(),
+        allowed: HashMap::new(),
         first_call: None,
         subagents: HashMap::new(),
         detached_before: None,
@@ -236,7 +245,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         refusal_mentions_limit: false,
         end_turn_mentions_limit: false,
         restart_before_turn: false,
-        restart_when_free: false,
+        restart_when_free: None,
         restart_after_turn: false,
         fast_support,
         idle_checked: Instant::now(),
@@ -268,6 +277,15 @@ pub(crate) enum Instructions {
 /// Which adapter answered `initialize`, where Codync treats it apart from the others (Codex's `/compact` keep-list is
 /// in `CODEX_CONFIG`).
 pub(crate) use codync_agent::acp::Adapter;
+
+/// Why the agent starts again before the next turn that finds no work of its own in the background.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FreeRestart {
+    /// It was taken over from the last host (`adopt`), which set it up; no rebase runs on it before that.
+    Adopted,
+    /// Its session gets a larger size to compact at (`raise_compact_size`); a rebase starts it again with that too.
+    LargerSize,
+}
 
 /// Whether a turn checks that Codync's MCP servers still run under the agent: OpenCode 2.x drops them from its
 /// sessions once it has been idle a while (#508, `Actor::servers_dropped`).
@@ -460,6 +478,14 @@ enum Seg {
     },
 }
 
+/// A call the user allowed, until it ends.
+struct Allowed {
+    /// The entry of the card that asked.
+    card: String,
+    /// The end of what the call has returned since ([`request_summary::end`]).
+    end: String,
+}
+
 #[derive(codync_handoff_derive::Handoff)]
 struct Actor {
     #[handoff(derived = "this process's")]
@@ -484,9 +510,15 @@ struct Actor {
     /// The session the current turn prompts.
     #[handoff(durable)]
     turn_session: Option<String>,
-    /// Only a local request or reply survives, as `SideTurn`. Its live room waiter ends with the host.
+    /// It survives, as `SideTurn`.
     #[handoff(durable)]
     active_group: Option<GroupTurn>,
+    /// The round this side's session is for (`chat::rounds`).
+    #[handoff(derived = "none until its next turn: a round that ends before then is the one its session is for")]
+    round: Option<i64>,
+    /// That round is over: the session ends once no turn runs ([`Actor::end_round`]).
+    #[handoff(derived = "not handed over: the next round's first turn starts a new session (`rounds::ready`)")]
+    round_over: Option<i64>,
     #[handoff(live = "a workflow step ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
     active_workflow: Option<String>,
     /// The running workflow step's time limit; a thread's routine run's, for its session's setup.
@@ -610,17 +642,16 @@ struct Actor {
     /// The running turn handles a message between this computer's own bots and threads (`Inflight::own_row`).
     #[handoff(durable)]
     own_row: bool,
-    /// During a turn that takes bot replies: the hops of their chain (see `chat::team::BotReply`).
-    #[handoff(live = "a turn that takes bot replies isn't resumed (`resumes`)")]
-    reply_hops: Option<u8>,
+    /// How far into its chain of bot work the turn starting or running is, for one in a chat of its own
+    /// (`team::limit`).
+    #[handoff(durable)]
+    turn_hops: u8,
     /// The running turn is one the host started, with no message of the user's (`Cmd::Prompt`, `Cmd::FollowUp`).
     #[handoff(durable)]
     host_turn: Option<HostTurn>,
-    /// The conclusions the running turn of them reads: cleared once it answered (`team::conclusion::read`).
-    #[handoff(
-        derived = "not handed over: their rows stay until a turn read them to its end (`team::conclusion::restore`)"
-    )]
-    conclusions: Vec<String>,
+    /// What the prompt made last has of the chat's records, until its agent has it (`team::conclusion::reading`).
+    #[handoff(derived = "read and noted as one turn starts; from then on its records say so")]
+    records: Vec<String>,
     /// The call the next host-started turn opens (`Cmd::Prompt`), whose replies are that call's.
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     prompt_call: Option<String>,
@@ -628,6 +659,11 @@ struct Actor {
     seg: Seg,
     #[handoff(durable)]
     tools: HashMap<String, String>,
+    #[handoff(derived = "not handed over: a card that lacks its script then says it doesn't show all of it")]
+    scripts: Scripts,
+    /// The cards the user allowed this turn, by the call each let through: one that fails says so on its card.
+    #[handoff(derived = "not handed over: a call that fails after the restart says so in its step alone")]
+    allowed: HashMap<String, Allowed>,
     /// The running turn's first model call, from an agent that tells each.
     #[handoff(derived = "not handed over: without it, a turn taken over shows nothing of its cache")]
     first_call: Option<codync_agent::events::ModelCall>,
@@ -753,9 +789,9 @@ struct Actor {
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_before_turn: bool,
     /// As `restart_before_turn`, unless the agent runs work in the background then, which a restart would end; the
-    /// turn after checks again. Set when the agent was taken over from the last host (`adopt`), which set it up.
+    /// turn after checks again.
     #[handoff(derived = "set as the agent is taken over")]
-    restart_when_free: bool,
+    restart_when_free: Option<FreeRestart>,
     /// A change that restarts the agent (`restart_agent`) came during a turn: it restarts once the turn ends.
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_after_turn: bool,
@@ -850,6 +886,7 @@ impl Actor {
         {
             return;
         }
+        let done = self.explain_thrashing(done);
         let session = self.turn_session.clone();
         let failed = done.as_ref().is_err_and(acp::may_end_session);
         let left = self.left_running(&done).await;
@@ -888,7 +925,6 @@ impl Actor {
         self.hold_turn();
         self.reopen_card();
         if let Some(record) = kept.as_ref().filter(|k| k.side.is_some()) {
-            self.hub.adoptions.wait_for_requests().await;
             self.take_side(record, &done_tx).await;
         } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
@@ -961,8 +997,6 @@ impl Actor {
         // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
         let kept = self.leave_running().await;
         if !kept {
-            // Before its conversation hears that the turn failed: a row there says that the next host goes on with it
-            // (`group::speak`).
             self.forget_row();
         }
         self.files.cancel();
@@ -971,7 +1005,7 @@ impl Actor {
         if self.turn.is_some() || !self.hub.has_actor(&self.cfg.id) {
             self.hub.end_turn(&self.cfg.id);
         }
-        self.complete_group(Err(anyhow!("bot shut down")));
+        self.complete_group(Err(anyhow!("bot shut down")), false);
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it. A kept agent's stay
         // open: its requests come back to them on the next host, and its calls wait on theirs across the restart.
         if kept {
@@ -1045,20 +1079,18 @@ impl Actor {
     fn sign(&self, kind: EntryKind, data: &mut Value) {
         data["author"] = self.author().into();
         if self.cfg.is_thread_side() && matches!(kind, EntryKind::Agent | EntryKind::Permission) {
-            crate::chat::work::thread_reply::sign(&self.hub, self.side(), data);
+            crate::chat::work::names::sign(&self.hub, self.side(), data);
         }
         if let (EntryKind::Agent, Some(call)) = (kind, &self.turn_call) {
             data["call"] = call.clone().into();
         }
-        // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. In a
-        // conversation the rules between its two sides hold each turn by themselves, so what it says doesn't carry them.
-        let held = self.hub.ceilings.held(&self.cfg.id);
-        let conversation = self.side_hold().is_some();
-        if kind == EntryKind::Agent && conversation {
-            data["sideReply"] = true.into();
+        if kind != EntryKind::Agent || !self.cfg.is_group_chat() {
+            return;
         }
-        let held = if conversation { held.answer().others } else { held.access() };
-        if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
+        // The rules hold each turn there by themselves, as they are then: it carries what was said there.
+        let Some(page) = self.shared_page() else { return };
+        let held = crate::chat::rounds::Heard::on(&self.hub, &page.id, self.side()).level();
+        if held.is_ceiling() {
             crate::chat::work::level::stamp(data, held);
         }
     }
@@ -1084,7 +1116,8 @@ impl Actor {
 }
 
 /// Told to a bot whose turn the previous host process cut off (Grok Bot's upgrade resume).
-const RESUME_PROMPT: &str = "Codync restarted on this computer and interrupted you mid-turn. You've been resumed with your full conversation intact. Continue exactly where you left off and finish what you were doing. If your previous step already completed an action, do NOT repeat it — just carry on from there.";
+// interface-text-ok: the agent reads it
+pub(crate) const RESUME_PROMPT: &str = "Codync restarted on this computer and interrupted you mid-turn. You've been resumed with your full conversation intact. Continue exactly where you left off and finish what you were doing. If your previous step already completed an action, do NOT repeat it — just carry on from there.";
 
 /// How long a cancelled turn may take to wind down before its agent process is stopped.
 const CANCEL_GRACE: Duration = Duration::from_secs(15);
@@ -1154,10 +1187,10 @@ def note(method, params):
 for line in sys.stdin:
     msg = json.loads(line)
     method, rid = msg.get("method"), msg.get("id")
-    if rid is None:
-        continue
     params = msg.get("params", {{}})
     note(method, params)
+    if rid is None:
+        continue
     if method == "initialize":
         # Build the result in pieces: deeply nested brace counts in one print call are easy to get wrong.
         caps = {{"loadSession": True, "sessionCapabilities": {{"resume": {{}}, "close": {{}}, "load": {{}}, "list": {{}}}}}}
@@ -1260,6 +1293,8 @@ for line in sys.stdin:
             lane,
             turn_session: session,
             active_group: None,
+            round: None,
+            round_over: None,
             active_workflow: None,
             routine_deadline: None,
             routine_timed_out: false,
@@ -1298,12 +1333,14 @@ for line in sys.stdin:
             task_source: crate::chat::work::Source::Bot,
             turn_carried: None,
             own_row: false,
-            reply_hops: None,
+            turn_hops: 0,
             host_turn: None,
-            conclusions: Vec::new(),
+            records: Vec::new(),
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
+            scripts: super::Scripts::default(),
+            allowed: std::collections::HashMap::new(),
             first_call: None,
             subagents: std::collections::HashMap::new(),
             detached_before: None,
@@ -1340,7 +1377,7 @@ for line in sys.stdin:
             refusal_mentions_limit: false,
             end_turn_mentions_limit: false,
             restart_before_turn: false,
-            restart_when_free: false,
+            restart_when_free: None,
             restart_after_turn: false,
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),

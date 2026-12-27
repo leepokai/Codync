@@ -22,7 +22,8 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
         "networkLeave" => network::leave(hub, which).await?,
         "networkInvite" => network::invite(hub, which)?,
         "networkInviteCloud" => {
-            crate::remote::network_invites::send(hub, which, str_arg(&b, "computerId")?, str_arg(&b, "boxKey")?).await?
+            let (computer, key) = (str_arg(&b, "computerId")?, str_arg(&b, "boxKey")?);
+            crate::remote::network_invites::send(hub, which, computer, key, text("providerName")).await?
         }
         "networkPeers" => network::peers(hub, which).await?,
         "networkRemove" => network::remove(hub, which, str_arg(&b, "computer")?, b["cascade"] == true)?,

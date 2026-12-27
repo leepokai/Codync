@@ -49,6 +49,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// `cause` only with `.other`.
     case pairingFailed(PairingFailure, cause: PairingCause? = nil)
     case computerPaired(via: PairVia, computer: ComputerID)
+    /// The question a pairing link opened from outside the app asks first.
+    case pairingLinkAnswered(PairingLinkAnswer)
     case accessRequested
     case accessRequestFailed(AccessFailure)
     case notificationsAnswered(granted: Bool, source: PromptSource)
@@ -85,6 +87,12 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text
     /// (once a thread's: its entry carries the thread's id). Where the bubble was; never the text.
     case commandBubbleUnresolved(BubblePlace)
+    /// A picture in a chat took another place than was kept for it, so the rows around it moved: nothing had said its size
+    /// (`unknown`: an older computer's message, the first time this phone shows it), or what had was wrong. Once a picture.
+    case chatPictureMoved(PicturePlace)
+    /// Scrolling a chat stuttered: of the time a scroll ran, the share its frames came late was over what the eye forgives.
+    /// Once per opened chat, with whether its bot worked meanwhile.
+    case chatScrollStuttered(ScrollStutter, working: Bool)
     case switchNoticeTruncated
     /// The bot of the open chat was deleted elsewhere (another device, the computer): the chat closes instead of
     /// staying on as an empty page.
@@ -127,7 +135,12 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case devServerAction(DevServerUse)
     /// A voice note started from its beginning, or which step broke (`nil`: it played); never which note.
     case voiceNotePlayed(VoiceNoteFailure?)
-    /// Dictation's microphone took this long (ms) to deliver its first sound while the pill already ran: what was said
+    /// A dictation the message box showed is over: how, in which phase, and which engine heard it.
+    case dictationEnded(DictationEnd)
+    /// A press on the message box's Call button that began before Call was there, or just after it took another's place:
+    /// it started no call.
+    case callPressIgnored(replaced: CallReplaced)
+    /// Dictation's microphone took this long (ms) to deliver its first sound while the bar already ran: what was said
     /// meanwhile was lost.
     case dictationSoundLate(Int)
     /// On-device speech ended, or couldn't start: in what, which of Apple's recognizers heard it (nil: it didn't get that
@@ -145,17 +158,25 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case conversationFindSearched(found: Bool)
     /// A quote at the top of a message was tapped: whether the quoted message was loaded and came into view.
     case quoteOpened(found: Bool)
-    /// A bot-to-bot row in a chat was tapped to open its conversation. `concluded`: it had settled, so it opened at its
-    /// conclusion (in place, with no conversation found).
+    /// A conversation opened from its capsule in a chat. `concluded`: that round had brought a conclusion or an outcome
+    /// (which shows in place, with no conversation found).
     case conversationOpened(found: Bool, concluded: Bool)
+    /// The line that stands for talks which brought nothing, the records a round began with, or the steps that led to an answer was opened.
+    case conversationUnfolded(ConversationFold, count: Int)
     /// A member's line about a task it started in a group was tapped: whether its thread was still there to open.
     case groupTaskOpened(found: Bool)
     /// A routine's line in the chat was tapped; `count`: how many runs it stands for.
     case routineNoticeOpened(count: Int)
+    /// The line answered requests fold to was opened: how many it stands for.
+    case requestsOpened(count: Int)
     /// Settings › Chat › Show routine runs was switched on this device.
     case routineRunsShown(on: Bool)
     /// A bot's fallbacks (or its threads') were put in another order in its settings form: dragged, or with VoiceOver.
     case fallbackReordered(via: ReorderVia)
+    /// A fallback was removed at the bottom of its model panel; `left`: how many the list still has.
+    case fallbackRemoved(left: Int)
+    /// An agent's row in a bot's settings was tapped, which opens its model panel: which agent it was.
+    case agentPanelOpened(AgentPanelPlace)
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
     case needsYouOpened(NeedsYouTarget)
     /// A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat.
@@ -192,6 +213,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum Notifications: String, Sendable { case allowed, denied, notAsked = "not_asked" }
     public enum OnboardingStep: String, Sendable { case welcome, choose, install, scan, cloud }
     public enum ReorderVia: String, Sendable { case drag, accessibility }
+    /// Whose agent: the bot's own, one of its fallbacks, its threads' (or one of theirs), or dreaming's.
+    public enum AgentPanelPlace: String, Sendable { case agent, fallback, threads, threadFallback = "thread_fallback", dreaming }
     public enum OnboardingVia: String, Sendable { case paired, account, cloud, skipped }
     public enum SignInProvider: String, Sendable { case apple, google, github }
     public enum SignInFailure: String, Sendable { case cancelled, verification, error }
@@ -212,6 +235,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     }
     public enum MovedKeys: String, Sendable { case moved, rescan }
     public enum PairVia: String, Sendable { case qr, link, account }
+    public enum PairingLinkAnswer: String, Sendable { case pair, cancel }
     public enum AccessFailure: String, Sendable { case denied, expired, cancelled }
     /// Why the phone's copy of a computer started over: another host database, or its revision went back.
     public enum MirrorReset: String, Sendable {
@@ -256,6 +280,21 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Whether the box or its saved draft held the rest of a capsule again right after it was taken out.
     public enum ChipOutcome: String, Sendable { case gone, cameBack = "came_back" }
     public enum BubblePlace: String, Sendable { case chat, thread }
+    public enum PicturePlace: String, Sendable { case unknown, wrong }
+    /// How late a scroll's frames came, in milliseconds a second (Apple calls more than 10 critical).
+    public enum ScrollStutter: String, Sendable {
+        case over10 = "over_10", over50 = "over_50"
+
+        /// Nil while there is too little scrolling to say, and for one that was smooth.
+        public init?(late: TimeInterval, of scrolled: TimeInterval) {
+            guard scrolled >= 1 else { return nil }
+            switch late / (scrolled + late) * 1000 {
+            case ..<10: return nil
+            case ..<50: self = .over10
+            default: self = .over50
+            }
+        }
+    }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {
         case github, issues, appStore = "app_store", demo, tailscale, privacy, installCommand = "install_command", installLink = "install_link",
@@ -315,6 +354,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
+    public enum ConversationFold: String, Sendable { case talks, records, steps }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
     /// `menu`: the + menu's Plan; `command`: `/plan` picked from the list, or sent bare.
@@ -324,6 +364,26 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum VoiceEngine: String, Sendable { case onDevice = "on_device", openai, gemini, cloud }
     public enum VoiceStuck: String, Sendable { case none, connecting, reconnecting, speaking }
     public enum VoiceFailure: String, Sendable { case none, microphone, connection, provider }
+    /// The button Call took the place of, in the message box.
+    public enum CallReplaced: String, Sendable { case interrupt, stop, send }
+    /// How a dictation into the message box ended (`dictation_ended`).
+    public struct DictationEnd: Equatable, Sendable {
+        /// `discarded`: its X. `interrupted`: another chat, a call, the camera or another app's audio.
+        public enum Outcome: String, Sendable { case stopped, sent, discarded, interrupted, failed }
+        public enum Phase: String, Sendable { case downloading, listening, transcribing }
+
+        let outcome: Outcome
+        let during: Phase
+        /// Who transcribed it; nil on device.
+        let provider: VoiceProvider?
+
+        public init(outcome: Outcome, during: Phase, provider: VoiceProvider?) {
+            self.outcome = outcome
+            self.during = during
+            self.provider = provider
+        }
+    }
+
     public enum SpeechUse: String, Sendable { case dictation, call }
     public enum SpeechDownload: Equatable, Sendable { case installed, cancelled, failed(String) }
     public enum Screen: String, Sendable {
@@ -511,6 +571,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .cloudKeyRemoved: "cloud_key_removed"
         case .pairingFailed: "pairing_failed"
         case .computerPaired: "computer_paired"
+        case .pairingLinkAnswered: "pairing_link_answered"
         case .accessRequested: "access_requested"
         case .accessRequestFailed: "access_request_failed"
         case .notificationsAnswered: "notifications_answered"
@@ -529,6 +590,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .skillChipRemoved: "skill_chip_removed"
         case .switchNoticeTruncated: "switch_notice_truncated"
         case .commandBubbleUnresolved: "command_bubble_unresolved"
+        case .chatPictureMoved: "chat_picture_moved"
+        case .chatScrollStuttered: "chat_scroll_stuttered"
         case .openChatBotDeleted: "open_chat_bot_deleted"
         case .detailsPageOutOfView: "details_page_out_of_view"
         case .chatScrollUndone: "chat_scroll_undone"
@@ -549,6 +612,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .settingsUndoPreserved: "settings_undo_preserved"
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
+        case .dictationEnded: "dictation_ended"
+        case .callPressIgnored: "call_press_ignored"
         case .dictationSoundLate: "dictation_sound_late"
         case .onDeviceSpeech: "on_device_speech"
         case .speechModelDownload: "speech_model_download"
@@ -557,10 +622,14 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .conversationFindSearched: "conversation_find_searched"
         case .quoteOpened: "quote_opened"
         case .conversationOpened: "conversation_opened"
+        case .conversationUnfolded: "conversation_unfolded"
         case .groupTaskOpened: "group_task_opened"
         case .routineNoticeOpened: "routine_notice_opened"
+        case .requestsOpened: "requests_opened"
         case .routineRunsShown: "routine_runs_shown"
         case .fallbackReordered: "fallback_reordered"
+        case .fallbackRemoved: "fallback_removed"
+        case .agentPanelOpened: "agent_panel_opened"
         case .needsYouOpened: "needs_you_opened"
         case .outsideThreadOpened: "outside_thread_opened"
         case .planLinkOpened: "plan_link_opened"
@@ -596,15 +665,18 @@ public enum AnalyticsEvent: Equatable, Sendable {
              .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]
+        case let .conversationUnfolded(what, count): return ["what": .string(what.rawValue), "count": .int(count)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]
         case let .planViewed(version): return ["version": .int(version)]
         case let .planUnavailable(reason, at): return ["reason": .string(reason), "at": .string(at.rawValue)]
-        case let .routineNoticeOpened(count): return ["count": .int(count)]
+        case let .routineNoticeOpened(count), let .requestsOpened(count): return ["count": .int(count)]
         case let .routineRunsShown(on): return ["on": .bool(on)]
         case let .fallbackReordered(via): return ["via": .string(via.rawValue)]
+        case let .fallbackRemoved(left): return ["left": .int(left)]
+        case let .agentPanelOpened(place): return ["place": .string(place.rawValue)]
         case let .planLinkOpened(to, stacked): return ["to": .string(to.rawValue), "stacked": .bool(stacked)]
         case let .addToAccountFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .imagePreviewAction(action, from, outcome):
@@ -642,6 +714,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .cloudUpdateStalled: return [:]
         case let .computerPaired(via, computer):
             return ["via": .string(via.rawValue), "computer": .string(Analytics.computerTag(computer))]
+        case let .pairingLinkAnswered(answer): return ["answer": .string(answer.rawValue)]
         case let .accessRequestFailed(reason): return ["reason": .string(reason.rawValue)]
         case let .notificationsAnswered(granted, source): return ["granted": .bool(granted), "source": .string(source.rawValue)]
         case let .notificationOpened(kind): return ["kind": .string(kind.rawValue)]
@@ -660,6 +733,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["place": .string(place.rawValue), "deleted": .string(deleted.rawValue), "outcome": .string(outcome.rawValue)]
         case .switchNoticeTruncated: return [:]
         case let .commandBubbleUnresolved(place): return ["where": .string(place.rawValue)]
+        case let .chatPictureMoved(place): return ["size": .string(place.rawValue)]
+        case let .chatScrollStuttered(stutter, working): return ["late": .string(stutter.rawValue), "working": .bool(working)]
         case let .linkOpened(link), let .linkOpenFailed(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]
         case let .voiceCallQuality(engine, readyMs, reconnects, stuck, failure, searches):
@@ -672,6 +747,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["prompts": .int(prompts), "policy": .string("v2")]
         case .reviewLinkOpened: return ["source": .string("settings")]
         case let .devServerAction(use): return ["action": .string(use.rawValue)]
+        case let .dictationEnded(end):
+            return ["outcome": .string(end.outcome.rawValue), "during": .string(end.during.rawValue),
+                    "engine": .string(end.provider?.rawValue ?? "on_device")]
+        case let .callPressIgnored(replaced): return ["replaced": .string(replaced.rawValue)]
         case let .dictationSoundLate(delay): return ["delay_ms": .int(delay), "pill_shown": .bool(true)]
         case let .onDeviceSpeech(use, engine, failure, lastWordsMissing):
             var p: [String: Analytics.Value] = ["use": .string(use.rawValue), "outcome": .string(failure == nil ? "done" : "failed")]

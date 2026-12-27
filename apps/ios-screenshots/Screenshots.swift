@@ -5,13 +5,13 @@ import XCTest
 final class Screenshots: XCTestCase {
     /// Each opened from the roster, as the app starts, the way a person gets there.
     private static let screens: [Screen] = [
-        .page("bots", shows: "Ship room, *"),
+        .page("bots", shows: "Ship room on *"),
         .screen("roster-menu", .hold("Relay, *"), shows: "Make lead agent"),
         .screen("bot-section-menu", .then, "Move to section", shows: "New section…"),
         .screen("bot-section", .then, "New section…", shows: "Section name"),
         .screen("delete-bot", .hold("Relay, *"), "Delete", shows: "Delete Relay?"),
         .page("edit-bot", .hold("Quill, *"), "Edit profile", shows: "Edit Bot avatar"),
-        .page("edit-group", .hold("Ship room, *"), "Edit group", shows: "Add Member"),
+        .page("edit-group", .hold("Ship room on *"), "Edit group", shows: "Add Member"),
         .screen("search", "Search", shows: "Search bots"),
         .screen("new-menu", "New", shows: "New group chat"),
         // It opens with an avatar picked at random.
@@ -29,9 +29,11 @@ final class Screenshots: XCTestCase {
         .page("welcome", .newPhone, shows: "Continue without an account*"),
         .page("welcome-pair", .then, "Continue without an account*", shows: "Step 1 of 2"),
 
-        .page("chat-group", "Ship room, *", shows: "Ask everyone *"),
+        .page("chat-group", "Ship room on *", shows: "Message · @ *"),
         .page("chat-group-details", .then, "Ship room, view details", shows: "Add Member"),
-        .screen("chat-message-menu", "Ship room, *", .hold("Ship it once *"), shows: "Select Text"),
+        .page("chat-group-answering", "Release room*", shows: "Sums up at the end"),
+        .page("chat-asked-several", "Relay, *", .tap("Scout, Answered*", at: 0), shows: "Relay, Scout, Pacer*"),
+        .screen("chat-message-menu", "Ship room on *", .hold("Got it, UTC stays. *"), shows: "Select Text"),
         .page("chat-select-text", .then, "Select Text", shows: "select-text"),
         .page("chat-approval", "Pacer, *", shows: "Yes, allow all edits *"),
         .page("chat-model-picker", "Pacer, *", "Model", shows: "effort-slider"),
@@ -41,12 +43,12 @@ final class Screenshots: XCTestCase {
         .screen("compaction-idle-time-custom", .then, "Custom time…", shows: "Minutes the chat is idle first, *"),
         .screen("compaction-idle-size", "Pacer, *", "Model", "Summarize long chats*", "Chat size, *", shows: "Custom size…"),
         .page("chat-work", "Scout, *", shows: "Ask Scout"),
-        .page("chat-conversation", .then, "Pacer, *Settled*", shows: "*check its pace math against yours*"),
+        .page("chat-conversation", .then, "Pacer, *Answered*", shows: "*check its pace math against yours*"),
         .screen("chat-find", "Scout, *", "Find in conversation", .type("week"), shows: "1/5"),
         .screen("chat-command-menu", "Scout, *", "Ask Scout", .type("/"), shows: "Side question"),
         .screen("chat-attach-menu", "Scout, *", "Add files", shows: "Photos"),
         .page("chat-quote", "Relay, *", shows: "Ask Relay"),
-        .page("chat-thread", .then, "Draft the 1.4 release notes, *", shows: "*from what changed since 1.3*"),
+        .page("chat-thread", .then, "Draft the 1.4 release notes, *", shows: "*draft is ready for review*"),
         .screen("chat-call", "Relay, *", "Call", shows: "End call"),
         .screen("chat-dictation-menu", "Relay, *", "Dictation engine", shows: "On device"),
         .page("chat-notice", "Reviewer, *", shows: "Ask Reviewer"),
@@ -63,6 +65,10 @@ final class Screenshots: XCTestCase {
         .page("panel-memory", .then, "Memory", shows: "projects/, *"),
         .page("memory-note", .then, "projects/, *", "release.md, *", shows: "More"),
         .page("panel-settings", "Scout, *", "Scout, view details", "Settings", shows: "Standing instructions"),
+        .page("bot-fallbacks", "Quill, *", "Quill, view details", "Settings", shows: "Codex · *"),
+        .page("bot-fallback", .then, "Codex · *", shows: "remove-fallback"),
+        .page("bot-agent", "Quill, *", "Quill, view details", "Settings", .tap("Claude Code · *", at: 1), shows: "effort-slider"),
+        .screen("bot-fallback-menu", "Quill, *", "Quill, view details", "Settings", "Add fallback", shows: "Why another login?"),
         // The first Computer is the chat's own button, under the panel.
         .page("panel-computer", "Scout, *", "Scout, view details", .tap("Computer", at: 1), shows: "Other computers"),
         .page("routine", "Scout, *", "Scout, view details", "Nightly test run, *", shows: "Test run"),
@@ -79,6 +85,7 @@ final class Screenshots: XCTestCase {
         .page("thread", "Threads", "Add a weekly pace chart*", shows: "Done: WeeklyChart *"),
         .screen("thread-menu", .then, "thread-more", shows: "Copy title"),
         .page("thread-told", "Threads", "Add a weekly pace chart*", "What it was told", shows: "Add a small chart *"),
+        .page("task-words", "Threads", "Draft the 1.4 release notes*", "thread-title", shows: "Added later"),
         .page("thread-working", "Threads", "Fix the flaky sync test", shows: "Editing sync/queue.js"),
         .page("thread-needs-you", "Threads", "Deploy the staging build*", shows: "Needs you, *"),
         .page("thread-plan", "Threads", "Plan, Offline sync", shows: "plan-read-only"),
@@ -109,7 +116,7 @@ final class Screenshots: XCTestCase {
 
         .page("settings", "Settings", shows: "settings-usage"),
         .screen("start-over", .then, "Start over", shows: "Start over?"),
-        .page("usage", "Settings", "settings-usage", shows: "38% used"),
+        .page("usage", "Settings", "settings-usage", shows: "*38% used"),
         .page("usage-arrange", .then, "Choose and arrange", shows: "Reorder Claude"),
         .page("status", "Settings", "Show status", shows: "Choose your widget"),
         .screen("status-live-activity", .then, "Live Activity", shows: "Lock Screen preview"),
@@ -119,9 +126,18 @@ final class Screenshots: XCTestCase {
     func testLight() throws { try take(.light) }
     func testDark() throws { try take(.dark) }
 
-    private func take(_ theme: StoryApp.Theme) throws {
+    /// No text of these screens lies over another, is cut or sticks out of what it stands on, on a narrow phone and in
+    /// large text (docs/guides/ui-screenshots.md#text-that-fits).
+    func testTextFits() throws { try take(.light, measuring: .own) }
+    /// The same with every name, title and path as long as one could be (docs/reference/fixtures/long-words.json).
+    func testLongTextFits() throws { try take(.light, measuring: .long) }
+
+    /// No screen's place: measured in other widths, the app shows none of its menus any more.
+    private static let nowhere: [Step] = [.then]
+
+    private func take(_ theme: StoryApp.Theme, measuring words: StoryApp.Words? = nil) throws {
         continueAfterFailure = true
-        var story = try StoryApp(theme)
+        var story = try StoryApp(theme, measuring: words)
         /// The way to where the app is; nil once it is lost.
         var place: [Step]? = []
         var way: [Step] = []
@@ -130,10 +146,19 @@ final class Screenshots: XCTestCase {
             let above = screen.steps.first == .then ? way : []
             way = above + screen.steps.filter { $0 != .then }
             do {
-                let isAbove = place == above
-                if place == nil { story = try StoryApp(theme) } else if !isAbove { try story.reopen() }
-                try story.picture(screen.name, isAbove ? Array(way.dropFirst(above.count)) : way, shows: screen.shows, whole: screen.whole)
-                place = way
+                do {
+                    let isAbove = place == above
+                    if place == nil { story = try StoryApp(theme, measuring: words) } else if !isAbove { try story.reopen() }
+                    try story.picture(screen.name, isAbove ? Array(way.dropFirst(above.count)) : way, shows: screen.shows, whole: screen.whole)
+                } catch {
+                    // iOS on a busy computer loses a touch or an answer now and then, on another screen each time.
+                    // What is wrong with the screen itself stops a new start of the app too.
+                    print("Tried again: \(theme.rawValue) \(screen.name): \(error)")
+                    story = try StoryApp(theme, measuring: words)
+                    try story.picture(screen.name, way, shows: screen.shows, whole: screen.whole)
+                }
+                place = story.measures ? Self.nowhere : way
+                if story.measures { for problem in try story.problems(with: screen.name) { XCTFail("\(screen.name), \(problem)") } }
             } catch {
                 XCTFail("\(screen.name): \(error)")
                 place = nil

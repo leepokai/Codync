@@ -23,8 +23,12 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 /// bot's chat, groups and routines share one cached system prompt.
 /// Claude Code's own idle compaction stays off, whatever the user's settings say: Codync compacts the idle chat
 /// itself, through its `/compact` (`agent::idle_compaction`).
-pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
+/// `compact_at`: the size this session compacts at, where that isn't the bot's own (`compaction::Actor::raised_size`).
+pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str, compact_at: Option<u64>) -> Value {
     let mut options = claude_options(cfg, sandboxed);
+    if let Some(tokens) = compact_at {
+        acp::claude::set_compact_window(&mut options["settings"], tokens);
+    }
     codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
     crate::agent::own_servers::claude_options(&mut options);
     acp::claude::session_meta(system, &options)
@@ -84,7 +88,8 @@ pub(crate) async fn launch_commands(cfg: &BotConfig) -> Result<Launch> {
 }
 
 /// Resolves `candidate` to the command that starts the bot's agent on the login `env` holds, and the server it runs
-/// (the bot's own command, the harness's CLI or the registry build). Fails when that server can't serve the login.
+/// (the bot's own command, the harness's CLI or the registry build). Fails when that server can't serve the login, and
+/// in an e2e sandbox for a CLI that isn't a stand-in (`codync_agent::real_agents`).
 pub(crate) async fn resolve_candidate(
     cfg: &BotConfig,
     candidate: Candidate,
@@ -93,6 +98,9 @@ pub(crate) async fn resolve_candidate(
 ) -> Result<(Cmd, Server)> {
     let server = Server::of(&candidate, has_own_command(cfg));
     let cmd = candidate.resolve(progress).await?;
+    if server == Server::Cli {
+        codync_agent::real_agents::check_cli(&cfg.backend, &cmd).await?;
+    }
     Ok((backends::prepare_launch(&cfg.backend, server, cmd, env).await?, server))
 }
 
@@ -263,8 +271,8 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
 /// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).
 /// A thread's is: its task waits on that work, and the user follows it there. A bot's own chat asks for the turns its
 /// agent begins by itself (after such work, or a message from another of the user's sessions), to show them, and hears
-/// of the work itself with them where the adapter tells it apart from those turns (Codync's own for Claude Code), so
-/// that the host never stops an agent under it.
+/// of the work itself with them where the adapter tells it apart from those turns (Codync's own for Claude Code, and for
+/// Codex on Windows), so that the host never stops an agent under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Background {
     Reported,
@@ -298,7 +306,7 @@ pub(crate) async fn start_agent(
     };
     acp.until_session(turn);
     let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
-    // Claude's adapter reads the first, Copilot the second; every other agent passes over a `_meta` key it doesn't know.
+    // Codync's adapters read the first, Copilot the second; every other agent passes over a `_meta` key it doesn't know.
     let asks = match background {
         Background::Reported => acp::claude::background_tasks_meta(),
         Background::OwnTurns => acp::claude::own_turns_meta(),
@@ -842,7 +850,7 @@ mod tests {
             json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app", "idleCompaction": true}),
         )
         .unwrap();
-        let meta = claude_meta(&cfg, false, "system");
+        let meta = claude_meta(&cfg, false, "system", None);
         assert_eq!(meta["claudeCode"]["options"]["settings"]["idleCompaction"], false);
     }
 

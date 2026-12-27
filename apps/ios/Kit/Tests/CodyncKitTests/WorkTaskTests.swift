@@ -4,9 +4,9 @@ import Testing
 
 private func task(_ id: String = "i1", _ status: WorkTask.Status = .working, title: String = "Fix login", activity: String = "",
                   thread: String? = nil, wait: WorkTask.Wait? = nil, cutIn: Bool = false, startedAt: Int64? = 100,
-                  endedAt: Int64? = nil, result: String = "", source: WorkTask.Source? = nil) -> WorkTask {
+                  activeSince: Int64? = nil, endedAt: Int64? = nil, result: String = "", source: WorkTask.Source? = nil) -> WorkTask {
     WorkTask(id: id, title: title, status: status, activity: activity, thread: thread, wait: wait, cutIn: cutIn,
-             startedAt: startedAt, endedAt: endedAt, result: result, source: source)
+             startedAt: startedAt, activeSince: activeSince, endedAt: endedAt, result: result, source: source)
 }
 
 private func entry(_ id: String, seq: Int64, rev: Int64, text: String = "", bot: String = "thread-1") throws -> Entry {
@@ -63,12 +63,13 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
             .init(id: "b1", name: "npm test", startedAt: 9),
         ], "one without an id is left out")
         #expect(work[1].background.isEmpty, "an older host says nothing")
-        #expect(work[1].backgroundLabel == nil)
+        #expect(work[1].backgroundLabel() == nil)
         var one = work[0]
         one.background.removeLast()
-        #expect(one.backgroundLabel?.text == "code-change · Review: diff")
-        #expect(one.backgroundLabel?.since == 7)
-        #expect(work[0].backgroundLabel?.text == "code-change, npm test")
+        #expect(one.backgroundLabel()?.text == "code-change · Review: diff")
+        #expect(one.backgroundLabel()?.since == 7)
+        #expect(work[0].backgroundLabel()?.text == "code-change, npm test")
+        #expect(one.backgroundLabel { "<\($0)>" }?.text == "<code-change> · Review: diff", "work without a name has the computer's words for one")
     }
 
     @Test func aWorkingThreadSaysWhatItDoesBetweenTurnsAsItsHostDecides() throws {
@@ -83,9 +84,9 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     }
 
     @Test func aBotCarriesItsWork() throws {
-        let work = try bot(#","work":[{"id":"i1","title":"Fix login","status":"needsYou","activity":"Reading","thread":"thread-1","wait":null,"cutIn":false,"createdAt":1,"startedAt":5,"endedAt":null,"result":""},{"id":"i2","title":"Docs","status":"waiting","activity":"","thread":null,"wait":{"kind":"behind","ahead":2},"cutIn":true,"createdAt":2},{"id":"i3","title":"CI","status":"failed","thread":"thread-2","createdAt":3,"startedAt":10,"endedAt":70,"result":"No network"}]"#).work
+        let work = try bot(#","work":[{"id":"i1","title":"Fix login","status":"needsYou","activity":"Reading","thread":"thread-1","wait":null,"cutIn":false,"createdAt":1,"startedAt":5,"activeSince":8,"endedAt":null,"result":""},{"id":"i2","title":"Docs","status":"waiting","activity":"","thread":null,"wait":{"kind":"behind","ahead":2},"cutIn":true,"createdAt":2},{"id":"i3","title":"CI","status":"failed","thread":"thread-2","createdAt":3,"startedAt":10,"endedAt":70,"result":"No network"}]"#).work
         #expect(work == [
-            WorkTask(id: "i1", title: "Fix login", status: .needsYou, activity: "Reading", thread: "thread-1", createdAt: 1, startedAt: 5),
+            WorkTask(id: "i1", title: "Fix login", status: .needsYou, activity: "Reading", thread: "thread-1", createdAt: 1, startedAt: 5, activeSince: 8),
             WorkTask(id: "i2", title: "Docs", status: .waiting, wait: .init(.behind, ahead: 2), cutIn: true, createdAt: 2),
             WorkTask(id: "i3", title: "CI", status: .failed, thread: "thread-2", createdAt: 3, startedAt: 10, endedAt: 70, result: "No network"),
         ])
@@ -136,6 +137,9 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"stopped"}"#)?.lines(english)?.head == "Stopped: Fix login")
         #expect(done?.lines(traditional)?.head.hasSuffix("Fix login") == true)
         #expect(done?.lines(traditional)?.head != "Finished: Fix login", "the template is translated")
+        let late = try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"failed","summary":"This step took too long"}"#)
+        #expect(late?.lines { "<\($0)>" }?.summary == "<This step took too long>", "why it didn't finish is the computer's")
+        #expect(done?.lines { "<\($0)>" }?.summary == "Patched auth.rs", "what it reported is the bot's")
         // What doesn't read leaves the message as its text, never fails it.
         #expect(try line(#"{"bot":"m1","task":"t1","title":"Fix login","status":"paused"}"#)?.lines(english) == nil)
         #expect(try line(#"{"task":"t1","status":"done"}"#)?.lines(english) == nil)
@@ -464,9 +468,12 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     // MARK: the capsule
 
     @Test func oneWorkingTaskAndNothingWaitingSaysWhatItDoes() {
-        let reading = sections(task(activity: "Reading files"))
+        let reading = sections(task(activity: "Reading files", activeSince: 700))
         #expect(reading.capsuleLabel(english) == "Work · Reading files")
-        #expect(reading.solo?.startedAt == 100)
+        #expect(reading.capsuleSince == 700)
+        // No time while nothing of it runs, never the task's whole time.
+        #expect(sections(task()).capsuleSince == nil)
+        #expect(sections(task("a", activeSince: 700), task("b", .waiting)).capsuleSince == nil)
         #expect(sections(task()).capsuleLabel(english) == "Work · Fix login")
         // What ended doesn't count.
         #expect(sections(task(activity: "Reading files"), task("b", .done)).capsuleLabel(english) == "Work · Reading files")
@@ -1034,4 +1041,15 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect(GroupTask.target(found: found, memberKnown: true) == .thread(found))
     #expect(GroupTask.target(found: nil, memberKnown: true) == .chat)
     #expect(GroupTask.target(found: nil, memberKnown: false) == nil)
+}
+
+@Test func aTasksWordsAreItsBriefAndWhatWasSaidSinceWithWhoAndWhen() throws {
+    let json = #"{"title":"Docs","by":"bot","name":null,"at":5,"brief":"Write them.","later":[{"by":"user","at":null,"text":"short"},{"by":"app","name":"Linear","at":9,"text":"ship it"},{"by":"someone","at":10,"text":""}]}"#
+    let words = try JSONDecoder().decode(TaskWords.self, from: Data(json.utf8))
+    #expect(words.brief == TaskWords.Said(by: .bot, name: nil, at: 5, text: "Write them."))
+    #expect(words.later.map(\.text) == ["short", "ship it"], "nothing without words")
+    #expect(words.later.map(\.at) == [nil, 9])
+    #expect((words.later + [words.brief]).map { $0.who(bot: "Ada") } == [L10n.tr("You"), "Linear", "Ada"])
+    // What this app can't read shows nothing instead of failing.
+    #expect(try JSONDecoder().decode(TaskWords.self, from: Data(#"{"by":"someone"}"#.utf8)).brief.by == .bot)
 }

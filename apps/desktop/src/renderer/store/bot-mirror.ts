@@ -35,6 +35,9 @@ import { ThreadTranscripts } from './thread-transcripts'
 import { OlderThreads, type OlderThread } from './older-threads'
 import type { AgentModels } from '@shared/agent-models'
 
+/** The first host that goes without a lead on request (`removeLead`). */
+const REMOVE_LEAD_HOST = '2.66.0'
+
 export type Connection =
   | { kind: 'unpaired' }
   | { kind: 'connecting' }
@@ -367,6 +370,11 @@ export class BotMirror extends Observable {
   /** The user picks the lead (`setLead`) and may delete it, once the host answered. */
   get hasLeadChoice() {
     return this.hostSupported
+  }
+
+  /** The user may take the role from the lead (`removeLead`), on a host that knows how. */
+  get canRemoveLead() {
+    return this.hostSupported && !isBelow(this.hostVersion?.version ?? '', REMOVE_LEAD_HOST)
   }
 
   /** The user names this computer here, on a host that takes it: a cloud computer is named in Codync Cloud. */

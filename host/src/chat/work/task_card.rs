@@ -1,11 +1,11 @@
 //! Which card in its bot's chat a task that needs the user waits on (`work[].card`), so no client works it out from
 //! the transcript.
 
-use crate::store::Entry;
+use crate::{agent::bot::NETWORK, market::folder_trust, store::Entry};
 use serde::Serialize;
 
-/// The card, and what it asks: one of `agent` (an agent to sign in to), `tool` (an approval's tool sentence, which
-/// clients translate) or `title` (the card's own words).
+/// The card, and what it asks: one of `agent` (an agent to sign in to), `tool` (Codync's own words, which clients
+/// translate: an approval's tool sentence, a domain to reach, a folder to trust) or `title` (the card's own words).
 #[derive(Serialize, Debug, PartialEq, Eq)]
 pub(super) struct TaskCard {
     pub id: String,
@@ -30,7 +30,12 @@ pub(super) fn of(waiting: &[Entry], id: &str, thread: Option<&str>) -> Option<Ta
     let card = if sign_in(newest) { waiting.iter().filter(its).rfind(holds).unwrap_or(newest) } else { newest };
     let text = |v: &serde_json::Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
     let agent = text(&card.data["connectionRequest"]["title"]);
-    let tool = text(&card.data["tool"]["title"]).filter(|_| agent.is_none());
+    if let (Some(agent), true) = (&agent, folder_trust::is_card(card)) {
+        let tool = Some(format!("Needs you to trust this folder for {agent}"));
+        return Some(TaskCard { id: card.id.clone(), agent: None, tool, title: None });
+    }
+    let network = || text(&card.data["title"]).filter(|_| card.data[NETWORK].is_object());
+    let tool = text(&card.data["tool"]["title"]).or_else(network).filter(|_| agent.is_none());
     let title = (agent.is_none() && tool.is_none())
         .then(|| text(&card.data["title"]).or_else(|| text(&card.data["question"])))
         .flatten();
@@ -68,6 +73,19 @@ mod tests {
         assert_eq!(of(&cards, "i1", None).map(|c| c.id).as_deref(), Some("old"));
         assert_eq!(of(&cards, "i2", None).and_then(|c| c.tool).as_deref(), Some("Run a command"));
         assert_eq!(of(&cards, "i9", None), None);
+    }
+
+    #[test]
+    fn codyncs_own_question_comes_as_words_the_apps_translate() {
+        let trust = json!({"kind": "folderTrust", "title": "Cursor", "folder": "/code/app", "entryIds": ["m"]});
+        let cards = [
+            card("network", json!({"task": "i1", "title": "Connect to npmjs.org", "network": {"host": "npmjs.org"}})),
+            card("trust", json!({"task": "i2", "connectionRequest": trust})),
+        ];
+        let network = of(&cards, "i1", None).expect("a card");
+        assert_eq!((network.tool.as_deref(), network.title), (Some("Connect to npmjs.org"), None));
+        let trust = of(&cards, "i2", None).expect("a card");
+        assert_eq!((trust.tool.as_deref(), trust.agent), (Some("Needs you to trust this folder for Cursor"), None));
     }
 
     #[test]

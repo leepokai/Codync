@@ -84,7 +84,11 @@ pub struct WorkTask {
     pub wait_agent: Option<String>,
     /// It gave way to another task once, and starts again from its brief.
     pub cut_in: bool,
+    /// How often something was said about it since it was handed out.
+    pub later: usize,
     pub started_at: Option<i64>,
+    /// Since when it does what `activity` says; none while nothing of it runs, and from an older host.
+    pub active_since: Option<i64>,
     pub ended_at: Option<i64>,
     /// What its thread reported, or why it failed.
     pub result: String,
@@ -243,15 +247,16 @@ fn remote_folder(v: &Value) -> Option<Folder> {
 }
 
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
-/// runs there.
+/// runs there. Work its agent gives no name has the host's words for one.
 fn background(v: &Value) -> Option<(String, i64)> {
     let tasks: Vec<&Value> = v.as_array()?.iter().filter(|t| t["id"].is_string()).collect();
     let first = tasks.first()?;
     let words = |key: &str, t: &Value| t[key].as_str().filter(|w| !w.is_empty()).map(str::to_owned);
+    let name = |t: &Value| words("name", t).map(|name| tr(&name).into_owned());
     let text = if let [one] = tasks.as_slice() {
-        [words("name", one), words("activity", one)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+        [name(one), words("activity", one)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
     } else {
-        tasks.iter().filter_map(|t| words("name", t)).collect::<Vec<_>>().join(", ")
+        tasks.iter().filter_map(|t| name(t)).collect::<Vec<_>>().join(", ")
     };
     Some((text, first["startedAt"].as_i64().unwrap_or_default()))
 }
@@ -279,7 +284,9 @@ impl WorkTask {
             wait: Wait::deserialize(&v["wait"]).ok(),
             wait_agent: v["wait"]["agent"].as_str().filter(|a| !a.is_empty()).map(str::to_owned),
             cut_in: v["cutIn"] == true,
+            later: v["later"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or_default(),
             started_at: v["startedAt"].as_i64(),
+            active_since: v["activeSince"].as_i64(),
             ended_at: v["endedAt"].as_i64(),
             result: text("result"),
             source: match v["source"]["kind"].as_str() {
@@ -389,7 +396,7 @@ impl WorkTask {
                 None if !self.activity.is_empty() => tr(&self.activity).into_owned(),
                 None => tr(word(WorkStatus::Working)).into_owned(),
             },
-            WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => self.result.clone(),
+            WorkStatus::Failed | WorkStatus::Stopped if !self.result.is_empty() => tr(&self.result).into_owned(),
             WorkStatus::Done if self.plan_open => tr(PLAN_OPEN_LINE).into_owned(),
             status => tr(word(status)).into_owned(),
         }
@@ -593,7 +600,8 @@ impl<'a> Sections<'a> {
 #[derive(PartialEq, Eq, Debug)]
 pub struct Background {
     pub what: String,
-    /// When the one working task began; none when the line counts tasks.
+    /// Since when the one working task does `what` (not the task's whole time); none while nothing of it runs, and
+    /// when the line counts tasks.
     pub since: Option<i64>,
     pub needs_you: bool,
     /// The one task a thread has, which `X` stops; none with no such task or several.
@@ -620,7 +628,7 @@ impl Background {
             Some(one) if waiting == 0 => {
                 let said = one.phase.or_else(|| Some(one.activity.as_str()).filter(|a| !a.is_empty()));
                 let what = said.map_or_else(|| one.title.clone(), |said| tr(said).into_owned());
-                Self { what, since: one.started_at, needs_you, stops }
+                Self { what, since: one.active_since, needs_you, stops }
             }
             _ => Self { what: counts(work), since: None, needs_you, stops },
         })
@@ -892,8 +900,11 @@ mod tests {
         let mut one = task("a", "working");
         one["activity"] = "Reading files".into();
         one["startedAt"] = 5.into();
+        let quiet = Background::of(&WorkTask::list(&json!([one]))).expect("one working task");
+        assert_eq!(quiet.since, None, "nothing of it runs: no time, never the task's whole time");
+        one["activeSince"] = 8.into();
         let alone = Background::of(&WorkTask::list(&json!([one, task("old", "done")]))).expect("one working task");
-        assert_eq!((alone.what.as_str(), alone.since, alone.stops.as_deref()), ("Reading files", Some(5), Some("a")));
+        assert_eq!((alone.what.as_str(), alone.since, alone.stops.as_deref()), ("Reading files", Some(8), Some("a")));
         let stops = |statuses: &[&str]| Background::of(&work(statuses)).and_then(|b| b.stops);
         assert_eq!(stops(&["waiting", "needsYou"]).as_deref(), Some("1"), "the one task a thread has");
         assert_eq!((stops(&["working", "working"]), stops(&["waiting"])), (None, None), "several, or none");

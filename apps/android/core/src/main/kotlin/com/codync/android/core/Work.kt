@@ -146,6 +146,9 @@ data class WorkTask(
     val cutIn: Boolean = false,
     val createdAt: Long = 0,
     val startedAt: Long? = null,
+    /** Since when it does what [activity] says (its turn's start, or its background work's), the working line's clock:
+     * not [startedAt], which counts the task's whole time (#1592). Null while nothing runs, and from an older host. */
+    val activeSince: Long? = null,
     val endedAt: Long? = null,
     /** What its thread reported, or why it failed. */
     val result: String = "",
@@ -161,6 +164,8 @@ data class WorkTask(
     val folder: String? = null,
     /** [folder] is the one Codync made for a thread without a bot, which reads "Own folder". False from an older host. */
     val ownFolder: Boolean = false,
+    /** How often something was said about it since it was handed out: its words ([TaskWords]) are read again as it grows. */
+    val later: Int = 0,
     /** The agent its thread runs on (a backend id); null for the bot's own, and from an older host. */
     val agent: String? = null,
     /** It takes one of the bot's seats, as the host says (a thread the user started takes none); null from an older host ([takesSeat]). */
@@ -447,6 +452,8 @@ const val NO_BOT_GROUP = "bot:plain"
 /** One group of the Threads list; [title] is the folder's last name, the routine's, the bot's or the computer's; [rows],
  *  its [plans], then its [threads]. */
 data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title: String, val rows: List<ThreadRow<T>>) {
+    /** Shows [title] as it is: a bot's, a folder's, a routine's or a computer's own name, not one of our words. */
+    val verbatim: Boolean get() = key != NO_BOT_GROUP && key != OWN_FOLDER_GROUP
     /** Its threads that aren't plans. */
     val threads: List<ThreadRow<T>> get() = rows.filter { it.task.kind != TaskKind.Plan }
     /** The key its Plans heading folds under, in the same set as its own. */
@@ -610,7 +617,10 @@ fun workActions(task: WorkTask, work: List<WorkTask>, maxThreads: Int?, slowNear
 enum class WhereKind(val symbol: String) { Folder("folder"), Branch("arrow.triangle.branch"), Own("folder") }
 
 /** Where a task's thread works, as its row and its thread's header say it: [text] after the symbol, and the full [path] a tap copies (null when the host didn't say). */
-data class WhereLine(val kind: WhereKind, val text: String, val path: String?)
+data class WhereLine(val kind: WhereKind, val text: String, val path: String?) {
+    /** Shows [text] as it is: a folder's or a branch's name, not "Own folder". */
+    val verbatim: Boolean get() = kind != WhereKind.Own
+}
 
 /** The branch of a thread in a worktree of its own, else the folder it works in, the computer's [home] as `~` ([homeRelative]); null for a task no thread has taken. */
 fun whereLine(task: WorkTask, home: String): WhereLine? {

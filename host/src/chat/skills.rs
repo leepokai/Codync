@@ -17,6 +17,7 @@ const MAX_DESCRIPTION_CHARS: usize = 1024;
 /// At most 256 KB in UTF-8, what a skill's details sheet shows.
 const MAX_INSTRUCTIONS_CHARS: usize = 64 * 1024;
 
+// interface-text-ok: what the agent's tools say of themselves
 pub fn tool() -> Value {
     json!({
         "name": TOOL,
@@ -48,15 +49,17 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
     let id = rewritten_id(args).map(str::to_owned);
     let (hub, bot) = (hub.clone(), bot.to_owned());
     tokio::task::spawn_blocking(move || {
-        let (skill, notice) = if let Some(id) = id {
+        let (skill, text) = if let Some(id) = id {
             let skill = market::update_custom_skill(&hub.store, &bot, &id, &name, &description, &instructions)?;
-            (skill, "Updated the skill")
+            let text = format!("Updated the skill {}", skill.name);
+            (skill, text)
         } else {
             let skill = market::add_custom_skill(&hub.store, &name, &description, &instructions, Some(&bot))?;
             market::turn_on(&hub, Installed::Skills, std::slice::from_ref(&skill.id), Some(&bot))?;
-            (skill, "Saved the skill")
+            let text = format!("Saved the skill {}", skill.name);
+            (skill, text)
         };
-        let notice = json!({"text": format!("{notice} {}", skill.name)});
+        let notice = json!({"text": text});
         hub.add_entry(&Lane::main(&bot), EntryKind::Notice, hub.store.max_turn(&bot), &notice);
         anyhow::Ok(json!({"skill": skill.public()}))
     })

@@ -38,7 +38,7 @@ struct OtherComputersSection: View {
             LoadingRow().padding(.vertical, Space.s4)
         case let .failed(message):
             HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
-                Text(message).font(.subheadline).foregroundStyle(Palette.danger).textSelection(.enabled)
+                Text(L10n.tr(message)).font(.subheadline).foregroundStyle(Palette.danger).textSelection(.enabled)
                 Spacer(minLength: Space.s4)
                 IconButton("Try again", systemImage: "arrow.clockwise") { Task { await read() } }
             }
@@ -61,10 +61,16 @@ struct OtherComputersSection: View {
         case let .loaded(list):
             VStack(alignment: .leading, spacing: Space.s16) {
                 ForEach(list.computers) { row in
-                    BotComputerRow(botId: botId, row: row, change: change, stop: { await stop($0, on: row) })
+                    BotComputerRow(botId: botId, row: row, cloudWarning: cloudWarning(list), change: change, stop: { await stop($0, on: row) })
                 }
             }
         }
+    }
+
+    /// Said before a bot of a cloud computer gets more on another one; nil on the user's own computer.
+    private func cloudWarning(_ list: BotComputers) -> String? {
+        guard list.cloud || model.cloudHosting != nil else { return nil }
+        return BotComputers.cloudWarning(home: model.hostName, provider: model.cloudHosting?.providerName)
     }
 
     private func read() async {

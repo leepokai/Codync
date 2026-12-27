@@ -6,13 +6,14 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
-use super::super::app::{After, App, Editor, Overlay};
+use super::super::app::{After, App, Confirm, ConfirmAct, Editor, Overlay};
+use super::super::l10n::{fill, tr};
 use super::other_computers::{self, AddFolder, ComputerPage, Grant, Line};
-use super::{Page, Reply};
+use super::{Page, Reply, Scroll};
 use crate::tui::view::computer_access;
 
 /// The first host that lists other computers.
-const OTHERS_SINCE: &str = "2.65.0";
+const OTHERS_SINCE: &str = "2.66.0";
 
 impl App {
     /// A group has no computer page; the key does nothing on one.
@@ -22,7 +23,8 @@ impl App {
         if crate::compat::at_least(&self.host_version, OTHERS_SINCE) {
             self.list_computers(&mut page);
         } else {
-            page.error = Some(format!("Other computers need Codync {OTHERS_SINCE} on this computer"));
+            let needs = tr("{host} needs Codync {version} or newer.");
+            page.error = Some(fill(&needs, &[("host", &self.host), ("version", OTHERS_SINCE)]));
         }
         self.overlays.push(Overlay::Computer(Box::new(page)));
     }
@@ -30,6 +32,33 @@ impl App {
     fn list_computers(&self, page: &mut ComputerPage) {
         page.busy = true;
         self.sheet("botComputers", json!({"botId": page.bot}), Reply::BotComputers(page.bot.clone()));
+    }
+
+    /// What to know before a bot of this computer gets more on another one, when this is a cloud computer.
+    pub fn cloud_warning(&self, page: &ComputerPage) -> Option<String> {
+        let cloud = page.others.as_ref().is_some_and(|o| o.cloud);
+        cloud.then(|| fill(&tr(crate::network::cloud::UNNAMED), &[("computer", &self.host)]))
+    }
+
+    /// A toggle: one that asks for more from a cloud computer waits for Enter on the warning.
+    fn flip(&mut self, page: &mut ComputerPage, computer: &str, body: Value) {
+        let warning = self.cloud_warning(page).filter(|_| other_computers::asks_more(&body));
+        let Some(detail) = warning else { return self.set_computer(page, body) };
+        self.overlays.push(Overlay::Confirm(Confirm {
+            title: fill(&tr("Give a cloud computer access to {computer}?"), &[("computer", computer)]),
+            detail,
+            note: String::new(),
+            button: "Allow",
+            act: ConfirmAct::CloudAccess(body),
+            scroll: Scroll::default(),
+        }));
+    }
+
+    /// Enter on that warning: the change goes to the page under it.
+    pub(in crate::tui) fn cloud_access_confirmed(&mut self, body: &Value) {
+        let Some(Overlay::Computer(mut page)) = self.overlays.pop() else { return };
+        self.set_computer(&mut page, body.clone());
+        self.overlays.push(Overlay::Computer(page));
     }
 
     /// A change sent: its answer is the list again.
@@ -103,22 +132,29 @@ impl App {
             KeyCode::Char(' ' | 'a') => return page.add = Some(self.browse_folders(&bot, &other)),
             KeyCode::Char('x') => return self.remove_line(page, &other, line),
             KeyCode::Char('b') if other.sandbox_switch() => {
-                return self.set_computer(page, other_computers::sandbox_flipped(&bot, &other));
+                return self.flip(page, &name, other_computers::sandbox_flipped(&bot, &other));
             }
             KeyCode::Char('b') if other.wanted().shell => {
-                return self.flash(&format!("{name} has no sandbox switch: its Codync can't run one or is too old"));
+                let why = tr(if other.row.sandbox_support.is_some() {
+                    "{computer} can't run the sandbox: its commands run as its user, without one."
+                } else {
+                    "Codync on {computer} is too old for this"
+                });
+                return self.flash(&fill(&why, &[("computer", &name)]));
             }
-            KeyCode::Char('b') => return self.flash(&format!("Turn Shell on {name} on first")),
+            KeyCode::Char('b') => {
+                return self.flash(&fill(&tr("Turn on Shell on {computer} first."), &[("computer", &name)]));
+            }
             KeyCode::Char('f') => Grant::Files,
             KeyCode::Char('s') => Grant::Shell,
             _ => Grant::Screen,
         };
         if !other.on() {
-            self.flash(&format!("Space turns {name} on first, with a folder"));
+            self.flash(&fill(&tr("Turn on {computer} first: Space, then a folder."), &[("computer", &name)]));
         } else if grant == Grant::Screen && !other.row.computer_use && !other.wanted().screen {
-            self.flash(&format!("Set up Computer access on {name} first"));
+            self.flash(&fill(&tr("Set up Computer access on {computer} first."), &[("computer", &name)]));
         } else {
-            self.set_computer(page, other_computers::toggled(&bot, &other, grant));
+            self.flip(page, &name, other_computers::toggled(&bot, &other, grant));
         }
     }
 
@@ -138,7 +174,7 @@ impl App {
                 let body = json!({"botId": page.bot, "computer": other.name(), "id": job.job});
                 self.sheet("stopRemoteWork", body, Reply::RemoteJobStopped(page.bot.clone()));
             }
-            Line::Own | Line::Computer(_) => self.flash("x removes a folder or stops a job: pick one first"),
+            Line::Own | Line::Computer(_) => self.flash("Select a folder or a job first"),
         }
     }
 
@@ -179,7 +215,7 @@ impl App {
             KeyCode::Enter => {
                 let folder = picked.unwrap_or_else(|| add.path.text.trim().to_owned());
                 if folder.is_empty() {
-                    add.error = Some("Type a folder's full path, or pick one".into());
+                    add.error = Some("Enter folder path".into());
                     return Some(add);
                 }
                 let other = page.others.as_ref().and_then(|o| o.computers.iter().find(|c| c.name() == add.computer))?;
@@ -358,6 +394,29 @@ mod tests {
         press(&mut app, 'b');
         let sent = next_request(&mut requests).await;
         assert!(sent.contains("setBotComputer") && sent.contains(r#""sandbox":"off""#), "{sent}");
+    }
+
+    #[tokio::test]
+    async fn on_a_cloud_computer_a_toggle_turned_on_waits_for_allow_on_the_warning() {
+        let granted = json!({"files": true, "shell": false, "screen": false, "folders": ["/srv/app"]});
+        let laptop = row("laptop", granted, Value::Null);
+        let (mut app, mut requests) = listed(json!([laptop])).await;
+        app.host = "box".into();
+        app.bot_computers_listed("b", Ok(&json!({"inNetwork": true, "cloud": true, "computers": [laptop]})));
+        press(&mut app, 'j');
+        press(&mut app, 's');
+        let Some(Overlay::Confirm(c)) = app.overlays.last() else { panic!("it warns first") };
+        assert!(c.title.contains("laptop") && c.detail.starts_with("box is a cloud computer"), "{}", c.detail);
+        app.on_key(KeyEvent::from(KeyCode::Esc));
+        assert!(!page(&app).busy, "nothing was asked for");
+        press(&mut app, 's');
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert!(page(&app).busy);
+        assert!(next_request(&mut requests).await.contains(r#""shell":true"#));
+        // Taking away needs no word.
+        app.bot_computers_listed("b", Ok(&json!({"inNetwork": true, "cloud": true, "computers": [laptop]})));
+        press(&mut app, 'f');
+        assert!(next_request(&mut requests).await.contains(r#""files":false"#));
     }
 
     #[tokio::test]

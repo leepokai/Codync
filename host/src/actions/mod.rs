@@ -291,8 +291,8 @@ fn finish(hub: &Hub, row: &ActionRow, done: &Result<Value>, restored: bool) {
         tracing::warn!(action = %row.id, error = format!("{e:#}"), "couldn't record what an action did");
     }
     crate::analytics::stored_action(hub, &row.kind, outcome, restored);
-    // Nobody may wait on it any more: the chat says what became of it.
-    if let (true, Err(e)) = (restored, done) {
+    // Nobody may wait on it any more, and nobody here ever does on a grant request: the chat says what became of it.
+    if let (true, Err(e)) = (restored || crate::remote_work::requests::is_request(&row.kind), done) {
         notice(hub, row, &format!("{e:#}"));
     }
 }
@@ -455,6 +455,7 @@ impl Actions {
 }
 
 fn error(category: &str, message: &str) -> Value {
+    // interface-text-ok: what the asking call hears, its card shows how it ended in the apps' words
     json!({"error": message, "category": category})
 }
 
@@ -481,7 +482,7 @@ fn notice(hub: &Hub, row: &ActionRow, why: &str) {
     let card = row.card.as_deref().and_then(|id| hub.store.entry(id));
     let title = card.as_ref().and_then(|card| card.data["title"].as_str()).unwrap_or("An approved action");
     let chat = card.as_ref().map_or(row.bot.as_str(), |card| card.bot_id.as_str());
-    let data = json!({"text": format!("{title}: {why}"), "style": "error"});
+    let data = json!({"text": format!("{title}\n{why}"), "style": "error"});
     hub.add_entry(&crate::store::Lane::main(chat), crate::store::EntryKind::Notice, hub.store.max_turn(chat), &data);
 }
 

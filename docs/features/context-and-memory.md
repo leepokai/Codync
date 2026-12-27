@@ -228,9 +228,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   acknowledgements. At most 10 changes and never more than a quarter of the lines taken out; it never takes out a
   line the user wrote, never writes one the user had forgotten (an add, a review's rewrite, a pointer below), and
   never rewrites a note.
-  A run waits, without failing, while the agent it runs on rests (`agent::fallback::rest`: a turn found its login at its
-  limit, or the model the run would use there with no next model of its family free; a model resting alone gives way to
-  the next, as a turn does, `chat/memory/dream_rest.rs`), and a model its agent no longer offers gives way to the agent's
+  A run goes down the bot's [fallback chain](agent-fallback/every-place.md) (`fallback::jobs`), the agent
+  picked for dreaming first: one that rests, or is near its limit with the bot's brake on, is passed over, and one that
+  fails for a reason that moves a turn on hands the run to the next. It waits, without failing, only when
+  every one rests or is near its limit. A model resting alone gives way to the next there, as a turn does, and a model its agent no longer offers gives way to the agent's
   default, as the bot's own turn does (`model_refused`; the turn, not dreaming, clears the stored model).
   **Failures** back off from twice the bot's quiet time (40 minutes by default), doubling up to 32 times it, and are
   never silent: the last one (`at`, `error` cut to 500 characters, `failures` in a row) is kept in kv
@@ -314,12 +315,12 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   false, a bot's write and dreaming add nothing to "yours" (`WorkOnly`, `codync_mem::files::check_person`); taking
   lines out stays open. Line-level routing of a fact about the user out of a bot's own `MEMORY.md` is the prompt's
   (the opening's and dreaming's), not a check: only notes are checked, by name.
-- **Dreaming's settings**, at the top of the dream log (`agent::fallback::dreaming` turns them into the job):
+- **Dreaming's settings**, at the top of the dream log (`fallback::jobs::Jobs::dreaming` turns them into the job):
   - **Agent**: Same as this bot (`dreamAgent` null, the default: the bot's agent and login, followed when the bot
-    changes agent) or Pick one (`dreamAgent`, a step like Thread settings' agent: agent, login and model, run alone,
-    with no fallbacks and no Fast mode; the apps start it on the bot's agent and login and that agent's cheapest
+    changes agent) or Pick one (`dreamAgent`, a step like Thread settings' agent: agent, login and model, without
+    Fast mode, the bot's own chain behind it; the apps start it on the bot's agent and login and that agent's cheapest
     model (a bot on a custom command: on the first agent here with a login; with none it stays Same as this bot), and
-    show it in the same agent row as Thread settings, `AgentStepRow`).
+    show it in the same agent row as Thread settings: `AgentStepRow` on the desktop, `AgentSettingsRows` on the phones).
   - **Model**, only while it follows the bot (`dreamModelRule`): Same as the bot (its model and options), Cheapest
     (the default: `codync_agent::models_chain::cheapest_model`, an alias the agent moves to its newest release; today
     only Claude's `haiku`, so Codex, Gemini and the rest run the bot's model and the picker says so; behind a gateway,
@@ -544,9 +545,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   reads that one's.
 - **Loop guard:** after three host compactions in a day, or one that left 60% of the trigger in use, or one
   fewer than five turns ago, the host rolls over instead of compacting again (`context_rolled_over`). What a
-  compaction left is the first usage the agent reports after it: for Claude Code the one at the end of the next turn,
-  which includes that turn's own work. Limit: when that one turn alone takes the context past 60% of the trigger, the
-  conversation is rolled over, not compacted, the next time it is full.
+  compaction left is the first usage the agent reports after it: for Claude Code its next model call's.
+- [A size too small](context-and-memory/size-too-small.md) for what a summary leaves is raised.
 - **Rollover:** also due when a conversation over 100k went cold (its cache expired; not with an
   [idle time](#idle-time-and-chat-size) of the user's own, which it would come before) or after eight hours away
   with three compactions behind it. A handoff card appears in the chat (`chat/handoff.rs`): the last summary,
@@ -688,7 +688,8 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
   the bot (`from: voice`) are context only ([voice call](voice-call.md#the-call-on-the-host)). In a group room, the
   user's words feed each member's dreaming (add-only, as from any turn outside its own chat; `Store::conversation_since`
   reads the member's groups), with the member's own replies there as context; teammates' replies don't.
-- `search_history` covers the bot's own chat, not group chats it took part in; a thread's covers its own messages too,
+- `search_history` covers the bot's own chat, or with `where` (a record's address, `group:<id>`) a conversation or group
+  it is in ([records](conversations/records.md)); a thread's covers its own messages too,
   never another thread's ([work](work.md#memory)). It finds messages by words, or
   reads back from a message id (`from`, then each page's `next`), and says who wrote each: `you`, `user`, `host` for
   what Codync wrote in the user's place (a thread's brief among it), `app` for an [outside app's](mcp-access.md)

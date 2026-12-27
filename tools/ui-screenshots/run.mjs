@@ -10,10 +10,11 @@
 // them again. Prints the report's place; in GitHub Actions also the job's summary and the output `report` (its JSON).
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
-import { constants, homedir, release, tmpdir } from 'node:os'
+import { homedir, release, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { drawnFrom, git, touched } from './changed.mjs'
+import { interruptible } from './command.mjs'
 import { compare, page } from './compare.mjs'
 import { headline, markdown, platforms } from './report.mjs'
 
@@ -29,16 +30,10 @@ const out = join(import.meta.dirname, 'out', platform)
 const cache = join(process.env.XDG_CACHE_HOME ?? join(homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache'), 'codync-ui-screenshots', platform)
 const base = git('rev-parse', '--verify', `${values.base ?? git('merge-base', 'HEAD', 'origin/dev')}^{commit}`)
 
-// One signal stops both draws. The platform unwinds first, then the base checkout and the cache directories.
-const running = new AbortController()
-const stop = (name) => {
-  process.exitCode = 128 + constants.signals[name]
-  running.abort()
-}
 async function take(tree, out) {
-  running.signal.throwIfAborted()
-  await app.take(tree, out, root, { signal: running.signal })
-  running.signal.throwIfAborted()
+  signal.throwIfAborted()
+  await app.take(tree, out, root, { signal })
+  signal.throwIfAborted()
 }
 
 /** Where a commit's pictures are kept: by what they are drawn from, and by what draws them here. */
@@ -80,7 +75,7 @@ async function basePictures(fresh) {
   try {
     return { before: await pictures(place(base), fresh, draw) }
   } catch (error) {
-    running.signal.throwIfAborted()
+    signal.throwIfAborted()
     console.error(`The base (${base}) could not be drawn whole:`, error)
     return { before: fresh, note: 'The base could not be drawn whole: a screen it lacks counts as new.' }
   }
@@ -93,7 +88,8 @@ if (!touched(app, base)) {
   process.exit()
 }
 mkdirSync(cache, { recursive: true })
-process.on('SIGINT', stop).on('SIGTERM', stop)
+// One signal stops both draws. The platform unwinds first, then the base checkout and the cache directories.
+const signal = interruptible()
 const temporary = ['.after-', '.before-'].map((side) => mkdtempSync(join(cache, side)))
 try {
   // Uncommitted changes are of no commit: their pictures aren't kept, and the report holds for no pull request (post.mjs).
@@ -106,8 +102,7 @@ try {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown(report))
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `report=${JSON.stringify(report)}\n`)
 } catch (error) {
-  if (!running.signal.aborted) throw error
+  if (!signal.aborted) throw error
 } finally {
-  process.off('SIGINT', stop).off('SIGTERM', stop)
   for (const dir of temporary) rmSync(dir, { recursive: true, force: true })
 }

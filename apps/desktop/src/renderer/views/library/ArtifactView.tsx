@@ -73,7 +73,7 @@ function OpenArtifact({ botId, artifactId, kept = false, replaces, close }: Comp
       </>}
       onComposerHeight={cover}
       composer={<>
-        {error ? <Text as="div" size="caption" tone="danger" role="alert" className="artifact-error">{error}</Text> : null}
+        {error ? <Text as="div" size="caption" tone="danger" role="alert" className="artifact-error">{tr(error)}</Text> : null}
         {replying ? <ArtifactMessage botId={botId} artifact={replying} box={box} /> : null}
       </>}
     >
@@ -83,7 +83,7 @@ function OpenArtifact({ botId, artifactId, kept = false, replaces, close }: Comp
         ) : failed ? (
           <VStack gap={6} className="artifact-state">
             <Text size="body" weight="semibold">{tr("Couldn't open the artifact")}</Text>
-            <Text size="caption" tone="secondary">{failed}</Text>
+            <Text size="caption" tone="secondary">{tr(failed)}</Text>
           </VStack>
         ) : (
           <div className="artifact-state">
@@ -129,7 +129,7 @@ function ArtifactTitle({ artifact, onError, onDone }: { artifact: Artifact; onEr
   return (
     <Action className="title-pill" title={tr('Rename artifact')} onClick={() => setEditing(true)}>
       <Icon name="chart.bar.doc.horizontal" size={16} color="var(--secondary)" />
-      <Text size="body" weight="medium" tone="text" truncate title={artifact.title}>{artifact.title}</Text>
+      <Text size="body" weight="medium" tone="text" truncate>{artifact.title}</Text>
     </Action>
   )
 }

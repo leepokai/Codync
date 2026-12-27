@@ -1,14 +1,24 @@
 //! Opening the database: tables, pragmas and schema migrations.
 
+mod into_groups;
+mod into_homes;
+mod into_records;
+mod into_rounds;
+mod into_updates;
+
 use super::Store;
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use std::path::Path;
 use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 21;
+pub const SCHEMA: i64 = 26;
+
+/// The last step [`migrate`] takes an older database to. [`rounds`] comes after it, in the write that takes over the
+/// older host's records.
+const IN_PLACE: i64 = 21;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -32,10 +42,11 @@ pub const SCHEMA: i64 = 21;
 /// 19: a conversation that holds words with a level of their own keeps it as its floor (see [`floor_conversations`]).
 /// 20: a bot's guessed cache lifetime (`cache.life.<bot>`) goes; each session keeps its own TTL (`cache.<bot>.<session>`).
 /// 21: a mode that is one of pi's thinking levels goes, and so do pi's kept model lists (see [`thinking_levels_out`]).
+///
+/// 22 to 26: see [`rounds`].
 fn migrate(c: &Connection) -> Result<()> {
-    let version: i64 =
-        c.query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0)).optional()?.unwrap_or(0);
-    if version >= SCHEMA {
+    let version = version(c)?;
+    if version >= IN_PLACE {
         return Ok(());
     }
     if version < 3 {
@@ -56,7 +67,7 @@ fn migrate(c: &Connection) -> Result<()> {
     // A database built on the workflow branch used 8–12 for workflow tables, never added `no_account` and never
     // renamed tasks to threads. Each step below checks for itself, so repeating one is cheap and safe.
     ensure_no_account(c)?;
-    rename_threads(c)?;
+    rename_threads(c, version)?;
     if version < 10 {
         migrate_10(c)?;
     }
@@ -90,8 +101,79 @@ fn migrate(c: &Connection) -> Result<()> {
     if version < 21 {
         thinking_levels_out(c)?;
     }
-    c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [SCHEMA.to_string()])?;
+    // A new database has nothing the later steps would move.
+    let reached = if version == 0 { SCHEMA } else { IN_PLACE };
+    c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [reached.to_string()])?;
     Ok(())
+}
+
+/// Picks the rows of `entries` a step looks at. A bot's tool calls and thoughts are most of a large database and never
+/// say who asked, answered or handed out what; `kind` is read without the long `data` beside it. Goes first in a
+/// `WHERE`, so what follows reads `data` of the few rows left.
+const SAID: &str = "kind NOT IN ('tool', 'thought')";
+
+/// 0 in a new database.
+pub(super) fn version(c: &Connection) -> Result<i64> {
+    let row = "SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'";
+    Ok(c.query_row(row, [], |r| r.get(0)).optional()?.unwrap_or_default())
+}
+
+/// Brings the database to this version's shape, but for [`rounds`]. An older one only by the host that serves it
+/// ([`Store::take_over`]).
+pub(super) fn bring_up(c: &Connection) -> Result<()> {
+    migrate(c)?;
+    drop_room_threads(c)?;
+    ensure_ticket_level(c)?;
+    codync_mem::schema::migrate(c)?;
+    index_chats(c)
+}
+
+/// Every index of `entries`, and the bots' one. Building one reads every chat, minutes on a slow disk, so an older
+/// host's database gets those it lacks here, never in [`Store::open`].
+fn index_chats(c: &Connection) -> Result<()> {
+    let (recalled, waiting) = (super::entries::RECALLED, super::entries::WAITING_CARD);
+    let (unread, content_rev) = (super::entries::UNREAD_MESSAGE, super::entries::CONTENT_REV);
+    let thread_of = super::bots::THREAD_OF;
+    // The last three serve what every bot event reads (`Store::badge`, `waiting_cards`, `thread_bots_of`): without
+    // them each event reads the whole chat and every bot's threads (#1117).
+    c.execute_batch(&format!(
+        "CREATE INDEX IF NOT EXISTS entries_rev ON entries(rev);
+         CREATE INDEX IF NOT EXISTS entries_bot ON entries(bot_id, seq);
+         CREATE INDEX IF NOT EXISTS entries_turn ON entries(bot_id, turn);
+         CREATE INDEX IF NOT EXISTS entries_recalled ON entries({recalled}) WHERE {recalled} IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS entries_waiting ON entries(bot_id, seq) WHERE {waiting};
+         DROP INDEX IF EXISTS entries_unread;
+         CREATE INDEX IF NOT EXISTS entries_news ON entries(bot_id, {content_rev}) WHERE {unread};
+         CREATE INDEX IF NOT EXISTS bots_thread_of ON bots({thread_of}) WHERE {thread_of} IS NOT NULL;"
+    ))?;
+    Ok(())
+}
+
+/// 22: the pages of two sides run in rounds, one page for each pair (see [`into_rounds`]). Answers the pages whose files
+/// are with another one now. 23: what a round leaves behind is its record (see [`into_records`]). 24: a task takes
+/// new words (see [`into_updates`]). 25: a thread is a home as a bot's chat is (see [`into_homes`]). 26: groups run in
+/// rounds too (see [`into_groups`]).
+pub(super) fn rounds(tx: &Transaction<'_>) -> Result<Vec<String>> {
+    let moved = if version(tx)? < 22 { into_rounds::migrate(tx)? } else { Vec::new() };
+    if version(tx)? < 24 {
+        into_updates::questions(tx)?;
+    }
+    if version(tx)? < 25 {
+        into_homes::questions(tx)?;
+    }
+    if version(tx)? < 23 {
+        into_records::migrate(tx)?;
+    }
+    if version(tx)? < 24 {
+        into_updates::migrate(tx)?;
+    }
+    if version(tx)? < 25 {
+        into_homes::migrate(tx)?;
+    }
+    if version(tx)? < 26 {
+        into_groups::migrate(tx)?;
+    }
+    Ok(moved)
 }
 
 fn migrate_3(c: &Connection) -> Result<()> {
@@ -241,12 +323,14 @@ fn ensure_no_account(c: &Connection) -> Result<()> {
 /// so the host and every client read one shape. Revs stay: the schema number in `hello` makes a client fetch again.
 /// A bot's stored config is renamed the same way (`taskOf`, `maxAgents`, `taskWorktrees` become `threadOf`,
 /// `maxThreads`, `threadWorktrees`), so nothing reads the old names afterwards, `updateBot` included.
-fn rename_threads(c: &Connection) -> Result<()> {
-    c.execute_batch(
+/// After step 9 only the workflow branch's databases can still hold one, and none in what a bot's steps are.
+fn rename_threads(c: &Connection, version: i64) -> Result<()> {
+    let rows = if version < 9 { "true" } else { SAID };
+    c.execute_batch(&format!(
         "BEGIN;
          UPDATE entries SET data = json_remove(
              json_set(data, '$.thread', json_extract(data, '$.task'), '$.task', json_extract(data, '$.item')), '$.item')
-           WHERE json_valid(data) AND json_type(data, '$.task') = 'object';
+           WHERE {rows} AND json_valid(data) AND json_type(data, '$.task') = 'object';
          UPDATE bots SET config = json_remove(json_set(config, '$.threadOf', json_extract(config, '$.taskOf')), '$.taskOf')
            WHERE json_valid(config) AND json_type(config, '$.taskOf') = 'text';
          UPDATE bots SET config = json_remove(json_set(config, '$.maxThreads', json_extract(config, '$.maxAgents')), '$.maxAgents')
@@ -254,8 +338,8 @@ fn rename_threads(c: &Connection) -> Result<()> {
          UPDATE bots SET config = json_remove(json_set(config, '$.threadWorktrees',
              json(CASE json_type(config, '$.taskWorktrees') WHEN 'false' THEN 'false' ELSE 'true' END)), '$.taskWorktrees')
            WHERE json_valid(config) AND json_type(config, '$.taskWorktrees') IN ('true', 'false');
-         COMMIT;",
-    )?;
+         COMMIT;"
+    ))?;
     Ok(())
 }
 
@@ -270,10 +354,9 @@ fn pin_threads(c: &Connection) -> Result<()> {
 }
 
 /// The level of what two bots said was kept beside it: on the request (`data.request.level`), and for what a reply
-/// brought in from elsewhere in a row of its own (`conversation.ceiling.<conversation>.<source>`). It is the
-/// conversation's floor now ([`super::Conversation::floor`]), which holds every turn that reads those words: a request
-/// sent again, an answer still on its way, and a session that reads them later. What the peer itself may do isn't
-/// taken over: the access rules say that at every turn.
+/// brought in from elsewhere in a row of its own (`conversation.ceiling.<conversation>.<source>`). The strictest of them
+/// is the conversation's floor here, which step 22 puts on each of its messages. What the peer itself may do isn't taken
+/// over: the access rules say that at every turn.
 fn floor_conversations(c: &Connection) -> Result<()> {
     use crate::access::{Level, stricter};
     use codync_network::Access;
@@ -286,8 +369,12 @@ fn floor_conversations(c: &Connection) -> Result<()> {
         "",
     )?;
     for (id, peer) in talks {
+        // One it has already stays: this only makes it stricter.
         let mut kept = rows(
-            "SELECT 'request', json_extract(data, '$.request.level') FROM entries
+            "SELECT 'floor', json_extract(config, '$.conversation.floor') FROM bots
+               WHERE id = ?1 AND json_type(config, '$.conversation.floor') = 'text'
+             UNION ALL
+             SELECT 'request', json_extract(data, '$.request.level') FROM entries
                WHERE bot_id = ?1 AND json_valid(data) AND json_type(data, '$.request.level') = 'text'",
             &id,
         )?;
@@ -496,30 +583,20 @@ impl Store {
              CREATE TABLE IF NOT EXISTS entries(
                 seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, bot_id TEXT NOT NULL,
                 rev INTEGER NOT NULL, kind TEXT NOT NULL, turn INTEGER NOT NULL, data TEXT NOT NULL,
-                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-             CREATE INDEX IF NOT EXISTS entries_rev ON entries(rev);
-             CREATE INDEX IF NOT EXISTS entries_bot ON entries(bot_id, seq);",
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);",
         )?;
-        let (recalled, waiting) = (super::entries::RECALLED, super::entries::WAITING_CARD);
-        let (unread, content_rev) = (super::entries::UNREAD_MESSAGE, super::entries::CONTENT_REV);
-        let thread_of = super::bots::THREAD_OF;
-        // The last three serve what every bot event reads (`Store::badge`, `waiting_cards`, `thread_bots_of`): without
-        // them each event reads the whole chat and every bot's threads (#1117).
-        c.execute_batch(&format!(
-            "CREATE INDEX IF NOT EXISTS entries_recalled ON entries({recalled}) WHERE {recalled} IS NOT NULL;
-             CREATE INDEX IF NOT EXISTS entries_waiting ON entries(bot_id, seq) WHERE {waiting};
-             CREATE INDEX IF NOT EXISTS entries_unread ON entries(bot_id, {content_rev}) WHERE {unread};
-             CREATE INDEX IF NOT EXISTS bots_thread_of ON bots({thread_of}) WHERE {thread_of} IS NOT NULL;"
-        ))?;
         c.execute_batch(super::archive::TABLES)?;
         c.execute_batch(super::plans::TABLES)?;
         c.execute_batch(super::remote_activity::TABLES)?;
         c.execute_batch(super::actions::TABLES)?;
         c.execute_batch(super::durable::TABLES)?;
-        migrate(&c)?;
-        drop_room_threads(&c)?;
-        ensure_ticket_level(&c)?;
-        codync_mem::schema::migrate(&c)?;
+        c.execute_batch(super::rounds::TABLES)?;
+        c.execute_batch(super::rounds::records::TABLES)?;
+        // An older one waits for the host that will serve it: `codync-host install` or `reset-token` may open it here
+        // while the host before goes on writing it.
+        if version(&c)? == 0 {
+            bring_up(&c)?;
+        }
         let secret_key = if path == Path::new(":memory:") {
             let mut key = vec![0; 32];
             getrandom::fill(&mut key).map_err(|_| anyhow::anyhow!("random key unavailable"))?;
@@ -549,17 +626,61 @@ mod tests {
         dir.join("t.db")
     }
 
-    /// Words a host before 2.65.0 kept a level for hold their conversation from the first start on; the peer's own
-    /// rule, read live now, and a conversation that has none leave it free.
+    /// The host that serves it starts.
+    fn started(path: &Path) -> Store {
+        let s = Store::open(path).unwrap();
+        s.take_over().unwrap();
+        s
+    }
+
+    /// Opening it is quick however large it is, and leaves the older host, which may still serve, its own indexes.
     #[test]
-    fn a_conversations_kept_levels_become_its_floor() {
+    fn an_older_hosts_database_gets_its_new_indexes_from_the_host_that_serves_it() {
         let path = temp_db();
+        let s = started(&path);
+        s.db.locked()
+            .execute_batch(
+                "DROP INDEX entries_news;
+                 DROP INDEX entries_turn;
+                 CREATE INDEX entries_unread ON entries(bot_id, rev) WHERE kind = 'agent';
+                 UPDATE kv SET v = '18' WHERE k = 'schema';",
+            )
+            .unwrap();
+        drop(s);
+        let indexes = |s: &Store| {
+            let sql = "SELECT group_concat(name, ' ' ORDER BY name) FROM sqlite_master
+                       WHERE type = 'index' AND tbl_name = 'entries' AND sql IS NOT NULL";
+            s.db.locked().query_row(sql, [], |r| r.get::<_, String>(0)).unwrap()
+        };
         let s = Store::open(&path).unwrap();
+        assert_eq!(indexes(&s), "entries_bot entries_recalled entries_rev entries_unread entries_waiting");
+        s.take_over().unwrap();
+        assert_eq!(indexes(&s), "entries_bot entries_news entries_recalled entries_rev entries_turn entries_waiting");
+        // Windows deletes no file that is still open.
+        drop(s);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// Words a host before 2.65.0 kept a level for hold every message of their conversation; the peer's own rule, read
+    /// live now, and a conversation that has none leave it free.
+    #[test]
+    fn a_conversations_kept_levels_hold_what_was_said_there() {
+        let path = temp_db();
+        let s = started(&path);
         {
             let c = s.db.locked();
+            let say = |id: &str, bot: &str, data: &str| {
+                c.execute(
+                    "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+                       VALUES (?1, ?2, 1, 'agent', 1, ?3, 1, 1)",
+                    [id, bot, data],
+                )
+                .unwrap();
+            };
             let add = |id: &str, talk: &str| {
-                let config = format!(r#"{{"id":"{id}","name":"t","conversation":{talk}}}"#);
+                let config = format!(r#"{{"id":"{id}","name":"t","members":["{id}-1"],"conversation":{talk}}}"#);
                 c.execute("INSERT INTO bots(id, rev, config) VALUES (?1, 1, ?2)", [id, &config]).unwrap();
+                say(&format!("said-{id}"), id, r#"{"text":"y","final":true}"#);
             };
             for id in ["free", "asked", "mixed", "brought", "odd"] {
                 add(id, "{}");
@@ -572,13 +693,7 @@ mod tests {
                 ("4", "mixed", r#""auto""#),
                 ("5", "odd", r#""later""#),
             ] {
-                let data = format!(r#"{{"text":"x","request":{{"id":"r","level":{level}}}}}"#);
-                c.execute(
-                    "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
-                       VALUES (?1, ?2, 1, 'agent', 1, ?3, 1, 1)",
-                    [id, bot, &data],
-                )
-                .unwrap();
+                say(id, bot, &format!(r#"{{"text":"x","request":{{"id":"r","level":{level}}}}}"#));
             }
             c.execute_batch(
                 "INSERT INTO kv(k, v) VALUES ('conversation.ceiling.brought.asked', 'deny'),
@@ -588,17 +703,56 @@ mod tests {
             .unwrap();
         }
         drop(s);
-        let s = Store::open(&path).unwrap();
-        let floor = |id: &str| -> Option<String> {
-            let sql = "SELECT json_extract(config, '$.conversation.floor') FROM bots WHERE id = ?1";
-            s.db.locked().query_row(sql, [id], |row| row.get(0)).unwrap()
-        };
-        let floors = ["free", "asked", "mixed", "brought", "odd", "ruled"].map(floor);
+        let s = started(&path);
+        let held = |id: &str| s.entry(&format!("said-{id}")).unwrap().data["level"].as_str().map(str::to_owned);
+        let levels = ["free", "asked", "mixed", "brought", "odd", "ruled"].map(held);
         let words = [None, Some("auto"), Some("ask"), Some("ask"), Some("ask"), None];
-        assert_eq!(floors, words.map(|w| w.map(str::to_owned)));
+        assert_eq!(levels, words.map(|w| w.map(str::to_owned)));
         // Windows deletes no file that is still open.
         drop(s);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// Most of a large database is what tools put out, and reading all of it for each step took an update past the time
+    /// its updater waits.
+    #[test]
+    fn what_a_bots_tools_put_out_is_left_as_it_is() {
+        let path = temp_db();
+        let s = started(&path);
+        let asked = r#"{"text":"x","final":true,"request":{"id":"r","from":"a","to":"b","status":"completed"}}"#;
+        for kind in ["agent", "tool", "thought"] {
+            let row = "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+                         VALUES (?1, 'a', 1, ?1, 1, ?2, 1, 1)";
+            s.db.locked().execute(row, [kind, asked]).unwrap();
+        }
+        s.kv_set("schema", "18").unwrap();
+        assert_eq!(s.older().unwrap(), Some(18));
+        drop(s);
+        let s = started(&path);
+        assert_eq!(s.older().unwrap(), None);
+        let data = |id: &str| s.entry(id).unwrap().data;
+        assert_eq!(data("agent")["request"]["to"], serde_json::json!([{"id": "b", "state": "answered"}]));
+        let before: serde_json::Value = serde_json::from_str(asked).unwrap();
+        assert_eq!([data("tool"), data("thought")], [before.clone(), before]);
+        drop(s);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// A step that runs again leaves a floor as strict as it was.
+    #[test]
+    fn a_conversations_floor_only_gets_stricter() {
+        let s = Store::open(Path::new(":memory:")).unwrap();
+        for (floor, kept, then) in [("ask", "auto", "ask"), ("auto", "ask", "ask"), ("auto", "allow", "auto")] {
+            let config = format!(r#"{{"id":"t","name":"t","conversation":{{"floor":"{floor}"}}}}"#);
+            let c = s.db.locked();
+            c.execute("INSERT OR REPLACE INTO bots(id, rev, config) VALUES ('t', 1, ?1)", [&config]).unwrap();
+            c.execute("INSERT OR REPLACE INTO kv(k, v) VALUES ('conversation.ceiling.t.x', ?1)", [kept]).unwrap();
+            for _ in 0..2 {
+                floor_conversations(&c).unwrap();
+                let sql = "SELECT json_extract(config, '$.conversation.floor') FROM bots WHERE id = 't'";
+                assert_eq!(c.query_row(sql, [], |row| row.get::<_, String>(0)).unwrap(), then, "{floor}, {kept}");
+            }
+        }
     }
 
     #[test]
@@ -613,11 +767,11 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         assert!(s.devices().unwrap().is_empty());
         assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
         drop(s);
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         assert!(s.devices().unwrap().is_empty(), "reopening keeps the new table");
     }
 
@@ -630,7 +784,7 @@ mod tests {
             s.kv_set("cache.b.s1", "{}").unwrap();
             s.kv_set("schema", "18").unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         assert_eq!(s.kv_get("cache.life.b"), None);
         assert_eq!(s.kv_get("cache.b.s1").as_deref(), Some("{}"));
     }
@@ -656,7 +810,7 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let c = s.db.locked();
         let ids = |sql: &str| -> Vec<String> {
             let mut q = c.prepare(sql).unwrap();
@@ -682,7 +836,7 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let chat: Vec<String> = s.history("b", i64::MAX, 10).unwrap().into_iter().map(|e| e.id).collect();
         assert_eq!(chat, ["info"]);
         assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
@@ -708,7 +862,7 @@ mod tests {
             .unwrap();
         }
         // `cut` isn't JSON: the store still opens, and the row stays as it was.
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let cut: String =
             s.db.locked().query_row("SELECT data FROM entries WHERE id = 'cut'", [], |r| r.get(0)).unwrap();
         assert_eq!(cut, "{\"task\":{\"id\":");
@@ -722,7 +876,7 @@ mod tests {
             .execute_batch("INSERT INTO bots(id, rev, config) VALUES ('bare', 3, '{\"id\":\"bare\",\"name\":\"B\",\"backend\":\"claude\"}'), ('free', 4, '{\"id\":\"free\",\"name\":\"F\",\"backend\":\"claude\",\"maxThreads\":null}'); UPDATE kv SET v = '16' WHERE k = 'schema';")
             .unwrap();
         drop(s);
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         assert_eq!(s.bot("bare").unwrap().expect("bot").config.max_threads, Some(3), "pinned");
         assert_eq!(s.bot("free").unwrap().expect("bot").config.max_threads, None, "unlimited stays");
         let own = s.bot("b").unwrap().expect("the bot").config;
@@ -761,7 +915,7 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         for id in ["on", "off", "old"] {
             assert!(!s.bot(id).unwrap().expect("the bot").config.slow_near_limit, "{id}");
         }
@@ -770,7 +924,7 @@ mod tests {
         on.slow_near_limit = true;
         s.save_bot(&on).unwrap();
         drop(s);
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         assert!(s.bot("on").unwrap().expect("the bot").config.slow_near_limit);
         assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
     }
@@ -797,7 +951,7 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let mode = |id: &str| s.bot(id).unwrap().expect("the bot").config.mode;
         assert_eq!(mode("high"), None, "another agent runs it in its default, not \"doesn't have high\"");
         assert_eq!(mode("bypass").as_deref(), Some("bypassPermissions"));
@@ -837,7 +991,7 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let mode = |id: &str| s.bot(id).unwrap().expect("the bot").config.mode;
         assert_eq!(mode("auto").as_deref(), Some(codync_agent::modes::APPROVE), "approved everything: still does");
         assert_eq!(mode("autoPlan").as_deref(), Some("plan"), "a mode it picked decides");
@@ -888,7 +1042,7 @@ mod tests {
             )
             .unwrap();
         }
-        let s = Store::open(&db).unwrap();
+        let s = started(&db);
         let chat: Vec<String> = s.history("b", i64::MAX, 10).unwrap().into_iter().map(|e| e.id).collect();
         assert_eq!(
             chat,

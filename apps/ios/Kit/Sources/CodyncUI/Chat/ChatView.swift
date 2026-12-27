@@ -21,13 +21,14 @@ public struct ChatView: View {
 
     @Environment(BotStore.self) var model
     @AppStorage(RoutineRuns.storageKey) var routineRuns = true
+    @AppStorage(ThinkingDetails.storageKey) var thinkingDetails = false
     /// What the composer's next send quotes: a message, or the part of it the user selected.
     @State var replyingTo: ReplyQuote?
-    /// The message whose text is open for selecting a part to reply to.
-    @State var selectingText: Entry?
+    /// The text open for selecting a part of it.
+    @State var selectingText: TextSelecting?
     /// The message a rewind waits to be confirmed for.
     @State var rewinding: RewindTarget?
-    /// The conversation between bots a row in this chat opened.
+    /// The conversation a capsule in this chat opened.
     @State var pushedChat: PushedChat?
     @State var openArtifact: ArtifactTarget?
     @State var openCall: Entry?
@@ -55,7 +56,7 @@ public struct ChatView: View {
     @State var pushedThread: PushedThread?
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
-    var bot: Bot? { model.bots[botId] }
+    var bot: Bot? { model.bot(botId) }
     /// The bot's work in the background, shown in its own chat only.
     private var work: WorkSections { WorkSections(bot.flatMap { $0.isGroup ? nil : $0.work } ?? []) }
 
@@ -66,7 +67,6 @@ public struct ChatView: View {
         // A card or quote brought into view since find's last step is what the chat shows, without find's match.
         let shown = revealed?.step == findReveal ? nil : find?.index(in: matches).map { matches[$0] }
         return transcript(items, shown: shown)
-        .environment(\.ledTo, conversationAnchor)
         .background(Palette.background)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.s6) {
@@ -82,7 +82,7 @@ public struct ChatView: View {
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                     Composer(botId: botId, replyingTo: $replyingTo,
-                             queued: model.chat(botId).hidingCalls().queue(working: busy),
+                             queued: model.messages(botId).hidingCalls().queue(working: busy),
                              onCall: !calling && bot != nil ? { calling = true } : nil,
                              onInterrupt: callSpeaking ? interruptCall : nil)
                     ConversationHeldCaption(conversation: bot, home: goHome ?? ownChat)
@@ -118,10 +118,11 @@ public struct ChatView: View {
         .task(id: chatItems.isEmpty) {
             guard let conversationAnchor, !chatItems.isEmpty else { return }
             for _ in 0..<5 {
-                if rowId(of: conversationAnchor) != nil || !model.canLoadOlder(botId) { break }
+                if row(of: conversationAnchor) != nil || !model.canLoadOlder(botId) { break }
                 guard await model.loadOlder(botId), !Task.isCancelled else { return }
             }
-            if let row = rowId(of: conversationAnchor) { reveal(row) }
+            // A round is read from its divider on.
+            if let row = row(of: conversationAnchor) { reveal(row.id, fromStart: row.beginsRound) }
         }
         .task(id: find?.query) {
             try? await Task.sleep(for: .milliseconds(700))
@@ -180,12 +181,7 @@ public struct ChatView: View {
             .imageViewer($viewingImage)
             .filePreviewer($previewing)
             .rewindDialog($rewinding)
-            .codyncSheet(item: $selectingText) { e in
-                SelectTextSheet(text: e.data.text ?? "") { part in
-                    selectingText = nil
-                    reply(to: e.replyQuote(part: part))
-                }
-            }
+            .textSelecting($selectingText)
             .codyncSheet(item: $openArtifact) { ArtifactView(target: $0) }
             .codyncSheet(item: $openCall) { CallConversationView(line: $0) }
             .codyncSheet(item: $details) { request in
@@ -220,16 +216,16 @@ public struct ChatView: View {
     }
 
     /// Brings the row `id` into view, once.
-    private func reveal(_ id: String) {
+    private func reveal(_ id: String, fromStart: Bool = false) {
         findReveal += 1
-        revealed = ConversationReveal(id: id, step: findReveal)
+        revealed = ConversationReveal(id: id, step: findReveal, fromStart: fromStart)
     }
 
     /// A quote's tap: brings the quoted message into view (a user row is keyed by its nonce, not the entry id).
     /// ponytail: only among the loaded messages, like a card; page back until it is found if `quote_opened`
     /// shows `found: false` often.
     private func showQuoted(_ id: String) {
-        let shown = rowId(of: id)
+        let shown = row(of: id)?.id
         Analytics.shared.capture(.quoteOpened(found: shown != nil))
         if let shown { reveal(shown) }
     }
@@ -254,7 +250,7 @@ public struct ChatView: View {
     /// A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
     /// member's chat once the task left its work.
     private func openGroupTask(_ link: GroupTask) {
-        let target = GroupTask.target(found: model.task(link.task, of: link.bot), memberKnown: model.bots[link.bot] != nil)
+        let target = GroupTask.target(found: model.task(link.task, of: link.bot), memberKnown: model.bot(link.bot) != nil)
         guard let target else { return }
         switch target {
         case .thread(let task):
@@ -267,8 +263,8 @@ public struct ChatView: View {
     }
 
     /// The chat's row that shows the entry `id`.
-    private func rowId(of id: String) -> String? {
-        chatItems.first { if case .entry(let e, _) = $0.kind { e.id == id } else { false } }?.id
+    private func row(of id: String) -> ChatItem? {
+        chatItems.first { if case .entry(let e, _) = $0.kind { e.id == id } else { false } }
     }
 
     /// Open Live Mode from Shortcuts: closes whatever covers the chat, then starts the call.
@@ -290,12 +286,14 @@ public struct ChatView: View {
         case .separator(let date):
             TimeSeparator(date: date)
         case .requests(let entries):
-            RequestRun(entries: entries) { e in
-                PermissionCard(entry: e, hostName: model.hostName, answering: model.answering[e.id], respond: { model.respond(e, option: $0) }, showsEnding: false)
-            }
-            .padding(.top, Space.s12)
-        case .conversation(let entries):
-            ConversationCapsuleRow(owner: botId, entries: entries) { pushedChat = $0 }
+            RequestRun(entries: entries, hostName: model.hostName)
+                .padding(.top, Space.s4)
+        case .conversation(let e, let link):
+            ConversationCapsuleRow(owner: botId, link: link, anchor: e.data.conversationAnchor) { pushedChat = $0 }
+        case .steps(let steps):
+            StepsLine(steps: steps)
+        case .talks(let entries):
+            MoreTalks(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):
@@ -305,7 +303,7 @@ public struct ChatView: View {
                 ChatRow(entry: e, groupStart: groupStart, chat: bot,
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply: e.isReplyable && model.mismatch == nil ? { reply(to: e.replyQuote) } : nil,
-                        selectText: model.supportsReplyPart ? { selectingText = e } : nil,
+                        selectText: { selectText(of: e) },
                         rewind: rewinds && e.isRewindable ? { rewinding = RewindTarget(entry: e, thread: nil) } : nil,
                         // In a group, the bot whose agent failed.
                         openSettings: { details = .settings(of: e.data.author ?? e.botId) },
@@ -322,6 +320,12 @@ public struct ChatView: View {
 
     /// A bot's own chat on a computer that rewinds: the user's messages offer going back to them.
     private var rewinds: Bool { model.rewinds && bot?.isGroup == false }
+
+    /// Opens a message's text, whose selected part can be replied to where the message takes a reply.
+    private func selectText(of e: Entry) {
+        let replies = e.isReplyable && model.supportsReplyPart
+        selectingText = TextSelecting(text: e.data.sentText() ?? "", reply: replies ? { reply(to: e.replyQuote(part: $0)) } : nil)
+    }
 
     private func reply(to quote: ReplyQuote) {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { replyingTo = quote }
@@ -401,14 +405,11 @@ public struct ChatView: View {
         }
     }
 
-    /// Both sides of a conversation between bots.
-    private var sides: [ConversationSide]? { bot?.sides { model.bots[$0]?.name } }
-
     var title: some View {
         HStack(spacing: Space.s8) {
             Group {
-                if let sides {
-                    ConversationTitle(sides: sides)
+                if let bot, bot.sides.count > 1 {
+                    ConversationTitle(talk: bot)
                 } else {
                     if let bot {
                         let size: CGFloat = 22
@@ -419,19 +420,17 @@ public struct ChatView: View {
             }
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Palette.text)
-            if let level = bot?.conversation?.level.flatMap(HeldLevel.init) { HeldLevelMark(level: level).font(.caption).fixedSize() }
+            if let level = bot?.conversation?.level.flatMap(HeldLevel.init) { HeldLevelMark(level: level).font(.caption).layoutPriority(1) }
         }
         .fixedTextSize()
     }
 
-    /// The title in one piece: a conversation's two sides, or the name.
-    private var fullName: String {
-        sides?.map(\.name).joined(separator: " ⇄ ") ?? bot?.name ?? ""
-    }
+    /// The title in one piece.
+    private var fullName: String { bot?.talkName ?? "" }
 
     /// From a conversation opened on its own (a notification) to the bot's own chat; nil when another page opened it.
     private var ownChat: (() -> Void)? {
-        guard model.selection == botId, let home = bot?.members.first(where: { model.bots[$0] != nil }) else { return nil }
+        guard model.selection == botId, let home = bot?.members.first(where: { model.bot($0) != nil }) else { return nil }
         return { model.selection = home }
     }
 
@@ -442,14 +441,14 @@ public struct ChatView: View {
     }
 }
 
-/// A conversation pushed over the chat its row is in.
+/// A conversation pushed over the chat its capsule is in, opened at its entry `anchor`.
 struct PushedChat: Hashable, Identifiable {
     var id: String
     var anchor: String?
 }
 
 extension View {
-    /// The conversation a row opened, as the same page a group has; Back returns here. `overChat`: here is the bot's own
+    /// The conversation a capsule opened, as the same page a group has; Back returns here. `overChat`: here is the bot's own
     /// chat, which the conversation's caption leads back to.
     func conversationDestination(_ chat: Binding<PushedChat?>, model: BotStore, overChat: Bool) -> some View {
         navigationDestination(item: chat) {
@@ -469,8 +468,12 @@ struct ChatItem: Identifiable {
         case entry(Entry, groupStart: Bool)
         /// Approvals in a row that ended alike, as one line.
         case requests([Entry])
-        /// What leads to one conversation in a row, as one capsule.
-        case conversation([Entry])
+        /// One round of a conversation, or work handed out, as its capsule.
+        case conversation(Entry, ConversationLink)
+        /// What led to the answer above it, as one line.
+        case steps([Entry])
+        /// Talks in a row that are over and brought nothing here, as one line.
+        case talks([Entry])
         /// One routine's runs in a row, as one counted line; `latest` has the routine's current name.
         case routineRuns(latest: Entry, routine: String, count: Int)
     }
@@ -479,17 +482,22 @@ struct ChatItem: Identifiable {
     let kind: Kind
 
     /// Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's
-    /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way isn't shown. Requests in a row
-    /// in one conversation fold into one capsule, so do approvals in a row that ended alike, and one
+    /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way isn't shown. Talks in a row
+    /// that brought nothing here fold into one line, so do approvals in a row that ended alike, and one
     /// routine's runs in a row however far apart: the line stands where its latest run would, with that run's
-    /// separator before it.
-    static func build(_ entries: [Entry]) -> [ChatItem] {
+    /// separator before it. `steps`: what led to each answer is a line under it, where several bots answer.
+    static func build(_ entries: [Entry], steps: Bool = false) -> [ChatItem] {
         var out: [ChatItem] = []
+        // What each side did in each turn: several work at once, so what lies between two answers may be anyone's. A
+        // message that asks somebody on the way is in no turn of its side's, and leaves that turn's steps for its answer.
+        var led: [SideTurn: [Entry]] = [:]
         var lastDate: Date?
         var lastAuthor: String?
         // What came before the routine line at the end of `out`, for its separator.
         var dateBeforeLine: Date?
-        for e in entries where e.isChat {
+        for e in entries {
+            if steps, let turn = SideTurn(e), e.isWorkingStep { led[turn, default: []].append(e) }
+            guard e.isChat else { continue }
             let date = e.date
             // Bot-originated messages carry an empty nonce. Their entry IDs
             // distinguish them; only real nonces identify optimistic echoes.
@@ -512,8 +520,9 @@ struct ChatItem: Identifiable {
                 }
             }
             if e.routineRun != nil { dateBeforeLine = lastDate }
-            if let last = out.last, case .conversation(let run) = last.kind, ConversationCapsule.joins(run, e) {
-                out[out.count - 1] = ChatItem(id: last.id, kind: .conversation(run + [e]))
+            let link = e.conversationLink
+            if let last = out.last, case .talks(let run) = last.kind, link?.foldsAway == true {
+                out[out.count - 1] = ChatItem(id: last.id, kind: .talks(run + [e]))
                 lastDate = date
                 continue
             }
@@ -522,34 +531,58 @@ struct ChatItem: Identifiable {
                 lastAuthor = nil
             }
             lastDate = date
-            if e.conversationId != nil {
-                out.append(ChatItem(id: id, kind: .conversation([e])))
+            if let link {
+                out.append(ChatItem(id: id, kind: link.foldsAway ? .talks([e]) : .conversation(e, link)))
                 lastAuthor = nil
                 continue
             }
-            if let ending = Request.ending(e), let last = out.last {
+            if Request.isSettled(e), let last = out.last {
                 switch last.kind {
-                case .entry(let prev, _) where Request.ending(prev) == ending:
+                case .entry(let prev, _) where Request.isSettled(prev):
                     out[out.count - 1] = ChatItem(id: last.id, kind: .requests([prev, e]))
                     continue
-                case .requests(let run) where run.first.flatMap(Request.ending) == ending:
+                case .requests(let run):
                     out[out.count - 1] = ChatItem(id: last.id, kind: .requests(run + [e]))
                     continue
                 default: break
                 }
             }
             // In a group each bot is its own author, and each thread of its that asks.
-            let author = e.kind == "user" ? "user" : e.kind == "agent" ? "agent:\(e.data.author ?? ""):\(e.data.fromThread?.taskId ?? "")" : e.kind
+            let author = e.kind == "user" ? "user" : e.kind == "agent" ? speaker(e) : e.kind
             out.append(ChatItem(id: id, kind: .entry(e, groupStart: author != lastAuthor)))
             lastAuthor = (author == "user" || e.kind == "agent") ? author : nil
+            // Those of a turn that ended without an answer are left out.
+            if e.kind == "agent", let its = SideTurn(e).flatMap({ led.removeValue(forKey: $0) }) {
+                out.append(ChatItem(id: "steps-\(id)", kind: .steps(its)))
+            }
         }
         return out
+    }
+
+    /// One turn of one side.
+    private struct SideTurn: Hashable {
+        let side: String
+        let turn: Int64
+
+        init?(_ e: Entry) {
+            guard let author = e.data.author else { return nil }
+            (side, turn) = (author, e.turn)
+        }
+    }
+
+    /// Who says `e` and to whom, which the head of a run of messages says.
+    private static func speaker(_ e: Entry) -> String {
+        let to = e.data.request?.to?.map(\.id) ?? []
+        return (["agent", e.data.author ?? "", e.data.fromThread?.taskId ?? "", e.data.fromChat == true ? "chat" : ""] + to).joined(separator: ":")
     }
 
     var isUserMessage: Bool {
         if case let .entry(entry, _) = kind { entry.kind == "user" } else { false }
     }
 
+    var beginsRound: Bool {
+        if case let .entry(entry, _) = kind { entry.data.round != nil } else { false }
+    }
 }
 
 /// The start of an empty group chat: who's in it and how the room works.
@@ -574,7 +607,7 @@ struct GroupIntroCard: View {
                     .foregroundStyle(Palette.secondary)
                     .multilineTextAlignment(.center)
             }
-            Text(L10n.tr("Everyone answers in turn. @mention a bot to ask just that one."))
+            Text(L10n.tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."))
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)
@@ -616,6 +649,23 @@ struct IntroCard: View {
     }
 }
 
+/// The chat's working line. It reads the running turn's steps itself, so they don't draw the page again.
+private struct ChatWorkingRow: View {
+    let botId: String
+    @Environment(BotStore.self) private var model
+
+    var body: some View {
+        if let bot = model.bot(botId) {
+            // Each turn starts folded.
+            if bot.answering.isEmpty {
+                WorkingIndicator(now: WorkingNow(bot), steps: Entry.workingSteps(model.chat(botId))).id(bot.startedAt)
+            } else {
+                AnsweringRows(chat: bot, entries: model.chat(botId))
+            }
+        }
+    }
+}
+
 extension ChatView {
     public var body: some View {
         conversation
@@ -633,7 +683,10 @@ extension ChatView {
     /// Messages waiting behind the bot's work show above the composer instead. Routines' run lines show unless Show
     /// routine runs is off.
     var chatItems: [ChatItem] {
-        ChatItem.build(model.chat(botId).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns))
+        // Only what led to an answer needs the steps, which come in far more often than messages.
+        let steps = thinkingDetails && bot?.isGroup == true
+        return ChatItem.build((steps ? model.chat(botId) : model.messages(botId)).hidingCalls().hidingQueue(working: busy).showingRoutineRuns(routineRuns),
+                              steps: steps)
     }
 
     /// `shown`: the find's current match, whose message is highlighted and brought into view.
@@ -641,12 +694,9 @@ extension ChatView {
         var rows: [ConversationRow] = []
         if moreOnComputer {
             rows.append(ConversationRow("earlier") {
-                Spinner(size: 14)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, Space.s14)
-                    .accessibilityLabel("Loading earlier messages")
-                    // A chat shorter than the screen never scrolls, so showing the row is the trigger; while it stays
-                    // in sight (a page of rows the chat hides, such as routines' run lines) it keeps paging.
+                // A chat shorter than the screen never scrolls, so showing the row is the trigger; while it stays
+                // in sight (a page of rows the chat hides, such as routines' run lines) it keeps paging.
+                EarlierRow(scrolledTo: !following)
                     .onAppear { earlierInSight = true; showEarlier() }
                     .onDisappear { earlierInSight = false }
             })
@@ -664,13 +714,8 @@ extension ChatView {
             }
         }
         // Offline, "working" is only what the computer last said; don't show it as live.
-        if let bot, working {
-            rows.append(ConversationRow("working", isStatus: true) {
-                // Each turn starts folded.
-                WorkingIndicator(bot: bot, steps: Entry.workingSteps(model.chat(botId)))
-                    .id(bot.startedAt)
-                    .padding(.top, Space.s6)
-            })
+        if working {
+            rows.append(ConversationRow("working", isStatus: true) { ChatWorkingRow(botId: botId).padding(.top, Space.s6) })
         }
         // Pull to refresh reconnects, like Reconnect in the computer menu, until the link is back.
         let reveal = shown.map { ConversationReveal(id: $0.id, step: findReveal) } ?? revealed

@@ -1,0 +1,12 @@
+# Empties the new thread page's message box when a run that stopped midway left its text there: the computer has one
+# draft for that page, kept over a relaunch, and with text in it the box has no placeholder to find. The texts are what
+# tasks.yaml and thread-folder-model.yaml type.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      visible: "(Say hello|Thread folder .*)"
+    commands:
+      - tapOn: "(Say hello|Thread folder .*)"
+      - eraseText
+      - assertVisible: "What should it work on\\?"

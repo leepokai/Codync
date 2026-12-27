@@ -105,6 +105,9 @@ import UIKit
     #expect(list.revealOffset(of: CGRect(x: 0, y: 0, width: 390, height: 200)) == 0)
     // A row taller than the view is brought in from its start.
     #expect(list.revealOffset(of: CGRect(x: 0, y: 400, width: 390, height: 900)) == 400)
+    // So is one read from its start on, a round's divider, as far as the list's end allows.
+    #expect(list.revealOffset(of: CGRect(x: 0, y: 900, width: 390, height: 40), fromStart: true) == 900)
+    #expect(list.revealOffset(of: CGRect(x: 0, y: 1_800, width: 390, height: 40), fromStart: true) == list.contentOffset.y)
 }
 
 @MainActor @Test func stationaryTouchResumesViewportFollowingWithoutADragCallback() async throws {

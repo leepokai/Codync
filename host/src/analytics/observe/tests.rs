@@ -114,6 +114,16 @@ fn settings_routines_screen_and_devices() {
         Some((Event::SettingChanged, json!("usage_order"), json!(true)))
     );
 
+    for (method, action) in [("setLead", "picked"), ("removeLead", "removed")] {
+        assert_eq!(
+            props(method, &json!({"botId": "b"})),
+            Some((Event::LeadChanged, json!({"action": action, "outcome": "changed", "client": "local"})))
+        );
+    }
+    let (event, p) = props("removeLead", &json!({"botId": "b"})).expect("tracked");
+    let Value::Object(p) = p else { unreachable!() };
+    assert!(answered(event, p.clone(), &json!({"removed": true})).is_some());
+    assert!(answered(event, p, &json!({"removed": false})).is_none(), "another bot already led");
     assert_eq!(
         props("setRoutineEnabled", &json!({"botId": "b", "id": "r", "enabled": false})),
         Some((Event::RoutineToggled, json!({"enabled": false, "client": "local"})))
@@ -705,6 +715,13 @@ fn a_failed_network_call_reports_what_it_was_and_others_nothing() {
         failed_call("networkInviteCloud", &json!({"computer": "c", "boxKey": "k"})),
         Some((Event::NetworkFailed, json!({"action": "invite_cloud", "client": "local", "stage": "action"})))
     );
+    assert_eq!(
+        failed_call("removeLead", &json!({"botId": "b"})),
+        Some((
+            Event::LeadChanged,
+            json!({"action": "removed", "client": "local", "outcome": "failed", "error": "other"})
+        ))
+    );
     assert_eq!(failed_call("setRoutineEnabled", &json!({"botId": "b", "id": "r", "enabled": false})), None);
     assert_eq!(failed_call("setCloudUrl", &json!({"url": "https://relay.example.com"})), None);
 }
@@ -786,7 +803,7 @@ fn a_thread_rename_reports_the_names_length_never_the_name() {
     let (event, p) = observe(&Caller::Local, "renameWork", &b).expect("tracked");
     assert_eq!(event, Event::ThreadRenamed);
     let renamed = Value::Object(answered(event, p.clone(), &json!({})).expect("reported"));
-    assert_eq!(renamed, json!({"client": "local", "length": 11, "outcome": "renamed"}));
+    assert_eq!(renamed, json!({"client": "local", "length": 11, "by": "user", "outcome": "renamed"}));
     let refused = crate::chat::work::ThreadRefused::error("empty", "a thread's name can't be empty");
     let (_, p) = failed(event, p, &refused).expect("reported");
     assert_eq!((&p["outcome"], &p["error"]), (&json!("failed"), &json!("empty")));

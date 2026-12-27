@@ -80,14 +80,14 @@ struct ComposioConnectSheet: View {
                         VStack(alignment: .leading, spacing: Space.s4) {
                             Group {
                                 if f.secret {
-                                    SecureField(f.label, text: binding(f.name))
+                                    SecureField(L10n.tr(f.label), text: binding(f.name))
                                 } else {
-                                    TextField(f.label, text: binding(f.name))
+                                    TextField(L10n.tr(f.label), text: binding(f.name))
                                 }
                             }
                             .plainTextInput()
                             if let d = f.description {
-                                Text(d + (f.required ? "" : " (optional)")).font(.caption).foregroundStyle(Palette.secondary)
+                                Text(d + (f.required ? "" : L10n.tr(" (optional)"))).font(.caption).foregroundStyle(Palette.secondary)
                             }
                         }
                     }

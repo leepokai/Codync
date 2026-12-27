@@ -55,6 +55,7 @@ export function InstallSheet({ backend, step, back }: {
     },
     // It belongs to the computer now: leaving lets it run on.
     closeOnLeave: !runsOn,
+    kind: 'setup',
     autoFocus: false,
     onExit: () => void store.refreshBackends(),
     onFailure: trackSetupTerminalFailure,
@@ -71,7 +72,7 @@ export function InstallSheet({ backend, step, back }: {
   const phase = installPhase({ error: terminal.error, exitCode: terminal.exitCode, state: setup?.state ?? null, printed: terminal.latest !== '' || underway })
   const name = step === 'node' ? 'Node.js' : (backend?.name ?? tr('the agent'))
   const texts = installTexts(phase, { code: terminal.exitCode, error: terminal.error })
-  const detail = texts.raw ?? fill(tr(texts.detail), { name, computer: store.hostName, code: String(terminal.exitCode ?? '') })
+  const detail = texts.raw ? tr(texts.raw) : fill(tr(texts.detail), { name, computer: store.hostName, code: String(terminal.exitCode ?? '') })
 
   // Watching it is seeing how it went: no notice for it in Extensions.
   useEffect(() => {
@@ -107,14 +108,14 @@ export function InstallSheet({ backend, step, back }: {
             {step === 'node'
               ? <span className="agent-tile install-tile"><Icon name="shippingbox" size={22} color="var(--text)" /></span>
               : <AgentTile registry={backend?.registry ?? backend?.id} icon={26} tile={44} />}
-            <VStack gap={2} grow shrink>
+            <VStack gap={2} grow>
               <Text size="headline" weight="semibold" tone="text" truncate>{name}</Text>
               <Text size="caption" tone="tertiary" truncate>{fill(tr('On {name}'), { name: store.hostName })}</Text>
             </VStack>
           </HStack>
           <HStack gap={12} align="flex-start" className="install-status" role="status" aria-live="polite">
             <PhaseMark phase={phase} />
-            <VStack gap={2} grow shrink>
+            <VStack gap={2} grow>
               <Text size="body" weight="medium" tone="text">{tr(texts.title)}</Text>
               <Text size="subheadline" tone={texts.raw ? 'danger' : 'secondary'} lines={3} className="selectable">{detail}</Text>
               {(phase === 'installing' || phase === 'needsInput') && terminal.latest ? (

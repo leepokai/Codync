@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ESLint } from 'eslint'
 
-const eslint = new ESLint({ overrideConfig: { languageOptions: { parserOptions: { projectService: false } }, rules: { '@typescript-eslint/no-floating-promises': 'off' } } })
+const eslint = new ESLint({ overrideConfig: { languageOptions: { parserOptions: { projectService: false } }, rules: { '@typescript-eslint/no-floating-promises': 'off', 'interface/text': 'off' } } })
 async function lint(source, folder = 'views', file = 'Probe.tsx') {
   const [result] = await eslint.lintText(source, { filePath: 'src/renderer/' + folder + '/' + file })
   return result.messages.map(m => m.ruleId)

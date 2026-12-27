@@ -16,9 +16,10 @@ import './extensions-layout.css'
 // Building blocks the Marketplace's screens share (kit MarketplaceView.swift "Pieces").
 
 export function MarketSection({ title, children }: { title: string; children: ReactNode }) {
+  const tr = useTr()
   return (
     <section className="market-section">
-      <Text as="div" size="headline" tone="text" className="market-section-title">{title}</Text>
+      <Text as="div" size="headline" tone="text" className="market-section-title">{tr(title)}</Text>
       {children}
     </section>
   )
@@ -29,9 +30,10 @@ export function ItemGrid({ children }: { children: ReactNode }) {
   return <div className="item-grid">{children}</div>
 }
 
-export function MarketRow({ title, subtitle, added, busy = false, addLabel = 'Add', icon, onAdd, onOpen }: {
+export function MarketRow({ title, subtitle, own, added, busy = false, addLabel = 'Add', icon, onAdd, onOpen }: {
   title: string
   subtitle: string
+  own?: boolean
   added: boolean
   busy?: boolean
   addLabel?: string
@@ -46,6 +48,7 @@ export function MarketRow({ title, subtitle, added, busy = false, addLabel = 'Ad
     <ItemRow
       title={title}
       subtitle={subtitle}
+      own={own}
       icon={icon}
       onOpen={onOpen ?? (added || busy ? undefined : onAdd)}
       trailing={busy ? (
@@ -71,10 +74,12 @@ export function MarketRow({ title, subtitle, added, busy = false, addLabel = 'Ad
   )
 }
 
-/** An `ItemGrid` row: icon, title and subtitle, then `trailing`; `onOpen` makes the whole row a button. */
-export function ItemRow({ title, subtitle, icon, trailing, onOpen }: {
+/** An `ItemGrid` row: icon, title and subtitle, then `trailing`; `onOpen` makes the whole row a button. A subtitle the
+ * app says itself (`own`) shows whole, a description on one line. */
+export function ItemRow({ title, subtitle, own = false, icon, trailing, onOpen }: {
   title: string
   subtitle: string
+  own?: boolean
   icon: ReactNode
   /** Independent actions sit beside the main button. */
   trailing?: ReactNode
@@ -84,8 +89,8 @@ export function ItemRow({ title, subtitle, icon, trailing, onOpen }: {
     <>
       <span className="market-row-icon">{icon}</span>
       <VStack as="span" gap={2} grow>
-        <Text size="body" weight="medium" tone="text" truncate title={title}>{title}</Text>
-        <Text size="subheadline" tone="secondary" truncate title={subtitle}>{subtitle}</Text>
+        <Text size="body" weight="medium" tone="text" truncate>{title}</Text>
+        <Text size="subheadline" tone="secondary" truncate={!own}>{subtitle}</Text>
       </VStack>
     </>
   )

@@ -43,11 +43,11 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
 
 | Page | Covers | Docs | Also read |
 | --- | --- | --- | --- |
-| `getting-started` | Install, pair, first bot | [lead bot](../features/lead-bot.md) | `README.md`, [updates](updates.md), [dev app](dev-app.md) for names only |
+| `getting-started` | Install, pair, first bot, the app's language | [lead bot](../features/lead-bot.md) | `README.md`, [updates](updates.md), [interface languages](localization.md), [dev app](dev-app.md) for names only |
 | `bots` | Creating, settings, workspaces, hiding, permissions, sandbox, limits, summarizing, new session, importing from Grok Bot | [lead bot](../features/lead-bot.md), [bot workspaces](../features/bot-workspaces.md), [bot import](../features/bot-import.md), [custom icons](../features/custom-icons.md), [order of computers and bots](../features/computer-order.md), [project agent settings](../features/project-agent-settings.md), [agent modes](../features/marketplace.md#agent-modes), [models of several providers](../features/marketplace.md#models-of-several-providers), [sandbox](../features/codync-sandbox.md), [Limits](../features/usage-limits.md#the-limits-section), [context and memory](../features/context-and-memory.md) | [conversation runtime](../architecture/conversation-runtime.md) |
-| `working-folders` | A bot's folder, where threads work, the worktrees Codync makes and leaves, bringing a branch in, working without a git repository or without git, installing git | [worktrees](../features/work.md#worktrees), [bot workspaces](../features/bot-workspaces.md) | `host/src/chat/work/worktree.rs`, `host/src/git.rs` |
+| `working-folders` | A bot's folder, where threads work, the worktrees Codync makes and leaves, bringing a branch in, working without a git repository or without git, installing git | [worktrees](../features/work.md#worktrees), [filling a new one](../features/work/filling-worktrees.md), [bot workspaces](../features/bot-workspaces.md) | `host/src/chat/work/worktree.rs`, `host/src/chat/work/fill.rs`, `host/src/git.rs` |
 | `agents` | Known agents, registry, custom command, Extensions, sign-in, login profiles, models, usage limits | [extensions](../features/marketplace.md), [login profiles](../features/login-profiles.md), [usage limits](../features/usage-limits.md), [folder trust](../features/folder-trust.md), [supported agents](../features/codync-agent.md#supported-agents) | `host/crates/agent/src/backends.rs` |
-| `conversations` | Messages, files, approval cards, threads, stop, rewind, replies, reactions, commands, follow-ups, fresh conversations, notifications, sending from a script (`codync-host send`) or another app, the right-click menu of the desktop's text boxes, the desktop notch island | [chat messages](../features/chat-messages.md), [work](../features/work.md), [file attachments](../features/file-attachments.md), [replies](../features/groups-and-replies.md), [commands](../features/marketplace.md#commands), [rewind](../features/rewind.md), [follow-ups](../features/follow-ups.md), [context and memory](../features/context-and-memory.md), [usage limits](../features/usage-limits.md), [share to a bot](../features/share-to-bot.md), [Shortcuts](../features/ios-shortcuts.md), [notch island](../features/notch-island.md), [notifications](../design/push-and-live-activity.md), [text fields' menu](../design/ui-conventions.md#text-fields-right-click-menu-desktop) | `README.md` (`codync-host send`) |
+| `conversations` | Messages, files, approval cards, threads, stop, rewind, replies, reactions, commands, follow-ups, fresh conversations, notifications, sending from a script (`codync-host send`) or another app, the right-click menu of the desktop's text boxes and terminals, the desktop notch island | [chat messages](../features/chat-messages.md), [work](../features/work.md), [file attachments](../features/file-attachments.md), [replies](../features/groups-and-replies.md), [commands](../features/marketplace.md#commands), [rewind](../features/rewind.md), [follow-ups](../features/follow-ups.md), [context and memory](../features/context-and-memory.md), [usage limits](../features/usage-limits.md), [share to a bot](../features/share-to-bot.md), [Shortcuts](../features/ios-shortcuts.md), [notch island](../features/notch-island.md), [notifications](../design/push-and-live-activity.md), [text fields' menu](../design/ui-conventions.md#text-fields-right-click-menu-desktop) | `README.md` (`codync-host send`) |
 | `groups` | Group chats | [groups and replies](../features/groups-and-replies.md) | — |
 | `teamwork` | Bots messaging bots, their conversations, bots on your other computers, Manage the team | [bot collaboration](../features/bot-collaboration.md), [conversations](../features/conversations.md), [two bots' conversations](../features/groups-and-replies.md#two-bots-conversations), [codync-network](../features/codync-network.md), threads [talking to each other](../features/work.md#threads-talking-to-each-other) and [their messages](../features/work.md#original-messages-in-conversations) | — |
 | `cloud-assistants` | The MCP connector for ChatGPT, Claude and other assistants: turning it on, adding it, what it can do, privacy | [cloud assistants](../features/cloud-assistants.md) | — |
@@ -63,7 +63,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
 | `other-computers` | A bot working on the user's other computers: grants, the Allow card, threads and the screen there | [remote computers](../features/remote-computers.md) | [plan](../plans/remote-computers-and-groups.md) A.3–A.9 |
 | `voice` | Calls, dictation, engines and keys | [voice calls](../features/voice-call.md), [on-device speech](../features/on-device-speech.md), [Shortcuts](../features/ios-shortcuts.md) | — |
 | `remote-access` | Relay, direct routes, pairing, accounts, reverse proxy, SSH computers | [accounts and SSH](accounts-and-ssh.md) | [remote protocol](../reference/remote-relay.md) |
-| `codync-cloud` | Cloud computers on the user's own Boat, InstaBox or E2B account: keys and what Codync does with them, create, add a machine already there, sleep and wake, rename, snapshots, delete, add to the network | — | [Codync Cloud](../plans/codync-cloud.md), [cloud computer testing](cloud-computer-testing.md), `cloud/src/cloud-credentials.ts` |
+| `codync-cloud` | Cloud computers on the user's own Boat, InstaBox, E2B or boxd account: keys and what Codync does with them, create, add a machine already there, sleep and wake, rename, snapshots, delete, add to the network | — | [Codync Cloud](../plans/codync-cloud.md), [cloud computer testing](cloud-computer-testing.md), `cloud/src/cloud-credentials.ts` |
 | `linux-servers` | Headless install, reaching it, firewall, approvals | [Linux servers](linux-servers.md) | — |
 | `windows-antivirus` | Security software stopping the Windows host or removing its startup entry: signs, what Codync installs and where, what to allow, the firewall prompt | — | `host/src/service/windows.rs`, `apps/desktop/electron-builder.yml`, [Windows testing](windows-testing.md) |
 | `updates` | App and host updates, version mismatch, What's new, uninstall | [updates](updates.md), [What's new](../features/whats-new.md) | [compatibility](../reference/compatibility.md) |
@@ -83,7 +83,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
 
 - **`manual-map`**, on every run: each manual page has a row, each page of `docs/features/` is followed or left out with a
   reason, and nothing the tables name is gone.
-- **`manual-behind`**, on a pull request into `dev`: it changes what a followed page says, and none of the manual pages that
+- **`manual-behind`**, on a pull request into `dev` (or into [the part before it](after-code-change/splitting.md#a-chain-of-pull-requests)): it changes what a followed page says, and none of the manual pages that
   follow it. Each docs page is asked about by itself. The finding names it, the sections and the manual pages to read: the
   whole page, against everything the pull request changes. The sentence that differs only says where to look (#1535, as
   first opened, changed one label the manual had right already, and left the same manual page describing a row it had
@@ -92,7 +92,7 @@ same, or a reason in the [table below](#feature-pages-the-manual-leaves-out).
   - when nothing in them has to change (it says so already, the change is internal, a typo), write that on a line of its own
     under *Notes* in the description: `Manual: N/A: <what changed, and why users needn't read about it>`. An empty
     reason, `N/A`, a single word or that `<…>` left as it stands doesn't count. The one line answers for every page the
-    finding names. Write it as you open the pull request: Claude judges it in the first review only. Saving the
+    finding names. Write it as you open the pull request: Claude reviews a pull request only once, when it opens. Saving the
     description later runs the check again, without a push.
 
   `node tools/repo-lint.mjs` in the worktree says it before the pull request does, and fails nothing there.
@@ -121,8 +121,10 @@ for every manual page that follows, it stops 125 and catches all 15.
   was modeled on, roadmap and internal investigations.
 - Every claim is checkable against the code or a doc above. Numbers and limits are written as the code has them.
   Security guidance (what the relay sees, loopback-only API, reverse-proxy rules) is exact.
-- MDX: the page's title (its `#` heading) and description live in `pages.ts`, so the file holds only `##` and
-  `###` sections, lists and small tables, no images or components. Never a bare `<`, `{` or `}` in prose: put code,
-  paths and placeholders in backticks. Link pages as `/docs/<slug>`, sections as `/docs/<slug>#<heading-id>`.
+- MDX: the page's title (its `#` heading) and description live in `pages.ts`, so the file holds only `##` and `###`
+  sections, lists and small tables, no images or components. A fenced block marked `answers` is drawn as a picture of
+  who answers in a group (its lines: `web/app/components/who-answers.tsx`) and stays text for AI engines. Never a bare
+  `<`, `{` or `}` in prose: put code, paths and placeholders in backticks. Link pages as `/docs/<slug>`, sections as
+  `/docs/<slug>#<heading-id>`.
 - Check: in `web/`, `npm run check:docs` (CI runs it on every PR) compiles every page, flags any `{…}`
   expression in prose, and checks that every `/docs` link and `#anchor` lands on an existing page and heading; `npm run build` must pass too.

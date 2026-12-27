@@ -15,10 +15,20 @@ extension View {
     }
 }
 
+/// What a glass is for, which decides who takes a touch on it.
+enum GlassRole {
+    /// A bar, a box or a list over what scrolls: a touch beside its buttons stays on it.
+    case surface
+    /// A button's own, which answers the touch.
+    case button
+    /// Inside a button's label, whose `contentShape` covers all of it: the touch is the button's.
+    case label
+}
+
 extension View {
-    /// Liquid Glass: what scrolls underneath shows through. `interactive`: a button's own, which answers a touch.
-    func glass(in shape: some Shape, interactive: Bool = false) -> some View {
-        modifier(GlassSurface(shape: shape, interactive: interactive))
+    /// Liquid Glass: what scrolls underneath shows through.
+    func glass(in shape: some Shape, as role: GlassRole = .surface) -> some View {
+        modifier(GlassSurface(shape: shape, role: role))
     }
 }
 
@@ -30,12 +40,23 @@ extension EnvironmentValues {
 
 private struct GlassSurface<S: Shape>: ViewModifier {
     let shape: S
-    let interactive: Bool
+    let role: GlassRole
     @Environment(\.glassOverPage) private var overPage
 
     func body(content: Content) -> some View {
         // design-value-ok: how much of its ground the glass holds, not a fill
         let glass = overPage ? Glass.regular.tint(Palette.glass.opacity(0.8)) : .regular
-        content.glassEffect(glass.interactive(interactive), in: shape)
+        content
+            // iOS 27's glass keeps its touches itself.
+            .background { if #unavailable(iOS 27), role == .surface { TouchStop() } }
+            .glassEffect(glass.interactive(role == .button), in: shape)
     }
+}
+
+/// Takes the touches nothing in front of it wants. On iOS 26 glass lets them through to the UIKit view behind it (an
+/// artifact's page, the chat's list), which then opens the link that lies there. Only another UIKit view stops them, no
+/// `contentShape` does.
+private struct TouchStop: UIViewRepresentable {
+    func makeUIView(context _: Context) -> UIView { UIView() }
+    func updateUIView(_: UIView, context _: Context) {}
 }

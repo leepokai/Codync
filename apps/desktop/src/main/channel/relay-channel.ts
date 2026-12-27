@@ -85,7 +85,7 @@ function versionRefusal(wire: Record<string, unknown>): VersionRefusal {
 }
 
 /** A handshake the computer turned down for a version. */
-const versionRefused = (versionRefusal: VersionRefusal): ChannelError => ({ status: 426, message: 'Update Codync to keep using this computer.', versionRefusal })
+const versionRefused = (versionRefusal: VersionRefusal): ChannelError => ({ status: 426, message: 'Update Codync to connect to this computer.', versionRefusal })
 
 export class RelayChannel {
   /** `offline`, `waking`: the relay says the computer isn't connected (`RelayPresence`). */
@@ -183,7 +183,7 @@ export class RelayChannel {
 
   /** Ends everything (signed out). */
   close() {
-    this.refuse({ status: 0, message: 'Signed out.' }, false)
+    this.refuse({ status: 0, message: 'Signed out' }, false)
   }
 
   // MARK: demand

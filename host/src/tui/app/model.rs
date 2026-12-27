@@ -3,8 +3,10 @@
 
 use serde_json::Value;
 
+use crate::chat::calls::UNTITLED;
 use crate::chat::decision;
 
+use super::super::l10n::tr;
 use super::super::manage::Reply;
 
 pub enum Msg {
@@ -186,12 +188,15 @@ impl Entry {
             .collect()
     }
 
-    /// A notice's line; a voice call gets its length ("Voice chat · 00:16").
+    /// A notice's line; a voice call gets its length ("Voice chat · 00:16"), and its title stays as its bot wrote it.
     pub fn notice_text(&self) -> String {
-        let text = super::super::l10n::tr(self.text());
+        let text = self.text();
         match self.data["callSeconds"].as_u64() {
-            Some(s) => format!("{text} · {:02}:{:02}", s / 60, s % 60),
-            None => text.into_owned(),
+            Some(s) => {
+                let title = if text == UNTITLED { tr(UNTITLED) } else { text.into() };
+                format!("{title} · {:02}:{:02}", s / 60, s % 60)
+            }
+            None => tr(text).into_owned(),
         }
     }
 
@@ -266,19 +271,17 @@ impl Entry {
         if self.is_final() { self.data["artifact"]["id"].as_str() } else { None }
     }
 
-    /// A line that folds away a longer text: a handoff, a long message or conclusion, or a voice call's conversation
-    /// (`o` shows it).
+    /// A line that folds away a longer text: a handoff, a long message or conclusion, an answered request, or a voice
+    /// call's conversation (`o` shows it).
     pub fn unfolds(&self) -> bool {
-        self.folds_text() || self.folds_card()
+        crate::tui::view::unfoldable(self).is_some()
+            || self.settled_request()
+            || (self.kind == Kind::Notice && (self.call().is_some() || self.data["conclusion"]["foldable"] == true))
     }
 
-    pub(super) fn folds_text(&self) -> bool {
-        crate::tui::view::unfoldable(self).is_some() || (self.kind == Kind::Notice && self.call().is_some())
-    }
-
-    /// Whether a conclusion on this message is long enough to fold.
-    pub(super) fn folds_card(&self) -> bool {
-        self.data["reports"].as_array().is_some_and(|reports| reports.iter().any(|r| r["foldable"] == true))
+    /// An approval that no longer waits: neighbours of these are one line.
+    pub fn settled_request(&self) -> bool {
+        self.kind == Kind::Permission && !self.pending()
     }
 
     /// The voice call this was said in, or that this line ends (`chat::calls`).
@@ -307,18 +310,32 @@ impl Entry {
         (self.kind == Kind::Notice).then(|| self.data["planThread"]["id"].as_str()).flatten()
     }
 
-    /// The conversation this notice leads to, drawn as its capsule (docs/design/ui-conventions.md#conversation-capsule):
-    /// a message of it (`data.conversation`), or what it settled on (`data.conclusion`).
-    pub fn conversation(&self) -> Option<&str> {
-        let of = |field: &str, key: &str| self.data[field][key].as_str().filter(|id| !id.is_empty());
-        self.capsule().then(|| of("conversation", "id").or_else(|| of("conclusion", "conversation"))).flatten()
-    }
-
-    /// Whether it is a capsule: one that says what a conversation settled on may lead nowhere (a report that came home
-    /// without its conversation).
+    /// Whether it is a capsule (docs/design/ui-conventions.md#conversation-capsule): one round of a conversation, or
+    /// work handed out.
     pub fn capsule(&self) -> bool {
         (self.kind == Kind::Notice || (self.kind == Kind::User && self.data["from"] == "host"))
-            && (self.data["conversation"]["id"].is_string() || self.data["conclusion"].is_object())
+            && self.data["conversation"].is_object()
+    }
+
+    /// The page a capsule leads to; none when what came of it is all there is.
+    pub fn conversation(&self) -> Option<&str> {
+        self.capsule().then(|| self.data["conversation"]["id"].as_str()).flatten()
+    }
+
+    /// Whether a capsule's talk is over and brought nothing here, so it folds away with those beside it.
+    pub(super) fn folds_away(&self) -> bool {
+        let link = &self.data["conversation"];
+        link["work"] != true && link["brought"] != true && link["state"] != "waiting"
+    }
+
+    /// Whether it is the divider a round of a page begins with.
+    pub fn is_round(&self) -> bool {
+        self.kind == Kind::Notice && self.data["round"].is_object()
+    }
+
+    /// How many earlier rounds' records a round began with, which its divider's line opens to.
+    pub fn carries(&self) -> usize {
+        self.data["round"]["carries"].as_array().map_or(0, Vec::len)
     }
 
     pub fn pending(&self) -> bool {
@@ -332,6 +349,28 @@ impl Entry {
     /// A choice card's options, in the order the bot offered them.
     pub fn choices(&self) -> Vec<String> {
         self.data["choices"].as_array().into_iter().flatten().filter_map(|o| o.as_str().map(str::to_owned)).collect()
+    }
+
+    /// A choice card's question: the computer's own part (`ours`, a plan's card), up to the first blank line, in the
+    /// terminal's language, a bot's words as it wrote them.
+    pub fn question(&self) -> String {
+        let question = self.data["question"].as_str().unwrap_or_default();
+        if self.data["ours"] != true {
+            return question.to_owned();
+        }
+        let (asks, rest) = question.split_at(question.find("\n\n").unwrap_or(question.len()));
+        format!("{}{rest}", tr(asks))
+    }
+
+    /// A message in the user's place as its bubble shows it: the computer's own sentence (`ours`, a connection's setup is
+    /// done) in the terminal's language, what someone wrote as it is.
+    pub fn sent_text(&self) -> std::borrow::Cow<'_, str> {
+        if self.data["ours"] == true { tr(self.text()) } else { self.text().into() }
+    }
+
+    /// A choice as its card shows it.
+    pub fn choice_label(&self, choice: &str) -> String {
+        if self.data["ours"] == true { tr(choice).into_owned() } else { choice.to_owned() }
     }
 
     /// Labels sent by numbered/function keys: decisions use their text; permissions keep their option ids.
@@ -434,5 +473,26 @@ mod tests {
         assert!(entry.pending());
         assert_eq!(entry.answer_options(), choices);
         assert!(entry.options().is_empty(), "choice labels never become permission option ids");
+    }
+
+    #[test]
+    fn what_the_computer_writes_in_a_chat_is_translated_and_what_a_bot_or_a_person_writes_stays() {
+        crate::tui::l10n::set_language("zh-Hant");
+        let read = |kind: &str, data: Value| {
+            Entry::parse(&json!({"id": "e", "botId": "b", "seq": 1, "kind": kind, "data": data})).unwrap().1
+        };
+        let asks = "Open a plan thread for “Login”?\n\nOpen plan thread";
+        let plan =
+            read("notice", json!({"decision": true, "question": asks, "choices": ["Open plan thread"], "ours": true}));
+        assert_eq!(plan.question(), "要為「Login」開啟計劃 thread 嗎？\n\nOpen plan thread", "the bot's words follow");
+        assert_eq!(plan.choice_label("Open plan thread"), "開啟計劃 thread");
+        let bots = read("notice", json!({"decision": true, "question": asks, "choices": ["Open plan thread"]}));
+        assert_eq!(bots.question(), asks);
+        assert_eq!(bots.choice_label("Open plan thread"), "Open plan thread");
+        assert_eq!(read("user", json!({"text": "Settings", "ours": true})).sent_text(), "設定");
+        assert_eq!(read("user", json!({"text": "Settings"})).sent_text(), "Settings", "what someone wrote stays");
+        let call = |title: &str| read("notice", json!({"text": title, "callSeconds": 16, "call": "c"})).notice_text();
+        assert_eq!(call("Voice chat"), "語音 · 00:16", "until its bot gives it a title");
+        assert_eq!(call("Settings"), "Settings · 00:16");
     }
 }

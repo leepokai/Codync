@@ -35,7 +35,7 @@ test('an artifact republished while it is read is read again from its start', as
 test('HTML that fails its digest is refused', async () => {
   const stored = version('<h1>Hi</h1>', 1)
   const { read } = host({ ...stored, bytes: Buffer.from('<h1>Ho</h1>') })
-  await assert.rejects(readArtifactHTML(read), /integrity/)
+  await assert.rejects(readArtifactHTML(read), /invalid artifact/)
 })
 
 test('only a card takes messages about its artifact', () => {

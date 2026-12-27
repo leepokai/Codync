@@ -1,11 +1,14 @@
 //! A bot's box: its tasks (kv `work.<bot>`, one JSON list), how they read on the wire and to the bot itself.
 
 use super::dispatch::{self, Standing, Wait};
+use super::later::Later;
 use super::worktree::{Left, Place, PlaceChoice, Worktree};
 use super::{Failure, Report, phase};
 use crate::LockExt;
-use crate::chat::team::RequestStatus;
+use crate::chat::rounds;
+use crate::chat::team::conversation;
 use crate::hub::{BotStatus, Hub};
+use crate::store::rounds::records::Work;
 use crate::store::{BotConfig, Store, now_ms};
 use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
@@ -43,6 +46,16 @@ impl Status {
 
     pub fn ended(self) -> bool {
         matches!(self, Self::Done | Self::Failed | Self::Stopped)
+    }
+
+    /// As its capsule says it: one set aside starts again.
+    pub(super) const fn as_work(self) -> Work {
+        match self {
+            Self::Waiting | Self::Working | Self::NeedsYou => Work::Waiting,
+            Self::Done => Work::Done,
+            Self::Failed => Work::Failed,
+            Self::Stopped => Work::Stopped,
+        }
     }
 }
 
@@ -127,7 +140,7 @@ pub enum TaskChat {
     #[default]
     Own,
     /// The bot's chat in a group (`chat::group::chats`): the group hears it start (`chat::group::work`) and the bot
-    /// tells it how it went (`chat::group::speak`).
+    /// tells it how it went (`chat::rounds::report`).
     Group(FromGroup),
 }
 
@@ -402,6 +415,9 @@ pub(super) struct Task {
     #[serde(default, skip_serializing_if = "Kind::is_work")]
     pub kind: Kind,
     pub title: String,
+    /// Who named it: a name the user gave stays, whatever the bot or its thread call it (`rename`).
+    #[serde(default, skip_serializing_if = "Party::is_bot")]
+    pub title_by: Party,
     /// What its thread is told: the bot's brief, a routine run's prompt (written when it starts) or the request.
     pub brief: String,
     #[serde(default, skip_serializing_if = "Source::is_bot")]
@@ -412,12 +428,9 @@ pub(super) struct Task {
     /// The user's own words that led to it, word for word.
     #[serde(default)]
     pub words: Option<String>,
-    /// What the user said about it since, word for word.
-    #[serde(default)]
-    pub notes: Vec<String>,
-    /// What the bot's chat passed on to it since (`tell_thread`), word for word: never the user's own.
+    /// What was said about it since, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub relayed: Vec<String>,
+    pub later: Vec<Later>,
     pub status: Status,
     /// Its place among the waiting, lowest first.
     pub order: i64,
@@ -441,6 +454,10 @@ pub(super) struct Task {
     /// The next restart fails it.
     #[serde(default)]
     pub restarted: bool,
+    /// While it waits in its thread, and until that is given what it goes on with: it only waits for a place, which it
+    /// gave up as it waited for an answer. It goes on where it was: nothing of it ended, so it isn't `restarted` ([`super::dispatch::back_in_line`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
     /// The host asked its thread for its report and waits for it ([`phase::Phase::Settling`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settling: Option<phase::Settling>,
@@ -462,6 +479,9 @@ pub(super) struct Task {
     /// the chat; the asking bot has its reply): a host restart before that sends it again.
     #[serde(default)]
     pub report: Option<Report>,
+    /// Those from before it that haven't either, oldest first: its thread went on before its bot had read them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<Report>,
     #[serde(default)]
     pub reply_to: ReplyTo,
     /// What kept it from finishing, with its report.
@@ -533,10 +553,43 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
-    /// Its capsule in the bot's chat, or for an outside app's thread in the thread (`dispatch::begin`), which follows its
-    /// status ([`change`]).
+    /// The places this round of it was asked for in, the one that began it first: each is brought its report
+    /// (`work::deliver`), and a question among them waits for it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked_from: Vec<AskedFrom>,
+    /// Who stopped it, while it is stopped: what the user stopped, only they start again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capsule: Option<String>,
+    pub stopped_by: Option<Party>,
+}
+
+/// Where a round of work was asked for: the bot's chat its report goes back to, and the question (`store::rounds`) the
+/// turn that asked was answering there.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AskedFrom {
+    #[serde(default, skip_serializing_if = "TaskChat::is_own")]
+    pub chat: TaskChat,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
+}
+
+/// Who did something to a task.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Party {
+    User,
+    /// Its bot, or one of the bot's forks or threads.
+    #[default]
+    Bot,
+    /// The outside app that started it.
+    App,
+}
+
+impl Party {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
+    pub fn is_bot(&self) -> bool {
+        *self == Self::Bot
+    }
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -567,7 +620,7 @@ impl FolderKind {
 }
 
 impl Task {
-    /// Whether the bot's chat sees and steers it (`work_status`, `recall_task`, `tell_thread`, `steer_task`): every
+    /// Whether the bot's chat sees and steers it (`work_status`, `recall_task`, `update_task`, `steer_task`): every
     /// task but a thread the user started, which is theirs. A plan thread is the user's too (`Source::User`: no seat,
     /// it notifies them), but it opens from the bot's chat (`/plan`, `open_plan`), so it is that chat's thread as well.
     pub(super) fn seen_by_bot(&self) -> bool {
@@ -601,12 +654,12 @@ impl Task {
             id: uuid::Uuid::new_v4().to_string(),
             kind: Kind::Work,
             title: title.to_owned(),
+            title_by: Party::Bot,
             brief: brief.to_owned(),
             source: Source::Bot,
             setup: Setup::default(),
             words,
-            notes: Vec::new(),
-            relayed: Vec::new(),
+            later: Vec::new(),
             status: Status::Waiting,
             order: 0,
             after: after.map(str::to_owned),
@@ -615,6 +668,7 @@ impl Task {
             past_limit: false,
             usage_held: false,
             restarted: false,
+            paused: false,
             settling: None,
             progress: None,
             hops,
@@ -623,6 +677,7 @@ impl Task {
             ended_at: None,
             result: None,
             report: None,
+            earlier: Vec::new(),
             reply_to: ReplyTo::Source,
             failure: None,
             undispatched: false,
@@ -643,9 +698,74 @@ impl Task {
             copy_of: None,
             start_card: None,
             chat: TaskChat::Own,
-            capsule: None,
+            asked_from: Vec::new(),
+            stopped_by: None,
             asked: Vec::new(),
         }
+    }
+
+    /// The places this round of it was asked for in: at least the chat it was handed out in.
+    pub(super) fn places(&self) -> Vec<AskedFrom> {
+        if self.asked_from.is_empty() {
+            return vec![AskedFrom { chat: self.chat.clone(), question: None }];
+        }
+        self.asked_from.clone()
+    }
+
+    /// It is asked for from `place` too, in the round that goes on. A chat is one place whatever it is called now, and is
+    /// brought its report once for each question it is for, or once when it is for none.
+    pub(super) fn asked_too(&mut self, place: AskedFrom) {
+        let mut places = self.places();
+        let there = |p: &AskedFrom| p.chat.group().map(|g| &g.id) == place.chat.group().map(|g| &g.id);
+        let covered = places.iter().any(|p| there(p) && (place.question.is_none() || p.question == place.question));
+        if !covered {
+            match places.iter_mut().find(|p| there(p) && p.question.is_none()) {
+                Some(open) => open.question = place.question,
+                None => places.push(place),
+            }
+        }
+        self.asked_from = places;
+    }
+
+    /// Whether this round of it is for question `id`.
+    pub(super) fn is_for(&self, id: &str) -> bool {
+        self.asked_from.iter().any(|place| place.question.as_deref() == Some(id))
+    }
+
+    /// A round of it ended with `report` (None: it was stopped), which goes to each of its [`Self::places`]. What it
+    /// reported before that is still to be read stays beside it.
+    pub(super) fn came_to(&mut self, report: Option<Report>) {
+        self.earlier.extend(self.report.take());
+        let Some(report) = report else { return };
+        let mut reports = self.places().into_iter().map(|from| Report { from, ..report.clone() });
+        self.report = reports.next();
+        self.earlier.extend(reports);
+    }
+
+    /// The reports its last round ended with, one for each place that asked.
+    pub(super) fn last_reports(&self) -> Vec<Report> {
+        let Some(last) = &self.report else { return Vec::new() };
+        std::iter::once(last).chain(self.earlier.iter().filter(|report| report.at == last.at)).cloned().collect()
+    }
+
+    /// Whether it waits to be taken up again in the thread that has it.
+    pub(super) fn waits_in_thread(&self) -> bool {
+        self.status == Status::Waiting && self.thread.is_some()
+    }
+
+    /// Whether it is on its thread's hands, at work or waiting for a place to go on in.
+    pub(super) fn under_way(&self) -> bool {
+        self.status == Status::Working || self.waits_in_thread() && self.paused
+    }
+
+    /// Its reports that haven't reached where they go yet, oldest first.
+    pub(super) fn unread(&self) -> impl Iterator<Item = &Report> {
+        self.earlier.iter().chain(&self.report)
+    }
+
+    /// Who stopped it, while it is stopped: the user, too, of one stopped before that was kept.
+    pub(super) fn stopper(&self) -> Party {
+        self.stopped_by.unwrap_or(Party::User)
     }
 
     /// A new round of its work begins (it waits again, or reopens): what the host asked of the last one and what that
@@ -653,6 +773,19 @@ impl Task {
     pub(super) fn new_round(&mut self) {
         self.settling = None;
         self.progress = None;
+        self.paused = false;
+    }
+
+    /// One that ended waits again at `order`, to be done from the start in a new thread.
+    pub(super) fn start_over(&mut self, order: i64) {
+        self.set_aside(order);
+        self.ended_at = None;
+        self.result = None;
+        self.came_to(None);
+        self.earlier.retain(|report| report.outcome.is_ok());
+        self.failure = None;
+        self.cut_in = false;
+        self.restarted = false;
     }
 
     /// Back to waiting at the front of `tasks`, to start again in a new thread. That one works for its source, whoever
@@ -662,6 +795,8 @@ impl Task {
         self.order = front;
         self.thread = None;
         self.reply_to = ReplyTo::Source;
+        self.stopped_by = None;
+        super::later::start_again(self);
         self.started_at = None;
         self.began = false;
         self.new_round();
@@ -761,7 +896,7 @@ type Over = Vec<(Task, Vec<super::external::Asked>)>;
 
 fn answer_apps(hub: &Hub, over: &Over) {
     for (task, asked) in over {
-        super::exchange::app_answered(hub, task, asked);
+        super::outcome::app_answered(hub, task, asked);
     }
 }
 
@@ -776,25 +911,18 @@ fn changed<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Resul
             let asked = std::mem::take(&mut task.asked);
             over.push((task.clone(), asked));
         }
-        let Some(capsule) = task.capsule.clone() else { continue };
-        // Set aside, it starts again in another thread, in another conversation, with a capsule of its own.
-        if task.status == Status::Waiting {
-            task.capsule = None;
+        moved.push((task.id.clone(), task.title.clone(), task.status.as_work()));
+    }
+    let box_now = serde_json::to_string(&tasks)?;
+    hub.change_rounds(|c| {
+        c.keep(&[(key(bot), box_now)], &[], &[])?;
+        for (task, title, work) in &moved {
+            c.show_work(task, title, *work)?;
         }
-        moved.push((capsule, task.status));
-    }
-    hub.store.kv_set(&key(bot), &serde_json::to_string(&tasks)?)?;
-    for (capsule, status) in moved {
-        let status = match status {
-            Status::Working | Status::NeedsYou => RequestStatus::Sent,
-            Status::Done => RequestStatus::Completed,
-            Status::Failed => RequestStatus::Failed,
-            Status::Waiting | Status::Stopped => RequestStatus::Cancelled,
-        };
-        crate::chat::team::conversation::mark(hub, &capsule, status, |_| false);
-    }
+        Ok(())
+    })?;
     for (task, _) in &over {
-        super::exchange::app_ended(hub, bot, task);
+        super::outcome::app_ended(hub, bot, task);
     }
     Ok((out, over))
 }
@@ -830,11 +958,6 @@ pub(super) fn last(tasks: &[Task]) -> i64 {
     tasks.iter().map(|i| i.order).max().unwrap_or(0) + 1
 }
 
-/// How many of `tasks` a thread works on.
-pub(super) fn working(tasks: &[Task]) -> usize {
-    tasks.iter().filter(|i| i.status == Status::Working).count()
-}
-
 /// Why more of a bot's work than its `maxThreads` takes seats (`work_over_ceiling`'s `cause`).
 #[derive(Clone, Copy, Debug)]
 pub(super) enum OverCeiling {
@@ -868,12 +991,6 @@ pub(super) fn note_over_ceiling(hub: &Hub, over: usize, cause: OverCeiling) {
     );
 }
 
-/// The working tasks of `tasks` that take one of the bot's seats under `maxThreads`: all but threads the user started.
-/// One whose thread waits on the user (a card, a sign-in) keeps its seat.
-pub(super) fn in_seats(tasks: &[Task]) -> usize {
-    tasks.iter().filter(|i| i.status == Status::Working && i.source.seated()).count()
-}
-
 /// The task `id`.
 pub(super) fn find<'a>(tasks: &'a mut [Task], id: &str) -> Result<&'a mut Task> {
     tasks.iter_mut().find(|i| i.id == id).ok_or_else(|| anyhow!("no such task"))
@@ -901,6 +1018,8 @@ pub(super) struct Shown {
     pub task: Task,
     pub status: Status,
     pub activity: String,
+    /// Since when it does that: its turn's start, else when the background work `activity` names began.
+    pub active_since: Option<i64>,
     pub wait: Option<Wait>,
     /// What its thread's agent runs in the background, which the task waits on.
     pub background: Vec<crate::hub::BackgroundTask>,
@@ -920,8 +1039,8 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
             let wait = match standing {
                 Standing::Wait(wait) => wait,
                 // About to start, or to be taken.
-                Standing::Start => Wait::Next,
                 Standing::Join(_) => Wait::After,
+                Standing::Start | Standing::Again => Wait::Next,
             };
             (id, wait)
         }));
@@ -944,6 +1063,8 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
         let just_seen = i.source.is_user() && i.read_at.is_some_and(|at| now - at < RECENT_MS);
         shown || just_seen || super::seen::dot(&hub.store, since, i, i.status).is_some()
     });
+    let works = live.iter().any(|i| i.status == Status::Working);
+    let waiting = if works { rounds::waiting(hub) } else { HashMap::new() };
     live.into_iter()
         .chain(ended)
         .map(|task| {
@@ -957,21 +1078,23 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
             // A thread that reads as needing the user when nothing of its waits on them any more (`thread_asks_user`)
             // doesn't show what it asked either.
             let stale = rt.as_ref().is_some_and(|rt| rt.status == BotStatus::NeedsYou) && status != Status::NeedsYou;
-            let (activity, background) = rt.map(now_doing).unwrap_or_default();
+            let (activity, active_since, background) = rt.map(now_doing).unwrap_or_default();
             let activity = if stale { String::new() } else { activity };
             let dot = super::seen::dot(&hub.store, since, &task, status);
-            let phase = phase::of(hub, &task);
-            Shown { task, status, activity, wait, background, dot, phase }
+            let phase = phase::among(hub, &task, &waiting);
+            Shown { task, status, activity, active_since, wait, background, dot, phase }
         })
         .collect()
 }
 
 /// What a working task's thread does (`rt`: its runtime): its turn's activity, else between turns what its agent runs
-/// in the background, which then is the task's work; and that work.
-fn now_doing(rt: crate::hub::Runtime) -> (String, Vec<crate::hub::BackgroundTask>) {
-    let between = || rt.background.first().map(|t| t.activity.clone().unwrap_or_else(|| t.name.clone()));
+/// in the background, which then is the task's work; since when; and that work.
+fn now_doing(rt: crate::hub::Runtime) -> (String, Option<i64>, Vec<crate::hub::BackgroundTask>) {
+    let first = rt.background.first();
+    let between = || first.map(|t| t.activity.clone().unwrap_or_else(|| t.name.clone()));
     let activity = Some(rt.activity.clone()).filter(|a| !a.is_empty()).or_else(between).unwrap_or_default();
-    (activity, rt.background)
+    let since = rt.started_at.or_else(|| first.map(|t| t.started_at));
+    (activity, since, rt.background)
 }
 
 /// What the bot sees of its box: [`shown`] without the threads the user started, which are theirs
@@ -1009,11 +1132,12 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
     let mut keys = Vec::new();
     let mut rows: Vec<Value> = shown
         .into_iter()
-        .map(|Shown { task, status, activity, wait, background, dot, phase }| {
+        .map(|Shown { task, status, activity, active_since, wait, background, dot, phase }| {
             let task_id = task.id.clone();
             let own_approval = keeps_own(&task, &own);
-            // It takes one of the bot's seats, waiting on the user too.
-            let seat = task.source.seated() && status.live();
+            // It takes one of the bot's seats, waiting on the user too, but not while it only waits for an answer.
+            let waits = |thread: &str| dispatch::only_waits(hub, thread, None);
+            let seat = task.source.seated() && status.live() && !task.thread.as_deref().is_some_and(waits);
             let thread = task.thread.as_ref().and_then(|thread| threads.get(thread));
             let context = task.thread.as_deref().and_then(|thread| super::context_use::wire(&hub.store, thread));
             let planned;
@@ -1032,9 +1156,13 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             let card = (status == Status::NeedsYou)
                 .then(|| super::task_card::of(&waiting, &task_id, task.thread.as_deref()))
                 .flatten();
-            let mut row = row(task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
+            let mut row = row(&task, status, &activity, wait, seat, thread.map(|t| &t.cwd), Some(on.agent.clone()));
             if let Some(fields) = row.as_object_mut() {
                 fields.extend(plan);
+            }
+            // Its working line's clock: `startedAt` counts every turn of the task and the time between them (#1592).
+            if let Some(since) = active_since {
+                row["activeSince"] = since.into();
             }
             if let Some(agent) = guarded.as_ref().filter(|_| near_limit) {
                 row["wait"]["agent"] = agent.as_str().into();
@@ -1137,7 +1265,7 @@ fn on_fallback(store: &Store, thread: &BotConfig, on: &BotConfig, step: usize) -
 /// One of a bot's `work` rows: `task` as it reads now, `cwd` the folder of its thread bot and `runs_on` the agent
 /// its thread runs on (or will), when known.
 pub(super) fn row(
-    task: Task,
+    task: &Task,
     status: Status,
     activity: &str,
     wait: Option<Wait>,
@@ -1145,13 +1273,13 @@ pub(super) fn row(
     cwd: Option<&String>,
     runs_on: Option<String>,
 ) -> Value {
-    let folder = folder_of(&task, cwd);
+    let folder = folder_of(task, cwd);
     let writable = cwd.is_some();
     let mut row = json!({
         "id": task.id, "title": task.title, "status": status, "activity": activity, "thread": task.thread,
         "wait": wait, "cutIn": task.cut_in, "createdAt": task.created_at, "startedAt": task.started_at,
         "endedAt": task.ended_at,
-        "result": task.result.map(|r| codync_agent::acp::truncate(&r, WIRE_RESULT)),
+        "result": task.result.as_deref().map(|r| codync_agent::acp::truncate(r, WIRE_RESULT)),
         // The user may write to its thread, any task's (a routine's run too) whose thread is still there (parked too);
         // with files too, which a host from before them doesn't say.
         "talk": writable,
@@ -1159,6 +1287,10 @@ pub(super) fn row(
         "seat": seat,
         "origin": task.source.origin(),
     });
+    // The user named it: nobody else's title takes that name's place.
+    if task.title_by == Party::User {
+        row["titleBy"] = json!(Party::User);
+    }
     // A folder on another computer it works in with the remote tools (`remote_work::folder`).
     if let Some(remote) = &task.setup.remote {
         row["remote"] = json!(remote);
@@ -1182,6 +1314,15 @@ pub(super) fn row(
     // The outside app that started it (`external`): every client names it on the thread.
     if let Some(by) = &task.started_by {
         row["startedBy"] = json!(by);
+    }
+    // Who stopped it, which says who may start it again.
+    if task.status == Status::Stopped {
+        row["stoppedBy"] = json!(task.stopper());
+    }
+    // How often something was said about it since: its details (`taskWords`) are read again when that changes.
+    let later = super::later::count(task);
+    if later > 0 {
+        row["later"] = later.into();
     }
     // The group chat it was started from: every client names it on the thread.
     if let Some(group) = task.chat.group() {
@@ -1220,6 +1361,25 @@ pub fn lines(hub: &Hub, cfg: &BotConfig, whose: &str) -> Option<String> {
         (Some(text), Some(plans)) => Some(format!("{text}\n{plans}")),
         (text, plans) => text.or(plans),
     }
+}
+
+/// What goes on for `cfg` (a bot, or a thread, which has no box) away from its own chat, in one list: its box
+/// ([`lines`]) and its open talks, but for the one on page `here`. None when there is nothing.
+pub fn going_on(hub: &Hub, cfg: &BotConfig, whose: &str, here: Option<&str>) -> Option<String> {
+    let work = if cfg.is_thread() { None } else { lines(hub, cfg, whose) };
+    let mut talks = conversation::talks(hub, cfg);
+    talks.retain(|talk| here != Some(talk.page.as_str()));
+    if talks.is_empty() {
+        return work;
+    }
+    let mut text = work.map(|work| format!("{work}\n")).unwrap_or_default();
+    let _ = write!(text, "{whose} open talks with others:");
+    for talk in &talks {
+        let topic = talk.topic.as_ref().map(|topic| format!(", \"{topic}\"")).unwrap_or_default();
+        let at = talk.at.as_ref().map(|at| format!(" ({at})")).unwrap_or_default();
+        let _ = write!(text, "\n- {}: {}{topic}{at}", talk.state, talk.with);
+    }
+    Some(text)
 }
 
 /// The name of the agent whose usage limit holds `cfg`'s work back.
@@ -1294,7 +1454,7 @@ fn thread_card_waits(hub: &Hub, thread: &str) -> bool {
 pub fn outside(hub: &Hub, cfg: &BotConfig, chat: &crate::hub::Runtime) -> (BotStatus, Option<i64>) {
     let tasks = load(&hub.store, &cfg.id);
     let open: Vec<&Task> =
-        tasks.iter().filter(|i| !i.status.ended() || (i.source.is_bot() && i.report.is_some())).collect();
+        tasks.iter().filter(|i| !i.status.ended() || (i.source.is_bot() && i.unread().next().is_some())).collect();
     // No message counts as unread past every rev: only the cards that wait.
     let waits = hub.store.badge(&cfg.id, i64::MAX).waiting > 0;
     let status = if waits || chat.status == BotStatus::NeedsYou || tasks.iter().any(|i| asks_user(hub, i)) {
@@ -1315,7 +1475,7 @@ pub fn thread_works(store: &Store, bot: &str, thread: &str) -> bool {
 
 /// Whether any of bot `bot`'s threads works on a task now.
 pub fn threads_working(store: &Store, bot: &str) -> bool {
-    working(&load(store, bot)) > 0
+    load(store, bot).iter().any(|task| task.status == Status::Working)
 }
 
 /// How the last task thread `thread` (of bot `bot`) worked on ended, for analytics: `done`, `stopped`, or `failed`
@@ -1459,7 +1619,7 @@ mod tests {
         let task = || Task::waiting("t", "b", None, None, 0);
         let own = super::super::plain::own_folder(&uuid::Uuid::new_v4().to_string()).expect("an own folder");
         let own = own.to_string_lossy().into_owned();
-        let row = |cwd: &String| row(task(), Status::Done, "", None, false, Some(cwd), None);
+        let row = |cwd: &String| row(&task(), Status::Done, "", None, false, Some(cwd), None);
         assert_eq!((row(&own)["folder"].as_str(), row(&own)["ownFolder"].as_bool()), (Some(own.as_str()), Some(true)));
         assert!(row(&"/p/app".to_owned()).get("ownFolder").is_none(), "a folder the user picked is named as it is");
     }
@@ -1592,7 +1752,7 @@ mod tests {
         .expect("a task");
         let saved = serde_json::to_value(&task).expect("saved");
         assert_eq!(saved["pull"]["state"], "merged", "it outlives the host");
-        let shown = row(task, Status::Done, "", None, false, None, None);
+        let shown = row(&task, Status::Done, "", None, false, None, None);
         assert_eq!(
             shown["pr"],
             json!({"number": 7, "url": "https://github.com/o/r/pull/7", "state": "merged", "checks": "failing"})
@@ -1601,7 +1761,7 @@ mod tests {
             "id": "j", "title": "t", "brief": "b", "status": "done", "order": 1, "createdAt": 0,
         }))
         .expect("a task from before pull requests");
-        assert!(row(none, Status::Done, "", None, false, None, None).get("pr").is_none());
+        assert!(row(&none, Status::Done, "", None, false, None, None).get("pr").is_none());
     }
 
     #[test]
@@ -1879,6 +2039,35 @@ mod tests {
             r.activity = "Thinking…".into();
         });
         assert_eq!(wire(&hub, &cfg)[0]["activity"], "Thinking…");
+    }
+
+    #[test]
+    fn a_threads_working_clock_counts_what_runs_now_not_the_whole_task() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = crate::chat::calls::context::tests::bot("b-since", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let tasks = json!([{"id": "a", "title": "a", "brief": "x", "status": "working", "order": 1, "createdAt": 1,
+            "startedAt": 1, "thread": "thread-since"}]);
+        hub.store.kv_set(&key(&cfg.id), &tasks.to_string()).expect("saved");
+        let clocks = || {
+            let row = wire(&hub, &cfg)[0].clone();
+            (row["startedAt"].as_i64(), row["activeSince"].as_i64())
+        };
+        assert_eq!(clocks(), (Some(1), None), "nothing runs");
+        let build = crate::hub::BackgroundTask {
+            id: "b1".into(),
+            kind: crate::hub::BackgroundKind::Shell,
+            name: "npm test".into(),
+            activity: None,
+            started_at: 50,
+        };
+        hub.set_runtime("thread-since", |r| r.background = vec![build]);
+        assert_eq!(clocks(), (Some(1), Some(50)), "between turns, the work it waits on");
+        hub.set_runtime("thread-since", |r| {
+            r.status = BotStatus::Working;
+            r.started_at = Some(90);
+        });
+        assert_eq!(clocks(), (Some(1), Some(90)), "its latest turn");
     }
 
     #[test]

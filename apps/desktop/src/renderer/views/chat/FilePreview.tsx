@@ -75,7 +75,7 @@ function PreviewPage({ entryId, file }: { entryId: string; file: SharedFile }) {
                 <Text size="caption" tone="tertiary">{fill(tr('{received} of {size}'), { received: byteCount(preview.received), size: byteCount(file.size) })}</Text>
               </> : preview.error === 'load' ? <>
                 <Text size="callout" weight="semibold">{tr("Couldn't open the file")}</Text>
-                <Text size="caption" tone="danger" role="alert">{preview.message}</Text>
+                <Text size="caption" tone="danger" role="alert">{tr(preview.message)}</Text>
                 <Button kind="secondary" onClick={() => setAttempt(attempt + 1)}>Retry</Button>
               </> : <>
                 <Text size="callout" weight="semibold">{tr("Can't preview this file here")}</Text>

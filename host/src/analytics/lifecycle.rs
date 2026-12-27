@@ -137,7 +137,9 @@ pub enum SleepOutcome {
     Declined,
     /// Refused while a device is connected.
     InUse,
-    /// Any other error.
+    /// No answer came, or the cloud failed itself: the machine may have been stopped, so the host waits for its wake.
+    Unanswered,
+    /// Any other refusal.
     Failed,
 }
 
@@ -148,6 +150,7 @@ pub fn cloud_sleep_asked(hub: &Hub, outcome: SleepOutcome, routine: bool) {
         SleepOutcome::Update => "update",
         SleepOutcome::Declined => "declined",
         SleepOutcome::InUse => "in_use",
+        SleepOutcome::Unanswered => "unanswered",
         SleepOutcome::Failed => "failed",
     };
     capture(
@@ -489,6 +492,7 @@ mod tests {
             cloud_sleep_asked(hub, SleepOutcome::Update, false);
             cloud_sleep_asked(hub, SleepOutcome::Declined, false);
             cloud_sleep_asked(hub, SleepOutcome::InUse, false);
+            cloud_sleep_asked(hub, SleepOutcome::Unanswered, false);
             cloud_sleep_asked(hub, SleepOutcome::Failed, true);
         });
         let own = |e: &Value| json!({"event": e["event"], "outcome": e["properties"]["outcome"], "routine": e["properties"]["routine"]});
@@ -499,6 +503,7 @@ mod tests {
                 json!({"event": "cloud_sleep_asked", "outcome": "update", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "declined", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "in_use", "routine": false}),
+                json!({"event": "cloud_sleep_asked", "outcome": "unanswered", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "failed", "routine": true}),
             ]
         );

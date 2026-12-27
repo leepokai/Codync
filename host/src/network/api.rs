@@ -154,7 +154,7 @@ async fn add<T>(
     let mut all = saved::load(&hub.store);
     let id = saved::new_id(&all);
     let saved = Saved::new(id.clone(), saved::free_name(&all, name)?, connector);
-    let (node, inbox) = start_node(&saved).await?;
+    let (node, inbox) = start_node(hub, &saved).await?;
     let made = match first(&node).await {
         Ok(it) => it,
         Err(error) => {
@@ -245,10 +245,11 @@ pub struct CloudInvite {
     pub network: String,
 }
 
-pub fn invite_for_cloud(hub: &Hub, network: Option<&str>) -> Result<CloudInvite> {
+/// `provider`: the name of who runs that computer, when the app knows it.
+pub fn invite_for_cloud(hub: &Hub, network: Option<&str>, provider: Option<String>) -> Result<CloudInvite> {
     let slot = joined(hub, network)?;
     let id = slot.node.network_id().context("this computer isn't in that network yet")?;
-    Ok(CloudInvite { invite: slot.node.invite()?, connector: slot.connector.to_string(), network: id })
+    Ok(CloudInvite { invite: slot.node.invite_cloud(provider)?, connector: slot.connector.to_string(), network: id })
 }
 
 /// `networkInvite`: a one-time invite and when it stops working (Unix ms).

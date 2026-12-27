@@ -4,7 +4,6 @@
 //! carries it (`Ceilings::carried`). This computer's own words carry none.
 
 use super::external::StartedBy;
-use super::tell::Passed;
 use crate::access::{self, Level, Sender};
 use crate::analytics::{self, Event};
 use crate::chat::team::Hold;
@@ -24,6 +23,10 @@ pub const LIMIT: &str = "limit";
 /// The field of a message from another of this computer's bots or threads that says what this computer's own row held it
 /// to ([`Hold::row`]): it holds the turn that handles it, and isn't carried on.
 pub const ROW: &str = "rowLevel";
+
+/// Marks an answer from another of this computer's bots or threads, whose own row holds the turn that reads it
+/// ([`from_own`]).
+pub const HERE: &str = "here";
 
 /// Marks a message whose sender's turn was already carrying another party's ceiling: the recipient always carries it
 /// on too, even inside the same app.
@@ -61,9 +64,9 @@ pub fn own_row(hub: &Hub, parties: &[Option<&StartedBy>]) -> Level {
 /// ([`own_row`]), whatever the row was as it was sent. The host's own word that a thread ended isn't, nor is an answer
 /// from another computer, which goes by its network's rules.
 pub fn from_own(by: Option<&StartedBy>, data: &Value) -> bool {
-    let from = &data[super::peer::FROM];
+    let from = &data[super::names::FROM];
     let thread = from.is_object() && from["app"].is_null() && from["ended"] != true;
-    by.is_none() && (thread || Passed::of(data) == Some(Passed::Replied { here: true }))
+    by.is_none() && (thread || data[HERE] == true)
 }
 
 /// What this computer's own row held the message `data` to; a word this host doesn't know is Ask.
@@ -73,6 +76,11 @@ fn row_of(data: &Value) -> Access {
         Value::Null => Access::Allow,
         word => word.as_str().map_or(Access::Ask, known),
     }
+}
+
+/// Whether the message `data` holds the turn that handles it.
+pub fn holds(data: &Value) -> bool {
+    of(data).is_ceiling() || row_of(data).is_ceiling()
 }
 
 /// The level the message `data` carries: what it was stamped with; one from outside this computer that says none,
@@ -88,17 +96,17 @@ pub fn of(data: &Value) -> Access {
 /// Whether an outside app wrote the message `data`, or one of its threads sent it. The host's own word that such a
 /// thread ended isn't the app's.
 fn outside(data: &Value) -> bool {
-    let from = &data[super::peer::FROM];
+    let from = &data[super::names::FROM];
     data["mcp"].is_object() || (from["app"].is_object() && from["ended"] != true)
 }
 
-/// Who wrote the message `data`, when an outside party did (`StartedBy::mark` or `peer::deliver`). Returns `None`
+/// Who wrote the message `data`, when an outside party did (`StartedBy::mark` or `names::sign`). Returns `None`
 /// when the sender's turn was carrying another party's ceiling (`CARRIED`), so the recipient always carries it on.
 fn sender(store: &Store, data: &Value) -> Option<Sender> {
     if data[CARRIED] == true {
         return None;
     }
-    let from = data["mcp"]["from"].as_str().or_else(|| data[super::peer::FROM]["app"]["from"].as_str());
+    let from = data["mcp"]["from"].as_str().or_else(|| data[super::names::FROM]["app"]["from"].as_str());
     from.and_then(|from| Sender::parse(store, from))
 }
 
@@ -298,12 +306,9 @@ mod tests {
 
     #[test]
     fn only_an_answer_from_this_computer_goes_by_its_own_row() {
-        assert!(from_own(None, &Passed::Replied { here: true }.data("fine")));
-        assert!(
-            !from_own(None, &Passed::Replied { here: false }.data("fine")),
-            "another computer's: its network's rules"
-        );
-        assert!(!from_own(Some(&app("x")), &Passed::Replied { here: true }.data("fine")), "an app's thread");
+        assert!(from_own(None, &json!({"text": "fine", HERE: true})));
+        assert!(!from_own(None, &json!({"text": "fine"})), "another computer's: its network's rules");
+        assert!(!from_own(Some(&app("x")), &json!({"text": "fine", HERE: true})), "an app's thread");
     }
 
     #[test]

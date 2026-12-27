@@ -129,7 +129,8 @@ policy:
 - readable: everything else, the agent's global settings, hooks and MCP config included (it loads them as it always
   does), except the hidden paths;
 - hidden: Codync's data folder, with what the agent needs revealed (the host binary, Codync's Node and installed
-  agents, the bot's own folder, the thread's worktree, shared memory); `~/.ssh` (but `known_hosts` and `config`),
+  agents, the bot's own folder, the files sent to this thread, the thread's worktree, shared memory, and for Claude
+  Code the folder of its own that it writes its [launch files](../architecture/native-adapters.md#launch-files) in); `~/.ssh` (but `known_hosts` and `config`),
   `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.netrc`,
   `~/.git-credentials`, `~/.gnupg`, `~/.npmrc`, `~/.pypirc`, browser profiles, container daemons' sockets, the
   user's runtime folder (`XDG_RUNTIME_DIR`, `/run/user/<uid>`: the session bus, the service manager, keyrings and
@@ -255,8 +256,9 @@ can't be read or listed, the project is writable, `.git/hooks` and paths outside
 
 **Host hardening** (the host is the trusted program outside): every git the host runs gets
 `-c core.hooksPath=/dev/null -c core.fsmonitor=false` (`host/src/git.rs`, and the bot-folder versions, whose
-`.git/no-hooks` was inside a folder the agent writes); `send_file` and `publish_artifact` from a sandboxed plan
-thread refuse hidden paths.
+`.git/no-hooks` was inside a folder the agent writes); `send_file` and `publish_artifact` from a sandboxed agent
+refuse hidden paths, and `remote_copy` those and any place the agent may not change; each opens only the place it
+checked (`host/src/opened.rs`).
 
 **Landlock** (Linux where bubblewrap can't run, such as stock Ubuntu 24.04, whose AppArmor refuses it) holds plans
 from ABI 3 (Linux 6.2), the first that stops a read-only file being truncated. It can't refuse writes to the agent's
@@ -431,7 +433,7 @@ without the host. `hello.sandbox` says what this computer holds (`support`, `gap
 | Windows | No: a bot's own folder is in Codync's data folder, where PowerShell can't start inside the container (`data_folder`). The choice is disabled with the reason. Outside apps' threads in a project of their own are isolated |
 
 **Known limits**: the [network's](#a-bots-network), and these. The sandbox holds the bot's own processes, so what it asks others to
-do happens outside: the computer's screen tools, tools on another computer, connectors, and messages to a bot that
+do happens outside: the computer's screen tools, tools on another computer (`remote_copy` is checked here), connectors, and messages to a bot that
 isn't sandboxed. `git init` in a listed folder's top is refused, since `.git/config` and `.git/hooks` are locked there.
 Hooks of a repository nested below a listed folder's top aren't locked. The threads of outside apps without a bot have no
 settings page, and keep the default. On Linux a sandboxed agent stops with the host, mid-turn too, since the host puts

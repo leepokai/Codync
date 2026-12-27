@@ -11,6 +11,7 @@
 pub mod addresses;
 mod api;
 pub mod calls;
+pub mod cloud;
 mod handles;
 pub(crate) mod saved;
 pub mod sessions;
@@ -18,7 +19,7 @@ pub mod sessions;
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, anyhow, bail};
-use codync_network::{Address, Agent, AgentKind, Connector, Node, Peer, Reach};
+use codync_network::{Address, Agent, AgentKind, CloudMember, Connector, Node, Peer, Reach};
 use serde_json::json;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -28,7 +29,7 @@ pub use api::{
     create, emit, invite, invite_for_cloud, is_in, join, leave, peers, promote, recover, remove, set_rules, status,
     view,
 };
-pub use handles::{MAX_LEN, handle, numbered};
+pub use handles::{MAX_LEN, MAX_NUMBERED, handle, numbered};
 
 /// Every address name ever given here (name → whom it was given to: [`addresses::Addresses::holder`]).
 const KV_HANDLES: &str = "network_handles";
@@ -296,6 +297,7 @@ fn is_cloud(computer: &str) -> bool {
 }
 
 /// `computer.network`: a computer named with its network, while this computer is in several.
+// interface-text-ok: an address
 fn qualified(computer: &str, network: &str) -> String {
     format!("{computer}.{network}")
 }
@@ -324,16 +326,23 @@ fn list(names: &[impl AsRef<str>]) -> String {
 /// ([ceilings](../../../docs/features/codync-network.md#ceilings-auto-and-ask)).
 pub const DEFAULT_ACCESS: codync_network::Access = codync_network::Access::Auto;
 
-/// Starts the node of every network this computer is in.
-pub async fn start(hub: &Arc<Hub>) {
-    api::follow_live(hub);
+/// Before any bot runs: what goes on from the last host is held by the networks' rules as they are now, which name this
+/// computer's bots by their address names. A network may take a while to come up ([`start`]).
+pub fn prepare(hub: &Hub) {
     if let Err(error) = saved::migrate(&hub.store, &crate::service::data_dir()) {
         tracing::warn!(error = format!("{error:#}"), "couldn't keep the network this computer was in");
     }
-    // Before any node takes its rules from the table.
     if let Err(error) = crate::access::migrate::run(hub) {
         tracing::warn!(error = format!("{error:#}"), "couldn't make the access rules from the settings before them");
     }
+    if !saved::load(&hub.store).is_empty() {
+        drop(offered_bots(hub));
+    }
+}
+
+/// Starts the node of every network this computer is in.
+pub async fn start(hub: &Arc<Hub>) {
+    api::follow_live(hub);
     for saved in saved::load(&hub.store) {
         let id = saved.id.clone();
         match boot(hub, &saved).await {
@@ -370,12 +379,20 @@ async fn keep_members(hub: &Hub, slot: &Slot) {
 
 /// Starts one network's node and takes it in.
 async fn boot(hub: &Arc<Hub>, saved: &saved::Saved) -> Result<Slot> {
-    let (node, inbox) = start_node(saved).await?;
+    let (node, inbox) = start_node(hub, saved).await?;
     Ok(take_in(hub, saved, node, inbox))
 }
 
-async fn start_node(saved: &saved::Saved) -> Result<(Node, tokio::sync::mpsc::Receiver<codync_network::Message>)> {
-    Node::start(&saved::dir(&saved.id), &saved.connector).await.context("couldn't start the network")
+async fn start_node(
+    hub: &Hub,
+    saved: &saved::Saved,
+) -> Result<(Node, tokio::sync::mpsc::Receiver<codync_network::Message>)> {
+    let (node, inbox) =
+        Node::start(&saved::dir(&saved.id), &saved.connector).await.context("couldn't start the network")?;
+    // Before its first hello, which tells the others.
+    let own = crate::remote::managed::is_managed(&hub.store).then(|| CloudMember { id: node.id(), provider: None });
+    node.set_clouds(saved.clouds.iter().cloned().chain(own).collect());
+    Ok((node, inbox))
 }
 
 /// A started node becomes one of this computer's networks: its rules and name, what this computer
@@ -386,17 +403,22 @@ fn take_in(
     node: Node,
     inbox: tokio::sync::mpsc::Receiver<codync_network::Message>,
 ) -> Slot {
-    node.set_default_access(saved.default_access.unwrap_or(DEFAULT_ACCESS));
+    node.set_default_access(saved.default_now());
     if let Err(error) = node.set_rules(crate::access::network_rules(&hub.store, &saved.id)) {
         tracing::warn!(error = format!("{error:#}"), "couldn't apply the network's rules; none apply");
     }
     node.set_network_name(Some(saved.name.clone()));
     let (id, name, connector) = (saved.id.clone(), saved.name.clone(), saved.connector.clone());
     let slot = Slot { id, name, connector, node: Arc::new(node) };
-    hub.network.slots.locked().push(slot.clone());
+    let left = {
+        // In one step: an answer given before goes with what is left, one given after finds its network.
+        let mut slots = hub.network.slots.locked();
+        slots.push(slot.clone());
+        crate::chat::team::remote::left(hub, &slot)
+    };
     tokio::spawn(watch(hub.clone(), slot.id.clone(), slot.node.changes()));
     publish(hub);
-    tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), inbox));
+    tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), left, inbox));
     calls::serve(hub, &slot);
     tracing::info!(network = slot.name, computer = slot.node.name().as_deref().unwrap_or("(none yet)"), "network on");
     slot
@@ -409,6 +431,9 @@ async fn watch(hub: Arc<Hub>, network: String, mut changes: tokio::sync::watch::
         // Its slot, looked up each time: holding it would keep the node, and this loop, alive after leaving.
         if let Ok(slot) = hub.network.slot(Some(&network)) {
             crate::remote_work::prune(&hub, &network, Some(&slot));
+            // The saved networks have one writer at a time.
+            let _one = hub.network.changing.lock().await;
+            cloud::keep(&hub, &slot);
         }
         emit(&hub);
     }
@@ -505,6 +530,7 @@ mod tests {
         let node = Node::start(&folder, &Connector::Private).await.unwrap().0;
         node.create("desk").unwrap();
         let (id, connector, node) = ("home".to_owned(), Connector::Private, Arc::new(node));
+        saved::save(&hub.store, &[saved::Saved::new(id.clone(), id.clone(), connector.clone())]).unwrap();
         hub.network.slots.locked().push(Slot { name: id.clone(), id, connector, node: node.clone() });
         (hub, node, folder)
     }
@@ -545,22 +571,26 @@ mod tests {
         use crate::store::{BotConfig, PeerRule};
         use codync_network::{Access, Rule};
         let (hub, node, folder) = hub_at_home().await;
-        let bo = crate::chat::calls::context::tests::bot("b", "Bo", "/tmp");
-        hub.store.save_bot(&bo).unwrap();
+        let [al, bo] = [("a", "Al"), ("b", "Bo")].map(|(id, name)| {
+            let cfg = crate::chat::calls::context::tests::bot(id, name, "/tmp");
+            hub.store.save_bot(&cfg).unwrap();
+            cfg
+        });
         let rules = [(Access::Ask, "bo"), (Access::Allow, "*")];
         let rules = rules.map(|(access, to)| Rule::new(access, "*@laptop", to).unwrap());
         crate::access::set_network(&hub.store, "home", &rules).unwrap();
         let rule =
             PeerRule::Computer { network: "home".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
         let rev = Side::Peer { id: "rev@laptop", name: "Rev on laptop", rule: &rule };
-        let page = between(&hub, &bo, rev, Access::Allow).unwrap();
-        let held = || level(&hub, &page, "b");
-        assert_eq!(held(), Access::Ask, "nothing is offered yet");
+        let pages = [&al, &bo].map(|cfg| between(&hub, cfg, rev).unwrap());
+        let held = || [level(&hub, &pages[0], "a"), level(&hub, &pages[1], "b")];
+        assert_eq!(held(), [Access::Allow, Access::Ask], "nothing is offered yet");
         publish(&hub);
-        assert_eq!(held(), Access::Ask, "offered");
+        assert_eq!(held(), [Access::Allow, Access::Ask], "offered");
         hub.store.save_bot(&BotConfig { hidden: true, ..bo }).unwrap();
         publish(&hub);
-        assert_eq!((hub.network.handle_of("b"), held()), (None, Access::Ask), "hidden");
+        assert_eq!(hub.network.handle_of("b"), None, "hidden");
+        assert_eq!(held(), [Access::Allow, Access::Ask], "hidden");
         node.shutdown().await;
         let _ = std::fs::remove_dir_all(folder);
     }

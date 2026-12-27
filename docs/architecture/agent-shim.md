@@ -51,9 +51,9 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
 - The agent's requests that no host answered (a permission card, a question) are sent again to every host that
   attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host keeps
   them open at start (`expire_pending_but`), and each request the shim sends again comes back to its card
-  (`agent/bot/kept_cards.rs`: a permission by its `toolCallId`, a question by its parameters, `data.request`) before
-  the bot's mode or a ceiling could answer it, so no second card shows (`card_kept` `bound`). A card no request comes
-  back to within 10 s of the take-over, or every one when the agent isn't taken over, expires (`card_kept`
+  (`agent/bot/kept_cards.rs`: a permission by its JSON-RPC id, as several can wait on one `toolCallId`, a question by its
+  parameters; both kept as `data.request`) before the bot's mode or a ceiling could answer it, so no second card shows
+  (`card_kept` `bound`). A card no request comes back to within 10 s of the take-over, or every one when the agent isn't taken over, expires (`card_kept`
   `expired`). Clients still read `askedAgain` ("Asked again below") from a host before 2.65.0, which made a new card
   beside the old one. Nothing of the agent's own ties an idle agent to its host:
   outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards. Codync's
@@ -132,7 +132,7 @@ only as it stops, so the next host takes the agent over however this one ended:
 - a prompt's answer that arrived before the turn's end went through holds back only its own line: earlier updates are
   still recorded and confirmed, while the prompt answer stays held in the shim until `finish_turn` clears the turn;
 - while something ties the agent to this host (`shim::Tie`: a stop the agent hasn't answered, a steer, a compaction, a
-  turn of the agent's own, a group or workflow turn or another that a restart doesn't resume, a switch, keeper grants,
+  turn of the agent's own, a workflow turn or another that a restart doesn't resume, a switch, keeper grants,
   a plan thread's sandbox, on Linux any sandbox with locked files to put back, a limited network, a ceiling over an
   idle agent, a prompt not out yet) there is no row: the next host stops the agent as one no row names, and resumes
   its turn the old way if it is marked. A prompt going out clears the row first and writes it back with the prompt's id
@@ -162,12 +162,12 @@ turn this computer's own access row now holds lower than its agent runs (`row_lo
 start too. A plan thread idle while its task still works (on a background subagent) has no
 turn to resume: its task ends as cut off by the restart (`work::pick_up`), as any thread's whose agent stopped.
 
-- **Local conversation turns** (`agent/bot/side_turn.rs`): a local `send_message` to `bot:<id>` request or reply keeps its delivery,
-  conversation, hops, read position, start, hold and the reply's words in the actor row only. A stopping host that leaves
-  a reply's turn running hands that reply to nobody else: the turn's end does. A host starts these side actors by id,
-  then `team::restart` restores the requests they took and skips replies they already read. Only then can a side
-  replay agent output. Its rule and floor must still give it the same hold. Otherwise the agent stops before
-  the request fails or an undelivered reply goes back to the queue. No ordinary chat resume prompt goes to a side.
+- **A conversation side's turn** (`agent/bot/side_turn.rs`): the actor row keeps which page it is on, what it is for and
+  what holds it; its [round](../features/conversations.md#rounds) has the rest. A host starts these side actors by id
+  before any page runs. The one that takes its agent over has the turn again as its round's (`rounds::taken_over`), an
+  outside party's too, and its end reaches whoever asked as any turn's does. The rules and the round must still hold it
+  exactly as the agent was held. Otherwise the agent stops, and the turn goes on once in its session, told of the
+  restart. No ordinary chat resume prompt goes to a side.
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
   is left running when nothing tying it to this process would be lost: no compaction, joined steer or
   turn of the agent's own, no stop the user (or a rewind) asked for that the agent hasn't answered yet (`cancel`: the
@@ -180,7 +180,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
 - **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
-  no group turn or workflow step, network rule's ceiling over the work it goes on with
+  no turn of a group's or a page's, no workflow step, network rule's ceiling over the work it goes on with
   (`ceiling`: the ceiling lives in memory, so the next host would answer its requests under the bot's own mode),
   compaction (one [beside its work](../features/context-and-memory/compact-beside-work.md) goes on), steer, turn of the
   agent's own, unanswered stop (`cancel`), session still opening (`opening`), and no

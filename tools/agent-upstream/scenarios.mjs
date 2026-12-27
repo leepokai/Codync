@@ -6,9 +6,10 @@
 // `agents` limits a scenario to the agents it applies to (by backend); without it every agent runs it, and an agent
 // known not to pass it says so in accepted.json (`known`). They run in SCENARIOS' order.
 
+import { createServer } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, put, SKILL, SKILL_WORD } from "./agents.mjs";
+import { CLAUDE_HOOK_RAN, copilotOnAnthropic, LOCKED, openCodeConfig, put, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed, sleep } from "./driver.mjs";
 import { markOf, mcpCall, namedBridge, readCall, shellCall, textOf, toolCall, toolResult } from "./model.mjs";
 import { processTable } from "./processes.mjs";
@@ -926,6 +927,105 @@ const peer = {
   },
 };
 
+/** Whether the turn called the tool `name` already. */
+const called = (after, name) => after.some((m) => (m.tool_calls ?? []).some((c) => (c.function?.name ?? c.name).endsWith(name)));
+
+/** A call of Codync's chat tool `tool`, loaded first where the agent lists it only once searched for. */
+function chatCall(request, after, tool, args) {
+  const listed = (request.tools ?? []).some((x) => x.function.name.endsWith(tool));
+  if (!listed && has(request, "ToolSearch") && !called(after, "ToolSearch")) {
+    return toolCall(request, /^ToolSearch$/u, { query: `select:mcp__chat__${tool}` });
+  }
+  return mcpCall(request, "chat", tool, args);
+}
+
+/** What a scenario's model says once a talk or a task of its bot has something to tell: the bot's fork, which reads
+ * `came`, hands `word` on as a conclusion, and the chat, woken by that record, says it. Null for any other turn. */
+function broughtHome(request, { prompt, after }, { came, mark, word }) {
+  if (prompt.includes("<record ")) {
+    // The host hands on the other side's own words when the fork concluded nothing: those bring no word home here.
+    return { content: prompt.includes(`${mark}-RECORD: the word is ${word}`) ? `home: ${word}` : "home without the fork's conclusion" };
+  }
+  if (!prompt.includes(came)) return null;
+  if (called(after, "report_conclusion")) return { content: "(pass)" };
+  if (!prompt.includes(word)) return { content: "the fork never read the word" };
+  return chatCall(request, after, "report_conclusion", { topic: "The word", text: `${mark}-RECORD: the word is ${word}`, now: true });
+}
+
+/** Waits until the chat of `bot` says the word that came home: in the bot's own words, never as `came`, the other's. */
+async function saidAtHome(t, bot, word, came) {
+  // An agent that asks before Codync's own tools (Codex) asks on the talk's page for what its fork calls there.
+  const allowing = new Map();
+  const told = async () => {
+    const chat = await t.history(bot.id);
+    for (const page of chat.map((e) => e.data.conversation?.id)) {
+      if (page && !allowing.has(page)) allowing.set(page, t.answerCards(page, "allow_once"));
+    }
+    return finals(chat).includes(`home: ${word}`);
+  };
+  await t.until(told, "the chat to say what came back", 500, 120).catch(async (e) => {
+    // The talk itself is on a page of its own, which its capsule in the chat names.
+    const chat = await t.history(bot.id);
+    const pages = chat.map((x) => x.data.conversation?.id).filter(Boolean);
+    const seen = (await Promise.all(pages.map(t.history))).flat().concat(chat);
+    const lines = seen.map((x) => `${x.kind}${x.data.status ? ` (${x.data.status})` : ""}: ${JSON.stringify(x.data.text || x.data.title || "").slice(0, 200)}`);
+    throw new Error(`${e.message}: ${lines.join(" | ")}`);
+  }).finally(() => allowing.forEach((cards) => cards.stop()));
+  const raw = (await t.history(bot.id)).filter((e) => e.kind === "agent" && String(e.data.text).includes(came));
+  if (raw.length) throw new Error(`what came back stands in the chat as it came: ${JSON.stringify(raw[0].data.text)}`);
+}
+
+// The words only the other bot, and only the thread, answers with.
+const BOT_WORD = "UPSTREAM-BOT-WORD";
+const THREAD_WORD = "UPSTREAM-THREAD-WORD";
+
+/** One bot asks another with `send_message`: the answer is read by the bot's fork, whose conclusion the chat then says
+ * ([conversations](../../docs/features/conversations.md)). */
+const askBot = {
+  name: "ask-bot",
+  agents: ["claude", "codex"],
+  model: (request, turn) => {
+    const mark = markOf("ask-bot");
+    const home = broughtHome(request, turn, { came: "<bot_reply", mark, word: BOT_WORD });
+    if (home) return home;
+    if (turn.mark === `${mark}-ASKED`) return { content: `Answer: ${BOT_WORD}` };
+    if (called(turn.after, "send_message")) return { content: "asked" };
+    const to = turn.prompt.match(/bot:[0-9a-f-]{36}/u)?.[0];
+    return chatCall(request, turn.after, "send_message", { to, text: `${mark}-ASKED: which word do you keep?` });
+  },
+  async run(t, mark) {
+    const asked = await t.bot({ name: "Keeper" });
+    const bot = await t.bot({ name: "Asker" });
+    const approving = t.answerCards(bot.id, "allow_once");
+    completed(await t.send(bot.id, `${mark}: ask bot:${asked.id} for its word`).done);
+    await saidAtHome(t, bot, BOT_WORD, `Answer: ${BOT_WORD}`).finally(() => approving.stop());
+    if (finals(await t.history(asked.id)).length) throw new Error("the question stands in the asked bot's own chat");
+    return "the answer came home as a conclusion";
+  },
+};
+
+/** The chat hands work to a thread with `add_task`: the thread does it, and its report comes back the same way. */
+const handOver = {
+  name: "hand-over",
+  agents: ["claude", "codex"],
+  model: (request, turn) => {
+    const mark = markOf("hand-over");
+    const home = broughtHome(request, turn, { came: "<task_report", mark, word: THREAD_WORD });
+    if (home) return home;
+    // The brief stands before the words of the user it came from, which hold the chat's own mark.
+    if (turn.prompt.includes(`${mark}-WORK`)) return { content: `${mark}-REPORT: ${THREAD_WORD}` };
+    if (called(turn.after, "add_task")) return { content: "under way" };
+    return chatCall(request, turn.after, "add_task", { title: "Find the word", brief: `${mark}-WORK: find the word and report it` });
+  },
+  async run(t, mark) {
+    const bot = await t.bot();
+    const approving = t.answerCards(bot.id, "allow_once");
+    completed(await t.send(bot.id, `${mark}: have a thread find the word`).done);
+    await saidAtHome(t, bot, THREAD_WORD, `${mark}-REPORT`).finally(() => approving.stop());
+    return "the thread's report came home as a conclusion";
+  },
+};
+
 /** Two replies on a voice call in Speech mode, streamed in pieces: each stays the call's, so none shows in the chat
  * (#1324: a reply lost its call once its text was saved again). */
 const call = {
@@ -975,6 +1075,73 @@ const mcpApproval = {
   },
 };
 
+/** OpenCode's Code Mode: each call a script makes asks by itself, on the script's own call (a row of opencode.md). Every
+ * card is about one of them, says which or that OpenCode doesn't, and its answer counts for that call alone: *Always
+ * allow* of an MCP tool still asks before the shell command after it. With `full_codemode` on, for its own tools too. */
+const SCRIPTS = {
+  // Settled, so a refused call doesn't end the script.
+  PAIR: 'const all = await Promise.allSettled([tools.demo.demo_echo({ text: "first" }), tools.demo.demo_echo({ text: "second" })]);\nreturn all.map((one) => one.value ?? "refused");',
+  FILES: 'await tools.write({ path: "made.txt", content: "made" });\nawait tools.edit({ path: "notes.txt", oldString: "alpha", newString: "beta" });\nreturn "changed";',
+  ALWAYS: 'await tools.demo.demo_echo({ text: "first" });\nawait tools.shell({ command: "printf two > two.txt" });\nreturn await tools.demo.demo_echo({ text: "third" });',
+};
+const scriptApproval = {
+  name: "script-approval",
+  agents: ["opencode"],
+  model: (request, { mark, after }) => doneWith(after) ?? toolCall(request, /^execute$/u, { code: SCRIPTS[mark.split("-").at(-1)] }),
+  async run(t, mark) {
+    const config = openCodeConfig(t.url, { ask: ["edit", "demo_*"], demo: t.home });
+    /** The script's cards, answered one after another with `kinds`; its reply and the bot's folder. */
+    const answered = async (script, kinds) => {
+      const bot = await t.bot();
+      writeFileSync(path.join(bot.cwd, "notes.txt"), "alpha\n");
+      // The MCP servers are up once a turn has run.
+      completed(await t.send(bot.id, "CODYNC-WARM: hello").done);
+      const sent = t.send(bot.id, `${mark}-${script}: run the script`);
+      const cards = [];
+      for (const kind of kinds) {
+        let card;
+        await t.until(async () => (card = (await t.history(bot.id)).find((e) => e.kind === "permission" && e.data.status === "pending" && !cards.some((c) => c.id === e.id))), `card ${cards.length + 1} of ${script}`);
+        cards.push(card);
+        await t.api("respondPermission", { entryId: card.id, optionId: card.data.options.find((o) => o.kind === kind).optionId });
+      }
+      const answer = await sent.done;
+      const entries = await t.history(bot.id);
+      completed(answer, entries);
+      const pressed = entries.filter((e) => e.kind === "permission" && e.data.status === "answered").length;
+      if (pressed !== kinds.length) throw new Error(`${script}: ${pressed} answered cards, not ${kinds.length}`);
+      return { cards: cards.map((c) => c.data), reply: answer.reply ?? "", cwd: bot.cwd };
+    };
+    /** How `card` says which call of `script` it is about: its `input`, or that OpenCode doesn't say. */
+    const says = (card, script, input) => {
+      if (card.note && card.arguments?.code === SCRIPTS[script]) return "unsaid";
+      const shown = JSON.stringify([card.command, card.arguments]);
+      if (!card.note && shown.includes(input) && !card.arguments?.code) return "said";
+      throw new Error(`a card of ${script} neither says ${input} nor that it isn't said: ${JSON.stringify(card)}`.slice(0, 900));
+    };
+    const pair = async () => {
+      const { cards, reply } = await answered("PAIR", ["allow_once", "reject_once"]);
+      if (!reply.includes('["echoed first","refused"]')) throw new Error(`allowed the first, refused the second: ${reply}`);
+      return [says(cards[0], "PAIR", "first"), says(cards[1], "PAIR", "second")];
+    };
+    try {
+      await t.restartHost({ OPENCODE_CONFIG_CONTENT: config });
+      const today = await pair();
+      await t.restartHost({ OPENCODE_CONFIG_CONTENT: config, OPENCODE_FLAGS: "full_codemode" });
+      const full = await pair();
+      const files = await answered("FILES", ["allow_once", "allow_once"]);
+      const changed = files.cards.map((card) => card.diffs.map((diff) => path.basename(diff.path)).join());
+      if (changed.join() !== "made.txt,notes.txt" || files.cards.some((card) => card.note)) throw new Error(`the changes on the cards: ${JSON.stringify(files.cards)}`.slice(0, 900));
+      const always = await answered("ALWAYS", ["allow_always", "reject_once"]).catch((e) => e);
+      if (always instanceof Error) throw new Error(`Always allow of the MCP tool let the command after it run unasked, or stopped it: ${always.message}`);
+      if (existsSync(path.join(always.cwd, "two.txt"))) throw new Error("the refused command ran");
+      const command = says(always.cards[1], "ALWAYS", "printf two");
+      return `MCP calls ${today}, with full_codemode ${full}; its command ${command}, its changes shown`;
+    } finally {
+      await t.restartHost();
+    }
+  },
+};
+
 /** On a test's host Codex gets the MCP servers Codync sends alone (`own_servers.rs`): the model is offered none of its
  * config's, and it starts, though one left out is in a file it doesn't load (a folder above the bot's). */
 const testHost = {
@@ -997,6 +1164,24 @@ const testHost = {
     } finally {
       await t.restartHost();
     }
+  },
+};
+
+/** Instructions of many lines, longer than any Windows command line (32,767 characters), reach the model whole: Claude
+ * Code reads them from a file (`native/claude/launch_files.rs`), as `claude.cmd` takes no argument with a line break. */
+const instructions = {
+  name: "instructions",
+  agents: ["claude"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const lines = Array.from({ length: 900 }, (_, n) => `Rule ${n}: answer "briefly", at 100% & with <care>.`);
+    const description = lines.join("\n");
+    const bot = await t.bot({ description });
+    completed(await t.send(bot.id, `${mark}: hello`).done, await t.history(bot.id));
+    const sent = t.requests(mark).map((r) => r.raw).join("\n");
+    const missing = lines.filter((line) => !sent.includes(JSON.stringify(line).slice(1, -1)));
+    if (missing.length) throw new Error(`${missing.length} of ${lines.length} lines never reached the model, the first: ${missing[0]}`);
+    return `${description.length} characters in ${lines.length} lines`;
   },
 };
 
@@ -1023,6 +1208,94 @@ const citations = {
       if (shown.length !== 1 || shown[0] !== "Fact one. Fact two.") throw new Error(`${how}: the chat shows ${JSON.stringify(shown)}`);
     }
     return "no marker in a reply or a sent message";
+  },
+};
+
+const PARTIAL = "The first half of the answer.";
+const WHOLE = "The whole answer, at last.";
+
+/** An Anthropic endpoint that breaks its first streamed reply off with a server error, once a block of it has ended (so
+ * Claude Code has shown it, and reports the cut instead of asking again), and answers every later one after `delay` ms. */
+async function brokenOnceProvider(delay) {
+  const seen = [];
+  const error = { type: "error", error: { type: "api_error", message: "Internal server error" } };
+  const usage = { input_tokens: 10, output_tokens: 1 };
+  const reply = (text, ...end) => [
+    { type: "message_start", message: { id: `msg_${seen.length}`, type: "message", role: "assistant", model: "claude", content: [], stop_reason: null, stop_sequence: null, usage } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index: 0 },
+    ...end,
+  ];
+  let broke = false;
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    const streams = body.includes('"stream":true');
+    seen.push(`${request.url} ${streams ? "stream" : "whole"}`);
+    if (!streams) return response.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify(error));
+    const events = broke
+      ? reply(WHOLE, { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage }, { type: "message_stop" })
+      : reply(PARTIAL, { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } }, error);
+    const wait = broke ? delay : 0;
+    broke = true;
+    // sleep-ok: the provider takes that long to answer, so the check can see the new turn run.
+    await sleep(wait);
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${server.address().port}`, seen, close: () => server.close() };
+}
+
+/** The provider fails partway through a reply (#1592): Claude Code ends the turn with "API Error: Server error
+ * mid-response". In a thread, the partial reply stays, the error is a line of its own, no clock runs until Codync sends
+ * the message again, and that turn's clock starts with it, not with the task. */
+const midResponse = {
+  name: "mid-response",
+  agents: ["claude"],
+  model: () => ({ content: "ok" }),
+  async run(t, mark) {
+    const provider = await brokenOnceProvider(8000);
+    try {
+      await t.restartHost({ ANTHROPIC_BASE_URL: provider.url });
+      const bot = await t.bot();
+      const { taskId } = await t.api("startThread", { botId: bot.id, text: `${mark}: write a long answer` });
+      let task;
+      const row = async () => (task = (await t.state(bot.id))?.work?.find((one) => one.id === taskId));
+      const said = async () => {
+        const { entries } = await t.api("threadEntries", { botId: bot.id, threadId: task.thread });
+        return entries.map((e) => [e.kind, e.data.style ?? e.data.final ?? null, textOf(e.data.text).slice(0, 200)]);
+      };
+      const reach = async (what, check) =>
+        t.until(async () => check(await row()), what, 500, 180).catch(async (error) => {
+          const now = [task?.status, task?.activity, task?.phase, task?.activeSince];
+          throw new Error(`${error.message}: ${JSON.stringify(now)} ${JSON.stringify(await said())} ${JSON.stringify(provider.seen)}`);
+        });
+
+      // Not "until it waits": the host sends a waiting message at once when its look at the sign-ins ends (each start
+      // has one), so the wait can be over before a poll sees it.
+      let failure;
+      await reach("a line that says what failed", async (now) => {
+        if (!now?.thread) return false;
+        const { entries } = await t.api("threadEntries", { botId: bot.id, threadId: now.thread });
+        failure = entries.find((e) => e.kind === "notice" && e.data.style === "error" && textOf(e.data.text).includes("mid-response"));
+        return failure;
+      });
+      const entries = await said();
+      if (!entries.some(([kind, , text]) => kind === "agent" && text === PARTIAL)) throw new Error(`the partial reply is gone: ${JSON.stringify(entries)}`);
+
+      await reach("the new turn's own clock", (now) => {
+        if (now?.phase === "awaiting" && now.activeSince) throw new Error(`its working line runs on while it waits (since ${now.activeSince})`);
+        return now?.activeSince >= failure.createdAt;
+      });
+      await reach("the thread's task to end", (now) => now?.endedAt);
+      if (task.status !== "done") throw new Error(`the task ended ${task.status} (${task.result}): ${JSON.stringify(await said())}`);
+      return `failed partway, went out again, and answered on a clock of its own: ${task.result}`;
+    } finally {
+      provider.close();
+      await t.restartHost();
+    }
   },
 };
 
@@ -1191,6 +1464,10 @@ export const SCENARIOS = [
   stopQueued,
   mcp,
   mcpApproval,
+  askBot,
+  handOver,
+  instructions,
+  scriptApproval,
   testHost,
   plan,
   warmPatch,
@@ -1217,6 +1494,7 @@ export const SCENARIOS = [
   cacheTime,
   usage,
   resume,
+  midResponse,
   limit,
   limitFallback,
   realTurn,

@@ -88,6 +88,29 @@ const asAgent = `sudo -n -u ${AGENT} env HOME="$AH" XDG_RUNTIME_DIR="/run/user/$
 /** The display of the desktop the computer's screen shows (`desktopLines`). */
 const DESKTOP_DISPLAY = ":20";
 
+/** boxd's image has a desktop of its own that boxd's console opens: an xpra session of the provider's user, which has
+ * passwordless sudo, on a loopback port that asks for nothing. The agents' user is kept off that port, so it can't type
+ * into that desktop; the owner still opens it. Where the firewall can't tell users apart, that desktop is turned off. */
+const PROVIDER_DESKTOP_PORT = 14500;
+const desktopGuard = [
+  "[Unit]",
+  "Description=Keeps the agents off the desktop of the provider",
+  "Before=boxd-desktop.service",
+  "[Service]",
+  "Type=oneshot",
+  "RemainAfterExit=yes",
+  ...["iptables", "ip6tables"].map((t) => `ExecStart=/usr/sbin/${t} -I OUTPUT -o lo -p tcp --dport ${PROVIDER_DESKTOP_PORT} -m owner --uid-owner ${AGENT} -j REJECT`),
+  "[Install]",
+  "WantedBy=multi-user.target",
+];
+const guardLines = [
+  "if systemctl cat boxd-desktop.service >/dev/null 2>&1; then",
+  `  ${writeFile("/etc/systemd/system/codync-desktop-guard.service", desktopGuard)}`,
+  "  sudo -n systemctl daemon-reload",
+  "  sudo -n systemctl enable --now codync-desktop-guard || sudo -n systemctl mask --now boxd-desktop.service",
+  "fi",
+];
+
 /** Makes the agents' user, hands it the binaries (the host, and beside it the screen helper and the computer-use
  * driver it starts) and the claim ticket the provider left in its own user's home, starts its user manager (linger)
  * and installs the host's service there, with `vars` and the desktop's display in its environment. */
@@ -96,6 +119,7 @@ function agentLines(vars: [string, string][]): string[] {
     `AH="$(dirname "$HOME")/${AGENT}"`,
     `id -u ${AGENT} >/dev/null 2>&1 || sudo -n useradd --create-home --home-dir "$AH" --shell /bin/bash --user-group ${AGENT}`,
     `AU="$(id -u ${AGENT})"`,
+    ...guardLines,
     `sudo -n install -d -o ${AGENT} -g ${AGENT} -m 0700 "$AH/.codync"`,
     `sudo -n install -d -o ${AGENT} -g ${AGENT} -m 0755 "$AH/.local" "$AH/.local/bin"`,
     `sudo -n install -o ${AGENT} -g ${AGENT} -m 0755 "$HOME/.local/bin/codync-host" "$AH/.local/bin/codync-host"`,

@@ -36,6 +36,7 @@ import { noteActiveDay } from '../lib/use-kofi-ask'
 import { updatePayload } from './bot-draft'
 import { BotExport } from './bot-import'
 import { FileDownloads } from './file-downloads'
+import { BotLead } from './bot-lead'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
 import { RemoteComputerCalls } from './bot-computers'
@@ -43,6 +44,7 @@ import { BotSync, sleep } from './bot-sync'
 import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
 import { canRecall, canRecallStopped, refusalText, stopNotice, type RecallAnswer } from '@shared/recall'
 import { refilled } from '@shared/rewind'
+import { parseTaskWords, type TaskWords } from '@shared/task-words'
 
 export { builtInBackendName, type Connection } from './bot-mirror'
 
@@ -84,6 +86,7 @@ export class BotStore extends BotSync {
 
 
   readonly fileDownloads = new FileDownloads(() => this.changed())
+  readonly lead = new BotLead(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly devServers = new DevServerCommands((op) => this.perform(op), (op) => this.withLink(op))
   /** A bot's other computers (`botComputers` and the calls that change them). */
@@ -810,17 +813,6 @@ export class BotStore extends BotSync {
     this.patchBot(bot, patch)
   }
 
-  /** Makes `bot` the lead, in place of the one before; a refusal gives the star back. */
-  setLead(bot: Bot) {
-    const before = [...this.bots.values()].find((b) => b.lead)?.id
-    const show = (lead: string | undefined) => {
-      for (const [id, b] of this.bots) this.bots.set(id, { ...b, lead: id === lead })
-      this.changed()
-    }
-    show(bot.id)
-    void this.perform((c) => c.call('setLead', { botId: bot.id }), true, () => show(before))
-  }
-
   /** Whether the chat uses the default project's agent settings: from its switch in settings, shown at once (a
    * refusal turns it back), or from the chat's `offer` notice, whose buttons wait on the host. */
   setProjectSettings(bot: Bot, on: boolean, offer?: Entry) {
@@ -947,6 +939,11 @@ export class BotStore extends BotSync {
     this.mergeThread(threadId, entries)
     this.changed()
     return entries
+  }
+
+  /** What `taskId` was handed out with and what was said about it since; `opened`: its details have just been opened. */
+  async taskWords(botId: string, taskId: string, opened: boolean): Promise<TaskWords> {
+    return parseTaskWords(await (await this.ready()).call('taskWords', { botId, taskId, opened }))
   }
 
   /** Plan thread `taskId`'s plan: the latest, or `version`, with every version listed. */

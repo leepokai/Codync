@@ -225,19 +225,19 @@ private extension ArtifactPage.Cover {
 
     /// What `look` finds in a phone's window with the message as it opens over `page`.
     func shown<Value>(over page: UIView = UIView(), _ look: (UIWindow) throws -> Value) rethrows -> Value {
-        try shown(Page(view: page).overlay(alignment: .bottom) {
+        try inPhoneWindow(ViewBehind(view: page).overlay(alignment: .bottom) {
             ArtifactMessage(botId: "b1", artifact: artifact, drafted: store.hasArtifactDraft(artifact))
-        }, look)
+        }, on: store, look)
     }
 
     /// How much of its page's end the whole viewer covers, for the artifact with `card`.
     func covered(card: String?) throws -> CGFloat {
-        try shown(viewer(card: card)) { try #require($0.firstArtifactPage?.cover).edges.bottom }
+        try inPhoneWindow(viewer(card: card), on: store) { try #require($0.firstArtifactPage?.cover).edges.bottom }
     }
 
     /// What `look` finds in a phone's window with the whole viewer in `theme`, under a bar as its sheet gives it.
     func shownUnderItsBar<Value>(_ theme: UIUserInterfaceStyle, _ look: (UIWindow) throws -> Value) throws -> Value {
-        try shown(NavigationStack { viewer(card: nil) }, in: theme, look)
+        try inPhoneWindow(NavigationStack { viewer(card: nil) }, on: store, in: theme, look)
     }
 
     private func viewer(card: String?) -> some View {
@@ -246,22 +246,25 @@ private extension ArtifactPage.Cover {
         store.artifacts.store(artifact, html: "<p>Report</p>")
         return ArtifactView(target: ArtifactTarget(botId: "b1", id: artifact.id, title: artifact.title))
     }
+}
 
-    private func shown<Value>(_ root: some View, in theme: UIUserInterfaceStyle = .unspecified, _ look: (UIWindow) throws -> Value) rethrows -> Value {
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
-        window.overrideUserInterfaceStyle = theme
-        window.rootViewController = UIHostingController(rootView: root.environment(store))
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        window.layoutIfNeeded()
-        return try look(window)
-    }
+/// What `look` finds in a phone's window with `root` in it.
+@MainActor func inPhoneWindow<Value>(_ root: some View, on store: BotStore, in theme: UIUserInterfaceStyle = .unspecified,
+                                     _ look: (UIWindow) throws -> Value) rethrows -> Value {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
+    window.overrideUserInterfaceStyle = theme
+    window.rootViewController = UIHostingController(rootView: root.environment(store))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    window.layoutIfNeeded()
+    return try look(window)
+}
 
-    private struct Page: UIViewRepresentable {
-        let view: UIView
-        func makeUIView(context _: Context) -> UIView { view }
-        func updateUIView(_: UIView, context _: Context) {}
-    }
+/// A UIKit view for SwiftUI's to lie over, as an artifact's page and a chat's messages are.
+struct ViewBehind: UIViewRepresentable {
+    let view: UIView
+    func makeUIView(context _: Context) -> UIView { view }
+    func updateUIView(_: UIView, context _: Context) {}
 }
 
 /// A viewer opens with the page to itself, unless a message about the artifact was left unsent.

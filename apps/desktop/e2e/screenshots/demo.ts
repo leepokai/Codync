@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test as base, type Page } from '@playwright/test'
 import { NOW } from '../../src/renderer/demo/screens-chats.ts'
+import { pairingWindow } from '../../src/shared/chat-layout.ts'
 import type { TextMenuTarget, WindowCommand } from '../../src/shared/ipc.ts'
+import { PANEL } from '../../src/shared/island.ts'
 
 const build = resolve(__dirname, '../../test-results/screenshots-build')
 // The committed copies of the SF Symbols: making them (`npm run icons`) needs a Mac.
@@ -45,10 +47,23 @@ export const test = base.extend({
   },
 })
 
-/** Opens the window: in the chats, or where the demo's bridge starts it for `start` (demo/bridge.ts). */
-export async function visit(page: Page, start?: 'welcome' | 'access' | 'no-host') {
-  await page.goto(start ? `?start=${start}` : '')
-  await expect(page.locator('.chat-window')).toBeVisible()
+/** The app's windows beside the chats', each of a size no one can change: what they show once they are up. */
+const WINDOWS = {
+  pairing: { ...pairingWindow, shows: '.pairing-qr' },
+  island: { ...PANEL, shows: '.island[data-mode="approval"]' },
+}
+
+/** Whether the page is one of those windows, at its size already. */
+export const isOtherWindow = (page: Page) => new URL(page.url()).searchParams.has('window')
+
+/** Opens the window: in the chats, or where the demo's bridge starts it for `start` (demo/bridge.ts), or the app's `other`
+ * window; the story in long words, where the project says so. */
+export async function visit(page: Page, start?: 'welcome' | 'access' | 'no-host' | 'offline', other?: keyof typeof WINDOWS) {
+  const { words } = test.info().project.metadata as { words?: 'long' }
+  const query = new URLSearchParams({ ...(start && { start }), ...(other && { window: other }), ...(words && { words }) }).toString()
+  if (other) await page.setViewportSize(WINDOWS[other])
+  await page.goto(query && `?${query}`)
+  await expect(page.locator(other ? WINDOWS[other].shows : '.chat-window')).toBeVisible()
   // Nothing animates but what scrolling drives: even an animation that is over can leave its text on a layer of its
   // own, where it is drawn a little differently.
   await page.evaluate(() => {
@@ -69,6 +84,19 @@ export const menuCommand = (page: Page, command: WindowCommand) => page.evaluate
 
 /** What a right-click in the text field that has the focus sends the window. */
 export const textMenu = (page: Page, target: TextMenuTarget) => page.evaluate((detail) => dispatchEvent(new CustomEvent('text-menu', { detail })), target)
+
+/** Shows the window `width` by `height`, in texts of `size` and in `language` (the settings' names, lib/prefs.ts). */
+export async function show(page: Page, { width, height = 800, size = 12, language = 'en' }: { width: number; height?: number; size?: number; language?: string }) {
+  await page.setViewportSize({ width, height })
+  await page.evaluate((prefs) => {
+    for (const [key, value] of Object.entries(prefs)) {
+      const newValue = JSON.stringify(value)
+      localStorage.setItem(key, newValue)
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue }))
+    }
+  }, { conversationFontSize: size, appLanguage: language })
+  await settled(page)
+}
 
 /** Lets everything that is still to happen happen: what is due within a second, then whatever that moves. */
 export async function settled(page: Page) {

@@ -135,6 +135,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var status: String
     public var activity: String
     public var startedAt: Int64?
+    /// A group or a conversation: who is answering there now, or still to.
+    public var answering: [Answering] = []
     /// Where the running turn talks: the bot's own chat, or a group.
     public var workingChat: String?
     public var runningMode: String?
@@ -213,7 +215,15 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// unread. A host before dots doesn't say: worked out from `unread` and `waiting` the same way.
     public var dot: NotificationDot?
     public var lastMessage: String?
+    /// The user wrote `lastMessage`: it begins with "You: ". False from an older host.
+    public var lastMine = false
     public var lastAt: Int64
+
+    /// `lastMessage` as a list shows it: the user's own says so in the app's language.
+    public func lastLine(_ tr: (String) -> String = { L10n.tr($0) }) -> String? {
+        guard lastMine, let lastMessage, lastMessage.hasPrefix("You: ") else { return lastMessage }
+        return L10n.fill(tr("You: {text}"), ["text": String(lastMessage.dropFirst("You: ".count))])
+    }
 
     public var isGroup: Bool { kind == "group" }
     public var isConversation: Bool { conversation != nil }
@@ -254,7 +264,8 @@ public extension Bot {
         public var level: String?
         /// The members that are threads, which no list shows.
         public var threads: [Side]?
-        public var counterparts: [String: String]?
+        /// Who talks there, in order.
+        public var sides: [Party]?
 
         public init(peer: Peer? = nil, level: String? = nil, threads: [Side]? = nil) {
             self.peer = peer
@@ -318,7 +329,7 @@ extension Bot {
         id = try c.decode(String.self, forKey: .id)
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "agent"
         members = try c.decodeIfPresent([String].self, forKey: .members) ?? []
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Bot"
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Bot" // interface-text-ok: kept as its name
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         avatarColor = try c.decodeIfPresent(String.self, forKey: .avatarColor) ?? "blue"
         avatarShape = try c.decodeIfPresent(String.self, forKey: .avatarShape) ?? "blob"
@@ -393,6 +404,7 @@ extension Bot {
         status = Bot.status(wire: try c.decodeIfPresent(String.self, forKey: .status) ?? "idle")
         activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt)
+        answering = (try? c.decodeIfPresent([Answering].self, forKey: .answering)) ?? []
         workingChat = try c.decodeIfPresent(String.self, forKey: .workingChat)
         runningMode = try c.decodeIfPresent(String.self, forKey: .runningMode)
         agentStep = try? c.decodeIfPresent(AgentStep.self, forKey: .agentStep)
@@ -431,6 +443,7 @@ extension Bot {
         dot = c.contains(.dot) ? (try? c.decodeIfPresent(NotificationDot.self, forKey: .dot)) ?? nil
             : .ofChat(unread: unread, waiting: waiting)
         lastMessage = try c.decodeIfPresent(String.self, forKey: .lastMessage)
+        lastMine = try c.decodeIfPresent(Bool.self, forKey: .lastMine) ?? false
         lastAt = try c.decodeIfPresent(Int64.self, forKey: .lastAt) ?? createdAt
     }
 }

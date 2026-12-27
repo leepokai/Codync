@@ -12,6 +12,7 @@ import { analytics } from '../../store/analytics'
 import { useStoreRef } from '../../store/context'
 import { byteCount } from './file-card'
 import { ImageContextMenu } from './ImageContextMenu'
+import { thumbnailPlace } from './image-place.ts'
 import { leavingViewer } from './message-copy'
 import { imageBytes, useImageCopy, type MessageMenu } from './use-image-actions'
 import { ZoomableImage } from './ZoomableImage'
@@ -58,7 +59,7 @@ function AttachmentCard({ file, menu }: { file: Attachment; menu?: MessageMenu }
     <>
       <HStack gap={8} className="attachment-file" onContextMenu={context.onContextMenu}>
         <Icon name={attachmentSymbol(file.name)} size={16} color="var(--secondary)" />
-        <VStack gap={2} shrink>
+        <VStack gap={2}>
           <Text size="subheadline" tone="text" truncate className="attachment-file-name">{file.name}</Text>
           <Text size="caption2" tone="tertiary">{byteCount(file.size)}</Text>
         </VStack>
@@ -157,7 +158,7 @@ export function AttachmentImage({ source, fit }: { source: ImageSource; fit: 'ic
   }, [store, source.file.id])
   if (!url) {
     return (
-      <div className={`attachment-placeholder ${fit}`}>
+      <div className={`attachment-placeholder ${fit}`} style={(fit === 'thumbnail' && thumbnailPlace(source.file)) || undefined}>
         <Icon name="photo" size={13} color="var(--tertiary)" />
       </div>
     )

@@ -47,10 +47,11 @@ struct CodyncApp: App {
                 .background(AppearanceWindow(appearance: appearance).frame(width: 0, height: 0))
                 // A computer's screen pauses after a while with nobody touching the app.
                 .recordsTouches()
-                .environment(\.locale, AppLanguage.locale(
-                    preference: AppLanguage(rawValue: appLanguageRaw) ?? .system,
-                    systemIsChinese: AppLanguage.systemIsChinese()))
-                .onChange(of: appLanguageRaw) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
+                .environment(\.locale, AppLanguage.locale(preference: AppLanguage(rawValue: appLanguageRaw) ?? .system))
+                .onChange(of: appLanguageRaw) { _, _ in
+                    WidgetCenter.shared.reloadAllTimelines()
+                    AppDelegate.registerNotificationActions()
+                }
                 // No scroll indicators anywhere in the app.
                 .scrollIndicators(.never)
                 .codyncSheet(isPresented: Binding(
@@ -283,7 +284,16 @@ final class AppStore {
         }
     }
 
-    /// `via`: `qr` scanned or pasted here, `link` opened from the Camera app.
+    /// The answer to `AccountStore.askToPair`'s question.
+    func answerPairingLink(_ answer: AnalyticsEvent.PairingLinkAnswer) {
+        guard let asked = accounts.answerPairingLink(answer) else { return }
+        let accounts = accounts
+        Task {
+            do { _ = try await pair(asked, via: .link) } catch { accounts.lastError = error.localizedDescription }
+        }
+    }
+
+    /// `via`: `qr` scanned or pasted here, `link` opened from outside the app and agreed to.
     func pair(_ pairing: Pairing, via: AnalyticsEvent.PairVia) async throws -> Computer {
         do {
             let computer = try await accounts.pair(pairing, deviceName: UIDevice.current.name, platform: "ios")
@@ -308,10 +318,10 @@ final class AppStore {
         guard url.scheme == AppEnvironment.current.urlScheme else { return }
         switch url.host() {
         case "pair":
-            // Scanned with the Camera app: pair right away.
+            // From a page, a message or the Camera app: `RootView` asks before it pairs.
             let accounts = accounts
             Task {
-                do { _ = try await pair(try await pairing(from: url.absoluteString), via: .link) } catch { accounts.lastError = error.localizedDescription }
+                do { accounts.askToPair(try await pairing(from: url.absoluteString)) } catch { accounts.lastError = error.localizedDescription }
             }
         case "bot":
             guard let ref = storage.reference(from: url), accounts.store(for: ref.computerId) != nil else { return }
@@ -453,17 +463,22 @@ final class AppStore {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
-        let open = UNNotificationAction(identifier: "openConversation", title: "Open conversation", options: [.foreground])
-        let review = UNNotificationAction(identifier: "reviewRequest", title: "Review request", options: [.foreground])
+        Self.registerNotificationActions()
+        #if DEBUG
+        PushRegistrar.shared.verifyDeliveryIfRequested()
+        #endif
+        return true
+    }
+
+    /// The buttons under a notification, in the app's language: registered again when that changes.
+    static func registerNotificationActions() {
+        let open = UNNotificationAction(identifier: "openConversation", title: L10n.tr("Open conversation"), options: [.foreground])
+        let review = UNNotificationAction(identifier: "reviewRequest", title: L10n.tr("Review request"), options: [.foreground])
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: "done", actions: [open], intentIdentifiers: []),
             UNNotificationCategory(identifier: "needsInput", actions: [review], intentIdentifiers: []),
             UNNotificationCategory(identifier: "failed", actions: [open], intentIdentifiers: []),
         ])
-        #if DEBUG
-        PushRegistrar.shared.verifyDeliveryIfRequested()
-        #endif
-        return true
     }
 
     /// Portrait, except while the screen viewer is open.

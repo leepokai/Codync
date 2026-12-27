@@ -103,6 +103,24 @@ onFlowComplete:
 - waitForAnimationToEnd
 - tapOn: "Pinned button 2"
 - assertVisible: "Pinned button 3"
+# Left with its message unsent, the artifact opens with the box, without the keyboard. Between two of the box's buttons
+# the page shows, but the tap that reached "More" beside the folded box stays in this one: "Foot button" counts the next.
+- tapOn: "Close.*"
+- extendedWaitUntil:
+    visible: "Artifact"
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn: "Artifact"
+- extendedWaitUntil:
+    visible: "Foot button"
+    timeout: 30000
+- assertVisible: "Collapse"
+- waitForAnimationToEnd
+- tapOn:
+    point: 25%, 92%
+- tapOn: "Foot button"
+- assertVisible: "Foot button 1"
+- assertNotVisible: "More 1"
 # The words go to the bot from there, and the page has the screen to itself again.
 - tapOn: "Send"
 - extendedWaitUntil:

@@ -84,8 +84,7 @@ impl Actor {
         tokio::spawn(async move {
             let flag = cancelled.clone();
             let result = tokio::task::spawn_blocking(move || {
-                crate::sandbox::check_read(reader.as_ref(), &cwd.join(&source))?;
-                files::snapshot(&root, &cwd, &source, name.as_deref(), &flag)
+                files::snapshot(&root, &cwd, &source, name.as_deref(), &flag, reader.as_ref())
             })
             .await;
             let result = result.map_err(anyhow::Error::from).and_then(std::convert::identity);
@@ -189,6 +188,7 @@ impl Actor {
 
     /// A file message: the card, with its name and size for a reader without one.
     fn post_file(&mut self, snapshot: &Snapshot, quote: Option<Value>) -> Result<String> {
+        // interface-text-ok: a file by its name and size, for a reader without its card
         let text = format!("{} ({} bytes)", snapshot.meta.name, snapshot.meta.size);
         let data = with_quote(json!({"text": text, "final": true, "files": [snapshot.meta]}), quote);
         self.add_for_user(EntryKind::Agent, data).ok_or_else(|| anyhow!("couldn't save the file message"))?;

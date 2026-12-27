@@ -23,7 +23,7 @@ pub use graph::{BotState, validate};
 pub use hooks::receive as receive_hook;
 pub use model::{Graph, Node, NodeKind, Point, TriggerKind, default_graph, field_str, new_id};
 pub use outline::{EditMode, Outline, edit_mode, graph_from_outline, outline_of, reading_order, step_ranks};
-pub use run::retry_one as retry_step;
+pub use run::{STEP_NAMES, retry_one as retry_step};
 pub use script_child::{ARG as SCRIPT_WORKER_ARG, worker as script_worker};
 pub use service::{Workflows, clear_bot, restore, start, start_run};
 pub use source::{SourceTarget, source_choices, source_target, with_source};

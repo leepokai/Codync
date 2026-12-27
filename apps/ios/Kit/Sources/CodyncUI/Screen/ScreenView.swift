@@ -260,7 +260,7 @@ private struct IconLabel: View {
             .frame(width: 36, height: 36)
             .background(.ultraThinMaterial, in: Circle())
             .foregroundStyle(Palette.white)
-            .accessibilityLabel(label)
+            .accessibilityLabel(L10n.tr(label))
     }
 }
 
@@ -271,6 +271,8 @@ private struct ModifierBar: View {
 
     private static let modifiers = [("cmd", "command"), ("option", "option"), ("ctrl", "control"), ("shift", "shift")]
     private static let keys = [("escape", "escape"), ("tab", "arrow.right.to.line"), ("left", "arrow.left"), ("up", "arrow.up"), ("down", "arrow.down"), ("right", "arrow.right")]
+    /// The keys that say nothing, for VoiceOver.
+    private static let arrows = ["left": "Left arrow", "up": "Up arrow", "down": "Down arrow", "right": "Right arrow"]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -282,7 +284,7 @@ private struct ModifierBar: View {
                             if on { armed.removeAll { $0 == name } } else { armed.append(name) }
                         }
                     } label: {
-                        Image(systemName: icon).frame(width: 40, height: 34)
+                        Image(systemName: icon).fixedTextSize().frame(width: 40, height: 34)
                             .background(on ? Palette.accentFill : Palette.fieldStrong, in: RoundedRectangle(cornerRadius: Radius.xs))
                             .foregroundStyle(on ? Palette.onAccent : Palette.text)
                     }
@@ -293,12 +295,12 @@ private struct ModifierBar: View {
                 Rectangle().fill(Palette.border).frame(width: 0.5, height: 24)
                 ForEach(Self.keys, id: \.0) { name, icon in
                     Button { press(name) } label: {
-                        Image(systemName: icon).frame(width: 40, height: 34)
+                        Image(systemName: icon).fixedTextSize().frame(width: 40, height: 34)
                             .background(Palette.fieldStrong, in: RoundedRectangle(cornerRadius: Radius.xs))
                             .foregroundStyle(Palette.text)
                     }
                     .buttonStyle(PressScale())
-                    .accessibilityLabel(name)
+                    .accessibilityLabel(Self.arrows[name].map { L10n.tr($0) } ?? name)
                 }
             }
             .padding(.horizontal, Space.s12)

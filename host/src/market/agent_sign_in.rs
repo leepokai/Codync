@@ -135,7 +135,7 @@ fn cancel_others(
         }
         let mut data = card.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Cancelled)?;
-        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not cancel the sign-in request"))?;
+        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not cancel the sign-in request"))?;
         let props =
             serde_json::Map::from_iter([("agent".to_owned(), json!(on.backend)), ("stage".to_owned(), json!(stage))]);
         analytics::capture(hub, Event::StaleSignInCard, props);
@@ -163,7 +163,7 @@ async fn check(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>, _: Fe
 /// Re-checks every installed agent's sign-in, and who each is signed in as; chats waiting on one that's signed
 /// in now go on.
 pub async fn refresh(hub: &Hub) {
-    backends::refresh_sign_in().await;
+    backends::refresh_sign_in(|agent| crate::agent::auth::saved_vars(&hub.store, agent)).await;
     login_profiles::refresh_default().await;
     // The Usage screens call each default login by who it signs in.
     crate::usage::login_profiles_changed(hub);
@@ -242,7 +242,7 @@ fn post(
             task.apply(&mut data);
         }
         if data != card.data {
-            hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not update the sign-in request"))?;
+            hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not update the sign-in request"))?;
         }
         return Ok(());
     }
@@ -258,7 +258,7 @@ fn post(
         task.apply(&mut data);
     }
     hub.add_entry(lane, EntryKind::Notice, hub.store.max_turn(bot), &data)
-        .ok_or_else(|| anyhow!("Could not save the sign-in request"))?;
+        .ok_or_else(|| anyhow!("could not save the sign-in request"))?;
     Ok(())
 }
 
@@ -278,8 +278,11 @@ pub fn answered(hub: &Hub, cfg: &BotConfig) {
     let news = if let Some(id) = profile {
         login_profiles::note_signed_in(&hub.store, id, true)
     } else {
-        // A prompt got through, so an earlier auth refusal is over.
-        backends::clear_prompt_refused(backend);
+        // A prompt got through, so an earlier auth refusal is over. A check that had said signed in was right then.
+        if backends::clear_prompt_refused(backend) {
+            let props = serde_json::Map::from_iter([("agent".to_owned(), json!(backend))]);
+            analytics::capture(hub, Event::SignInOverruled, props);
+        }
         let known = backends::signed_in(backend) == Some(true);
         backends::set_signed_in(backend, Some(true));
         !known
@@ -364,7 +367,7 @@ pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Resul
         }
         let mut data = card.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
-        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("Could not complete the sign-in request"))?;
+        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not complete the sign-in request"))?;
         let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
         // One card's messages that can't go out don't keep the next card's from going.
         if let Err(error) = send_again(hub, ids.iter().filter_map(Value::as_str)) {
@@ -768,5 +771,20 @@ mod tests {
         assert_eq!(backends::signed_in("junie"), Some(true));
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_turn_on_a_login_shown_signed_out_over_its_check_is_reported() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let bot: BotConfig = serde_json::from_value(json!({"id": "bot", "name": "bot", "backend": "doubao"})).unwrap();
+        backends::note_prompt_refused("doubao", &[]);
+        assert_eq!(backends::apply_prompt_refusal("doubao", Some(true), &[]).await, Some(false));
+        answered(&hub, &bot);
+        answered(&hub, &bot);
+        let events = hub.analytics.take_events();
+        let reported: Vec<_> = events.iter().filter(|e| e["event"] == "sign_in_overruled").collect();
+        assert_eq!(reported.len(), 1, "once, by the turn that ends the refusal: {events:?}");
+        assert_eq!(reported[0]["properties"]["agent"], "doubao");
+        backends::set_signed_in("doubao", None);
     }
 }

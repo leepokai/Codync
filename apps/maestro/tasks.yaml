@@ -100,13 +100,18 @@ onFlowComplete:
 - assertVisible: "No bot"
 # Without a bot, the chip beside it opens the model panel on the agent's models. A thread without a bot runs on one of
 # the computer's installed agents, not the flow's stand-in, so the flow sends with its bot (as the desktop's work.spec.ts).
-- tapOn: "Model"
+# The row scrolls sideways where its chips don't fit, and an agent with an effort ("Default · Medium") makes the model
+# chip's middle lie past the row's edge, under Send, where Maestro would tap: tap its start, the part that shows.
+- tapOn:
+    text: "Model"
+    point: "15%,50%"
 - runFlow: subflows/model-panel-shown.yaml
 # Without a bot the thread's own mode: the permission control.
 - assertVisible: "Permissions"
 - runFlow: subflows/model-panel-close.yaml
 - tapOn: "Choose a bot"
 - tapOn: ${output.bot.name}
+- runFlow: subflows/new-thread-empty.yaml
 - tapOn: "What should it work on\\?"
 - inputText: "Say hello"
 # The page's composer sits over the keyboard: on iOS Maestro's typing hides the keyboard until the next touch, which
@@ -139,14 +144,14 @@ onFlowComplete:
 - assertNotVisible: "Event box"
 - takeScreenshot: tasks-threads
 # The row pushes its thread inside the details, in the chat's form (no Details button there): what the task was told
-# is folded on top, and the composer writes to it.
+# is a capsule with the bot's name on top, and the composer writes to it.
 - tapOn: ".*Audit the repo.*"
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
 - assertNotVisible: "Threads"
 - assertNotVisible: "Details"
-- assertVisible: ".*From,? ${output.bot.name}.*"
+- assertVisible: "${output.bot.name}"
 - assertNotVisible: ".*HOLD:audit.*"
 # The thread's box takes files, as the chat's does.
 - assertVisible: "Add files"

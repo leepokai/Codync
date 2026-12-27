@@ -1,10 +1,12 @@
 ---
-description: "Read before you change a fixture that several apps read: the demo's story, the kinds of artifact pages, the cryptographic vectors or the bare web addresses."
+description: "Read before you change a fixture that several apps read: the demo's story, the long words texts are measured in, the kinds of artifact pages, the cryptographic vectors or the bare web addresses."
 ---
 
 # Shared fixtures
 
 [ui-story.json](ui-story.json) is the desktop demo's made-up story (`apps/desktop/src/renderer/demo/`) as its two hosts say and answer it: each one's `hello`, its events, and the answer to every read a phone makes. The phones' [UI screenshots](../../guides/ui-screenshots.md) are drawn from it, so every app is pictured on the same data. `node tools/ui-story.mjs` in `apps/desktop` writes it; `npm test` there fails while it is behind the story.
+
+[long-words.json](long-words.json) is what makes that story's names, titles and paths as long as one could be: `more` is added to each of the `fields`, before a file's ending. Every app and the terminal [measure their texts](../../guides/ui-screenshots.md#text-that-fits) on it, so a field that is new in the story and holds a name belongs in the list (`optionId` is in it because the answer in `selected` may be one).
 
 ## Cryptographic vectors
 

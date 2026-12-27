@@ -1,7 +1,8 @@
 # Send pressed while dictating after typed text (#446), on the phones: the recording is transcribed first and its words
 # go in the same message as what was typed (docs/features/voice-call.md). Dictation runs on the OpenAI engine against
 # `dictation-send-server.mjs`, which tools/maestro-run.mjs starts on the computer before the run and stops after it;
-# the microphone only has to deliver audio, silence included. The phone must already be signed in or paired with the
+# the microphone only has to deliver audio, silence included (on the iPhone it's a stand-in, `-speechStandIn`: the Mac under
+# the Simulator may have none, or offer someone's own). The phone must already be signed in or paired with the
 # host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); run it apart from `welcome`, whose clearState
 # undoes the pairing, and from `voice-server`, which needs the computer without an OpenAI key (the server's run is its
 # own):
@@ -26,6 +27,7 @@ onFlowComplete:
           appId: com.pokai.Codync.ios.dev
           arguments:
             "-reviewInvitationOff": true
+            "-speechStandIn": "words"
           permissions:
             microphone: allow
 - runFlow:
@@ -56,7 +58,7 @@ onFlowComplete:
     optional: true
 - tapOn: "Send"
 # The app transcribes a recording in 20 s pieces and the server gives each the same words; a tap waits for the screen to
-# settle, which the recording pill's level meter can stretch past 20 s on a slow emulator, so the words may come more
+# settle, which the dictation bar's wave can stretch past 20 s on a slow emulator, so the words may come more
 # than once.
 - extendedWaitUntil:
     visible: "A and the follow-up( and the follow-up)*"

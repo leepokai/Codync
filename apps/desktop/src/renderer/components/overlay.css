@@ -128,6 +128,7 @@
   width: fit-content;
   min-width: min(340px, calc(100vw - 48px));
   max-width: min(440px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
   padding: var(--space-20);
   background: var(--sheet);
   border-radius: var(--radius-l);
@@ -140,6 +141,10 @@
   contain: inline-size;
 }
 .dialog-text {
+  --edge-size: var(--space-20);
+  --edge-gap: var(--space-6);
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
@@ -175,13 +180,10 @@
   text-align: center;
   min-height: calc(32px * var(--scale));
   max-width: 100%;
-  padding: 0 var(--space-14);
+  padding: var(--space-6) var(--space-14);
   border-radius: var(--radius-pill);
   background: var(--field);
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   transition: background-color var(--hover), transform var(--press), opacity var(--press);
 }
 .dialog-button:not(.prominent):not(.destructive):hover {
@@ -197,6 +199,15 @@
   flex-direction: column;
   height: 100%;
   background: var(--background);
+}
+/* SheetBody. Its edges, as a dialog's above, are no taller than the least it holds: they would scroll it. */
+.sheet-body {
+  --edge-size: var(--space-32);
+  --edge-end: var(--space-20);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-20) var(--space-20);
 }
 /* Forms in a sheet line up with its title. */
 .modal-content .card-form-content {
@@ -350,7 +361,7 @@ html.overlay-open * {
   justify-content: space-between;
   gap: var(--space-16);
 }
-.menu-title.with-detail.beside .menu-detail { white-space: nowrap; }
+.menu-title.with-detail.beside .menu-detail { flex: none; max-width: 60%; }
 .menu-detail { font-size: var(--text-caption); color: var(--secondary); }
 
 .reaction-button {

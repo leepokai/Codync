@@ -4,12 +4,16 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
+/** The app writes the times ([Routine] only says where one goes). */
+private fun time(at: Long) = "<$at>"
+
 class RoutineTest {
     @Test fun `a waiting retry reads as retrying, not queued`() {
         val run = RoutineRun("run", "routine", "bot", "pending")
-        assertEquals("Queued", run.label)
-        assertTrue(run.copy(notBefore = System.currentTimeMillis() + 60_000).label.startsWith("Retrying at "))
-        assertEquals("Retrying", run.copy(notBefore = 1).label)
+        val soon = System.currentTimeMillis() + 60_000
+        assertEquals("Queued", run.label(::time))
+        assertEquals("Retrying at <$soon>", run.copy(notBefore = soon).label(::time))
+        assertEquals("Retrying", run.copy(notBefore = 1).label(::time))
     }
 
     @Test fun `a listing carries the follow-ups still waiting, and an older host's has none`() {
@@ -22,16 +26,12 @@ class RoutineTest {
         val zone = java.time.ZoneId.of("Asia/Taipei")
         val now = java.time.ZonedDateTime.of(2026, 11, 14, 15, 0, 0, 0, zone).toInstant().toEpochMilli()
         val followUp = FollowUp("f", "b", now + 20 * 60_000, "Check the build")
-        // The app language's way of writing a time, whatever the phone's is.
-        val locale = java.util.Locale.forLanguageTag("zh-Hant")
-        val time = { at: Long, format: java.time.format.DateTimeFormatter -> java.time.Instant.ofEpochMilli(at).atZone(zone).format(format.withLocale(locale)) }
-        val short = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
-        assertEquals("Follow-up at " + time(followUp.at, short), followUp.line(locale, now, zone))
+        val line = { waiting: FollowUp -> waiting.line(::time, { "the date and " + time(it) }, now, zone) }
+        assertEquals("Follow-up at <${followUp.at}>", line(followUp))
         val tomorrow = followUp.copy(at = now + 24 * 3_600_000)
-        val dated = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
-        assertEquals("Follow-up at " + time(tomorrow.at, dated), tomorrow.line(locale, now, zone))
+        assertEquals("Follow-up at the date and <${tomorrow.at}>", line(tomorrow))
         // Due, and waiting its turn behind what the bot is doing.
-        assertEquals("Follow-up due now", followUp.copy(at = now - 1).line(locale, now, zone))
+        assertEquals("Follow-up due now", line(followUp.copy(at = now - 1)))
     }
 
     @Test fun `editing unsupported schedules preserves every trigger field`() {
@@ -99,19 +99,19 @@ class RoutineTest {
         val routine = Routine("r", "b", "Morning", "Report", emptyList(), true, triggerDescriptions = listOf("Every day"))
         val failed = RoutineRun("old", "r", "b", "failed")
         val active = RoutineRun("now", "r", "b", "recovering")
-        assertEquals("Resuming after restart", RoutineListing(listOf(routine), listOf(failed, active)).summary(routine))
-        assertEquals("Last run failed", RoutineListing(listOf(routine), listOf(failed)).summary(routine))
-        assertEquals("Schedule needs attention", RoutineListing(emptyList(), emptyList()).summary(routine.copy(lastError = "invalid schedule")))
-        assertEquals("Every day", RoutineListing(emptyList(), emptyList()).summary(routine))
-        assertEquals("<Every day>", RoutineListing(emptyList(), emptyList()).summary(routine) { "<$it>" })
-        assertEquals("<Last run <failed>>", RoutineListing(listOf(routine), listOf(failed)).summary(routine) { "<$it>" })
+        assertEquals("Resuming after restart", RoutineListing(listOf(routine), listOf(failed, active)).summary(routine, ::time))
+        assertEquals("Last run failed", RoutineListing(listOf(routine), listOf(failed)).summary(routine, ::time))
+        assertEquals("Schedule needs attention", RoutineListing(emptyList(), emptyList()).summary(routine.copy(lastError = "invalid schedule"), ::time))
+        assertEquals("Every day", RoutineListing(emptyList(), emptyList()).summary(routine, ::time))
+        assertEquals("<Every day>", RoutineListing(emptyList(), emptyList()).summary(routine, ::time) { "<$it>" })
+        assertEquals("<Last run <failed>>", RoutineListing(listOf(routine), listOf(failed)).summary(routine, ::time) { "<$it>" })
     }
 
     @Test fun `a routine waiting for its agent says what the user has to do before a failed run`() {
         val routine = Routine("r", "b", "Morning", "Report", emptyList(), true, triggerDescriptions = listOf("Every day"),
             needsSetup = RoutineSetupNeed("claude", "Claude Code", "sign_in"))
         val failed = RoutineRun("old", "r", "b", "failed")
-        assertEquals("Waiting for Claude Code sign-in", RoutineListing(listOf(routine), listOf(failed)).summary(routine))
+        assertEquals("Waiting for Claude Code sign-in", RoutineListing(listOf(routine), listOf(failed)).summary(routine, ::time))
         assertEquals("<Waiting for {agent} sign-in>".replace("{agent}", "Claude Code"), routine.waitingLine { "<$it>" })
         val missing = routine.copy(needsSetup = RoutineSetupNeed("codex", "Codex", "install"))
         assertEquals("Waiting for Codex to be installed", missing.waitingLine())

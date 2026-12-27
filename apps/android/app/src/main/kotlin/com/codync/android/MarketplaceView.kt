@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -42,7 +41,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.style.TextOverflow
 import com.codync.android.core.AgentBackend
 import com.codync.android.core.MarketConnector
 import com.codync.android.core.MarketSkill
@@ -114,9 +112,9 @@ import kotlinx.coroutines.launch
             if (b != null) { agent = AgentTarget(b, opensInstall = true) } else { addingNode = true }
         }
         if (section == ExtensionSection.Agents && needsNode) NodeNotice(state) { addingNode = true }
-        if (section == ExtensionSection.Connectors) MarketRow("Custom connector", "Any MCP server: a command or a URL", added = false, addLabel = "New",
+        if (section == ExtensionSection.Connectors) MarketRow("Custom connector", "Any MCP server: a command or a URL", added = false, addLabel = "New", own = true,
             icon = { TileIcon("point.3.connected.trianglepath.dotted") }) { addingConnector = true }
-        if (section == ExtensionSection.Skills) MarketRow("Your own skill", "Write instructions a bot can follow", added = false, addLabel = "New",
+        if (section == ExtensionSection.Skills) MarketRow("Your own skill", "Write instructions a bot can follow", added = false, addLabel = "New", own = true,
             icon = { TileIcon("square.and.pencil") }) { writingSkill = true }
     }
     /** The open section's list as lazy items, two agent tiles to a row, so a long list composes only the rows near view. */
@@ -233,15 +231,18 @@ private data class AgentTarget(val backend: AgentBackend, val opensInstall: Bool
     Column(modifier.padding(top = Space.s32), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
             ComputerBadge(state.hello?.text("device"), 32.dp, state.computer.color)
-            Column(Modifier.weight(1f)) {
-                Text(tr("Extensions"), style = Type.title2.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(state.hostName, style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            // Beside the title, in the room left of Close, so the list can fill the screen.
-            SecondaryButton(showCredentials) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-                    Symbol("lock.shield", size = 18.dp, tint = Palette.text)
-                    Text(tr("Credentials"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            WordsRow(Modifier.weight(1f), gap = Space.s10, words = {
+                Column {
+                    Text(tr("Extensions"), style = Type.title2.semibold, color = Palette.text)
+                    Text(state.hostName, style = Type.subheadline, color = Palette.secondary, maxLines = 1)
+                }
+            }) {
+                // Beside the title, in the room left of Close, so the list can fill the screen.
+                SecondaryButton(showCredentials) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+                        Symbol("lock.shield", size = 18.dp, tint = Palette.text)
+                        Text(tr("Credentials"))
+                    }
                 }
             }
         }

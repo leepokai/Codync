@@ -1,7 +1,7 @@
 //! `turn_finished`: how each agent turn ended, never its text or the error's.
 
 use super::{Event, capture};
-use crate::agent::bot::SegKind;
+use crate::agent::bot::{SegKind, Told};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use codync_agent::acp::UnmatchedApproval;
@@ -211,6 +211,11 @@ pub fn approval_unmatched(hub: &Hub, agent: &str, why: UnmatchedApproval) {
     capture(hub, Event::ApprovalUnmatched, obj(json!({"agent": agent, "reason": why.as_str()})));
 }
 
+/// `approval_in_script`: a call a script made asked for approval, and how much of it the agent said. Never what it was.
+pub fn approval_in_script(hub: &Hub, agent: &str, told: Told) {
+    capture(hub, Event::ApprovalInScript, obj(json!({"agent": agent, "told": told.as_str()})));
+}
+
 /// When the host ended the calls of a subagent that its agent never ends itself (Devin).
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -336,6 +341,13 @@ pub fn fallback_flapped(hub: &Hub, agent: &str, reason: crate::agent::fallback::
     capture(hub, Event::FallbackFlapped, obj(json!({"agent": agent, "reason": reason})));
 }
 
+/// `job_fell_back`: a one-shot job (`fallback::jobs`), `work` (`name`, `title`, `dream` or `side`), moved past `agent`,
+/// the first of its bot's list; `to` answered it, or none did.
+pub fn job_fell_back(hub: &Hub, work: &str, agent: &str, to: Option<&str>) {
+    let outcome = if to.is_some() { "answered" } else { "failed" };
+    capture(hub, Event::JobFellBack, obj(json!({"work": work, "agent": agent, "to": to, "outcome": outcome})));
+}
+
 /// `model_fell_back`: model `from`'s failure moved a conversation to model `to` on the same login of `agent`: Claude
 /// Code's model family, or the model's id (`fallback::rest::model_key`).
 pub fn model_fell_back(hub: &Hub, agent: &str, from: &str, to: &str) {
@@ -344,12 +356,16 @@ pub fn model_fell_back(hub: &Hub, agent: &str, from: &str, to: &str) {
 
 /// `resend`: a turn every agent of the chain rested for, as it waits for the first to recover: `scheduled` (it
 /// waits; `pastSignIn` when it stopped on a fallback that needs a sign-in and waits for an agent above it instead),
-/// `sent` or `cancelled`.
+/// `sent` (`signIn` when a sign-in sent it before its time, with `stillResting`, a failure, when every agent of its
+/// chain rests all the same) or `cancelled`.
 pub fn resend(hub: &Hub, state: Resend) {
     let p = match state {
         Resend::Scheduled { past_sign_in: true } => json!({"outcome": "scheduled", "pastSignIn": true}),
         Resend::Scheduled { past_sign_in: false } => json!({"outcome": "scheduled"}),
         Resend::Sent => json!({"outcome": "sent"}),
+        Resend::SentOnSignIn { still_resting } => {
+            json!({"outcome": "sent", "signIn": true, "stillResting": still_resting})
+        }
         Resend::Cancelled => json!({"outcome": "cancelled"}),
         Resend::ResumedToo => json!({"outcome": "resumed_too"}),
     };
@@ -363,7 +379,13 @@ pub enum Resend {
     Scheduled {
         past_sign_in: bool,
     },
+    /// Its time came.
     Sent,
+    /// A sign-in it needed sent it before its time. `still_resting`, a failure: every agent of its chain rests all the
+    /// same, so it only fails again.
+    SentOnSignIn {
+        still_resting: bool,
+    },
     Cancelled,
     /// A failure: the host starts with a turn it both resumes and sends again, so the agent gets it twice.
     ResumedToo,
@@ -466,6 +488,8 @@ pub enum Retired {
     RoutineFinished,
     /// A thread's turn ended and the agent couldn't close its session, which holds MCP servers (Cursor can't close one).
     SessionNotClosed,
+    /// A round of a conversation was over, and its side's session with it (`chat::rounds`).
+    RoundOver,
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
     ServersLost,
@@ -500,10 +524,11 @@ pub struct IdleStop {
 }
 
 /// `agent_retired`: a bot's `agent` stopped to give back its processes, and why; an idle stop also says how long it
-/// waited and what set that.
-pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<IdleStop>) {
+/// waited, what set that, and how many of the servers the agent left running ended with it, which is a bug.
+pub fn agent_retired(hub: &Hub, agent: &str, reason: Retired, idle: Option<(IdleStop, usize)>) {
     let mut p = json!({"agent": agent, "reason": reason});
-    if let Some(stop) = idle {
+    if let Some((stop, servers)) = idle {
+        p["servers"] = json!(servers);
         p["timer"] = json!(stop.timer);
         p["idle_minutes"] = json!(stop.after.as_secs() / 60);
     }
@@ -625,6 +650,9 @@ pub fn agent_server_started(hub: &Hub, agent: &str, report: Option<codync_agent:
         && let Some(build) = codync_agent::backends::antigravity::registry_build()
     {
         p["registry_build"] = build.as_str().into();
+    }
+    if agent == "antigravity" && codync_agent::backends::antigravity::take_moved() {
+        p["cli_moved"] = true.into();
     }
     capture(hub, Event::AgentServerStarted, p.as_object().cloned().unwrap_or_default());
 }
@@ -814,11 +842,21 @@ pub enum CompactionFailure {
     Unconfirmed,
     /// Claude Code compacted, but its summary never came: the chat's line and the next handoff go without it.
     NoSummary,
+    /// Claude Code gave up: its context filled up again right after each compaction, at a size of the user's own.
+    SizeTooSmall,
+    /// The same with no size set.
+    Thrashing,
 }
 
 pub fn context_compaction_failed(hub: &Hub, agent: &str, reason: CompactionFailure) {
     let p = json!({"agent": agent, "reason": reason});
     capture(hub, Event::ContextCompactionFailed, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `compact_size_raised`: Claude Code's summaries left too much for the user's size, so the conversation got a larger one.
+pub fn compact_size_raised(hub: &Hub, agent: &str, chosen: u64, raised: u64) {
+    let p = json!({"agent": agent, "chosen": chosen, "raised": raised});
+    capture(hub, Event::CompactSizeRaised, p.as_object().cloned().unwrap_or_default());
 }
 
 /// What became of a queued message handled before its turn (`message_steered`).

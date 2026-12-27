@@ -353,6 +353,13 @@ public extension HostClient {
         return (res.botId, res.taskId)
     }
 
+    /// What `botId`'s task `taskId` was handed out with and what was said about it since; `opened` when its details
+    /// have just been opened.
+    func taskWords(botId: String, taskId: String, opened: Bool) async throws -> TaskWords {
+        struct Req: Encodable { var botId: String; var taskId: String; var opened: Bool }
+        return try await call("taskWords", Req(botId: botId, taskId: taskId, opened: opened))
+    }
+
     /// Plan task `taskId`'s plan: the latest, or `version`, with every version listed. Before its first save the host
     /// refuses with "no plan saved yet" (`PlanText.isNoPlanYet`).
     func readPlan(botId: String, taskId: String, version: Int? = nil) async throws -> PlanText {
@@ -526,6 +533,11 @@ public extension HostClient {
     /// The user makes this bot the lead, in place of the one before.
     func setLead(_ botId: String) async throws {
         let _: Empty = try await self.call("setLead", ["botId": botId])
+    }
+
+    /// The user takes the role from this bot, leaving the computer without a lead.
+    func removeLead(_ botId: String) async throws {
+        let _: Empty = try await self.call("removeLead", ["botId": botId])
     }
 
     /// Whether the bot's chat uses its default project's agent settings; `via` is `offer` from the chat's offer.

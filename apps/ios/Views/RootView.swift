@@ -62,6 +62,9 @@ struct RootView: View {
             if !empty { completeOnboarding(via: startedCloud ? .cloud : accounts.approvedAccess.isEmpty ? .paired : .account) }
         }
         .notice("Something went wrong", isPresented: errorShown, message: errorMessage)
+        .notice(pairingLinkTitle, isPresented: pairingLinkShown, message: pairingLinkMessage, onCancel: { app.answerPairingLink(.cancel) }) {
+            [DialogAction("Pair") { app.answerPairingLink(.pair) }]
+        }
         .codyncOverlay(isPresented: Binding(get: { screenTarget.wrappedValue != nil }, set: { if !$0 { screenTarget.wrappedValue = nil } })) { close in
             if let target = screenTarget.wrappedValue, let store = accounts.store(for: target.computerId) {
                 ScreenView(watching: target.request.watching, close: close)
@@ -254,6 +257,19 @@ struct RootView: View {
         })
     }
 
+    // MARK: a pairing link opened from outside the app
+
+    /// Only the answer ends it: the system clears `isPresented` before it runs the button that was tapped.
+    private var pairingLinkShown: Binding<Bool> { Binding(get: { accounts.pairingLink != nil }, set: { _ in }) }
+
+    private var pairingLinkTitle: String {
+        L10n.fill(L10n.tr("Pair with {name}?"), ["name": accounts.pairingLink?.shownName ?? ""])
+    }
+
+    private var pairingLinkMessage: String? {
+        accounts.pairingLink.map { L10n.fill(L10n.tr("A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer."), ["address": $0.places]) }
+    }
+
     private struct ScreenTarget: Identifiable {
         let computerId: ComputerID
         let request: ScreenRequest
@@ -362,7 +378,7 @@ private struct UsageSheet: View {
                     } label: {
                         ComputerBadge(store.computer, size: 28)
                     }
-                    .accessibilityLabel("Computer: \(store.computer.name)")
+                    .accessibilityLabel(L10n.fill(L10n.tr("Computer: {name}"), ["name": store.computer.name]))
                 }
             }
             if let store {
@@ -452,7 +468,7 @@ private extension PageHeader {
             if let icon {
                 Image(systemName: icon).font(.title2).accessibilityHidden(true)
             }
-            Text(L10n.tr(title)).font(.body.weight(.semibold)).lineLimit(1)
+            Text(L10n.tr(title)).font(.body.weight(.semibold))
         }
         .foregroundStyle(Palette.text)
     }
@@ -491,7 +507,7 @@ private struct AccessBanners: View {
         VStack(spacing: Space.s8) {
             ForEach(Array(accounts.pendingAccess.values).sorted { $0.requestId < $1.requestId }) { ticket in
                 let computer = accounts.cloudComputers.first { $0.computerId == ticket.computerId }
-                let name = computer?.name ?? "Your computer"
+                let name = computer?.name ?? L10n.tr("Your computer")
                 HStack(spacing: Space.s12) {
                     Spinner(size: 16)
                     VStack(alignment: .leading, spacing: Space.s2) {

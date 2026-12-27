@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { ModalHeader } from '../../components/Overlay'
+import { ModalHeader, SheetBody } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import type { Approval } from '../../store/app-model'
@@ -39,7 +39,7 @@ export function ApprovalSheet({ approval }: { approval: Approval }) {
   return (
     <VStack className="settings-approval">
       <ModalHeader icon="lock.shield" title={tr(`Access request`)} />
-      <VStack align="center" gap={16} className="settings-approval-body">
+      <SheetBody align="center" gap={16}>
         <Icon name={deviceIcon(request.platform)} size={40} weight="light" color="var(--secondary)" />
         <VStack align="center" gap={4}>
           <Text as="div" size="title3" weight="semibold" className="settings-centered">
@@ -63,7 +63,7 @@ export function ApprovalSheet({ approval }: { approval: Approval }) {
           </>
         )}
         <Reveal show={error !== null}>
-          <Text as="div" size="caption" tone="danger" className="settings-centered">{error}</Text>
+          <Text as="div" size="caption" tone="danger" className="settings-centered">{error && tr(error)}</Text>
         </Reveal>
         <HStack align="stretch" gap={12}>
           <Button kind="secondary" onClick={() => void decide(false)} disabled={busy}>
@@ -73,7 +73,7 @@ export function ApprovalSheet({ approval }: { approval: Approval }) {
             Approve
           </Button>
         </HStack>
-      </VStack>
+      </SheetBody>
     </VStack>
   )
 }

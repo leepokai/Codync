@@ -100,7 +100,7 @@ function ToolRow({ data }: { data: EntryData }) {
   const [expanded, setExpanded] = useState(false)
   const params = toolParams(data)
   const hasBody = !!data.output || !!data.diffs?.length || !!params
-  const title = toolTitle(data, tr) ?? data.title ?? 'Tool'
+  const title = toolTitle(data, tr) ?? data.title ?? tr('Tool')
   const subagent = subagentLine(data.subagent, tr)
   const computer = toolComputer(data)
   const label = (

@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -96,12 +95,12 @@ internal class ArtifactBox(
 
 /**
  * A message box's glass. Over an artifact ([about]) it grows out of the button at its bottom end: the box inside is laid
- * out whole all along, so nothing in it wraps anew, and is let out from that corner. It keeps touches off the page behind it.
+ * out whole all along, so nothing in it wraps anew, and is let out from that corner.
  */
 @Composable internal fun Modifier.boxGlass(about: ArtifactBox?): Modifier {
     val shape = RoundedRectangle(Radius.xl)
     if (about == null) return glass(shape)
-    return wrapContentWidth(Alignment.End).glass(shape).clip(shape).pointerInput(Unit) {}.layout { measurable, constraints ->
+    return wrapContentWidth(Alignment.End).glass(shape).clip(shape).layout { measurable, constraints ->
         val box = measurable.measure(constraints.copy(minWidth = constraints.maxWidth))
         val grown = about.grown()
         val button = FOLDED.roundToPx()

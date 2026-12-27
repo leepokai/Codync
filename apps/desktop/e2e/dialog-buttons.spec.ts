@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { join } from 'node:path'
-import { animationsDone, api, attach, echoBot, frames, shoot } from './sandbox.ts'
+import { animationsDone, api, attach, echoBot, frames, rosterRow, shoot } from './sandbox.ts'
 
 // A confirmation dialog's answers sit in one row, Cancel first, each on its own fill and the same height
 // (docs/design/ui-conventions.md): a long answer ("Delete bot and its conversation") widens the card instead of
@@ -50,6 +50,34 @@ test("A confirmation dialog's answers share one row, Cancel first, each filled",
     await expect(row, 'Cancel deleted nothing').toBeVisible()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('Deleting a group chat says so, from the list and from its editor', async () => {
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const name = `Dialog room e2e ${stamp}`
+  const made: string[] = []
+  const asked = async (shot: string) => {
+    const dialog = page.getByRole('alertdialog').filter({ hasText: `Delete ${name}?` })
+    await expect(dialog).toContainText('Its bots and their own chats stay.')
+    await checkRow(page, dialog, 'Delete group chat', shot)
+  }
+  try {
+    made.push((await echoBot(page, `Dialog member e2e ${stamp}`)).id)
+    made.push((await api<{ bot: { id: string } }>(page, 'createBot', { name, kind: 'group', members: [...made] })).bot.id)
+    await rosterRow(page, name).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+    await asked('delete-group')
+    await rosterRow(page, name).click()
+    const members = page.locator('.details-members')
+    if (!(await members.isVisible())) await page.locator('.title-pill').click()
+    await members.getByRole('button', { name: 'Add Member', exact: true }).click()
+    await page.getByRole('button', { name: 'Delete group chat', exact: true }).click()
+    await asked('delete-group-editor')
+  } finally {
+    for (const botId of made.reverse()) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }
 })

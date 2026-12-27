@@ -56,6 +56,8 @@ data class AccountContext(
     val pairing: Boolean = false,
     /** While pairing, the code the computer shows if it asks whether to let this phone in. */
     val pairingCheck: String? = null,
+    /** A pairing link opened from outside the app, waiting for the user's answer ([askToPair]). */
+    val pairingLink: PairingLink? = null,
     /** The last pairing failed because the phone couldn't reach the computer (not a refusal): the network hint helps. */
     val pairingUnreachable: Boolean = false,
     /** Chose to go on without signing in; signing in or starting over ends it (iOS `withoutAccount`). */
@@ -209,8 +211,6 @@ data class AppState(
     internal val unlimitedThreads: Boolean get() = hello?.get("unlimitedThreads")?.jsonPrimitive?.booleanOrNull == true
     /** The most threads a bot may be set to (`hello.maxThreadsLimit`; 6 from a host before it). */
     internal val maxThreadsLimit: Int get() = hello?.get("maxThreadsLimit")?.jsonPrimitive?.intOrNull?.coerceIn(1, MAX_THREADS) ?: OLD_MAX_THREADS
-    /** The computer's name, as its hello gives it. */
-    internal val computerName: String get() = hello?.get("name")?.jsonPrimitive?.contentOrNull ?: "Computer"
     /** The computer's home folder, which a folder on it shows as `~`; empty before its hello. */
     /** A thread without a bot gets a folder of its own when none is sent (`hello.threadFolders`). */
     internal val threadFolders: Boolean get() = hello?.get("threadFolders")?.jsonPrimitive?.booleanOrNull == true

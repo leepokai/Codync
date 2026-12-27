@@ -102,7 +102,7 @@ struct WelcomeView: View {
                 .buttonStyle(.primary)
             }
             if let message = account.errorMessage {
-                Text(message).font(.footnote).foregroundStyle(Palette.danger)
+                Text(L10n.tr(message)).font(.footnote).foregroundStyle(Palette.danger)
                     .transition(.opacity)
             }
             if account.restoreFailed {

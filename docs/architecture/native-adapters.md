@@ -19,6 +19,8 @@ source, no code is copied), puts every field the CLIs send within reach, and a d
 
 - [Layers](#layers)
 - [What each ACP method does](#what-each-acp-method-does)
+- [Launch files](#launch-files)
+- [Commands Codex leaves running](#commands-codex-leaves-running)
 - [Stopping](#stopping)
 - [Analytics](#analytics)
 - [Testing](#testing)
@@ -32,8 +34,8 @@ All in the `codync-agent` crate, `host/crates/agent/src/native/`:
 | Readers | `native/claude.rs`, `native/codex.rs` | One line the CLI wrote → a `Record` (its kind, session, the line itself, and the crate's `Event`s). A line it can't read is a record with no events, never an error. Tested on real captures (`native/fixtures/`, Claude Code 2.1.337, Codex 0.174.0) |
 | Events → ACP | `native/to_acp.rs` | An `Event` as the `session/update` the host already reads (`tool_call` with `_meta.claudeCode`, `usage_update`, `compaction_update`, `async_task_*`, …) |
 | ACP server | `native/serve.rs` | JSON-RPC on stdio for the agent side: each request on a task of its own (a prompt runs while `session/cancel` arrives), requests to the client (permissions, forms) |
-| Claude Code | `native/claude/` | `agent.rs` (ACP methods by session), `session.rs` (one session = one `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio` process), `launch.rs` (its command line from the session's params and Codync's `_meta`; `claudeCode.options.env`, a one-off job's settings env with a gateway's token, goes to its environment instead, #772), `config.rs` (modes, model, effort, Fast mode), `process.rs` (the child and its control requests), `prompt.rs` (ACP content → user message; the transcript a load replays) |
-| Codex | `native/codex/` | `agent.rs`, `session.rs` (one session = one `codex app-server` process, protocol v2: `thread/start`/`resume`/`fork`, `turn/start`/`steer`/`interrupt`, `thread/compact/start`, `thread/archive`), `config.rs` (the approval presets, models, reasoning effort), `input.rs` (ACP content → `UserInput`, MCP servers → config), `approval.rs` (Codex's approval of an MCP call, on the call it is about), `citations.rs` (the models' web citation markers → links), `skills.rs` (`skills/list` → `/` commands, and the skill a prompt opens with) |
+| Claude Code | `native/claude/` | `agent.rs` (ACP methods by session), `session.rs` (one session = one `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio` process), `launch.rs` (its command line from the session's params and Codync's `_meta`; `claudeCode.options.env`, a one-off job's settings env with a gateway's token, goes to its environment instead, #772), `launch_files.rs` (the texts it reads [from files](#launch-files)), `config.rs` (modes, model, effort, Fast mode), `process.rs` (the child and its control requests), `prompt.rs` (ACP content → user message; the transcript a load replays) |
+| Codex | `native/codex/` | `agent.rs`, `session.rs` (one session = one `codex app-server` process, protocol v2: `thread/start`/`resume`/`fork`, `turn/start`/`steer`/`interrupt`, `thread/compact/start`, `thread/archive`), `config.rs` (the approval presets, models, reasoning effort), `input.rs` (ACP content → `UserInput`, MCP servers → config), `approval.rs` (Codex's approval of an MCP call, on the call it is about), `commands.rs` ([the commands it leaves running](#commands-codex-leaves-running)), `citations.rs` (the models' web citation markers → links), `skills.rs` (`skills/list` → `/` commands, and the skill a prompt opens with) |
 
 The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_agent::native::run`; the harness catalog
 (`backends/catalog.rs`) starts both as `{codync} agent-native <harness> {bin}` and never falls back to a registry build
@@ -43,7 +45,7 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 
 | ACP | Claude Code | Codex |
 |---|---|---|
-| `initialize` | `agentInfo.name` `codync-claude`, `_meta.claudeCode` (so the host's `Adapter::Claude`), `_meta.steering`, fork, `_meta.jetbrains.air` `asyncTasks` only when the client's `initialize` asked for it; `_auth/status_update` from `claude auth status --json` | `codync-codex` (`Adapter::Codex`), `_meta.steering`, fork and delete; `_auth/status_update` from `codex login status` |
+| `initialize` | `agentInfo.name` `codync-claude`, `_meta.claudeCode` (so the host's `Adapter::Claude`), `_meta.steering`, fork, `_meta.jetbrains.air` `asyncTasks` only when the client's `initialize` asked for it; `_auth/status_update` from `claude auth status --json` | `codync-codex` (`Adapter::Codex`), `_meta.steering`, fork and delete, on Windows `asyncTasks` as Claude Code's does; `_auth/status_update` from `codex login status` |
 | `session/new` | a process with `--session-id <uuid>` | `thread/start` (`CODEX_CONFIG` and the MCP servers as `config`, the servers inside its `mcp_servers` table when it has one; no approval preset: the thread opens in the one Codex's own config gives it, read back from the answer's `approvalPolicy`, `approvalsReviewer` and `sandbox`, `custom` when none matches) |
 | `session/load` | the process again with `--resume`, then the transcript (`~/.claude/projects/…/<id>.jsonl`) replayed as updates | `thread/resume` with its turns, replayed as updates |
 | `session/resume`, `session/close` | the process again with `--resume`, no replay; close ends the process | the same over `thread/resume`; close ends the process |
@@ -55,7 +57,7 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 | `session/request_permission` (to the host) | from `can_use_tool`; leaving plan mode is kind `switch_mode`, "Approve Plan" | from `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval` |
 | `elicitation/create` (to the host) | from an MCP server's `elicitation` | from `mcpServer/elicitation/request` (form mode; any other is declined; Codex's own approval of an MCP tool call, an empty form marked `codex_approval_kind: mcp_tool_call`, is a `session/request_permission` instead, on the running call it is about (`approval.rs`, [which the request doesn't name](../upstream-agents/codex.md)), answered `accept`, `accept` with `persist: session` where offered, `decline` or `cancel`), and each question of `item/tool/requestUserInput` as a one-field choice among its options, asked in turn (a secret one, or one left unanswered, ends the asking: Codex gets the answers it has and goes on without the rest) |
 
-For an enabled, installed connector with a [tool timeout](../features/marketplace.md#connector-tool-timeouts),
+For an enabled, installed connector with a [tool timeout](../features/marketplace/tool-timeouts.md),
 the host adds `dev.codync/toolTimeoutSec` to that server's ACP `_meta` after it recognizes the native
 Codex handshake. The adapter starts from `CODEX_CONFIG` and inserts its server overrides, translating
 that value to `tool_timeout_sec` in `config["mcp_servers.<effective-name>"]`. If an installed connector
@@ -91,6 +93,55 @@ to `custom` sends the approval policy, reviewer and sandbox the thread opened wi
 a ceiling's return to it. Clients aren't offered `custom` (`Modes::catalog`): not every session has it, and Ask me
 already means it. A question's options are titled "label: description" on its card and answered with the label. Why Fast mode is off travels after " — " in the option's description, where `config.rs` reads it.
 
+## Launch files
+
+Claude Code gets its short flags as arguments and its texts in files: `--append-system-prompt-file` (a bot's
+instructions), `--system-prompt-file` (a one-off job's prompt), `--settings` and `--mcp-config`. As arguments they
+failed on Windows: npm installs a `claude.cmd` there, and Rust refuses to hand a batch file an argument with a line
+break ("batch file arguments are invalid"), so no Claude bot started; past that, `cmd` takes 8,191 characters and
+`CreateProcess` 32,767. Every system uses the files, so one path is tested. `prompt-as-argument`
+(`tools/repo-lint.mjs`) refuses the inline prompt flags.
+
+- **Versions**: `--settings` and `--mcp-config` take a path since 1.0.61 and `--system-prompt-file` came with 1.0.55.
+  `--append-system-prompt-file` is in 2.0.60, older than `--exclude-dynamic-system-prompt-sections` (2.1.98), which
+  every bot's session already passes, so the files raise no minimum.
+- **Where**: a folder per start in `launch/` of Codync's data folder, readable by the user alone (`0700`, files
+  `0600`; on Windows by the user's own folders' permissions). The [sandbox](../features/codync-sandbox.md) hides the
+  data folder, so the host gives a sandboxed Claude Code a folder of its own there (`CODYNC_LAUNCH_DIR`,
+  `sandbox::prepare`), the only one it can see: the shared temporary folders would show each bot's files to the others.
+  The adapter doesn't pass that variable on, so a Codync that Claude Code starts keeps its files in its own data folder.
+  On macOS and Linux the folder is named after the session, so its next start has the same one (a random name only while
+  an earlier start still runs): a settings path that changed could reach the model and cost the cached prefix.
+- **How long**: until that Claude Code exited, or failed to start. The adapter holds a lock on a file in the folder
+  meanwhile. What a crash left, folders over a minute old that nobody holds, goes as the host starts or at the next start
+  of a Claude Code, which looks only where its own files go. A sandboxed bot's own folder goes with the bot.
+
+Codex takes its instructions and MCP servers over its protocol, not as arguments; the usage check's `claude -p /usage`
+passes one short line.
+
+## Commands Codex leaves running
+
+Codex's shell may answer while its command still runs and keep it for later turns (unified exec, on by default on
+Windows in 0.150.0, not yet in 0.145.0). A client isn't told that one runs on: its `item/completed` just comes later.
+
+- **macOS and Linux:** the host finds it by the session it runs in (`agent/bot/background_work.rs`).
+- **Windows** has no sessions, and what Codex starts sits under the adapter, Codync's own program, as Codync's MCP
+  servers do. Before 2.65.0 it was taken for one of those, and ended with the idle agent.
+
+So on Windows the adapter reports it, as Claude Code's does (`async_task_*`), to a client whose `initialize` asked for
+background tasks or own turns:
+
+1. It opts in to Codex's experimental methods (`capabilities.experimentalApi`), without which Codex refuses the next.
+2. As a turn ends it asks for `thread/backgroundTerminals/list` in each thread with an unfinished command, a subagent's
+   too, and reports each command it hasn't yet as a `shell` task (`Session::report_left_running`, `commands.rs`). A
+   thread Codex doesn't answer about within 5 s hides none of the others' and is asked about again at the next turn's end.
+3. That command's `item/completed`, in a turn or between two, is the task's end. One that went from the list without it
+   counts as completed; when Codex exits, all of them are lost.
+4. Once a stopped turn ends, what it started ends too (`thread/backgroundTerminals/terminate`).
+
+A Codex before 0.140.0 has no such list, and nothing is reported. Unlike Claude Code, Codex begins no turn of its own
+when a command ends: the host asks a thread that waited on it for its report ([work](../features/work.md#background-work-its-agent-reports)).
+
 ## Stopping
 
 The host stops an adapter by closing its stdin, and kills what is left of it 10 s later (`acp::EXIT_GRACE`). On Unix
@@ -104,19 +155,29 @@ which takes the host's 10 s.
 ## Analytics
 
 `turn_finished` carries `adapter` (`codync-claude`, `codync-codex`), so these adapters' failures read apart
-([analytics events](../reference/analytics-events.md)).
+([analytics events](../reference/analytics-events.md)). A Claude Code the system refused to start for its command line
+answers `errorKind: launch_arguments`, and one whose [files](#launch-files) couldn't be written `launch_files`: they are
+the turn's `agent_reason`.
 
 ## Testing
 
 - Unit tests: `cargo test -p codync-agent --lib native` (readers on real captures, launch arguments, config, the
   permission and decision mapping).
+- Claude Code behind a launcher as npm makes one (`claude.cmd` on Windows), with instructions of many lines past every
+  Windows limit: `host/tests/native_claude_launch_e2e.rs`, on every system. Its files' permissions and removal behind a
+  bot, in the Codync sandbox too: `apps/desktop/e2e/claude-launch-files.spec.ts` (not on Windows) and
+  `host/tests/bot_sandbox_e2e.rs`.
 - The Codex adapter on a scripted `app-server` (`host/tests/fixtures/fake_codex.py`): `host/tests/native_codex_e2e.rs`
   (its skills, and an MCP approval on the call it is about), and behind a bot in the desktop app
-  `apps/desktop/e2e/codex-skills.spec.ts` and `codex-mcp-approval.spec.ts`. None of them runs on Windows, which doesn't
+  `apps/desktop/e2e/codex-skills.spec.ts` and `codex-mcp-approval.spec.ts`. None of these runs on Windows, which doesn't
   read the script's `#!` line, and the two specs skip themselves where a real Codex is installed: the host would file
   the scripted session in that Codex.
+- What Codex leaves running, on an `app-server` with a shell (`host/crates/agent/tests/fixtures/codex_shell.py`, on
+  Windows too: `shell::python_bin`): the adapter alone in `native/codex/agent.rs`, behind a bot in
+  `host/tests/dev_server_e2e/detected.rs`.
 - Real CLIs without a login: point Claude Code at a scripted Anthropic Messages server (`ANTHROPIC_BASE_URL`,
   `ANTHROPIC_API_KEY`) and Codex at a provider of its own in `config.toml` (`wire_api = "responses"`), then drive
   `codync-host agent-native <harness> <cli>` as an ACP client, or a whole `codync-host serve` with a bot on that
   harness. The daily [upstream check](../guides/test-stack/upstream-agents.md) does the same on aimock with the
-  latest CLIs (`registry: false` rows `claude` and `codex`).
+  latest CLIs (`registry: false` rows `claude` and `codex`), and Claude Code's on Windows too, from npm and from its own
+  installer.

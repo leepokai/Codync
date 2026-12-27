@@ -61,6 +61,7 @@ export interface ArtifactChunk { data: string; size: number; artifact: Artifact 
 /** How a message about the artifact quotes its card (`chat::replies`) until the computer's own quote arrives; none
  * without a card (a workflow step published it, say). */
 export function artifactQuote(artifact: Artifact): ReplyQuote | null {
+  // eslint-disable-next-line interface/text -- the computer words it so, and its quote takes the place of this one
   return artifact.entryId ? { id: artifact.entryId, author: artifact.botId, text: `Artifact: ${artifact.title}`, artifact: artifact.id } : null
 }
 
@@ -90,7 +91,7 @@ export async function readArtifactHTML(read: (offset: number) => Promise<Artifac
     html.set(bytes, offset)
     offset += bytes.length
     if (offset < artifact.size) continue
-    if ((await sha256Hex(html)) !== version) throw new Error('The artifact failed its integrity check; try again')
+    if ((await sha256Hex(html)) !== version) throw new Error('The computer sent an invalid artifact.')
     return { artifact, bytes: html }
   }
 }

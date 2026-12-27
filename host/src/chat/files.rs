@@ -1,6 +1,8 @@
 //! Immutable snapshots explicitly published by a bot, independent of its workspace.
+use crate::chat::pixels::{self, Pixels};
 use crate::chat::uploads::MAX_FILE;
 use anyhow::{Context as _, Result, ensure};
+use codync_sandbox::Policy;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::fs::{File, OpenOptions};
@@ -23,6 +25,9 @@ pub struct SharedFile {
     /// How the apps show this file in place (`preview_of`); missing means it is only downloaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<Preview>,
+    /// A picture's `width` and `height` (`pixels`); missing from another file and from one an older host shared.
+    #[serde(flatten)]
+    pub pixels: Option<Pixels>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -128,21 +133,24 @@ pub(crate) fn open_regular(path: &Path) -> Result<File> {
     Ok(file)
 }
 
-/// Blocking, bounded-memory copy. Call on a blocking worker, never the bot actor.
+/// Blocking, bounded-memory copy of what `reader` (`sandbox::reader`) lets the agent read. Call on a blocking worker,
+/// never the bot actor.
 pub fn snapshot(
     root: &Path,
     cwd: &Path,
     source: &str,
     display: Option<&str>,
     cancelled: &AtomicBool,
+    reader: Option<&Policy>,
 ) -> Result<Snapshot> {
     let original = cwd.join(source);
-    let source = original.canonicalize().context("finding the file")?;
+    let source = dunce::canonicalize(&original).context("finding the file")?;
+    crate::sandbox::check_read(reader, &source)?;
     let display = match display {
         Some(value) => name(value)?,
         None => name(original.file_name().and_then(|v| v.to_str()).context("file name is not UTF-8; provide name")?)?,
     };
-    let mut input = open_regular(&source)?;
+    let mut input = crate::opened::file(&source)?;
     let before = input.metadata()?;
     ensure!(before.len() <= MAX_FILE, "file exceeds 100 MiB");
     std::fs::create_dir_all(root).context("creating the shared file folder")?;
@@ -150,7 +158,15 @@ pub fn snapshot(
     let final_path = path(root, &id)?;
     let partial = final_path.with_extension("partial");
     let mut owned = Snapshot {
-        meta: SharedFile { id, name: display, size: 0, sha256: String::new(), plays_in_chat: false, preview: None },
+        meta: SharedFile {
+            id,
+            name: display,
+            size: 0,
+            sha256: String::new(),
+            plays_in_chat: false,
+            preview: None,
+            pixels: None,
+        },
         path: partial.clone(),
         committed: false,
     };
@@ -170,6 +186,7 @@ pub fn snapshot(
     owned.meta.sha256 = digest;
     owned.meta.plays_in_chat = plays_in_chat(&owned.meta.name, owned.meta.size);
     owned.meta.preview = preview_of(&owned.meta.name, owned.meta.size);
+    owned.meta.pixels = pixels::of(&owned.path);
     Ok(owned)
 }
 

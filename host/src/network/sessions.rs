@@ -228,6 +228,25 @@ pub struct Listed {
 }
 
 impl Session {
+    /// A Codex session at `address` that was just seen.
+    #[cfg(test)]
+    pub(crate) fn for_test(address: &str) -> Self {
+        Self {
+            key: format!("codex:{address}"),
+            kind: AgentKind::Codex,
+            address: address.into(),
+            cwd: "/tmp".into(),
+            title: None,
+            busy: None,
+            temporary: false,
+            named: None,
+            seen: now_ms(),
+            tier: Tier::default(),
+            announced: None,
+            running: None,
+        }
+    }
+
     /// The agent's own id for it; `None` for a temporary one.
     pub fn id(&self) -> Option<&str> {
         if self.temporary { None } else { self.key.split_once(':').map(|(_, id)| id) }

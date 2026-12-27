@@ -10,6 +10,7 @@
 pub mod agent;
 mod approval;
 pub mod citations;
+mod commands;
 pub(crate) mod config;
 mod input;
 mod question;

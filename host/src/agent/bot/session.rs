@@ -214,10 +214,9 @@ impl Actor {
             }
         }
         let composio = crate::market::composio::enabled_for(&self.hub.store, &cfg.connectors)?;
-        // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
+        // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::asks`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
-        // is its own chat's: both (there `send_message` to a bot is refused in a room, `work::acting_as`); a thread's
-        // side session the thread's.
+        // is its own chat's: both; a thread's side session the thread's.
         let bots_own = !cfg.is_thread() || !source.own();
         let memory = || memory::on(&self.base);
         let remote = crate::remote_work::computers::any(&self.hub);
@@ -408,10 +407,12 @@ impl Actor {
         // A stale process starts again and resumes its session. One that can't resume keeps its process and session:
         // its next new session gets the new tools.
         let stale = std::mem::take(&mut self.restart_before_turn);
-        let adopted = std::mem::take(&mut self.restart_when_free);
-        if let Some(conn) = self.conn.as_ref().filter(|c| (stale || adopted) && c.sessions.reopen().is_some()) {
+        let when_free = self.restart_when_free.take();
+        if let Some(conn) =
+            self.conn.as_ref().filter(|c| (stale || when_free.is_some()) && c.sessions.reopen().is_some())
+        {
             if !stale && (self.runs_in_background() || background_work::background_work(&conn.acp).await) {
-                self.restart_when_free = true;
+                self.restart_when_free = when_free;
             } else {
                 self.kill_agent().await;
             }
@@ -569,7 +570,7 @@ impl Actor {
             };
             let mut params = self.session_params(&servers, Some(&sid));
             if let Some(s) = &snapshot {
-                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), &s.system);
+                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), &s.system, self.raised_size(&sid));
             }
             if instructions == Instructions::SystemPrompt {
                 params["systemPrompt"] = system_prompt(&self.snapshot(&sid).await?.system);
@@ -777,7 +778,7 @@ impl Actor {
     fn instruct(&self, params: &mut Value, instructions: Instructions, system: &str) {
         match instructions {
             Instructions::ClaudeMeta => {
-                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system);
+                params["_meta"] = claude_meta(&self.cfg, self.in_sandbox(), system, None);
             }
             Instructions::SystemPrompt => params["systemPrompt"] = system_prompt(system),
             Instructions::FirstMessage => {}

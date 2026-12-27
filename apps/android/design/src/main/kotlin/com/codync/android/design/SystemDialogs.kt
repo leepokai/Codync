@@ -15,7 +15,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,14 +58,15 @@ import com.kyant.shapes.Capsule
 
 /**
  * Something to read (an error, an explanation): iOS's alert, centered, with OK. With [actions] it offers them beside
- * Cancel instead (Cancel first in one row when there is one action, else last in a column).
+ * Cancel instead (Cancel first in one row when there is one action, else last in a column). [onCancel] runs on OK or
+ * Cancel, Back or a tap outside, after [onDismiss].
  */
 @Composable fun NoticeDialog(title: String, isPresented: Boolean, onDismiss: () -> Unit, message: String? = null,
-    actions: () -> List<DialogAction> = { emptyList() }) =
-    DialogStage(title, isPresented, onDismiss, onCancel = null, Alignment.Center, cardWidth = 320.dp) {
+    onCancel: (() -> Unit)? = null, actions: () -> List<DialogAction> = { emptyList() }) =
+    DialogStage(title, isPresented, onDismiss, onCancel, Alignment.Center, cardWidth = 320.dp) {
         DialogText(title, message)
         val shown = actions()
-        val dismissButton = DialogAction(if (shown.isEmpty()) "OK" else "Cancel") {}
+        val dismissButton = DialogAction(if (shown.isEmpty()) "OK" else "Cancel") { onCancel?.invoke() }
         val run = { action: DialogAction -> if (isPresented) { onDismiss(); action.action() } }
         if (shown.size == 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
@@ -110,7 +112,9 @@ import com.kyant.shapes.Capsule
                         scaleX = s; scaleY = s; shadowElevation = 30f; shape = SystemShapes.dialog; clip = true
                     }
                     .background(SystemColors.card).keepsTaps()
-                    .semantics { paneTitle = spokenTitle }.padding(start = Space.s16, end = Space.s16, top = Space.s24, bottom = Space.s16),
+                    .semantics { paneTitle = spokenTitle }
+                    // Words taller than the screen (a large text size) scroll with the answers.
+                    .verticalScroll(rememberScrollState()).padding(start = Space.s16, end = Space.s16, top = Space.s24, bottom = Space.s16),
                     verticalArrangement = Arrangement.spacedBy(Space.s20)) {
                     content()
                 }

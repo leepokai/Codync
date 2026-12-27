@@ -1,5 +1,9 @@
 /* Message Markdown (Markdown.tsx). Its sizes follow the conversation's text size, not the app's
    type ramp. */
+/* Beside something in a row, it is as wide as the row lets it: a long line of code or a table scrolls in its own box. */
+.markdown {
+  min-width: 0;
+}
 .md-body {
   font-size: var(--conversation);
 }

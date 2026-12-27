@@ -45,6 +45,7 @@ class WorkWordsTest {
         "Waiting: {agent} usage near limit" to "等待中：{agent} 用量接近上限", "Waiting: usage near limit" to "等待中：用量接近上限",
         "Was cut in on; starts again" to "被插隊，會重新開始", "Waiting" to "等待中", "Stopped" to "已停止")
     private val traditional = { text: String -> chinese[text] ?: text }
+    private fun taskLine(task: WorkTask, tr: (String) -> String) = taskLine(task, tr) { "3:00 PM" }
     private fun bot(status: String = "idle", activity: String = "", work: List<WorkTask> = emptyList()) =
         Bot(id = "b", name = "Bot", status = status, activity = activity, work = work, lastMessage = "Hello")
 
@@ -53,12 +54,12 @@ class WorkWordsTest {
         assertNull(capsuleLabel(listOf(task(WorkStatus.Done), task(WorkStatus.Failed), task(WorkStatus.Stopped)), english))
     }
 
-    @Test fun `one working task and nothing waiting says what it does, with its time and its Stop`() {
-        val thinking = task(WorkStatus.Working, "Thinking…")
-        assertEquals(CapsuleLabel(WorkStatus.Working, "Thinking…", since = 5, stops = thinking), capsuleLabel(listOf(thinking, task(WorkStatus.Done)), english))
-        // With no step yet, its title, which is the bot's own words.
+    @Test fun `one working task and nothing waiting says what it does, since when, and its Stop`() {
+        val thinking = task(WorkStatus.Working, "Thinking…").copy(activeSince = 8)
+        assertEquals(CapsuleLabel(WorkStatus.Working, "Thinking…", since = 8, stops = thinking), capsuleLabel(listOf(thinking, task(WorkStatus.Done)), english))
+        // With no step yet, its title, which is the bot's own words; no time while nothing runs, never the task's whole time.
         val quiet = working
-        assertEquals(CapsuleLabel(WorkStatus.Working, "Fix login", since = 5, stops = quiet), capsuleLabel(listOf(quiet), traditional))
+        assertEquals(CapsuleLabel(WorkStatus.Working, "Fix login", since = null, stops = quiet), capsuleLabel(listOf(quiet), traditional))
         assertEquals("思考中…", capsuleLabel(listOf(thinking), traditional)?.text)
         // Between turns, what its thread does, as on the iPhone and the desktop.
         assertEquals("In the background", capsuleLabel(listOf(thinking.copy(phase = ThreadPhase.Background)), english)?.text)
@@ -132,7 +133,7 @@ class WorkWordsTest {
     }
 
     @Test fun `a waiting task says why it waits`() {
-        fun text(wait: WorkWait?, cutIn: Boolean = false, tr: (String) -> String = english) = waitText(task(WorkStatus.Waiting, wait = wait, cutIn = cutIn), tr)
+        fun text(wait: WorkWait?, cutIn: Boolean = false, tr: (String) -> String = english) = waitText(task(WorkStatus.Waiting, wait = wait, cutIn = cutIn), tr) { "3:00 PM" }
         assertEquals("Next up", text(WorkWait(WaitKind.Next)))
         assertEquals("2 ahead", text(WorkWait(WaitKind.Behind, 2)))
         assertEquals("Follows what it works on", text(WorkWait(WaitKind.After)))
@@ -176,8 +177,12 @@ class WorkWordsTest {
         assertEquals("Couldn't finish: Fix login", lines(GroupTaskStatus.Failed).first)
         assertEquals("Stopped: Fix login", lines(GroupTaskStatus.Stopped).first)
         assertEquals("the title is content, filled in once", "Started: Fix {title}", lines(GroupTaskStatus.Started, title = "Fix {title}").first)
-        val zh = mapOf("Finished: {title}" to "已完成：{title}")
+        val zh = mapOf("Finished: {title}" to "已完成：{title}", "This step took too long" to "這個步驟花了太久")
         assertEquals("已完成：Fix login", lines(GroupTaskStatus.Done, tr = { zh[it] ?: it }).first)
+        assertEquals("why it failed is the computer's", "這個步驟花了太久",
+            lines(GroupTaskStatus.Failed, "This step took too long", tr = { zh[it] ?: it }).second)
+        assertEquals("what it reported is the bot's", "This step took too long",
+            lines(GroupTaskStatus.Done, "This step took too long", tr = { zh[it] ?: it }).second)
     }
 
     @Test fun `a message to a thread shows until its transcript has it, and a refused one keeps its place and why`() {
@@ -304,9 +309,11 @@ class WorkWordsTest {
 
     @Test fun `the background capsule says what one piece does, or names several, and hides with none`() {
         val one = BackgroundTask("a", "probe", "Count: two", 7)
-        assertNull(backgroundLabel(WorkTask("w", status = WorkStatus.Working)))
-        assertEquals(BackgroundLabel("probe · Count: two", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = listOf(one))))
+        assertNull(backgroundLabel(WorkTask("w", status = WorkStatus.Working)) { it })
+        assertEquals(BackgroundLabel("probe · Count: two", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = listOf(one))) { it })
+        assertEquals("work without a name has the computer's words for one", "<probe> · Count: two",
+            backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = listOf(one))) { "<$it>" }?.text)
         val two = listOf(one, BackgroundTask("b", "Sleep", startedAt = 9))
-        assertEquals(BackgroundLabel("probe, Sleep", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = two)))
+        assertEquals(BackgroundLabel("probe, Sleep", 7), backgroundLabel(WorkTask("w", status = WorkStatus.Working, background = two)) { it })
     }
 }

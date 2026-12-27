@@ -1,5 +1,5 @@
 {
-  "minApp": "2.65.0",
+  "minApp": "2.66.0",
   "shapes": {
     "event:bot": "object",
     "event:bot.bot": "object",
@@ -79,6 +79,7 @@
     "event:bot.bot.kind": "string",
     "event:bot.bot.lastAt": "number",
     "event:bot.bot.lastMessage": "string",
+    "event:bot.bot.lastMine": "bool",
     "event:bot.bot.lead": "bool",
     "event:bot.bot.limits": "object",
     "event:bot.bot.limits.backgroundNearLimit": "object",
@@ -248,8 +249,12 @@
     "event:entry(permission).entry.data.options[].kind": "string",
     "event:entry(permission).entry.data.options[].name": "string",
     "event:entry(permission).entry.data.options[].optionId": "string",
+    "event:entry(permission).entry.data.request": "string",
     "event:entry(permission).entry.data.selected": "string",
     "event:entry(permission).entry.data.status": "string",
+    "event:entry(permission).entry.data.summary": "object",
+    "event:entry(permission).entry.data.summary.kind": "string",
+    "event:entry(permission).entry.data.summary.text": "string",
     "event:entry(permission).entry.data.title": "string",
     "event:entry(permission).entry.data.toolCallId": "string",
     "event:entry(permission).entry.data.toolKind": "string",

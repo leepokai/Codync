@@ -62,7 +62,7 @@ fun AppStore.shareArtifact(botId: String, id: String, title: String) = action("s
     val file = withContext(Dispatchers.IO) {
         File(attachments.shareFolder().apply { mkdirs() }, artifactFileName(title)).apply { writeText(html) }
     }
-    attachments.open(file, file.name)
+    attachments.open(file)
 }
 
 /** `<title>.html`, a name the share sheet can hand out: no folders, at most 200 bytes. */

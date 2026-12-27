@@ -60,12 +60,6 @@ pub struct Conversation {
     /// the cloud assistant): the group's only member is then this computer's bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<Peer>,
-    /// The level a held side session carried when it opened this conversation: every turn of its other side is held
-    /// at least this strictly. Written once at the open (or by `store::schema`, for one an older host opened), never
-    /// raised; a conversation with a floor is its own row
-    /// (docs/features/conversations.md#sending-on-from-a-held-side-session).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub floor: Option<crate::access::Level>,
     /// The task a bot handed its thread with `add_task`, which opened this conversation between them; later tasks of
     /// that thread are messages in it (docs/features/conversations.md#data-model).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -280,8 +274,8 @@ pub struct BotConfig {
     /// the work (`chat::memory::person`).
     #[serde(default = "yes")]
     pub remember_person: bool,
-    /// The agent, login and model dreaming runs on whatever the bot's agent is (`agent::fallback::dreaming`); `None`:
-    /// the bot's own agent and login, on the model `dream_model_rule` picks.
+    /// The agent, login and model dreaming runs on first whatever the bot's agent is, the bot's own list behind it
+    /// (`agent::fallback::jobs`); `None`: the bot's own agent and login, on the model `dream_model_rule` picks.
     #[serde(default)]
     pub dream_agent: Option<Fallback>,
     /// Which model of the bot's own agent dreaming runs on, when it follows the bot (`dream_agent` none).

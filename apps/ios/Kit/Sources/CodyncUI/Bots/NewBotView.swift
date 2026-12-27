@@ -28,14 +28,14 @@ public struct NewBotView: View {
                 VStack(alignment: .leading, spacing: Space.s6) {
                     if computers.count > 1 {
                         ValueRow("Computer") {
-                            ChoicePicker(selection: $computer, options: computers, fitsAvailableWidth: true)
-                                .accessibilityLabel("Computer")
+                            ChoicePicker(selection: $computer, options: computers)
+                                .accessibilityLabel(L10n.tr("Computer"))
                         }
                     }
                     if model.connection != .online {
-                        Text(computers.count > 1
+                        Text(L10n.tr(computers.count > 1
                             ? "Connect this computer to create the bot, or choose another computer."
-                            : "Connect this computer to create the bot.")
+                            : "Connect this computer to create the bot."))
                             .font(.caption).foregroundStyle(Palette.warning)
                     }
                 }
@@ -106,7 +106,7 @@ public struct NewGroupView: View {
                         ForEach(bots) { tile($0) }
                     }
                 }
-                Text(L10n.tr("Everyone answers in turn unless you @mention someone."))
+                Text(L10n.tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."))
                     .font(.caption)
                     .foregroundStyle(Palette.tertiary)
                     .multilineTextAlignment(.center)

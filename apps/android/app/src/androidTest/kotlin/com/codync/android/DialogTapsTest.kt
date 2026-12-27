@@ -2,15 +2,20 @@ package com.codync.android
 
 import android.os.Build
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import com.codync.android.core.Computer
+import com.codync.android.core.Pairing
 import com.codync.android.design.ConfirmationDialog
 import com.codync.android.design.DialogAction
 import com.codync.android.design.NoticeDialog
+import com.codync.android.design.Text
 import com.codync.android.design.TextPrompt
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -33,6 +38,25 @@ class DialogTapsTest {
 
     @Test fun aNoticeKeepsATapOnItsCardAndItsWordsApart() = tapsStayOnTheCard("Couldn't connect") { closed ->
         NoticeDialog("Couldn't connect", true, closed, message = "Check the computer is on.")
+    }
+
+    @Test fun aPairingLinkGetsOneAnswer() {
+        val answers = mutableListOf<PairingLinkAnswer>()
+        val asked = PairingLink("codync://pair", Pairing(Computer("id", "Office Mac", "key", urls = listOf("http://192.168.1.5:7433")), "code"))
+        var link by mutableStateOf<PairingLink?>(asked)
+        compose.setContent { Hosted { PairingLinkDialog(link) { answers += it; link = null } } }
+        fun ask() { compose.runOnIdle { answers.clear(); link = asked }; compose.waitForIdle() }
+
+        compose.onNodeWithText("Pair with Office Mac?").assertIsDisplayed()
+        compose.onNodeWithText("192.168.1.5", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Pair").performClick()
+        compose.runOnIdle { assertEquals("Pair doesn't answer Cancel first", listOf(PairingLinkAnswer.Pair), answers) }
+        ask()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertEquals(listOf(PairingLinkAnswer.Cancel), answers) }
+        ask()
+        compose.onRoot().performTouchInput { click(topCenter + Offset(0f, 40f)) }
+        compose.runOnIdle { assertEquals("a tap outside is Cancel", listOf(PairingLinkAnswer.Cancel), answers) }
     }
 
     @Test fun aTextPromptKeepsATapOnItsCardAndItsWordsApart() = tapsStayOnTheCard("Rename section") { closed ->

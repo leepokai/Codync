@@ -17,7 +17,7 @@ export const devPort = process.env.CODYNC_PORT ? Number(process.env.CODYNC_PORT)
 export const port = devPort ?? identity.port
 export const dataDir = process.env.CODYNC_HOME ?? join(homedir(), identity.dataFolder)
 if (identity.environment === 'dev' && (port === 19222 || resolve(dataDir) === resolve(homedir(), '.codync'))) {
-  throw new Error('Codync Dev requires its own host port and data directory.')
+  throw new Error('Codync Dev requires its own host port and data directory')
 }
 export const baseURL = `http://127.0.0.1:${port}`
 
@@ -192,7 +192,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
 
   private async verifyBinary(bin: string) {
     const result = await run(bin, ['compat'])
-    if (result.status !== 0) throw new SetupError('verify', result.output || 'Cannot verify the host environment.')
+    if (result.status !== 0) throw new SetupError('verify', result.output || "Couldn't check this app's host.")
     const info = JSON.parse(result.output) as { environment?: string }
     const mismatch = hostEnvironmentError(identity.environment, info.environment)
     if (mismatch) throw new SetupError('environment', mismatch)
@@ -211,7 +211,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
       const started = Date.now()
       const result = await run(bin, ['install', '--port', String(port)])
       if (result.status !== 0) {
-        this.setupFailed({ stage: 'install' }, { kind: 'failed', message: result.output || 'Install failed' })
+        this.setupFailed({ stage: 'install' }, { kind: 'failed', message: result.output || "Couldn't install" })
       } else {
         const slow = slowInstallSeconds(Date.now() - started)
         if (slow !== null) this.emit('installSlow', slow)
@@ -239,7 +239,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
   /** One loopback API call from the main process; throws when the host isn't running. */
   async call<T>(method: string, params: object = {}, timeoutMs = 5000): Promise<T> {
     const local = this.local
-    if (!local) throw new Error('The host isn’t running')
+    if (!local) throw new Error("The host isn't running")
     const res = await fetch(`${local.baseURL}/api/${method}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${local.token}`, 'Content-Type': 'application/json' },

@@ -11,7 +11,7 @@ struct ThreadUsageSheet: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        let bot = model.bots[botId]
+        let bot = model.bot(botId)
         let task = bot?.work.first { $0.id == self.task.id } ?? self.task
         VStack(spacing: 0) {
             ModalHeader("Usage") { EmptyView() }
@@ -29,11 +29,11 @@ struct ThreadUsageSheet: View {
                 }
                 if let context = task.context {
                     CardSection("Context") {
-                        HStack {
+                        WordsRow {
                             Text(L10n.fill(L10n.tr("{percent}% full"), ["percent": String(context.percent)]))
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(Palette.text)
-                            Spacer()
+                        } beside: {
                             Text(context.line()).font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
                         }
                         .accessibilityElement(children: .combine)
@@ -61,9 +61,9 @@ private struct PlanWindowRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s6) {
-            HStack {
+            WordsRow {
                 Text(L10n.tr(window.title)).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text)
-                Spacer()
+            } beside: {
                 Text(window.reading).font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
             }
             // The ring's colors: ink, amber past the host's fixed 75%, coral used up.

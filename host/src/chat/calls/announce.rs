@@ -71,13 +71,14 @@ enum Cue {
     Choice { from: String, task: Option<String>, question: String, options: Vec<String> },
     /// An error notice in the chat.
     Failure { from: String, text: String },
-    /// What the bot is doing.
-    Progress(String),
+    /// What the bot is doing: the line a voice relays, and the bare activity a screen shows (empty when it says none).
+    Progress { line: String, activity: String },
 }
 
 impl Cue {
     /// The cue as the call's voice takes it: a realtime model gets lines to relay, shortened for speech; a voice that
-    /// reads aloud gets them worded for the listener (it shortens replies itself, and skips progress).
+    /// reads aloud gets them worded for the listener, whole sentences its app translates (it shortens replies itself,
+    /// and skips progress).
     fn words(&self, mode: CallMode) -> Option<(Kind, String)> {
         let relayed = mode == CallMode::Realtime;
         match self {
@@ -90,41 +91,56 @@ impl Cue {
                 Some((Kind::Reply, text))
             }
             Self::Approval { from, task, request, options } => {
-                let (request, work) = (spoken(request, LINE_CHARS), for_task(task.as_deref()));
-                let text = if relayed {
-                    format!("{from} needs the user's approval{work}: {request} (options: {})", options.join(", "))
-                } else {
-                    format!("{from} needs your approval in the chat{work}: {request}")
+                let (tool, task) = (spoken(request, LINE_CHARS), task.as_deref().map(|t| spoken(t, LINE_CHARS)));
+                let text = match task {
+                    task if relayed => {
+                        let (work, options) = (for_task(task.as_deref()), options.join(", "));
+                        // interface-text-ok: a realtime model reads it
+                        format!("{from} needs the user's approval{work}: {tool} (options: {options})")
+                    }
+                    Some(title) => {
+                        format!("{from} needs your approval in the chat for “{title}” in the background: {tool}")
+                    }
+                    None => format!("{from} needs your approval in the chat: {tool}"),
                 };
                 Some((Kind::Notice, text))
             }
             Self::Choice { from, task, question, options } => {
-                let (question, work) = (spoken(question, LINE_CHARS), for_task(task.as_deref()));
-                let text = if relayed {
-                    // A card of work in the background takes a press, or a message in its thread: what the user says
-                    // on the call goes to the chat.
-                    let how = if task.is_some() {
-                        " It is answered by pressing an option in the chat, or by writing in its thread."
-                    } else {
-                        ""
-                    };
-                    format!("{from} asks the user to choose{work}: {question} (options: {}).{how}", options.join(", "))
-                } else {
-                    format!("{from} asks you to choose in the chat{work}: {question}")
+                let (question, task) = (spoken(question, LINE_CHARS), task.as_deref().map(|t| spoken(t, LINE_CHARS)));
+                let text = match task {
+                    task if relayed => relayed_choice(from, task.as_deref(), &question, options),
+                    Some(title) => {
+                        format!("{from} asks you to choose in the chat for “{title}” in the background: {question}")
+                    }
+                    None => format!("{from} asks you to choose in the chat: {question}"),
                 };
                 Some((Kind::Notice, text))
             }
             Self::Failure { from, text } => {
                 Some((Kind::Notice, format!("{from} hit a problem: {}", spoken(text, LINE_CHARS))))
             }
-            Self::Progress(line) => relayed.then(|| (Kind::Progress, line.clone())),
+            Self::Progress { line, .. } => relayed.then(|| (Kind::Progress, line.clone())),
         }
     }
 }
 
-/// How a cue names the work in the background it comes from.
+/// A choice card for a realtime model to relay. One of work in the background takes a press, or a message in its
+/// thread: what the user says on the call goes to the chat.
+// interface-text-ok: a realtime model reads it
+fn relayed_choice(from: &str, task: Option<&str>, question: &str, options: &[String]) -> String {
+    let how = if task.is_some() {
+        " It is answered by pressing an option in the chat, or by writing in its thread."
+    } else {
+        ""
+    };
+    let (work, options) = (for_task(task), options.join(", "));
+    format!("{from} asks the user to choose{work}: {question} (options: {options}).{how}")
+}
+
+/// How a relayed cue names the work in the background it comes from.
+// interface-text-ok: a realtime model reads it
 fn for_task(title: Option<&str>) -> String {
-    title.map(|title| format!(" for \"{}\" in the background", spoken(title, LINE_CHARS))).unwrap_or_default()
+    title.map(|title| format!(" for \"{title}\" in the background")).unwrap_or_default()
 }
 
 /// What the call's bot does now: its chat's turn, or one of its tasks in the background.
@@ -142,6 +158,7 @@ impl Doing {
     }
 
     /// Who does it, as a progress line begins: the bot, or the bot on that task.
+    // interface-text-ok: a realtime model reads it, a screen shows the bare activity
     fn line(&self, name: &str) -> String {
         match &self.task {
             Some((_, title)) => {
@@ -151,6 +168,7 @@ impl Doing {
         }
     }
 
+    // interface-text-ok: a realtime model reads it, a screen shows the bare activity
     fn still(&self, name: &str) -> String {
         let on = match &self.task {
             Some((_, title)) => format!(" in the background on \"{}\"", spoken(title, LINE_CHARS)),
@@ -300,7 +318,7 @@ impl Announcer {
         self.told.insert(doing.key().map(str::to_owned), doing.activity.clone());
         self.progressed = Some(now);
         self.last_cue = now;
-        Cue::Progress(line)
+        Cue::Progress { line, activity: doing.activity.clone() }
     }
 }
 
@@ -381,8 +399,11 @@ fn tell(hub: &Hub, call: &str, cue: &Cue) {
         let mut watched = WATCHED.locked();
         let Some(w) = watched.get_mut(call) else { return };
         w.seq = now_ms().max(w.seq + 1);
-        let event = json!({"type": "call", "call": call, "owner": s.owner, "kind": kind, "text": text, "seq": w.seq});
-        if kind != Kind::Progress {
+        let mut event =
+            json!({"type": "call", "call": call, "owner": s.owner, "kind": kind, "text": text, "seq": w.seq});
+        if let Cue::Progress { activity, .. } = cue {
+            event["activity"] = activity.as_str().into();
+        } else {
             if w.kept.len() == KEPT {
                 w.kept.pop_front();
             }
@@ -424,6 +445,11 @@ mod tests {
     /// The chat's own turn, doing `activity`.
     fn working(activity: &str) -> [Doing; 1] {
         [Doing { task: None, activity: activity.into() }]
+    }
+
+    /// The progress cue whose line ends in what the bot does, `activity`.
+    fn progress(who: &str, activity: &str) -> Cue {
+        Cue::Progress { line: format!("{who}: {activity}"), activity: activity.into() }
     }
 
     #[tokio::test]
@@ -519,7 +545,7 @@ mod tests {
             card.words(CallMode::Device),
             Some((Kind::Notice, "Mika needs your approval in the chat: Edit a.txt".into()))
         );
-        assert_eq!(Cue::Progress("Mika: Running tests".into()).words(CallMode::Device), None);
+        assert_eq!(progress("Mika", "Running tests").words(CallMode::Device), None);
     }
 
     #[tokio::test]
@@ -531,15 +557,15 @@ mod tests {
         assert_eq!(a.event(&hub, &bot, t0), None, "an idle bot has no progress");
 
         hub.set_runtime(&cfg.id, |r| *r = busy("Running `cargo test`"));
-        assert_eq!(a.event(&hub, &bot, t0), Some(Cue::Progress("Mika: Running cargo test".into())));
+        assert_eq!(a.event(&hub, &bot, t0), Some(progress("Mika", "Running cargo test")));
         let editing = working("Editing main.rs");
         let soon = t0 + Duration::from_secs(5);
         assert_eq!(a.tick(&editing, soon), None, "too soon after the last line");
         let later = t0 + PROGRESS_EVERY;
-        assert_eq!(a.tick(&editing, later), Some(Cue::Progress("Mika: Editing main.rs".into())), "the tick catches up");
+        assert_eq!(a.tick(&editing, later), Some(progress("Mika", "Editing main.rs")), "the tick catches up");
         assert_eq!(a.tick(&editing, later + Duration::from_secs(20)), None, "nothing changed, not silent long enough");
         let quiet = later + SILENCE;
-        assert_eq!(a.tick(&editing, quiet), Some(Cue::Progress("Mika is still working: Editing main.rs".into())));
+        assert_eq!(a.tick(&editing, quiet), Some(progress("Mika is still working", "Editing main.rs")));
         assert_eq!(a.tick(&[], quiet + SILENCE), None, "an idle bot isn't working");
     }
 
@@ -557,7 +583,7 @@ mod tests {
         hub.set_runtime(&cfg.id, |r| *r = busy("Working…"));
         assert_eq!(a.event(&hub, &bot, later), None, "the turn is ending, not starting new work");
         let still = a.tick(&working("Working…"), later + PROGRESS_EVERY);
-        assert_eq!(still, Some(Cue::Progress("Mika: Working…".into())), "still working once the limit passed");
+        assert_eq!(still, Some(progress("Mika", "Working…")), "still working once the limit passed");
     }
 
     #[tokio::test]
@@ -571,24 +597,24 @@ mod tests {
         assert_eq!(a.event(&hub, &bot, t0), None, "its thread says nothing yet");
         hub.set_runtime("thread-1", |r| *r = busy("Running `cargo test`"));
         let said = a.event(&hub, &bot, t0);
-        assert_eq!(said, Some(Cue::Progress("Mika, in the background on \"Work\": Running cargo test".into())));
+        assert_eq!(said, Some(progress("Mika, in the background on \"Work\"", "Running cargo test")));
 
         // The chat's own turn and the task each say what changed, once, one line at a time.
         hub.set_runtime(&cfg.id, |r| *r = busy("Reading the docs"));
         let later = t0 + PROGRESS_EVERY;
-        assert_eq!(a.tick(&doing(&hub, &cfg), later), Some(Cue::Progress("Mika: Reading the docs".into())));
+        assert_eq!(a.tick(&doing(&hub, &cfg), later), Some(progress("Mika", "Reading the docs")));
         hub.set_runtime("thread-1", |r| r.activity = "Editing main.rs".into());
         let next = later + PROGRESS_EVERY;
         assert_eq!(
             a.tick(&doing(&hub, &cfg), next),
-            Some(Cue::Progress("Mika, in the background on \"Work\": Editing main.rs".into()))
+            Some(progress("Mika, in the background on \"Work\"", "Editing main.rs"))
         );
         assert_eq!(a.tick(&doing(&hub, &cfg), next + PROGRESS_EVERY), None, "nothing changed");
         hub.set_runtime(&cfg.id, |r| *r = Runtime::default());
         let quiet = next + SILENCE;
         assert_eq!(
             a.tick(&doing(&hub, &cfg), quiet),
-            Some(Cue::Progress("Mika is still working in the background on \"Work\": Editing main.rs".into()))
+            Some(progress("Mika is still working in the background on \"Work\"", "Editing main.rs"))
         );
 
         // A card its thread raises in the chat names the task; a task that waits on the user isn't at work.
@@ -609,7 +635,7 @@ mod tests {
             cue.words(CallMode::Device),
             Some((
                 Kind::Notice,
-                "Mika needs your approval in the chat for \"Work\" in the background: Run the tests".into()
+                "Mika needs your approval in the chat for “Work” in the background: Run the tests".into()
             ))
         );
         let choice = json!({"decision": true, "question": "Which branch?", "choices": ["main", "dev"],
@@ -649,9 +675,11 @@ mod tests {
             .locked()
             .insert(call.clone(), Watch { task: u64::MAX, touched: Instant::now(), seq: 0, kept: VecDeque::new() });
         let mut events = hub.events.subscribe();
-        tell(&hub, &call, &Cue::Progress("Mika: Running tests".into()));
+        tell(&hub, &call, &progress("Mika", "Running tests"));
         tell(&hub, &call, &Cue::Reply { from: None, text: "Done.".into() });
         let (first, second) = (events.try_recv().unwrap(), events.try_recv().unwrap());
+        assert_eq!((&first["text"], &first["activity"]), (&json!("Mika: Running tests"), &json!("Running tests")));
+        assert_eq!(second.get("activity"), None);
         assert!(second["seq"].as_i64() > first["seq"].as_i64(), "{first} {second}");
 
         let kept = replay("phone");

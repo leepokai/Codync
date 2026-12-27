@@ -2,6 +2,7 @@ package com.codync.android
 
 import android.content.Context
 import androidx.core.content.edit
+import com.codync.android.core.AppVersion
 import com.codync.android.core.Bot
 import com.codync.android.core.MergedBot
 import com.codync.android.core.mergedRoster
@@ -95,6 +96,13 @@ internal val AppState.supportsSections: Boolean
 /** "Make lead agent" (`setLead`) and the lead's Delete wait for a computer that works with this app ([hostSupported]). */
 internal val AppState.supportsLeadChoice: Boolean
     get() = hostSupported
+
+/** The first computer that goes without a lead on request (`removeLead`). */
+internal const val REMOVE_LEAD_HOST = "2.66.0"
+
+/** "Remove as lead agent" (`removeLead`) shows only on a computer that has it. */
+internal val AppState.supportsLeadRemoval: Boolean
+    get() = hostSupported && hello?.text("version")?.let { !AppVersion.isBelow(it, REMOVE_LEAD_HOST) } == true
 
 /** `updateBot`'s section patch: null goes as JSON null, which clears it (a missing key keeps it). */
 internal fun sectionUpdate(id: String, section: String?): JsonObject = buildJsonObject { put("id", id); put("section", section) }

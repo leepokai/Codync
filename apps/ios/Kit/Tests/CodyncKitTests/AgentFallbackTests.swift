@@ -390,6 +390,8 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     #expect(b.resting.rest(of: claude, model: "claude-sonnet-4-5") == nil)
     #expect(b.resting.rest(of: AgentLogin(backend: "claude", loginProfile: "w"), model: "claude-opus-4-5") == nil)
     #expect(b.resting.rest(of: claude, model: nil) == nil)
+    #expect(b.resting.first?.shortLine.hasPrefix("Resets ") == true)
+    #expect(AgentRest(agent: "claude", until: 0, reason: "signedOut").shortLine == "Signed out")
 }
 
 @Test func resendAndModelFallbackNoticesDecodeLeniently() throws {

@@ -21,11 +21,11 @@ struct StepRow: View {
         case "agent":
             VStack(alignment: .leading, spacing: Space.s4) {
                 Text(L10n.tr("Said")).font(.caption2.bold()).foregroundStyle(Palette.tertiary)
-                MarkdownText(d.text ?? "")
+                MarkdownText(d.text ?? "").copyActions(d.text ?? "")
             }
         case "thought":
             Disclosure(isExpanded: $expanded) {
-                Text(d.text ?? "").font(.footnote).foregroundStyle(Palette.secondary).textSelection(.enabled)
+                Text(d.text ?? "").font(.footnote).foregroundStyle(Palette.secondary).copyActions(d.text ?? "")
             } label: {
                 Label { Text(L10n.tr("Thinking")) } icon: {
                     ThinkingOrb(size: 16, color: Palette.secondary, animated: false)
@@ -99,12 +99,12 @@ private struct ToolRow: View {
     }
 
     private var label: some View {
-        let title = ToolLabels.title(data) ?? data.title ?? "Tool"
+        let title = ToolLabels.title(data) ?? data.title ?? L10n.tr("Tool")
         return HStack(spacing: Space.s8) {
             ToolMark(data: data, fallback: icon, size: 14).frame(width: 18)
             VStack(alignment: .leading, spacing: Space.s2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.s6) {
-                    Text(title == "Tool" ? L10n.tr("Tool") : title).font(.subheadline).foregroundStyle(Palette.text).lineLimit(2)
+                    Text(title).font(.subheadline).foregroundStyle(Palette.text).lineLimit(2)
                     // A remote tool's call names the other computer it ran on.
                     if let computer = data.remoteComputer {
                         Text(verbatim: computer).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1)

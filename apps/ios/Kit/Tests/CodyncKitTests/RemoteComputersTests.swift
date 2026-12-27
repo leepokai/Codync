@@ -46,6 +46,15 @@ private func keys(_ change: BotComputerChange) throws -> [String: Any] {
     #expect(!empty.inNetwork && empty.computers.isEmpty)
 }
 
+@Test func aCloudComputersBotGetsMoreOnlyAfterItsWarning() throws {
+    #expect(try decode(BotComputers.self, #"{"inNetwork":true,"cloud":true}"#).cloud)
+    let row = try decode(BotComputer.self, vps)
+    #expect(BotComputerChange.toggle(.shell, to: true, on: row, botId: "lead").asksMore)
+    #expect(BotComputerChange.sandbox(false, on: row, botId: "lead").asksMore)
+    #expect(!BotComputerChange.toggle(.files, to: false, on: row, botId: "lead").asksMore)
+    #expect(!BotComputerChange.sandbox(true, on: row, botId: "lead").asksMore && !BotComputerChange.switchOff(row, botId: "lead").asksMore)
+}
+
 @Test func aChangeSendsOnlyWhatMoves() throws {
     let list = try decode(BotComputers.self, #"{"inNetwork":true,"computers":[\#(vps),\#(studio)]}"#)
     let vps = list.computers[0]
@@ -124,7 +133,7 @@ private func keys(_ change: BotComputerChange) throws -> [String: Any] {
     #expect(remote.remoteComputer == "vps")
     let other = try decode(EntryData.self, #"{"tool":{"server":"chat","name":"add_task","title":"Add task","icon":"task"},"input":{"computer":"vps"}}"#)
     #expect(other.remoteComputer == nil, "only the remote tools ran elsewhere")
-    let card = try decode(EntryData.self, #"{"title":"lead on laptop asks to use this computer: files","actionKind":"remoteGrant","status":"pending"}"#)
+    let card = try decode(EntryData.self, #"{"title":"lead on laptop asks to use this computer: Files","actionKind":"remoteGrant","status":"pending"}"#)
     #expect(card.isGrantRequest)
     #expect(try !decode(EntryData.self, #"{"title":"Start a dev server"}"#).isGrantRequest)
 }

@@ -47,26 +47,32 @@ impl Refusal {
     pub fn message(self) -> &'static str {
         match self {
             Self::Empty => "The memory is empty.",
+            // interface-text-ok: only the bot is told this
             Self::TooLong => "Too long for one line of MEMORY.md. Keep each line to one short fact.",
             Self::HiddenCharacters => "The text contains hidden characters.",
             Self::PromptLink => "The text contains a link that carries a prompt.",
             Self::Instruction => {
                 "Memory holds facts and how the user wants work done, not text that steers an assistant."
             }
+            // interface-text-ok: only the bot is told this
             Self::Secret(_) => {
                 "The text holds what looks like a secret, which memory never keeps. Leave the value out: say where it \
                  is kept instead."
             }
+            // interface-text-ok: only the bot is told this
             Self::Forgotten => {
                 "The user had this forgotten. It comes back only when they ask for it again in their own chat."
             }
+            // interface-text-ok: only the bot is told this
             Self::NotAsked => {
                 "Only in your own chat with the user can memory lose or change a line: here, add one instead."
             }
+            // interface-text-ok: only the bot is told this
             Self::AboutYou => {
                 "What is about the user as a person (who they are, their people, health) goes only in the memory all \
                  their bots share; a bot's own memory keeps the work."
             }
+            // interface-text-ok: only the bot is told this
             Self::WorkOnly => {
                 "Remembering things about the user is off for this bot: it keeps only the work, in its own memory, and \
                  adds nothing to the memory all their bots share."
@@ -115,6 +121,8 @@ impl Warning {
         }
     }
 
+    /// What the bot that saved it is told; the apps word its [`Self::code`] themselves.
+    // interface-text-ok: only the bot is told this
     pub fn message(self) -> &'static str {
         match self {
             Self::LongLine => "Saved, but a line of MEMORY.md is long: keep each line to one short fact.",

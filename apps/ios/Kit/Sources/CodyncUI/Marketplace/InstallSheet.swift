@@ -34,7 +34,6 @@ struct InstallSheet: View {
                 Text(L10n.tr(step == .node ? "Add Node.js" : "Install"))
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Palette.text)
-                    .lineLimit(1)
             } trailing: {
                 EmptyView()
             }
@@ -98,7 +97,7 @@ struct InstallSheet: View {
         HStack(spacing: Space.s12) {
             Group {
                 if step == .node {
-                    Image(systemName: "shippingbox").font(.title3).foregroundStyle(Palette.text)
+                    Image(systemName: "shippingbox").font(.title3).fixedTextSize().foregroundStyle(Palette.text)
                 } else {
                     AgentIcon(registry: backend?.registry ?? backend?.id, size: 28)
                 }
@@ -115,7 +114,7 @@ struct InstallSheet: View {
 
     private var status: some View {
         let texts = phase.texts(code: session.exitCode)
-        let detail = session.error ?? L10n.fill(L10n.tr(texts.detail), ["name": name, "computer": model.hostName, "code": session.exitCode.map(String.init) ?? ""])
+        let detail = session.error.map { L10n.tr($0) } ?? L10n.fill(L10n.tr(texts.detail), ["name": name, "computer": model.hostName, "code": session.exitCode.map(String.init) ?? ""])
         return HStack(alignment: .top, spacing: Space.s12) {
             PhaseMark(phase: phase).frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: Space.s2) {

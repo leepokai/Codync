@@ -2,7 +2,7 @@
 
 use crate::roster::Role;
 use crate::rules::Access;
-use crate::wire::{self, Agent, Envelope};
+use crate::wire::{self, Agent, CloudMember, Envelope};
 use anyhow::{Result, anyhow, bail};
 use iroh::EndpointId;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -201,6 +201,8 @@ pub struct Peer {
     /// It answered the last time this computer asked (or wrote).
     pub online: bool,
     pub agents: Vec<Agent>,
+    /// It is a cloud computer, as far as this computer knows ([`Node::set_clouds`](crate::Node::set_clouds)).
+    pub cloud: Option<CloudMember>,
 }
 
 /// The computer a letter was for won't take it ([`Node::send`](crate::Node::send)), now or later.

@@ -249,6 +249,13 @@ pub(super) fn notice(hub: &Hub, cfg: &BotConfig, text: &str, style: NoticeStyle,
     hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.live_turn(&cfg.id), &data);
 }
 
+/// The row a save leaves in the plan thread `cfg`, which opens that version (`data.planDoc`).
+fn saved_notice(hub: &Hub, cfg: &BotConfig, version: i64, title: &str) {
+    let data =
+        json!({"text": format!("Plan saved · v{version} · {title}"), "planDoc": {"version": version, "title": title}});
+    hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.live_turn(&cfg.id), &data);
+}
+
 /// A new plan thread for `task` (from `dispatch`): its config says it plans, and its fallbacks are only agents the
 /// sandbox holds where it works.
 pub(super) fn prepare_thread(store: &Store, thread: &mut BotConfig, task: &Task) {
@@ -437,6 +444,7 @@ pub(super) fn status_fields(store: &Store, task: &Task, row: &mut Value) {
 
 /// The bot's open plan threads among `shown` (working, waiting on the user, or open between turns), for its box
 /// summary: they take no seat, so they are named apart from its work.
+// interface-text-ok: the agent reads it
 pub(super) fn summary_line(shown: &[tasks::Shown]) -> Option<String> {
     let open: Vec<String> = shown
         .iter()

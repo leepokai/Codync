@@ -2,6 +2,7 @@
 //! (`daily 09:00`), a date and time, or cron, each optionally followed by a time zone.
 
 use crate::routines::ScheduleDraft;
+use crate::tui::l10n::{fill, tr};
 use serde_json::{Value, json};
 use std::str::FromStr as _;
 
@@ -14,8 +15,8 @@ pub fn parse_when(text: &str, zone: &str, now: i64) -> Result<Value, String> {
     }
     parse_in(text, zone, now).map_err(|e| match zone_attempt(text, now) {
         Some((_, word)) => match best_zone(word) {
-            Some(z) => format!("Unknown time zone; tab picks {z}."),
-            None => "Unknown time zone.".into(),
+            Some(z) => fill(&tr("Unknown time zone; tab picks {zone}."), &[("zone", z)]),
+            None => unknown_zone(word),
         },
         None => e,
     })
@@ -37,7 +38,7 @@ pub fn when_text(triggers: &Value, zone: &str) -> Option<String> {
         "interval" => {
             let secs = t["seconds"].as_i64()?;
             let (n, u) = [(86400, "d"), (3600, "h"), (60, "m"), (1, "s")].into_iter().find(|(u, _)| secs % u == 0)?;
-            Some(format!("every {}{u}", secs / n))
+            Some(format!("every {}{u}", secs / n)) // interface-text-ok: the words this field takes
         }
         "cron" => {
             let cron = t["expression"].as_str()?;
@@ -83,7 +84,7 @@ fn parse_in(text: &str, zone: &str, now: i64) -> Result<Value, String> {
         return Ok(json!({"type": "interval", "seconds": n * unit}));
     }
     if let Ok(at) = chrono::NaiveDateTime::parse_from_str(&t, "%Y-%m-%d %H:%M") {
-        let tz = chrono_tz::Tz::from_str(zone).map_err(|_| "Unknown time zone")?;
+        let tz = chrono_tz::Tz::from_str(zone).map_err(|_| unknown_zone(zone))?;
         let at = at.and_local_timezone(tz).earliest().ok_or("That time doesn't exist here.")?.timestamp_millis();
         if at <= now {
             return Err("That time has passed.".into());
@@ -96,6 +97,14 @@ fn parse_in(text: &str, zone: &str, now: i64) -> Result<Value, String> {
     Err("Try daily 09:00, weekdays 09:00, every 2h, 0 9 * * 1-5 or webhook.".into())
 }
 
+fn unknown_zone(word: &str) -> String {
+    fill(&tr("No time zone matches “{query}”."), &[("query", word)])
+}
+
+fn time_needed(example: &str) -> String {
+    fill(&tr("Use a 24-hour time, like {example}."), &[("example", example)])
+}
+
 /// Weekdays in cron order (0 = Sunday); the first three letters are the short name.
 const DAYS: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -104,8 +113,8 @@ const DAYS: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday",
 fn preset_cron(words: &[&str]) -> Option<Result<String, String>> {
     let (&style, rest) = words.split_first()?;
     let time = |example: &str| match rest {
-        [at] => clock(at).ok_or_else(|| format!("Use a 24-hour time, like {example}.")),
-        _ => Err(format!("Use a 24-hour time, like {example}.")),
+        [at] => clock(at).ok_or_else(|| time_needed(example)),
+        _ => Err(time_needed(example)),
     };
     let draft = |(hour, minute): (u8, u8), weekday: u8| ScheduleDraft {
         calendar_style: style.into(),
@@ -131,7 +140,10 @@ fn preset_cron(words: &[&str]) -> Option<Result<String, String>> {
             else {
                 return Some(Err("Use a day from sun to sat, like weekly mon 09:00.".into()));
             };
-            clock(at).map(|at| draft(at, d)).ok_or_else(|| "Use a 24-hour time, like weekly mon 09:00.".into())
+            clock(at)
+                .map(|at| draft(at, d))
+                // interface-text-ok: the words this field takes, the same in every language
+                .ok_or_else(|| time_needed(&format!("weekly {} 09:00", &DAYS[usize::from(d)][..3])))
         }
         _ => return None,
     };
@@ -146,8 +158,9 @@ fn preset_text(expression: &str) -> Option<String> {
     let (minute, at) = (draft.minute, format!("{:02}:{:02}", draft.hour, draft.minute));
     Some(match draft.calendar_style.as_str() {
         "hourly" if minute == 0 => "hourly".into(),
-        "hourly" => format!("hourly :{minute:02}"),
+        "hourly" => format!("hourly :{minute:02}"), // interface-text-ok: the words this field takes
         "daily" | "weekdays" => format!("{} {at}", draft.calendar_style),
+        // interface-text-ok: the words this field takes
         "weekly" => format!("weekly {} {at}", DAYS.get(usize::from(draft.weekday))?.get(..3)?),
         _ => return None,
     })
@@ -271,7 +284,7 @@ mod tests {
             ("weekly 09:00", "Use a day and time, like weekly mon 09:00."),
             ("weekly mo 09:00", "Use a day from sun to sat, like weekly mon 09:00."),
             ("weekly funday 09:00", "Use a day from sun to sat, like weekly mon 09:00."),
-            ("weekly tue 7:5x", "Use a 24-hour time, like weekly mon 09:00."),
+            ("weekly tue 7:5x", "Use a 24-hour time, like weekly tue 09:00."),
         ] {
             assert_eq!(parse_when(typed, zone, now), Err(error.into()), "{typed}");
         }
@@ -310,6 +323,6 @@ mod tests {
             parse_when("daily 09:00 taipei", ZONE, NOW),
             Err("Unknown time zone; tab picks Asia/Taipei.".into())
         );
-        assert_eq!(parse_when("daily 09:00 qqq", ZONE, NOW), Err("Unknown time zone.".into()));
+        assert_eq!(parse_when("daily 09:00 qqq", ZONE, NOW), Err("No time zone matches “qqq”.".into()));
     }
 }

@@ -31,8 +31,12 @@
 // - A flow whose header names a setup script (`# maestro-run: setup chain-continue-setup.mjs`, beside the flow) gets a
 //   run of its own: the script starts first with the sandbox's port, token and data folder, prints `ready` or the `-e KEY=value`
 //   line the flow needs, stays up through the run and is stopped (SIGTERM, which cleans up after it) once the run ends.
-// - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`) run without it
-//   (they sit out, as their header says) unless it is in the environment.
+//   On a sandbox it can't set up it prints `not here: <why>` instead: the flow is left out with that reason, but in CI,
+//   and when nothing else ran, that fails the run.
+// - Flows whose header asks for a value only a person can give (`-e BOAT_KEY=<…>`) run without it unless it is in the
+//   environment.
+// - The sandbox must be one started with `--cdp`, whose host gives no message to an agent installed on this computer; a
+//   run in which it refused one fails, whatever its flows say (maestro-real-agents.mjs).
 //
 // Exits non-zero when a run fails; prints each run's command first.
 import { spawn } from 'node:child_process'
@@ -44,8 +48,9 @@ import { parseArgs } from 'node:util'
 import { sandboxName } from '../apps/desktop/src/shared/dev-sandbox.ts'
 import { flowsDir, flowsWith, narrow, planRuns, repeated } from './maestro-flows.mjs'
 import { maestroBin } from './maestro-install.mjs'
-import { answerLinks, bootAgain, mustStillRun, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
+import { answerSystem, bootAgain, mustStillRun, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
 import { endLeftover, GOODBYE, outputFolder, runMaestro } from './maestro-process.mjs'
+import { watchRefusals } from './maestro-real-agents.mjs'
 import { takeTurn } from './work-queue.mjs'
 import { coveredPhone } from './sandbox-phones.mjs'
 
@@ -108,17 +113,17 @@ const shown = (args) => `maestro ${args.map((a) => (a.startsWith('HOST_TOKEN=') 
  * One Maestro on a phone for `files`. Resolves to whether they all `passed`, whether it got to the phone (`up`), and its
  * JUnit `report` (null when it wrote none).
  */
-async function maestroOn({ phone, lane, mark }, files, envArgs, { sandbox, bin, signal }) {
+async function maestroOn({ phone, lane, mark }, files, envArgs, { sandbox, bin, signal, refusals }) {
   signal.throwIfAborted()
   mustStillRun(phone)
   const options = await reach(phone, lane, signal)
   await endLeftover(phone.id)
-  await answerLinks(phone)
+  await answerSystem(phone)
   const output = outputFolder(sandbox, phone)
   const report = join(output, 'report.xml')
   const args = ['--device', phone.id, ...options, 'test', '--debug-output', output, '--flatten-debug-output', '--format', 'junit', '--output', report, ...envArgs, ...files]
   console.log(`${mark}${shown(args)}`)
-  const { passed, up } = await runMaestro(bin, args, mark, signal)
+  const { passed, up } = await runMaestro(bin, args, mark, signal, refusals.heard)
   // A stopped run's flows neither passed nor failed.
   signal.throwIfAborted()
   if (!passed) {
@@ -177,6 +182,14 @@ export function setupReady(output) {
   return /^(ready|-e .*)\r?\n/m.test(output)
 }
 
+/** Why a setup script can't set its flow up on this sandbox (its whole `not here: <why>` line), or null. */
+export function setupNotHere(output) {
+  return output.match(/^not here: (.+?)\r?\n/m)?.[1] ?? null
+}
+
+/** A flow left out: its setup script can't set it up on this sandbox. */
+class NotHere extends Error {}
+
 /**
  * Starts a flow's setup script (apps/maestro/<script> <port> <token> <sandbox data folder>) and waits up to 3 minutes for its `ready` or
  * `-e` line.
@@ -204,6 +217,8 @@ function startSetup(script, box, signal) {
     child.stdout.on('data', (chunk) => {
       process.stdout.write(chunk)
       output += chunk
+      const why = setupNotHere(output)
+      if (why) reject(new NotHere(why))
       if (!setupReady(output)) return
       waited()
       resolve({ env: setupEnv(output), stop })
@@ -250,11 +265,18 @@ async function runOnPhones(run, seats, args, options) {
 
 async function runFlows(runs, seats, box, options) {
   let failed = 0
+  let leftOut = 0
   for (const [i, run] of runs.entries()) {
     options.signal.throwIfAborted()
     // A setup that fails fails its run only: the runs after it still go.
     const setup = run.setup ? await startSetup(run.setup, box, options.signal).catch((error) => error) : null
     options.signal.throwIfAborted()
+    // CI's host is made for every flow CI runs, so there it is a failure.
+    if (setup instanceof NotHere && !options.ci) {
+      console.log(`\n== ${heading(run, i, runs.length)} left out: ${setup.message}`)
+      leftOut += 1
+      continue
+    }
     if (setup instanceof Error) {
       console.error(`\n== ${heading(run, i, runs.length)} not run: ${setup.message}`)
       failed += 1
@@ -262,12 +284,17 @@ async function runFlows(runs, seats, box, options) {
     }
     console.log(`\n== ${heading(run, i, runs.length)}`)
     try {
-      failed += await runOnPhones(run, seats, envArgs(run, box, setup?.env), options)
+      const phonesFailed = await runOnPhones(run, seats, envArgs(run, box, setup?.env), options)
+      // It fails its run only, as a flow does, and once however many phones failed it too.
+      const refused = options.refusals.ofRun(run.flows.map((f) => f.file))
+      if (refused) console.error(refused)
+      failed += refused ? Math.max(phonesFailed, 1) : phonesFailed
     } finally {
       await setup?.stop()
     }
   }
   if (failed) throw new Error(`${failed} Maestro run(s) failed.`)
+  if (leftOut === runs.length) throw new Error('No flow ran.')
 }
 
 /** Aborts on what ends a process (Ctrl-C, `timeout`, a closed terminal), so the run puts its phones in order first. */
@@ -317,6 +344,8 @@ async function main() {
     }
     return
   }
+  // Before its turn too: a sandbox it can't run on says so at once.
+  watchRefusals(box.home)
   // Before its turn: a download holds nobody up.
   const bin = await maestroBin()
   const stop = stopSignal()
@@ -325,7 +354,7 @@ async function main() {
   const timer = minutes && setTimeout(() => stop.abort(new Error(`Stopped: its ${minutes} minutes are up.`)), minutes * 60_000)
   try {
     const seats = phones.map((phone, i) => ({ phone, lane: turn.lanes[i], mark: phones.length > 1 ? `[${phone.kind} ${phone.id.slice(0, 13)}] ` : '' }))
-    await runFlows(runs, seats, box, { sandbox: box.name, bin, retries, results: values.results, signal: stop.signal })
+    await runFlows(runs, seats, box, { sandbox: box.name, bin, retries, results: values.results, ci: values.ci, signal: stop.signal, refusals: watchRefusals(box.home) })
   } finally {
     clearTimeout(timer)
     turn.leave()

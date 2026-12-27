@@ -87,10 +87,24 @@ public final class BotStore {
     /// This cloud computer has been behind this app for longer than its update takes (`watchCloudUpdate`): it stopped updating.
     public internal(set) var cloudUpdateStalled = false
     @ObservationIgnored var cloudUpdateWatch: Task<Void, Never>?
-    public internal(set) var bots: [String: Bot] = [:]
-    public internal(set) var entries: [String: [Entry]] = [:]
+    public internal(set) var bots: [String: Bot] = [:] { didSet { botsById.changed(to: bots) } }
+    public internal(set) var entries: [String: [Entry]] = [:] {
+        didSet {
+            chatRows.changed(to: entries)
+            chatEntries.changed(to: entries)
+            chatPages.changed(to: entries)
+        }
+    }
     /// Threads' transcripts as they come in, by thread id: never part of a chat, and gone with the thread.
-    public internal(set) var threadEntries: [String: [Entry]] = [:]
+    public internal(set) var threadEntries: [String: [Entry]] = [:] { didSet { transcripts.changed(to: threadEntries) } }
+    @ObservationIgnored private let botsById = ObservedByKey<Bot, Bot?> { $0 }
+    @ObservationIgnored private let chatRows = ObservedByKey<[Entry], [Entry]> { ($0 ?? []).filter { $0.isShown && $0.isChat } }
+    @ObservationIgnored private let chatEntries = ObservedByKey<[Entry], [Entry]> { ($0 ?? []).filter(\.isShown) }
+    /// Whether the computer can be asked for what came before: it needs an entry the computer numbered, a step's too.
+    @ObservationIgnored private let chatPages = ObservedByKey<[Entry], Bool> {
+        ($0 ?? []).contains { $0.isShown && $0.seq > 0 && $0.seq != Int64.max }
+    }
+    @ObservationIgnored private let transcripts = ObservedByKey<[Entry], [Entry]> { $0 ?? [] }
     /// Ended threads older than the bots' `work` carries, as far as the Threads list paged them (`BotStore+OlderThreads`).
     public internal(set) var olderThreads = OlderThreadList()
     /// Moved on when the older threads start over (a new `hello`, another keep choice): a page asked before is dropped.
@@ -354,6 +368,14 @@ public final class BotStore {
     /// "Make lead agent" (`setLead`) and the lead's Delete wait for a supported host.
     public var supportsLeadChoice: Bool { hostSupported }
 
+    /// The first host that goes without a lead on request (`removeLead`).
+    static let removeLeadHost = "2.66.0"
+
+    /// "Remove as lead agent" (`removeLead`) shows only on a host that has it.
+    public var supportsLeadRemoval: Bool {
+        hostSupported && hostVersion.map { !AppVersion.isBelow($0.version, Self.removeLeadHost) } ?? false
+    }
+
     /// A queued message is sent now (`steer`) or taken back (`unqueue`) on a supported host; before that it only shows.
     public var supportsQueueActions: Bool { hostSupported }
 
@@ -396,6 +418,12 @@ public final class BotStore {
         }
     }
 
+    /// `login` as the Agent pickers name it, listed or not.
+    func seat(of login: AgentLogin) -> LoginSeat {
+        loginSeats(hello?.backends.filter { $0.id == login.backend } ?? [], on: login) { _ in [login.loginProfile] }.first
+            ?? LoginSeat(login: login, agent: backendName(login.backend))
+    }
+
     /// The agents a chat's box can switch its bot to, once per login: the installed ones and the one in use.
     public func readySeats(on: AgentLogin) -> [LoginSeat] {
         loginSeats((hello?.backends ?? []).filter { $0.available || $0.id == on.backend }, on: on)
@@ -409,23 +437,33 @@ public final class BotStore {
     /// Everything in a bot's or group's chat this device has, oldest first (steps included).
     /// A chat as the views read it (`Entry.isShown`). The rest stays only in `entries`, for `upsert`'s rev guard against
     /// a late response.
-    public func chat(_ botId: String) -> [Entry] { (entries[botId] ?? []).filter(\.isShown) }
+    /// Like `bot`, `messages` and `transcript`, it follows its own key alone (`ObservedByKey`), so it is read from the
+    /// storage: `entries` itself would tell the view of every chat.
+    public func chat(_ botId: String) -> [Entry] { chatEntries.read(botId, in: _entries) }
+
+    /// The chat's messages: `chat` without the steps between them, so a turn's steps don't draw them again.
+    func messages(_ botId: String) -> [Entry] { chatRows.read(botId, in: _entries) }
+
+    /// A thread's transcript as it came in so far.
+    func transcript(_ threadId: String) -> [Entry] { transcripts.read(threadId, in: _threadEntries) }
+
+    public func bot(_ id: String) -> Bot? { botsById.read(id, in: _bots) }
 
     /// Not while everything is fetched again (`refetchAll`): a page would sit below entries about to go.
     public func canLoadOlder(_ botId: String) -> Bool {
-        refetched == nil && !historyComplete.contains(botId) && chat(botId).contains { $0.seq > 0 && $0.seq != Int64.max }
+        refetched == nil && !historyComplete.contains(botId) && chatPages.read(botId, in: _entries)
     }
 
     /// A group's bots that still exist.
-    public func members(of group: Bot) -> [Bot] { group.members.compactMap { bots[$0] } }
+    public func members(of group: Bot) -> [Bot] { group.members.compactMap(bot) }
 
     /// The conversations between two bots: in no list, but their waiting cards still count.
     public var conversations: [Bot] { bots.values.filter(\.isConversation) }
 
     /// Display name of an entry's author; one that isn't this computer's is the other side of a conversation.
     public func authorName(_ id: String?) -> String {
-        id.flatMap { id in bots[id]?.name ?? conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name }
-            ?? "A deleted bot"
+        id.flatMap { id in bot(id)?.name ?? conversations.lazy.compactMap(\.conversation?.peer).first { $0.id == id }?.name }
+            ?? L10n.tr("A deleted bot")
     }
 
     /// The model list `login` offers as this computer gave it last.

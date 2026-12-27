@@ -45,24 +45,24 @@ struct BotProjects: View {
     private func row(_ path: String) -> some View {
         HStack(spacing: Space.s12) {
             Image(systemName: bot?.isGitProject(path) == true ? "arrow.triangle.branch" : "folder").foregroundStyle(Palette.secondary)
-            VStack(alignment: .leading, spacing: Space.s2) {
+            WordsRow {
                 Text(verbatim: path.folderName).foregroundStyle(Palette.text).lineLimit(1)
                 Text(verbatim: path).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
-            }
-            Spacer(minLength: Space.s4)
-            // Only where a worktree is made and the host links them in.
-            if model.hello?.worktreeFill == true, bot?.isGitProject(path) == true {
-                IconButton("Shared folders", systemImage: "link") { sharing = path }
+            } beside: {
+                // Only where a worktree is made and the host links them in.
+                if model.hello?.worktreeFill == true, bot?.isGitProject(path) == true {
+                    IconButton("Shared folders", systemImage: "link") { sharing = path }
+                        .padding(.vertical, -Space.s8)
+                }
+                if path == projects.first {
+                    Text(L10n.tr("Default")).font(.caption).foregroundStyle(Palette.secondary)
+                } else {
+                    IconButton("Make default", systemImage: "star") { animate { draft.makeDefaultProject(path) } }
+                        .padding(.vertical, -Space.s8)
+                }
+                IconButton("Remove project", systemImage: "minus.circle") { animate { draft.removeProject(path) } }
                     .padding(.vertical, -Space.s8)
             }
-            if path == projects.first {
-                Text(L10n.tr("Default")).font(.caption).foregroundStyle(Palette.secondary)
-            } else {
-                IconButton("Make default", systemImage: "star") { animate { draft.makeDefaultProject(path) } }
-                    .padding(.vertical, -Space.s8)
-            }
-            IconButton("Remove project", systemImage: "minus.circle") { animate { draft.removeProject(path) } }
-                .padding(.vertical, -Space.s8)
         }
         .transition(.opacity)
     }

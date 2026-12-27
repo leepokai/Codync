@@ -122,6 +122,7 @@ pub async fn target(store: &Store, c: &Connector, url: &str) -> Result<Option<Va
     // Resolution can await another process. Never grant a replacement slot to a
     // lookup made from its previous definition, or overwrite it with stale secrets.
     let _guard = store.connector_lock.locked();
+    // interface-text-ok: the connector's bridge reads it
     let changed = || anyhow::anyhow!("The connector changed while resolving its target. Retry the request.");
     let mut saved = super::connectors(store)?.into_iter().find(|saved| saved.id == c.id).ok_or_else(changed)?;
     // A budget edit leaves the credentials valid. Use the current budget and still check every other field.

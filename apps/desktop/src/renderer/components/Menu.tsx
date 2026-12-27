@@ -6,7 +6,7 @@ import { tileRadius } from '../lib/design-values'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
 import { claimEscape, closeMenuOnly, closeRequest, layerOf, SuspendWindowDrag } from './layer'
-import { HStack, IconSlot } from './Stack'
+import { HStack, IconSlot, VStack } from './Stack'
 import { Text } from './Text'
 
 /** What every row in a Codync menu has. */
@@ -84,6 +84,7 @@ export type MenuKind = 'menu' | 'actions'
 function Row({ item, kind, trigger, onClick }: { item: MenuItem; kind: MenuKind; trigger: boolean; onClick?: () => void }) {
   const tr = useTr()
   const title = item.verbatim ? item.title : tr(item.title)
+  const detail = item.detail && tr(item.detail)
   const Part = trigger ? BaseMenu.SubmenuTrigger : BaseMenu.Item
   const shared = {
     disabled: item.disabled,
@@ -96,8 +97,10 @@ function Row({ item, kind, trigger, onClick }: { item: MenuItem; kind: MenuKind;
     return (
       <Part className={`panel-row${item.destructive ? ' destructive' : ''}`} {...shared}>
         <IconSlot width={20}><Icon name={item.icon ?? 'circle'} size={14} /></IconSlot>
-        <Text size="callout" truncate grow>{title}</Text>
-        {item.detail ? <Text size="body" tone="secondary">{item.detail}</Text> : null}
+        <VStack as="span" gap={2} grow>
+          <Text size="callout">{title}</Text>
+          {detail ? <Text size="caption" tone="secondary">{detail}</Text> : null}
+        </VStack>
         {item.submenu ? <Icon name="chevron.right" size={11} color="var(--secondary)" /> : null}
       </Part>
     )
@@ -114,9 +117,9 @@ function Row({ item, kind, trigger, onClick }: { item: MenuItem; kind: MenuKind;
           {item.leading ?? (item.icon ? <Icon name={item.icon} size={12} /> : null)}
         </span>
       ) : null}
-      <span className={`menu-title${item.detail ? ' with-detail' : ''}${item.detailBeside ? ' beside' : ''}`}>
+      <span className={`menu-title${detail ? ' with-detail' : ''}${item.detailBeside ? ' beside' : ''}`}>
         <span>{title}</span>
-        {item.detail && <span className="menu-detail">{tr(item.detail)}</span>}
+        {detail && <span className="menu-detail">{detail}</span>}
       </span>
       {item.submenu ? (
         <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />
@@ -142,7 +145,7 @@ function RowList({ items, kind, openInPlace }: { items: MenuItem[]; kind: MenuKi
         <BaseMenu.SubmenuRoot>
           <Row item={item} kind={kind} trigger />
           <BaseMenu.Portal>
-            <BaseMenu.Positioner className="anchored" sideOffset={4} alignOffset={kind === 'actions' ? -7 : -4} collisionPadding={8}>
+            <BaseMenu.Positioner className="anchored" sideOffset={4} alignOffset={kind === 'actions' ? -7 : -4} collisionPadding={EDGE}>
               <BaseMenu.Popup className={`anchored-panel${kind === 'actions' ? ' action-menu' : ''}`} onKeyDown={claimEscape}>
                 <BaseMenu.List className={kind === 'actions' ? 'action-menu-rows' : 'menu-panel'}><RowList items={item.submenu} kind={kind} /></BaseMenu.List>
               </BaseMenu.Popup>
@@ -207,6 +210,9 @@ function MenuRows({ items, reactions, dismiss, search, query, fromEnd }: {
   )
 }
 
+/** What an anchored layer keeps free between itself and the window's edges. */
+const EDGE = 8
+
 /** Where a panel opens beside its anchor: on the side with more room (it never flips after), growing from the
  * anchor's leading edge unless the anchor is in the window's trailing part. */
 function openingSide(rect: DOMRect, side?: 'leading' | 'trailing') {
@@ -234,7 +240,10 @@ function useAnchoredPlacement({ open, anchor, point, side }: Anchoring) {
     if (!open) return
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setOpenings((n) => n + 1)
-    const target = point ? { getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0) } : anchor?.current
+    // A window made smaller takes the point along, or the menu would hang out of it.
+    const target = point
+      ? { getBoundingClientRect: () => new DOMRect(Math.min(point.x, window.innerWidth - EDGE), Math.min(point.y, window.innerHeight - EDGE), 0, 0) }
+      : anchor?.current
     if (target) setPlaced({ anchor: target, ...openingSide(target.getBoundingClientRect(), side) })
   }, [open, point, anchor, side])
   return { placed, openings, opener }
@@ -249,7 +258,7 @@ function positionerProps(placed: NonNullable<ReturnType<typeof useAnchoredPlacem
     side: placed.below || actions ? 'bottom' as const : 'top' as const,
     align: placed.leading || actions ? 'start' as const : 'end' as const,
     sideOffset: actions ? 0 : 6,
-    collisionPadding: 8,
+    collisionPadding: EDGE,
     collisionAvoidance: { side: actions ? 'shift' as const : 'none' as const, align: 'shift' as const },
   }
 }

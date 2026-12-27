@@ -35,6 +35,7 @@ export function SetupTerminalView({ backend, method, loginProfile, back }: {
     open: (client, cols, rows) => market.agentSetup(client, backend.id, 'login', method?.id ?? null, cols, rows, loginProfile, loginMode),
     // Leaving the screen ends whatever is still running.
     closeOnLeave: true,
+    kind: 'setup',
     onExit: () => void store.refreshBackends(),
     onFailure: trackSetupTerminalFailure,
   })
@@ -48,7 +49,7 @@ export function SetupTerminalView({ backend, method, loginProfile, back }: {
       </div>
       <HStack gap={8} className="setup-terminal-status">
         {error ? (
-          <Text tone="danger" lines={2}>{error}</Text>
+          <Text tone="danger" lines={2}>{tr(error)}</Text>
         ) : exitCode === 0 ? null : exitCode !== null ? (
           <>
             <Icon name="exclamationmark.circle.fill" size={10} color="var(--warning)" />

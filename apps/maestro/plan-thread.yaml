@@ -175,6 +175,13 @@ onFlowComplete:
       - takeScreenshot: plan-from-chat
       # Its question card waits as the thread's last row; own words on it go to the thread and answer it
       # (docs/features/work.md, "Asking and sharing from a thread").
+      # With the keyboard up, Jump to latest can lie at the screen's middle, where a scroll starts: the button takes the
+      # drag and the chat stays. So it is tapped instead.
+      - runFlow:
+          when:
+            visible: "Jump to latest"
+          commands:
+            - tapOn: "Jump to latest"
       - scrollUntilVisible:
           element:
             id: decision-own

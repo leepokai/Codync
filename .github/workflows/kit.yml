@@ -25,7 +25,9 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-latest
+    # Its first iPhone has iOS 26, the oldest the app runs on. Nothing else in CI checks that one, and what only it gets
+    # wrong (FloatingTapsTests.swift) would pass unseen on a newer image.
+    runs-on: macos-26
     timeout-minutes: 45
     defaults:
       run:

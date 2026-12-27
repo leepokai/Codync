@@ -4,14 +4,14 @@
 //! (`git merge-tree`, nothing on disk changes). A file counts when it conflicts, both threads changed it themselves
 //! (not what they merged in from the project's own branch) and it isn't one that conflicts all the time (generated,
 //! a lockfile, or one `.gitattributes` leaves out). Every working thread of the bot counts, whoever started it
-//! ([`peer::takes_part`]), a thread working in the project's own folder too (its uncommitted changes). The thread that
+//! ([`asks::takes_part`]), a thread working in the project's own folder too (its uncommitted changes). The thread that
 //! started later is told, once per file, and owes no answer; an app's thread that may not see the other's title gets
 //! the notice without it.
 
 use super::tasks::{self, Status, Task};
 use super::thread::{post_to, thread_of};
 use super::worktree::Left;
-use super::{peer, plan};
+use super::{asks, names, plan};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
@@ -78,7 +78,7 @@ pub(super) fn start(hub: &Arc<Hub>) {
 pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
     let mut working: Vec<(&Task, String, Option<&str>)> = tasks
         .iter()
-        .filter(|t| t.status == Status::Working && peer::takes_part(bot, t))
+        .filter(|t| t.status == Status::Working && asks::takes_part(bot, t))
         .filter_map(|t| place(hub, t).map(|(top, base)| (t, top, base)))
         .collect();
     if working.len() < 2 {
@@ -253,7 +253,7 @@ fn tell(hub: &Arc<Hub>, bot: &BotConfig, other: &Task, told: &Task, files: BTree
         let Some(peer_task) = tasks.iter().find(|t| t.id == other.id) else { return Ok(None) };
         let (from, to) = (task.started_by.as_ref(), peer_task.started_by.as_ref());
         cross_domain = !super::level::same_domain(&hub.store, from, to);
-        let show_title = peer::sees_title(&hub.store, task, peer_task);
+        let show_title = names::sees_title(&hub.store, task, peer_task);
         let said = said(peer_task, &new, show_title);
         let data = json!({
             "text": said, "from": "host", FIELD: true,

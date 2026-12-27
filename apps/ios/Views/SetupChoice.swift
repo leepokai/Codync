@@ -15,6 +15,7 @@ struct SetupChoiceButton: View {
                 HStack(spacing: Space.s12) {
                     Image(systemName: systemImage)
                         .font(.title3)
+                        .fixedTextSize()
                         .foregroundStyle(Palette.text)
                         .frame(width: 40, height: 40)
                     VStack(alignment: .leading, spacing: Space.s2) {

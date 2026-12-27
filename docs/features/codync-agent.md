@@ -360,8 +360,8 @@ Three sources say whether an agent is signed in, and the crate reads all three.
   one; `signed_in(id)` is the last answer, `None` when it can't tell.
 - **A refused prompt wins** (`note_prompt_refused` / `apply_prompt_refusal`): `claude auth status` still says signed
   in after a token was revoked, and WorkBuddy opens a session with no token. A prompt refused for auth marks that
-  login signed out until a prompt succeeds, a sign-in finishes, or the saved login changed since (`login_stamp.rs`: the
-  sign-in files where the agent's environment puts them, and Claude Code's Keychain item on a Mac).
+  login signed out until a prompt succeeds, a sign-in finishes, its check says signed out once, or the saved login
+  changed since (`login_stamp.rs`): [what it watches, and its limits](marketplace/stopped-login.md).
 - **ACP** (`acp/auth.rs`): `methods` reads the `authMethods` an agent advertises into three kinds: `Terminal` (a
   command for a setup terminal, never sent to clients), `Agent` (it signs itself in on `authenticate`, usually a
   browser on the computer) and `EnvVar` (keys the user types, set in its environment on every launch). It leaves out
@@ -373,7 +373,7 @@ registry build is its CLI can sign in without the CLI installed. Antigravity and
 ACP server's own methods sign in the session Codync runs. WorkBuddy also needs its saved session moved aside before
 a sign-in (`move_saved_session_aside`), and says who is signed in only through `_codebuddy.ai/getUserInfo`
 (`acp::codebuddy::signed_in`, which reads nothing else of that answer: it carries tokens). What the apps do with all
-this: [a login that stops working](marketplace.md#a-login-that-stops-working).
+this: [a login that stops working](marketplace/stopped-login.md).
 
 ## Models, reasoning and Fast mode
 

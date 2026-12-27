@@ -66,7 +66,7 @@ Registry-backed package connectors follow their upstream release. The host check
 
 ## A login that stops working
 
-An agent's process keeps the credentials it started with, and its account check can still say signed in when they no longer work (`claude auth status` reports `loggedIn: true` with a revoked OAuth token). So a prompt the agent refuses for auth (`acp::needs_sign_in`, `agent/bot/sign_in.rs` `invite_sign_in`) always drops the bot's process. When that process was already running before the turn, the turn's messages go out again on a new one first (`agent_sign_in::send_again`), which picks up a sign-in done elsewhere. Only a refusal on a process started for the turn posts the sign-in card and marks the login refused (`note_prompt_refused`; for a bot on a [login profile](login-profiles.md) that login is the login profile, not the agent's own, which keeps its state): from then on its account check reads signed out, so the sheet offers to sign in instead of showing *Signed in*, until a prompt goes through, a sign-in finishes in Codync (a setup terminal that exits 0, `authenticate`, saved keys), or the saved login changed outside it (`login_stamp.rs`, #1635).
+A prompt the agent refuses for auth drops the bot's process. If that process was older than the turn, a new one tries the turn again. Refused on a process started for the turn, the chat gets a sign-in card and the login reads signed out, whatever the agent's own account check says, until it works again: [when that ends, and its limits](marketplace/stopped-login.md).
 
 ## Codex usage
 

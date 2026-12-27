@@ -93,3 +93,40 @@ async fn a_bot_without_the_switch_or_with_a_held_network_has_no_browser() {
     assert!(refusal(held, "navigate").await.contains("sandbox limits"));
     assert!(refusal(json!({"plan": true}), "click").await.starts_with("A plan thread may open and read pages"));
 }
+
+/// Links are followed before the sandbox is asked, on the way in and on the way out.
+#[cfg(unix)]
+#[test]
+fn files_go_in_and_out_only_where_the_bots_sandbox_lets_them() {
+    let base = std::env::temp_dir().join(format!("codync-browser-{}", uuid::Uuid::new_v4()));
+    for dir in ["open", "hidden", "other", "up", "down"] {
+        std::fs::create_dir_all(base.join(dir)).unwrap();
+    }
+    let base = crate::remote_work::paths::real(&base);
+    std::fs::write(base.join("open/cv.txt"), "me").unwrap();
+    std::fs::write(base.join("hidden/key"), "key").unwrap();
+    std::fs::write(base.join("down/1"), "soup").unwrap();
+    std::os::unix::fs::symlink(base.join("hidden/key"), base.join("open/link")).unwrap();
+    std::os::unix::fs::symlink(base.join("other"), base.join("open/out")).unwrap();
+    let policy = codync_sandbox::Policy::default().write(base.join("open")).hide(base.join("hidden"));
+    let held = Some(&policy);
+
+    let staged = files::staged(held, &base.join("open/cv.txt"), &base.join("up")).unwrap();
+    assert_eq!(std::fs::read_to_string(&staged).unwrap(), "me");
+    assert!(staged.starts_with(base.join("up")) && staged.ends_with("cv.txt"));
+    for hidden in ["hidden/key", "open/link"] {
+        let why = files::staged(held, &base.join(hidden), &base.join("up")).unwrap_err().to_string();
+        assert!(why.contains("sandbox can read"), "{hidden}: {why}");
+    }
+
+    let save = |to: &str| files::saved(held, &base.join("down/1"), base.join(to), "menu.txt");
+    assert_eq!(save("open").unwrap(), base.join("open/menu.txt"));
+    assert_eq!(std::fs::read_to_string(base.join("open/menu.txt")).unwrap(), "soup");
+    assert!(save("open/menu.txt").is_err(), "never over a file that is there");
+    for to in ["other/a.txt", "open/out", "open/out/a.txt"] {
+        let why = save(to).unwrap_err().to_string();
+        assert!(why.contains("sandbox can change"), "{to}: {why}");
+    }
+    assert_eq!(std::fs::read_dir(base.join("other")).unwrap().count(), 0, "nothing left there");
+    std::fs::remove_dir_all(base).unwrap();
+}

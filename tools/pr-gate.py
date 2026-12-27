@@ -134,6 +134,8 @@ SENSITIVE = (
     "host/crates/sandbox/*", "host/src/sandbox/*", "host/src/sandbox.rs",
     # What reaches the screen and types into it.
     "host/crates/computer/*",
+    # A bot's own browser: its sign-ins, and who may drive it.
+    "host/crates/browser/*", "host/src/browser/*",
 )
 # (workflow, job) of the checks waited for but whose failure holds no merge: the Claude review's model run, whose
 # accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers), and the iPhone's pictures on a

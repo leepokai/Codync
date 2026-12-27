@@ -91,8 +91,12 @@ export async function scanHostKeys(r: Resolved): Promise<string> {
   return text
 }
 
-function powershell(script: string) {
-  return run(POWERSHELL, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')])
+/**
+ * The script goes in as plain text: antivirus software can take an app that starts PowerShell with an encoded command
+ * for malware and remove it (#264). Its strings are in single quotes, which reach PowerShell as they are.
+ */
+function powershell(script: string, runTool = run) {
+  return runTool(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script])
 }
 
 export function listenerCommand(pid: number, port: number) {
@@ -136,13 +140,19 @@ export async function sshListens(pid: number, port: number): Promise<boolean> {
   return false
 }
 
-/** Tunnels a crashed or force-quit copy of this app left running: only they carry `dir`'s known_hosts file. */
-export async function killOrphanTunnels(dir: string) {
-  if (process.platform !== 'win32') {
-    await run('/usr/bin/pkill', ['-f', '--', orphanTunnelPattern(SSH, dir)])
+const sshProcesses = `$ErrorActionPreference='Stop'; $p = @(Get-CimInstance Win32_Process -Filter 'Name=''ssh.exe''' | Select-Object ProcessId, ExecutablePath, CommandLine); ConvertTo-Json -InputObject $p -Compress -Depth 2`
+
+/**
+ * Tunnels a crashed or force-quit copy of this app left running: only they carry `dir`'s known_hosts file. Without an
+ * SSH computer (`profiles` is 0) there are none, and nothing is started to look for them.
+ */
+export async function killOrphanTunnels(dir: string, profiles: number, os = process.platform, runTool = run) {
+  if (profiles === 0) return
+  if (os !== 'win32') {
+    await runTool('/usr/bin/pkill', ['-f', '--', orphanTunnelPattern(SSH, dir)])
     return
   }
-  const result = await powershell(`$ErrorActionPreference='Stop'; $p = @(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" | Select-Object ProcessId, ExecutablePath, CommandLine); ConvertTo-Json -InputObject $p -Compress -Depth 2`)
+  const result = await powershell(sshProcesses, runTool)
   if (result.status !== 0) { console.error('ssh: could not inspect leftover tunnels'); return }
   try {
     for (const candidate of JSON.parse(result.stdout) as WindowsProcess[]) {

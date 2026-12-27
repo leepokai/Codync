@@ -126,6 +126,12 @@ export const CHECKS = [
     message: 'Leave Xcode\'s and SwiftPM\'s checks on package code on: a plugin or macro runs code on the computer that builds. Read what it runs, list it in tools/swift-plugins.json, and run tools/trust-swift-plugins.py before the build (tools/xcodebuild.sh does): docs/guides/dependency-updates.md#package-plugins.',
   },
   {
+    name: 'encoded-powershell',
+    pattern: 'Encoded(Command|Arguments)',
+    paths: ['apps/desktop', 'host', 'packaging'],
+    message: 'Antivirus software can take a program that starts PowerShell with an encoded command for malware and remove it (#264). Call the Windows API (windows-sys, windows-registry), or pass the script as it is with `-Command`, its strings in single quotes.',
+  },
+  {
     name: 'suppress-reason',
     run: (src) => suppressWithoutReason(src),
     message: 'Say why on a `//` comment on the same line or the line above the @Suppress / @SuppressLint (docs/guides/clean-code.md#lint-rules).',

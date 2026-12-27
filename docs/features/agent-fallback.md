@@ -439,7 +439,8 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   choices, with "The bot's own settings, which its fallbacks follow. Change them in Settings." under them: they are
   the bot's, which every step follows (the mode as each step's closest, Fast mode where the step's agent has it), so
   the panel and terminal header name the mode on the running agent. The host reports it as `runningMode`
-  (a thread's `permissions.mode`), separate from the saved `mode`. A matching session takes precedence over
+  (a thread's `permissions.mode`), separate from the saved `mode`; `modeWaits` says when the saved one
+  [waits for the next turn](mode-switch.md). A matching session takes precedence over
   a cached list. Codync's Approve automatically remains visible while the host auto-approves the agent's
   requests. An unrecognized id in a native catalog selects no preset and shows “Not available”.
 - **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.

@@ -77,7 +77,7 @@ for (const [id, { backend, version = "-", mode, registry: listed = true, server,
 const table = [
   "| Adapter | Scenario | Accepted | Registry | Result | Detail |",
   "| --- | --- | --- | --- | --- | --- |",
-  ...rows.map((r) => `| ${r.id} | ${r.scenario} | ${r.version} | ${r.now} | ${r.result} | ${(r.detail ?? "").replace(/[|\n]/g, " ").slice(0, 300)} |`),
+  ...rows.map((r) => `| ${r.id} | ${r.scenario} | ${r.version} | ${r.now} | ${r.result} | ${(r.detail ?? "").replace(/[|\n]/g, " ").slice(0, 1200)} |`),
 ].join("\n");
 console.log(table);
 console.log(`\n${Math.round((Date.now() - started) / 1000)} s in all`);

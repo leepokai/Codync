@@ -254,8 +254,7 @@ pub fn approves_requests(mode: Option<&str>) -> bool {
 
 /// The agents whose running turn was seen to work in the mode its session is switched to
 /// (docs/features/mode-switch.md#agents; the `mode-switch` check runs each).
-const TAKE_MODE_MID_TURN: [&str; 10] =
-    ["claude", "copilot", "gemini", "qwen", "kimi", "opencode", "omp", "hermes", "goose", "antigravity"];
+const TAKE_MODE_MID_TURN: [&str; 8] = ["claude", "copilot", "gemini", "qwen", "kimi", "opencode", "omp", "antigravity"];
 
 /// Whether a switch of session mode reaches the turn agent `backend` runs, rather than only its next one. An agent may
 /// answer the switch and keep the running turn as it began (Codex, Kilo, Cline), so one nobody checked, a custom command

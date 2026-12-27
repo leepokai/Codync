@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { knownHostsFiles, ownsWindowsTunnel, presentedKeyArguments, tunnelArguments } from '../main/ssh-command.ts'
-import { listenerCommand, run, sshListens, sshTools } from '../main/ssh-process.ts'
+import { killOrphanTunnels, listenerCommand, run, sshListens, sshTools } from '../main/ssh-process.ts'
 import { isAbsoluteKeyPath, validate } from '../main/ssh-profile.ts'
 import type { SSHProfile } from './ssh.ts'
 
@@ -74,6 +74,31 @@ test('Windows orphan cleanup recognizes only this variant and its native ssh exe
   assert.equal(ownsWindowsTunnel({ ...owned, CommandLine: owned.CommandLine.replace(' -N ', ' ') }, binary, dir), false)
   assert.equal(ownsWindowsTunnel({ ...owned, CommandLine: owned.CommandLine.replace('ssh_known_hosts', 'ssh_known_hosts_other') }, binary, dir), false)
   assert.equal(ownsWindowsTunnel({ ...owned, CommandLine: null }, binary, dir), false)
+})
+
+test('leftover tunnels are looked for only with an SSH computer, and never through an encoded command', async () => {
+  const started: string[][] = []
+  const runTool: typeof run = (bin, args) => {
+    started.push([bin, ...args])
+    return Promise.resolve({ status: 0, stdout: '[]', stderr: '' })
+  }
+  await killOrphanTunnels('C:\\Users\\Test User\\.codync', 0, 'win32', runTool)
+  assert.equal(started.length, 0, 'an app with no SSH computer starts nothing')
+  await killOrphanTunnels('C:\\Users\\Test User\\.codync', 1, 'win32', runTool)
+  assert.equal(started.length, 1)
+  assert.match(started[0]!.join(' '), /powershell\.exe .*-Command .*Win32_Process/)
+  assert.ok(!started[0]!.some((arg) => /^-e(nc|c$)/i.test(arg) || arg.includes('"')), started[0]!.join(' '))
+})
+
+test('Windows lists its ssh processes', { skip: process.platform !== 'win32' }, async () => {
+  const answers: Awaited<ReturnType<typeof run>>[] = []
+  await killOrphanTunnels('C:\\no such folder', 1, 'win32', async (bin, args) => {
+    const answer = await run(bin, args)
+    answers.push(answer)
+    return answer
+  })
+  assert.equal(answers[0]?.status, 0, answers[0]?.stderr)
+  assert.ok(Array.isArray(JSON.parse(answers[0]!.stdout)), answers[0]!.stdout)
 })
 
 test('listener ownership accepts the listening process and rejects another process', async () => {

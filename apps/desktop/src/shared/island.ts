@@ -104,10 +104,7 @@ export interface IslandNotice {
 }
 
 /** A chat as the island last saw it: what `transitions` compares with. */
-export interface IslandTurn {
-  chat: string
-  startedAt: number | null
-}
+export type IslandTurn = Pick<IslandBot, 'chat' | 'startedAt'>
 
 /** How long a bot that just finished stays in the island. */
 export const FINISHED_MS = 5200

@@ -236,7 +236,7 @@ export class IslandModel extends Observable {
 
   private apply(summary: IslandSummary) {
     const changes = this.turns ? transitions(this.turns, summary.bots) : []
-    this.turns = new Map(summary.bots.map((b) => [b.ref, { chat: b.chat, startedAt: b.startedAt }]))
+    this.turns = new Map(summary.bots.map((b) => [b.ref, b]))
     this.update(() => {
       this.summary = summary
       // Answered and expired cards leave the put-off set.

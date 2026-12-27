@@ -535,6 +535,11 @@ public extension HostClient {
         let _: Empty = try await self.call("setLead", ["botId": botId])
     }
 
+    /// The user takes the role from this bot, leaving the computer without a lead.
+    func removeLead(_ botId: String) async throws {
+        let _: Empty = try await self.call("removeLead", ["botId": botId])
+    }
+
     /// Whether the bot's chat uses its default project's agent settings; `via` is `offer` from the chat's offer.
     func setProjectSettings(_ botId: String, on: Bool, via: String? = nil) async throws -> Bot {
         struct Body: Encodable { var botId: String; var on: Bool; var via: String? }

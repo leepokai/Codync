@@ -115,6 +115,9 @@ the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, 
 `recallStopped` (2.63.0) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.63.0
 or newer (older: ↑ keeps its old meaning). The entries it takes back are a rewind's. It raises no floor.
 
+`removeLead` (2.66.0) is a new method: clients offer *Remove as lead agent* only on a host at 2.66.0 or newer. An older
+client shows a computer without a lead as it did after the lead was deleted. It raises no floor.
+
 A picture's `width` and `height`, in an entry's `attachments` and on a shared file, add only: its size in pixels as shown
 (a photo's turn applied), so a chat can keep its place before it loads. A host from before them sends none, and so does a
 newer one for anything but a PNG, JPEG or WebP; the chat then learns the size once the picture is there, as before. An older app

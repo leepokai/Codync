@@ -163,7 +163,7 @@ async fn check(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>, _: Fe
 /// Re-checks every installed agent's sign-in, and who each is signed in as; chats waiting on one that's signed
 /// in now go on.
 pub async fn refresh(hub: &Hub) {
-    backends::refresh_sign_in().await;
+    backends::refresh_sign_in(|agent| crate::agent::auth::saved_vars(&hub.store, agent)).await;
     login_profiles::refresh_default().await;
     // The Usage screens call each default login by who it signs in.
     crate::usage::login_profiles_changed(hub);
@@ -278,8 +278,11 @@ pub fn answered(hub: &Hub, cfg: &BotConfig) {
     let news = if let Some(id) = profile {
         login_profiles::note_signed_in(&hub.store, id, true)
     } else {
-        // A prompt got through, so an earlier auth refusal is over.
-        backends::clear_prompt_refused(backend);
+        // A prompt got through, so an earlier auth refusal is over. A check that had said signed in was right then.
+        if backends::clear_prompt_refused(backend) {
+            let props = serde_json::Map::from_iter([("agent".to_owned(), json!(backend))]);
+            analytics::capture(hub, Event::SignInOverruled, props);
+        }
         let known = backends::signed_in(backend) == Some(true);
         backends::set_signed_in(backend, Some(true));
         !known
@@ -768,5 +771,20 @@ mod tests {
         assert_eq!(backends::signed_in("junie"), Some(true));
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_turn_on_a_login_shown_signed_out_over_its_check_is_reported() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let bot: BotConfig = serde_json::from_value(json!({"id": "bot", "name": "bot", "backend": "doubao"})).unwrap();
+        backends::note_prompt_refused("doubao", &[]);
+        assert_eq!(backends::apply_prompt_refusal("doubao", Some(true), &[]).await, Some(false));
+        answered(&hub, &bot);
+        answered(&hub, &bot);
+        let events = hub.analytics.take_events();
+        let reported: Vec<_> = events.iter().filter(|e| e["event"] == "sign_in_overruled").collect();
+        assert_eq!(reported.len(), 1, "once, by the turn that ends the refusal: {events:?}");
+        assert_eq!(reported[0]["properties"]["agent"], "doubao");
+        backends::set_signed_in("doubao", None);
     }
 }

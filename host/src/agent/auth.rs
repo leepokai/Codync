@@ -144,6 +144,17 @@ pub(crate) fn env_without(store: &Store, slot: &str, skip: &[&str]) -> Result<(V
     Ok((env, grants))
 }
 
+/// The variables saved for `backend`, for a sign-in check of its default login: none while the vault is closed.
+pub fn saved_vars(store: &Store, backend: &str) -> Vec<(String, String)> {
+    match visible(store, &env_slot(backend)) {
+        Ok(vars) => vars.into_iter().collect(),
+        Err(e) => {
+            tracing::info!(backend, error = format!("{e:#}"), "checking the sign-in without the saved variables");
+            Vec::new()
+        }
+    }
+}
+
 /// One saved value its agent reads as is (a folder, such as `CODEX_HOME`); never a proxied key.
 pub fn saved_value(store: &Store, backend: &str, name: &str) -> Result<Option<String>> {
     slot_value(store, &env_slot(backend), name)
@@ -259,11 +270,7 @@ pub fn not_downloaded(error: &anyhow::Error) -> bool {
 
 async fn checked(store: &Store, backend: &str, fetch: Fetch) -> Result<Value> {
     let mut status = probe(store, backend, fetch).await?;
-    // Where a session proves nothing, a check that can't tell keeps what the last sign-in showed.
-    if status.signed_in.is_none() && !backends::session_proves_sign_in(backend) {
-        status.signed_in = backends::signed_in(backend);
-    }
-    status.signed_in = backends::apply_prompt_refusal(backend, status.signed_in);
+    status.signed_in = settled(backend, status.signed_in, &saved_vars(store, backend)).await;
     backends::set_signed_in(backend, status.signed_in);
     CHECKED.locked().insert(backend.to_owned(), status.clone());
     let mut v = serde_json::to_value(&status)?;
@@ -271,6 +278,14 @@ async fn checked(store: &Store, backend: &str, fetch: Fetch) -> Result<Value> {
     // Codync's own sign-in command (phone-friendly device flows where the CLI has one).
     v["login"] = json!(backends::login_available(backend));
     Ok(v)
+}
+
+/// What a check that found `probe` shows, on the variables `env` saved for `backend`.
+async fn settled(backend: &str, probe: Option<bool>, env: &[(String, String)]) -> Option<bool> {
+    // Only what the agent said ends a refusal, so the remembered answer comes after it.
+    let status = backends::apply_prompt_refusal(backend, probe, env).await;
+    // Where a session proves nothing, a check that can't tell keeps what the last sign-in showed.
+    if status.is_none() && !backends::session_proves_sign_in(backend) { backends::signed_in(backend) } else { status }
 }
 
 async fn probe(store: &Store, backend: &str, fetch: Fetch) -> Result<Status> {
@@ -370,6 +385,18 @@ mod tests {
         // No report and no CLI check: it can't tell, and still opens no session.
         assert_eq!(login_without_session(&reports, &mut rx, "x", &[]).await, ControlFlow::Break(None));
         assert_eq!(login_without_session(&json!({}), &mut rx, "x", &[]).await, ControlFlow::Continue(()));
+    }
+
+    #[tokio::test]
+    async fn a_check_that_cant_tell_leaves_a_refused_login_signed_out() {
+        // As a prompt refused for auth leaves it.
+        backends::set_signed_in("workbuddy", Some(false));
+        backends::note_prompt_refused("workbuddy", &[]);
+        assert_eq!(settled("workbuddy", None, &[]).await, Some(false), "what the last sign-in showed");
+        assert_eq!(settled("workbuddy", Some(true), &[]).await, Some(false), "still the login that was refused");
+        backends::clear_prompt_refused("workbuddy");
+        assert_eq!(settled("workbuddy", Some(true), &[]).await, Some(true));
+        backends::set_signed_in("workbuddy", None);
     }
 
     #[test]

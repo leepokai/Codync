@@ -18,17 +18,20 @@ const reconnect = (page: Page) => page.evaluate((id) => window.codync.ssh.connec
 /** Runs `body` with the computer connected once over a fast link, its host key trusted. */
 async function withComputer(body: (page: Page, computer: Awaited<ReturnType<typeof sshComputer>>) => Promise<void>) {
   const computer = await sshComputer(id)
-  const { browser, page } = await attach()
   try {
-    expect(await page.evaluate((p) => window.codync.ssh.save(p), computer.profile)).toBeNull()
-    await expect.poll(async () => (await status(page))?.kind, { timeout: 30_000 }).toBe('confirmHostKey')
-    await page.evaluate((id) => window.codync.ssh.trustHostKey(id), id)
-    await expect.poll(() => attached(page), { timeout: 15_000 }).toBe(true)
-    await body(page, computer)
+    const { browser, page } = await attach()
+    try {
+      expect(await page.evaluate((p) => window.codync.ssh.save(p), computer.profile)).toBeNull()
+      await expect.poll(async () => (await status(page))?.kind, { timeout: 30_000 }).toBe('confirmHostKey')
+      await page.evaluate((id) => window.codync.ssh.trustHostKey(id), id)
+      await expect.poll(() => attached(page), { timeout: 15_000 }).toBe(true)
+      await body(page, computer)
+    } finally {
+      await page.evaluate((id) => window.codync.ssh.remove(id), id).catch(() => {})
+      await browser.close()
+    }
   } finally {
-    await page.evaluate((id) => window.codync.ssh.remove(id), id).catch(() => {})
-    await browser.close()
-    await computer.stop()
+    await computer.stop() // Also when `attach` fails: its sshd would go on running.
   }
 }
 

@@ -123,13 +123,9 @@ async fn a_sign_in_in_a_terminal_counts_in_the_config_folder_saved_for_the_agent
     entry(&host, &bot, "the completed card", card("ready")).await;
 }
 
-/// A restarted host notes the refusal again before its vault is open, so before it knows the config folder: reading that
-/// folder later is no new login.
-#[tokio::test]
-async fn a_restart_is_no_new_login_in_the_config_folder_saved_for_the_agent() {
-    if common::python_missing() {
-        return;
-    }
+/// A host whose bot has a turn waiting on a revoked login in the config folder saved for Claude Code, restarted. Also the
+/// bot and the folder.
+async fn restarted_with_a_turn_waiting() -> (Host, String, PathBuf) {
     let (mut host, home) = host().await;
     let folder = home.join("work");
     std::fs::create_dir_all(&folder).expect("create the config folder");
@@ -143,12 +139,33 @@ async fn a_restart_is_no_new_login_in_the_config_folder_saved_for_the_agent() {
     host.call("send", json!({"botId": bot, "text": "Hello", "clientNonce": "n1"})).await;
     entry(&host, &bot, "the waiting notice", |e| e["data"]["resend"]["state"] == "pending").await;
     assert_eq!(check_again(&host).await, false, "the refused login");
-
     host.restart(|_| ()).await;
+    (host, bot, folder)
+}
+
+/// A restarted host notes the refusal again before its vault is open, so before it knows the config folder: reading that
+/// folder later is no new login.
+#[tokio::test]
+async fn a_restart_is_no_new_login_in_the_config_folder_saved_for_the_agent() {
+    if common::python_missing() {
+        return;
+    }
+    let (host, bot, folder) = restarted_with_a_turn_waiting().await;
     assert_eq!(check_again(&host).await, false, "the same login after a restart");
     entry(&host, &bot, "the turn still waiting", |e| e["data"]["resend"]["state"] == "pending").await;
 
     sign_in(&folder, "a login that works");
     assert_eq!(check_again(&host).await, true, "the login saved since");
+    entry(&host, &bot, "the waiting turn's answer", |e| e["data"]["text"] == "claude answered").await;
+}
+
+#[tokio::test]
+async fn a_sign_in_before_the_first_check_after_a_restart_counts_in_the_saved_config_folder() {
+    if common::python_missing() {
+        return;
+    }
+    let (host, bot, folder) = restarted_with_a_turn_waiting().await;
+    sign_in(&folder, "a login that works");
+    assert_eq!(check_again(&host).await, true, "the login saved since it was refused");
     entry(&host, &bot, "the waiting turn's answer", |e| e["data"]["text"] == "claude answered").await;
 }

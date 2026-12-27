@@ -7,7 +7,7 @@ use crate::LockExt;
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::sync::watch;
 
 /// Raised by [`end_checks`] when the host stops: every CLI check still running ends, whatever task started it.
@@ -63,6 +63,8 @@ struct Refusal {
     id: String,
     /// The login the prompt was refused on.
     login: LoginStamp,
+    /// When it was refused.
+    at: SystemTime,
     /// A check said signed in since, and was shown as signed out.
     overruled: bool,
 }
@@ -70,10 +72,13 @@ struct Refusal {
 impl Refusal {
     /// Whether it still overrules `probe`, with the login saved as `now`. A check that says signed out settles it, so a
     /// later "signed in" is a new login; so does another login saved since, one done in a terminal outside Codync
-    /// (#1635). A login kept elsewhere is no new one: a restarted host notes the refusal before its vault is open, so
-    /// before it knows the folder saved for the agent, and compares from there on.
+    /// (#1635). A login kept elsewhere is a new one only if it was saved after the refusal: a restarted host notes the
+    /// refusal before its vault is open, so before it knows the folder saved for the agent.
     fn stands(&mut self, probe: Option<bool>, now: &LoginStamp) -> bool {
         if self.login.elsewhere(now) {
+            if now.saved_since(self.at) {
+                return false;
+            }
             self.login = now.clone();
         }
         if probe == Some(false) || self.login.differs_from(now) {
@@ -88,10 +93,15 @@ impl Refusal {
 /// setup terminal, the browser, saved keys), or one done outside shows ([`apply_prompt_refusal`]).
 /// `env`: what its agent starts with, which can move its login.
 pub fn note_prompt_refused(id: &str, env: &[(String, String)]) {
+    note_prompt_refused_at(id, env, SystemTime::now());
+}
+
+/// [`note_prompt_refused`] for a prompt refused `at`, before the host's last start.
+pub fn note_prompt_refused_at(id: &str, env: &[(String, String)], at: SystemTime) {
     let login = LoginStamp::start(id, env);
     let mut refused = PROMPT_REFUSED.locked();
     refused.retain(|known| known.id != id);
-    refused.push(Refusal { id: id.to_owned(), login, overruled: false });
+    refused.push(Refusal { id: id.to_owned(), login, at, overruled: false });
 }
 
 /// `id`'s refusal is over. Whether a check had said signed in meanwhile and was shown as signed out.
@@ -286,7 +296,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("codync-login-stamp-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = [dir.join("credentials.json")];
-        let refused = |login| Refusal { id: "claude".into(), login, overruled: false };
+        let refused = |login| Refusal { id: "claude".into(), login, at: SystemTime::now(), overruled: false };
 
         // Signed out when the prompt was refused, then `claude auth login` in a terminal.
         let mut signed_out = refused(LoginStamp::of_files(&file));
@@ -307,8 +317,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = [dir.join("credentials.json")];
         std::fs::write(&file[0], "a revoked login").unwrap();
-        let elsewhere = LoginStamp::of_files(&[dir.join("the-usual-folder.json")]);
-        let mut refusal = Refusal { id: "claude".into(), login: elsewhere, overruled: false };
+        let saved = std::fs::metadata(&file[0]).unwrap().modified().unwrap();
+        let refused = |at| {
+            let login = LoginStamp::of_files(&[dir.join("the-usual-folder.json")]);
+            Refusal { id: "claude".into(), login, at, overruled: false }
+        };
+        let mut before = refused(saved - Duration::from_secs(1));
+        assert!(!before.stands(Some(true), &LoginStamp::of_files(&file)), "saved there since it was refused");
+        let mut refusal = refused(saved + Duration::from_secs(1));
         assert!(refusal.stands(Some(true), &LoginStamp::of_files(&file)));
         assert!(refusal.stands(Some(true), &LoginStamp::of_files(&file)));
         std::fs::write(&file[0], "a login that works").unwrap();

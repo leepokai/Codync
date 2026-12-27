@@ -103,7 +103,8 @@ test("another agent is only looked at in the message box until one of its models
 type Task = { title: string; status: string; runsOn?: string; pinned?: boolean; fallback?: unknown; model?: { id: string | null } | null }
 
 // A thread on a fallback: its chip shows that step with the way back; a model picked there heads the thread's chain
-// (pinned), which Follow the bot gives back to the bot's.
+// (pinned), which Follow the bot gives back to the bot's. Another agent there is only looked at until one of its models is
+// picked (#1605).
 test('a thread on a fallback shows that step in its model chip, a model picked there is its own, and Follow the bot drops it', async () => {
   const { browser, page } = await attach()
   const name = `Fallback thread e2e ${Date.now()}`
@@ -135,6 +136,15 @@ test('a thread on a fallback shows that step in its model chip, a model picked t
     const panel = page.locator('.model-picker')
     await expect(panel.locator('.model-picker-agent[aria-pressed="true"]')).toHaveAttribute('aria-label', /^Codex/)
     await expect(panel.locator('.model-picker-status').getByRole('button', { name: 'Switch back' })).toBeVisible()
+    const devin = await standInAgent(page, 'devin')
+    const seat = panel.locator(`.model-picker-agent[aria-label^="${devin.name}"]`).first()
+    await seat.click()
+    await expect(panel).toContainText(`Pick a model to switch to ${devin.name}`)
+    await page.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+    expect((await task())?.runsOn, 'looking switches nothing').toBe('codex')
+    expect(Boolean((await task())?.pinned)).toBe(false)
+    await chip.click()
     await panel.getByRole('combobox', { name: 'Search models' }).fill('e2e-thread-step')
     await panel.getByRole('option', { name: /e2e-thread-step/ }).click()
     await expect.poll(async () => (await task())?.model?.id).toBe('e2e-thread-step')
@@ -147,6 +157,12 @@ test('a thread on a fallback shows that step in its model chip, a model picked t
     await chip.click()
     await panel.locator('.model-picker-status').getByRole('button', { name: 'Follow the bot' }).click()
     await expect.poll(async () => Boolean((await task())?.pinned)).toBe(false)
+
+    await expect(panel, 'Follow the bot closes the panel').toHaveCount(0)
+    await chip.click()
+    await seat.click()
+    await panel.getByRole('option').first().click()
+    await expect.poll(async () => (await task())?.runsOn).toBe('devin')
   } finally {
     await page.keyboard.press('Escape').catch(() => {})
     if (botId) {

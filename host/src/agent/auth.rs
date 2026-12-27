@@ -399,6 +399,27 @@ mod tests {
         backends::set_signed_in("workbuddy", None);
     }
 
+    /// The `WorkBuddy` app reads the same file: a sign-in that never came about must not sign it out (#369).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_sign_in_leaves_workbuddys_saved_session_in_place() {
+        crate::agent::init_runtime();
+        if backends::launch_candidates("workbuddy").is_ok_and(|found| !found.is_empty()) {
+            return; // the real app is here: its sign-in would open a browser
+        }
+        let home = dirs::home_dir().unwrap();
+        let base = if cfg!(target_os = "macos") { "Library/Application Support" } else { ".local/share" };
+        let dir = home.join(base).join("CodeBuddyExtension/Data/Public/auth");
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = dir.join("workbuddy-desktop.info");
+        std::fs::write(&live, "session").unwrap();
+        let hub = crate::chat::calls::context::tests::hub();
+        assert!(authenticate(&hub, "workbuddy", "browser").await.is_err(), "WorkBuddy isn't installed");
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(left, ["workbuddy-desktop.info"]);
+        assert_eq!(std::fs::read_to_string(&live).unwrap(), "session");
+    }
+
     #[test]
     fn a_registry_build_reads_the_settings_saved_for_its_agent() {
         assert_eq!(env_slot("antigravity-acp"), env_slot("antigravity"));

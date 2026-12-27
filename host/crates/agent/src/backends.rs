@@ -33,7 +33,7 @@ pub use sign_in::{
     SignInCheck, agent_checks_off, apply_prompt_refusal, clear_prompt_refused, cli_signed_in, end_checks,
     note_prompt_refused, refresh_sign_in, run_cli, run_cli_within, set_signed_in, signed_in,
 };
-pub use workbuddy::{move_saved_session_aside, session_proves_sign_in};
+pub use workbuddy::{SetAside, Settled, move_saved_session_aside, session_proves_sign_in};
 
 /// Variables a harness's process gets, whatever login it runs on.
 pub fn apply_process_env(id: &str, env: &mut Vec<(String, String)>) {

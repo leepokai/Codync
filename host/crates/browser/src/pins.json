@@ -1,0 +1,71 @@
+{
+  "agentBrowser": "0.45.1",
+  "chrome": "159.0.8154.112",
+  "platforms": {
+    "macos-aarch64": {
+      "agentBrowser": {
+        "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-darwin-arm64",
+        "size": 22435504,
+        "sha256": "2d066f18d715ef7e89eb5bd4026cd2a266e9532c9e1dcd07fe018bdf87183fc7"
+      },
+      "chrome": {
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/mac-arm64/chrome-mac-arm64.zip",
+        "size": 201509367,
+        "sha256": "5e17989f49537c43cc79c976d395f59fdae24d3e5c819922fd7ead662d9ad743"
+      },
+      "executable": "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+    },
+    "macos-x86_64": {
+      "agentBrowser": {
+        "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-darwin-x64",
+        "size": 24859704,
+        "sha256": "8bedfd15ffc822f171ea835272d2afb0524489ecbf1204ea4d52d8c8dcf17e7b"
+      },
+      "chrome": {
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/mac-x64/chrome-mac-x64.zip",
+        "size": 213195981,
+        "sha256": "01d22a50096e9d46979845ec0b71ae54c2bc13334a474575ef7c7bd3f6c3a2dd"
+      },
+      "executable": "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+    },
+    "linux-aarch64": {
+      "agentBrowser": {
+        "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-linux-musl-arm64",
+        "size": 22382408,
+        "sha256": "e3557e14509dcdb6cbdc18d8c740a1dd95470e185d54ee555aea28c2164d8c5d"
+      },
+      "chrome": {
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux-arm64/chrome-linux-arm64.zip",
+        "size": 207265436,
+        "sha256": "e843c235a8544e90d5db31d8113d49b3cffc40e57e3701280791a455c2994b5d"
+      },
+      "executable": "chrome-linux-arm64/chrome"
+    },
+    "linux-x86_64": {
+      "agentBrowser": {
+        "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-linux-musl-x64",
+        "size": 25722712,
+        "sha256": "34c35e3092926ac095dc36a1772980463a1d10012d2a93699bc253869b013a55"
+      },
+      "chrome": {
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chrome-linux64.zip",
+        "size": 209036698,
+        "sha256": "6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb"
+      },
+      "executable": "chrome-linux64/chrome"
+    },
+    "windows-x86_64": {
+      "agentBrowser": {
+        "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-win32-x64.exe",
+        "size": 25354752,
+        "sha256": "a90d64f8b010b0fcba570b4835ccbf8e5b6ca3b0ac9bc325ecb03fa96b19fa29"
+      },
+      "chrome": {
+        "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/win64/chrome-win64.zip",
+        "size": 218390088,
+        "sha256": "15213afbf51b58d415731ad42d53fac7e2151b534c4325c2b14c5899e9ca9f31"
+      },
+      "executable": "chrome-win64/chrome.exe"
+    }
+  }
+}

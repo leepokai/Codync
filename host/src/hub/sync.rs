@@ -104,7 +104,17 @@ impl Hub {
         v["activity"] = rt.activity.clone().into();
         v["startedAt"] = rt.started_at.into();
         v["workingChat"] = rt.lane.as_ref().map(|l| l.chat.clone()).into();
-        v["fastModeSupport"] = rt.fast_mode.as_str().into();
+        // Native Codex lists Speed on the model. Until the first session, don't also offer
+        // the provisional session-wide Fast switch that other adapters can announce later.
+        v["fastModeSupport"] = if cfg.backend == "codex"
+            && cfg.command.is_none()
+            && rt.fast_mode == codync_agent::config::FastModeSupport::Unknown
+        {
+            "unsupported"
+        } else {
+            rt.fast_mode.as_str()
+        }
+        .into();
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
             v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, rt.agent(cfg)));
@@ -172,6 +182,19 @@ mod tests {
     use crate::remote::identity::Identity;
     use crate::store::{EntryKind, Lane, Store};
     use serde_json::json;
+
+    #[test]
+    fn native_codex_does_not_offer_a_second_fast_switch_before_its_first_session() {
+        let dir = std::env::temp_dir().join(format!("codync-speed-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("t.db")).unwrap();
+        let bot = json!({"id":"c","name":"c","backend":"codex","cwd":"/tmp"});
+        store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
+        let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
+        assert_eq!(hub.bot_value_for_test("c")["fastModeSupport"], "unsupported");
+        drop(hub);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_bot_offers_compaction_sizes_once_its_agent_tells_the_window() {

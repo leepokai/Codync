@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+
 export interface TunnelHealth {
   computerId?: string
 }
@@ -7,8 +9,6 @@ export interface TunnelHealth {
  * link twice (ssh opens the channel, then asks), so a jump host makes even a working tunnel take seconds (#1538).
  */
 const LIMITS = { tunnelMs: 60_000, questionMs: 10_000, pauseMs: 250 }
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** `/health` at `baseURL`; null when nothing answers in time, or once `ended`. */
 async function ask(baseURL: string, ended: () => boolean, limits: typeof LIMITS): Promise<TunnelHealth | null> {

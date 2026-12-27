@@ -245,8 +245,8 @@ class SSHComputers {
     const idle = stop({ kind: 'idle' })
     const show = attemptStatus(token, (status: SSHStatus) => this.setStatus(id, status), () => this.track({ event: 'ssh_step_after_disconnect' }))
     const unreachable = (message: SSHMessage): Outcome => ({ kind: 'retry', message, problem: 'unreachable' })
-    const unusable = missingTools() ?? validate(profile)
-    if (unusable) return stop({ kind: 'failed', message: sshMessage(unusable) })
+    const problem = missingTools() ?? validate(profile)
+    if (problem) return stop({ kind: 'failed', message: sshMessage(problem) })
     show({ kind: 'connecting', step: 'Reading SSH settings…' })
     const config = await run(SSH, resolveArguments(profile))
     if (token.cancelled) return idle
@@ -314,7 +314,7 @@ class SSHComputers {
     if (!info.running) return { kind: 'retry', message: sshMessage('codync-host is installed on {name} but not running. Run `codync-host install` there.', { name: info.name }), problem: 'host_missing' }
 
     // Tunnel: a free loopback port each attempt; a port taken in between just makes ssh exit (ExitOnForwardFailure).
-    let problem: SSHProblem = 'unreachable'
+    let tunnelProblem: SSHProblem = 'unreachable'
     let tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host })
     for (let attempt = 0; attempt < 3; attempt++) {
       const port = await freeLocalPort()
@@ -333,7 +333,7 @@ class SSHComputers {
       if (!health) {
         if (alive()) {
           child.kill()
-          problem = 'tunnel_silent'
+          tunnelProblem = 'tunnel_silent'
         } else tunnelFailure = sshMessage("Couldn't open the tunnel to {name}.", { name: profile.host }, await tail.lastLine())
         continue
       }
@@ -368,7 +368,7 @@ class SSHComputers {
       return { kind: 'attached' }
     }
     if (authRefused(tunnelFailure.detail ?? '')) return stop({ kind: 'failed', message: signInRefused(profile) })
-    return { kind: 'retry', message: tunnelFailure, problem }
+    return { kind: 'retry', message: tunnelFailure, problem: tunnelProblem }
   }
 
   private async recordedKeys(name: string, certAuthorities = true) {

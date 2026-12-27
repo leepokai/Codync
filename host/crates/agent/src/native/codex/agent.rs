@@ -284,6 +284,7 @@ mod tests {
             (None, "null"),
             (Some("priority"), r#""priority""#),
             (None, r#""priority""#),
+            (Some("removed-tier"), "null"),
             (Some("default"), r#""default""#),
         ] {
             if let Some(value) = pick {

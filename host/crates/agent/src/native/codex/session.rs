@@ -482,10 +482,9 @@ impl Session {
             config::MODEL => self.set_model(text).await?,
             config::SPEED => {
                 let mut config = self.config.lock().await;
-                if !config.takes_speed(text) {
-                    return Err(RpcError::new(INVALID_PARAMS, format!("the model takes no speed {text}")));
-                }
-                config.speed = Some(text.to_owned());
+                // Saved model settings are replayed on login changes. A tier that disappeared
+                // must not prevent the session from opening or enable a different paid tier.
+                config.speed = config.takes_speed(text).then(|| text.to_owned());
             }
             config::EFFORT => {
                 if !self.config.lock().await.takes_effort(text) {

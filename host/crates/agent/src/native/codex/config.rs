@@ -115,6 +115,7 @@ pub struct Config {
     pub model: String,
     pub effort: Option<String>,
     pub speed: Option<String>,
+    inherited_speed: Option<String>,
     /// `None`: the thread is in the [`CUSTOM`] mode it opened in.
     pub mode: Option<Preset>,
     /// The sandbox policy the thread opened with.
@@ -131,6 +132,7 @@ impl Config {
             models,
             model: opened["model"].as_str().unwrap_or_default().to_owned(),
             speed: None,
+            inherited_speed: opened["serviceTier"].as_str().map(str::to_owned),
             effort: opened["reasoningEffort"].as_str().map(str::to_owned),
             mode: Preset::of(opened),
             opened_sandbox: opened["sandbox"].clone(),
@@ -258,8 +260,10 @@ impl Config {
             let selected = self
                 .speed
                 .as_deref()
-                .or(default)
-                .filter(|id| speeds.iter().any(|c| c["value"] == *id))
+                .into_iter()
+                .chain(self.inherited_speed.as_deref())
+                .chain(default)
+                .find(|id| speeds.iter().any(|c| c["value"] == *id))
                 .unwrap_or("default");
             options.push(json!({"id": SPEED, "name":"Speed", "category":"model_config", "type":"select",
                 "currentValue":selected, "options":speeds}));
@@ -282,6 +286,16 @@ mod tests {
             "defaultReasoningEffort": "medium", "supportedReasoningEfforts": [
                 {"reasoningEffort": "low", "description": ""}, {"reasoningEffort": "medium", "description": ""},
                 {"reasoningEffort": "high", "description": ""}]})]
+    }
+
+    #[test]
+    fn speed_shows_the_thread_tier_without_overriding_it() {
+        let mut list = models();
+        list[0]["serviceTiers"] = json!([{"id":"priority","name":"Fast"}]);
+        list[0]["defaultServiceTier"] = json!("default");
+        let config = Config::new(&json!({"model":"sol","serviceTier":"priority"}), list);
+        assert_eq!(config.options().last().unwrap()["currentValue"], "priority");
+        assert!(config.speed.is_none());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { attach, e2eModule } from './sandbox.ts'
+import { attach, e2eModule, shoot } from './sandbox.ts'
 
 const fixture = e2eModule('agent-models-fixture.tsx')
 
@@ -115,7 +115,7 @@ test('main and fallback model dropdowns refresh with the selected loginProfile a
     const speed = panel.locator('.model-picker-setting').filter({ hasText: 'Speed' })
     await expect(speed).toContainText('Standard')
     await expect(panel.locator('.model-picker-speed')).toHaveCount(0)
-    if (process.env.SPEED_SCREENSHOT) await panel.screenshot({ path: process.env.SPEED_SCREENSHOT })
+    if (process.env.SPEED_SCREENSHOT) await shoot(panel, process.env.SPEED_SCREENSHOT)
     await speed.click()
     await page.getByText('Fast', { exact: true }).last().click()
     await expect.poll(savedOptions).toEqual({ codex_service_tier: 'priority' })

@@ -157,7 +157,7 @@ The desktop and phone pickers head each provider's models with its name, after D
 
 ## Fast mode
 
-Codex Speed lists Standard and the model’s `serviceTiers` from `model/list`. Its `modelOptions.codex_service_tier` goes to `turn/start` as `serviceTierForTurn`. No choice inherits the thread setting. Cursor’s `fast` variant also lives in `modelOptions`.
+Codex Speed lists Standard and the model’s `serviceTiers` from `model/list`. Its `modelOptions.codex_service_tier` goes to `turn/start` as `serviceTierForTurn`. If unset or unavailable on this login, Speed inherits the thread setting. Cursor’s `fast` variant also lives in `modelOptions`.
 
 Claude’s `fast` and ACP’s `fast-mode` (boolean or on/off) use the session switch. `agentModels.fastMode` reflects the probe’s default model.
 

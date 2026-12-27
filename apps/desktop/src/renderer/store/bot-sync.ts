@@ -23,8 +23,8 @@ const MISMATCH_RECHECK = 30_000
 /** The mismatch recheck while an update asked from here runs, so the notice leaves soon after. */
 const UPDATE_RECHECK = 5_000
 /** Raise when the app starts to need a field the rows it cached may lack (4: the work rows' `origin` and `dot`;
- *  5: a plan's `hold`, whose `sandbox` older apps left out of their copy). */
-const MIRROR_FORMAT = 5
+ *  5: a plan's `hold`, whose `sandbox` older apps left out of their copy; 6: a group's `remoteMembers`). */
+const MIRROR_FORMAT = 6
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const same = (a: Connection, b: Connection) => a.kind === b.kind && JSON.stringify(a) === JSON.stringify(b)
@@ -248,6 +248,9 @@ export class BotSync extends BotMirror {
               if (catchUpLeft > 0) return
               this.fellBehindWatch.endCatchUp()
               this.finishRefetch()
+              // More may have been said in another computer's group than its catch-up holds.
+              for (const bot of this.bots.values()) if (bot.ownedBy) this.toRead.add(bot.id)
+              this.changed()
             },
             (error) => (error ? reject(error) : resolve()),
           )
@@ -620,14 +623,19 @@ export class BotSync extends BotMirror {
     this.entries = keptEntries(this.entries, (e) => e.id.startsWith('local-') || kept.has(e.id))
   }
 
-  /** Reads the newest messages of the group `botId`, which another computer has: this app keeps none of them, so it asks
-   * after a start and once that one is back. */
+  /** Whether the newest messages of the group `botId`, which another computer has, are to be read now (`readGroup`). */
+  needsRead(botId: string): boolean {
+    return !!this.live && this.toRead.has(botId) && this.bots.get(botId)?.ownedBy?.reach === 'here'
+  }
+
+  /** Reads them: this app keeps none, so it asks after each catch-up and once that computer is back. One that failed waits
+   * for the next of those. */
   async readGroup(botId: string) {
-    if (!this.live || !this.toRead.has(botId) || this.bots.get(botId)?.ownedBy?.reach !== 'here') return
-    this.toRead.delete(botId)
+    if (!this.live || !this.needsRead(botId)) return
     const asked = this.rev
     try {
       const page = await this.live.history(botId, Number.MAX_SAFE_INTEGER, 100)
+      this.toRead.delete(botId)
       // Taken in while it was asked, or not there yet.
       const kept = (this.entries.get(botId) ?? []).filter((e) => e.rev > asked || e.id.startsWith('local-') || isUndelivered(e))
       this.entries.set(botId, kept)
@@ -636,7 +644,6 @@ export class BotSync extends BotMirror {
       for (const e of page) this.upsert(e)
       this.changed()
     } catch (error) {
-      this.toRead.add(botId)
       console.warn('group history failed', error)
     }
   }

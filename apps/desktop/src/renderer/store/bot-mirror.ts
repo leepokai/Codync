@@ -682,7 +682,6 @@ export class BotMirror extends Observable {
       this.rev = cache.rev
       // A copy cached by an older app lacks the fields added since.
       this.bots = new Map(cache.bots.map((b) => [b.id, normalizeBot(b)]))
-      for (const bot of this.bots.values()) if (bot.ownedBy) this.toRead.add(bot.id)
       const grouped = new Map<string, Entry[]>()
       for (const e of cache.entries) grouped.set(e.botId, [...(grouped.get(e.botId) ?? []), e])
       this.entries = grouped

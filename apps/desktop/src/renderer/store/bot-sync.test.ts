@@ -276,6 +276,13 @@ for (const [cause, hello] of [['other_host', { hostId: 'h2', rev: 9 }], ['host_r
   })
 }
 
+test("another computer's group is read again after every catch-up: more may have been said there than it brings", async (t) => {
+  const { store, feed } = await restreaming(t)
+  await feed({ type: 'hello', hostId: 'h1', rev: 5, catchUp: 1 }, { type: 'bot', bot: { id: 'g', kind: 'group', rev: 6, ownedBy: { computer: 'laptop', reach: 'here', group: 'g1' } } })
+  assert.equal(store.needsRead('g'), true)
+  assert.equal(store.needsRead('b1'), false, 'only a group that another computer has')
+})
+
 test('a closed stream hands over nothing more, and one that ends on an event that fails still says it ended', async () => {
   let data: (line: string) => void = () => {}
   let end = () => {}

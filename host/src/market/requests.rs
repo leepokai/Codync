@@ -194,7 +194,7 @@ pub fn connector_removed(hub: &Hub, id: &str, registry: Option<&str>) -> Result<
         // A request to install one names no connector until it is done, only the registry's.
         let its = match request["connectorId"].as_str() {
             Some(connector) => connector == id,
-            None => registry.is_some() && request["registryName"].as_str() == registry,
+            None => registry.is_some_and(|name| request["registryName"] == name),
         };
         if its {
             close(hub, &card, RequestStatus::Cancelled, "connector_removed")?;
@@ -494,13 +494,10 @@ pub(super) mod tests {
             Ok(())
         })
         .unwrap();
-        let post = |request: Value| {
-            let data = json!({"text":"Connect","connectionRequest":request});
-            hub.add_entry(&Lane::main("bot"), EntryKind::Notice, 0, &data).unwrap().id
-        };
         let request = |kind: RequestKind, connector: Option<&str>, registry: Option<&str>| {
-            post(json!({"kind":kind,"status":RequestStatus::Pending,"title":"Fixture","botId":"bot",
-                "connectorId":connector,"registryName":registry}))
+            let data = json!({"text":"Connect","connectionRequest":{"kind":kind,"status":RequestStatus::Pending,
+                "title":"Fixture","botId":"bot","connectorId":connector,"registryName":registry}});
+            hub.add_entry(&Lane::main("bot"), EntryKind::Notice, 0, &data).unwrap().id
         };
         let its = [
             request(RequestKind::Connection, Some("fixture"), Some("io.example/fixture")),

@@ -90,6 +90,13 @@ async fn each_client_has_its_own_numbers_and_sessions() {
     assert_eq!((&answer["sessionId"], &answer["result"]["on"]), (&json!(page), &json!(page)));
     let stolen = ask(&mut b, on_page).await;
     assert_eq!(stolen["error"]["message"], "Session with given id not found.", "another client's page");
+    // Asked of the browser, Chrome would attach the client to every tab, the other clients' too.
+    for method in ["Target.setAutoAttach", "Target.autoAttachRelated"] {
+        let all = ask(&mut b, json!({"id": 4, "method": method, "params": {"autoAttach": true}})).await;
+        assert!(all["error"]["message"].is_string(), "{method} on the browser: {all}");
+    }
+    let own = json!({"id": 5, "method": "Target.setAutoAttach", "sessionId": page, "params": {"autoAttach": true}});
+    assert!(ask(&mut a, own).await["result"].is_object(), "a page's own frames and workers");
 }
 
 #[tokio::test]

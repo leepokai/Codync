@@ -317,6 +317,10 @@ impl Switchboard {
             let mut state = self.state();
             let Client { root, path, .. } = state.clients.get(&client)?;
             let to = session.unwrap_or(root).to_owned();
+            // Asked of the browser, Chrome would attach this client to every tab, the other clients' too.
+            if to == *root && matches!(method, "Target.setAutoAttach" | "Target.autoAttachRelated") {
+                return refuse(&format!("'{method}' wasn't found"));
+            }
             // Another client's tab doesn't exist for this one.
             if let (
                 "Target.attachToTarget" | "Target.closeTarget" | "Target.activateTarget" | "Target.getTargetInfo",

@@ -254,7 +254,7 @@ export class IslandModel extends Observable {
     clearTimeout(this.noticeTimer)
     this.notice = notice
     const bot = this.noticeBot
-    // Through 2.66.0 the card showed the chat's newest message there, the bot's older one or the user's own (#588).
+    // Through 2.66.1 the card showed the chat's newest message there, the bot's older one or the user's own (#588).
     if (notice.kind === 'finished' && bot && noticeReply(notice, bot) === null) window.codync.island.track({ event: 'island_old_reply_left_out' })
     if (notice.kind === 'finished') this.noticeTimer = setTimeout(() => this.update(() => (this.notice = null)), FINISHED_MS)
   }

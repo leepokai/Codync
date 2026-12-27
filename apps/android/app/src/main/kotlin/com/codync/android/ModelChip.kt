@@ -74,14 +74,14 @@ import java.io.IOException
             ModelPanel(state, store, backend = pick.login.backend, loginProfile = pick.login.loginProfile, model = pick.model.id,
                 options = pick.model.options, choose = { model, options -> pick = pick.copy(model = ThreadSetup.Model.of(model, options)); failed = null },
                 fast = draft.fastMode ?: false, setFast = { on -> draft = draft.copy(fastMode = on) }, bot = bot,
-                seats = readySeats(state, pick.login), pickSeat = { pick = pick.picked(it); failed = null }, notes = notes,
+                seats = readySeats(state, pick.login), pickModel = { login, model -> pick = ThreadPick(login, model); failed = null }, notes = notes,
                 mode = if (draft.mode == bot.mode) bot.runningMode ?: draft.mode else draft.mode, setMode = { mode -> draft = draft.copy(mode = mode) },
                 compaction = compactionControl(draft, bot, backendName(state, bot.backend)) { draft = it },
                 status = { ChatFallbackStatus(bot, state, store) { open = false } }, seatNote = seatNotes(bot),
                 locked = if (step == null) null else LOCKED_SETTINGS, botId = bot.id)
         } else ModelPanel(state, store, backend = draft.backend, loginProfile = draft.loginProfile, model = draft.model, options = draft.modelOptions,
             choose = { model, options -> draft = draft.copy(model = model, modelOptions = options) }, fast = draft.fastMode ?: false,
-            setFast = { draft = draft.copy(fastMode = it) }, bot = bot, seats = readySeats(state, draft.login), pickSeat = { draft = draft.withAgent(it) },
+            setFast = { draft = draft.copy(fastMode = it) }, bot = bot, seats = readySeats(state, draft.login), pickModel = { login, model -> draft = draft.withAgent(login).copy(model = model.id, modelOptions = model.options) },
             notes = notes, mode = draft.mode, setMode = { draft = draft.copy(mode = it) },
             compaction = compactionControl(draft, bot, backendName(state, bot.backend)) { draft = it }, seatNote = seatNotes(bot),
             botId = bot.id)

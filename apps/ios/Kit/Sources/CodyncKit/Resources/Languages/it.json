@@ -200,6 +200,7 @@
   "Cancel request": "Annulla richiesta",
   "Cannot read this image.": "Impossibile leggere questa immagine.",
   "Changes are made on a computer: in Codync's settings there, or with codync-host network.": "Le modifiche si fanno su un computer: lì nelle impostazioni di Codync, oppure con codync-host network.",
+  "Pick a model to switch to {name}.": "Scegli un modello per passare a {name}.",
   "Changing the model starts a new agent session. Chat history is kept.": "Cambiare il modello avvia una nuova sessione dell'agente. La cronologia della chat viene conservata.",
   "Character": "Personaggio",
   "Chat": "Chat",
@@ -4413,5 +4414,7 @@
   "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd ti offre 5 $ di utilizzo per iniziare e altri 25 $ quando aggiungi un metodo di pagamento. Una macchina va in sospensione quando i tuoi bot sono inattivi e si riattiva quando scrivi.",
   "A summary still left about {left} tokens in this conversation, too close to the {chosen} set in “Summarize long chats”. From the next message on, it is summarized at {raised} instead.": "Un riassunto ha lasciato ancora circa {left} token in questa conversazione, troppo vicino ai {chosen} impostati in “Riassunto delle chat lunghe”. Dal prossimo messaggio verrà riassunta a {raised}.",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "Questa conversazione si è riempita di nuovo subito dopo ogni riassunto: i {chosen} impostati in “Riassunto delle chat lunghe” sono troppo pochi. D’ora in poi viene riassunta a {raised}. Invia un messaggio per continuare.",
-  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Questa conversazione si è riempita di nuovo subito dopo ogni riassunto: i {chosen} impostati in “Riassunto delle chat lunghe” sono troppo pochi. Scegli una dimensione maggiore o Auto."
+  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Questa conversazione si è riempita di nuovo subito dopo ogni riassunto: i {chosen} impostati in “Riassunto delle chat lunghe” sono troppo pochi. Scegli una dimensione maggiore o Auto.",
+  "Pair with {name}?": "Associare {name}?",
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Un link o un codice aperto fuori dall’app chiede di associare questo telefono a questo computer ({address}). Associalo solo se proviene dal tuo computer."
 }

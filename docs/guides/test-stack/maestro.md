@@ -35,7 +35,7 @@ Finish Playwright and its cleanup before Maestro on the same host, including rer
 
 A flow past the welcome screen (`agent-logos.yaml`) needs the phone signed in with `npm run phone-account` and keeps the app's state. `welcome.yaml` (`smoke`) clears it. That signs the Android app out, but the iPhone's sign-in stays in the simulator's Keychain (iOS keeps an app's Keychain across the reinstall a clear is), so `tools/maestro-run.mjs` empties the simulator's Keychain (`xcrun simctl keychain <device> reset`) before the flows that clear the app; a bare `maestro test` of them on a signed-in simulator needs that first.
 
-`sign-in-cancel.yaml` (`sign-in`) clears it the same way and needs the phone online, since it opens Google's page and leaves it. `signed-out-pairing.yaml` needs a sandbox in no account and the phone signed out, and asks the host for a fresh pairing link itself (`signed-out-pairing.js`, `HOST_PORT` and `HOST_TOKEN`) right before typing it, so every try has a fresh one (a link's code lasts ten minutes).
+`sign-in-cancel.yaml` (`sign-in`) clears it the same way and needs the phone online, since it opens Google's page and leaves it. `signed-out-pairing.yaml` needs a sandbox in no account and the phone signed out, and asks the host for a fresh pairing link itself (`signed-out-pairing.js`, `HOST_PORT` and `HOST_TOKEN`) right before typing it, so every try has a fresh one (a link's code lasts ten minutes). `pairing-link.yaml` runs after it, on the phone it paired: it opens such a link from outside the app and answers the question.
 
 Run a flow past the welcome screen in a Maestro run of its own, after the sign-in. Signed in isn't past first-run setup: `agent-logos.yaml` skips the choice page when it's there.
 

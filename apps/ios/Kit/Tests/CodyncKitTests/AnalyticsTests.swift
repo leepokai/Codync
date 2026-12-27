@@ -67,6 +67,7 @@ import Testing
         encoder.outputFormatting = .sortedKeys
         return String(decoding: try encoder.encode(event.properties), as: UTF8.self)
     }
+    #expect(try json(.pairingLinkAnswered(.cancel)) == #"{"answer":"cancel"}"#)
     // Booleans and counts go out as JSON booleans and numbers, not strings.
     #expect(try json(.appOpened(notifications: .notAsked, widgets: 2)) == #"{"notifications":"not_asked","widgets":2}"#)
     #expect(try json(.appOpened()) == "{}")
@@ -113,6 +114,8 @@ import Testing
     #expect(AnalyticsEvent.detailsPageOutOfView.name == "details_page_out_of_view")
     #expect(try json(.chatScrollUndone) == "{}")
     #expect(AnalyticsEvent.chatScrollUndone.name == "chat_scroll_undone")
+    #expect(try json(.agentBrowsed(.left)) == #"{"outcome":"left"}"#)
+    #expect(AnalyticsEvent.agentBrowsed(.left).name == "agent_browsed")
     #expect(AnalyticsEvent.imagePreviewAction(.zoom, from: .viewer).name == "image_preview_action")
     #expect(try json(.connectorDetailOpened(.chat, state: .needsRuntime)) == #"{"from":"chat","state":"needs_runtime"}"#)
     #expect(try json(.connectorConnectTapped(.extensions, step: .signIn)) == #"{"from":"extensions","step":"sign_in"}"#)

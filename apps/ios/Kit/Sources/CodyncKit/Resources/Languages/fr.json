@@ -433,6 +433,7 @@
   "Manage computers": "Gérer les ordinateurs",
   "Model": "Modèle",
   "This agent doesn't advertise a model list. Leave Default or enter a model ID.": "Cet agent ne fournit pas de liste de modèles. Gardez Par défaut ou saisissez un identifiant de modèle.",
+  "Pick a model to switch to {name}.": "Choisissez un modèle pour passer à {name}.",
   "Changing the model starts a new agent session. Chat history is kept.": "Changer de modèle démarre une nouvelle session de l’agent. L’historique est conservé.",
   "Loading available models": "Chargement des modèles disponibles",
   "Notes": "Notes",
@@ -4413,5 +4414,7 @@
   "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd vous offre 5 $ d'utilisation pour commencer, puis 25 $ de plus dès que vous ajoutez un moyen de paiement. Une machine se met en veille quand vos bots sont inactifs et se réveille quand vous écrivez.",
   "A summary still left about {left} tokens in this conversation, too close to the {chosen} set in “Summarize long chats”. From the next message on, it is summarized at {raised} instead.": "Un résumé a encore laissé environ {left} jetons dans cette conversation, trop près des {chosen} définis dans « Résumer les longues discussions ». À partir du prochain message, elle sera résumée à {raised}.",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "Cette conversation s’est remplie de nouveau juste après chaque résumé : les {chosen} définis dans « Résumer les longues discussions » ne lui suffisent pas. Elle est désormais résumée à {raised}. Envoyez un message pour continuer.",
-  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Cette conversation s’est remplie de nouveau juste après chaque résumé : les {chosen} définis dans « Résumer les longues discussions » ne lui suffisent pas. Choisissez une taille plus grande, ou Auto."
+  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Cette conversation s’est remplie de nouveau juste après chaque résumé : les {chosen} définis dans « Résumer les longues discussions » ne lui suffisent pas. Choisissez une taille plus grande, ou Auto.",
+  "Pair with {name}?": "Associer {name} ?",
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Un lien ou un code ouvert hors de l’app demande à associer ce téléphone à cet ordinateur ({address}). N’acceptez que s’il vient de votre propre ordinateur."
 }

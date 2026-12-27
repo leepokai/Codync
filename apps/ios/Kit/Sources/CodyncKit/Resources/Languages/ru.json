@@ -433,6 +433,7 @@
   "Manage computers": "Управление компьютерами",
   "Model": "Модель",
   "This agent doesn't advertise a model list. Leave Default or enter a model ID.": "Этот агент не предоставляет список моделей. Оставьте «По умолчанию» или введите ID модели.",
+  "Pick a model to switch to {name}.": "Выберите модель, чтобы перейти на {name}.",
   "Changing the model starts a new agent session. Chat history is kept.": "Смена модели запускает новый сеанс агента. История чата сохраняется.",
   "Loading available models": "Загружаем доступные модели",
   "Notes": "Заметки",
@@ -4413,5 +4414,7 @@
   "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd даёт $5 на использование для старта и ещё $25, когда вы добавите способ оплаты. Машина засыпает, пока боты бездействуют, и просыпается, когда вы пишете.",
   "A summary still left about {left} tokens in this conversation, too close to the {chosen} set in “Summarize long chats”. From the next message on, it is summarized at {raised} instead.": "После сжатия в этом разговоре осталось около {left} токенов — слишком близко к {chosen}, заданным в «Сжатие длинных чатов». Со следующего сообщения он будет сжиматься при {raised}.",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "Этот разговор снова заполнялся сразу после каждого сжатия: {chosen}, заданных в «Сжатие длинных чатов», для него мало. Теперь он сжимается при {raised}. Отправьте сообщение, чтобы продолжить.",
-  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Этот разговор снова заполнялся сразу после каждого сжатия: {chosen}, заданных в «Сжатие длинных чатов», для него мало. Выберите размер побольше или «Авто»."
+  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Этот разговор снова заполнялся сразу после каждого сжатия: {chosen}, заданных в «Сжатие длинных чатов», для него мало. Выберите размер побольше или «Авто».",
+  "Pair with {name}?": "Подключить {name}?",
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Ссылка или код, открытые вне приложения, просят подключить этот телефон к этому компьютеру ({address}). Подключайте, только если они с вашего компьютера."
 }

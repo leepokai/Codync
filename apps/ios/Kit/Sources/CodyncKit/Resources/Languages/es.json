@@ -433,6 +433,7 @@
   "Manage computers": "Administrar computadoras",
   "Model": "Modelo",
   "This agent doesn't advertise a model list. Leave Default or enter a model ID.": "Este agente no ofrece una lista de modelos. Deja Predeterminado o introduce un ID de modelo.",
+  "Pick a model to switch to {name}.": "Elige un modelo para cambiar a {name}.",
   "Changing the model starts a new agent session. Chat history is kept.": "Cambiar de modelo inicia una nueva sesión del agente. El historial del chat se conserva.",
   "Loading available models": "Cargando modelos disponibles",
   "Notes": "Notas",
@@ -4413,5 +4414,7 @@
   "boxd starts you with $5 of usage, and $25 more once you add a payment method. A machine sleeps while your bots are idle and wakes when you message.": "boxd te da 5 $ de uso para empezar y 25 $ más cuando añades un método de pago. Una máquina duerme mientras tus bots están inactivos y se despierta cuando escribes.",
   "A summary still left about {left} tokens in this conversation, too close to the {chosen} set in “Summarize long chats”. From the next message on, it is summarized at {raised} instead.": "Un resumen aún dejó unos {left} tokens en esta conversación, demasiado cerca de los {chosen} fijados en «Resumir chats largos». A partir del próximo mensaje, se resumirá al llegar a {raised}.",
   "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. It is summarized at {raised} from now on. Send a message to go on.": "Esta conversación volvió a llenarse justo después de cada resumen: los {chosen} fijados en «Resumir chats largos» son muy pocos para ella. Desde ahora se resume al llegar a {raised}. Envía un mensaje para continuar.",
-  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Esta conversación volvió a llenarse justo después de cada resumen: los {chosen} fijados en «Resumir chats largos» son muy pocos para ella. Elige un tamaño mayor o Automático."
+  "This conversation filled up again right after each summary: the {chosen} set in “Summarize long chats” is too small for it. Pick a larger size, or Auto.": "Esta conversación volvió a llenarse justo después de cada resumen: los {chosen} fijados en «Resumir chats largos» son muy pocos para ella. Elige un tamaño mayor o Automático.",
+  "Pair with {name}?": "¿Vincular con {name}?",
+  "A link or code opened outside this app asks to pair this phone with that computer ({address}). Pair only if it comes from your own computer.": "Un enlace o código abierto fuera de la app pide vincular este teléfono con esta computadora ({address}). Vincúlalo solo si viene de tu propia computadora."
 }

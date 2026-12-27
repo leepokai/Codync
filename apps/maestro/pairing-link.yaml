@@ -1,0 +1,65 @@
+# A pairing link opened from outside the app (a page, a message, the Camera app) asks before it pairs: Cancel leaves it
+# there, and only Pair reaches the computer. Runs on a phone signed out and paired with a host in no account, as
+# `signed-out-pairing.yaml` leaves it: that computer asks its user about every phone, so what it was asked shows whether
+# the phone paired.
+#   node tools/maestro-run.mjs --flows pairing-link.yaml
+# One phone at a time: the scripts read and answer whatever the host is asked.
+# maestro-run: alone
+appId: com.pokai.Codync.ios.dev
+tags:
+  - pairing-link
+---
+- runScript: signed-out-pairing.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: ${output.pairingUrl}
+      EXPECT: "Pair with .*"
+- assertVisible: "A link or code opened outside this app asks to pair this phone.*"
+- takeScreenshot: pairing-link
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible: "Pair with .*"
+    timeout: 10000
+- waitForAnimationToEnd
+# Nothing was asked of the computer, neither by the link nor by Cancel.
+- runScript: signed-out-approve.js
+- assertTrue: ${!output.approved}
+# Over an open sheet too.
+- tapOn: "Computers, .*Filter conversations"
+- tapOn: "Manage computers"
+- extendedWaitUntil:
+    visible: "Voice chat"
+    timeout: 20000
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      LINK: ${output.pairingUrl}
+      EXPECT: "Pair with .*"
+- tapOn: "Pair"
+- repeat:
+    while:
+      true: ${!output.approved}
+    times: 30
+    commands:
+      - extendedWaitUntil:
+          notVisible: "Pair with .*"
+          timeout: 10000
+      - runScript: signed-out-approve.js
+- assertTrue: ${output.approved}
+- assertNotVisible: "Something went wrong"

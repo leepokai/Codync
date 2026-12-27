@@ -162,6 +162,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ComputerPaired(val via: PairedVia, val computerId: String) : AnalyticsEvent("computer_paired") {
         override val properties get() = mapOf("via" to via.json, "computer" to JsonPrimitive(Analytics.computerTag(computerId)))
     }
+    /** The question a pairing link opened from outside the app asks first (iOS `pairingLinkAnswered`). */
+    data class PairingLinkAnswered(val answer: PairingLinkAnswer) : AnalyticsEvent("pairing_link_answered") {
+        override val properties get() = mapOf("answer" to answer.json)
+    }
     data object AccessRequested : AnalyticsEvent("access_requested")
     data class AccessRequestFailed(val reason: AccessFailure) : AnalyticsEvent("access_request_failed") {
         override val properties get() = mapOf("reason" to reason.json)
@@ -190,6 +194,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     /** Rate on Google Play, in Settings (iOS `reviewLinkOpened`). */
     data object ReviewLinkOpened : AnalyticsEvent("review_link_opened") {
         override val properties get() = mapOf("source" to JsonPrimitive("settings"))
+    }
+    /** Another agent's or login's models were looked at in a conversation's model panel (#1605: looking alone used to switch). */
+    data class AgentBrowsed(val outcome: AgentBrowse) : AnalyticsEvent("agent_browsed") {
+        override val properties get() = mapOf("outcome" to outcome.json)
     }
     /** The What's new window is on screen after an update (iOS `whatsNewShown`). */
     data object WhatsNewShown : AnalyticsEvent("whats_new_shown")
@@ -465,6 +473,8 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
+/** How looking at another agent's models ended (`agent_browsed`'s `outcome`). */
+internal enum class AgentBrowse(override val wire: String) : CatalogValue { Picked("picked"), Left("left") }
 /** Whose agent `agent_panel_opened` is for: the bot's own, one of its fallbacks, its threads' (or one of theirs), or dreaming's. */
 internal enum class AgentPanelPlace(override val wire: String) : CatalogValue {
     Agent("agent"), Fallback("fallback"), Threads("threads"), ThreadFallback("thread_fallback"), Dreaming("dreaming")
@@ -686,6 +696,8 @@ internal val Throwable.isTimeout: Boolean
     get() = generateSequence(this) { it.cause }.any { it is InterruptedIOException || it is TimeoutCancellationException }
 
 internal enum class PairedVia(override val wire: String) : CatalogValue { Qr("qr"), Link("link"), Account("account") }
+
+internal enum class PairingLinkAnswer(override val wire: String) : CatalogValue { Pair("pair"), Cancel("cancel") }
 
 internal enum class AccessFailure(override val wire: String) : CatalogValue { Denied("denied"), Expired("expired"), Cancelled("cancelled") }
 

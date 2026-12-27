@@ -4440,5 +4440,6 @@
   "Waits for {computer}": "等待 {computer} 上線",
   "Allow it on {computer}": "請在 {computer} 上允許",
   "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "這個群聊保存在 {computer} 上，它現在不在線上。它上線後會再次顯示訊息，你寫的內容也會在那時送出。",
-  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "這個群聊保存在 {computer} 上，它現在沒有共用。請更新那臺電腦上的 Codync，並在兩臺電腦上登入同一個帳號。"
+  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "這個群聊保存在 {computer} 上，它現在沒有共用。請更新那臺電腦上的 Codync，並在兩臺電腦上登入同一個帳號。",
+  "This group is on {computer}: change it there.": "這個群聊在 {computer} 上，請在那裡更改。"
 }

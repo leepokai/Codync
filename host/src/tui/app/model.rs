@@ -58,6 +58,10 @@ pub enum After {
     ThreadKeep,
     CredentialsReset,
     History(String),
+    /// The newest messages of a group another computer has.
+    GroupRead(String),
+    /// The bots of other computers a group can take in.
+    GroupBots,
     Dirs(String),
     WorkspaceSelected(String),
     Pairing,
@@ -392,9 +396,10 @@ impl Entry {
             .flatten()
     }
 
-    /// A message of the user's waiting for its turn: it shows above the composer, not in the chat.
+    /// A message waiting for its turn, the user's or one that waits for the computer that has its group: it shows above
+    /// the composer, not in the chat.
     pub fn queued(&self) -> bool {
-        self.kind == Kind::User && self.data["status"] == "queued"
+        (self.kind == Kind::User && self.data["status"] == "queued") || self.undelivered()
     }
 
     /// Whether no list shows it: a queued message the user took back (`unqueue`), or an option pressed on a choice card

@@ -4440,5 +4440,6 @@
   "Waits for {computer}": "{computer} を待っています",
   "Allow it on {computer}": "{computer} で許可してください",
   "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "このグループは {computer} にあり、現在不在です。戻るとメッセージが再び表示され、書いた内容もそのとき送信されます。",
-  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "このグループは {computer} にあり、現在共有されていません。そちらの Codync をアップデートし、両方で同じアカウントにサインインしてください。"
+  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "このグループは {computer} にあり、現在共有されていません。そちらの Codync をアップデートし、両方で同じアカウントにサインインしてください。",
+  "This group is on {computer}: change it there.": "このグループは {computer} にあります。そちらで変更してください。"
 }

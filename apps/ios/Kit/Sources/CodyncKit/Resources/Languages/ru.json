@@ -4440,5 +4440,6 @@
   "Waits for {computer}": "Ждёт {computer}",
   "Allow it on {computer}": "Разрешите на {computer}",
   "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "Эта группа хранится на {computer}, а он недоступен. Сообщения снова появятся, когда он вернётся, и тогда же уйдёт то, что вы напишете.",
-  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "Эта группа хранится на {computer}, и сейчас он ею не делится. Обновите там Codync и войдите в один аккаунт на обоих."
+  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "Эта группа хранится на {computer}, и сейчас он ею не делится. Обновите там Codync и войдите в один аккаунт на обоих.",
+  "This group is on {computer}: change it there.": "Эта группа на {computer}: измените её там."
 }

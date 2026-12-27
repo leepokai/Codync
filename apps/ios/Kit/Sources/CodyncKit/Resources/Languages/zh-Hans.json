@@ -4440,5 +4440,6 @@
   "Waits for {computer}": "等待 {computer} 上线",
   "Allow it on {computer}": "请在 {computer} 上允许",
   "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "这个群聊保存在 {computer} 上，它现在不在线。它上线后会再次显示消息，你写的内容也会在那时发出。",
-  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "这个群聊保存在 {computer} 上，它现在没有共享。请更新那台电脑上的 Codync，并在两台电脑上登录同一个账号。"
+  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "这个群聊保存在 {computer} 上，它现在没有共享。请更新那台电脑上的 Codync，并在两台电脑上登录同一个账号。",
+  "This group is on {computer}: change it there.": "这个群聊在 {computer} 上，请在那里更改。"
 }

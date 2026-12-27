@@ -4440,5 +4440,6 @@
   "Waits for {computer}": "{computer} 기다리는 중",
   "Allow it on {computer}": "{computer}에서 허용하세요",
   "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "이 그룹은 {computer}에 있으며 지금 자리에 없습니다. 돌아오면 메시지가 다시 보이고, 쓴 내용도 그때 전송됩니다.",
-  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "이 그룹은 {computer}에 있으며 지금은 공유되지 않습니다. 그 컴퓨터의 Codync를 업데이트하고 두 컴퓨터에서 같은 계정으로 로그인하세요."
+  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "이 그룹은 {computer}에 있으며 지금은 공유되지 않습니다. 그 컴퓨터의 Codync를 업데이트하고 두 컴퓨터에서 같은 계정으로 로그인하세요.",
+  "This group is on {computer}: change it there.": "이 그룹은 {computer}에 있습니다. 그곳에서 변경하세요."
 }

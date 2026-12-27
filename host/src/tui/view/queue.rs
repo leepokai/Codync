@@ -22,7 +22,7 @@ pub(super) fn queue_band(buf: &mut Buffer, r: Rect, app: &App, bot: &Bot, bottom
         (true, false) => QueueKeys::Ready,
         (true, true) => QueueKeys::AfterEsc,
     };
-    let rows = queued_rows(&app.queued(&bot.id), keys, app.recalls_queued().then_some("Y edit"));
+    let rows = queued_rows(&app.queued(&bot.id), keys, app.recalls(&bot.id).then_some("Y edit"));
     draw_queued(buf, Rect::new(r.x + 1, r.y, r.width - 2, bottom.saturating_sub(r.y)), &rows, t.text)
 }
 
@@ -70,30 +70,37 @@ pub(super) fn queued_rows(queued: &[&Entry], keys: QueueKeys, edit: Option<&str>
         format!("› {}", if text.is_empty() { files.join("  ") } else { text })
     };
     let mut rows: Vec<(String, String)> = if queued.len() > 3 {
-        let mut rows: Vec<_> = queued[..2].iter().map(|e| (label(e), String::new())).collect();
+        let mut rows: Vec<_> = queued[..2].iter().map(|e| (label(e), e.delivery().unwrap_or_default())).collect();
         let more = fill(&tr("+ {count} more"), &[("count", &(queued.len() - 2).to_string())]);
         rows.push((format!("  {more}"), String::new()));
         rows
     } else {
-        queued.iter().map(|e| (label(e), String::new())).collect()
+        queued.iter().map(|e| (label(e), e.delivery().unwrap_or_default())).collect()
     };
-    // `first`: the band's label leads.
-    let hint = |first: bool, said: &[&str]| {
-        let mut parts: Vec<Cow<str>> = if first { vec![tr("queued")] } else { vec![] };
-        if matches!(keys, QueueKeys::AfterEsc) {
+    // One that waits for another computer says so before the keys; else the band's label leads the first.
+    let hint = |own: &str, first: bool, said: Vec<&str>| {
+        let mut parts: Vec<Cow<str>> = match (own, first) {
+            ("", true) => vec![tr("queued")],
+            ("", false) => vec![],
+            _ => vec![own.to_owned().into()],
+        };
+        if matches!(keys, QueueKeys::AfterEsc) && !said.is_empty() {
             parts.push("esc".into());
         }
-        if !matches!(keys, QueueKeys::Hidden) {
+        if !matches!(keys, QueueKeys::Hidden) && !said.is_empty() {
             parts.push(l10n::keys(&said.join(" · ")).into());
         }
         parts.join(" · ")
     };
+    // What waits for another computer can't go sooner.
+    let sends = queued.first().is_some_and(|e| !e.undelivered()).then_some("S send now");
+    let takes_back = || std::iter::once("D remove").chain(edit);
     match rows.as_mut_slice() {
         [] => {}
-        [only] => only.1 = hint(true, &["S send now", "D remove"].into_iter().chain(edit).collect::<Vec<_>>()),
+        [only] => only.1 = hint(&only.1, true, sends.into_iter().chain(takes_back()).collect()),
         [first, .., last] => {
-            first.1 = hint(true, &["S send now"]);
-            last.1 = hint(false, &["D remove"].into_iter().chain(edit).collect::<Vec<_>>());
+            first.1 = hint(&first.1, true, sends.into_iter().collect());
+            last.1 = hint(&last.1, false, takes_back().collect());
         }
     }
     rows

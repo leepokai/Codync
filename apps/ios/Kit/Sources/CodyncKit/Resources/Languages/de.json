@@ -4440,5 +4440,6 @@
   "Waits for {computer}": "Wartet auf {computer}",
   "Allow it on {computer}": "Erlaube es auf {computer}",
   "{computer} has this group and is away. Its messages show again once it's back, and what you write goes then.": "{computer} hat diese Gruppe und ist nicht erreichbar. Sobald er wieder da ist, erscheinen ihre Nachrichten, und was du schreibst, wird dann gesendet.",
-  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "{computer} hat diese Gruppe und teilt sie gerade nicht. Aktualisiere Codync dort und melde dich auf beiden beim selben Konto an."
+  "{computer} has this group and doesn't share it now. Update Codync there, and sign in to the same account on both.": "{computer} hat diese Gruppe und teilt sie gerade nicht. Aktualisiere Codync dort und melde dich auf beiden beim selben Konto an.",
+  "This group is on {computer}: change it there.": "Diese Gruppe ist auf {computer}: Ändere sie dort."
 }

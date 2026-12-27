@@ -108,10 +108,11 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 
 The same on the desktop, iPhone, Android and in the terminal UI:
 
-- The group editor lists the bots of the user's other computers under each computer's name. One that has to be allowed yet, or whose computer is away, says so on its row.
+- The group editor lists the bots of the user's other computers (`groupBots`) with their computer's name, where the host offers them (`hello.groupsAcross`; until part 9 only one started with `CODYNC_GROUPS_ACROSS=1`). One that has to be allowed yet, or whose computer is away, says so on its row.
 - On a member's computer the group stands in the list as "Launch · on laptop". Its name and members are changed on the owner.
 - While the owner is away the chat shows that instead of the messages, and what waits to be sent, each with Delete.
-- An app that reaches the owner too shows the group once, as the owner has it.
+- An app that reaches the owner too shows the group once, as the owner has it (`ownedBy.group` is its id there).
+- A bot of another computer has the avatar it has there, which its computer tells with its name.
 
 ## Analytics
 
@@ -127,7 +128,7 @@ Each is a pull request of at most 1,500 lines of code that works alone. Nothing 
 4. **Reading** on a member's computer (built), through the owner.
 5. **Writing** from a member's computer (built), with its queue.
 6. **Files and pictures** in such a group, both ways (built).
-7. **Desktop and terminal UI**.
+7. **Desktop and terminal UI** (built).
 8. **iPhone and Android**.
 9. **Turned on**: site, manual, dashboards, the walk on two hosts, and this page moved to `docs/features/`.
 

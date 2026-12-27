@@ -58,14 +58,15 @@ import com.kyant.shapes.Capsule
 
 /**
  * Something to read (an error, an explanation): iOS's alert, centered, with OK. With [actions] it offers them beside
- * Cancel instead (Cancel first in one row when there is one action, else last in a column).
+ * Cancel instead (Cancel first in one row when there is one action, else last in a column). [onCancel] runs on OK or
+ * Cancel, Back or a tap outside, after [onDismiss].
  */
 @Composable fun NoticeDialog(title: String, isPresented: Boolean, onDismiss: () -> Unit, message: String? = null,
-    actions: () -> List<DialogAction> = { emptyList() }) =
-    DialogStage(title, isPresented, onDismiss, onCancel = null, Alignment.Center, cardWidth = 320.dp) {
+    onCancel: (() -> Unit)? = null, actions: () -> List<DialogAction> = { emptyList() }) =
+    DialogStage(title, isPresented, onDismiss, onCancel, Alignment.Center, cardWidth = 320.dp) {
         DialogText(title, message)
         val shown = actions()
-        val dismissButton = DialogAction(if (shown.isEmpty()) "OK" else "Cancel") {}
+        val dismissButton = DialogAction(if (shown.isEmpty()) "OK" else "Cancel") { onCancel?.invoke() }
         val run = { action: DialogAction -> if (isPresented) { onDismiss(); action.action() } }
         if (shown.size == 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s12)) {

@@ -42,6 +42,8 @@ public final class AccountStore {
     public var lastError: String?
     /// While pairing: the code the computer shows if it asks whether to let this phone in.
     public internal(set) var pairingCheck: String?
+    /// A pairing link opened from outside the app, waiting for the user's answer.
+    public internal(set) var pairingLink: Pairing?
     public var selection: BotReference? {
         didSet {
             guard !retired else { return }

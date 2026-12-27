@@ -56,6 +56,8 @@ data class AccountContext(
     val pairing: Boolean = false,
     /** While pairing, the code the computer shows if it asks whether to let this phone in. */
     val pairingCheck: String? = null,
+    /** A pairing link opened from outside the app, waiting for the user's answer ([askToPair]). */
+    val pairingLink: PairingLink? = null,
     /** The last pairing failed because the phone couldn't reach the computer (not a refusal): the network hint helps. */
     val pairingUnreachable: Boolean = false,
     /** Chose to go on without signing in; signing in or starting over ends it (iOS `withoutAccount`). */

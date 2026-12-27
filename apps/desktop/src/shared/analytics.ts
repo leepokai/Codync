@@ -62,8 +62,9 @@ export type TerminalKind = 'setup' | 'shell'
 /** How a paste into a terminal ended: typed into it, nothing on the clipboard, not taken by the computer, or its key pressed and no
  * paste came (#1634: Ctrl+V went to the program as a control character). */
 export type TerminalPasteOutcome = 'done' | 'empty' | 'failed' | 'ignored'
-/** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
-export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
+/** Why an SSH computer isn't connected: it doesn't answer, ssh kept running but nothing came through its tunnel in time (#1538), a
+ * computer that had codync-host no longer runs it, or it never had it. */
+export type SSHProblem = 'unreachable' | 'tunnel_silent' | 'host_missing' | 'not_installed'
 /** Why a sign-in names no post-quantum key exchange: this computer's ssh has none, or didn't say which it has. */
 export type SSHKexGap = 'unsupported' | 'unanswered'
 /** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */

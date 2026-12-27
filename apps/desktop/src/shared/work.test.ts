@@ -88,9 +88,10 @@ test('the capsule shows only while a task is live or waiting', () => {
   assert.equal(capsuleLabel([task('a', 'done'), task('b', 'failed'), task('c', 'stopped')], same), null)
 })
 
-test('one working task and nothing waiting reads as what it does, with its time and Stop', () => {
-  const one = task('a', 'working', { activity: 'Running the tests', startedAt: 2000 })
-  assert.deepEqual(capsuleLabel([one, task('z', 'done')], same), { mark: 'working', text: 'Running the tests', since: 2000, stops: one })
+test('one working task and nothing waiting reads as what it does, since when, and Stop', () => {
+  const one = task('a', 'working', { activity: 'Running the tests', startedAt: 2000, activeSince: 7000 })
+  assert.deepEqual(capsuleLabel([one, task('z', 'done')], same), { mark: 'working', text: 'Running the tests', since: 7000, stops: one })
+  assert.equal(capsuleLabel([task('a', 'working', { startedAt: 2000 })], same)!.since, null, "no time while nothing runs, never the task's whole time")
   assert.equal(capsuleLabel([task('a')], same)!.text, 'Title a', 'its title until it says what it does')
   const hant = (text: string) => (text === 'Thinking…' ? '思考中…' : `[${text}]`)
   assert.equal(capsuleLabel([task('a', 'working', { activity: 'Thinking…' })], hant)!.text, '思考中…', "a step the host names reads in the app's language")

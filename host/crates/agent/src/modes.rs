@@ -263,6 +263,16 @@ pub fn reaches_running_turn(backend: &str) -> bool {
     TAKE_MODE_MID_TURN.contains(&backend)
 }
 
+/// The option to set again, to the value it has, for a session that already ran to work in the mode it was switched to:
+/// its id and value, from the `answer` to the switch. Cline builds a session with its mode at the first prompt and
+/// answers later switches without using them (cline#13040); its provider, picked again, has the next prompt build the
+/// session anew with all that was said.
+pub fn rebuilds_session<'a>(backend: &str, answer: &'a Value) -> Option<(&'static str, &'a str)> {
+    let options = answer["configOptions"].as_array().filter(|_| backend == "cline")?;
+    let provider = options.iter().find(|o| o["id"] == "provider")?;
+    Some(("provider", provider["currentValue"].as_str()?))
+}
+
 /// What a session in `modes` (none: the agent lists none) does for a bot that wants `wanted`: the agent's own id, or
 /// [`AUTO`] for its Auto mode under any id; `None`, [`ASK`] and [`APPROVE`] for the mode the session opened in. Any
 /// other agent's id runs in this agent's stand-in for it; on an agent without modes, only one that asks nothing

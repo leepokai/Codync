@@ -123,6 +123,24 @@ async fn an_agent_nobody_checked_isnt_asked_to_switch_until_the_next_turn() {
     assert!(host.requests(&bot, "session/set_mode").iter().all(|r| r["inTurn"] == false));
 }
 
+/// Cline answers a switch and goes on as its session began, the next turns too.
+#[tokio::test]
+async fn an_agent_that_fixes_the_mode_at_the_first_turn_works_in_the_picked_one_next() {
+    if python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = picked_mid_turn_of("cline", &host, "builds", "WORK").await;
+    shows(&host, &bot, "default", true).await;
+    host.call("applyModeNow", json!({"botId": bot})).await;
+    assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits"]);
+    host.call("updateBot", json!({"id": bot, "mode": "default"})).await;
+    host.reply(&bot, "next").await;
+    assert_eq!(replies(&host, &bot).await, ["finished in acceptEdits", "finished in default"]);
+    let picks = host.requests(&bot, "session/set_config_option");
+    assert!(picks.iter().all(|r| r["inTurn"] == false), "a running turn keeps its session: {picks:?}");
+}
+
 #[tokio::test]
 async fn stop_and_apply_now_goes_on_with_the_same_work_in_the_new_mode() {
     if python_missing() {

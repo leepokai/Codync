@@ -19,6 +19,21 @@ struct BrowserStateTests {
         #expect(failed.failure == "Full." && failed.downloading == nil)
     }
 
+    @Test func `the capsule says where the bot is, and who has the browser or is asked for`() throws {
+        let open = { (rest: String) in try #require(try browser(#"{"supported":true,"setup":{"state":"ready"},"open":[{"botId":"b",\#(rest)}]}"#).open?.first) }
+        #expect(try open(#""site":"example.com","control":"bot","asks":false"#).label == "example.com")
+        let asks = try open(#""site":"example.com","control":"bot","asks":true"#)
+        #expect(asks.needsYou && asks.label.contains(L10n.tr("Needs you")))
+        let mine = try open(#""site":null,"control":"user","asks":true"#)
+        #expect(!mine.needsYou && mine.label.contains(L10n.tr("Blank page")) && mine.label.contains(L10n.tr("You have it")))
+    }
+
+    @Test func `a frame brings the page's picture and its question`() throws {
+        let frame = try JSONDecoder().decode(BrowserFrame.self, from: Data(#"{"open":true,"number":1798388104127,"control":"user","url":"https://a.b/","dialog":{"kind":"confirm","text":"Sure?"},"picture":{"jpeg":"AAEC","width":1280,"height":720}}"#.utf8))
+        #expect(frame.picture?.jpeg == Data([0, 1, 2]) && frame.dialog?.text == "Sure?" && frame.control == .user)
+        #expect(try JSONDecoder().decode(BrowserFrame.self, from: Data(#"{"open":false}"#.utf8)).number == nil)
+    }
+
     @Test func `a browser event is heard, and one this app can't read is passed over`() {
         let ready = Data(#"{"type":"browser","browser":{"supported":true,"setup":{"state":"ready"}}}"#.utf8)
         guard case let .browser(state) = HostClient.parseEvent(ready) else { Issue.record("no browser event"); return }

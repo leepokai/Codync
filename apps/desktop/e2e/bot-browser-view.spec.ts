@@ -12,7 +12,7 @@ const PAGE = `<title>Shop</title><body style="font:28px sans-serif;margin:60px">
   onclick="if (confirm('Sign in as ' + n.value + '?')) document.body.innerHTML = stay.innerHTML">Sign in</button>
   <template id=stay><button onclick="confirm('Stay signed in?')">Stay</button></template>`
 
-// docs/plans/bot-browser.md: the real browser, which only a sandbox that was given one has (a test's host never
+// docs/features/bot-browser.md: the real browser, which only a sandbox that was given one has (a test's host never
 // downloads it): `<data>/browser/app` as crates/browser/tests/real.rs leaves it.
 test('the user signs in on the page a bot asks them to, and the bot goes on', async () => {
   const { browser, page } = await attach()

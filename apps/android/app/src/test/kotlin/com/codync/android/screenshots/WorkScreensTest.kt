@@ -14,6 +14,7 @@ class WorkScreensTest : Screens() {
     @Test fun `thread-rename`() = screen { page(LinkPage.Threads); hold(CHART); tap("Rename") }
     @Test fun thread() = screen { page(LinkPage.Threads); tap(CHART) }
     @Test fun `thread-working`() = screen { page(LinkPage.Threads); tap("Fix the flaky sync test") }
+    @Test fun browser() = screen { page(LinkPage.Threads); tap("Fix the flaky sync test"); tap("ci.pace.example.com") }
     @Test fun `thread-stop`() = screen { page(LinkPage.Threads); tap("Fix the flaky sync test"); tap("Stop") }
     @Test fun `thread-approval`() = screen { page(LinkPage.Threads); tap("Deploy the staging build") }
     @Test fun `thread-failed`() = screen { page(LinkPage.Threads); tap("Today 4:41\u202fAM") }

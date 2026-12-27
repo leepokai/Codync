@@ -9,8 +9,32 @@ public struct BrowserState: Codable, Sendable, Equatable {
         public var text: String?
     }
 
+    /// Who has a bot's browser: the bot, the user in this conversation, or the user in another one of the bot.
+    public enum Control: String, Codable, Sendable { case bot, user, elsewhere }
+
+    /// One conversation's tabs in its bot's browser.
+    public struct Open: Codable, Sendable, Equatable {
+        /// The chat or thread.
+        public var botId: String
+        /// The site in front; nil on a blank page.
+        public var site: String?
+        public var control: Control
+        /// The bot asked the user to do something there.
+        public var asks: Bool
+
+        public var needsYou: Bool { asks && control != .user }
+
+        /// What the capsule over the message box says, translated.
+        public var label: String {
+            let site = site ?? L10n.tr("Blank page")
+            return control == .user ? "\(site) · \(L10n.tr("You have it"))" : needsYou ? "\(site) · \(L10n.tr("Needs you"))" : site
+        }
+    }
+
     public var supported: Bool
     public var setup: Setup
+    /// The conversations that have the browser of their bot open.
+    public var open: [Open]?
 
     public var downloading: Int? { setup.state == "downloading" ? setup.percent ?? 0 : nil }
     public var failure: String? { setup.state == "failed" ? setup.text ?? "The browser didn't start." : nil }

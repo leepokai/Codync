@@ -1,4 +1,4 @@
-//! A bot's own browser (`docs/plans/bot-browser.md`): whose it is, what may use it, and when it opens and closes. The
+//! A bot's own browser (`docs/features/bot-browser.md`): whose it is, what may use it, and when it opens and closes. The
 //! browser itself is `codync-browser`; what an agent may do in it is [`tools`], and one call of it [`call`].
 
 pub(crate) mod call;

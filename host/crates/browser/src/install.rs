@@ -236,7 +236,9 @@ pub fn remove_others(root: &Path) -> Result<()> {
         Err(e) => return Err(e).context("reading the browser's folder"),
     };
     for path in entries.flatten().map(|e| e.path()).filter(|p| *p != keep) {
-        std::fs::remove_dir_all(&path).with_context(|| format!("deleting {}", path.display()))?;
+        // A file too: the system leaves its own in a folder someone looked into.
+        let deleted = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+        deleted.with_context(|| format!("deleting {}", path.display()))?;
     }
     Ok(())
 }

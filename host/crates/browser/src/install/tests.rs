@@ -66,6 +66,7 @@ fn other_versions_and_half_installs_are_deleted() {
     for name in [folder(&root), root.join("0.1.0-100.0"), root.join(".staging-x")] {
         std::fs::create_dir_all(name).unwrap();
     }
+    std::fs::write(root.join(".DS_Store"), "a file the system left").unwrap();
     remove_others(&root).unwrap();
     let left: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().map(|e| e.path()).collect();
     assert_eq!(left, [folder(&root)]);

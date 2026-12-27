@@ -64,11 +64,12 @@ def store(stream, source, stamp, size, sha):
             if digest(check) != sha:
                 raise ValueError("Checksum mismatch")
         version = inspect_package(staged)
-        # Serialize the commit, not the transfer. A delayed upload must not roll back a newer build.
+        # A delayed upload must not roll back a newer build.
         with (folder / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             current = folder / "current"
-            if current.exists() and json.loads(current.read_text())["stamp"] > stamp:
+            previous = json.loads(current.read_text()) if current.exists() else None
+            if previous and previous["stamp"] > stamp:
                 raise ValueError("A newer IPA has already been published")
             dest = folder / sha
             dest.mkdir(exist_ok=True)
@@ -77,6 +78,8 @@ def store(stream, source, stamp, size, sha):
             meta.write_text(json.dumps(dict(source=source, stamp=stamp, sha=sha, version=version)))
             meta.replace(dest / "meta")
             shutil.copyfile(dest / "meta", meta)
+            if previous:
+                os.utime(folder / previous["sha"], None)
             meta.replace(current)
             # Keep pinned downloads available during an update.
             for old in folder.iterdir():
@@ -87,7 +90,8 @@ def store(stream, source, stamp, size, sha):
 
 def publish(source, remote, force):
     # A local receipt is only a polling optimization. Never advance it on a failed transfer.
-    receipt = ROOT / f"sent-{source}-{remote or 'local'}"
+    target = f"ssh-{remote}" if remote else "local"
+    receipt = ROOT / f"sent-{source}-{target}"
     with (ROOT / f"publish-{source}.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not IPA.exists():
@@ -107,13 +111,12 @@ def transfer(stream, st, source, remote):
         raise ValueError("Invalid package size")
     sha = digest(stream)
     args = source, st.st_mtime_ns, st.st_size, sha
+    stream.seek(0)
     if not remote:
-        stream.seek(0)
         store(stream, *args)
         return
     cmd = ["ssh", "-oBatchMode=yes", "-oConnectTimeout=15", remote,
            "python3 ~/.codync-ota-mirror/ios-ota-mirror.py receive", *map(str, args)]
-    stream.seek(0)
     reply = subprocess.check_output(cmd, stdin=stream, timeout=600)
     if reply.strip() != sha.encode():
         raise ValueError("No matching receipt from mirror")
@@ -216,11 +219,14 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     # Handshake on the worker thread. Read renewed certificates for each new connection.
-    def finish_request(self, sock, addr):
-        sock.settimeout(45)
+    def tls(self):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(self.cert, self.key)
-        with context.wrap_socket(sock, server_side=True) as conn:
+        return context
+
+    def finish_request(self, sock, addr):
+        sock.settimeout(45)
+        with self.tls().wrap_socket(sock, server_side=True) as conn:
             self.RequestHandlerClass(conn, addr, self)
 
 
@@ -266,6 +272,7 @@ def main():
             parser.error("Expected a lowercase DNS name")
         with Server(("127.0.0.1", args.port), Handler) as server:
             server.host, server.cert, server.key = args.host, args.cert, args.key
+            server.tls()  # Report an invalid certificate before accepting requests.
             server.serve_forever()
 
 

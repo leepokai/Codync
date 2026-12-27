@@ -91,7 +91,8 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(self.request(link, 206, Range="bytes=-6"), first[-6:])
         self.request(link, 416, Range="bytes=1234567-")
         self.assertEqual(self.request(link, method="HEAD"), b"")
-        self.assertEqual(self.ipa.read_bytes(), package_bytes := self.request(self.link("latest")))
+        package_bytes = self.request(self.link("latest"))
+        self.assertEqual(self.ipa.read_bytes(), package_bytes)
         self.assertNotEqual(first, package_bytes)
 
     def test_failed_transfers_leave_the_current_package_in_place(self):

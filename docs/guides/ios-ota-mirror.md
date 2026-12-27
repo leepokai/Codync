@@ -4,7 +4,7 @@ description: Read when you publish a second private iPhone install site from one
 
 # Mirror Codync Dev for iPhone
 
-Use this optional developer tool when a phone can reach a private HTTPS service but cannot use the tailnet. The [normal install](development.md) still packs and signs the build and serves its own page. The mirror reads the finished `~/.codync-ota/app.ipa` on each Mac. It cannot publish from an unpackaged app or fix a failed build. A failed mirror transfer leaves the original site alone.
+Use this optional developer tool when a phone can reach a private HTTPS service but cannot use the tailnet. The [normal install](development.md) still packages the signed build and serves its own page. The mirror reads the finished `~/.codync-ota/app.ipa` on each Mac. It cannot publish from an unpackaged app or fix a failed build. A failed mirror transfer leaves the original site alone.
 
 ## Set up the receiving Mac
 
@@ -47,7 +47,7 @@ On the receiver use `mac-mini` for both the label suffix and the source, and omi
 
 ## Install
 
-Use `https://ota.example.org/macbook`, `/mac-mini` or `/latest` in Safari. Latest compares the source IPA modification times. Each install page pins the selected package by SHA-256. On publication the tool prunes superseded packages older than a day for that source.
+Use `https://ota.example.org/macbook`, `/mac-mini` or `/latest` in Safari. Latest compares the source IPA modification times. Each install page pins the selected package by SHA-256. On publication the tool prunes packages superseded more than a day ago for that source.
 
 For Shortcuts, paste this into an Open URLs action, changing the hostname and optionally replacing `latest` with a source label:
 

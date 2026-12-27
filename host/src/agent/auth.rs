@@ -144,13 +144,14 @@ pub(crate) fn env_without(store: &Store, slot: &str, skip: &[&str]) -> Result<(V
     Ok((env, grants))
 }
 
-/// The variables saved for `backend`, for a sign-in check of its default login: none while the vault is closed.
-pub fn saved_vars(store: &Store, backend: &str) -> Vec<(String, String)> {
+/// The variables saved for `backend`, for a sign-in check of its default login (`None`: some are, in a vault that is
+/// closed or can't be read).
+pub fn saved_vars(store: &Store, backend: &str) -> Option<Vec<(String, String)>> {
     match visible(store, &env_slot(backend)) {
-        Ok(vars) => vars.into_iter().collect(),
+        Ok(vars) => Some(vars.into_iter().collect()),
         Err(e) => {
             tracing::info!(backend, error = format!("{e:#}"), "checking the sign-in without the saved variables");
-            Vec::new()
+            None
         }
     }
 }
@@ -270,7 +271,7 @@ pub fn not_downloaded(error: &anyhow::Error) -> bool {
 
 async fn checked(store: &Store, backend: &str, fetch: Fetch) -> Result<Value> {
     let mut status = probe(store, backend, fetch).await?;
-    status.signed_in = settled(backend, status.signed_in, &saved_vars(store, backend)).await;
+    status.signed_in = settled(backend, status.signed_in, &saved_vars(store, backend).unwrap_or_default()).await;
     backends::set_signed_in(backend, status.signed_in);
     CHECKED.locked().insert(backend.to_owned(), status.clone());
     let mut v = serde_json::to_value(&status)?;

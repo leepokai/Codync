@@ -24,8 +24,7 @@ const record = join(home, 'cloud/local-cloud.json')
 if (!existsSync(record)) notHere("the sandbox needs its own local cloud (npm run dev -- --cdp --local-cloud)")
 const { url, certPub } = JSON.parse(readFileSync(record, 'utf8'))
 const computers = () => d1('SELECT id, owner_user_id AS owner FROM computers')
-const { computerId, groupsAcross } = await api('hello')
-if (!groupsAcross) notHere('the sandbox offers no groups across computers yet (CODYNC_GROUPS_ACROSS=1 npm run dev -- --cdp --local-cloud)')
+const { computerId } = await api('hello')
 const known = computers()
 const owner = known.find((c) => c.id === computerId)?.owner
 if (!owner) notHere("the sandbox's computer is in no account yet (npm run phone-account)")
@@ -35,7 +34,7 @@ leavingNothing(async () => {
   for (const step of undo.reverse()) await step().catch((error) => console.error(error))
 })
 
-const laptop = await secondHost({ CODYNC_CLOUD_URL: url, CODYNC_DEVICE_CERT_KEY: certPub, CODYNC_GROUPS_ACROSS: '1' })
+const laptop = await secondHost({ CODYNC_CLOUD_URL: url, CODYNC_DEVICE_CERT_KEY: certPub })
 undo.push(laptop.stop)
 await until(laptop.answers, { timeout: 30_000, what: 'laptop answering' })
 const enrolled = await until(() => computers().find((c) => !known.some((k) => k.id === c.id)), { timeout: 30_000, every: 1000, what: 'laptop on the cloud' })

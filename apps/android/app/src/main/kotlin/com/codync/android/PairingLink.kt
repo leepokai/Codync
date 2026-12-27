@@ -2,18 +2,18 @@ package com.codync.android
 
 import androidx.compose.runtime.Composable
 import com.codync.android.core.Pairing
+import com.codync.android.core.WebHost
 import com.codync.android.core.fill
 import com.codync.android.design.DialogAction
 import com.codync.android.design.NoticeDialog
 import com.codync.android.design.lastOf
 import com.codync.android.design.tr
-import java.net.URI
 
 /** A pairing link opened from outside the app, and what it says. */
 data class PairingLink(val link: String, val pairing: Pairing) {
     /** Where the link points, for a person to recognize: its first direct hosts, then the relay (iOS `Pairing.places`). */
     val places: String get() {
-        val hosts = pairing.computer.urls.mapNotNull { runCatching { URI(it).host }.getOrNull() }.distinct()
+        val hosts = pairing.computer.urls.mapNotNull { WebHost.of(it)?.name }.distinct()
         val more = if (hosts.size > SHOWN_HOSTS) listOf("…") else emptyList()
         val relay = pairing.computer.cloud?.let { relayHost(it) ?: "Cloudflare" }
         return (hosts.take(SHOWN_HOSTS) + more + listOfNotNull(relay)).joinToString(", ")

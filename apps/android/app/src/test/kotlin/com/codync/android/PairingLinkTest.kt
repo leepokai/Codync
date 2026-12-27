@@ -26,6 +26,11 @@ class PairingLinkTest {
         assertEquals("elsewhere.example", link(urls = listOf("http://192.168.1.5@elsewhere.example")).places)
     }
 
+    @Test fun `it names every address pairing would use, however it is written`() {
+        val urls = listOf("http://my_host:7433", "http:/10.0.0.9:7433", "http://[fd00::1]:7433")
+        assertEquals("my_host, 10.0.0.9, fd00::1, my_relay.example", link(urls = urls, cloud = "https://my_relay.example").places)
+    }
+
     @Test fun `the name stays one short line`() {
         assertEquals("Office Mac", link("Office\n\nMac\u202E").shownName)
         assertEquals("a".repeat(40) + "…", link("a".repeat(90)).shownName)

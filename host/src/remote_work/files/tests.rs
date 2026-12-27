@@ -214,7 +214,7 @@ fn a_copy_never_names_a_link_in_a_private_folder_or_to_one() {
     link("home/a.txt", "home/keys/work-account");
     link("home/keys", "home/my-keys");
     link("home/a.txt", "home/b.txt");
-    let fence = Fence { grant: &grant, private: Private(vec![f.0.join("home/keys")]) };
+    let fence = Fence { private: Private(vec![f.0.join("home/keys")]), ..Fence::new(&grant) };
     let listed = list(&fence, &json!({"path": f.path("home")})).expect("list").result;
     assert_eq!(listed["files"], json!([{"path": "a.txt", "size": 1}]));
     assert_eq!(listed["leftOut"], json!({"count": 1, "first": ["b.txt"]}));

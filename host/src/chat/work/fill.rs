@@ -11,14 +11,14 @@ use super::worktree::{Worktree, top};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::hub::projects::shared_folder_name;
+use crate::opened::{inside, plain};
 use crate::sandbox::real;
-use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _, OpenOptionsSyncExt as _};
-use cap_std::ambient_authority;
+use cap_fs_ext::DirExt as _;
 use cap_std::fs::{Dir, OpenOptions};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::Write as _;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -141,9 +141,8 @@ fn excluded(exclude: &Path, links: &[&PathBuf]) -> std::io::Result<()> {
         return Ok(());
     }
     let git = exclude.ancestors().nth(2).ok_or(std::io::ErrorKind::InvalidInput)?;
-    let mut options = OpenOptions::new();
-    options.create(true).append(true).follow(FollowSymlinks::No);
-    let mut file = folder_in(git, Path::new("info"), true)?.open_with("exclude", &options)?;
+    let info = inside(git, Path::new("info"), true)?;
+    let mut file = plain(&info, Path::new("exclude"), OpenOptions::new().create(true).append(true))?;
     let newline = if listed.is_empty() || listed.ends_with('\n') { "" } else { "\n" };
     file.write_all(format!("{newline}{missing}").as_bytes())
 }
@@ -175,7 +174,7 @@ pub(super) async fn unlink(dir: &Path, main: &Path) -> anyhow::Result<()> {
 /// Removes the link `path` of the worktree `dir`, never what it points to.
 fn remove_link(dir: &Path, path: &Path) -> std::io::Result<()> {
     let (above, name) = split(path)?;
-    let folder = folder_in(dir, above, false)?;
+    let folder = inside(dir, above, false)?;
     // A link to a folder is a file on Unix, a folder on Windows.
     folder.remove_file(name).or_else(|_| folder.remove_dir(name))
 }
@@ -191,29 +190,16 @@ fn split(path: &Path) -> std::io::Result<(&Path, &Path)> {
 /// written outside the two, also when one is swapped for a link meanwhile.
 fn fill_in(main: &Path, new: &Path, path: &Path, stage: Stage) -> std::io::Result<()> {
     let (above, name) = split(path)?;
-    let to = folder_in(new, above, true)?;
+    let to = inside(new, above, true)?;
     match stage {
         Stage::Link => link(&main.join(path), true, &to, name, &new.join(path)),
         Stage::Include => {
             let home = dirs::home_dir().unwrap_or_default();
             let private = crate::sandbox::private_paths(&home).iter().map(|p| real(p)).collect();
             let top = real(main).join(path);
-            Copying { private, top: &top }.copy(&folder_in(main, above, false)?, &top, &to, name, &new.join(path))
+            Copying { private, top: &top }.copy(&inside(main, above, false)?, &top, &to, name, &new.join(path))
         }
     }
-}
-
-/// The folder `path` in `root`, none of it a link; `make`: made where it is missing.
-fn folder_in(root: &Path, path: &Path, make: bool) -> std::io::Result<Dir> {
-    let mut dir = Dir::open_ambient_dir(root, ambient_authority())?;
-    for part in path.components().filter(|part| *part != Component::CurDir) {
-        let Component::Normal(name) = part else { return Err(std::io::ErrorKind::InvalidInput.into()) };
-        if make && dir.symlink_metadata(name).is_err() {
-            dir.create_dir(name)?;
-        }
-        dir = dir.open_dir_nofollow(name)?;
-    }
-    Ok(dir)
 }
 
 /// Copying one path `.worktreeinclude` lists, `top` in the main checkout.
@@ -255,21 +241,15 @@ impl Copying<'_> {
 /// Copies the plain file `name` of `dir` to `to`, with its permissions; at no cost in space where the file system
 /// can share it (macOS).
 fn copy_file(dir: &Dir, to: &Dir, name: &Path) -> std::io::Result<()> {
-    let mut read = OpenOptions::new();
-    read.read(true).follow(FollowSymlinks::No).nonblock(true);
-    let from = dir.open_with(name, &read)?;
-    let meta = from.metadata()?;
-    if !meta.is_file() {
-        return Err(std::io::Error::other("it changed while it was copied"));
-    }
+    let mut from = plain(dir, name, OpenOptions::new().read(true))?;
     // `NOFOLLOW`: without it, a link at `name` that leads nowhere yet is written through.
     #[cfg(target_os = "macos")]
     if rustix::fs::fclonefileat(&from, to, name, rustix::fs::CloneFlags::NOFOLLOW).is_ok() {
         return Ok(());
     }
-    let made = to.open_with(name, OpenOptions::new().write(true).create_new(true))?;
-    made.set_permissions(meta.permissions())?;
-    std::io::copy(&mut from.into_std(), &mut made.into_std()).map(drop)
+    let mut made = plain(to, name, OpenOptions::new().write(true).create_new(true))?;
+    made.set_permissions(from.metadata()?.permissions())?;
+    std::io::copy(&mut from, &mut made).map(drop)
 }
 
 /// Where the copy of link `from`, which leads to `target`, leads: as it is when it stays within `top`, which is copied
@@ -344,12 +324,12 @@ mod tests {
             symlink(&outside, root.join("folder")).expect("linked");
         }
         symlink(outside.join("made"), new.join("plain")).expect("linked");
-        let open = |root: &Path| folder_in(root, Path::new(""), false).expect("a folder");
+        let open = |root: &Path| inside(root, Path::new(""), false).expect("a folder");
 
         assert!(copy_file(&open(&main), &open(&new), Path::new("file")).is_err(), "read through a link");
         assert!(copy_file(&open(&main), &open(&new), Path::new("plain")).is_err(), "written through a link");
         for root in [&main, &new] {
-            assert!(folder_in(root, Path::new("folder"), true).is_err(), "a link on the way");
+            assert!(inside(root, Path::new("folder"), true).is_err(), "a link on the way");
         }
         assert!(new.join("file").symlink_metadata().is_err());
 

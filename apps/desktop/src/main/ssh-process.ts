@@ -95,7 +95,9 @@ export async function scanHostKeys(r: Resolved): Promise<string> {
  * The script goes in as plain text: antivirus software can take an app that starts PowerShell with an encoded command
  * for malware and remove it (#264). Its strings are in single quotes, which reach PowerShell as they are.
  */
-const powershellArguments = (script: string) => ['-NoProfile', '-NonInteractive', '-Command', script]
+function powershell(script: string, runTool = run) {
+  return runTool(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script])
+}
 
 export function listenerCommand(pid: number, port: number) {
   if (!Number.isSafeInteger(pid) || pid <= 0 || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid listener')
@@ -114,7 +116,7 @@ try {
 /** Never send the host token until the listener is owned by the exact ssh child. */
 export async function sshListens(pid: number, port: number): Promise<boolean> {
   if (process.platform === 'win32') {
-    const found = await run(POWERSHELL, powershellArguments(listenerCommand(pid, port)))
+    const found = await powershell(listenerCommand(pid, port))
     return found.status === 0 && found.stdout.split(/\r?\n/).some((line) => line.trim() === String(pid))
   }
   if (LSOF) {
@@ -150,7 +152,7 @@ export async function killOrphanTunnels(dir: string, profiles: number, os = proc
     await runTool('/usr/bin/pkill', ['-f', '--', orphanTunnelPattern(SSH, dir)])
     return
   }
-  const result = await runTool(POWERSHELL, powershellArguments(sshProcesses))
+  const result = await powershell(sshProcesses, runTool)
   if (result.status !== 0) { console.error('ssh: could not inspect leftover tunnels'); return }
   try {
     for (const candidate of JSON.parse(result.stdout) as WindowsProcess[]) {

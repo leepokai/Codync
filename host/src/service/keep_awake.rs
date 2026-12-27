@@ -1,5 +1,8 @@
 //! Keeping the machine awake while a bot works or a routine is scheduled.
 
+/// What the system shows as the reason it stays awake (macOS shows none).
+const REASON: &str = "A bot is working or a routine is scheduled";
+
 /// Holds a sleep inhibitor while any bot is working.
 #[derive(Default)]
 pub struct KeepAwake(Option<Inhibitor>);
@@ -33,7 +36,7 @@ impl Inhibitor {
             command.args([
                 "--what=sleep:idle",
                 "--who=Codync",
-                "--why=A bot is working or a routine is scheduled",
+                &format!("--why={REASON}"),
                 "--mode=block",
                 "sleep",
                 "infinity",
@@ -69,7 +72,7 @@ impl Inhibitor {
         use windows_sys::Win32::System::Threading::{
             POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0,
         };
-        let mut reason: Vec<u16> = "A bot is working or a routine is scheduled\0".encode_utf16().collect();
+        let mut reason: Vec<u16> = REASON.encode_utf16().chain([0]).collect();
         let context = REASON_CONTEXT {
             // POWER_REQUEST_CONTEXT_VERSION
             Version: 0,

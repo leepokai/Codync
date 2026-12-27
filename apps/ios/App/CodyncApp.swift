@@ -284,7 +284,16 @@ final class AppStore {
         }
     }
 
-    /// `via`: `qr` scanned or pasted here, `link` opened from the Camera app.
+    /// The answer to `AccountStore.askToPair`'s question.
+    func answerPairingLink(_ answer: AnalyticsEvent.PairingLinkAnswer) {
+        guard let asked = accounts.answerPairingLink(answer) else { return }
+        let accounts = accounts
+        Task {
+            do { _ = try await pair(asked, via: .link) } catch { accounts.lastError = error.localizedDescription }
+        }
+    }
+
+    /// `via`: `qr` scanned or pasted here, `link` opened from outside the app and agreed to.
     func pair(_ pairing: Pairing, via: AnalyticsEvent.PairVia) async throws -> Computer {
         do {
             let computer = try await accounts.pair(pairing, deviceName: UIDevice.current.name, platform: "ios")
@@ -309,10 +318,10 @@ final class AppStore {
         guard url.scheme == AppEnvironment.current.urlScheme else { return }
         switch url.host() {
         case "pair":
-            // Scanned with the Camera app: pair right away.
+            // From a page, a message or the Camera app: `RootView` asks before it pairs.
             let accounts = accounts
             Task {
-                do { _ = try await pair(try await pairing(from: url.absoluteString), via: .link) } catch { accounts.lastError = error.localizedDescription }
+                do { accounts.askToPair(try await pairing(from: url.absoluteString)) } catch { accounts.lastError = error.localizedDescription }
             }
         case "bot":
             guard let ref = storage.reference(from: url), accounts.store(for: ref.computerId) != nil else { return }

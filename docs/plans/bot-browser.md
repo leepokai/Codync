@@ -3,7 +3,7 @@ description: Read before you build or change a bot's own browser, for the design
 ---
 # A bot's own browser
 
-Decided 2026-12-27, being built. A bot gets a browser of its own, on Vercel Labs' [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) and [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/). It answers issues #314 (a persistent private browser per bot) and #392 (watch it in the conversation, take over, hand back).
+Decided 2026-12-27, being built: [part 1 is](#part-1-the-crate). A bot gets a browser of its own, on Vercel Labs' [agent-browser](https://github.com/vercel-labs/agent-browser) (Apache-2.0) and [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/). It answers issues #314 (a persistent private browser per bot) and #392 (watch it in the conversation, take over, hand back).
 
 ## Contents
 
@@ -12,6 +12,7 @@ Decided 2026-12-27, being built. A bot gets a browser of its own, on Vercel Labs
 - [Design](#design)
 - [Security](#security)
 - [Parts](#parts)
+- [Part 1: the crate](#part-1-the-crate)
 - [Decisions](#decisions)
 
 ## What a user gets
@@ -46,7 +47,7 @@ apps ─── E2E channel ── browserFrame / browserInput ─────┤
                      agent-browser CLI + daemon ── ws://127.0.0.1/<secret> ── switchboard ── pipe ── Chrome (one per bot)
 ```
 
-- **`host/crates/browser`** (`install.rs`, `chrome.rs`, `switchboard.rs`, `rules.rs`, `command.rs`; `tests/real.rs` drives the real browser with `CODYNC_TEST_BROWSER`) knows no Codync rule: the pinned downloads (`pins.json`: version, address, size, SHA-256), starting Chrome on a pipe, the **switchboard** (several clients on the one pipe, each in a browser session of its own; what each may ask is checked there), running one agent-browser command, and the view (frames and input).
+- **`host/crates/browser`** (`install.rs`, `chrome.rs`, `switchboard.rs`, `rules.rs`, `command.rs`; `tests/real.rs` drives the real browser with `CODYNC_TEST_BROWSER`) knows no Codync rule: the pinned downloads (`pins.json`: version, address, size, SHA-256), starting Chrome on a pipe, the **switchboard** (several clients on the one pipe, each in a browser session of its own; what each may ask is checked there), running agent-browser's commands, and, from part 4, the view (frames and input).
 - **`host/src/browser`** holds the rules: whose browser it is, the tools, who is in control, when it closes, the state apps show, analytics.
 - **One Chrome per bot, one tab set per conversation.** The bot's chat and each of its threads attach as a session of their own. The switchboard shows each only the tabs it opened, or that were opened from them, so they never pull a page from under each other; they share the bot's sign-ins. Two Chromes never open one profile: the host starts it under a lock, and Chrome holds its own.
 - **It closes** after 10 minutes without a call or a viewer, when the switch goes off, when the bot is archived or deleted, and with the host.
@@ -58,9 +59,9 @@ apps ─── E2E channel ── browserFrame / browserInput ─────┤
 | Risk | What holds it |
 | --- | --- |
 | Another program drives the browser | No debugging port. The switchboard's address holds 256 random bits, in a file only this user can read inside Codync's data folder, which the sandbox hides. agent-browser's stream is closed before a page is opened |
-| A bot in a sandbox reads or writes files through the browser | The switchboard refuses every address but `http`, `https` and `about:blank`, setting files on a page except ones the host staged, and choosing where downloads go. What a tool uploads or saves goes through the same check as `send_file` |
+| A bot in a sandbox reads or writes files through the browser | The switchboard opens only `http`, `https` and `data:` addresses and `about:blank`, and refuses setting files on a page except ones the host staged and choosing where downloads go. What a tool uploads or saves goes through the same check as `send_file` |
 | A bot whose network is limited goes around the limit | It gets no browser, and is told why |
-| A password the user types reaches the bot, a log or analytics | Input goes to Chrome through the host's own session. While the user is in control the bot's side gets no page data and no network events, and input is never logged |
+| A password the user types reaches the bot, a log or analytics | Input goes to Chrome through the host's own session. While the user is in control the bot's side can't read a page and gets no network events: it hears only which tabs and frames there are, with their addresses and titles, and that a dialog opened or closed, without its texts. Input is never logged |
 | A page tells the bot what to do | Page text reaches the agent inside agent-browser's boundary marks, and the server's instructions say it is data |
 | Someone else watches | The view is a method of the host's API: this computer's own apps, and paired devices over the end-to-end encrypted channel. Not offered to other computers' bots or outside apps |
 | An old Chrome | The version is pinned with Codync's release and watched by `tools/check-pins.py`; a new one is fetched when the host is updated |
@@ -74,7 +75,7 @@ Known limits: a bot that may run scripts on a page can leave one there that watc
 
 | Part | What | State |
 | --- | --- | --- |
-| 1 | `crates/browser`: downloads, Chrome on a pipe, switchboard, commands | |
+| 1 | `crates/browser`: downloads, Chrome on a pipe, switchboard, commands | **Built** |
 | 2 | The host: the bot's setting, the `browser` tools, closing, analytics | |
 | 3 | The switch in every app, the manual | |
 | 4 | The host: the view, input, control, `ask_user` | |
@@ -82,6 +83,17 @@ Known limits: a bot that may run scripts on a page can leave one there that watc
 | 6 | The view on iPhone and Android, the manual | |
 
 Until part 3 nothing leads to it; until part 6 the strip is shown by no app that can't open the view.
+
+## Part 1: the crate
+
+**Built** as `host/crates/browser`. The host doesn't use it yet, so nobody can reach it. Walked with the real browser on macOS (arm64); on Linux and Windows only CI runs it (`host.yml`, *A bot's browser, for real*).
+
+- **Platforms** (`pins.json`): macOS and Linux on arm64 and x64, Windows on x64; Windows on ARM gets the x64 build. Any other computer gets `Failure::Unsupported`.
+- **Sign-ins that end with the browser** are saved when `Chrome::close` closes it and put back at the next start. If Chrome crashes or is killed, those are lost; the profile's other cookies stay.
+- **What the rules let through**: a method of a domain outside `DOMAINS` (`rules.rs`) is refused, except the three in `BROWSER`, but every method of a listed domain passes unless `REFUSED` names it. A new Chrome's new methods in those domains are open until someone refuses them.
+- **Downloads**: a client can't choose where they go, and the crate doesn't set it either: that is left to its caller.
+- **agent-browser's stream** is open while a command runs that had to start its daemon again: `Session::run` closes it after that command.
+- **Tabs** a page opens while no client of its conversation is connected belong to nobody, so `retire` leaves them open until the browser closes, unless a client came back and was told of them. The ids of closed tabs are kept as long as the browser runs.
 
 ## Decisions
 

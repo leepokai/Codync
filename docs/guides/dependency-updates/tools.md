@@ -50,7 +50,8 @@ least when Chrome's stable version moves on, since an old Chrome is an unpatched
    `https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json`. It names no
    checksum, so download each archive and take its size and SHA-256 yourself.
 2. agent-browser's checksums are its release's digests (step 2 above). Read what new debugging protocol requests it
-   makes: `host/crates/browser/src/rules.rs` refuses every one it doesn't know.
+   makes: `host/crates/browser/src/rules.rs` refuses every one outside its `DOMAINS` and `BROWSER` lists. Read what the new
+   Chrome adds to those domains too: a new method there passes until `REFUSED` names it.
 3. Run the real browser: `CODYNC_TEST_BROWSER=/tmp/codync-browser cargo test -p codync-browser --test real` in `host/`.
    The pull request's final run does it on Linux and Windows.
 

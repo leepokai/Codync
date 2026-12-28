@@ -6,6 +6,7 @@ import * as assistants from "../assistant-clients";
 import { machineFor, nameComputer } from "../cloud-machines";
 import { finishClaim } from "./account";
 import { networkInvitesFor } from "./network-invites";
+import { networkKeysFor } from "./network-keys";
 import {
   ApiError,
   audit,
@@ -203,6 +204,8 @@ export async function hostState(c: Ctx) {
     })),
     // The account's cloud assistant apps, with their addresses (the same on every computer).
     assistants: owner ? (await assistants.list(c.env, owner.user_id)).map(assistants.assistantView) : [],
+    // Which computers of its networks are the user's own.
+    networkKeys: await networkKeysFor(c.env, comp, !!owner),
     // A cloud computer's name, and its update that can't wait (`remote::managed` on the host installs it at once).
     ...(await cloudFor(c, comp)),
   };

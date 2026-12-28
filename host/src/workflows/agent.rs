@@ -117,7 +117,7 @@ fn ask_again(step: &str, reply: &str, why: &str, schema: &str) -> String {
     let short: String = reply.chars().take(MAX_REPLY_AGAIN).collect();
     let cut = if short.len() < reply.len() { "\n[…]" } else { "" };
     format!(
-        "{step}\n\nThis step was answered once already, but the reply didn't match the schema: {why}.\n\nThe reply:\n{short}{cut}\n\nThe schema:\n{schema}\n\nReply with only the JSON value."
+        "{step}\n\nThis step was answered already, but the reply didn't match the schema: {why}.\n\nThe reply:\n{short}{cut}\n\nThe schema:\n{schema}\n\nReply with only the JSON value."
     )
 }
 
@@ -210,7 +210,7 @@ pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str
         let review = if status == "done" { check_reply(tx, step_id, output)? } else { Review::Accept };
         if let Review::Retry { why, .. } = &review {
             tx.execute(
-                "UPDATE workflow_steps SET passes = 2, output = ?2, error = ?3, updated_at = ?4 WHERE id = ?1",
+                "UPDATE workflow_steps SET passes = COALESCE(passes, 1) + 1, output = ?2, error = ?3, updated_at = ?4 WHERE id = ?1",
                 params![step_id, output, why, now],
             )?;
         } else {
@@ -240,6 +240,10 @@ pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str
                 let _ = hub.send_cmd(&retry, crate::agent::bot::Cmd::WorkflowStep { step_id: step_id.to_owned() });
                 keep = true;
             } else {
+                let outcome = if matches!(review, Review::Reject) { "schema" } else { status };
+                let props =
+                    serde_json::Map::from_iter([("kind".into(), "agent".into()), ("outcome".into(), outcome.into())]);
+                crate::analytics::capture(hub, crate::analytics::Event::WorkflowStepRan, props);
                 replay = Some(run_id.to_owned());
             }
         } else {
@@ -266,7 +270,7 @@ fn check_reply(tx: &rusqlite::Transaction<'_>, step: &str, output: Option<&str>)
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)),
     ).optional()? else { return Ok(Review::Accept) };
     let Some(why) = super::script_run::schema_miss(&schema, output.unwrap_or("")) else { return Ok(Review::Accept) };
-    Ok(if passes >= 2 { Review::Reject } else { Review::Retry { bot, why } })
+    Ok(if passes >= 5 { Review::Reject } else { Review::Retry { bot, why } })
 }
 
 pub fn session_slot(step_id: &str) -> String {

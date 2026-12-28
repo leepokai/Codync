@@ -22,6 +22,8 @@ pub struct Workflows {
     gate: Mutex<()>,
     /// Runs whose script replay is in progress. A second replay waits, then runs.
     replaying: Mutex<HashSet<String>>,
+    // Dispatch can fail while the run holds both its replay claim and the service gate.
+    pub(super) dispatch_failures: Mutex<HashSet<String>>,
     hooks: watch::Sender<u64>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -32,6 +34,7 @@ impl Default for Workflows {
             children: super::script_live::Pool::default(),
             gate: Mutex::new(()),
             replaying: Mutex::new(HashSet::new()),
+            dispatch_failures: Mutex::new(HashSet::new()),
             hooks: watch::channel(0).0,
             task: Mutex::new(None),
         }
@@ -196,8 +199,8 @@ impl Workflows {
 
     pub fn remove(&self, hub: &Hub, id: &str) -> Result<Value> {
         let _gate = self.gate.locked();
-        if let Some(run_id) = run::open_run(&hub.store, id)? {
-            let _ = stop_locked(hub, &run_id);
+        while let Some(run_id) = run::open_run(&hub.store, id)? {
+            stop_locked(hub, &run_id)?;
         }
         store::remove(&hub.store, id)?;
         self.changed();
@@ -356,6 +359,15 @@ pub fn start(hub: &Arc<Hub>) {
         loop {
             tick.tick().await;
             running.workflows.children.expire();
+            let failed = std::mem::take(&mut *running.workflows.dispatch_failures.locked());
+            for run in failed {
+                if let Err(error) = super::script_run::replay(&running, &run) {
+                    tracing::warn!(run, error = format!("{error:#}"), "couldn't resume after workflow dispatch failed");
+                }
+            }
+            if let Err(error) = super::script_journal::wake_timers(&running) {
+                tracing::warn!(error = format!("{error:#}"), "workflow timer");
+            }
             if let Err(error) = schedule::tick(&running) {
                 tracing::warn!(error = format!("{error:#}"), "workflow schedule");
             }
@@ -573,6 +585,18 @@ pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Res
 
 /// Starts a run by hand (the app, a tool, a team).
 pub fn start_run(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: &str) -> Result<Value> {
+    start_with(hub, id, request, from, run::Input::Text(input))
+}
+
+pub fn start_request(hub: &Hub, id: &str, request: &str, from: Option<&str>, params: &Value) -> Result<Value> {
+    let input = match params.get("args") {
+        Some(value) => run::Input::Args(value),
+        None => run::Input::Text(params["input"].as_str().unwrap_or("")),
+    };
+    start_with(hub, id, request, from, input)
+}
+
+fn start_with(hub: &Hub, id: &str, request: &str, from: Option<&str>, input: run::Input<'_>) -> Result<Value> {
     // `run::start` takes the gate itself and drops it before a script replay.
     let detail = run::start(hub, id, request, from, super::model::RunSource::Manual, input, None)?;
     emit_run(hub, id, detail["run"]["id"].as_str().unwrap_or(""));

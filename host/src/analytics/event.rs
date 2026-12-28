@@ -373,6 +373,8 @@ pub enum Event {
     WorkflowScriptFailed,
     /// Reconstruct a script after restart or idle eviction (outcome only).
     WorkflowReplayed,
+    /// Final result of one scripted agent call, excluding schema retries.
+    WorkflowStepRan,
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
@@ -1123,6 +1125,7 @@ impl Event {
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowReplayed => "workflow_replayed",
+            Self::WorkflowStepRan => "workflow_step_ran",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",

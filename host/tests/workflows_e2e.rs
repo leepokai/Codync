@@ -409,3 +409,155 @@ return order.join("");"#;
         assert_eq!(done["run"]["steps"].as_array().unwrap().len(), 3, "{done}");
     }
 }
+
+#[tokio::test]
+async fn a_pipeline_advances_the_fast_item_first_and_returns_input_order_after_restart() {
+    let mut host = common::host::Host::start().await;
+    let script = r#"export const meta = { name: "Pipeline" }
+const items = Array.from(new Set(["A", "B", "A"]));
+const names = new Map([["A", "aa"], ["B", "bb"]]);
+const results = await pipeline(items,
+    async (prev, item, index) => { await approval(item); return names.get(prev) },
+    async (prev, item, index) => {
+        const message = prev.replace(/b/g, "B") + item + index;
+        console.log(message);
+        await approval(message);
+        return message;
+    });
+return results.join(",");"#;
+    let created = host.call("createWorkflow", json!({"title":"Pipeline","script":script})).await;
+    let run = host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":"stream"})).await;
+    let id = run["run"]["id"].as_str().expect("script run");
+    for (index, prompt) in [(2, "B"), (3, "BBB1"), (1, "A"), (4, "aaA0")] {
+        let waiting = wait_status(&host, id, "approval").await;
+        let steps = waiting["run"]["steps"].as_array().unwrap();
+        let step = steps.iter().find(|s| s["nodeId"] == format!("call-{index}")).unwrap_or_else(|| panic!("{waiting}"));
+        assert_eq!(step["input"], prompt, "{waiting}");
+        host.call("decideWorkflowStep", json!({"stepId":step["id"],"approved":true})).await;
+        if index != 4 {
+            host.restart(|_| {}).await;
+        }
+    }
+    let done = wait_done(&host, id).await;
+    assert_eq!(done["run"]["output"], "aaA0,BBB1", "{done}");
+    assert_eq!(done["run"]["steps"].as_array().unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn a_failed_optional_agent_returns_null_but_keeps_the_error_on_its_step() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let bot = json!({"name":"Optional","backend":"custom","command":common::fixture_command("relay_agent.py", "optional"),
+        "connectors":[],"notify":false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    std::fs::write(host.workspace(&bot).join("optional.refusal"), "").unwrap();
+    let script = r#"export const meta = { name: "Optional" }
+const answer = await agent("Read", {bot:"BOT", phase:"Read"});
+return answer === null ? "no answer" : "unexpected";"#;
+    let created = host.call("createWorkflow", json!({"title":"Optional","script":script.replace("BOT",&bot)})).await;
+    let run = host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":"optional"})).await;
+    let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    assert_eq!(done["run"]["output"], "no answer", "{done}");
+    assert_eq!(done["run"]["steps"][0]["status"], "failed");
+    assert_eq!(done["run"]["steps"][0]["error"], "The agent declined to continue.");
+}
+
+#[tokio::test]
+async fn an_infinite_loop_times_out_only_its_own_child() {
+    let host = common::host::Host::start().await;
+    for (name, body, expected) in [("Loop", "while (true) {}", "failed"), ("Next", "return 'ok'", "done")] {
+        let script = format!("export const meta = {{ name: '{name}' }}\nphase('Test'); {body}");
+        let created = host.call("createWorkflow", json!({"title":name,"script":script})).await;
+        let run = host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":name})).await;
+        let detail = wait_status(&host, run["run"]["id"].as_str().unwrap(), expected).await;
+        if expected == "done" {
+            assert_eq!(detail["run"]["output"], "ok");
+        } else {
+            assert_eq!(detail["run"]["error"], "This workflow's script didn't finish");
+        }
+    }
+}
+
+#[tokio::test]
+async fn explicit_json_arguments_survive_restart_and_parallel_errors_keep_their_position() {
+    let mut host = common::host::Host::start().await;
+    let script = r#"export const meta = {name:"Arguments"}
+await approval("Next?");
+const values = await parallel([() => { throw new Error("draft") }, () => args.items[0] + 1]);
+return JSON.stringify([values, args.enabled, args.note]);"#;
+    let created = host.call("createWorkflow", json!({"title":"Arguments","script":script})).await;
+    let run = host
+        .call(
+            "startWorkflowRun",
+            json!({"id":created["workflow"]["id"],"requestId":"typed",
+        "args":{"items":[4],"enabled":false,"note":null}}),
+        )
+        .await;
+    let id = run["run"]["id"].as_str().unwrap();
+    let waiting = wait_status(&host, id, "approval").await;
+    host.restart(|_| {}).await;
+    host.call("decideWorkflowStep", json!({"stepId":waiting["run"]["steps"][0]["id"],"approved":true})).await;
+    let done = wait_done(&host, id).await;
+    assert_eq!(done["run"]["output"], "[[null,5],false,null]", "{done}");
+}
+
+#[tokio::test]
+async fn a_timer_resumes_after_restart_and_a_cancelled_timer_never_fires() {
+    let mut host = common::host::Host::start().await;
+    let script = r#"export const meta = { name: "Later" }
+let fired = false;
+const id = setTimeout(() => { fired = true }, 50);
+clearTimeout(id);
+const value = await new Promise(resolve => setTimeout(resolve, 3000, "ready"));
+return fired ? "wrong" : value;"#;
+    let created = host.call("createWorkflow", json!({"title":"Later","script":script})).await;
+    let run = host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":"timers"})).await;
+    let id = run["run"]["id"].as_str().unwrap();
+    assert_eq!(run["run"]["status"], "running");
+    host.restart(|_| {}).await;
+    let done = wait_done(&host, id).await;
+    assert_eq!(done["run"]["output"], "ready", "{done}");
+    assert_eq!(done["run"]["steps"], json!([]));
+}
+
+#[tokio::test]
+async fn overlapping_script_runs_keep_approvals_and_request_keys_separate() {
+    let host = common::host::Host::start().await;
+    let script = r#"export const meta = {name:"Overlap"}
+phase("Ask");
+await approval(args.input);
+return args.input;"#;
+    let made = host.call("createWorkflow", json!({"title":"Overlap","script":script})).await;
+    let request = |key: &str| json!({"id":made["workflow"]["id"],"requestId":key,"input":key});
+    let a = host.call("startWorkflowRun", request("A")).await;
+    let b = host.call("startWorkflowRun", request("B")).await;
+    assert_ne!(a["run"]["id"], b["run"]["id"]);
+    assert_eq!(host.call("startWorkflowRun", request("A")).await["run"]["id"], a["run"]["id"]);
+    host.call("decideWorkflowStep", json!({"stepId":b["run"]["steps"][0]["id"],"approved":true})).await;
+    assert_eq!(wait_done(&host, b["run"]["id"].as_str().unwrap()).await["run"]["output"], "B");
+    wait_status(&host, a["run"]["id"].as_str().unwrap(), "approval").await;
+    host.call("deleteWorkflow", json!({"id":made["workflow"]["id"]})).await;
+}
+
+#[tokio::test]
+async fn deleting_an_executor_during_approval_does_not_redirect_its_step() {
+    let host = common::host::Host::start().await;
+    let bot = json!({"name":"Gone","backend":"custom","command":common::fixture_command("relay_agent.py", "gone"),
+        "connectors":[],"notify":false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let script = r#"export const meta = { name: "Gone" }
+await approval("Continue?");
+const answer = await agent("Read", { bot: "BOT" });
+return answer === null ? "unavailable" : "unexpected";"#;
+    let created = host.call("createWorkflow", json!({"title":"Gone","script":script.replace("BOT",&bot)})).await;
+    let run = host.call("startWorkflowRun", json!({"id":created["workflow"]["id"],"requestId":"gone"})).await;
+    let id = run["run"]["id"].as_str().unwrap();
+    let waiting = wait_status(&host, id, "approval").await;
+    host.call("deleteBot", json!({"botId":bot})).await;
+    host.call("decideWorkflowStep", json!({"stepId":waiting["run"]["steps"][0]["id"],"approved":true})).await;
+    let done = wait_done(&host, id).await;
+    assert_eq!(done["run"]["output"], "unavailable", "{done}");
+    assert_eq!(done["run"]["steps"][1]["status"], "failed");
+}

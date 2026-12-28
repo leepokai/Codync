@@ -21,6 +21,19 @@ Codync moves one file to `.codync/workflows/<id>.js`. It leaves history and perm
 and makes no Git commit. Click the project name to see the path or choose **Move back to this computer**.
 After either move, turn the workflow back on when you want schedules and webhooks to resume.
 
+## Run steps in parallel
+
+Use `parallel` to wait for every task before going on. With `pipeline`, each item starts its next stage as soon as
+its own result is ready. For example, file B can go to review while file A is still being edited. The final list
+keeps the order you supplied.
+
+If an agent fails, its step shows the error and the script receives `null`. Use `required: true` to stop on failure.
+Steps drawn on the canvas already use this setting. Declining an approval still stops the run.
+
+Dynamic scripts can run several times at once. Each run keeps its own inputs, approvals and timers.
+Pass a JSON value in `args` to `run_workflow`, or use `input` for text. A timer keeps its deadline after restart.
+An agent with a JSON Schema has up to five attempts to answer. Keep references inside the schema file.
+
 ## Open workflows
 
 - **Desktop:** choose **Workflows** in the bar of icons at the left of the window, or the branch icon next to Extensions on a computer's row. The list beside the canvas shows every computer, each with its workflows under its name; a workflow being run has a mark. Click one to open it. **+** at the top starts a new workflow; with more than one computer it first asks which one. Click a computer's name to fold its workflows away or show them again. The search button finds a workflow by name or computer, and the filter button chooses which computers the list shows. The workflow's name at the top of the canvas opens its versions, rename, copy, pin and delete. A workflow opens with the hand tool, so dragging moves around the canvas; press V or choose the arrow to select and move steps.
@@ -69,7 +82,7 @@ A trigger can be manual, a schedule, or a webhook. The schedule uses the same ti
 
 A schedule or a webhook runs the steps its trigger leads to. A workflow made in a chat or from a script has a line from the trigger to its first step; on the canvas, you draw it. If a scheduled run ends without doing anything, that line is missing.
 
-Someone calling the webhook while a run is already going gets a busy response and can try again later. A paused workflow refuses the call.
+Someone calling a graph’s webhook while a run is already going gets a busy response and can try again later. A paused workflow refuses the call.
 
 ## Versions
 

@@ -6,6 +6,7 @@ use super::limits::{MAX_RUN_PAGE, MAX_STEPS, MAX_TEXT};
 use super::model::{Branch, Graph, Node, NodeKind, OutputTarget, RunSource, RunStatus, StepStatus, field_str, new_id};
 use super::store;
 use super::walk::{self, Action, Recorded};
+use crate::LockExt;
 use crate::hub::Hub;
 use crate::remote::push::{AlertKind, Words, WorkflowLink};
 use crate::store::{EntryKind, Lane, Store, now_ms, run_session_key};
@@ -44,13 +45,19 @@ enum Begun {
     Script(String),
 }
 
-pub fn start(
+#[derive(Clone, Copy)]
+pub(super) enum Input<'a> {
+    Text(&'a str),
+    Args(&'a Value),
+}
+
+pub(super) fn start(
     hub: &Hub,
     id: &str,
     request: &str,
     from: Option<&str>,
     source: RunSource,
-    payload: &str,
+    input: Input<'_>,
     scheduled_for: Option<i64>,
 ) -> Result<Value> {
     let key = match source {
@@ -75,13 +82,30 @@ pub fn start(
         if !enabled && source != RunSource::Manual {
             bail!("This workflow is paused");
         }
-        if open_run(&hub.store, id)?.is_some() {
+        if summary["source"].as_str() != Some("script") && open_run(&hub.store, id)?.is_some() {
             bail!("A run is already in progress");
         }
+        let encoded;
+        let payload = match input {
+            Input::Text(text) => text,
+            Input::Args(value) => {
+                encoded = serde_json::to_string(value)?;
+                if encoded.chars().count() > super::limits::MAX_INPUT {
+                    bail!("A step's text is too long");
+                }
+                &encoded
+            }
+        };
         let snapshot = graph.clone();
         let new = NewRun { workflow: id, from, source, payload, scheduled_for, key: &key };
         if summary["source"].as_str() == Some("script") {
-            Begun::Script(super::script_run::start_script(hub, &new, &summary, &snapshot)?)
+            Begun::Script(super::script_run::start_script(
+                hub,
+                &new,
+                &summary,
+                &snapshot,
+                matches!(input, Input::Args(_)),
+            )?)
         } else {
             Begun::Graph(start_graph(hub, &new, &summary, &snapshot)?)
         }
@@ -994,6 +1018,10 @@ pub fn fail_step(hub: &Hub, step: &str, error: &str) -> Result<()> {
         Ok(tx.query_row("SELECT run_id FROM workflow_steps WHERE id = ?1", [step], |r| r.get::<_, Option<String>>(0))?)
     })?;
     if let Some(run) = run {
+        if super::script_run::is_script_run(&hub.store, &run) {
+            hub.workflows.dispatch_failures.locked().insert(run);
+            return Ok(());
+        }
         let effects = advance(hub, &run)?;
         dispatch_agents(hub, &effects);
         dispatch_pushes(hub, &effects);
@@ -1215,11 +1243,6 @@ pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
     };
     let gate = hub.workflows.enter();
     runnable(&hub.store, &row.workflow)?;
-    if let Some(open) = open_run(&hub.store, &row.workflow)?
-        && open != run_id
-    {
-        bail!("A run is already in progress");
-    }
     if node_busy(&hub.store, &run_id, &row.node)? {
         bail!("This step is still running");
     }
@@ -1227,6 +1250,11 @@ pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
         drop(gate);
         hub.workflows.children.forget(&run_id);
         return retry_script(hub, &row, &run_id, step_id);
+    }
+    if let Some(open) = open_run(&hub.store, &row.workflow)?
+        && open != run_id
+    {
+        bail!("A run is already in progress");
     }
     let now = now_ms();
     hub.store.with_immediate(|tx| {
@@ -1500,7 +1528,7 @@ mod tests {
     /// What a run started by one of `triggers` had for steps, each with what it was given.
     fn run_from(hub: &Hub, workflow: &str, trigger: &str) -> Vec<String> {
         let (source, due) = if trigger == "s" { (RunSource::Schedule, Some(1)) } else { (RunSource::Webhook, None) };
-        let detail = start(hub, workflow, "r", Some(trigger), source, "secret", due).unwrap();
+        let detail = start(hub, workflow, "r", Some(trigger), source, Input::Text("secret"), due).unwrap();
         let steps = detail["run"]["steps"].as_array().unwrap().iter();
         let mut steps: Vec<String> = steps
             .map(|step| format!("{}: {}", step["kind"].as_str().unwrap(), step["input"].as_str().unwrap()))
@@ -1547,7 +1575,7 @@ mod tests {
     fn a_step_run_on_its_own_is_given_only_what_its_text_lines_bring() {
         queued(|hub| {
             let id = created(hub, canvas("t>a:order a>p:order t>o:order m>o"), None);
-            start(hub, &id, "r", None, RunSource::Manual, "payload", None).unwrap();
+            start(hub, &id, "r", None, RunSource::Manual, Input::Text("payload"), None).unwrap();
             for (step, given) in [("a", ""), ("p", ""), ("o", "Be brief.")] {
                 assert_eq!(run_solo(hub, &id, step, step).unwrap()["step"]["input"], given, "{step}");
             }

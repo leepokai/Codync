@@ -269,6 +269,7 @@ pub(super) struct WorkerNote {
 
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct WorkerReply {
+    pub(super) cancelled: Vec<i64>,
     pub(super) pending: bool,
     pub(super) fresh: Vec<WorkerFresh>,
     pub(super) notes: Vec<WorkerNote>,

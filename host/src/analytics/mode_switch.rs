@@ -4,10 +4,12 @@
 use super::turns::obj;
 use super::{Event, capture};
 use crate::hub::Hub;
+use serde::Serialize;
 use serde_json::json;
 
 /// Where a mode the user picked while a turn ran went (`agent::bot::modes::waits`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MidTurn {
     /// The running turn works in it now.
     Reached,
@@ -21,17 +23,12 @@ pub enum MidTurn {
 
 /// `mode_switched_in_turn`: the user picked another mode while `agent` ran a turn.
 pub fn mode_switched_in_turn(hub: &Hub, agent: &str, went: MidTurn) {
-    let outcome = match went {
-        MidTurn::Reached => "reached",
-        MidTurn::NextTurn => "next_turn",
-        MidTurn::Failed => "failed",
-        MidTurn::Unanswered => "unanswered",
-    };
-    capture(hub, Event::ModeSwitchedInTurn, obj(json!({"agent": agent, "outcome": outcome})));
+    capture(hub, Event::ModeSwitchedInTurn, obj(json!({"agent": agent, "outcome": went})));
 }
 
 /// How *Stop and apply now* went on with the turn it stopped (`agent::bot::apply_mode`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ModeApplied {
     /// In the same session, from where it was.
     Continued,
@@ -47,12 +44,5 @@ pub enum ModeApplied {
 
 /// `mode_applied_now`: a turn of a `chat` (`BotConfig::chat_kind`) on `agent` stopped to go on in the mode picked.
 pub fn mode_applied_now(hub: &Hub, agent: &str, chat: &str, went: ModeApplied) {
-    let outcome = match went {
-        ModeApplied::Continued => "continued",
-        ModeApplied::Resent => "resent",
-        ModeApplied::HandedOver => "handed_over",
-        ModeApplied::Ended => "ended",
-        ModeApplied::Failed => "failed",
-    };
-    capture(hub, Event::ModeAppliedNow, obj(json!({"agent": agent, "chat": chat, "outcome": outcome})));
+    capture(hub, Event::ModeAppliedNow, obj(json!({"agent": agent, "chat": chat, "outcome": went})));
 }

@@ -129,6 +129,7 @@ impl App {
                     self.keep_models(Self::model_key(backend, v["loginProfile"].as_str()), &v["models"]);
                 }
             }
+            Some("browser") => self.browser = v["browser"].clone(),
             Some("screen") => self.screen = v["screen"].clone(),
             Some("network") => {
                 self.scoped_modes.clear();
@@ -397,6 +398,7 @@ impl App {
                 self.thread_options = v["threadOptions"] == true;
                 self.keeps_work = v["keepsWork"] == true;
                 self.screen = v["screen"].clone();
+                self.browser = v["browser"].clone();
                 // A thread's entries aren't in a connection's catch-up: the open transcripts ask for what they
                 // missed, now that the host's version says which name `threadEntries` goes by.
                 self.reload_thread_details();

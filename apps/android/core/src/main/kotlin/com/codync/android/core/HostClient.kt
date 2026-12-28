@@ -44,6 +44,8 @@ data class Bot(
     val connectors: List<String> = emptyList(),
     val skills: List<String> = emptyList(),
     val computer: Boolean = false,
+    /** The bot has a browser of its own on its computer (the built-in `browser` tools). */
+    val browser: Boolean = false,
     /** The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools); null from an older host. */
     val manageTeam: Boolean? = null,
     /** The user's other computers list this bot and may message it; null from an older host. */

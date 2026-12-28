@@ -9,6 +9,7 @@ import {
   type Entry,
   type Hello,
   type PairingRequest,
+  type BrowserState,
   type ScreenState,
   type Usage,
   normalizeBot,
@@ -228,6 +229,13 @@ export class BotMirror extends Observable {
 
   get hostName() {
     return this.hello?.name ?? this.computer.name
+  }
+
+  /** How far the browser of this computer's bots is, from its `browser` event. */
+  showBrowser(browser: BrowserState) {
+    if (!this.hello) return
+    this.hello = { ...this.hello, browser }
+    this.changed()
   }
 
   /** The automatic bot order switch as the computer has it: switched here, or its `autoOrder` event (another device). */

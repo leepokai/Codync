@@ -387,6 +387,9 @@ export interface CodyncBridge {
     setAppearance(value: Appearance): Promise<Appearance>
     showInDock(): Promise<boolean>
     setShowInDock(on: boolean): Promise<boolean>
+    /** macOS: whether the menu bar icon is there. */
+    showInMenuBar(): Promise<boolean>
+    setShowInMenuBar(on: boolean): Promise<boolean>
     launchAtLogin(): Promise<boolean>
     openSettings(url: string): void
     /**

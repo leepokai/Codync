@@ -9,7 +9,7 @@ mod git_config;
 mod policy;
 mod proxy;
 mod run;
-mod setting;
+pub(crate) mod setting;
 mod token;
 
 use crate::hub::Hub;

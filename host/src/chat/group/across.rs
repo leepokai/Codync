@@ -83,6 +83,18 @@ struct Caller {
     computer: String,
 }
 
+impl Caller {
+    /// It as the owner of its group `group`.
+    fn owner(&self, group: &str) -> GroupOwner {
+        GroupOwner {
+            network: self.network.clone(),
+            key: self.key.clone(),
+            computer: self.computer.clone(),
+            group: group.to_owned(),
+        }
+    }
+}
+
 /// The group and the bot here a call is about.
 #[derive(Deserialize)]
 struct About {
@@ -190,16 +202,21 @@ fn rows(store: &Store) -> Result<Vec<BotConfig>> {
     Ok(rows.map(|row| row.config).collect())
 }
 
-/// The row here of `caller`'s group `group`.
-fn row_of(store: &Store, caller: &Caller, group: &str) -> Result<Option<BotConfig>> {
-    let its = |owner: &GroupOwner| owner.key == caller.key && owner.network == caller.network && owner.group == group;
+/// Whether `a` and `b` are the same group, whatever its computer is called by now.
+fn same_group(a: &GroupOwner, b: &GroupOwner) -> bool {
+    a.key == b.key && a.network == b.network && a.group == b.group
+}
+
+/// The row here of `owner`'s group.
+fn row_of(store: &Store, owner: &GroupOwner) -> Result<Option<BotConfig>> {
+    let its = |of: &GroupOwner| same_group(of, owner);
     Ok(rows(store)?.into_iter().find(|row| row.owned_by.as_ref().is_some_and(its)))
 }
 
 /// The row and the bot that `about` names, where the user let that bot into `caller`'s group.
 fn allowed(hub: &Hub, caller: &Caller, about: &About) -> Result<(BotConfig, BotConfig)> {
     let bot = named(hub, &about.bot)?;
-    let row = row_of(&hub.store, caller, &about.group)?.filter(|row| row.members.contains(&bot.id));
+    let row = row_of(&hub.store, &caller.owner(&about.group))?.filter(|row| row.members.contains(&bot.id));
     let row = row.ok_or_else(|| anyhow!("{} isn't allowed into that group on this computer", bot.name))?;
     Ok((row, bot))
 }

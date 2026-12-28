@@ -188,10 +188,13 @@ pub(super) fn capsule(out: &mut Built, app: &App, owner: &str, e: &Entry, width:
     line.extend(level.map(|level| Span::styled(level, t.secondary)));
     if let Some(chevron) = chevron {
         line.push(Span::styled(chevron, t.dim));
-        let wide = u(line.iter().map(|s| w(&s.content)).sum());
-        out.buttons.push((from, u(w(mark)), wide, Click::Capsule(e.id.clone())));
     }
-    line.insert(0, Span::styled(mark, tone));
+    let wide = line.iter().map(|s| w(&s.content)).sum::<usize>();
+    let inset = width.saturating_sub(w(mark) + wide) / 2;
+    if chevron.is_some() {
+        out.buttons.push((from, u(inset + w(mark)), u(wide), Click::Capsule(e.id.clone())));
+    }
+    line.insert(0, Span::styled(format!("{}{mark}", " ".repeat(inset)), tone));
     out.lines.push(Line::from(line));
     if let Some(words) = words.filter(|_| shown) {
         gap(out);
@@ -211,19 +214,29 @@ fn fold_line(out: &mut Built, label: &str, open: bool, click: Click, width: usiz
     let t = theme();
     let label = truncate(label, width.saturating_sub(5));
     let wide = u(w(&label) + 2);
-    out.buttons.push((out.lines.len(), 3, wide, click));
+    let inset = match click {
+        Click::Fold { what: Unfolded::Talks, .. } => width.saturating_sub(usize::from(wide)) / 2,
+        _ => 3,
+    };
+    out.buttons.push((out.lines.len(), u(inset), wide, click));
     let chevron = if open { " ▾" } else { " ›" };
-    out.lines.push(Line::from(vec![Span::raw("   "), Span::styled(label, t.secondary), Span::styled(chevron, t.dim)]));
+    out.lines.push(Line::from(vec![
+        Span::raw(" ".repeat(inset)),
+        Span::styled(label, t.secondary),
+        Span::styled(chevron, t.dim),
+    ]));
 }
 
-/// Talks in a row that are over and brought nothing here: "3 more talks ›". Open, their capsules come after it.
-pub(super) fn more_talks(out: &mut Built, talks: Talks<'_>, width: usize) {
+/// Rounds in a row that are over and brought nothing here: "3 more rounds ›". Open, their capsules come after it.
+pub(super) fn more_rounds(out: &mut Built, talks: Talks<'_>, width: usize) {
     gap(out);
     let from = out.lines.len();
     let Talks { count, open, .. } = talks;
-    let label = match count {
-        1 => tr("1 more talk").into_owned(),
-        _ => fill(&tr("{count} more talks"), &[("count", &count.to_string())]),
+    let label = match (open, count) {
+        (false, 1) => tr("1 more round").into_owned(),
+        (true, 1) => tr("Collapse 1 round").into_owned(),
+        (false, _) => fill(&tr("{count} more rounds"), &[("count", &count.to_string())]),
+        (true, _) => fill(&tr("Collapse {count} rounds"), &[("count", &count.to_string())]),
     };
     let click = Click::Fold { id: talks.id(), what: Unfolded::Talks, count };
     fold_line(out, &label, open, click, width);

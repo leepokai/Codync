@@ -55,11 +55,24 @@ test("a request between bots is a row in the sender's chat that opens their conv
     // The receiver was only asked: once it is over its chat has the capsule, named for the sender, behind a quiet line.
     await page.locator('.roster-row', { hasText: receiver }).click()
     const more = page.locator('.transcript .fold-line-toggle')
-    await expect(more).toHaveText('1 more talk')
+    await expect(more).toHaveText('1 more round')
     await expect(more).toHaveAttribute('aria-expanded', 'false')
-    await page.screenshot({ path: test.info().outputPath('more-talks.png'), animations: 'disabled' })
+    await page.screenshot({ path: test.info().outputPath('more-rounds.png'), animations: 'disabled' })
     await expect(await shownTalks(page.locator('.transcript'), sender)).toHaveText(`${sender}· Review· Answered`)
     await expect(more).toHaveAttribute('aria-expanded', 'true')
+    await expect(more).toHaveText('Collapse 1 round')
+    await animationsDone(link)
+    for (const row of [more, link]) {
+      const offset = await row.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const container = el.closest('.chat-row')!.getBoundingClientRect()
+        return Math.abs(box.left + box.right - container.left - container.right) / 2
+      })
+      expect(offset).toBeLessThan(1)
+    }
+    await more.click()
+    await expect(more).toHaveText('1 more round')
+    await expect(link).toBeHidden()
     await page.locator('.roster-row', { hasText: sender }).click()
     // Not a bot of the list.
     await expect(page.locator('.roster-row', { hasText: '⇄' })).toHaveCount(0)

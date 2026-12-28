@@ -18,7 +18,7 @@ import { UpdateNeededCard } from '../UpdateNeededCard'
 import { buildChat, showingRoutineRuns, type ChatItem } from './chat-items'
 import { ChatLog } from './ChatLog'
 import { talkName } from './conversation-state'
-import { ConversationCapsule, ConversationHeader, HeldCaption, MoreTalks } from './ConversationCapsule'
+import { ConversationCapsule, ConversationHeader, HeldCaption, MoreRounds } from './ConversationCapsule'
 import { CallConversationView, CallLineRow } from '../call/CallRows'
 import { hidingCalls } from '@shared/calls'
 import { devServerSummary } from '@shared/dev-servers'
@@ -365,7 +365,7 @@ function Row({ item, chat, onReply, onRewind, openRoutine, openAgent, openArtifa
   if (item.kind === 'requests') return <div className="chat-row step"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
   if (item.kind === 'conversation') return <div className="chat-row step"><ConversationCapsule owner={item.entry.botId} entry={item.entry} /></div>
   if (item.kind === 'steps') return <div className="chat-row"><StepsLine steps={item.entries} /></div>
-  if (item.kind === 'talks') return <div className="chat-row step"><MoreTalks owner={item.entry.botId} entries={item.entries} /></div>
+  if (item.kind === 'talks') return <div className="chat-row step"><MoreRounds owner={item.entry.botId} entries={item.entries} /></div>
   const e = item.entry
   if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.entries.length : 1} open={() => openRoutine(e.data.routineId!)} />
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>

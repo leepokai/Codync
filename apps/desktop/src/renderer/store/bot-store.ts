@@ -221,6 +221,12 @@ export class BotStore extends BotSync {
     void this.perform((c) => c.call('switchBack', taskId ? { botId, taskId } : { botId }), true)
   }
 
+  /** The picked mode that waits for the next turn is put in effect now: the running turn, the bot's chat's or with
+   *  `taskId` that thread's, stops and goes on in it. */
+  applyModeNow(botId: string, taskId?: string) {
+    void this.perform((c) => c.call('applyModeNow', taskId ? { botId, taskId } : { botId }))
+  }
+
   /** What a bot's chat runs on, picked in its message box (`setChatModel`): it becomes the bot's own, the agent it ran
    *  on moves to the front of its fallbacks, and an idle bot moves to it now. */
   setChatModel(botId: string, login: Login, model: ModelPick): Promise<boolean> {
@@ -796,6 +802,26 @@ export class BotStore extends BotSync {
   /** Whether the bot may see and use the computer's screen. */
   setComputer(bot: Bot, computer: boolean) {
     this.patchBot(bot, { computer })
+  }
+
+  /** Whether the bot has a browser of its own; the first one on has the computer download it. */
+  setBrowser(bot: Bot, browser: boolean) {
+    this.patchBot(bot, { browser })
+  }
+
+  /** The browser a bot of this computer can get; undefined before hello or on older hosts. */
+  get browser() {
+    return this.hello?.browser
+  }
+
+  /** Tries the browser's download again. */
+  installBrowser() {
+    void this.perform((c) => c.call('browserInstall', {}))
+  }
+
+  /** Deletes what the bot kept in its browser: sign-ins, cookies, downloads. */
+  deleteBrowserData(bot: Bot) {
+    void this.perform((c) => c.call('browserDeleteData', { botId: bot.id }))
   }
 
   /** Whether the bot uses the memory all bots share. */

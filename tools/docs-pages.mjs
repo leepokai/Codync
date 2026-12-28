@@ -196,7 +196,7 @@ const pageAbove = (file, all) => {
 /** Mentions of a page of ours in code, comments and messages; not the end of a URL, of another repository's path or of `<commit>:docs/…`. */
 const MENTION = /(?<![\w./:-])docs\/[\w./-]+\.md(?:#[\p{L}\p{N}\p{M}_-]+)?/gu
 /** Where a mention is made up (a test's fixtures) or built from another file. */
-const NOT_OURS = /-test\.\w+$|\.test\.\w+$|Tests?\.\w+$|^host\/tests\/|^web\/public\//
+export const NOT_OURS = /-test\.\w+$|\.test\.\w+$|Tests?\.\w+$|^host\/tests\/|^web\/public\//
 
 /** repo-lint's `docs-links`: links and mentions with no page or heading behind them, and pages nothing leads to. */
 export const docsLinks = (src) => {

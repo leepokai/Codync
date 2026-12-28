@@ -1,0 +1,67 @@
+# The line "Created bot …" in the chat of a bot that manages the team opens the new bot's own chat, and Back leaves that
+# chat; once the new bot is deleted the line is only words (docs/features/bot-collaboration/created-bot.md).
+# The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own manager there:
+#   node tools/maestro-run.mjs --flows created-bot.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/team_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - created-bot
+onFlowComplete:
+  - runScript:
+      file: created-bot.js
+      env:
+        STEP: cleanup
+---
+- runScript: created-bot.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: "${output.bot.name}.*"
+# Its card covers the agent's start too.
+- extendedWaitUntil:
+    visible: "Allow once"
+    timeout: 90000
+- tapOn: "Allow once"
+- extendedWaitUntil:
+    visible:
+      id: "created-bot-notice"
+    timeout: 60000
+- assertVisible: "Created bot ${output.made}"
+- takeScreenshot: created-bot-line
+- tapOn:
+    id: "created-bot-notice"
+- extendedWaitUntil:
+    visible: "Ask ${output.made}"
+    timeout: 20000
+- takeScreenshot: created-bot-opened
+# Back leaves it for the bot list, which names the iPhone's button.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "BackButton"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Back"
+- extendedWaitUntil:
+    visible: "${output.bot.name}.*"
+    timeout: 20000
+- assertNotVisible: "Ask ${output.made}"
+- takeScreenshot: created-bot-back
+# The new bot goes: the line stays in the manager's chat and opens nothing.
+- runScript:
+    file: created-bot.js
+    env:
+      STEP: delete
+- runFlow: subflows/bot-list.yaml
+- tapOn: "${output.bot.name}.*"
+- extendedWaitUntil:
+    visible: "Created bot ${output.made}"
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible:
+      id: "created-bot-notice"
+    timeout: 20000
+- takeScreenshot: created-bot-deleted

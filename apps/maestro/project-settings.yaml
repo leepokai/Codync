@@ -44,45 +44,28 @@ onFlowComplete:
 - takeScreenshot: project-settings-answered
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"
-- scrollUntilVisible:
-    element: "Project agent settings"
-    centerElement: true
-    # Below the limits card: about nine swipes, slow on the CI emulator.
-    timeout: 60000
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Project agent settings"
+      LAST: "Filter files"
 - assertVisible: "Filter files"
-- scrollUntilVisible:
-    element: ".*1 not trusted"
-    centerElement: true
-# The row shows the path from the project (".codex/config.toml").
-- assertVisible: ".*config.toml"
+# Down to Claude Code's Instructions row ("1 linked"), or its folded heading ("7 linked"), with Codex's group in view under
+# it, so the row is clear of both the tabs and the sheet's bottom edge. No swipe after this: it lifted the row behind the
+# tabs, where the tap still found it and the long press didn't (2026-12-28).
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: ".*[17] linked"
+      LAST: ".*config.toml"
 # A run that stopped while Claude Code was folded left the fold on the device: open it again.
 - runFlow:
     when:
       visible: ".*7 linked"
     commands:
       - tapOn: "Claude Code.*"
-- scrollUntilVisible:
-    element: ".*1 linked"
-    centerElement: true
 - assertNotVisible: "CLAUDE.md"
 - assertNotVisible: "animate"
-# Centered low on the sheet the row sits under its floating share button on iOS: bring it up first.
-- scrollUntilVisible:
-    element: "Filter files"
-    direction: UP
-    centerElement: true
-# "Filter files" already on screen isn't centered, which leaves the row at the sheet's bottom edge or below it on iOS,
-# where the tap missed (CI, 2026-12-14): a quarter-screen swipe lifts it clear, wherever it was.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - swipe:
-          start: "50%, 65%"
-          end: "50%, 40%"
-      - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: ".*1 linked"
 - tapOn: ".*1 linked"
 - assertVisible: "CLAUDE.md"
 - assertVisible: "Linked"
@@ -90,6 +73,13 @@ onFlowComplete:
 - longPressOn: "CLAUDE.md"
 - assertVisible: "Copy path"
 - tapOn: "Copy path"
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: ".*1 not trusted"
+      LAST: ".*config.toml"
+# The row shows the path from the project (".codex/config.toml").
+- assertVisible: ".*config.toml"
 - scrollUntilVisible:
     element: "Filter files"
     direction: UP
@@ -112,9 +102,11 @@ onFlowComplete:
 - takeScreenshot: project-settings-agent-unfolded
 # Claude Code's heading folds all its groups into one line of totals (its CLAUDE.md and 6 skills: "7 linked"), and
 # opens them again; the fold stays on the device, so the flow leaves it open.
-- scrollUntilVisible:
-    element: "Claude Code.*"
-    centerElement: true
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Claude Code.*"
+      LAST: ".*6 linked"
 - tapOn: "Claude Code.*"
 - assertVisible: ".*7 linked"
 - takeScreenshot: project-settings-agent-folded

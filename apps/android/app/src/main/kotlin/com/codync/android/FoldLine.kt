@@ -27,7 +27,7 @@ import com.codync.android.design.*
 
 /** One quiet line that stands for the rows it opens in place (iOS `FoldLine`): centered, or [leading], at the left
  *  edge: under the message it belongs to, among what the agent did. */
-@Composable internal fun FoldLine(label: String, onOpen: () -> Unit, leading: Boolean = false, rows: @Composable () -> Unit) {
+@Composable internal fun FoldLine(label: String, onOpen: () -> Unit, leading: Boolean = false, expandedLabel: String = label, rows: @Composable () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 90f else 0f, Motion.layout(), label = "Chevron")
     val stands = tr(if (open) "Expanded" else "Collapsed")
@@ -37,7 +37,7 @@ import com.codync.android.design.*
         Row(Modifier.plainButton { if (!open) onOpen(); rowWillToggle(); open = !open }.semantics { stateDescription = stands }
             .padding(start = if (leading) 0.dp else Space.s10, end = Space.s10).padding(vertical = Space.s10),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-            Text(label, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary, textAlign = if (leading) TextAlign.Start else TextAlign.Center)
+            Text(if (open) expandedLabel else label, Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary, textAlign = if (leading) TextAlign.Start else TextAlign.Center)
             Symbol("chevron.right", Modifier.rotate(turn), size = 10.dp, tint = Palette.tertiary)
         }
         Unfolding(open) { Column(Modifier.fillMaxWidth(), horizontalAlignment = side) { rows() } }

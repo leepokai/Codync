@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.codync.android.core.Bot
+import com.codync.android.core.BotDraft
 import com.codync.android.core.LinkState
 import com.codync.android.core.ScreenSize
 import com.codync.android.core.ScreenViewport
@@ -45,9 +46,10 @@ import com.kyant.shapes.RoundedRectangle
 
 /**
  * The computer the bot lives on (iOS `BotComputerTab`): how it's connected, a view-only look at its screen once tapped (tap
- * the live picture to open the screen) and whether the bot may use it; then the other computers it may work on.
+ * the live picture to open the screen), whether the bot may use it and whether it has a browser of its own; then the other
+ * computers it may work on.
  */
-@Composable internal fun BotComputerTab(bot: Bot, state: AppState, store: AppStore, uses: Boolean, online: Boolean, change: (Boolean) -> Unit) {
+@Composable internal fun BotComputerTab(bot: Bot, state: AppState, store: AppStore, draft: BotDraft, online: Boolean, change: (BotDraft) -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.BotComputer))
     Column(verticalArrangement = Arrangement.spacedBy(Space.s16)) {
         CardSection {
@@ -62,9 +64,13 @@ import com.kyant.shapes.RoundedRectangle
         state.screen?.let { screen ->
             CardSection {
                 row {
-                    SwitchRow("Use the computer", screen.computerUseNote(translator()), uses, change, enabled = online && (uses || !screen.computerUseImpossible))
+                    SwitchRow("Use the computer", screen.computerUseNote(translator()), draft.computer, { change(draft.copy(computer = it)) },
+                        enabled = online && (draft.computer || !screen.computerUseImpossible))
                 }
             }
+        }
+        browserState(state.hello)?.let { browser ->
+            CardSection { row { BrowserSwitch(browser, bot, store, online, draft.browser) { change(draft.copy(browser = it)) } } }
         }
         OtherComputersSection(bot, state, store)
     }

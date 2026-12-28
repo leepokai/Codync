@@ -11,7 +11,7 @@ use super::super::md::{self, truncate, width as w};
 use super::avatar::{Mood, large};
 use super::buffer::u;
 use super::chat::with_bg;
-use super::conversation::{asks, capsule, led_to_it, more_talks};
+use super::conversation::{asks, capsule, led_to_it, more_rounds};
 use super::permission::{background_line, chosen_line, decision_card, permission_card};
 use super::requests::request_run;
 use super::roster::plain;
@@ -103,7 +103,7 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
                 entry_lines(&mut out, app, b, e, width);
             }
             Item::Conversation(e) => capsule(&mut out, app, &b.id, e, width),
-            Item::Talks(talks) => more_talks(&mut out, talks, width),
+            Item::Talks(talks) => more_rounds(&mut out, talks, width),
             Item::Requests(run) => request_run(&mut out, app, b, &run, width),
             Item::Steps(line) => led_to_it(&mut out, app, &line, width),
             Item::Runs { last, count } => {
@@ -233,7 +233,7 @@ pub(super) fn thread_capsule_lines(app: &App, owner: &str, e: &Entry, width: usi
 /// The line of folded talks on a thread's page, as a chat draws one.
 pub(super) fn thread_talks_lines(talks: Talks<'_>, width: usize) -> Vec<Line<'static>> {
     let mut out = Built::default();
-    more_talks(&mut out, talks, width);
+    more_rounds(&mut out, talks, width);
     out.lines
 }
 

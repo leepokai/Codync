@@ -490,9 +490,9 @@ button.bubble-quote:focus-visible {
 .thread-name > :not(:first-child) {
   flex: none;
 }
-/* A conversation in one of its sides' chats: one capsule, on the left edge the lines of what the agent did start at. */
+/* A conversation in one of its sides' chats: one centered capsule. */
 .conversation-row {
-  max-width: 100%;
+  width: 100%;
 }
 .conversation-capsule {
   display: flex;

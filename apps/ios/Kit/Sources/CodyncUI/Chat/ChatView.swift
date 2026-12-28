@@ -293,7 +293,7 @@ public struct ChatView: View {
         case .steps(let steps):
             StepsLine(steps: steps)
         case .talks(let entries):
-            MoreTalks(owner: botId, entries: entries) { pushedChat = $0 }
+            MoreRounds(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):

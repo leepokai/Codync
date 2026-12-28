@@ -3,7 +3,7 @@ description: Read before you add, split, move or lengthen a page in docs/, or wh
 ---
 # Writing docs
 
-An agent pays for every line it opens, so a page is one subject that somebody reads together. The sizes are the ones Anthropic publishes for Claude. `tools/repo-lint.mjs` checks what a tool can: `docs-pages` and `docs-links`, and `manual-map` for a page in `features/`.
+An agent pays for every line it opens, so a page is one subject that somebody reads together. The sizes are the ones Anthropic publishes for Claude. `tools/repo-lint.mjs` checks what a tool can: `docs-pages` and `docs-links`, `docs-plans` for a [plan](writing-docs/plans.md), and `manual-map` for a page in `features/`.
 
 ## The shape
 
@@ -16,7 +16,7 @@ An agent pays for every line it opens, so a page is one subject that somebody re
 7. **Every page is linked from the one above it**: a detail page from its overview, an overview from its area's `README.md`.
 8. **A new page in `features/` stands in the user manual's tables**, in the *Docs* of the manual page that tells users the same or with the reason none does ([pages and their sources](user-docs.md#pages-and-their-sources)). A detail page goes by its overview.
 
-**The index is the descriptions.** Nothing is generated: `git grep '^description:' -- docs/guides` lists an area, and [docs/README.md](../README.md) leads to each area's `README.md`.
+**The index is the descriptions.** Only the lists of [plans](../plans/README.md) and of [archived plans](../archive/README.md) are generated: `git grep '^description:' -- docs/guides` lists an area, and [docs/README.md](../README.md) leads to each area's `README.md`.
 
 ### Where the numbers come from
 
@@ -48,4 +48,6 @@ Move the text, don't rewrite it. Cut only what is stale or said elsewhere, and l
 - No private prompts or chat excerpts ([lint rules](clean-code/lint-rules.md)).
 - Figures go in `docs/images/`, generated pictures and logs in `build/`; `docs/screenshots/` is frozen.
 
-A plan is marked Built as its parts land, and moves to `features/` when it is finished.
+## Plans
+
+A plan in `docs/plans/` has a status and five fixed sections, and moves to the archive once it is built or dropped, when what stands is on its feature's page: [writing plans](writing-docs/plans.md).

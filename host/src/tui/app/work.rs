@@ -44,6 +44,8 @@ pub enum Source {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Permissions {
     pub mode: Option<String>,
+    /// Its running turn works in `mode` while another one, picked since, waits for the next.
+    pub waits: Option<super::permissions::ModeWaits>,
     pub own: bool,
     pub fast: bool,
     /// `None`: a host before it, or none to show.
@@ -53,12 +55,18 @@ pub struct Permissions {
 }
 
 impl Permissions {
+    /// The mode picked for it: the one that waits, else the one it works in.
+    pub fn picked(&self) -> Option<&str> {
+        self.waits.as_ref().map_or(self.mode.as_deref(), |waits| waits.next.as_deref())
+    }
+
     /// From a work row `v`; none from a host before them.
     fn parse(v: &Value) -> Option<Self> {
         let p = v["permissions"].as_object()?;
         let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
         Some(Self {
             mode: p.get("mode").and_then(text),
+            waits: p.get("waits").and_then(super::permissions::ModeWaits::parse),
             own: p.get("own").is_some_and(|own| own == true),
             fast: v["fastMode"] == true,
             compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),

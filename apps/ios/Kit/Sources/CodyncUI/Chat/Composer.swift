@@ -315,6 +315,7 @@ struct Composer: View {
                     .font(.body)
                     .textFieldStyle(.plain)
                     .focused($focused)
+                    .environment(\.layoutDirection, ReadingDirection.of(input.text))
                     // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
                     .pastesImages(pasteTarget)
                     // Each command it names stands on a capsule where it acts (a skill anywhere).

@@ -69,8 +69,20 @@ pub struct Runtime {
     /// What its agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): a thread's task waits on
     /// it ([`shows_background`]), a bot's own chat only keeps its agent for it.
     pub background: Vec<BackgroundTask>,
+    /// The mode the running turn works in while the bot's own waits for the next turn: the agent didn't take the user's
+    /// pick mid-turn (`agent::bot::modes::waits`). `None` when nothing waits.
+    pub mode_waits: Option<TurnMode>,
     /// When the turn that ended last began ([`Hub::mark_turn_ended`]).
     pub(crate) ended: Option<i64>,
+}
+
+/// The mode a turn works in, apart from its bot's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnMode {
+    /// By its catalog id; the agent's own for one the catalog doesn't offer.
+    pub id: String,
+    /// The agent's name for it, which clients show where their catalog lacks the id.
+    pub name: String,
 }
 
 impl Runtime {
@@ -188,6 +200,8 @@ pub struct Hub {
     pub(crate) conversations: Mutex<()>,
     /// Whose turn it is on every page (`chat::rounds`).
     pub rounds: crate::chat::rounds::Rounds,
+    /// How many turns other computers' groups had here lately (`chat::group::across`).
+    pub group_turns: crate::chat::group::across::Turns,
     /// What the prompt of a home's turn has of its records until its agent has that, by home. Held while a thread is
     /// handed the rest, before a box's lock (`chat::team::conclusion`).
     pub(crate) taken_home: Mutex<HashMap<String, Vec<String>>>,
@@ -296,6 +310,7 @@ impl Hub {
             work: crate::chat::work::Work::default(),
             conversations: Mutex::new(()),
             rounds: crate::chat::rounds::Rounds::default(),
+            group_turns: crate::chat::group::across::Turns::default(),
             taken_home: Mutex::new(HashMap::new()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
@@ -579,6 +594,7 @@ impl Hub {
             || before.lane != after.lane
             || before.fast_mode != after.fast_mode
             || before.agent_step != after.agent_step
+            || before.mode_waits != after.mode_waits
             || (before.background != after.background && shows_background(id))
         {
             self.emit_bot(id);

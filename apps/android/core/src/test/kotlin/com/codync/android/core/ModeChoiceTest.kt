@@ -86,7 +86,16 @@ class ModeChoiceTest {
         assertEquals("an agent's own mode by that id stays", claude, claude.withTurbo(scoped))
     }
 
-        @Test fun anotherAgentKeepsThePickedMode() {
+    @Test fun aModeTheListLacksGoesByTheAgentsNameOfItWhileAnotherWaits() {
+        val list = AgentModels(emptyList(), modes = listOf(AgentMode("workspace", "Default"), AgentMode("auto", "Auto review")))
+        val (all, custom) = ModeChoice.choices("custom", list, "Custom")
+        assertEquals(Triple("Custom", false, 2), Triple(custom.label, custom.codync, all.size))
+        assertEquals("the list's own word", "Auto review", ModeChoice.choices("auto", list, "x").second.label)
+        assertEquals("Custom", ModeChoice.choices("custom", null, "Custom").second.label)
+        assertEquals("Codync's own keeps its name", "Ask me", ModeChoice.choices(null, null, "x").second.label)
+    }
+
+    @Test fun anotherAgentKeepsThePickedMode() {
         // One that lacks it runs its stand-in, never Auto for it.
         assertEquals("plan", BotDraft(name = "Bot", mode = "plan").withAgent(Login("codex")).mode)
         assertEquals(null, BotDraft(name = "Bot", mode = null).withAgent(Login("codex")).mode)

@@ -5,7 +5,7 @@ import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, 
 import { AgentIcon } from '../../components/AgentIcon'
 import { Button, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { AnchoredPanel, type MenuItem } from '../../components/Menu'
+import { AnchoredPanel } from '../../components/Menu'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
@@ -16,6 +16,7 @@ import type { ModelPick } from '@shared/models'
 import { CompactionMenu, CustomValueDialog, compactionShown, type Compaction, type Typing } from './CompactionMenu'
 import { analytics } from '../../store/analytics'
 import { useAgentModels, type AgentModelsState } from './agent-models'
+import type { useModeMenu } from './mode-menu'
 import type { Seat } from './seats'
 import './model-picker.css'
 
@@ -60,7 +61,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   /** What it may run on, the rail's. */
   seats: Seat[]
   /** How it is approved, as the footer's menu. */
-  modes?: { items: () => MenuItem[]; label: string; icon: string }
+  modes?: ReturnType<typeof useModeMenu>
   /** Its permissions are Read only, not a choice (a plan thread): the footer says so in the place of `modes`. */
   readOnly?: boolean
   /** When the chat is summarized (the bot's `compaction`), as the footer's middle menu, where the agent has it. */
@@ -164,6 +165,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
           <AgentIcon registry={store.agentRegistry(backend)} size={12} />
           {status?.fallback ? <span className="model-picker-mark fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={status.line} /></span> : null}
           <Text size="caption" tone="secondary" truncate="first">{chipText}</Text>
+          {modes?.waits ? <span className="model-picker-mark fade-in"><Icon name="clock" size={9} color="var(--secondary)" title={modes.waits.line} /></span> : null}
           {status?.back ? <span className="model-picker-back fade-in" role="img" aria-label={tr('Recovered')} title={status.line} /> : null}
           <Icon name="chevron.down" size={8} color="var(--tertiary)" className="thread-option-more" />
         </Action>
@@ -199,6 +201,13 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
               {status.detail ? <Text tone="tertiary"> · {status.detail}</Text> : null}
             </Text>
             {status.actions.map((a) => <Button key={a.title} kind="secondary" className="model-picker-status-action" onClick={() => { close(); a.action() }}>{a.title}</Button>)}
+          </div>
+        ) : null}
+        {modes?.waits ? (
+          <div className="model-picker-status model-picker-mode-waits">
+            <Icon name="clock" size={12} color="var(--secondary)" />
+            <Text size="caption" tone="secondary" className="model-picker-status-text">{modes.waits.line}</Text>
+            <Button kind="secondary" className="model-picker-status-action" onClick={() => { close(); modes.waits?.apply() }}>{tr('Stop and apply now')}</Button>
           </div>
         ) : null}
         <div className="model-picker-columns" onKeyDown={jump}>

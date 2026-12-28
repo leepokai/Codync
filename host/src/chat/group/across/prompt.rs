@@ -47,6 +47,15 @@ struct Party {
     about: String,
 }
 
+impl Party {
+    fn line(&self) -> String {
+        match self.about.trim() {
+            "" => format!("- {}", self.name),
+            about => format!("- {} ({about})", self.name),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct Line {
     /// Who said it: a name, or `user`.
@@ -57,6 +66,18 @@ struct Line {
     /// It is what the turn answers.
     #[serde(default)]
     asks: bool,
+}
+
+impl Line {
+    fn element(&self) -> Element {
+        let message = Element::new(Tag::RoomMessage).attr("from", &self.from);
+        let message = if self.asks { message.attr("for_you", "yes") } else { message };
+        let quoted = self
+            .quotes
+            .as_ref()
+            .map(|words| Element::new(Tag::ReplyingTo).ours("This replies to:").data(&truncate(words, QUOTE_BYTES)));
+        message.children(quoted.as_ref()).data(&truncate(&self.text, LINE_BYTES))
+    }
 }
 
 impl Wanted {
@@ -76,26 +97,12 @@ impl Wanted {
         let room = Element::new(Tag::GroupChat).attr("name", group).attr("computer", computer);
         let room = if self.about.trim().is_empty() { room } else { room.data(self.about.trim()) };
         let room = room.ours("Taking part:").data(&format!("- {me} (you)"));
-        let room = self.with.iter().take(MAX_PARTIES).fold(room, |room, party| {
-            let about = party.about.trim();
-            room.data(&if about.is_empty() {
-                format!("- {}", party.name)
-            } else {
-                format!("- {} ({about})", party.name)
-            })
-        });
+        let room = self.with.iter().take(MAX_PARTIES).fold(room, |room, party| room.data(&party.line()));
         let room = room.ours("- the user").ours("The newest messages there (oldest first):");
         let room =
             if self.earlier > 0 { room.ours(format!("{} earlier ones aren't shown.", self.earlier)) } else { room };
         let newest = &self.messages[self.messages.len().saturating_sub(MAX_LINES)..];
-        let room = newest.iter().fold(room, |room, line| {
-            let message = Element::new(Tag::RoomMessage).attr("from", &line.from);
-            let message = if line.asks { message.attr("for_you", "yes") } else { message };
-            let quoted = line.quotes.as_ref().map(|words| {
-                Element::new(Tag::ReplyingTo).ours("This replies to:").data(&truncate(words, QUOTE_BYTES))
-            });
-            room.child(&message.children(quoted.as_ref()).data(&truncate(&line.text, LINE_BYTES)))
-        });
+        let room = newest.iter().fold(room, |room, line| room.child(&line.element()));
         let mut then = vec!["Answer what is marked for_you.".to_owned()];
         if self.apart {
             then.push(

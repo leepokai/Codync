@@ -118,9 +118,11 @@ impl Trigger {
             Self::Interval { seconds } if seconds % 3600 == 0 => format!("Every {} hours", seconds / 3600),
             Self::Interval { seconds } if seconds % 60 == 0 => format!("Every {} minutes", seconds / 60),
             Self::Interval { seconds } => format!("Every {seconds} seconds"),
-            Self::Once { at } => DateTime::from_timestamp_millis(*at)
-                .map_or_else(|| "Once".into(), |d| format!("Once at {}", d.to_rfc3339())),
+            Self::Once { at } => local_time(*at).map_or_else(|| "Once".into(), |time| format!("Once at {time}")),
             Self::Cron { expression, time_zone } => {
+                if let Some(minutes) = every_minutes(expression) {
+                    return Self::Interval { seconds: minutes.saturating_mul(60) }.description();
+                }
                 let phrase = calendar_phrase(expression).unwrap_or_else(|| {
                     parse_cron(expression)
                         .map_or_else(|_| expression.clone(), |cron| cron.describe().trim_end_matches('.').to_owned())
@@ -178,6 +180,13 @@ fn parse_cron(expression: &str) -> Result<Cron, CronError> {
 }
 
 const WEEKDAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/// The minutes between the runs of `*/15 * * * *`, the same in every zone; none when an hour doesn't divide into them.
+fn every_minutes(expression: &str) -> Option<i64> {
+    let fields: Vec<&str> = expression.split_whitespace().collect();
+    let [minute, "*", "*", "*", "*"] = fields.as_slice() else { return None };
+    minute.strip_prefix("*/")?.parse().ok().filter(|step| (2..=30).contains(step) && 60 % step == 0)
+}
 
 /// The editor's calendar styles in fixed sentences the clients' catalogs translate
 /// (`Every day at 09:00, 18:00`, `Every Monday at 09:00`). Anything else stays on croner's sentence.
@@ -244,10 +253,20 @@ mod tests {
         assert_eq!(described("0 9 * * 1"), "Every Monday at 09:00 · Europe/Rome");
         assert_eq!(described("0 9 * * 0"), "Every Sunday at 09:00 · Europe/Rome");
         assert_eq!(described("15 23 31 * *"), "Every month on day 31 at 23:15 · Europe/Rome");
-        for other in ["*/15 * * * *", "0 9 * * 1,3", "0 9 1 6 *", "0 9 1 * 1"] {
+        assert_eq!(described("*/15 * * * *"), "Every 15 minutes");
+        for other in ["*/25 * * * *", "*/15 9 * * *", "0 9 * * 1,3", "0 9 1 6 *", "0 9 1 * 1"] {
             let text = described(other);
             assert!(text.ends_with(" · Europe/Rome") && !text.starts_with("Every day at"), "{text}");
         }
+    }
+
+    /// A one-time routine read "Once at 2026-11-23T09:30:00+00:00", in UTC whatever the computer's zone.
+    #[test]
+    fn a_one_time_schedule_reads_on_the_computers_clock() {
+        let once = at("2026-11-23T09:30:00Z");
+        let zone: Tz = local_zone().parse().unwrap();
+        let clock = DateTime::from_timestamp_millis(once).unwrap().with_timezone(&zone).format("%Y-%m-%d %H:%M (%Z)");
+        assert_eq!(Trigger::Once { at: once }.description(), format!("Once at {clock}"));
     }
 
     fn at(rfc3339: &str) -> i64 {

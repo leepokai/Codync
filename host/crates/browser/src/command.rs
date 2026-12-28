@@ -49,6 +49,8 @@ impl Session {
             "session": name,
             "idleTimeout": IDLE_MS,
             "noWebmcp": true,
+            "screenshotFormat": "jpeg",
+            "screenshotQuality": 70,
         });
         write_private(&session.file("json"), &serde_json::to_vec(&config)?).await?;
         session.close_stream().await?;
@@ -73,7 +75,7 @@ impl Session {
         if self.streams() {
             self.close_stream().await?;
         }
-        serde_json::from_slice(&output).context("agent-browser's answer isn't one")
+        outcomes(&output)
     }
 
     /// Ends the session's daemon.
@@ -140,3 +142,13 @@ impl Session {
         environment
     }
 }
+
+/// What agent-browser answered: an outcome per command, or one alone when it ran none of them.
+fn outcomes(answer: &[u8]) -> Result<Vec<Outcome>> {
+    serde_json::from_slice(answer)
+        .or_else(|_| serde_json::from_slice(answer).map(|refused| vec![refused]))
+        .context("agent-browser's answer isn't one")
+}
+
+#[cfg(test)]
+mod tests;

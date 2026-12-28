@@ -89,6 +89,8 @@ export interface Bot {
   sideUnavailable: string | null
   /** The bot can see and operate the computer's desktop. */
   computer: boolean
+  /** The bot has a browser of its own on its computer (the built-in `browser` tools). */
+  browser: boolean
   /** The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools); null from an older host. */
   manageTeam: boolean | null
   /** Other computers in the user's networks list this bot and may message it; null from an older host. */
@@ -266,6 +268,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     connectors: raw.connectors ?? [],
     skills: raw.skills ?? [],
     computer: raw.computer ?? false,
+    browser: raw.browser ?? false,
     manageTeam: raw.manageTeam ?? null,
     offeredToNetwork: raw.offeredToNetwork ?? null,
     reachableByAssistants: raw.reachableByAssistants ?? null,
@@ -1152,6 +1155,14 @@ export interface ScreenDisplay {
   main: boolean
 }
 
+/** The browser bots of a computer get (`hello.browser`, then the `browser` event): whether it can have one there, and how
+ * its download goes, once for all of them. */
+export interface BrowserState {
+  supported: boolean
+  /** `text`: why it failed, in the computer's words (English, a phrase of the catalogs). */
+  setup: { state: 'missing' | 'downloading' | 'ready' | 'failed'; percent?: number; text?: string }
+}
+
 /** Whether bots can use a computer, or people view its screen, and why not. */
 export interface ScreenCapability {
   feature: 'computerUse' | 'remoteScreen'
@@ -1231,6 +1242,8 @@ export interface Hello {
   cloud?: string | null
   /** Product analytics on this computer: on unless its owner turned it off. */
   analytics?: boolean
+  /** The browser a bot can get (`Bot.browser`). Absent from older hosts, which have none. */
+  browser?: BrowserState
   /** A bot with a new message moves to the top of the roster (`setAutoOrder`). Absent from older hosts. */
   autoOrder?: boolean
   /** The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Absent from
@@ -1451,6 +1464,7 @@ export interface BotDraft {
   connectors?: string[]
   skills?: string[]
   computer?: boolean
+  browser?: boolean
   manageTeam?: boolean
   offeredToNetwork?: boolean
   reachableByAssistants?: boolean
@@ -1522,6 +1536,7 @@ export function draftOf(bot: Bot): BotDraft {
     connectors: bot.connectors,
     skills: bot.skills,
     computer: bot.computer,
+    browser: bot.browser,
     manageTeam: bot.manageTeam ?? undefined,
     offeredToNetwork: bot.offeredToNetwork ?? undefined,
     reachableByAssistants: bot.reachableByAssistants ?? undefined,

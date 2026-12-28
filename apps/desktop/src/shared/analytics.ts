@@ -172,6 +172,8 @@ export type AnalyticsEvent =
   /** A manager's `Created bot …` line was clicked, which opens the new bot's chat. */
   | { event: 'created_bot_opened' }
   | { event: 'routine_runs_shown'; on: boolean }
+  /** The Mac's menu bar icon was shown or hidden (Settings › General › System). */
+  | { event: 'menu_bar_icon_shown'; on: boolean }
   /** A bot's fallbacks (or its threads') were put in another order in its settings form. */
   | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */

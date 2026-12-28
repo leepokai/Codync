@@ -188,6 +188,8 @@ pub struct Hub {
     pub(crate) conversations: Mutex<()>,
     /// Whose turn it is on every page (`chat::rounds`).
     pub rounds: crate::chat::rounds::Rounds,
+    /// How many turns other computers' groups had here lately (`chat::group::across`).
+    pub group_turns: crate::chat::group::across::Turns,
     /// What the prompt of a home's turn has of its records until its agent has that, by home. Held while a thread is
     /// handed the rest, before a box's lock (`chat::team::conclusion`).
     pub(crate) taken_home: Mutex<HashMap<String, Vec<String>>>,
@@ -238,6 +240,7 @@ pub struct Hub {
     pub cloud_synced: AtomicBool,
     pub cloud: crate::remote::cloud::Cloud,
     pub screen: Arc<Screen>,
+    pub browsers: crate::browser::Browsers,
     /// Setup terminals (installs, sign-ins).
     pub terms: Arc<crate::agent::term::Terms>,
     /// Model lists being fetched (`agentModels`).
@@ -295,6 +298,7 @@ impl Hub {
             work: crate::chat::work::Work::default(),
             conversations: Mutex::new(()),
             rounds: crate::chat::rounds::Rounds::default(),
+            group_turns: crate::chat::group::across::Turns::default(),
             taken_home: Mutex::new(HashMap::new()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
@@ -324,6 +328,7 @@ impl Hub {
             adoptions: crate::agent::shim::Adoptions::default(),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
+            browsers: crate::browser::Browsers::default(),
             terms,
             model_lists: crate::agent::auth::InFlight::default(),
             mcp_views: crate::agent::auth::InFlight::default(),
@@ -381,6 +386,7 @@ impl Hub {
         crate::workflows::start(self);
         // Once the bots' actors and the workflows are up: an approved action that runs now needs them.
         resume.run(self);
+        crate::browser::resume(self);
         crate::analytics::start(self);
         crate::agent::term::setups::start(self);
         Ok(())
@@ -420,6 +426,7 @@ impl Hub {
             tracing::warn!("some bots didn't stop within 5 s");
         }
         self.dev_servers.shutdown().await;
+        crate::browser::shutdown(self).await;
         self.keep_awake.locked().set(false);
     }
 

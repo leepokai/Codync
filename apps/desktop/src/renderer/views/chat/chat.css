@@ -238,6 +238,8 @@
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  /* Each line reads the way its first letter does: Arabic and Hebrew from the right. */
+  unicode-bidi: plaintext;
 }
 .bubble.agent {
   background: var(--chat-agent);

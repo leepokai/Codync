@@ -139,6 +139,7 @@ const routes: [string, RegExp, Handler][] = [
   ["POST", new RegExp(`^/v1/host/access-requests/${ID}/decision$`), api.hostDecision],
   ["POST", new RegExp(`^/v1/host/grants/${ID}/revoke$`), api.hostRevokeGrant],
   ["POST", /^\/v1\/host\/unclaim$/, api.hostUnclaim],
+  ["POST", /^\/v1\/host\/network-keys$/, api.hostNetworkKeys],
   ["POST", /^\/v1\/host\/network-invites$/, api.hostSendNetworkInvite],
   ["POST", new RegExp(`^/v1/host/network-invites/${ID}$`), api.hostNetworkInviteDone],
   ["POST", /^\/v1\/host\/pairing-codes$/, api.createPairingCode],

@@ -27,6 +27,9 @@ class WorkTest {
             {"id":"b","status":"working","permissions":{"mode":null,"own":true}},{"id":"c","status":"working"}]""")
         assertEquals(ThreadPermissions("agent-full-access"), tasks[0].permissions)
         assertEquals(ThreadPermissions(null, own = true), tasks[1].permissions)
+        val waiting = work("""[{"id":"a","status":"working","permissions":{"mode":"default","waits":{"name":"Manual","next":"auto"}}}]""")[0].permissions
+        assertEquals("default" to "auto", waiting?.mode to waiting?.picked)
+        assertEquals("agent-full-access", tasks[0].permissions?.picked)
         assertNull(tasks[2].permissions)
     }
 

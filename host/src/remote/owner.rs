@@ -62,6 +62,7 @@ pub fn remember(hub: &Hub, now: Option<&Owner>) -> Result<()> {
             hub.auth_changed();
         }
         super::assistants::forget_account(hub)?;
+        super::own_computers::forget(hub)?;
     }
     hub.store.kv_set(OWNER, &saved)?;
     // Phones read the relay address in `hello`, and the relay stays up only in an account.

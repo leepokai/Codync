@@ -139,16 +139,22 @@ impl FallbackKeys {
 }
 
 /// What the page's keys change of the thread's settings: `change`, `m` / `v` / `c` its permissions, Fast mode and
-/// summarize setting; `follow`, `U` the bot's settings again, where it keeps any of its own.
+/// summarize setting; `follow`, `U` the bot's settings again, where it keeps any of its own; `apply`, `V` the mode that
+/// waits for its next turn, now.
 #[derive(Clone, Copy, Default)]
 struct OptionKeys {
     change: bool,
     follow: bool,
+    apply: bool,
 }
 
 impl OptionKeys {
     fn of(app: &App, task: &WorkTask) -> Self {
-        app.thread_options_of(task).map_or_else(Self::default, |p| Self { change: true, follow: p.own })
+        app.thread_options_of(task).map_or_else(Self::default, |p| Self {
+            change: true,
+            follow: p.own,
+            apply: p.waits.is_some(),
+        })
     }
 }
 
@@ -187,6 +193,7 @@ fn thread_keys(
     let stop = if fallback.resend { Some("X cancel the resend") } else { live.then_some("X stop") };
     let keys = [
         stop,
+        options.apply.then_some("V stop and apply now"),
         fallback.back.then_some("b switch back"),
         fallback.follow.then_some("F follow the bot"),
         options.change.then_some("m permissions · v Fast · c summarize"),
@@ -270,7 +277,8 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         // How it is approved, its Fast mode and summarize setting (`m`, `v`, `c` change them): its bot's threads', or
         // its own, which says so. A plan thread's read-only line says its own.
         if let Some(p) = task.permissions.as_ref().filter(|_| !task.is_plan()) {
-            let mode = app.mode_shown(task.thread.as_deref(), &p.agent, p.login_profile.as_deref(), p.mode.as_deref());
+            let (thread, login, mode) = (task.thread.as_deref(), p.login_profile.as_deref(), p.mode.as_deref());
+            let mode = app.turn_mode_shown(thread, &p.agent, login, mode, p.waits.as_ref());
             let shown = format!("{}: {mode}", tr("Permissions"));
             line.push(Span::styled(format!(" · {shown}"), secondary));
             if p.fast {
@@ -1124,14 +1132,16 @@ mod tests {
         };
         let lines = draw(&app, &sheet);
         let rows: Vec<&str> = lines.iter().map(String::as_str).filter(|line| line.contains('›')).collect();
-        assert_eq!(rows[..3], ["2 more talks ›", "· A A · The branch · Answered ›", "× Refactor · Failed ›"]);
+        assert_eq!(rows[..3], ["2 more rounds ›", "· A A · The branch · Answered ›", "× Refactor · Failed ›"]);
         assert!(!lines.iter().any(|line| line.contains("It answered")), "never the words: {lines:?}");
 
         // Picked, `↵` opens it.
-        for (pick, starts) in [("e3", "▌· A A · The branch"), ("talks/e1", "▌  2 more talks")] {
+        for (pick, label) in [("e3", "· A A · The branch"), ("talks/e1", "2 more rounds")] {
             sheet.pick = Some(pick.into());
             let lines = draw(&app, &sheet);
-            assert!(lines.iter().any(|line| line.starts_with(starts)), "{lines:?}");
+            let picked = lines.iter().find(|line| line.starts_with('▌')).expect("picked row");
+            assert!(picked.trim_start_matches('▌').trim_start().starts_with(label), "{lines:?}");
+            assert!(picked.find(label).unwrap() > 20, "centered: {picked}");
             assert!(lines.iter().any(|line| line.starts_with("↵ open · tab/⇧tab next · esc")), "{lines:?}");
         }
     }

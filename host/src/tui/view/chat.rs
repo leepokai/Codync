@@ -73,7 +73,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
             .as_deref()
             .map_or((b.backend.as_str(), b.login_profile.as_deref()), |agent| (agent, b.step_login_profile.as_deref()));
         let mode = b.running_mode.as_deref().or(b.mode.as_deref());
-        let mode = app.mode_shown(Some(&b.id), agent_id, profile, mode);
+        let mode = app.turn_mode_shown(Some(&b.id), agent_id, profile, mode, b.mode_waits.as_ref());
         let fast = match (b.fast_mode, b.fast_refusal().is_some()) {
             (true, true) => format!(" · ⚡ {}", tr("Provider refused")),
             (true, false) => format!(" · ⚡ {}", tr("Fast")),
@@ -293,7 +293,8 @@ fn prompt(app: &App, b: &Bot, width: u16) -> Vec<String> {
 }
 
 /// The keys on the composer's right: what a message does while a turn runs, else what the chat's keys do; `b` only
-/// while it runs on a fallback, `s` on a turn waiting for a limit to reset.
+/// while it runs on a fallback, `V` while a picked mode waits for the next turn, `s` on a turn waiting for a limit to
+/// reset.
 fn chip(app: &App, b: &Bot, typing: bool, empty: bool) -> String {
     // Only a turn in this chat holds a message back; in a group a new one ends the round instead.
     let here = b.works_here();
@@ -312,10 +313,11 @@ fn chip(app: &App, b: &Bot, typing: bool, empty: bool) -> String {
     } else {
         "i type · r reply"
     };
-    if typing || app.pick.is_some() || !b.on_fallback() {
+    if typing || app.pick.is_some() {
         return l10n::keys(keys);
     }
-    l10n::keys(&format!("{keys} · b switch back"))
+    let more = [b.mode_waits.is_some().then_some("V stop and apply now"), b.on_fallback().then_some("b switch back")];
+    l10n::keys(&[Some(keys)].into_iter().chain(more).flatten().collect::<Vec<_>>().join(" · "))
 }
 
 /// Each match of the find in the message text drawn: (line, column, width). Also keeps the count and the shown match
@@ -584,6 +586,8 @@ mod tests {
         let busy = bot(&mut app, json!({"agentStep": {"step": 1, "agent": "codex"}, "status": "working"}));
         assert_eq!(chip(&app, &busy, false, true), "s stop · b switch back");
         assert_eq!(chip(&app, &busy, true, true), "↵ send after this reply", "typing: what the message does");
+        let waiting = bot(&mut app, json!({"status": "working", "modeWaits": {"name": "Manual", "next": "auto"}}));
+        assert_eq!(chip(&app, &waiting, false, true), "s stop · V stop and apply now");
         app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "n", "botId": "a", "seq": 1, "kind": "notice",
             "turn": 1, "data": {"text": "No agent could answer", "resend": {"at": 1, "state": "pending"}}}})));
         let waits = bot(&mut app, json!({}));

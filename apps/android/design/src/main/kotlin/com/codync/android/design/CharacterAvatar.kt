@@ -1,10 +1,8 @@
 package com.codync.android.design
 
-import android.animation.ValueAnimator
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Region
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -18,9 +16,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.*
 
 object AvatarPalette {
@@ -66,18 +61,8 @@ fun characterAvatarBitmap(shape: String, color: String, pixels: Int, ink: Int, h
 @Composable fun CharacterAvatar(shape: String, color: String, size: Dp = 40.dp, status: String = "idle", monochrome: Color? = null,
     highlight: Color? = null, customImage: String? = null, customTinted: Boolean = false) {
     if (StaticCustomIcon(customImage, customTinted, size, monochrome ?: AvatarPalette.tint(color))) return
-    val owner = LocalLifecycleOwner.current
-    var active by remember(owner) { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
-    DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, _ -> active = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
-    }
-    val time = if (customImage == null && active && status in listOf("working", "needsYou") && ValueAnimator.areAnimatorsEnabled()) {
-        val transition = rememberInfiniteTransition(label = "Character activity")
-        val seconds by transition.animateFloat(0f, 3600f, infiniteRepeatable(tween(3_600_000, easing = LinearEasing)), label = "Character light and eyes")
-        seconds.toDouble()
-    } else 0.0
+    val moving = customImage == null && status in listOf("working", "needsYou") && !reduceMotion()
+    val tick by rememberAnimationTick(moving)
     // 9 × 9 large dots from 18 dp up; tiny icons use 7 × 7 so the gaps and hollow eyes survive.
     val cells = if (size < 18.dp) 7 else 9
     val dots = remember(shape, cells) { avatarDots(shape, cells) }
@@ -86,6 +71,7 @@ fun characterAvatarBitmap(shape: String, color: String, pixels: Int, ink: Int, h
     Canvas(Modifier.size(size).clearAndSetSemantics { }) {
         val step = this.size.width / cells
         val half = this.size.width / 2
+        val time = if (moving) tick % 3_600_000_000_000L / 1e9 else 0.0
         val glance = if (status == "working" && time > 0) (sin(time * 2 * PI / 3.2) * 1.4).roundToInt() else 0
         val eyes = eyeColumns(cells).map { it + glance }
         val eyeRows = eyeRows(cells)

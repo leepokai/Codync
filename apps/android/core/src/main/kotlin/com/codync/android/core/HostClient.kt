@@ -44,6 +44,8 @@ data class Bot(
     val connectors: List<String> = emptyList(),
     val skills: List<String> = emptyList(),
     val computer: Boolean = false,
+    /** The bot has a browser of its own on its computer (the built-in `browser` tools). */
+    val browser: Boolean = false,
     /** The bot can create bots (which can too) and change any bot's setup (the built-in `manage` tools); null from an older host. */
     val manageTeam: Boolean? = null,
     /** The user's other computers list this bot and may message it; null from an older host. */
@@ -142,6 +144,8 @@ data class Bot(
     val threadFastMode: Boolean? = null,
     val threadCompaction: Compaction? = null,
     val runningMode: String? = null,
+    /** The running turn works in [runningMode] while the picked [mode] waits for the next one. */
+    val modeWaits: ModeWaits? = null,
     /** The fallback it runs on right now; null on its own agent. */
     val agentStep: AgentStep? = null,
     /** Agents of its chain resting now. */

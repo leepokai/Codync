@@ -73,14 +73,15 @@ import java.io.IOException
     val seats = if (state.switchesThreadAgents) ready else ready.filter { it.login == draft.login }
     // Switching needs the computer, as a bot's model chip does.
     ModelChipLabel(agentRegistry(state, agent), modelChipName(state, store, saved.login, saved.model), Modifier.testTag("thread-model"), enabled = online, fallback = task.fallback != null,
-        back = task.fallback?.headBack == true) { open = true }
+        back = task.fallback?.headBack == true,
+        waits = task.permissions?.waits?.let { modeWaitsLine(it, state.modelLists[modelListKey(agent, task.loginProfile)]) }) { open = true }
     val owner = state.bots.firstOrNull { it.id == botId }
     val report: (String) -> Unit = { error -> if (open) saveError = error else store.showError(IOException(error)) }
     @Composable fun <T> option(saved: T, name: String, wire: (T) -> ThreadOption?) =
         rememberThreadOption(saved, Triple(botId, task.id, name), threadOptionKey(botId, task.id, name) in state.busy, online, report) { value, done ->
             wire(value)?.let { store.setThreadOption(botId, task.id, it, done) } ?: false
         }
-    val mode = option(task.permissions?.mode, "mode") { it?.let(ThreadOption::Mode) }
+    val mode = option(task.permissions?.picked, "mode") { it?.let(ThreadOption::Mode) }
     val fast = option(task.fastMode, "fastMode", ThreadOption::Fast)
     // Only where Codync summarizes the bot's chat: the thread's as its row says, else the chat's.
     val compaction = option(owner?.compaction?.let { task.compaction ?: it }, "compaction") { it?.let(ThreadOption::Summarize) }
@@ -95,12 +96,15 @@ import java.io.IOException
             model = draft.model.id, options = draft.model.options,
             choose = { model, options -> draft = draft.copy(model = ThreadSetup.Model.of(model, options)); failed = null },
             fast = fast.value, setFast = fast.set.takeIf { edits }, bot = null,
-            seats = seats, pickSeat = { draft = draft.picked(it); failed = null }, notes = notes,
+            seats = seats, pickModel = { login, model -> draft = ThreadPick(login, model); failed = null }, notes = notes,
             // Switch back and Follow the bot close the panel, so the thread's row, not this pick, shows what it moves to.
             status = { ThreadFallbackStatus(botId, task, state, store) { open = false } },
+            waiting = task.permissions?.waits?.takeIf { edits }?.let {
+                WaitingMode(it, applyModeKey(botId, task.id) in state.busy) { open = false; store.applyModeNow(botId, task.id) }
+            },
             seatNote = seatNotes(owner), readOnly = readOnly,
-            // Its permissions as it works in them (on another agent, that agent's stand-in).
-            mode = mode.value, setMode = mode.set.takeIf { edits && task.permissions != null }, botId = (task.thread ?: botId).takeIf { !readOnly && edits && task.permissions != null },
+            // Its permissions as it works in them (on another agent, that agent's stand-in): one that waits isn't in effect.
+            mode = if (mode.value == task.permissions?.picked) task.permissions?.mode else mode.value, setMode = mode.set.takeIf { edits && task.permissions != null }, botId = (task.thread ?: botId).takeIf { !readOnly && edits && task.permissions != null },
             // The sizes are the bot's chat's agent's.
             compaction = compaction.value?.takeIf { edits }?.let { CompactionControl(it, owner, select = compaction.set) })
     }

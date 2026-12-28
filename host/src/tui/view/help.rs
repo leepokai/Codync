@@ -17,7 +17,7 @@ use super::style::theme;
 const WORK_KEY: &str = "E";
 
 /// Where a key works, the key and what it does: a few words, so that all of them stand on one page of a wide window.
-const HELP: [(&str, &str, &str); 93] = [
+const HELP: [(&str, &str, &str); 94] = [
     ("Move", "k j  ↑ ↓", "Previous / next bot"),
     ("Move", "[ ]", "Previous / next bot"),
     ("Move", "1…9", "Go to bot 1–9"),
@@ -59,6 +59,7 @@ const HELP: [(&str, &str, &str); 93] = [
     ("Chat", "z", "Selected: rewind to it"),
     ("Chat", "e K", "Handoff: edit / keep chat"),
     ("Chat", "A", "Failure: add a fallback"),
+    ("Chat", "V", "Apply permissions now"),
     ("Chat", "↵", "Open bots' conversation"),
     ("Chat", "p", "Private chat"),
     ("Chat", "↵", "Open the plan's thread"),

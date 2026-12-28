@@ -116,7 +116,7 @@ host's own `Failure`:
 | `rateLimited`, `overloaded` | Claude `rate_limit`, `overloaded`, `server_error`; Codex `rateLimitExceeded`, `serverOverloaded` (its `codexErrorInfo`, as `rate_limit_exceeded` and `server_overloaded`); pi's error starting with HTTP 429 or 5xx ([pi-acp](../upstream-agents/pi-acp.md)) | 1, 5, 25, then 60 min for failures in a row |
 | `signedOut` | ACP `-32000`, `authentication_failed`, CodeBuddy's `auth` category | Until it's signed in, looking again after 1 h; an agent Codync can't sign in to (no sign-in card): 10 min. The chat of each bot that moves past it gets the agent's sign-in card (holding no message: the fallback answers it), and signing in there brings the bot back |
 | `providerAuth` | On OpenCode, ACP `-32000` to a prompt while the session's model is another provider's (`gateway/glm`, not `opencode/…` or `opencode-go/…`): that provider refused its key or the model ([opencode](../upstream-agents/opencode.md), `acp::provider_auth`) | The model alone, 10 min, or until the user gives the agent a key or signs in to it again (`fallback::given_keys`; a check that finds it signed in doesn't count). No sign-in card: signing in to OpenCode doesn't change another provider's key. With no other agent to try, the failure names the provider and the model |
-| `notStarting` | `FailureKind::NotSetUp`, `Timeout`, `Exited` | 5 min |
+| `notStarting` | `FailureKind::NotSetUp`, `InstallFailed` (its registry build couldn't be downloaded or installed, or has none this computer runs), `Timeout`, `Exited`, `StartRace` | 5 min |
 | `modelMissing` | `model_not_found`, the agent refusing the step's model with an error answer (`FailureKind::NoModel`; a request that timed out or whose agent quit is `notStarting`), or one of that model's options (`StartKind::OptionRefused`) | None: it's the bot's setup, not the agent's. The bot skips that step until its settings change. On the bot's own agent and model, a model the agent refuses and no longer lists gives way to the agent's default instead, the bot's stored model cleared and the chat told (`agent/bot/model_refused.rs`, 2.65.0) |
 | `modeMissing` | A fallback step lacks the bot's mode and any no more permissive than it, or refuses the switch (`FailureKind::ModeMissing`) | None, the same as `modelMissing` |
 
@@ -138,25 +138,9 @@ stays as is.
 
 ### The network
 
-No agent says "offline": Claude's adapter answers a refused or unreachable API as `-32603` "API Error: Connection
-refused … (ECONNREFUSED)" with `errorKind: server_error` (an overload), and an agent that can't reach its sign-in
-server may say it's signed out. So before a failure moves on, the actor checks the network (`fallback::network`,
-`went_offline`): a TCP connection to `api.anthropic.com`, `chatgpt.com` or `1.1.1.1` on 443 (or to the proxy the agents go through, as `codync_agent::proxy::addresses` reads it:
-`HTTPS_PROXY`/`ALL_PROXY`, else the system proxy of macOS or Windows; a proxy set only in a bot's command or login profile isn't seen), 3 s each, any one answering being online; `CODYNC_NET_PROBE` (`host:port,…`) replaces them
-(the test hosts point it at their own port, `fallback_network_e2e` at a closed one). It's skipped for what only the
-agent's account explains (a usage limit, credits, a rate limit, a missing model or mode) and for a failure that doesn't
-move on (no `Reason`): only an overload, a sign-in or a start failure may be the network's (`Reason::may_be_network`). Offline:
-
-- The chain stays where it is, nothing rests and no agent is marked tried, and no sign-in card is posted.
-- The failure notice says "This computer is offline, so no other agent was tried. Your messages go out again once it's
-  back online." with no `resend` (there is no time to show), and the turn waits (`fallback::resend::for_network`, `kv`
-  `fallback.resend.<bot>` with `since`, when the outage was found; armed again after a host restart).
-  A thread's task waits with it, reading working, not needs you (`Held::Network`, activity "Waiting for the network to come back", no push); stopping the task
-  lets the wait go. *Resend when the limit resets* doesn't govern it: a turn that failed offline waits if
-  it has something to send again.
-- Every 5 s it looks again; once online, the rests the outage caused end (`rest::end_outage`: an overload or a start
-  failure from 30 min before it was found on), and the messages go out again from the top of the chain, so the
-  conversation is back on its head. `network_wait {outcome: waiting | resent | cancelled}`.
+With the computer offline every agent fails the same way, so the chain doesn't move on, nothing rests and the turn waits
+for the network, then goes out again from the top of the chain. How it is found, what the chat says and what isn't
+caught: [offline](agent-fallback/network.md).
 
 **Rests** (`fallback::rest`, `kv` `rest.<login>`: the agent, a custom command's own, or the agent on a
 [login profile](login-profiles.md), `<agent>#profile-<id>`) are the computer's: once one
@@ -265,7 +249,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   A move to another folder (the chat only, not a thread) or a switch of model on the same login, a bot's or a
   thread's, whose actor holds a session (`changed_in_place`), its agent process running or not, owes the same recap
   with no line: the agent starts again in a new session (`restart_agent`). It is told as the same agent moved to the
-  folder or model it's on now (`Recap.change`: `Folder`, `Model`) when the login it left takes it; a handoff already
+  folder or model it's on now (`Recap.change`: `Folder`, `Model`, Cline's `Mode`) when the login it left takes it; a handoff already
   owed carries it as it is, and a switch of login before the next message adds the line as above. A thread without a
   bot (`plain`) hears that recap before the user's words too, without the `search_history` pointer its agent has no
   tool for. A thread with no actor only saves the new model (`setThreadModel`): its next start reopens the saved
@@ -439,7 +423,8 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   choices, with "The bot's own settings, which its fallbacks follow. Change them in Settings." under them: they are
   the bot's, which every step follows (the mode as each step's closest, Fast mode where the step's agent has it), so
   the panel and terminal header name the mode on the running agent. The host reports it as `runningMode`
-  (a thread's `permissions.mode`), separate from the saved `mode`. A matching session takes precedence over
+  (a thread's `permissions.mode`), separate from the saved `mode`; `modeWaits` says when the saved one
+  [waits for the next turn](mode-switch.md). A matching session takes precedence over
   a cached list. Codync's Approve automatically remains visible while the host auto-approves the agent's
   requests. An unrecognized id in a native catalog selects no preset and shows “Not available”.
 - **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.
@@ -480,7 +465,7 @@ All additive (no `minApp` change):
   Only usage limits show the reset time. Manual moves use `state` instead.
 - Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `fallback_reason_missing {agent}`; `thread_fallbacks_stale {agent}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
-  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model, `chat` when it can't fork)
+  cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model, `mode` after a switch of permission mode on Cline, `chat` when it can't fork)
   or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

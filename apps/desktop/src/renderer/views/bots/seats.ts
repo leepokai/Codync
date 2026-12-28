@@ -1,10 +1,11 @@
 import type { Login } from '../../../shared/fallbacks.ts'
-import { hasDefaultLogin, loginProfileChoices, type Backend } from '../../../shared/models.ts'
+import { hasDefaultLogin, loginProfileChoices, type Backend, type ModelPick } from '../../../shared/models.ts'
 
 /** One entry of the model panel's rail: an agent on one of its logins, named on hover, its login's initials on a badge.
  *  `login`: its login profile's name, for a login beside the agent's default one; `note`: why it can't answer now
- *  ("Usage resets 3:00 PM"), said on hover; `disabled`: it can't be picked now. */
-export interface Seat { key: string; backend: string; loginProfile?: string | null; name: string; badge?: string; login?: string; note?: string; on: boolean; disabled?: boolean; pick: () => void }
+ *  ("Usage resets 3:00 PM"), said on hover; `disabled`: it can't be picked now;
+ *  `pick`: runs on it, on `model` where one was picked with it (`ModelPicker`'s `browses`). */
+export interface Seat { key: string; backend: string; loginProfile?: string | null; name: string; badge?: string; login?: string; note?: string; on: boolean; disabled?: boolean; pick: (model?: ModelPick) => void }
 
 /** The initials a login's badge shows. */
 export const initials = (name: string) => name.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
@@ -27,7 +28,7 @@ function pickerName(b: Backend, tr: (text: string) => string): string {
 export function loginSeats({ backends, on, pick, tr, logins, note }: {
   backends: Backend[]
   on: Login
-  pick: (backend: Backend, loginProfile: string | null) => void
+  pick: (backend: Backend, loginProfile: string | null, model?: ModelPick) => void
   tr: (text: string) => string
   logins?: (backend: Backend) => (string | null)[] | undefined
   /** What a login says on hover while it can't answer (its rest), already in the app's language. */
@@ -51,7 +52,7 @@ export function loginSeats({ backends, on, pick, tr, logins, note }: {
         ...(id && login ? { login } : {}),
         ...(said ? { note: said } : {}),
         on: current === id,
-        pick: () => pick(b, id),
+        pick: (model) => pick(b, id, model),
       }
     })
   })

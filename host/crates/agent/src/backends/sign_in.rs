@@ -7,7 +7,7 @@ use crate::LockExt;
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::sync::watch;
 
 /// Raised by [`end_checks`] when the host stops: every CLI check still running ends, whatever task started it.
@@ -63,6 +63,8 @@ struct Refusal {
     id: String,
     /// The login the prompt was refused on.
     login: LoginStamp,
+    /// When it was refused.
+    at: SystemTime,
     /// A check said signed in since, and was shown as signed out.
     overruled: bool,
 }
@@ -70,8 +72,15 @@ struct Refusal {
 impl Refusal {
     /// Whether it still overrules `probe`, with the login saved as `now`. A check that says signed out settles it, so a
     /// later "signed in" is a new login; so does another login saved since, one done in a terminal outside Codync
-    /// (#1635).
+    /// (#1635). A login kept elsewhere is a new one only if it was saved after the refusal: a restarted host notes the
+    /// refusal before its vault is open, so before it knows the folder saved for the agent.
     fn stands(&mut self, probe: Option<bool>, now: &LoginStamp) -> bool {
+        if self.login.elsewhere(now) {
+            if now.saved_since(self.at) {
+                return false;
+            }
+            self.login = now.clone();
+        }
         if probe == Some(false) || self.login.differs_from(now) {
             return false;
         }
@@ -84,10 +93,15 @@ impl Refusal {
 /// setup terminal, the browser, saved keys), or one done outside shows ([`apply_prompt_refusal`]).
 /// `env`: what its agent starts with, which can move its login.
 pub fn note_prompt_refused(id: &str, env: &[(String, String)]) {
+    note_prompt_refused_at(id, env, SystemTime::now());
+}
+
+/// [`note_prompt_refused`] for a prompt refused `at`, before the host's last start.
+pub fn note_prompt_refused_at(id: &str, env: &[(String, String)], at: SystemTime) {
     let login = LoginStamp::start(id, env);
     let mut refused = PROMPT_REFUSED.locked();
     refused.retain(|known| known.id != id);
-    refused.push(Refusal { id: id.to_owned(), login, overruled: false });
+    refused.push(Refusal { id: id.to_owned(), login, at, overruled: false });
 }
 
 /// `id`'s refusal is over. Whether a check had said signed in meanwhile and was shown as signed out.
@@ -122,12 +136,19 @@ pub fn set_signed_in(id: &str, state: Option<bool>) {
     }
 }
 
-/// Re-checks every installed harness that can report its sign-in state, each with the environment `env_of` its agent.
-pub async fn refresh_sign_in(env_of: impl Fn(&str) -> Vec<(String, String)>) {
+/// Re-checks every installed harness that can report its sign-in state, each with the environment `env_of` its agent
+/// (`None`: it has one that can't be read now).
+pub async fn refresh_sign_in(env_of: impl Fn(&str) -> Option<Vec<(String, String)>>) {
     let installed = HARNESSES.iter().filter(|h| h.signed_in.is_some() && h.bins.iter().any(|b| on_path(b)));
     let checks = installed.map(|h| {
         let env = env_of(h.id);
-        async move { (h.id, apply_prompt_refusal(h.id, cli_signed_in(h, &env).await, &env).await) }
+        async move {
+            // Its login may be in a folder or key of that environment, so a check without it can't tell signed out.
+            let sees_login = env.is_some();
+            let env = env.unwrap_or_default();
+            let probe = cli_signed_in(h, &env).await.filter(|ok| *ok || sees_login);
+            (h.id, apply_prompt_refusal(h.id, probe, &env).await)
+        }
     });
     for (id, ok) in futures::future::join_all(checks).await {
         set_signed_in(id, ok);
@@ -275,7 +296,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("codync-login-stamp-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = [dir.join("credentials.json")];
-        let refused = |login| Refusal { id: "claude".into(), login, overruled: false };
+        let refused = |login| Refusal { id: "claude".into(), login, at: SystemTime::now(), overruled: false };
 
         // Signed out when the prompt was refused, then `claude auth login` in a terminal.
         let mut signed_out = refused(LoginStamp::of_files(&file));
@@ -287,6 +308,27 @@ mod tests {
         assert!(revoked.stands(Some(true), &LoginStamp::of_files(&file)));
         std::fs::write(&file[0], "another login").unwrap();
         assert!(!revoked.stands(Some(true), &LoginStamp::of_files(&file)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_refusal_noted_before_the_agents_folder_was_known_stands_until_a_login_is_saved_there() {
+        let dir = std::env::temp_dir().join(format!("codync-login-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = [dir.join("credentials.json")];
+        std::fs::write(&file[0], "a revoked login").unwrap();
+        let saved = std::fs::metadata(&file[0]).unwrap().modified().unwrap();
+        let refused = |at| {
+            let login = LoginStamp::of_files(&[dir.join("the-usual-folder.json")]);
+            Refusal { id: "claude".into(), login, at, overruled: false }
+        };
+        let mut before = refused(saved - Duration::from_secs(1));
+        assert!(!before.stands(Some(true), &LoginStamp::of_files(&file)), "saved there since it was refused");
+        let mut refusal = refused(saved + Duration::from_secs(1));
+        assert!(refusal.stands(Some(true), &LoginStamp::of_files(&file)));
+        assert!(refusal.stands(Some(true), &LoginStamp::of_files(&file)));
+        std::fs::write(&file[0], "a login that works").unwrap();
+        assert!(!refusal.stands(Some(true), &LoginStamp::of_files(&file)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

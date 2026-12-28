@@ -104,10 +104,4 @@ public struct ThreadPick: Hashable, Sendable {
         login = AgentLogin(backend: backend, loginProfile: setup.loginProfile.flatMap { $0.isEmpty ? nil : $0 })
         model = setup.model ?? ThreadSetup.Model(id: nil)
     }
-
-    /// On `login`: another login of the same agent keeps the model, another agent starts on its default one.
-    public mutating func pick(_ login: AgentLogin) {
-        if login.backend != self.login.backend { model = ThreadSetup.Model(id: nil) }
-        self.login = login
-    }
 }

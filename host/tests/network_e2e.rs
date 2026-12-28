@@ -1428,3 +1428,41 @@ async fn a_remote_command_runs_in_the_sandbox_until_that_computer_turns_it_off()
     let listed = laptop.call("botComputers", json!({"botId": lead})).await;
     assert_eq!(jobs(&listed), 0, "its unsandboxed job stopped: {listed}");
 }
+
+/// A search with far more matches than one answer carries brings the first of them back, and a copy over a file on the
+/// other computer keeps that file's permissions.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_large_remote_search_answers_and_a_copy_over_a_script_keeps_it_runnable() {
+    use std::os::unix::fs::PermissionsExt;
+    // Each keeps its data below the user's home, so the files beside it are the user's own.
+    let (desk, laptop) = (Host::sandboxed().await, Host::sandboxed().await);
+    desk.call("networkCreate", json!({"name": "desk", "connector": "private"})).await;
+    let invite = desk.call("networkInvite", json!({})).await["invite"].as_str().expect("invite").to_owned();
+    laptop.call("networkJoin", json!({"invite": invite, "name": "laptop", "connector": "private"})).await;
+    let lead = laptop.bot("Lead").await;
+    let work = |host: &Host| {
+        let folder = host.home.parent().expect("the user's home").join("work");
+        std::fs::create_dir_all(&folder).expect("made the folder");
+        dunce::canonicalize(folder).expect("real")
+    };
+    let folder = work(&desk);
+    let (log, script) = (folder.join("big.log"), folder.join("run.sh"));
+    std::fs::write(&log, "needle in a line of the log\n".repeat(50_000)).expect("written");
+    std::fs::write(&script, "echo old\n").expect("written");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("set");
+    desk.call("setRemoteGrants", json!({"computer": "laptop", "bot": "*", "files": true, "folders": [folder]})).await;
+    let tool = |name: &str, arguments: Value| {
+        laptop.call("remoteCall", json!({"botId": lead, "name": name, "arguments": arguments}))
+    };
+
+    let search = json!({"computer": "desk", "path": log, "pattern": "needle", "mode": "content"});
+    let said = tool("remote_grep", search).await.to_string();
+    assert!(said.contains("big.log:1:needle") && said.contains("[more matched]"), "{}", &said[..said.len().min(500)]);
+
+    let new = work(&laptop).join("run.sh");
+    std::fs::write(&new, "echo new\n").expect("written");
+    let said = tool("remote_copy", json!({"from": {"path": new}, "to": {"computer": "desk", "path": script}})).await;
+    assert_eq!(std::fs::read_to_string(&script).expect("read"), "echo new\n", "{said}");
+    assert_eq!(std::fs::metadata(&script).expect("meta").permissions().mode() & 0o777, 0o755);
+}

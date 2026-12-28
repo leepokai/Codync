@@ -29,9 +29,9 @@ pub use entries::INTERRUPTED;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{
     AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, Conversation, DreamModelRule,
-    Entry, EntryKind, Fallback, GROUP_CHAT_PREFIX, Lane, MAX_THREADS, NotificationLevel, Peer, PeerRule, ProjectChoice,
-    THREAD_PREFIX, WorktreeMode, group_chat_member, is_group_chat_id, is_side_id, is_thread_side_id, message_text,
-    run_session_key,
+    Entry, EntryKind, Fallback, GROUP_CHAT_PREFIX, GroupOwner, Lane, MAX_THREADS, NotificationLevel, Peer, PeerRule,
+    ProjectChoice, THREAD_PREFIX, WorktreeMode, group_chat_member, is_group_chat_id, is_side_id, is_thread_side_id,
+    message_text, run_session_key,
 };
 pub use plans::Plan;
 pub use remote_activity::RemoteActivity;

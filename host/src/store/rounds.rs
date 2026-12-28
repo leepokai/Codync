@@ -573,6 +573,10 @@ pub enum Back {
     /// A cloud assistant's or a session's mailbox here, and the address its reply is from.
     #[serde(rename_all = "camelCase")]
     Mailbox { asker: String, mailbox: String, signed: String },
+    /// A group another of the user's computers owns, whose row here is `row`: that computer asks how it stands
+    /// (`chat::group::across`).
+    #[serde(rename_all = "camelCase")]
+    Group { row: String },
 }
 
 impl Back {
@@ -585,7 +589,7 @@ impl Back {
     pub fn bot(&self) -> Option<&str> {
         match self {
             Self::Home { bot, .. } => Some(bot),
-            Self::Computer { .. } | Self::Mailbox { .. } => None,
+            Self::Computer { .. } | Self::Mailbox { .. } | Self::Group { .. } => None,
         }
     }
 
@@ -593,7 +597,7 @@ impl Back {
     pub fn home(&self) -> Option<&str> {
         match self {
             Self::Home { home, .. } => Some(home),
-            Self::Computer { .. } | Self::Mailbox { .. } => None,
+            Self::Computer { .. } | Self::Mailbox { .. } | Self::Group { .. } => None,
         }
     }
 }

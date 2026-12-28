@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { holdsTooLong, pollsCi, selfMatching, skipsHooks, skipsPackageChecks, strayXcodeBuild } from './bash-guard.mjs'
+import { androidOnMac, holdsTooLong, pollsCi, selfMatching, skipsHooks, skipsPackageChecks, strayXcodeBuild } from './bash-guard.mjs'
 
 // An absolute build/dd counts only inside a checkout (a folder with .git).
 const checkout = mkdtempSync(join(tmpdir(), 'bash-guard-'))
@@ -240,6 +240,30 @@ for (const [ok, given] of [
   [`python3 -I /repo/tools/run-long.py --wait /tmp/codync-run-x`, 300_000],
 ]) check(!holdsTooLong(ok, { timeout: given }), `allows at ${given}: ${ok}: ${holdsTooLong(ok, { timeout: given })}`)
 check(!holdsTooLong('python3 tools/pr-gate.py 12 --watch --budget 6600', { background: true, timeout: 7_200_000 }), 'a top-level session waits longer in the background')
+// Android is the cloud's on a Mac, with a reason given it isn't; on Linux, Windows and CI it is never asked.
+const mac = { os: 'darwin', env: {} }
+for (const bad of [
+  './gradlew :app:testDebugUnitTest',
+  'cd apps/android && JAVA_HOME=/jdk ./gradlew :app:assembleDebug | tail -5',
+  `python3 tools/run-long.py --limit 900 -- 'cd apps/android && ./gradlew :app:lintDebug'`,
+  '~/Library/Android/sdk/emulator/emulator -avd codync-x -no-window &',
+  'emulator @codync-x',
+  "CODYNC_ANDROID_HERE= ./gradlew :app:test",
+]) {
+  check(androidOnMac(bad, mac)?.includes('android-cloud.mjs" --tags'), `refuses on a Mac: ${bad}`)
+  check(!androidOnMac(bad, { os: 'linux', env: {} }) && !androidOnMac(bad, { os: 'darwin', env: { CI: 'true' } }), `passes on Linux and in CI: ${bad}`)
+}
+for (const ok of [
+  "CODYNC_ANDROID_HERE='the maintainer asked for it' ./gradlew :app:assembleDebug",
+  `export CODYNC_ANDROID_HERE='the cloud passes it 5 times, here it fails'; cd apps/android && ./gradlew :app:test`,
+  './gradlew --stop',
+  './gradlew --version',
+  'emulator -list-avds',
+  'grep -rn gradlew docs',
+  'node tools/android-cloud.mjs --gradle all',
+  'adb devices',
+]) check(!androidOnMac(ok, mac), `passes on a Mac: ${ok}`)
+
 // One number, three files: a script that waits longer than the guard allows would be refused, or cut off.
 for (const [file, line] of [['pr-gate.py', /^BUDGET = 240$/m], ['run-long.py', /^WAIT = 240$/m], ['hooks/bash-guard.mjs', /^const LONGEST_WAIT = 240$/m]]) {
   check(line.test(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')), `${file} waits 240 s, as the others`)

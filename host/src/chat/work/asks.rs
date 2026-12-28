@@ -786,7 +786,7 @@ mod tests {
     async fn cant_hold_refuses_delivery_before_a_turn_starts() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         // Target thread's agent is known to have no modes of its own: refuses with `cant_hold`.
-        hub.ceilings.note_modes(&config(&hub, "thread-1"), None);
+        hub.ceilings.note_modes(&config(&hub, "thread-1"), None, true);
         assert_eq!(refusal(say(&hub, "thread-e", "a")), "cant_hold");
         // Local → local at Allow still goes through even with no modes.
         say(&hub, "thread-2", "a").expect("Allow needs no ceiling");

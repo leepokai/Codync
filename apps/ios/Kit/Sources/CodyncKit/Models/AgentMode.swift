@@ -15,6 +15,19 @@ public struct AgentMode: Decodable, Hashable, Sendable {
     public let description: String?
 }
 
+/// What a running turn still works in while the mode the user picked waits for the next turn (`Bot.modeWaits`, a thread's
+/// `permissions.waits`): `name` is the agent's own of the one it works in, `next` the id of the one that waits (nil: the
+/// agent's default).
+public struct ModeWaits: Codable, Hashable, Sendable {
+    public let name: String
+    public let next: String?
+
+    public init(name: String, next: String?) {
+        self.name = name
+        self.next = next
+    }
+}
+
 /// A mode the permission control offers (the desktop's `ModeChoice`). `label` and `note` are the agent's words,
 /// untranslated, unless `codync` (Codync's own Ask me / Approve automatically / Auto, to translate). An unlisted one
 /// only shows what the bot runs in: picking it changes nothing.
@@ -44,9 +57,12 @@ public struct ModeChoice: Identifiable, Hashable, Sendable {
     /// them (for an agent without modes, Codync's Ask me and Approve automatically). A bot without a mode, or in Auto on
     /// an agent that lacks it, works in the agent's default and asks: Ask me (an unlisted one where the list has none);
     /// one in Codync's own the list lacks shows as that one, and an unsupported id as Not available. While the list loads (`catalog` nil), only the current one.
-    public static func choices(mode: String?, catalog: AgentModels?) -> (all: [ModeChoice], selected: ModeChoice) {
+    /// `name`: what the agent calls a mode its list may lack.
+    public static func choices(mode: String?, catalog: AgentModels?, name: String? = nil) -> (all: [ModeChoice], selected: ModeChoice) {
+        let named = mode.flatMap { mode in name.map { unlisted(mode, $0, codync: false) } }
         guard let modes = catalog?.modes else {
-            let current = mode.map { $0 == AgentMode.auto ? unlisted($0, "Auto", codync: true) : unlisted($0) } ?? askMe
+            let own = mode.map { $0 == AgentMode.auto ? unlisted($0, "Auto", codync: true) : unlisted($0) } ?? askMe
+            let current = own.codync ? own : named ?? own
             return ([current], current)
         }
         var all = modes.map {
@@ -57,6 +73,7 @@ public struct ModeChoice: Identifiable, Hashable, Sendable {
             return (all, found)
         }
         let shown = asks ? askMe : unlisted(mode ?? "")
+        if !shown.codync, let named { return (all, named) }
         guard shown.codync || all.allSatisfy(\.codync) else { return (all, unlisted(shown.id, "Not available", codync: true)) }
         all.append(shown)
         return (all, shown)

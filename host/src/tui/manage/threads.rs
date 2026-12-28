@@ -593,6 +593,12 @@ impl App {
             KeyCode::Char('b') if task.as_ref().is_some_and(|t| t.fallback.is_some()) => {
                 self.switch_back(&s.bot, Some(&s.task));
             }
+            // `V`: the mode that waits for its next turn, now.
+            KeyCode::Char('V')
+                if task.as_ref().and_then(|t| self.thread_options_of(t)).is_some_and(|p| p.waits.is_some()) =>
+            {
+                self.apply_mode_now(&s.bot, Some(&s.task));
+            }
             // `F`: it drops the agent picked for it and follows the bot's.
             KeyCode::Char('F') if task.as_ref().is_some_and(|t| t.pinned) => self.follow_bot(&s.bot, &s.task),
             // `m` / `v` / `c`: its permissions, Fast mode and summarize setting; `U`: the bot's settings again.

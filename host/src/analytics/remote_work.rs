@@ -72,6 +72,56 @@ pub fn group_remote_turn_served(hub: &Hub, outcome: crate::chat::group::across::
     capture(hub, Event::GroupRemoteTurnServed, p.as_object().cloned().unwrap_or_default());
 }
 
+/// What became of a bot of another computer that the user put in a group here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupMember {
+    Added,
+    Allowed,
+    Declined,
+    /// Its computer couldn't take the question: an older Codync, another account, no such bot.
+    Failed,
+    Removed,
+}
+
+pub fn group_remote_member(hub: &Hub, what: GroupMember) {
+    let what = match what {
+        GroupMember::Added => "added",
+        GroupMember::Allowed => "allowed",
+        GroupMember::Declined => "declined",
+        GroupMember::Failed => "failed",
+        GroupMember::Removed => "removed",
+    };
+    let p = json!({"what": what});
+    capture(hub, Event::GroupRemoteMember, p.as_object().cloned().unwrap_or_default());
+}
+
+/// How the turn of a bot of another computer in a group here ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupTurned {
+    Answered,
+    Passed,
+    Failed,
+    /// Its computer didn't answer, so it got no turn.
+    Away,
+    Limited,
+    Refused,
+    Stopped,
+}
+
+pub fn group_remote_turn(hub: &Hub, outcome: GroupTurned) {
+    let outcome = match outcome {
+        GroupTurned::Answered => "answered",
+        GroupTurned::Passed => "passed",
+        GroupTurned::Failed => "failed",
+        GroupTurned::Away => "away",
+        GroupTurned::Limited => "limited",
+        GroupTurned::Refused => "refused",
+        GroupTurned::Stopped => "stopped",
+    };
+    let p = json!({"outcome": outcome});
+    capture(hub, Event::GroupRemoteTurn, p.as_object().cloned().unwrap_or_default());
+}
+
 /// The user turned the sandbox of a bot's commands here off or back on (`allBots`: a computer's `*` grant).
 pub fn remote_sandbox_changed(hub: &Hub, now: Sandbox, all_bots: bool) {
     let p = json!({"sandbox": now.as_str(), "allBots": all_bots});

@@ -14,7 +14,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 27;
+pub const SCHEMA: i64 = 28;
 
 /// The last step [`migrate`] takes an older database to. [`rounds`] comes after it, in the write that takes over the
 /// older host's records.
@@ -175,8 +175,9 @@ pub(super) fn rounds(tx: &Transaction<'_>) -> Result<Vec<String>> {
     }
     // Only rows without a file index can be retried. A deleted file never comes back from SQLite.
     crate::workflows::migrate_files(tx)?;
-    if version(tx)? < 27 {
-        tx.execute("UPDATE kv SET v='27' WHERE k='schema'", [])?;
+    crate::workflows::migrate_scripts(tx, version(tx)? < 28)?;
+    if version(tx)? < 28 {
+        tx.execute("UPDATE kv SET v='28' WHERE k='schema'", [])?;
     }
     Ok(moved)
 }
@@ -591,6 +592,7 @@ impl Store {
                 created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);",
         )?;
         c.execute_batch(crate::workflows::definitions::TABLES)?;
+        c.execute_batch(crate::workflows::definitions::location::TABLES)?;
         c.execute_batch(super::archive::TABLES)?;
         c.execute_batch(super::plans::TABLES)?;
         c.execute_batch(super::remote_activity::TABLES)?;

@@ -216,11 +216,9 @@ async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was
         std::fs::write(folder.join(file), holds).expect("write the flag file");
     }
     let script = r#"export const meta = { name: "Count", description: "", phases: [{ title: "Count" }] }
-export default async function ({ agent, phase }) {
   phase("Count")
-  const got = await agent("BOT", "Count the files", { schema: { type: "object", properties: { count: { type: "number" } } } })
+  const got = await agent("Count the files", { bot: "BOT", required: true, schema: { type: "object", properties: { count: { type: "number" } } } })
   return "found " + got.count
-}
 "#;
     let created = host.call("createWorkflow", json!({"title": "Count", "script": script.replace("BOT", &bot)})).await;
     let run = host.call("startWorkflowRun", json!({"id": created["workflow"]["id"], "requestId": "count-1"})).await;
@@ -264,7 +262,7 @@ async fn a_manual_run_starts_from_the_steps_when_there_is_no_trigger() {
 #[tokio::test]
 async fn a_script_notifies_and_a_graph_save_cannot_add_a_step() {
     let host = common::host::Host::start().await;
-    let script = "export const meta = { name: \"Ping\", description: \"\", phases: [{ title: \"Send\" }] }\nexport default async function ({ output, args, phase }) {\n  phase(\"Send\")\n  await output({ target: \"notify\", text: args.input })\n  return \"ok\"\n}\n";
+    let script = "export const meta = { name: \"Ping\", description: \"\", phases: [{ title: \"Send\" }] }\n  phase(\"Send\")\n  await output({ target: \"notify\", text: args.input })\n  return \"ok\"\n";
     let created = host.call("createWorkflow", json!({"title": "Ping", "script": script})).await;
     let id = created["workflow"]["id"].as_str().unwrap();
     assert_eq!(created["workflow"]["source"], "script");

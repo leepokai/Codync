@@ -1,3 +1,7 @@
+---
+description: Read before changing how Codync saves a workflow, runs its steps or renders its canvas.
+---
+
 # Workflows
 
 A workflow on one computer is both a canvas graph and a script. This file is the spec of what the host and the four clients do. The canvas follows the same kind of workflow editor as OpenBot. The script follows the same idea as Claude Code dynamic workflows: a literal `meta`, an `agent()` call whose text can be checked against a schema, and a replay that returns cached calls. A run is one workflow task that coordinates those agent turns. It is not a second runtime, and Codync does not embed another product's session graph.
@@ -117,26 +121,7 @@ The generated script makes the calls the canvas makes and leaves nothing out, bu
 
 Compiling back onto the graph keeps trigger ids, positions, schedules and webhook secrets. Annotations and strokes stay. So does a line back to an earlier step, which a script has no words for, unless its side of the condition leads somewhere else now. A `// @node <id>` comment reuses that id when the kind matches. Otherwise the body nodes get new ids, in columns starting at x = 480, then +400, y = 80. Triggers are not moved back to x = 80.
 
-### What a script looks like
-
-At most 65,536 bytes. `meta` is a literal object the host can read before the run: `name`, `description`, and optional `phases`. The default export is one async function. Its parameter is a destructure of the names the host provides: `agent`, `parallel`, `pipeline`, `phase`, `log`, `args`, `approval`, `output`. `args.input` is the trigger payload.
-
-```javascript
-export const meta = { name: "Review", description: "", phases: ["Read", "Write"] }
-
-export default async function ({ agent, approval, output, args }) {
-  const text = await agent("bot-id", args.input, { label: "Read", schema: { type: "string" } })
-  await approval("Ship?")
-  await output({ target: "notify", text })
-  return ""
-}
-```
-
-`agent` takes a bot id, a prompt, and an optional object (`label`, `phase`, `schema`). At most 100 calls. `parallel` and `pipeline` take at most 64 items. A pipeline has at most 8 stages. The schema is a subset: object, array, string, number, boolean, null, plus `enum` and `items`.
-
-Taken from dynamic workflows: the orchestration itself does not spend a model call; `meta` is a literal; an agent output can carry a schema; `parallel` is a barrier; `pipeline` streams items through stages; a replay returns a finished `agent()` from the cache. Judgment stays in the bot's prompt. Order, preconditions and the stop rule stay in the host.
-
-Not taken: renaming the trigger command, an orchestrator model turn, `Date.now`, `Math.random`, reading files, starting processes, network access, a failed `agent()` becoming `null` so the script continues, 1000 calls in one run, 4096 items in one `parallel`, a `budget` object, `isolation: "worktree"`, and `workflow()` inside a script.
+See [workflow script format](workflow-script-format.md) for the syntax, conversion and limits.
 
 ### How a dynamic script runs
 

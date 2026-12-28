@@ -980,6 +980,18 @@ mod tests {
     }
 
     #[test]
+    fn orchestration_errors_keep_the_translation_key() {
+        for (call, expected) in [
+            ("await parallel(null)", "This parallel didn't get a list of steps"),
+            ("await pipeline(null)", "The pipeline didn't get a list"),
+        ] {
+            let script = format!("export const meta = {{ name: 'Check' }}\n{call}");
+            let mut engine = Engine::start(&rewrite(&script).unwrap(), String::new()).unwrap();
+            assert_eq!(engine.slice(Vec::new()).unwrap().fatal.as_deref(), Some(expected));
+        }
+    }
+
+    #[test]
     fn a_retry_takes_a_new_request_id_and_keeps_the_failed_one() {
         let canonical = "script:run:3";
         assert_eq!(script_request(canonical, "step-new", false), canonical);

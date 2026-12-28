@@ -409,3 +409,64 @@ return order.join("");"#;
         assert_eq!(done["run"]["steps"].as_array().unwrap().len(), 3, "{done}");
     }
 }
+
+#[tokio::test]
+async fn retrying_an_earlier_approval_keeps_the_later_answer_after_restart() {
+    let mut host = common::host::Host::start().await;
+    let script = r#"export const meta = { name: "Retry" }
+phase("Ask");
+await approval("First");
+await approval("Second");
+return "complete";"#;
+    let made = host.call("createWorkflow", json!({"title":"Retry","script":script})).await;
+    let run = host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"first"})).await;
+    let id = run["run"]["id"].as_str().unwrap();
+    let mut first = Value::Null;
+    for prompt in ["First", "Second"] {
+        let waiting = wait_status(&host, id, "approval").await;
+        let step = waiting["run"]["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["input"] == prompt)
+            .unwrap_or_else(|| panic!("{waiting}"));
+        if prompt == "First" {
+            first = step["id"].clone();
+        }
+        host.call("decideWorkflowStep", json!({"stepId":step["id"],"approved":true})).await;
+    }
+    wait_done(&host, id).await;
+    host.call("retryWorkflowStep", json!({"stepId":first})).await;
+    host.restart(|_| {}).await;
+    let waiting = wait_status(&host, id, "approval").await;
+    let retry = waiting["run"]["steps"].as_array().unwrap().iter().find(|s| s["status"] == "approval").unwrap();
+    assert_eq!(retry["input"], "First");
+    host.call("decideWorkflowStep", json!({"stepId":retry["id"],"approved":true})).await;
+    let done = wait_done(&host, id).await;
+    assert_eq!(done["run"]["output"], "complete");
+    assert_eq!(done["run"]["steps"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_failed_chat_output_still_fails_after_a_later_approval() {
+    let host = common::host::Host::start().await;
+    let bot = json!({"name":"Gone","backend":"custom","command":common::fixture_command("relay_agent.py","gone"),
+        "connectors":[],"notify":false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    let script = r#"export const meta = { name: "Output" }
+await approval("First");
+await output({ target:"chat", bot:"BOT", text:"message" });
+await approval("Last");
+return "complete";"#;
+    let made = host.call("createWorkflow", json!({"title":"Output","script":script.replace("BOT",&bot)})).await;
+    let run = host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"first"})).await;
+    let id = run["run"]["id"].as_str().unwrap();
+    host.call("deleteBot", json!({"botId":bot})).await;
+    for prompt in ["First", "Last"] {
+        let waiting = wait_status(&host, id, "approval").await;
+        let step = waiting["run"]["steps"].as_array().unwrap().iter().find(|s| s["input"] == prompt).unwrap();
+        host.call("decideWorkflowStep", json!({"stepId":step["id"],"approved":true})).await;
+    }
+    let failed = wait_status(&host, id, "failed").await;
+    assert_eq!(failed["run"]["error"], "Choose a bot for this step");
+}

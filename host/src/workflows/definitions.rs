@@ -1,5 +1,6 @@
 //! A workflow belongs to the computer. The file contains no local authority.
 //! An approval is for the exact bytes read from one location.
+pub(crate) mod location;
 use super::{graph::BotState, model::Graph, script};
 use crate::opened;
 use anyhow::{Context as _, Result, ensure};
@@ -140,10 +141,11 @@ fn verify(dir: &Dir, file: &str, digest: &str) -> Result<Vec<u8>> {
 
 pub(super) fn read(tx: &Transaction<'_>, id: &str) -> Result<Definition> {
     let digest = approved(tx, id)?.context("Workflow migration needs attention")?;
-    let dir = folder(tx)?;
+    location::settle(tx, id)?;
+    let dir = location::directory(tx, id)?;
     let file = name(id)?;
     if !tx.prepare("SELECT 1 FROM workflow_published WHERE workflow_id=?1")?.exists([id])? {
-        recover(&dir, &file, &digest)?;
+        recover(&folder(tx)?, &dir, &file, &digest)?;
     }
     let raw = verify(&dir, &file, &digest)?;
     let source = tx.query_row("SELECT source FROM workflows WHERE id=?1", [id], |r| r.get(0))?;
@@ -181,13 +183,13 @@ fn publish(dir: &Dir, file: &str, data: &[u8]) -> Result<()> {
 
 // The previous bytes survive until the SQLite transaction commits. A crash before commit
 // rolls back only a replacement we wrote, never an editor's unrelated change.
-fn recover(dir: &Dir, file: &str, approved: &str) -> Result<()> {
+fn recover(private: &Dir, dir: &Dir, file: &str, approved: &str) -> Result<()> {
     let previous = format!(".{file}.previous");
     let pending = format!(".{file}.pending");
-    if !dir.try_exists(&pending)? {
+    if !private.try_exists(&pending)? {
         return Ok(());
     }
-    let journal = String::from_utf8(bytes(dir, &pending)?)?;
+    let journal = String::from_utf8(bytes(private, &pending)?)?;
     let (old, next) = journal.split_once(':').context("Unreadable workflow recovery journal")?;
     if next != approved && dir.try_exists(&previous)? {
         verify(dir, &previous, old)?;
@@ -204,7 +206,8 @@ fn recover(dir: &Dir, file: &str, approved: &str) -> Result<()> {
     if dir.try_exists(&previous)? {
         dir.remove_file(&previous)?;
     }
-    dir.remove_file(&pending)?;
+    private.remove_file(&pending)?;
+    sync(private)?;
     sync(dir)
 }
 
@@ -212,20 +215,21 @@ pub(super) fn write(tx: &Transaction<'_>, id: &str, definition: &Definition) -> 
     let data = definition.encode()?;
     let digest = digest_of(&data);
     let file = name(id)?;
-    let dir = folder(tx)?;
+    location::settle(tx, id)?;
+    let dir = location::directory(tx, id)?;
     if let Some(old) = approved(tx, id)? {
-        recover(&dir, &file, &old)?;
+        recover(&folder(tx)?, &dir, &file, &old)?;
         verify(&dir, &file, &old)?;
         if old != digest {
             tx.execute("INSERT OR IGNORE INTO workflow_published VALUES(?1)", [id])?;
             let previous = format!(".{file}.previous");
             ensure!(!dir.try_exists(&previous)?, "This workflow was edited somewhere else");
-            publish(&dir, &format!(".{file}.pending"), format!("{old}:{digest}").as_bytes())?;
+            publish(&folder(tx)?, &format!(".{file}.pending"), format!("{old}:{digest}").as_bytes())?;
             dir.rename(&file, &dir, &previous)?;
             if let Err(error) = verify(&dir, &previous, &old) {
                 dir.hard_link(&previous, &dir, &file)?;
                 dir.remove_file(&previous)?;
-                dir.remove_file(format!(".{file}.pending"))?;
+                folder(tx)?.remove_file(format!(".{file}.pending"))?;
                 return Err(error);
             }
             sync(&dir)?;
@@ -246,12 +250,15 @@ pub(super) fn write(tx: &Transaction<'_>, id: &str, definition: &Definition) -> 
 
 pub(super) fn retire(tx: &Transaction<'_>, id: &str) -> Result<()> {
     if let Some(digest) = approved(tx, id)? {
-        let dir = folder(tx)?;
+        location::settle(tx, id)?;
+        let dir = location::directory(tx, id)?;
         let file = name(id)?;
-        recover(&dir, &file, &digest)?;
+        recover(&folder(tx)?, &dir, &file, &digest)?;
         if dir.try_exists(&file)? {
             verify(&dir, &file, &digest)?;
             tx.execute("INSERT INTO workflow_retired VALUES(?1,?2)", params![id, digest])?;
+        } else {
+            tx.execute("DELETE FROM workflow_projects WHERE workflow_id=?1", [id])?;
         }
         tx.execute("DELETE FROM workflow_files WHERE workflow_id=?1", [id])?;
     }
@@ -260,25 +267,33 @@ pub(super) fn retire(tx: &Transaction<'_>, id: &str) -> Result<()> {
 
 pub(crate) fn cleanup(store: &crate::store::Store) {
     if let Err(error) = store.with_immediate(|tx| {
+        let mut moving = tx.prepare("SELECT workflow_id FROM workflow_transfers")?;
+        let pending = moving.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        for id in pending {
+            if let Err(error) = location::settle(tx, &id) {
+                tracing::warn!(error = format!("{error:#}"), "workflow transfer needs attention");
+            }
+        }
         let mut finished =
             tx.prepare("SELECT workflow_id,digest FROM workflow_published JOIN workflow_files USING(workflow_id)")?;
         let files = finished
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for (id, digest) in files {
-            recover(&folder(tx)?, &name(&id)?, &digest)?;
+            recover(&folder(tx)?, &location::directory(tx, &id)?, &name(&id)?, &digest)?;
             tx.execute("DELETE FROM workflow_published WHERE workflow_id=?1", [id])?;
         }
         let mut st = tx.prepare("SELECT workflow_id,digest FROM workflow_retired")?;
         let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         for row in rows {
             let (id, digest) = row?;
-            let dir = folder(tx)?;
+            let dir = location::directory(tx, &id)?;
             let file = name(&id)?;
             if dir.try_exists(&file)? {
                 verify(&dir, &file, &digest)?;
                 dir.remove_file(file)?;
             }
+            tx.execute("DELETE FROM workflow_projects WHERE workflow_id=?1", [&id])?;
             tx.execute("DELETE FROM workflow_retired WHERE workflow_id=?1", [id])?;
         }
         Ok(())
@@ -289,9 +304,10 @@ pub(crate) fn cleanup(store: &crate::store::Store) {
 /// Inspect without trusting the canvas comment as executable code. The parser decides the steps.
 pub(super) fn candidate(tx: &Transaction<'_>, id: &str) -> Result<(String, Graph, String)> {
     let old = approved(tx, id)?.context("Workflow not found")?;
-    let dir = folder(tx)?;
+    location::settle(tx, id)?;
+    let dir = location::directory(tx, id)?;
     let file = name(id)?;
-    recover(&dir, &file, &old)?;
+    recover(&folder(tx)?, &dir, &file, &old)?;
     let data = bytes(&dir, &file)?;
     let digest = digest_of(&data);
     let raw = std::str::from_utf8(&data)?;

@@ -235,3 +235,69 @@ fn removing_a_bot_pauses_its_workflow_without_touching_external_edits() {
     assert_eq!(listed[0]["revision"], 2);
     assert_eq!(fs::read_to_string(file).unwrap(), "// unfinished");
 }
+
+fn register_project(db: &Store, project: &Home) -> String {
+    let root = project.0.canonicalize().unwrap().to_str().unwrap().to_owned();
+    db.save_bot(
+        &serde_json::from_value(
+            serde_json::json!({"id":"dev","name":"Dev","backend":"claude","cwd":root,"projects":[root]}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    root
+}
+
+#[test]
+fn linking_moves_one_script_and_keeps_access_and_history_across_restart() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let id = store::create(&db, "Test", None, None, Some("dev")).unwrap();
+    store::save(&db, &id, 1, &default_graph()).unwrap();
+    let versions = store::versions(&db, &id).unwrap();
+    let local = home.folder().join(format!("{id}.js"));
+    let file = project.0.join(".codync/workflows").join(format!("{id}.js"));
+    let data = fs::read(&local).unwrap();
+    super::location::transfer(&db, &id, 2, Some(&root)).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), data);
+    assert!(!local.exists());
+    drop(db);
+    let db = home.open();
+    assert_eq!(store::versions(&db, &id).unwrap(), versions);
+    assert_eq!(store::owner(&db, &id).unwrap().as_deref(), Some("dev"));
+    let script = body(r#"  await output({target:"notify", text:"project"})"#);
+    store::save_script(&db, &id, 3, Some(&script), None).unwrap();
+    assert!(fs::read_to_string(&file).unwrap().ends_with(&script));
+    assert!(!local.exists());
+    super::location::transfer(&db, &id, 4, None).unwrap();
+    assert!(!file.exists());
+    assert!(fs::read_to_string(&local).unwrap().ends_with(&script));
+    assert_eq!(store::load(&db, &id).unwrap().unwrap().0["revision"], 5);
+}
+
+#[test]
+fn a_move_never_replaces_an_existing_file_or_ignores_edits() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let id = store::create(&db, "Test", None, None, None).unwrap();
+    let local = home.folder().join(format!("{id}.js"));
+    let file = project.0.join(".codync/workflows").join(format!("{id}.js"));
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "existing").unwrap();
+    assert!(super::location::transfer(&db, &id, 1, Some(&root)).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "existing");
+    assert!(local.exists());
+    fs::remove_file(&file).unwrap();
+    assert!(super::location::transfer(&db, &id, 2, Some(&root)).is_err());
+    assert!(!file.exists());
+    super::location::transfer(&db, &id, 1, Some(&root)).unwrap();
+    fs::write(&file, "external").unwrap();
+    assert!(store::load(&db, &id).is_err());
+    assert!(super::location::transfer(&db, &id, 2, None).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "external");
+    assert!(!local.exists());
+}

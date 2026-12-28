@@ -85,6 +85,9 @@ const name = args[args.indexOf('-avd') + 1]
 if (!args.includes('-no-window')) log('opened a window')
 if (args.includes('-wipe-data')) log('made ' + name)
 save([...devices.filter((d) => d.name !== name), { name, serial: 'emulator-5560', on: true }])
+// With STAY it runs until its device is stopped, as the real one does.
+const running = () => JSON.parse(readFileSync(file, 'utf8')).find((d) => d.name === name)?.on
+if (process.env.STAY) setInterval(() => running() || process.exit(), 20)
 `
 
 const OPEN = STAND_IN.replaceAll('KIND', "'ios'") + "log('opened ' + args.join(' '))\n"
@@ -105,7 +108,8 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
   setDevices('ios', ios)
   setDevices('android', android)
   // Nothing but the stand-ins and /bin: the computer's own xcrun and adb are never asked.
-  const env = { HOME: home, PATH: `${home}/bin:/bin`, ANDROID_HOME: home, ANDROID_AVD_HOME: join(home, 'avd') }
+  // Allowed the emulator, also on a Mac: what refuses it there has a test of its own.
+  const env = { CODYNC_ANDROID_HERE: 'its stand-in', HOME: home, PATH: `${home}/bin:/bin`, ANDROID_HOME: home, ANDROID_AVD_HOME: join(home, 'avd') }
   const node = (args, extra) => {
     const { status, stdout, stderr } = spawnSync(process.execPath, args, { env: { ...env, ...extra }, encoding: 'utf8', timeout: 60_000 })
     return { status, stdout, stderr }

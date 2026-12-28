@@ -8,6 +8,7 @@ struct FoldLine<Rows: View>: View {
     /// Counts an opening.
     let opened: AnalyticsEvent
     var leading = false
+    var expandedLabel: String?
     @ViewBuilder let rows: Rows
     @Environment(\.rowWillToggle) private var rowWillToggle
     @State private var expanded = false
@@ -16,7 +17,7 @@ struct FoldLine<Rows: View>: View {
         VStack(alignment: leading ? .leading : .center, spacing: 0) {
             Button(action: toggle) {
                 HStack(spacing: Space.s6) {
-                    Text(label).foregroundStyle(Palette.secondary)
+                    Text(expanded ? expandedLabel ?? label : label).foregroundStyle(Palette.secondary)
                     Image(systemName: "chevron.right")
                         .font(.caption2)
                         .foregroundStyle(Palette.tertiary)

@@ -72,8 +72,8 @@ can be traced from the events around it:
   terminal UI); crashes are already caught.
 - **Display preferences send nothing.** A device's own look (Settings › Appearance: theme, text
   size, usage icons, agent logos, agent portrait; thinking details) has no outcome or failure to
-  trace, so switching one is not an event. Settings › Chat's Show routine runs is the exception
-  (`routine_runs_shown`): it hides lines from the chats rather than restyling them.
+  trace, so switching one is not an event. Two that hide something rather than restyle it are the exceptions: Settings ›
+  Chat's Show routine runs (`routine_runs_shown`) and the Mac's Show in menu bar (`menu_bar_icon_shown`).
 - **A property that is a number or a word** (`maxThreads`: a count or `unlimited`; `idleCompactionAfter`: minutes or
   `recommended`) has the type Numeric in our PostHog project, so HogQL's `properties.maxThreads` reads the word as
   null. Count the word as the `bot_updated` events whose `fields` name the setting and whose value is null, or read

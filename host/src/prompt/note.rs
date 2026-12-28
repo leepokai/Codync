@@ -7,6 +7,8 @@ use super::{Element, Tag};
 pub enum NoteKind {
     /// The host restarted and cut the agent's turn off.
     Restart,
+    /// The user stopped the agent's turn to have it go on in another permission mode.
+    NewMode,
     /// What other bots asked this one in their conversations, which its own chat didn't see.
     Conversations,
     /// A conversation's session began as a copy of the bot's own chat.
@@ -55,6 +57,7 @@ impl NoteKind {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Restart => "restart",
+            Self::NewMode => "new_mode",
             Self::Conversations => "conversations",
             Self::ForkedChat => "forked_chat",
             Self::NewChat => "new_chat",

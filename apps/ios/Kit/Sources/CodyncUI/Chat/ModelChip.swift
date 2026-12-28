@@ -34,7 +34,8 @@ struct ModelChip: View {
         let shown = bot.chatPick
         Button { open = true } label: {
             RunChipLabel(registry: model.agentRegistry(shown.login.backend), account: model.accountName(shown.login),
-                         model: model.chipName(shown), run: bot.fallbackRun)
+                         model: model.chipName(shown), run: bot.fallbackRun,
+                         waits: bot.modeWaits.map { WaitingMode.line($0, catalog: model.models(for: shown.login)) })
         }
         .buttonStyle(PressScale())
         .readsModelName(of: shown, from: model)
@@ -109,7 +110,7 @@ private struct ModelSheet: View {
                        options: $pick.model.options,
                        fast: Binding(get: { draft.fastMode ?? false }, set: { draft.fastMode = $0 }),
                        bot: bot, mode: Binding(get: { draft.mode == bot.mode ? bot.runningMode ?? draft.mode : draft.mode },
-                                               set: { draft.mode = $0 }), compaction: compaction, botSettings: $draft,
+                                               set: { draft.mode = $0 }), waiting: waiting, compaction: compaction, botSettings: $draft,
                        seats: model.readySeats(on: pick.login), pickModel: { pick = ThreadPick(login: $0, model: $1) },
                        notes: notes(pick.login), status: status, resting: bot.resting,
                        locked: bot.agentStep == nil ? nil : Self.locked)
@@ -134,6 +135,10 @@ private struct ModelSheet: View {
     private var compaction: Binding<CompactionThreshold>? {
         guard bot.compaction != nil else { return nil }
         return Binding(get: { draft.compaction ?? .off }, set: { draft.compaction = $0 })
+    }
+
+    private var waiting: WaitingMode? {
+        bot.modeWaits.map { WaitingMode(waits: $0) { model.applyModeNow(bot.id) } }
     }
 
     private var status: RunStatusRow? {

@@ -184,7 +184,8 @@ does, since a plan thread is a fork of the chat ([append-only](../architecture/p
 
 `memory`: reads only; `edit_memory` is refused in a plan thread. `computer` (when the bot's `computer` is on) lists only
 the tools that look (`list_apps`, `list_windows`, `get_window_state`, `get_desktop_state`, `zoom`; on a Linux helper
-`screenshot`, `ui_tree`): `computerTools` filters them for a plan bot and `screen::computer` refuses it the rest.
+`screenshot`, `ui_tree`): `computerTools` filters them for a plan bot and `screen::computer` refuses it the rest. `browser` (when the bot's
+`browser` is on) refuses what doesn't only open and read pages (`browser::tools::only_looks`).
 `routines`, `team`, `manage`, workflows, connectors and project MCP servers aren't given to a plan thread's session.
 
 The plan thread is told (`plan::instructions`, in place of a thread's user line): it plans and doesn't do; the folder

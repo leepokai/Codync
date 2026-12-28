@@ -225,6 +225,8 @@ const bridge: CodyncBridge = {
     setAppearance: async (value) => value,
     showInDock: async () => true,
     setShowInDock: async () => true,
+    showInMenuBar: async () => true,
+    setShowInMenuBar: async () => true,
     launchAtLogin: async () => false,
     openSettings() {},
     // A sign-in the user leaves: the caller stops quietly.

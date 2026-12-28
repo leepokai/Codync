@@ -1607,7 +1607,8 @@ once per run (`host_fell_behind`), never restarted. On Windows, whose clock runs
 wait for the emit lock counts, not blocked workers.
 A nap of the thread that runs long by the wall clock means the computer slept: the wait starts over.
 `CODYNC_WATCHDOG_STALL_SECS` sets the stall and turns the watchdog on outside the service; a debug build with
-`CODYNC_WATCHDOG_TEST_HANG` stops beating (`watchdog_e2e`).
+`CODYNC_WATCHDOG_TEST_HANG` stops beating (`watchdog_e2e`), and on a Mac is killed instead of aborted: an abort leaves
+a crash report, and macOS shows its "quit unexpectedly" window, at every run.
 
 **Analytics.** `watchdog_flagged`: `signal` (`looping`, `failing`, `quiet`, `card`), `action` (`woke`, `shown`,
 `reminded`, `skipped`) and, when skipped, `reason` (`cooldown`: the watchdog limit, `rests`, `near_limit`: the background brake); a skip is counted once

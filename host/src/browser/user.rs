@@ -105,6 +105,11 @@ pub(super) fn holder(open: &Open, id: &str) -> Holder {
     }
 }
 
+/// Whether `on`'s card still waits for the user: one they answered themselves asks for nobody.
+pub(super) fn asks(hub: &Hub, on: &Conversation) -> bool {
+    on.card.locked().as_ref().is_some_and(|(card, _)| decision::pending_card(&hub.store, card).is_ok())
+}
+
 /// `browserInput`: what the user does in `id`'s tab, one after another, while they have the browser. What isn't done
 /// when it goes back to the bot never is: the bot could read it.
 pub(crate) async fn input(hub: &Hub, id: &str, inputs: &Value) -> Result<()> {
@@ -145,7 +150,7 @@ pub(crate) async fn control(hub: &Arc<Hub>, id: &str, take: bool) -> Result<()> 
         *on.looked.locked() = Some(Instant::now());
         open.chrome.board().hold(true);
         if open.control.is_none() {
-            let p = Map::from_iter([("asked".to_owned(), on.card.locked().is_some().into())]);
+            let p = Map::from_iter([("asked".to_owned(), asks(hub, on).into())]);
             crate::analytics::capture(hub, Event::BrowserTakenOver, p);
         }
         if holder(open, id) != Holder::User {

@@ -197,6 +197,31 @@ async fn a_bot_asks_the_user_to_sign_in_and_goes_on_when_they_hand_the_browser_b
 }
 
 #[tokio::test]
+async fn a_card_the_user_answers_without_taking_over_no_longer_asks_for_them() {
+    let Some(host) = host().await else { return };
+    let (site, bot) = (site().await, host.fixture_bot("Mika", "team_agent.py", "").await);
+    let asks = json!({"reason": "Sign in to the shop.", "done": "Done", "cannot": "Not now"});
+    let rules = json!([
+        {"when": "buy", "calls": [["browser", "navigate", {"url": site}], ["browser", "ask_user", asks]], "say": "Asked."},
+        {"when": "Not now", "calls": [["browser", "navigate", {"url": format!("{site}/login")}]], "say": "Later."},
+    ]);
+    std::fs::write(host.workspace(&bot).join("script.json"), rules.to_string()).expect("written");
+    turn_on(&host, &bot).await;
+    host.call("send", json!({"botId": bot, "text": "buy soup"})).await;
+    host.reply(&bot, "Asked.").await;
+    assert_eq!(shown(&host, &bot).await["asks"], true);
+    let history = host.call("history", json!({"botId": bot})).await;
+    let mut cards = history["entries"].as_array().expect("entries").iter();
+    let card = cards.rfind(|e| e["data"]["decision"] == true).expect("a card")["id"].clone();
+    host.call("respondDecision", json!({"entryId": card, "option": "Not now"})).await;
+    host.reply(&bot, "Later.").await;
+    common::eventually("nothing asks for the user any more", Duration::from_secs(10), async || {
+        shown(&host, &bot).await["asks"] == false
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_bot_asks_for_the_user_while_they_have_the_browser_and_hears_when_they_hand_it_back() {
     let Some(host) = host().await else { return };
     let (site, bot) = (site().await, host.fixture_bot("Mika", "team_agent.py", "").await);

@@ -153,7 +153,7 @@ fn show(hub: &Hub, bot: &str, open: Option<&Open>) {
         let tab = |(id, on): (&String, &Arc<Conversation>)| {
             let (_, url) = open.chrome.board().front(&on.address)?;
             let site = reqwest::Url::parse(&url).ok().and_then(|url| url.host_str().map(str::to_owned));
-            let asks = on.card.locked().is_some();
+            let asks = user::asks(hub, on);
             Some(json!({"botId": id, "site": site, "control": user::holder(open, id), "asks": asks}))
         };
         open.conversations.iter().filter_map(tab).collect()

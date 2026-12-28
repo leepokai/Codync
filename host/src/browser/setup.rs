@@ -55,6 +55,9 @@ pub(crate) fn resume(hub: &Arc<Hub>) {
 
 /// Downloads the browser unless it is here or on its way.
 pub(crate) fn install(hub: &Arc<Hub>) {
+    if program::installed(&program_root()).is_none() && !crate::test_host::downloads_the_browser() {
+        return set(hub, Setup::Failed { reason: Failure::Download });
+    }
     {
         let mut setup = hub.browsers.setup.locked();
         if matches!(*setup, Setup::Downloading { .. } | Setup::Ready) {

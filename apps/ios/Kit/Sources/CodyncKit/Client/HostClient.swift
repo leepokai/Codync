@@ -15,6 +15,7 @@ public enum HostEvent: Sendable {
     /// An agent's model list the computer just read (`loginProfile` nil: the default login); no rev.
     case models(backend: String, loginProfile: String?, AgentModels)
     case screen(ScreenState)
+    case browser(BrowserState)
     /// An artifact published or renamed (the catch-up replays it too).
     case artifact(Artifact)
     /// For the voice of a call on this device (only the device holding the call receives it).
@@ -161,6 +162,10 @@ public struct HostClient: Sendable {
             return (try? d.decode(ThreadEntryWrap.self, from: data)).map { .threadEntry(thread: $0.thread, $0.entry) }
         case "usage":
             return (try? d.decode(UsageWrap.self, from: data)).map { .usage($0.usage) }
+        case "browser":
+            // Not worth a rewind: the next `hello` says it again.
+            struct BrowserWrap: Decodable { var browser: BrowserState }
+            return (try? d.decode(BrowserWrap.self, from: data)).map { .browser($0.browser) }
         case "screen":
             return (try? d.decode(ScreenWrap.self, from: data)).map { .screen($0.screen) }
         case "models":
@@ -503,6 +508,16 @@ public extension HostClient {
         struct Named: Decodable { var name: String }
         let named: Named = try await self.call("setComputerName", ["name": name])
         return named.name
+    }
+
+    /// Downloads the browser of this computer's bots, or tries that again.
+    func installBrowser() async throws {
+        let _: Empty = try await call("browserInstall", [String: String]())
+    }
+
+    /// Deletes what the bot kept in its browser.
+    func deleteBrowserData(botId: String) async throws {
+        let _: Empty = try await call("browserDeleteData", ["botId": botId])
     }
 
     /// Whether a bot with a new message moves to the top of the roster.

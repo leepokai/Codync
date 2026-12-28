@@ -121,7 +121,12 @@ impl Browsers {
 
     /// What apps show: whether this computer can have the browser, and how its download goes.
     pub fn state(&self) -> Value {
-        json!({"supported": codync_browser::install::supported(), "setup": *self.setup.locked()})
+        let setup = *self.setup.locked();
+        let mut state = json!({"supported": codync_browser::install::supported(), "setup": setup});
+        if let Setup::Failed { reason } = setup {
+            state["setup"]["text"] = reason.sentence().into();
+        }
+        state
     }
 }
 

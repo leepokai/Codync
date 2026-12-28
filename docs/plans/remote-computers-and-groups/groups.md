@@ -139,7 +139,6 @@ The code is `host/src/chat/group/across.rs` and `across/`; the calls are `group_
 - **Rules for one bot don't count.** A group is no bot of the owner's computer, so only a rule for all of that computer's agents, or for every computer, sets the level of its turns; with none, the network's default does.
 - **With *Reach from anywhere* off** on the member's computer, it refuses every call of a group. The rows and waiting cards stay and work again once it is on; an Allow pressed meanwhile lets nothing in.
 - **The 60 turns an hour are counted in memory**: a restart of the member's host starts the count again. A turn counts before it starts, so one that then fails to start uses one up.
-- **A voice call on the group's row isn't refused**, only messages are. Its transcript would be a notice in a row that is meant to hold nothing.
 - **An old declined card still counts**: a bot that was declined, then allowed, then taken out reads as `declined` to the owner, not `out`, while that card is kept. Asking again puts up a new card either way.
 - **`group_left` answers that it is done also when the row couldn't be read**, so the owner may take a bot for removed that is still in the group there.
 - The group's id, which the owner makes, has no length limit, unlike its name (cut at 80 characters) and a turn's id (64 bytes).

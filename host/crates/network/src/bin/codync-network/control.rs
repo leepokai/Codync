@@ -43,19 +43,24 @@ mod unix {
         Ok(std::fs::metadata(dir).context("codync-network has no state folder here yet")?.uid())
     }
 
+    /// Makes `folder` for `user` alone; one that is there already must be so too.
+    fn make_own_folder(folder: &Path, user: u32) -> Result<()> {
+        let made = std::fs::DirBuilder::new().mode(0o700).recursive(true).create(folder);
+        made.context("couldn't make the control socket's folder")?;
+        let at = std::fs::symlink_metadata(folder)?;
+        if !at.is_dir() || at.uid() != user || at.mode() & 0o077 != 0 {
+            bail!("{} isn't this user's own folder", folder.display());
+        }
+        Ok(())
+    }
+
     pub fn serve(dir: &Path, daemon: Arc<Daemon>) -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         let path = socket_path(dir);
         let user = owner(dir)?;
         if let Some(folder) = path.parent().filter(|folder| *folder != dir) {
-            // Only this user's; one that is there already is someone's, and must be too.
-            let made = std::fs::DirBuilder::new().mode(0o700).recursive(true).create(folder);
-            made.context("couldn't make the control socket's folder")?;
-            let at = std::fs::symlink_metadata(folder)?;
-            if !at.is_dir() || at.uid() != user || at.mode() & 0o077 != 0 {
-                bail!("{} isn't this user's own folder", folder.display());
-            }
+            make_own_folder(folder, user)?;
         }
         // A socket left by a node that stopped.
         let _ = std::fs::remove_file(&path);

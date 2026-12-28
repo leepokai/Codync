@@ -182,7 +182,10 @@ pub async fn run(args: NetworkArgs) -> Result<()> {
         Action::Hook { agent } => hook(port, agent.kind()).await,
         Action::Setup { agents, remove } => setup::run(port, agents, remove).await?,
         Action::Recover { code } => {
-            let code = code.map_or_else(|| crate::ask::read_secret("Recovery code: "), Ok)?;
+            let code = match code {
+                Some(code) => code,
+                None => crate::ask::read_secret("Recovery code: ")?,
+            };
             local_call(port, "networkRecover", json!({"code": code, "network": network})).await?;
             println!("This computer is the owner now. Remove the lost one with `codync-host network remove <name>`.");
         }

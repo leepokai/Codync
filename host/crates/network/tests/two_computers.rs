@@ -482,7 +482,7 @@ async fn the_daemons_socket_is_its_users_and_a_recovery_code_is_asked_for() {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
     use std::process::Stdio;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-    let short = std::path::PathBuf::from(format!("/tmp/cn-{}", std::process::id()));
+    let short = PathBuf::from(format!("/tmp/cn-{}", std::process::id()));
     let dir = short.join("x".repeat(100));
     std::fs::create_dir_all(&dir).unwrap();
     let run = |words: &[&str]| {

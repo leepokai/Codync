@@ -1132,14 +1132,16 @@ mod tests {
         };
         let lines = draw(&app, &sheet);
         let rows: Vec<&str> = lines.iter().map(String::as_str).filter(|line| line.contains('›')).collect();
-        assert_eq!(rows[..3], ["2 more talks ›", "· A A · The branch · Answered ›", "× Refactor · Failed ›"]);
+        assert_eq!(rows[..3], ["2 more rounds ›", "· A A · The branch · Answered ›", "× Refactor · Failed ›"]);
         assert!(!lines.iter().any(|line| line.contains("It answered")), "never the words: {lines:?}");
 
         // Picked, `↵` opens it.
-        for (pick, starts) in [("e3", "▌· A A · The branch"), ("talks/e1", "▌  2 more talks")] {
+        for (pick, label) in [("e3", "· A A · The branch"), ("talks/e1", "2 more rounds")] {
             sheet.pick = Some(pick.into());
             let lines = draw(&app, &sheet);
-            assert!(lines.iter().any(|line| line.starts_with(starts)), "{lines:?}");
+            let picked = lines.iter().find(|line| line.starts_with('▌')).expect("picked row");
+            assert!(picked.trim_start_matches('▌').trim_start().starts_with(label), "{lines:?}");
+            assert!(picked.find(label).unwrap() > 20, "centered: {picked}");
             assert!(lines.iter().any(|line| line.starts_with("↵ open · tab/⇧tab next · esc")), "{lines:?}");
         }
     }

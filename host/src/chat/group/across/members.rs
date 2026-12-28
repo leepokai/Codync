@@ -2,12 +2,12 @@
 //! ([`invited`]), and what goes there when one is taken out ([`changed`], [`disbanded`]). Every call goes to the key the
 //! member was added with, and only while that computer is one of the user's own.
 
-use super::{Caller, NOT_OWN, Op, ask, is_gone, peer};
+use super::{Caller, NOT_OWN, Op, ask, is_gone};
 use crate::LockExt;
 use crate::analytics::{self, GroupMember};
 use crate::hub::Hub;
+use crate::network::Recipient;
 use crate::network::calls;
-use crate::network::{Recipient, Slot};
 use crate::remote::own_computers;
 use crate::remote_work::requests::visible;
 use crate::store::{BotConfig, EntryKind, Face, Invited, Lane, PeerRule, RemoteMember, Store};

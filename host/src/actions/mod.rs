@@ -291,7 +291,8 @@ fn finish(hub: &Hub, row: &ActionRow, done: &Result<Value>, restored: bool) {
         tracing::warn!(action = %row.id, error = format!("{e:#}"), "couldn't record what an action did");
     }
     crate::analytics::stored_action(hub, &row.kind, outcome, restored);
-    // Nobody may wait on it any more, and nobody here ever does on a request from another computer: the chat says what became of it.
+    // Nobody may wait on it any more, and nobody here ever does on a request from another computer: the chat says what
+    // became of it.
     if let (true, Err(e)) = (restored || is_request(&row.kind), done) {
         notice(hub, row, &format!("{e:#}"));
     }

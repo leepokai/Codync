@@ -804,6 +804,26 @@ export class BotStore extends BotSync {
     this.patchBot(bot, { computer })
   }
 
+  /** Whether the bot has a browser of its own; the first one on has the computer download it. */
+  setBrowser(bot: Bot, browser: boolean) {
+    this.patchBot(bot, { browser })
+  }
+
+  /** The browser a bot of this computer can get; undefined before hello or on older hosts. */
+  get browser() {
+    return this.hello?.browser
+  }
+
+  /** Tries the browser's download again. */
+  installBrowser() {
+    void this.perform((c) => c.call('browserInstall', {}))
+  }
+
+  /** Deletes what the bot kept in its browser: sign-ins, cookies, downloads. */
+  deleteBrowserData(bot: Bot) {
+    void this.perform((c) => c.call('browserDeleteData', { botId: bot.id }))
+  }
+
   /** Whether the bot uses the memory all bots share. */
   setSharedMemory(bot: Bot, sharedMemory: boolean) {
     this.patchBot(bot, { sharedMemory })

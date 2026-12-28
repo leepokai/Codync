@@ -426,6 +426,24 @@ extension BotStore {
         perform(replay: true) { _ = try await $0.updateBot(d) }
     }
 
+    /// Whether the bot has a browser of its own; the first one on has the computer download it.
+    public func setBrowser(_ bot: Bot, _ browser: Bool) {
+        var d = BotDraft(bot)
+        d.browser = browser
+        bots[bot.id]?.browser = browser
+        perform(replay: true) { _ = try await $0.updateBot(d) }
+    }
+
+    /// Tries the browser's download again.
+    public func installBrowser() {
+        perform { try await $0.installBrowser() }
+    }
+
+    /// Deletes what the bot kept in its browser: sign-ins, cookies, downloads.
+    public func deleteBrowserData(_ bot: Bot) {
+        perform { try await $0.deleteBrowserData(botId: bot.id) }
+    }
+
     /// Whether the bot uses the memory all bots share.
     public func setSharedMemory(_ bot: Bot, _ shared: Bool) {
         var d = BotDraft(bot)

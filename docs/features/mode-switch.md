@@ -67,6 +67,7 @@ Differences and limits:
 - After **Stop and apply now** the panel closes on the desktop and Android, and stays open on the iPhone, as after Switch back.
 - The terminal's header is one line, so a window of about 130 columns cuts the end of "applies from the next turn"; the key hint `V stop and apply now` still says it.
 - An app from before `modeWaits` shows the mode the turn works in and nothing about the one that waits, so a pick seems to go back until that app is updated.
+- The shared [picture story](../guides/ui-screenshots.md) has no waiting mode (`modeWaits` is null throughout `ui-story.json`), so the desktop's and phones' text-fit checks don't measure this row; the terminal's own story has a screen of it. Check the row by eye when its words change.
 
 Events: `mode_switched_in_turn`, `mode_applied_now` ([analytics events](../reference/analytics-events.md)).
 

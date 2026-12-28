@@ -1298,7 +1298,7 @@ only recalled, never listed.
   member, as any thread's does, and so does a group chat deleted mid-turn, in `Hub::delete_bot`). Absent on an older host: none.
 - Bot: `threadAgent`, `threadFallbacks`, `threadMode`, `threadFastMode` and `threadCompaction` ([Thread
   settings](#thread-settings)), set with `updateBot`. Absent on an older host (the last three before `hello.threadOptions`).
-- Task row: `permissions {mode, own?}`, `fastMode` and `compaction`; changed with `setThreadOptions` ([a thread's
+- Task row: `permissions {mode, own?, waits?}` (`waits`: a [mode picked mid-turn](mode-switch.md)), `fastMode` and `compaction`; changed with `setThreadOptions` ([a thread's
   permissions](#a-threads-permissions-fast-mode-and-compaction)).
 - Bot: `outside: {status, startedAt}`: how the bot stands [outside its chat](#outside-the-chat) (`idle`, `working`,
   `needsYou`, `failed`; `needsInput` and `error` before 2.57.0), where `status` is the chat's alone. Absent on an older host: `status` then.

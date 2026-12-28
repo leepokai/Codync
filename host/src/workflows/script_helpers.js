@@ -1,7 +1,8 @@
 // These functions run in the isolated child. The host supplies the numeric limits.
+// Errors travel to the clients as exact translation keys.
 function parallel(steps) {
-  if (!Array.isArray(steps)) throw new TypeError("This parallel didn't get a list of steps")
-  if (steps.length > MAX_PARALLEL) throw new RangeError("Too many steps at once")
+  if (!Array.isArray(steps)) throw "This parallel didn't get a list of steps"
+  if (steps.length > MAX_PARALLEL) throw "Too many steps at once"
   return Promise.all(steps.map(async step => {
     try { return await step() }
     catch (error) {
@@ -12,9 +13,9 @@ function parallel(steps) {
 }
 
 async function pipeline(items, ...stages) {
-  if (!Array.isArray(items)) throw new TypeError("The pipeline didn't get a list")
-  if (items.length > MAX_PARALLEL) throw new RangeError("Too many steps at once")
-  if (!stages.length) throw new RangeError("The pipeline didn't get a stage")
+  if (!Array.isArray(items)) throw "The pipeline didn't get a list"
+  if (items.length > MAX_PARALLEL) throw "Too many steps at once"
+  if (!stages.length) throw "The pipeline didn't get a list"
   // One chain per item. The returned array alone waits for every chain.
   return Promise.all(items.map(async (item, index) => {
     let value = item
@@ -30,7 +31,7 @@ const console = Object.freeze({
 })
 
 function setTimeout(callback, delay, ...args) {
-  if (typeof callback !== "function") throw new TypeError("Expected a timer callback")
+  if (typeof callback !== "function") throw "Expected a timer callback"
   const [id, ready] = __timer(delay)
   ready.then(() => callback(...args))
   return id

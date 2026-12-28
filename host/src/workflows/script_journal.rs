@@ -53,6 +53,7 @@ pub(super) fn record(tx: &Transaction<'_>, step: &str, fresh: &WorkerFresh, stat
 }
 
 pub(super) struct Recorded {
+    pub superseded: bool,
     pub call: WorkerCall,
     pub output: bool,
     pub digest: Option<Vec<u8>>,
@@ -75,9 +76,11 @@ pub(super) fn history(store: &Store, run: &str) -> Result<Vec<Recorded>> {
         let mut history = Vec::new();
         while let Some(row) = rows.next()? {
             let node: String = row.get(0)?;
-            // Retry keeps the old attempt with a suffix, outside replay.
+            // A hidden attempt identifies a retry gap. Never reuse its result.
+            let (node, superseded) = node.split_once('#').map_or((node.as_str(), false), |(node, _)| (node, true));
             let Some(index) = node.strip_prefix("call-").and_then(|n| n.parse().ok()) else { continue };
             history.push(Recorded {
+                superseded,
                 call: WorkerCall {
                     index,
                     status: row.get(1)?,

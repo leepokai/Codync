@@ -4,7 +4,7 @@ use super::script_child::{Process, WorkerReply, WorkerRequest};
 use super::script_journal::{Recorded, digest};
 use crate::{LockExt, hub::Hub};
 use anyhow::{Result, ensure};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -81,6 +81,17 @@ fn drain(
     history: Vec<Recorded>,
     mut slice: impl FnMut(WorkerRequest) -> Result<WorkerReply>,
 ) -> Result<WorkerReply> {
+    let mut retries: HashSet<_> = history.iter().filter(|e| e.superseded).map(|e| e.call.index).collect();
+    let history: Vec<_> = history.into_iter().filter(|e| !e.superseded).collect();
+    for entry in &history {
+        if !matches!(entry.call.status.as_str(), "running" | "approval") {
+            retries.remove(&entry.call.index);
+        }
+    }
+    let failed_output = history
+        .iter()
+        .find(|e| e.output && e.call.status == "failed")
+        .map(|e| e.call.error.clone().unwrap_or_else(|| "Choose a bot for this step".into()));
     let prior: HashMap<_, _> = history.iter().map(|entry| (entry.call.index, entry.digest.clone())).collect();
     let mut issued = Vec::new();
     let mut accept = |mut reply: WorkerReply, seen: &mut HashMap<i64, Vec<u8>>| -> Result<WorkerReply> {
@@ -105,31 +116,36 @@ fn drain(
     if cold {
         last = Some(accept(slice(WorkerRequest { script, payload, calls: vec![] })?, seen)?);
     }
-    for entry in history {
+    // The replacement may have settled after its descendants. Deliver the earliest
+    // reachable settlement, then reconsider calls that depend on that answer.
+    let mut ready: VecDeque<_> = history
+        .into_iter()
+        .filter(|e| {
+            !e.output && !matches!(e.call.status.as_str(), "running" | "approval") && !settled.contains(&e.call.index)
+        })
+        .collect();
+    while let Some(position) = ready.iter().position(|e| seen.contains_key(&e.call.index)) {
+        let Some(entry) = ready.remove(position) else { break };
         let call = entry.call;
-        if matches!(call.status.as_str(), "running" | "approval") || !settled.insert(call.index) {
-            continue;
-        }
-        ensure!(seen.contains_key(&call.index), DRIFT);
-        // Outputs settle in the same turn they are emitted.
-        if entry.output {
-            continue;
-        }
+        settled.insert(call.index);
         last = Some(accept(
             slice(WorkerRequest { script: String::new(), payload: String::new(), calls: vec![call] })?,
             seen,
         )?);
     }
-    ensure!(
-        prior
-            .iter()
-            .all(|(i, hash)| seen.get(i).is_some_and(|actual| hash.as_ref().is_none_or(|expected| expected == actual))),
-        DRIFT
-    );
+    let waiting_retry = retries.into_iter().filter(|i| seen.contains_key(i)).min();
+    for (index, hash) in &prior {
+        if let Some(actual) = seen.get(index) {
+            ensure!(hash.as_ref().is_none_or(|expected| expected == actual), DRIFT);
+        } else {
+            ensure!(waiting_retry.is_some_and(|retry| retry < *index), DRIFT);
+        }
+    }
     let mut reply = match last {
         Some(reply) => reply,
         None => accept(slice(WorkerRequest { script: String::new(), payload: String::new(), calls: vec![] })?, seen)?,
     };
+    reply.fatal = reply.fatal.or(failed_output);
     reply.fresh = issued;
     Ok(reply)
 }
@@ -143,6 +159,7 @@ mod tests {
     fn a_different_call_at_the_same_position_stops_recovery() {
         let mut engine = None;
         let history = vec![Recorded {
+            superseded: false,
             call: WorkerCall {
                 index: 1,
                 status: "done".into(),

@@ -98,6 +98,8 @@ pub enum Event {
     ConversationUnfolded,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
     RoutineNoticeOpened,
+    /// A chat's `Created bot …` notice opened the new bot's chat.
+    CreatedBotOpened,
     /// A chat's `Planning · …` notice opened its plan thread (in the panel beside the chat, or on Threads).
     PlanNoticeOpened,
     /// A row of a task that needs the user was opened: its thread, or the chat at its card (found or not).
@@ -372,6 +374,8 @@ pub enum Event {
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
+    /// Creation of a workflow file (outcome only).
+    WorkflowFileCreated,
     /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
     /// step failed).
     WorkflowStepMismatched,
@@ -902,6 +906,10 @@ pub enum Event {
     RemoteFolderUsed,
     /// A bot's mode didn't reach one of its sessions (`ApprovalsStage`): a thread, or a running turn's mode.
     ApprovalsSyncFailed,
+    /// The user picked another mode while a turn ran (`outcome`: whether the turn took it, `analytics::MidTurn`).
+    ModeSwitchedInTurn,
+    /// *Stop and apply now*: a turn stopped to go on in the mode picked (`outcome`, `analytics::ModeApplied`).
+    ModeAppliedNow,
     /// A session opened on its agent's default model, the bot's stored one being refused and no longer listed; the
     /// stored model was cleared.
     BotModelDropped,
@@ -986,6 +994,7 @@ impl Event {
             Self::RequestsOpened => "requests_opened",
             Self::ConversationUnfolded => "conversation_unfolded",
             Self::RoutineNoticeOpened => "routine_notice_opened",
+            Self::CreatedBotOpened => "created_bot_opened",
             Self::PlanNoticeOpened => "plan_notice_opened",
             Self::NeedsYouOpened => "needs_you_opened",
             Self::BotCreated => "bot_created",
@@ -1113,6 +1122,7 @@ impl Event {
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::WorkflowFileCreated => "workflow_file_created",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
             Self::WorkflowStepMismatched => "workflow_step_mismatched",
             Self::WorkflowRunEmpty => "workflow_run_empty",
@@ -1351,6 +1361,8 @@ impl Event {
             Self::BotComputerChanged => "bot_computer_changed",
             Self::RemoteFolderUsed => "remote_folder_used",
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
+            Self::ModeSwitchedInTurn => "mode_switched_in_turn",
+            Self::ModeAppliedNow => "mode_applied_now",
             Self::BotModelDropped => "bot_model_dropped",
             Self::QueuedMessageRestored => "queued_message_restored",
             Self::CardKept => "card_kept",

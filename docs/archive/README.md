@@ -6,6 +6,16 @@ description: Read when you look for the history of a decision, to find the old p
 
 These documents retain decisions and observations from before the current refactors. They are **historical records**, not current implementation instructions, deployment status, or open-bug lists.
 
+## Plans
+
+Every plan that was built or dropped, kept for its decisions and their reasons ([how a plan gets here](../guides/writing-docs/plans.md#finish-or-drop-one)).
+
+<!-- plans: written by node tools/docs-plans.mjs --index -->
+
+<!-- /plans -->
+
+## Dated records
+
 | Record | Date | Current replacement |
 |---|---|---|
 | [Cloudflare account/device plan](cloudflare-account-device-plan-2026-09-25.md) | 2026-09-25 | [Architecture](../architecture/overview.md), [protocol](../reference/remote-relay.md), [environments](../guides/environments-and-deployment.md) |

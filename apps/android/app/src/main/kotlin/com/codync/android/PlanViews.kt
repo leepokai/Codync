@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,11 +40,12 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * A notice that opens something of a plan, centered as the chat's notices: the chat's `Planning · …` and `Working from
- * plan · …` (they open the plan thread), and a plan thread's `Plan saved · v3 · …` (it opens that version). [open] on a tap.
+ * plan · …` (they open the plan thread), and a plan thread's `Plan saved · v3 · …` (it opens that version); or a manager's
+ * `Created bot …` (it opens the new bot's chat). [open] on a tap.
  */
-@Composable internal fun PlanNotice(text: String, symbol: String, open: () -> Unit) {
+@Composable internal fun PlanNotice(text: String, symbol: String, tag: String = "plan-notice", open: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = Space.s6), horizontalArrangement = Arrangement.Center) {
-        Row(Modifier.testTag("plan-notice").plainButton(action = open).padding(vertical = Space.s8), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.semantics { testTagsAsResourceId = true }.testTag(tag).plainButton(action = open).padding(vertical = Space.s8), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Symbol(symbol, size = 15.dp, tint = Palette.secondary)
             Text(tr(text), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)

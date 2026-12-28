@@ -4403,8 +4403,10 @@
   "The cache may be gone, so the summary may cost more.": "那時快取可能已經過期，壓縮可能會比較貴。",
   "Below {size}, a summary costs more than it saves.": "低於 {size} 時，壓縮花的比省下的多。",
   "Nothing to add": "沒有補充",
-  "1 more talk": "另外 1 段談話",
-  "{count} more talks": "另外 {count} 段談話",
+  "1 more round": "另有 1 回合",
+  "{count} more rounds": "另有 {count} 回合",
+  "Collapse 1 round": "收合 1 回合",
+  "Collapse {count} rounds": "收合 {count} 回合",
   "Carries the last round's record": "帶著前 1 輪的紀錄",
   "Carries the last {count} rounds' records": "帶著前 {count} 輪的紀錄",
   "Brief": "交代",
@@ -4449,5 +4451,10 @@
   "Chrome needs system libraries this computer doesn't have. Codync's guide lists them.": "這臺電腦缺少 Chrome 需要的系統程式庫。Codync 的說明文件列出了需要哪些。",
   "Chrome's own protection can't run on this computer. Codync's guide says how to allow it.": "Chrome 自己的保護機制無法在這臺電腦上執行。Codync 的說明文件有開啟的方法。",
   "The browser didn't start.": "瀏覽器沒有啟動。",
-  "Look at the page": "看網頁"
+  "Look at the page": "看網頁",
+  "Stopping to apply the new permissions…": "正在停下來套用新的許可權…",
+  "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.": "agent 沒辦法接回原本的會話，用新的許可權繼續，所以停在這裡。傳一則訊息就能繼續。",
+  "{mode} applies from the next turn": "{mode} 從下一輪開始生效",
+  "Stop and apply now": "停下並立即套用",
+  "Apply permissions now": "立即套用許可權"
 }

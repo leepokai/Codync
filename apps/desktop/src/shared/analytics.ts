@@ -169,6 +169,8 @@ export type AnalyticsEvent =
   | { event: 'requests_opened'; count: number }
   /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
   | { event: 'routine_notice_opened'; count: number }
+  /** A manager's `Created bot …` line was clicked, which opens the new bot's chat. */
+  | { event: 'created_bot_opened' }
   | { event: 'routine_runs_shown'; on: boolean }
   /** The Mac's menu bar icon was shown or hidden (Settings › General › System). */
   | { event: 'menu_bar_icon_shown'; on: boolean }

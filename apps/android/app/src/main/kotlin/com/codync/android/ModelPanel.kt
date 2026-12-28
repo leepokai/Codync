@@ -86,6 +86,8 @@ private const val NEWEST = 6
     pickModel: ((Login, ThreadSetup.Model) -> Unit)? = null, notes: List<Pair<String, Color>> = emptyList(),
     mode: String? = null, setMode: ((String) -> Unit)? = null, compaction: CompactionControl? = null,
     status: (@Composable () -> Unit)? = null,
+    /** The running turn still works in [mode] while the picked one waits for the next. */
+    waiting: WaitingMode? = null,
     seatNote: (Login) -> String? = { null }, readOnly: Boolean = false, locked: String? = null,
     /** The saved bot or thread bot whose permissions this panel changes; null for a plan thread, a fallback's own settings or a draft. */
     botId: String? = null, modifier: Modifier = Modifier, load: ModelLoad = store::agentModels,
@@ -152,6 +154,7 @@ private const val NEWEST = 6
 
     Column(modifier.fillMaxSize()) {
         status?.invoke()
+        waiting?.let { ModeWaitsRow(state, it, models.modeCatalog) }
         PanelTop(state, store, current, seats, unavailable, ::browse, seatNote, loadingFirst = models.loading && catalog == null,
             searching = searching) { searching = !searching; if (!searching) query = "" }
         AnimatedVisibility(searching, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
@@ -198,7 +201,7 @@ private const val NEWEST = 6
             Modifier.fillMaxWidth().padding(horizontal = Space.s20, vertical = Space.s12), style = Type.subheadline, color = Palette.secondary)
         else if (!searching) SettingsCard(catalog, models.modeCatalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
             fast == true, bot?.fastModeRefusal(translator()), compaction, readOnly,
-            locked)
+            locked, waiting?.waits?.name)
         if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = Space.s20, end = Space.s20, bottom = Space.s12),
             verticalArrangement = Arrangement.spacedBy(Space.s6)) {
             for ((text, tone) in notes) Text(text, style = Type.caption, color = tone)
@@ -285,7 +288,7 @@ private const val NEWEST = 6
  */
 @Composable private fun SettingsCard(catalog: AgentModels?, modeCatalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
     mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?,
-    compaction: CompactionControl?, readOnly: Boolean, locked: String?) {
+    compaction: CompactionControl?, readOnly: Boolean, locked: String?, modeName: String?) {
     val settings: List<ModelOption> = catalog.settings(model)
     val error = catalog.selected(model)?.optionsError
     if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null && !readOnly) return
@@ -316,6 +319,6 @@ private const val NEWEST = 6
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked)
+        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked, modeName)
     }
 }

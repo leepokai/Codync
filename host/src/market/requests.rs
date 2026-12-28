@@ -181,21 +181,45 @@ pub fn watch_age(hub: &Arc<Hub>) {
 async fn expire_old(hub: &Hub, now: i64) -> Result<()> {
     let _guard = MUTATION.lock().await;
     for card in hub.store.requests_waiting_since_before(now - MAX_AGE)? {
-        let kind = card.data["connectionRequest"]["kind"].clone();
-        // Read again under the emission lock: a rewind or answer since the query above leaves the card as it is.
-        let mut expired = false;
-        hub.edit_entry(&card.id, |e| {
-            if e.data["removed"] == true || !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
-                return Ok(false);
-            }
-            e.data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Expired)?;
-            expired = true;
-            Ok(true)
-        })?;
-        if expired {
-            let properties = serde_json::Map::from_iter([("kind".to_owned(), kind)]);
-            analytics::capture(hub, Event::ConnectionRequestExpired, properties);
+        close(hub, &card, RequestStatus::Expired, "age")?;
+    }
+    Ok(())
+}
+
+/// The connector `id` (the registry's `registry`) was removed: the requests that wait for it are cancelled (#1114).
+/// The cards for its key or sign-in can't be completed any more; those to install it or connect its app could, but
+/// the user just took it away, so they don't keep the bot waiting on them. A bot that still needs it asks again.
+pub fn connector_removed(hub: &Hub, id: &str, registry: Option<&str>) -> Result<()> {
+    for card in hub.store.requests_waiting_since_before(i64::MAX)? {
+        let request = &card.data["connectionRequest"];
+        // A request to install one names no connector until it is done, only the registry's.
+        let its = match request["connectorId"].as_str() {
+            Some(connector) => connector == id,
+            None => registry.is_some_and(|name| request["registryName"] == name),
+        };
+        if its {
+            close(hub, &card, RequestStatus::Cancelled, "connector_removed")?;
         }
+    }
+    Ok(())
+}
+
+/// Ends a request `card` nobody will answer as `status`, for `reason`.
+fn close(hub: &Hub, card: &Entry, status: RequestStatus, reason: &str) -> Result<()> {
+    // Read again under the emission lock: a rewind or answer since the card was read leaves it as it is.
+    let mut closed = false;
+    hub.edit_entry(&card.id, |e| {
+        if e.data["removed"] == true || !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
+            return Ok(false);
+        }
+        e.data["connectionRequest"]["status"] = serde_json::to_value(status)?;
+        closed = true;
+        Ok(true)
+    })?;
+    if closed {
+        let kind = card.data["connectionRequest"]["kind"].clone();
+        let properties = serde_json::Map::from_iter([("kind".to_owned(), kind), ("reason".to_owned(), json!(reason))]);
+        analytics::capture(hub, Event::ConnectionRequestExpired, properties);
     }
     Ok(())
 }
@@ -204,11 +228,23 @@ fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     v[key].as_str().filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("{key} is required"))
 }
 
-fn pending(hub: &Hub, id: &str, cancelling: bool) -> Result<Entry> {
+/// Request card `id`, when it still waits for an answer.
+fn waiting(hub: &Hub, id: &str) -> Result<Entry> {
     let e = hub.store.entry(id).ok_or_else(|| anyhow!("unknown connection request"))?;
-    if !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
-        bail!("This request is already completed or cancelled.");
-    }
+    ensure_waiting(&e)?;
+    Ok(e)
+}
+
+fn ensure_waiting(card: &Entry) -> Result<()> {
+    ensure!(
+        has_status(&card.data["connectionRequest"], RequestStatus::Pending),
+        "This request is already completed or cancelled."
+    );
+    Ok(())
+}
+
+fn pending(hub: &Hub, id: &str, cancelling: bool) -> Result<Entry> {
+    let e = waiting(hub, id)?;
     // An agent sign-in card doesn't expire; each message it holds does (`agent_sign_in`).
     let agent = serde_json::from_value(e.data["connectionRequest"]["kind"].clone()).ok() == Some(RequestKind::Agent);
     if !cancelling && !agent && now_ms() - e.created_at > MAX_AGE {
@@ -293,6 +329,8 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
         })?;
     }
     super::verify::verify(&hub.store, connector_id, hub.port).await?;
+    // The check can take a while, and removing the connector meanwhile cancels the request (`connector_removed`).
+    waiting(hub, id)?;
     let bot = text(request, "botId")?;
     let row = hub.store.bot(bot)?.ok_or_else(|| anyhow!("unknown bot"))?;
     let mut enabled = row.config.connectors;
@@ -308,14 +346,16 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
     complete(hub, &e, id, NoteKind::Connection, &note)
 }
 
-/// Marks a request ready and resumes its bot once with `note`.
+/// Marks a request ready and resumes its bot once with `note`, unless the request was cancelled meanwhile.
 /// The chat shows `note` as written; the bot reads it as a `<codync_note>` of `kind` (a site, a username and a
 /// connector's title are outside words).
 fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> Result<Value> {
     let bot = text(&e.data["connectionRequest"], "botId")?.to_owned();
-    let mut data = e.data.clone();
-    data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
-    let entry = hub.set_entry(id, &data).ok_or_else(|| anyhow!("could not complete request"))?;
+    let entry = hub.edit_entry(id, |card| {
+        ensure_waiting(card)?;
+        card.data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
+        Ok(true)
+    })?;
     let lane = Lane::main(&e.bot_id);
     let text = kind.element().data(note).to_string();
     let (ack, added) = hub.add_entry_once(
@@ -459,6 +499,77 @@ pub(super) mod tests {
         hub.rewind_entries("bot", taken.seq, taken.turn).unwrap();
         expire_old(&hub, now_ms() + MAX_AGE + 1000).await.unwrap();
         assert_eq!(hub.store.entry(&taken.id).unwrap().data["connectionRequest"]["status"], "pending");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn removing_a_connector_closes_the_requests_that_wait_for_it() {
+        let (hub, dir) = fixture();
+        super::super::update_connectors(&hub.store, |all| {
+            all[0].registry_name = Some("io.example/fixture".into());
+            Ok(())
+        })
+        .unwrap();
+        let request = |kind: RequestKind, connector: Option<&str>, registry: Option<&str>| {
+            let data = json!({"text":"Connect","connectionRequest":{"kind":kind,"status":RequestStatus::Pending,
+                "title":"Fixture","botId":"bot","connectorId":connector,"registryName":registry}});
+            hub.add_entry(&Lane::main("bot"), EntryKind::Notice, 0, &data).unwrap().id
+        };
+        let its = [
+            request(RequestKind::Connection, Some("fixture"), Some("io.example/fixture")),
+            request(RequestKind::Secret, Some("fixture"), None),
+            request(RequestKind::Connection, None, Some("io.example/fixture")),
+        ];
+        let others = [
+            request(RequestKind::Connection, Some("other"), None),
+            request(RequestKind::Connection, None, Some("io.example/other")),
+            request(RequestKind::App, Some("composio-gmail"), None),
+            request(RequestKind::Login, None, None),
+        ];
+        assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 7);
+        crate::api::dispatch(&hub, &crate::api::devices::Caller::Local, "removeConnector", json!({"id":"fixture"}))
+            .await
+            .unwrap();
+        let status = |id: &String| hub.store.entry(id).unwrap().data["connectionRequest"]["status"].clone();
+        assert!(its.iter().all(|id| status(id) == "cancelled"), "{:?}", its.each_ref().map(status));
+        assert!(others.iter().all(|id| status(id) == "pending"), "{:?}", others.each_ref().map(status));
+        assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 4, "the bot's dot counts them no more");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The check of a connector can take a while, in which the user may remove it.
+    #[tokio::test]
+    async fn removing_a_connector_while_its_request_is_checked_keeps_the_request_cancelled() {
+        let (hub, dir) = fixture();
+        let held = dir.join("checking");
+        super::super::update_connectors(&hub.store, |all| {
+            all[0].env.insert("HOLD_FILE".into(), held.to_string_lossy().into_owned());
+            Ok(())
+        })
+        .unwrap();
+        let args = json!({"connectorId":"fixture","field":"API_KEY","location":"env","reason":"Connect"});
+        let asked = call(&hub, "bot", "request_secret", &args).await.unwrap();
+        let id = asked["requestId"].as_str().unwrap();
+        let submitted = json!({"entryId":id,"value":"test-private-key"});
+        let remove = async {
+            tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                while !held.exists() {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the check starts the connector");
+            let local = crate::api::devices::Caller::Local;
+            crate::api::dispatch(&hub, &local, "removeConnector", json!({"id":"fixture"})).await.unwrap();
+            std::fs::remove_file(&held).unwrap();
+        };
+        let (finished, ()) = tokio::join!(finish(&hub, &submitted), remove);
+        assert_eq!(hub.store.entry(id).unwrap().data["connectionRequest"]["status"], "cancelled");
+        assert!(finished.is_err(), "the client hears that the request is closed");
+        assert!(hub.store.entry(&format!("connection-ack-{id}")).is_none(), "the bot isn't told it is connected");
+        assert!(!hub.store.bot("bot").unwrap().unwrap().config.connectors.contains(&"fixture".to_owned()));
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

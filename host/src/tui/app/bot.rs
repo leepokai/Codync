@@ -80,6 +80,8 @@ pub struct Bot {
     /// Its own notification level; `None`: each device's.
     pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,
+    /// It has a browser of its own.
+    pub browser: bool,
     /// It creates bots and changes any bot's setup (`chat::manage`); `None` from a host without it.
     pub manage_team: Option<bool>,
     /// `None`: the host has no per-bot network switches.
@@ -425,6 +427,7 @@ impl Bot {
             notify: v["notify"].as_bool().unwrap_or(true),
             notification_level: serde_json::from_value(v["notificationLevel"].clone()).ok(),
             computer: v["computer"].as_bool().unwrap_or(false),
+            browser: v["browser"].as_bool().unwrap_or(false),
             manage_team: v["manageTeam"].as_bool(),
             offered_to_network: v["offeredToNetwork"].as_bool(),
             reachable_by_assistants: v["reachableByAssistants"].as_bool(),

@@ -47,7 +47,7 @@ JSON list in kv `work.<bot>`; every change to a box is made under one lock (`tas
 ## A thread is a bot of its own inside the host
 
 Everything a running turn touches is keyed by bot id, so a thread is a **thread bot**: a `bots` row with
-`threadOf = <bot id>` and id `thread-<uuid>`, its config copied from its bot when it starts (`computer` and `manageTeam` included, kept in step with
+`threadOf = <bot id>` and id `thread-<uuid>`, its config copied from its bot when it starts (`computer`, `browser` and `manageTeam` included, kept in step with
 the bot's by `work::bot_changed`: the computer lock and the team lock keep the chat and its threads from clashing,
 [computer use](computer-use.md), [team management](bot-collaboration.md#team-management)). It has its own actor, agent process, session, transcript, restart mark, fallback state and compaction
 record. Its memory and instruction snapshot are its bot's (`BotConfig::as_owner`); its `memory` MCP server is its

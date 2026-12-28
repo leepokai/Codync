@@ -1,16 +1,21 @@
+import type { ReactNode } from 'react'
 import { TextInput } from '../../components/Primitives'
+import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 
 /**
  * A settings row whose field saves when it loses focus; Enter blurs it. Uncontrolled, so a host
- * status event never overwrites what is being typed.
+ * status event never overwrites what is being typed. `info` follows the label: a button on what goes in the field.
  */
-export function CommitField(props: { label: string; placeholder: string; defaultValue: string; password?: boolean; disabled: boolean; commit: (input: HTMLInputElement) => void }) {
+export function CommitField(props: { label: string; info?: ReactNode; placeholder: string; defaultValue: string; password?: boolean; disabled: boolean; commit: (input: HTMLInputElement) => void }) {
   const tr = useTr()
   return (
     <div className="settings-row settings-appear">
-      <Text tone="text">{tr(props.label)}</Text>
+      <HStack gap={4}>
+        <Text tone="text">{tr(props.label)}</Text>
+        {props.info}
+      </HStack>
       <TextInput
         className="settings-field"
         aria-label={tr(props.label)}
@@ -33,11 +38,12 @@ export function CommitField(props: { label: string; placeholder: string; default
  * A `CommitField` over a value the computer keeps (`saved`): a newly saved one resets the field, a refused one
  * (`save` answers false) puts the saved one back, and an unchanged one isn't sent.
  */
-export function SavedField({ label, placeholder, saved, disabled, save }: { label: string; placeholder: string; saved: string; disabled: boolean; save: (typed: string) => Promise<boolean> }) {
+export function SavedField({ label, info, placeholder, saved, disabled, save }: { label: string; info?: ReactNode; placeholder: string; saved: string; disabled: boolean; save: (typed: string) => Promise<boolean> }) {
   return (
     <CommitField
       key={saved}
       label={label}
+      info={info}
       placeholder={placeholder}
       defaultValue={saved}
       disabled={disabled}

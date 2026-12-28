@@ -135,6 +135,9 @@ impl App {
                         ConfirmAct::DeleteRoutine(bot, id) => {
                             self.call("deleteRoutine", json!({"botId": bot, "id": id}), changed);
                         }
+                        ConfirmAct::DeleteBrowserData(bot) => {
+                            self.call("browserDeleteData", json!({"botId": bot}), After::Nothing);
+                        }
                         ConfirmAct::RotateRoutineKey(bot, id) => self.call(
                             "routineWebhook",
                             json!({"botId": bot, "id": id, "rotate": true}),

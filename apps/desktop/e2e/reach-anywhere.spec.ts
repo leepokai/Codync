@@ -54,6 +54,7 @@ test('turning on Reach from anywhere asks to add a computer in no account first'
     await expect(dialog).toHaveCount(0)
     await expect(reach).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByText('Relay address', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'How to run your own relay' })).toBeVisible()
     await openComputers(page)
     await expect(page.getByText('Not in your account', { exact: true })).toBeVisible()
     // eslint-disable-next-line no-restricted-syntax -- checks that the computer is NOT added to an account meanwhile.

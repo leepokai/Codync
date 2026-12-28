@@ -118,7 +118,7 @@ private sealed interface DetailsPage {
                                             openChat = { group -> dismiss(); store.openBot(group) }) { threads = listOf(it.id) }
                                         LaunchedEffect(Unit) { routineId = null }
                                     }
-                                    DetailsTab.Computer -> BotComputerTab(bot, state, store, draft.computer, online) { on -> draft = draft.copy(computer = on) }
+                                    DetailsTab.Computer -> BotComputerTab(bot, state, store, draft, online) { draft = it }
                                     DetailsTab.Library -> LibraryView(bot, state, store, openArtifact)
                                     DetailsTab.Memory -> MemoryCard(bot.id, memory, state, store)
                                     DetailsTab.Settings -> BotSettingsForm(state, store, draft, { draft = it }, inDetails = true, error = saveError)

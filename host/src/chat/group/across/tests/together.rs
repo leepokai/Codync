@@ -3,6 +3,7 @@
 
 use crate::agent::bot::Cmd;
 use crate::chat::calls::context::tests::{bot, hub};
+use crate::chat::group::HISTORY_LINES;
 use crate::chat::group::across::{Op, members, rows};
 use crate::chat::rounds::{self, End};
 use crate::chat::team::conversation;
@@ -159,6 +160,33 @@ async fn a_bot_of_another_computer_answers_in_the_group_once_it_was_allowed_ther
     assert_eq!(two.shows("It is.").await["author"], REVIEWER);
     two.settles().await;
     assert_eq!(two.laptop.group_runtime(&two.cfg()).status, BotStatus::Idle);
+    two.ends().await;
+}
+
+#[tokio::test]
+async fn it_reads_what_it_is_asked_however_much_was_said_since() {
+    let two = Two::allowed().await;
+    let lane = Lane::main(&two.group);
+    let line = |text: &str, level: &str| {
+        let data = json!({"text": text, "author": "l", "final": true, "level": level});
+        two.laptop.add_entry(&lane, EntryKind::Agent, 1, &data).unwrap()
+    };
+    let log = line("the pasted log", "ask");
+    let asked = json!({"text": "@Reviewer is it safe?",
+        "replyTo": {"id": log.id, "author": "l", "text": "the pasted log"}});
+    rounds::user_says(&two.laptop, &two.cfg(), &asked).unwrap();
+    for n in 0..HISTORY_LINES {
+        line(&format!("line {n}."), "allow");
+    }
+    rounds::user_wrote(&two.laptop, &two.cfg());
+
+    let turn = two.turn().await;
+    let prompt = Two::prompt(&turn);
+    let (question, newer) = (prompt.find("is it safe?").expect(&prompt), prompt.find("line 1.").expect(&prompt));
+    assert!(question < newer && prompt.contains("for_you"), "in its place: {prompt}");
+    assert!(prompt.contains("line 23.") && !prompt.contains("line 0."), "the oldest gives way: {prompt}");
+    assert!(prompt.contains("2 earlier ones aren't shown."), "{prompt}");
+    assert_eq!(turn.level(), Access::Ask, "held by what the question quotes");
     two.ends().await;
 }
 

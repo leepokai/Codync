@@ -36,10 +36,11 @@ impl Inner {
 
     /// `addr` as this computer dials it. With a relay of the user's own it goes through no other, whatever relay that
     /// computer says it is at: one there is reached directly, or connects here itself.
-    pub(super) fn by_own_relay(&self, addr: EndpointAddr) -> EndpointAddr {
-        let Some(own) = &self.relay else { return addr };
-        let used = |at: &TransportAddr| !matches!(at, TransportAddr::Relay(url) if url != own);
-        EndpointAddr::from_parts(addr.id, addr.addrs.into_iter().filter(used))
+    pub(super) fn by_own_relay(&self, mut addr: EndpointAddr) -> EndpointAddr {
+        if let Some(own) = &self.relay {
+            addr.addrs.retain(|at| !matches!(at, TransportAddr::Relay(url) if url != own));
+        }
+        addr
     }
 }
 

@@ -50,43 +50,22 @@ onFlowComplete:
       FIRST: "Project agent settings"
       LAST: "Filter files"
 - assertVisible: "Filter files"
+# Down to Claude Code's Instructions row ("1 linked"), or its folded heading ("7 linked"), with Codex's group in view under
+# it, so the row is clear of both the tabs and the sheet's bottom edge. No swipe after this: it lifted the row behind the
+# tabs, where the tap still found it and the long press didn't (2026-12-28).
 - runFlow:
     file: subflows/show-rows.yaml
     env:
-      FIRST: ".*1 not trusted"
+      FIRST: ".*[17] linked"
       LAST: ".*config.toml"
-# The row shows the path from the project (".codex/config.toml").
-- assertVisible: ".*config.toml"
 # A run that stopped while Claude Code was folded left the fold on the device: open it again.
 - runFlow:
     when:
       visible: ".*7 linked"
     commands:
       - tapOn: "Claude Code.*"
-- runFlow:
-    file: subflows/show-rows.yaml
-    env:
-      FIRST: ".*1 linked"
-      LAST: ".*1 linked"
 - assertNotVisible: "CLAUDE.md"
 - assertNotVisible: "animate"
-# Centered low on the sheet the row sits under its floating share button on iOS: bring it up first.
-- scrollUntilVisible:
-    element: "Filter files"
-    direction: UP
-    centerElement: true
-# "Filter files" already on screen isn't centered, which leaves the row at the sheet's bottom edge or below it on iOS,
-# where the tap missed (CI, 2026-12-14): a quarter-screen swipe lifts it clear, wherever it was.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - swipe:
-          start: "50%, 65%"
-          end: "50%, 40%"
-      - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: ".*1 linked"
 - tapOn: ".*1 linked"
 - assertVisible: "CLAUDE.md"
 - assertVisible: "Linked"
@@ -94,6 +73,13 @@ onFlowComplete:
 - longPressOn: "CLAUDE.md"
 - assertVisible: "Copy path"
 - tapOn: "Copy path"
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: ".*1 not trusted"
+      LAST: ".*config.toml"
+# The row shows the path from the project (".codex/config.toml").
+- assertVisible: ".*config.toml"
 - scrollUntilVisible:
     element: "Filter files"
     direction: UP

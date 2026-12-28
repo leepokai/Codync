@@ -120,6 +120,8 @@ pub struct Cloud {
     requests: Mutex<Vec<Request>>,
     /// One state pull at a time.
     pulling: tokio::sync::Mutex<()>,
+    /// One send of this computer's network keys at a time (`own_computers`).
+    pub(super) sending_keys: tokio::sync::Mutex<()>,
     /// Held while the account changes and while pairing saves a phone against it (`owner::while_unchanged`).
     pub(super) account: Mutex<()>,
     /// Bumped when the cloud is turned on or off or pointed elsewhere: the relay restarts.
@@ -138,6 +140,7 @@ impl Default for Cloud {
             status: Mutex::default(),
             requests: Mutex::default(),
             pulling: tokio::sync::Mutex::new(()),
+            sending_keys: tokio::sync::Mutex::new(()),
             account: Mutex::default(),
             config: watch::Sender::new(0),
             account_changed: watch::Sender::new(0),
@@ -341,6 +344,9 @@ struct State {
     /// Invites into the owner's networks for this cloud computer, sealed to its box key (`network_invites`).
     #[serde(default)]
     network_invites: Vec<super::network_invites::Waiting>,
+    /// Which computers of its networks are in the account; `None` from a cloud older than that.
+    #[serde(default)]
+    network_keys: Option<super::own_computers::Listed>,
 }
 
 #[derive(Deserialize)]
@@ -403,6 +409,9 @@ pub async fn pull(hub: &Arc<Hub>, base: &str) -> Result<()> {
     });
     if !in_account {
         super::owner::out_of_account(hub)?;
+    }
+    if let Some(keys) = state.network_keys {
+        super::own_computers::take(hub, base, keys).await?;
     }
     if let Some(list) = state.assistants {
         super::assistants::remember(hub, &list, pulled_at)?;

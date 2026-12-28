@@ -154,6 +154,7 @@ fn replay_commit(hub: &Hub, run_id: &str, outcome: Result<ReplayBody>) -> Result
 }
 
 struct RunInfo {
+    graph: super::model::Graph,
     id: String,
     workflow: String,
     title: String,
@@ -166,17 +167,17 @@ fn load_run(store: &crate::store::Store, id: &str) -> Result<Option<RunInfo>> {
     store.with_immediate(|tx| {
         let row = tx
             .query_row(
-                "SELECT r.workflow_id, w.title, r.script_text, COALESCE(r.payload, ''), r.status, COALESCE(r.exec, 'graph')
+                "SELECT r.workflow_id, w.title, r.script_text, COALESCE(r.payload, ''), r.status, COALESCE(r.exec, 'graph'), r.graph_json
                  FROM workflow_runs r JOIN workflows w ON w.id = r.workflow_id WHERE r.id = ?1",
                 [id],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?)),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?)),
             )
             .optional()?;
-        let Some((workflow, title, script, payload, status, exec)) = row else { return Ok(None) };
+        let Some((workflow, title, script, payload, status, exec, graph)) = row else { return Ok(None) };
         if exec != "script" {
             return Ok(None);
         }
-        Ok(Some(RunInfo { id: id.to_owned(), workflow, title, script, payload, status }))
+        Ok(Some(RunInfo { graph: serde_json::from_str(&graph)?, id: id.to_owned(), workflow, title, script, payload, status }))
     })
 }
 
@@ -811,7 +812,7 @@ fn apply(hub: &Hub, run: &RunInfo, host: &Host) -> Result<()> {
             effects.agents.push((fresh.bot.clone(), step.clone()));
         }
         if fresh.kind == "approval"
-            && let Some(bot) = anchor(hub, &run.workflow)
+            && let Some(bot) = anchor(hub, &run.graph)
         {
             effects.pushes.push(Push {
                 bot,
@@ -886,12 +887,7 @@ fn deliver_output(
         hub.add_entry_once(&format!("workflow-output-{step}"), &Lane::main(bot), EntryKind::Notice, turn, &data)?;
         return Ok(());
     }
-    if let Some(anchor) =
-        anchor(hub, &run.workflow).or_else(|| bot.trim().is_empty().then(String::new).filter(|id| !id.is_empty()))
-    {
-        let _ = anchor;
-    }
-    if let Some(bot) = anchor(hub, &run.workflow) {
+    if let Some(bot) = anchor(hub, &run.graph) {
         effects.pushes.push(Push {
             bot,
             title: run.title.clone(),
@@ -906,8 +902,7 @@ fn deliver_output(
     Ok(())
 }
 
-fn anchor(hub: &Hub, workflow: &str) -> Option<String> {
-    let graph = store::load(&hub.store, workflow).ok().flatten().map(|(_, graph)| graph)?;
+fn anchor(hub: &Hub, graph: &super::model::Graph) -> Option<String> {
     graph
         .nodes
         .iter()
@@ -1161,6 +1156,15 @@ mod tests {
     use crate::workflows::script::tests::{DRAWN, NOT_DRAWN, canvas, saved, saved_over};
     use crate::workflows::walk::tests::calls;
     use std::collections::HashMap;
+
+    #[test]
+    fn the_lead_gets_notifications_even_without_a_current_definition() {
+        crate::analytics::tests::queued(|hub| {
+            let lead = serde_json::json!({"id":"lead","name":"Lead","backend":"claude","cwd":"/tmp","lead":true});
+            hub.store.save_bot(&serde_json::from_value(lead).unwrap()).unwrap();
+            assert_eq!(super::anchor(hub, &crate::workflows::default_graph()).as_deref(), Some("lead"));
+        });
+    }
 
     /// The calls `script` makes when it runs as a script, as `walk::tests::calls` writes them.
     fn scripted(script: &str, said: &str) -> Vec<String> {

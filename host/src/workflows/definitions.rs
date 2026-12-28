@@ -152,6 +152,7 @@ pub(super) fn read(tx: &Transaction<'_>, id: &str) -> Result<Definition> {
     Definition::decode(std::str::from_utf8(&raw)?, source)
 }
 
+#[cfg_attr(not(unix), expect(clippy::unnecessary_wraps, reason = "only Unix flushes directory entries"))]
 fn sync(dir: &Dir) -> Result<()> {
     #[cfg(unix)]
     dir.open(".")?.sync_all()?;
@@ -254,8 +255,8 @@ pub(super) fn retire(tx: &Transaction<'_>, id: &str) -> Result<()> {
         let dir = location::directory(tx, id)?;
         let file = name(id)?;
         recover(&folder(tx)?, &dir, &file, &digest)?;
-        if dir.try_exists(&file)? {
-            verify(&dir, &file, &digest)?;
+        // Removing a workflow gives no authority over unreviewed bytes at its old path.
+        if dir.try_exists(&file)? && digest_of(&bytes(&dir, &file)?) == digest {
             tx.execute("INSERT INTO workflow_retired VALUES(?1,?2)", params![id, digest])?;
         } else {
             tx.execute("DELETE FROM workflow_projects WHERE workflow_id=?1", [id])?;

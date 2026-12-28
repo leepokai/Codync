@@ -9,7 +9,7 @@ use super::{agent, hooks, schedule};
 use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::now_ms;
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -482,8 +482,7 @@ fn emit_run(hub: &Hub, workflow: &str, run_id: &str) {
 }
 
 fn summary(hub: &Hub, id: &str) -> Result<Value> {
-    let Some((summary, _)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
-    Ok(summary)
+    hub.store.with_immediate(|tx| store::metadata(tx, id))?.context("This workflow was deleted")
 }
 
 /// Counts a script the host didn't take, by the kind of its problem only.

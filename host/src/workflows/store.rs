@@ -319,6 +319,8 @@ pub fn clear_bot(store: &Store, bot: &str) -> Result<Vec<String>> {
             )?
             .query_map([bot], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
+        // Stop routing to the deleted executor. The original ID stays in the file for repair.
+        tx.execute("UPDATE workflow_nodes SET bot_id=NULL WHERE bot_id=?1", [bot])?;
         let now = now_ms();
         for id in &ids {
             tx.execute(
@@ -342,7 +344,7 @@ fn load_tx(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Option<(Value, Gr
 }
 
 /// Listing does not open definitions. A damaged file must not hide other workflows.
-fn metadata(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Option<Value>> {
+pub(super) fn metadata(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Option<Value>> {
     let row = tx
         .query_row(
             "SELECT title, revision, enabled, created_at, updated_at, source FROM workflows WHERE id=?1",

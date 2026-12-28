@@ -301,3 +301,31 @@ fn a_move_never_replaces_an_existing_file_or_ignores_edits() {
     assert_eq!(fs::read_to_string(&file).unwrap(), "external");
     assert!(!local.exists());
 }
+
+#[test]
+fn metadata_changes_and_removal_keep_an_unreviewed_script_untouched() {
+    let home = Home::new();
+    let db = home.open();
+    let id = store::create(&db, "Test", None, None, None).unwrap();
+    let file = home.folder().join(format!("{id}.js"));
+    fs::write(&file, "outside edit").unwrap();
+    store::set_enabled(&db, &id, false).unwrap();
+    store::rename(&db, &id, "Paused").unwrap();
+    let summary = db.with_immediate(|tx| store::metadata(tx, &id)).unwrap().unwrap();
+    assert_eq!(summary["title"], "Paused");
+    assert_eq!(summary["enabled"], false);
+    store::remove(&db, &id).unwrap();
+    assert_eq!(fs::read_to_string(file).unwrap(), "outside edit");
+    assert!(store::load(&db, &id).unwrap().is_none());
+}
+
+#[test]
+fn fractional_canvas_positions_round_trip_exactly() {
+    let home = Home::new();
+    let db = home.open();
+    let mut graph = default_graph();
+    graph.nodes[0].at.x = 128.123_456_789_012_35;
+    graph.nodes[0].at.y = 0.300_000_000_000_000_04;
+    let id = store::create(&db, "Test", Some(graph.clone()), None, None).unwrap();
+    assert_eq!(store::load(&db, &id).unwrap().unwrap().1, graph);
+}

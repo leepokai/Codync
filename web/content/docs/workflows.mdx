@@ -2,6 +2,16 @@ A workflow runs a series of steps on your computer. A trigger starts it, prompts
 
 A workflow belongs to the computer, not to one bot. One run can call more than one of that computer's bots. A [routine](/docs/routines) is different: it is one bot's own instruction.
 
+## Local files
+
+Each workflow has one JavaScript file in the computer’s Codync data folder, under `workflows/<id>.js`.
+Renaming it or deleting a bot keeps the file in place. If a step loses its bot, choose a replacement before running it.
+Keep the first line when editing the file. It records the canvas layout and triggers.
+
+After an outside edit, the host blocks new runs, including schedules and webhooks, until you review and approve the new
+content. If you removed the file accidentally, put the original back. Back up the entire Codync data folder so your
+workflow files, permissions and history stay together.
+
 ## Open workflows
 
 - **Desktop:** choose **Workflows** in the bar of icons at the left of the window, or the branch icon next to Extensions on a computer's row. The list beside the canvas shows every computer, each with its workflows under its name; a workflow being run has a mark. Click one to open it. **+** at the top starts a new workflow; with more than one computer it first asks which one. Click a computer's name to fold its workflows away or show them again. The search button finds a workflow by name or computer, and the filter button chooses which computers the list shows. The workflow's name at the top of the canvas opens its versions, rename, copy, pin and delete. A workflow opens with the hand tool, so dragging moves around the canvas; press V or choose the arrow to select and move steps.

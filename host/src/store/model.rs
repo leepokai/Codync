@@ -525,15 +525,19 @@ impl BotConfig {
         self.is_group() && self.owned_by.is_none()
     }
 
-    /// The bot of another computer that takes part in this group as `id`: one its computer let in.
+    /// The bot of another computer that takes part in this group as `id` ([`Self::others`]).
     pub fn remote(&self, id: &str) -> Option<&RemoteMember> {
-        self.remote_members.iter().find(|member| member.id == id && member.state == Invited::Allowed)
+        self.others().find(|member| member.id == id)
     }
 
-    /// Whoever takes part in this group or page: `members`, then the bots of other computers ([`Self::remote`]).
+    /// The bots of other computers that take part in this group: those their computers let in.
+    pub fn others(&self) -> impl Iterator<Item = &RemoteMember> {
+        self.remote_members.iter().filter(|member| member.state == Invited::Allowed)
+    }
+
+    /// Whoever takes part in this group or page: `members`, then the bots of other computers ([`Self::others`]).
     pub fn sides(&self) -> impl Iterator<Item = &String> {
-        let remote = self.remote_members.iter().filter(|member| member.state == Invited::Allowed);
-        self.members.iter().chain(remote.map(|member| &member.id))
+        self.members.iter().chain(self.others().map(|member| &member.id))
     }
 
     /// *Compact while idle* as the user set it: on, after how many minutes and from how many tokens on.

@@ -4,7 +4,7 @@ use super::{Hub, patch, projects, sections, validate};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::chat::group::across;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, RemoteMember};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::native::claude::launch_files;
 use serde_json::{Value, json};
@@ -61,9 +61,7 @@ impl Hub {
             crate::chat::naming::PLACEHOLDER.clone_into(&mut cfg.name);
         }
         if cfg.is_group() {
-            across::members::settle(self, &mut cfg, &[])?;
-            let others = !cfg.remote_members.is_empty();
-            cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members, others)?;
+            self.settle_members(&mut cfg, &[])?;
             // The same bots again: open the group they already share (Grok Bot's rule).
             if let Some(existing) = crate::chat::group::with_members(&self.store, &cfg.members, &cfg.remote_members)? {
                 return Ok(self.bot_value(&existing).unwrap_or(Value::Null));
@@ -131,6 +129,14 @@ impl Hub {
         self.apply_bot_patch(patch, check, Source::Host)
     }
 
+    /// Makes the members a client sent for the group `cfg` ready to save over `before`, its bots of other computers.
+    fn settle_members(&self, cfg: &mut BotConfig, before: &[RemoteMember]) -> Result<()> {
+        across::members::settle(self, cfg, before)?;
+        let others = !cfg.remote_members.is_empty();
+        cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members, others)?;
+        Ok(())
+    }
+
     fn apply_bot_patch(
         self: &Arc<Self>,
         patch: &Value,
@@ -158,9 +164,7 @@ impl Hub {
                 across::keep(&mut cfg, &row.config);
             } else if cfg.is_group() {
                 cfg.remote_members = remote;
-                across::members::settle(self, &mut cfg, &row.config.remote_members)?;
-                let others = !cfg.remote_members.is_empty();
-                cfg.members = crate::chat::group::valid_members(&self.store, &cfg.id, &cfg.members, others)?;
+                self.settle_members(&mut cfg, &row.config.remote_members)?;
             }
             // Only the host makes the box of threads without a bot (`chat::work::plain`).
             cfg.plain = row.config.plain;

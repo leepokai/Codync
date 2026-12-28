@@ -87,7 +87,6 @@ pub fn rule(member: &RemoteMember) -> PeerRule {
 
 /// The name of the remote member `id`, in whichever group it is.
 pub fn name_of(store: &Store, id: &str) -> Option<String> {
-    id.contains('@').then_some(())?;
     let rows = store.bots().ok()?;
     let member = rows.into_iter().flat_map(|row| row.config.remote_members).find(|member| member.id == id)?;
     Some(member.name)
@@ -109,7 +108,7 @@ pub fn changed(hub: &Arc<Hub>, before: &[RemoteMember], cfg: &BotConfig) {
 
 /// The group's row goes by another name now: the members' computers show it.
 pub fn renamed(hub: &Arc<Hub>, cfg: &BotConfig) {
-    for member in cfg.remote_members.iter().filter(|member| member.state == Invited::Allowed) {
+    for member in cfg.others() {
         let (hub, group, id) = (hub.clone(), cfg.id.clone(), member.id.clone());
         tokio::spawn(async move { invited(&hub, &group, &id).await });
     }
@@ -134,13 +133,18 @@ fn tell_left(hub: &Hub, group: &str, member: &RemoteMember) {
 }
 
 /// `{group, bot}`, which every call names.
-pub fn about(group: &str, member: &RemoteMember) -> Value {
+fn about(group: &str, member: &RemoteMember) -> Value {
     json!({"group": group, "bot": member.bot})
+}
+
+/// Every bot and group that is still there.
+fn all(store: &Store) -> impl Iterator<Item = BotConfig> {
+    store.bots().unwrap_or_default().into_iter().filter(|row| !row.deleted).map(|row| row.config)
 }
 
 /// Those a host that starts finds not let in yet are asked after again.
 pub fn restore(hub: &Arc<Hub>) {
-    for group in hub.store.bots().unwrap_or_default().into_iter().filter(|row| !row.deleted).map(|row| row.config) {
+    for group in all(&hub.store) {
         for member in group.remote_members.iter().filter(|member| member.state != Invited::Allowed) {
             follow(hub, &group.id, &member.id);
         }
@@ -267,7 +271,7 @@ pub fn say(hub: &Hub, group: &str, text: &str) {
 
 /// The members whose computer left the account or its network leave their groups.
 pub fn prune(hub: &Hub) {
-    for group in hub.store.bots().unwrap_or_default().into_iter().filter(|row| !row.deleted).map(|row| row.config) {
+    for group in all(&hub.store) {
         for gone in group.remote_members.iter().filter(|m| is_gone(hub, &m.network, &m.key)) {
             analytics::group_remote_member(hub, GroupMember::Removed);
             crate::chat::rounds::let_side_go(hub, &group.id, &gone.id);

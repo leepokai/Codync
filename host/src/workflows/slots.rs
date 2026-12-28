@@ -45,6 +45,7 @@ pub(crate) fn settings(hub: &Hub, update: Option<&Value>) -> Result<Value> {
 #[derive(Default)]
 pub(super) struct Queue {
     waiting: VecDeque<Batch>,
+    queued: HashSet<String>,
     active: HashMap<String, String>,
     last: Option<String>,
 }
@@ -56,15 +57,14 @@ struct Batch {
 
 impl Queue {
     fn add(&mut self, run: &str, bot: &str, step: &str) {
-        if self.active.contains_key(step) {
+        if self.active.contains_key(step) || !self.queued.insert(step.to_owned()) {
             return;
         }
+        let item = (bot.into(), step.into());
         if let Some(batch) = self.waiting.iter_mut().find(|b| b.run == run) {
-            if !batch.steps.iter().any(|(_, id)| id == step) {
-                batch.steps.push_back((bot.into(), step.into()));
-            }
+            batch.steps.push_back(item);
         } else {
-            self.waiting.push_back(Batch { run: run.into(), steps: VecDeque::from([(bot.into(), step.into())]) });
+            self.waiting.push_back(Batch { run: run.into(), steps: VecDeque::from([item]) });
         }
     }
 
@@ -86,6 +86,7 @@ impl Queue {
             };
             let Some(mut batch) = self.waiting.remove(i) else { break };
             let Some((bot, step)) = batch.steps.remove(j) else { break };
+            self.queued.remove(&step);
             busy.insert(bot.clone());
             self.active.insert(step.clone(), bot.clone());
             selected.push((bot, step));
@@ -99,7 +100,9 @@ impl Queue {
     }
 
     fn remove(&mut self, step: &str) {
-        self.active.remove(step);
+        if self.active.remove(step).is_some() || !self.queued.remove(step) {
+            return;
+        }
         for batch in &mut self.waiting {
             batch.steps.retain(|(_, id)| id != step);
         }

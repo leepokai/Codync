@@ -283,7 +283,7 @@ Source policy for dreaming:
 
 **Schedule.**
 
-- It runs after 20 idle minutes or 15 queued user messages, unless the user picks the bot's own (`dreamIdleMinutes`, `dreamBatch`), on the agent and model the user picks (`dreamAgent`, `dreamModelRule`, `dreamModels`: the bot's agent on its cheapest model by default), and not at all while Codync's memory is off for the bot. A run that failed for want of a sign-in or an installed agent isn't retried until the bot finishes a turn again.
+- It runs after 20 idle minutes, reading up to 15 queued user messages at a time. The bot's settings (`dreamIdleMinutes`, `dreamBatch`) change the quiet time and batch size. A full batch doesn't interrupt a chat. The run uses the agent and model the user picks (`dreamAgent`, `dreamModelRule`, `dreamModels`: the bot's agent on its cheapest model by default), and never runs while Codync's memory is off for the bot. A run that failed for want of a sign-in or an installed agent isn't retried until the bot finishes a turn again.
 - It also runs before any host-initiated compaction or rollover, and when a `MEMORY.md` the bot sees is
   nine-tenths full, with or without new conversation, until there is room or a run moves nothing. Runs of bots
   that share a layer take turns, so one run tidies it.

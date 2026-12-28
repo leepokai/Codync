@@ -368,7 +368,15 @@ mod tests {
         let mut out = Built::default();
         capsule(&mut out, app, "a", e, width);
         assert_eq!(out.messages, [("n".to_owned(), 0, out.lines.len())], "it can be picked");
-        text(&out.lines)
+        let mut rows = text(&out.lines);
+        let left = rows[0].len() - rows[0].trim_start().len();
+        let right = width.saturating_sub(w(&rows[0]));
+        assert!(left.abs_diff(right) <= 1, "centered in {width} columns: {rows:?}");
+        if let Some((_, start, hit_width, _)) = out.buttons.first() {
+            assert_eq!(usize::from(*start + *hit_width), w(&rows[0]), "click reaches the chevron");
+        }
+        rows[0] = rows[0].trim_start().to_owned();
+        rows
     }
 
     /// Egan's conversation with Owen, `c`, on this computer, with `waiting` cards for the user.
@@ -382,14 +390,14 @@ mod tests {
         let mut app = app_with_bots();
         with_conversation(&mut app, 0);
         let drawn = |more: Value| drawn(&app, &link_entry(&more), 80);
-        assert_eq!(drawn(json!({"state": "waiting"})), [" · O Owen · Waiting ›"]);
+        assert_eq!(drawn(json!({"state": "waiting"})), ["· O Owen · Waiting ›"]);
         let release = |state: &str| json!({"state": state, "topic": "Friday's release", "level": "ask"});
-        assert_eq!(drawn(release("answered")), [" · O Owen · Friday's release · Answered  Ask ›"]);
-        assert_eq!(drawn(release("passed")), [" · O Owen · Friday's release · Nothing to add  Ask ›"]);
-        assert_eq!(drawn(release("failed")), [" × O Owen · Friday's release · Failed  Ask ›"]);
-        assert_eq!(drawn(json!({"state": "stopped", "level": "allow"})), [" · O Owen · Stopped ›"], "never Allow");
+        assert_eq!(drawn(release("answered")), ["· O Owen · Friday's release · Answered  Ask ›"]);
+        assert_eq!(drawn(release("passed")), ["· O Owen · Friday's release · Nothing to add  Ask ›"]);
+        assert_eq!(drawn(release("failed")), ["× O Owen · Friday's release · Failed  Ask ›"]);
+        assert_eq!(drawn(json!({"state": "stopped", "level": "allow"})), ["· O Owen · Stopped ›"], "never Allow");
         let of_app = json!({"name": "Fix login", "bot": null, "state": "answered", "app": {"label": "Cursor"}});
-        assert_eq!(drawn(of_app), [" · Fix login · Cursor · Answered ›"]);
+        assert_eq!(drawn(of_app), ["· Fix login · Cursor · Answered ›"]);
     }
 
     #[test]
@@ -397,17 +405,17 @@ mod tests {
         let mut app = app_with_bots();
         with_conversation(&mut app, 0);
         let e = link_entry(&json!({"state": "answered", "topic": "Friday's release", "level": "ask"}));
-        assert_eq!(drawn(&app, &e, 35), [" · O Owen · Frid… · Answered  Ask ›"]);
-        assert_eq!(drawn(&app, &e, 30), [" · O Owen · Answered  Ask ›"], "too little of it left to say anything");
-        assert_eq!(drawn(&app, &e, 25), [" · O O… · Answered  Ask ›"]);
+        assert_eq!(drawn(&app, &e, 35), ["· O Owen · Frid… · Answered  Ask ›"]);
+        assert_eq!(drawn(&app, &e, 30), ["· O Owen · Answered  Ask ›"], "too little of it left to say anything");
+        assert_eq!(drawn(&app, &e, 25), ["· O O… · Answered  Ask ›"]);
     }
 
     #[test]
     fn a_capsule_waits_for_the_user_while_a_card_on_its_page_does() {
         let mut app = app_with_bots();
         with_conversation(&mut app, 1);
-        assert_eq!(drawn(&app, &link_entry(&json!({"state": "waiting"})), 80), [" ◆ O Owen · Waiting for you ›"]);
-        assert_eq!(drawn(&app, &link_entry(&json!({"state": "answered"})), 80), [" · O Owen · Answered ›"]);
+        assert_eq!(drawn(&app, &link_entry(&json!({"state": "waiting"})), 80), ["◆ O Owen · Waiting for you ›"]);
+        assert_eq!(drawn(&app, &link_entry(&json!({"state": "answered"})), 80), ["· O Owen · Answered ›"]);
         assert!(app.roster().iter().all(|b| b.id != "c"), "a conversation isn't listed");
 
         app.show_chat("a", None);
@@ -423,9 +431,9 @@ mod tests {
         with_conversation(&mut app, 0);
         let drawn = |more: Value| drawn(&app, &link_entry(&more), 80);
         let own = json!({"name": "Fix login", "bot": "a", "state": "answered"});
-        assert_eq!(drawn(own), [" · Fix login · Answered ›"]);
-        assert_eq!(drawn(json!({"name": "Egan", "bot": "a", "state": "answered"})), [" · E Egan · Answered ›"]);
-        assert_eq!(drawn(json!({"name": "Fix login", "work": true, "state": "done"})), [" · Fix login · Done ›"]);
+        assert_eq!(drawn(own), ["· Fix login · Answered ›"]);
+        assert_eq!(drawn(json!({"name": "Egan", "bot": "a", "state": "answered"})), ["· E Egan · Answered ›"]);
+        assert_eq!(drawn(json!({"name": "Fix login", "work": true, "state": "done"})), ["· Fix login · Done ›"]);
     }
 
     #[test]
@@ -433,11 +441,11 @@ mod tests {
         let mut app = app_with_bots();
         let e =
             link_entry(&json!({"id": null, "bot": null, "name": "Export", "state": "failed", "words": "Out of disk."}));
-        assert_eq!(drawn(&app, &e, 80), [" × Export · Failed ▾"]);
+        assert_eq!(drawn(&app, &e, 80), ["× Export · Failed ▾"]);
         app.opened.insert("n".into());
-        assert_eq!(drawn(&app, &e, 80), [" × Export · Failed ▴", "", "   Out of disk."]);
+        assert_eq!(drawn(&app, &e, 80), ["× Export · Failed ▴", "", "   Out of disk."]);
         let gone = link_entry(&json!({"id": "gone", "state": "answered"}));
-        assert_eq!(drawn(&app, &gone, 80), [" · O Owen · Answered"], "nothing to open, and it says so");
+        assert_eq!(drawn(&app, &gone, 80), ["· O Owen · Answered"], "nothing to open, and it says so");
     }
 
     #[test]
@@ -449,9 +457,9 @@ mod tests {
             link_entry(&json!({"bot": null, "name": "x", "state": "waiting", "topic": "Friday", "with": all}))
         };
         let three = [one("b", "Owen", "answered"), one("x", "Fix login", "waiting"), one("y", "Docs", "failed")];
-        assert_eq!(drawn(&app, &with(&three), 80), [" · O Owen ✓  Fix login …  Docs × · Friday ›"]);
+        assert_eq!(drawn(&app, &with(&three), 80), ["· O Owen ✓  Fix login …  Docs × · Friday ›"]);
         let five = [&three[..], &[one("z", "Export", "passed"), one("w", "Web", "waiting")]].concat();
-        assert_eq!(drawn(&app, &with(&five), 80), [" · O Owen ✓  Fix login …  Docs × +2 · 3/5 · Friday ›"]);
+        assert_eq!(drawn(&app, &with(&five), 80), ["· O Owen ✓  Fix login …  Docs × +2 · 3/5 · Friday ›"]);
     }
 
     #[test]

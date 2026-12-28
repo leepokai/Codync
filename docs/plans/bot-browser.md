@@ -14,6 +14,7 @@ Decided 2026-12-27, being built: [what is built](#parts). A bot gets a browser o
 - [Parts](#parts)
 - [Limits of the crate](#limits-of-the-crate)
 - [The host's part, and its limits](#the-hosts-part-and-its-limits)
+- [The switch in the apps, and its limits](#the-switch-in-the-apps-and-its-limits)
 - [Decisions](#decisions)
 
 ## What a user gets
@@ -101,12 +102,21 @@ Until part 6 the strip is shown by no app that can't open the view.
 
 `host/src/browser`: `mod.rs` (whose browser, opening and closing), `setup.rs` (the download), `tools.rs` (the tools and the agent-browser command of each), `call.rs` (one call and its answer), `files.rs` (uploads and saved downloads).
 
-- **The setting** is `browser` on a bot (`updateBot`); its threads follow it. `hello.browser` and the `browser` event hold `{supported, setup}`, `setup.state` being `missing`, `downloading` (with `percent`), `ready` or `failed` (with `reason`). `browserInstall` tries a failed download again, `browserDeleteData {botId}` deletes what a bot's browser kept. The tools run through `browserCall`, loopback only.
+- **The setting** is `browser` on a bot (`updateBot`); its threads follow it. `hello.browser` and the `browser` event hold `{supported, setup}`, `setup.state` being `missing`, `downloading` (with `percent`), `ready` or `failed` (with `reason`, and `text`: the sentence apps translate and show). `browserInstall` tries a failed download again, `browserDeleteData {botId}` deletes what a bot's browser kept. The tools run through `browserCall`, loopback only.
 - **A plan thread** may open and read pages; clicking, typing, `evaluate`, uploads and saving a download are refused.
 - **`close` is for the whole bot**: called in one conversation, it closes the tabs of the bot's other conversations too.
 - **Only the bot's Sandbox setting counts as a network limit** (`sandbox::setting::limited_servers`). One set in the agent's own sandbox isn't seen, so such a bot keeps its browser.
 - **Files** are at most 500 MB each. Copies made for an upload and finished downloads stay in the bot's browser folder after it closes, until it opens again, its browser data is deleted or the bot is.
 - **Calls of one conversation run one after another**, and each has 5 minutes in all, its wait for the ones before included: of several long `wait`s sent at once, the last can end without an answer.
+
+## The switch in the apps, and its limits
+
+**Browser** is on the bot's Computer page and, beside *Use the computer*, in the settings sheet that *Edit profile* opens, in the iPhone, Android and desktop apps; in the terminal UI on the Computer page (`b`, `t` tries again, `d` deletes the data) and in the bot's settings. A host without `hello.browser` shows none.
+
+- **No client's New bot form has it**: a bot is created with its browser off, and the user turns it on afterwards.
+- **Deleting the data is offered only while the switch is on.** The apps show it once the browser is ready; the terminal UI's `d` also works while the download runs or has failed.
+- **In the settings sheet** the phones show how the download goes but not *Delete browser data*, which is on the Computer page. The desktop shows both there, by the saved setting: they change only after Save.
+- **A test's host never downloads the browser**: it says the download failed, unless it runs with `CODYNC_BROWSER_DOWNLOAD=on` (`test_host::downloads_the_browser`).
 
 ## Decisions
 

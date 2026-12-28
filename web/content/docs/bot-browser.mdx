@@ -4,10 +4,12 @@ It works with every agent Codync runs. It is off until you turn it on.
 
 ## Turn it on
 
-1. Open the bot's details and choose **Computer**. (For a new bot, the switch is in its settings under **Activity**.)
+1. Open the bot's details and choose **Computer**. A new bot starts with it off, so create the bot first.
 2. Turn on **Browser**.
 
-The first time on a computer, Codync downloads the browser there, about 230 MB, and shows how far it is. It takes about 400 MB of disk once unpacked. All bots of that computer share the program, each with its own sign-ins, so later bots have it at once. In the terminal UI, open the bot's **Computer** page and press `b`.
+The first time on a computer, Codync downloads the browser there, about 230 MB, and shows how far it is. It takes about 400 MB of disk once unpacked. All bots of that computer share the program, each with its own sign-ins, so later bots have it at once.
+
+The switch is also under **Activity** when you choose **Edit profile** for the bot in the list. In the terminal UI, press `O` on the bot for its **Computer** page, then `b` with the bot's own computer selected.
 
 When the download fails, the reason is shown below the switch, with **Try again** beside it (`t` in the terminal UI).
 
@@ -16,7 +18,7 @@ Then ask the bot for something on the web, such as "Look up the opening hours on
 ## What it keeps
 
 - **Sign-ins and cookies stay** when the browser closes, when Codync restarts, and when you turn the switch off. They belong to that one bot: another bot doesn't have them. The bot's chat and its [threads](/docs/conversations#work) share them, each with tabs of its own.
-- **Delete browser data**, the bin below the switch (`d` in the terminal UI), signs the bot out of every site and deletes its cookies and downloads. Deleting the bot does the same.
+- **Delete browser data**, the bin below the switch on the **Computer** page (`d` in the terminal UI), signs the bot out of every site and deletes its cookies and downloads. It's there only while the switch is on, so turn **Browser** on first if it's off. Deleting the bot does the same.
 - **It closes by itself** after ten minutes without use, and its tabs with it.
 
 ## Safety
@@ -26,7 +28,7 @@ Then ask the bot for something on the web, such as "Look up the opening hours on
 - **No passwords.** The bot is told never to type one. Don't send one in the chat.
 - **Files:** pages can't open files of the computer. The bot can upload and save only files its own [sandbox](/docs/bots) lets it reach, up to 500 MB each.
 - **A bot whose sandbox limits its network** gets no browser, since the browser would go around the limit. The bot is told why.
-- **Other programs on the computer** can't connect to the browser the way they could to a Chrome started for automation: Codync opens no debugging port.
+- **Other programs on the computer** can't connect to the browser the way they could to a Chrome started for automation: Codync opens no debugging port. On Windows this protection is weaker: another program there could still send commands to a bot's open browser.
 
 ## Linux
 

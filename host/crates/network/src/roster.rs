@@ -261,8 +261,7 @@ impl Roster {
     /// what counts of it, and voids the rest, that computer's later entries included. Who is in, their roles and names
     /// stay. Returns whether anything changed.
     pub fn settle_removed(&mut self, key: &SecretKey) -> bool {
-        let me = key.public();
-        if self.role(&me) != Some(Role::Owner) {
+        if self.role(&key.public()) != Some(Role::Owner) {
             return false;
         }
         let gone: Vec<EndpointId> = {
@@ -274,8 +273,7 @@ impl Roster {
         for id in gone {
             let before = self.clone();
             let entries = self.tally().take_over(&id);
-            let signed = entries.into_iter().map(|(at, change)| Signed::new(&self.network, key, at, change));
-            self.log.extend(signed.collect::<Vec<_>>());
+            self.log.extend(entries.into_iter().map(|(at, change)| Signed::new(&self.network, key, at, change)));
             self.rebuild();
             if self.members == before.members && self.removed == before.removed {
                 changed = true;
@@ -414,14 +412,16 @@ impl Roster {
         };
         let removed_at: BTreeMap<EndpointId, u64> = removed.iter().map(|(id, &(at, _))| (*id, at)).collect();
         let names = distinct_names(admitted, &removed_at);
-        let member = |(id, name): (&EndpointId, &String)| {
-            let role = match id {
-                id if Some(*id) == owner => Role::Owner,
-                id if admin_at(id, u64::MAX) => Role::Admin,
-                _ => Role::Member,
+        let member = |(&id, name): (&EndpointId, &String)| {
+            let role = if Some(id) == owner {
+                Role::Owner
+            } else if admin_at(&id, u64::MAX) {
+                Role::Admin
+            } else {
+                Role::Member
             };
-            let addr = addrs.get(id).map_or_else(|| EndpointAddr::new(*id), |(_, a)| (*a).clone());
-            (*id, Member { name: name.clone(), role, addr })
+            let addr = addrs.get(&id).map_or_else(|| EndpointAddr::new(id), |(_, a)| (*a).clone());
+            (id, Member { name: name.clone(), role, addr })
         };
         let members = names.iter().filter(|(id, _)| !removed.contains_key(*id)).map(member).collect();
         let owner_from = owners.last().map_or(0, |(from, ..)| *from);
@@ -479,18 +479,17 @@ impl Tally<'_> {
     fn take_over(&self, gone: &EndpointId) -> Vec<(u64, Change)> {
         let owned = self.owners.contains(gone);
         let again = self.decisions.iter().filter(|s| s.by == *gone || (owned && s.at < self.owner_from));
-        let mut entries: Vec<(u64, Change)> = again
-            .map(|s| match &s.change {
+        let entries = again.map(|s| {
+            let change = match &s.change {
                 Change::Admit { id, .. } if s.at < self.owner_from => {
-                    let name = self.names.get(id).cloned().unwrap_or_default();
-                    (self.owner_from, Change::Admit { id: *id, name })
+                    Change::Admit { id: *id, name: self.names[id].clone() }
                 }
-                change => (s.at.max(self.owner_from), change.clone()),
-            })
-            .collect();
-        let at = self.removed.get(gone).map_or(self.owner_from, |(at, _)| *at);
-        entries.push((at.max(self.owner_from), Change::Remove { id: *gone, cascade: true }));
-        entries
+                change => change.clone(),
+            };
+            (s.at, change)
+        });
+        let removal = (self.removed[gone].0, Change::Remove { id: *gone, cascade: true });
+        entries.chain([removal]).map(|(at, change)| (at.max(self.owner_from), change)).collect()
     }
 }
 

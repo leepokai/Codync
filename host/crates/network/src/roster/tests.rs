@@ -132,9 +132,8 @@ fn a_former_owner_changes_nothing_more_once_removed() {
     r.sign(&laptop, 10, Change::Remove { id: desk.public(), cascade: false }).unwrap();
     before.remove(&desk.public());
     assert_eq!(who(&r), before, "the others keep their names and roles");
-    let mut said = with(&r, &desk, 3, Change::Admit { id: late.public(), name: "late".into() });
-    said.log.insert(Signed::new(&r.network, &desk, 3, Change::Promote { id: phone.public() }));
-    r.merge(&said);
+    let said = with(&r, &desk, 3, Change::Admit { id: late.public(), name: "late".into() });
+    r.merge(&with(&said, &desk, 3, Change::Promote { id: phone.public() }));
     assert_eq!(who(&r), before);
     // The admin it named goes on as one.
     r.sign(&server, 11, Change::Admit { id: late.public(), name: "late".into() }).unwrap();

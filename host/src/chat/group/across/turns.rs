@@ -116,8 +116,7 @@ fn take(hub: &Hub, caller: &Caller, args: &Value) -> Result<Served> {
         return Ok(Served::Taken);
     }
     // What the network calls that computer now, by which the rules name it.
-    let mut owner = row.owned_by.clone().ok_or_else(|| anyhow!("that group is this computer's own"))?;
-    owner.computer.clone_from(&caller.computer);
+    let owner = caller.owner(&about.group);
     let held = stricter(level, joining::level(hub, &owner, &bot)?.ceiling());
     limit::rounds(hub, &bot, hops).map_err(|why| anyhow!(why))?;
     runs(hub, &bot)?;

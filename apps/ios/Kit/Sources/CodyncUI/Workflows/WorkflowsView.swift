@@ -137,6 +137,9 @@ public struct WorkflowSummaryLine: View {
                 .background(onCard ? Palette.background : Palette.surface, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(workflow.title).font(.body.weight(.medium)).foregroundStyle(Palette.text).lineLimit(1)
+                if let location = workflow.location {
+                    Text(location.project ?? L10n.tr("This computer")).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1)
+                }
                 WorkflowIdLine(id: workflow.id)
                 Text(subtitle)
                     .font(.caption)

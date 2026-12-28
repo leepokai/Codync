@@ -1,6 +1,8 @@
 //! Workflows: a graph on this computer, its runs, and the steps that call bots.
 
 mod agent;
+pub(crate) mod definitions;
+pub(crate) use store::migrate_files;
 mod graph;
 mod hooks;
 mod limits;
@@ -16,7 +18,9 @@ mod service;
 mod source;
 mod store;
 mod tools;
+mod upgrade;
 mod walk;
+pub(crate) use upgrade::migrate_scripts;
 
 pub use agent::{begin as agent_begin, mark_started as agent_mark_started, session_slot};
 pub use graph::{BotState, validate};

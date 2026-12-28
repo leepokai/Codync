@@ -266,6 +266,8 @@ pub fn takes_mode_next_turn(e: &anyhow::Error) -> bool {
 pub enum FailureKind {
     /// No way to start the agent on this computer.
     NotSetUp,
+    /// Its registry build couldn't be downloaded or installed ([`crate::registry::command`]).
+    InstallFailed,
     /// The agent stopped answering.
     Timeout,
     /// The agent process went away mid-request.

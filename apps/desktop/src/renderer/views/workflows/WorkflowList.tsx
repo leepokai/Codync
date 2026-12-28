@@ -60,7 +60,10 @@ export function WorkflowList({ stores, place, open }: {
                     title={workflow.title}
                     onClick={() => open(id, workflow.id)}
                   >
-                    <Text tone="text" truncate grow>{workflow.title}</Text>
+                    <span className="workflow-list-title">
+                      <Text tone="text" truncate>{workflow.title}</Text>
+                      {workflow.location ? <Text size="caption" tone="secondary" truncate>{workflow.location.project ?? tr('This computer')}</Text> : null}
+                    </span>
                     {workflow.running ? <span className="thread-mark"><RunMark status={workflow.running} /></span> : null}
                   </Action>
                 ))}

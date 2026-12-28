@@ -216,11 +216,9 @@ async fn a_step_asked_again_tells_the_next_agent_the_step_the_reply_and_what_was
         std::fs::write(folder.join(file), holds).expect("write the flag file");
     }
     let script = r#"export const meta = { name: "Count", description: "", phases: [{ title: "Count" }] }
-export default async function ({ agent, phase }) {
   phase("Count")
-  const got = await agent("BOT", "Count the files", { schema: { type: "object", properties: { count: { type: "number" } } } })
+  const got = await agent("Count the files", { bot: "BOT", required: true, schema: { type: "object", properties: { count: { type: "number" } } } })
   return "found " + got.count
-}
 "#;
     let created = host.call("createWorkflow", json!({"title": "Count", "script": script.replace("BOT", &bot)})).await;
     let run = host.call("startWorkflowRun", json!({"id": created["workflow"]["id"], "requestId": "count-1"})).await;
@@ -264,7 +262,7 @@ async fn a_manual_run_starts_from_the_steps_when_there_is_no_trigger() {
 #[tokio::test]
 async fn a_script_notifies_and_a_graph_save_cannot_add_a_step() {
     let host = common::host::Host::start().await;
-    let script = "export const meta = { name: \"Ping\", description: \"\", phases: [{ title: \"Send\" }] }\nexport default async function ({ output, args, phase }) {\n  phase(\"Send\")\n  await output({ target: \"notify\", text: args.input })\n  return \"ok\"\n}\n";
+    let script = "export const meta = { name: \"Ping\", description: \"\", phases: [{ title: \"Send\" }] }\n  phase(\"Send\")\n  await output({ target: \"notify\", text: args.input })\n  return \"ok\"\n";
     let created = host.call("createWorkflow", json!({"title": "Ping", "script": script})).await;
     let id = created["workflow"]["id"].as_str().unwrap();
     assert_eq!(created["workflow"]["source"], "script");
@@ -323,4 +321,47 @@ async fn wait_status(host: &common::host::Host, run_id: &str, status: &str) -> V
         assert!(Instant::now() < deadline, "run stayed {}: {detail}", detail["run"]["status"]);
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+#[tokio::test]
+async fn a_bots_migrated_canvas_runs_after_restart_and_stays_private() {
+    let mut host = common::host::Host::start().await;
+    let owner = host.bot("Owner", "echo").await;
+    let other = host.bot("Other", "echo").await;
+    let created = host.call("createWorkflow", json!({"title":"Morning","graph":graph()})).await;
+    let id = created["workflow"]["id"].as_str().unwrap();
+    host.restart(|home| {
+        // Recreate the durable state of a schema 26 host, while the isolated host is stopped.
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        db.execute("UPDATE workflows SET owner_bot_id=?1,script_text=?3 WHERE id=?2", [owner.as_str(),id,created["workflow"]["script"].as_str().unwrap()]).unwrap();
+        db.execute("DELETE FROM workflow_files WHERE workflow_id=?1",[id]).unwrap();
+        std::fs::remove_file(home.join("workflows").join(format!("{id}.js"))).unwrap();
+        db.execute("DELETE FROM workflow_nodes WHERE workflow_id=?1",[id]).unwrap();
+        for (index,node) in graph()["nodes"].as_array().unwrap().iter().enumerate(){
+            db.execute("INSERT INTO workflow_nodes(workflow_id,node_id,position,kind,x,y,locked,fields_json) VALUES(?1,?2,?3,?4,?5,?6,0,?7)",
+                rusqlite::params![id,node["id"].as_str(),i64::try_from(index).unwrap(),node["kind"].as_str(),node["at"]["x"].as_f64(),node["at"]["y"].as_f64(),node["fields"].to_string()]).unwrap();
+        }
+        for (index,edge) in graph()["edges"].as_array().unwrap().iter().enumerate(){
+            db.execute("INSERT INTO workflow_edges(workflow_id,edge_id,position,from_node_id,to_node_id,port_type) VALUES(?1,?2,?3,?4,?5,'text')",
+                rusqlite::params![id,edge["id"].as_str(),i64::try_from(index).unwrap(),edge["from"].as_str(),edge["to"].as_str()]).unwrap();
+        }
+        db.execute("UPDATE kv SET v='26' WHERE k='schema'", []).unwrap();
+    })
+    .await;
+    let path = host.home.join("workflows").join(format!("{id}.js"));
+    assert!(!host.home.join("bots").join(&owner).join("workflows").exists());
+    assert!(std::fs::read_to_string(&path).unwrap().contains("export const meta"));
+    assert_eq!(host.call("workflow", json!({"id":id})).await["workflow"]["graph"], created["workflow"]["graph"]);
+    assert_eq!(
+        host.call("workflowCall", json!({"botId":other,"name":"list_workflows","arguments":{}})).await["workflows"],
+        json!([])
+    );
+    let own = host.call("workflowCall", json!({"botId":owner,"name":"list_workflows","arguments":{}})).await;
+    assert_eq!(own["workflows"][0]["id"], id);
+    host.restart(|_| {}).await;
+    let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"migrated"})).await;
+    assert_eq!(wait_done(&host, run["run"]["id"].as_str().unwrap()).await["run"]["status"], "done");
+    std::fs::write(&path, b"{}").unwrap();
+    let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"tampered"})).await;
+    assert!(failure.contains("edited somewhere else"), "{failure}");
 }

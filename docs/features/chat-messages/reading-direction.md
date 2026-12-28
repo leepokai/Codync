@@ -16,6 +16,21 @@ right-to-left language of its own.
 | Client | How |
 |---|---|
 | Desktop | `dir="auto"` on each block and `dir="ltr"` on inline code (`Markdown.tsx`), `unicode-bidi: plaintext` on `.bubble.user` and `.composer-input` |
-| iPhone | `ReadingDirection` sets each block's `layoutDirection` (`MarkdownText.swift`), a sent message's (`CapsuleWords.swift`) and the message box's (`Composer.swift`) |
+| iPhone | `ReadingDirection` sets each block's `layoutDirection` (`BlocksReadBothWays` in `MarkdownText.swift`), only in a reply with text from the right in it: [what a row costs](smooth-scrolling.md#direction-only-where-it-turns). Also a sent message's (`CapsuleWords.swift`) and the message box's (`Composer.swift`) |
 | Android | `ReadingDirection` (core) sets each block's `LocalLayoutDirection` (`MarkdownText.kt`); `TextDirection.Content` for sent messages and the message box (`readsItsOwnWay`) |
 | Terminal UI | Nothing: the terminal orders right-to-left text itself, or doesn't |
+
+## Where the clients differ
+
+- **Code at the start of the user's own message**: the iPhone skips what stands between backticks, as in a reply. The
+  desktop and Android count its letters, so `` `npm test` `` before Arabic makes that line read from the left there.
+- **A command's capsule in a line from the right**: its symbol is on the right of the name on the phones, on the left on
+  the desktop.
+- **A call's record on the phones** sets no direction for what the user or the voice said, only for the bot's replies
+  (`CallRows.swift`, `CallRows.kt`).
+
+## Tests
+
+- Which way a text reads: `ReadingDirectionTests.swift` and `ReadingDirectionTest.kt`, with the same cases.
+- On screen: `apps/desktop/e2e/right-to-left.spec.ts`, `apps/maestro/right-to-left.yaml` on both phones, and
+  `ComposerDirectionTest.kt` (Android, instrumented) for the message box's edges.

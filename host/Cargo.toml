@@ -26,6 +26,7 @@ chacha20poly1305 = "0.11.0"
 chrono = { version = "0.4.45", features = ["unstable-locales"] }
 chrono-tz = "0.10.4"
 codync-agent = { path = "crates/agent", features = ["usage"] }
+codync-browser = { path = "crates/browser" }
 codync-computer = { path = "crates/computer" }
 codync-handoff-derive = { path = "crates/handoff-derive" }
 codync-mem = { path = "crates/memory" }

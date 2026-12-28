@@ -240,6 +240,7 @@ pub struct Hub {
     pub cloud_synced: AtomicBool,
     pub cloud: crate::remote::cloud::Cloud,
     pub screen: Arc<Screen>,
+    pub browsers: crate::browser::Browsers,
     /// Setup terminals (installs, sign-ins).
     pub terms: Arc<crate::agent::term::Terms>,
     /// Model lists being fetched (`agentModels`).
@@ -327,6 +328,7 @@ impl Hub {
             adoptions: crate::agent::shim::Adoptions::default(),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
+            browsers: crate::browser::Browsers::default(),
             terms,
             model_lists: crate::agent::auth::InFlight::default(),
             mcp_views: crate::agent::auth::InFlight::default(),
@@ -384,6 +386,7 @@ impl Hub {
         crate::workflows::start(self);
         // Once the bots' actors and the workflows are up: an approved action that runs now needs them.
         resume.run(self);
+        crate::browser::resume(self);
         crate::analytics::start(self);
         crate::agent::term::setups::start(self);
         Ok(())
@@ -423,6 +426,7 @@ impl Hub {
             tracing::warn!("some bots didn't stop within 5 s");
         }
         self.dev_servers.shutdown().await;
+        crate::browser::shutdown(self).await;
         self.keep_awake.locked().set(false);
     }
 

@@ -94,6 +94,9 @@ impl Hub {
         }
         if !cfg.is_group() {
             self.start_actor(&cfg.id)?;
+            if cfg.browser && !cfg.is_thread() {
+                crate::browser::switched(self, &cfg);
+            }
             crate::market::agent_sign_in::ask_before_first_message(self, &cfg);
         }
         self.emit_bot(&cfg.id);
@@ -202,6 +205,7 @@ impl Hub {
                 || cfg.thread_compaction != before.thread_compaction
                 || cfg.fast_mode != before.fast_mode
                 || cfg.computer != before.computer
+                || cfg.browser != before.browser
                 || cfg.manage_team != before.manage_team
                 || cfg.agent_messaging != before.agent_messaging
                 || cfg.compaction != before.compaction
@@ -213,6 +217,9 @@ impl Hub {
                 || cfg.mode != before.mode
             {
                 crate::chat::work::bot_changed(self, &cfg);
+            }
+            if cfg.browser != before.browser {
+                crate::browser::switched(self, &cfg);
             }
             crate::chat::group::chats::follow(self, &cfg);
             if cfg.projects != before.projects {
@@ -325,6 +332,9 @@ impl Hub {
             self.emit_bot(&member);
         }
         self.dev_servers.forget_bot(&self.store, id);
+        if let Some(hub) = self.me() {
+            crate::browser::forget(hub, &row.config);
+        }
         crate::chat::work::forget(self, id);
         if had_rows {
             crate::access::api::applied(self);
